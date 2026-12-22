@@ -32,6 +32,7 @@ import {
   NoMailingError,   // builder item 531
   runClaimedBroadcast,   // builder item 738
 } from '../lib/broadcast.ts';
+import { siteOff, SITE_OFF_WORDS, SITE_OFF_UNREAD } from '../lib/update_wait.ts';
 import { mailingAddressOf, NO_MAILING_WORDS } from '../lib/mailing_address.ts';
 import { normalizeLists, normalizePeople, newId, MAX_LISTS } from '../lib/saved_views.ts';
 import { loadEngagement } from '../lib/email_engagement.ts';
@@ -259,6 +260,10 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
   // Nov 30 hands-on test: nothing goes out, now or later, until the studio picks who gets it
   if (!isAudienceKey(b.audience)) return json({ error: 'no_audience', message: 'Pick who gets it first.' }, 400, cors);
+  // Builder item 926: a website that is off (the Trash, paused, its plan ended) emails nobody, now or later
+  const off = await siteOff(site.id);
+  if (off === null) return json({ error: 'site_unchecked', message: SITE_OFF_UNREAD }, 503, cors);
+  if (off) return json({ error: 'site_off', message: SITE_OFF_WORDS }, 409, cors);
   // Builder item 531: an update carries a mailing address at its foot, or it doesn't go, now or later
   const mailing = await mailingAddressOf(site.id);
   if (!mailing) return json({ error: 'mailing_unchecked', message: 'We couldn’t check your mailing address just now, so nothing was sent. Try again in a moment.' }, 503, cors);

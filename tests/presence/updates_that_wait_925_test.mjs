@@ -159,5 +159,58 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('5: a site with nobody to tell: a draft all the same, not tried for ever', row().status === 'draft' && !mail.length, row());
 }
 
+// ═══ 6 · a website that is off emails nobody ═══
+{
+  const cafe = (min, x = {}) => update(min, { site_id: CAFE, ...x }), cafeWorld = (x = {}) => ({ presence_broadcasts: [cafe(5)], presence_contacts: people(3, CAFE), presence_entitlements: [plan({ client_id: CAFE_CLIENT }), plan({ id: id('5', 2) })], ...x });
+  const words = () => held().map((n) => `${n.client_id === CAFE_CLIENT ? 'theirs' : 'WRONG'}: ${n.headline}`).join();
+  const BACK = 'theirs: “Spring hours” is back in the drafts';
+  // asked again at the moment of sending, whatever put it there
+  const off = {
+    'in the Trash': () => { db.tables.presence_agency_clients[0].status = 'trashed'; }, paused: () => { db.tables.presence_sites[1].status = 'paused'; }, archived: () => { db.tables.presence_sites[1].status = 'archived'; }, 'being let go': () => { db.tables.presence_sites[1].status = 'deleting'; },
+    'its plan paused': () => { db.tables.presence_entitlements[0].status = 'paused'; }, 'its plan ended': () => { db.tables.presence_entitlements[0].status = 'lapsed'; }, 'its account closed': () => { db.tables.presence_entitlements[0].status = 'deleted'; },
+  };
+  const went = [], pressed = [], later = [];
+  for (const [why, turnOff] of Object.entries(off)) {
+    reset(cafeWorld()); turnOff(); const r = await run(); if (mail.length || row().status !== 'draft' || words() !== BACK || r.failures) went.push([why, mail.length, row().status, words(), r]);
+    reset(cafeWorld({ presence_broadcasts: [cafe(5, { status: 'draft', scheduled_at: null })] })); turnOff(); const now = await press(UP, null, CAFE), then = await press(UP, THURSDAY, CAFE);
+    if (now.error !== 'site_off' || then.error !== 'site_off' || mail.length || row().status !== 'draft') pressed.push([why, now, then]);
+  }
+  ok('6: in the Trash, paused, archived, let go, or its plan ended: nothing goes out, it is back in the drafts, and its owner is told', !went.length, went);
+  ok('6: …and Send now and Schedule say so in plain words, changing nothing', !pressed.length, pressed);
+  for (const [why, t] of [['the site', 'presence_sites'], ['the Trash', 'presence_agency_clients'], ['the plan', 'presence_entitlements']]) {
+    reset(cafeWorld()); refuse = (u, m) => m === 'GET' && u.includes(`/${t}?`); await run(); const s = [row().status, row().scheduled_at, mail.length, held().length].join(); refuse = null; await run();
+    if (s !== `scheduled,${ago(5)},0,0` || row().status !== 'sent' || mail.length !== 3) later.push([why, s, row().status, mail.length]);
+  }
+  ok('6: whether it is off can’t be read: it waits with its own time, and goes on the next run', !later.length, later);
+  reset(cafeWorld()); await run(); const running = [row().status, mail.length].join(); reset({ presence_broadcasts: [update(5)] }); await run();
+  ok('6: a site that is running sends, and so does a studio whose own site was never published or has no plan on file', running === 'sent,3' && row().status === 'sent' && mail.length === 3, [running, row().status, mail.length]);
+
+  // the moment it goes off, not when the time comes
+  const waiting = () => cafeWorld({ presence_broadcasts: [cafe(-60 * 24 * 3), cafe(-60, { id: UP2, subject: 'Summer hours', status: 'draft', scheduled_at: null })] });
+  const away = () => row().status === 'draft' && !row().scheduled_at && words() === BACK && !mail.some((m) => m.subject === 'Spring hours');
+  const member = { agency_id: AGENCY, member_id: id('8', 2), email: 'owner@studio.test', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: STUDIO };
+  const { trashClientSite } = await import(`${P}/agency/sites.ts`), { applyEntitlementPatch } = await import(`${P}/commerce/entitlement_sync.ts`), { handOver } = await import(`${P}/lib/site_transfer.ts`), { handleAdmin } = await import(`${P}/routes/admin.ts`);
+  reset(waiting()); Object.assign(db.tables.presence_sites[1], { status: 'ready', last_published_at: null }); const t = await quiet(() => trashClientSite(CAFE, member, me, { id: STUDIO }));
+  ok('6: moved to the Trash: its waiting updates go to the drafts at once, its owner told', t.ok && away(), [t, row(), words()]);
+  reset(waiting()); await quiet(() => applyEntitlementPatch(CAFE_CLIENT, { status: 'lapsed' }));
+  ok('6: its plan ends at Stripe: the same', away(), [row(), words()]);
+  reset(waiting()); db.tables.presence_entitlements[0].grace_until = '2026-12-01'; await quiet(() => LC.runLifecycleSweep());
+  ok('6: its unpaid days run out: the same', db.tables.presence_entitlements[0].status === 'lapsed' && away(), [db.tables.presence_entitlements[0], row(), words()]);
+  reset(waiting()); await quiet(() => handleAdmin(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ to: 'paused' }) }), `/admin/sites/${CAFE}/lifecycle`, 'POST', { ...me, kind: 'staff' }, {}));
+  ok('6: paused by the platform: the same', db.tables.presence_sites[1].status === 'paused' && away(), [db.tables.presence_sites[1], row(), words()]);
+
+  // handed to a new owner
+  const hand = async (no = null) => {
+    reset({ ...waiting(), contacts: [{ id: id('2', 1), name: 'Cass', email: 'cafe@client.test', auth_user_id: id('9', 4) }], presence_site_transfers: [{ id: id('1', 1), site_id: CAFE, client_id: CAFE_CLIENT, from_email: 'cafe@client.test', to_email: 'nina@cafe.example', status: 'asked_new', keep_old: false, created_at: ago(500) }] });
+    refuse = no; const got = await quiet(() => handOver({ ...T('presence_site_transfers')[0] }, { userId: id('9', 3), email: 'nina@cafe.example', name: 'Nina' }, NOW)); refuse = null; return got.ok;
+  };
+  ok('6: handed to a new owner: the old owner’s updates wait in the drafts, and the new one is told', (await hand()) && away() && /new owner/.test(held()[0].body) && held()[0].body.length <= 140, [row(), held()]);
+  ok('6: …the line can’t be saved: they stay in the drafts all the same, since nothing would stop them later', (await hand((u, m) => m === 'POST' && u.includes('/presence_plan_notices'))) && row().status === 'draft', row());
+  // the words, where they are read
+  const { newsWords } = await import(`${P}/lib/site_notify.ts`), { noticeHrefFor } = await import(`${P}/routes/workspace.ts`);
+  await hand(); const n = held()[0], w = newsWords('update_held', 'Corner Cafe', 1, n), two = newsWords('update_held', 'Corner Cafe', 2, n);
+  ok('6: on Home and the bell: what it is, and a press that opens the updates', w.title === 'Corner Cafe: “Spring hours” is back in the drafts' && w.link === 'Read it over' && two.sub === 'The latest: “Spring hours”' && noticeHrefFor(n) === '/broadcasts.html', [w, two]);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

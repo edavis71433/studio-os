@@ -504,6 +504,7 @@ async function handleLifecycle(req: Request, site: SiteRow, principal: Principal
 
   const upd = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: to }) });
   if (!upd.ok) return json({ error: 'update_failed', message: 'Could not update the site state.' }, 502, cors);
+  if (['paused', 'archived', 'deleting'].includes(to)) await (await import('../lib/update_wait.ts')).holdWaitingUpdates(site.id, 'site');   // builder item 926
   await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: `Site status: ${site.status} → ${to}`, principal, provenance: 'human', fields: ['status'] });
   return json({ data: { status: to, previous: site.status } }, 200, cors);
 }

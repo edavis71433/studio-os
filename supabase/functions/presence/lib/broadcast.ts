@@ -28,6 +28,7 @@ import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
 import { suppressionFor } from '../../_shared/email_infra.ts';
 import { normalizeLists } from './saved_views.ts';
+import { siteOff, type OffWhy } from './update_wait.ts';
 import { readReservedJson, readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { BOOKING_TOKEN_RE, BOOKING_LINE_RE, IMAGE_LINE_RE, LINK_LINE_RE, bookingHref, bookingButton, linkButton, imageBlock, loadUpdateExtras, type UpdateExtras } from './update_media.ts';
 
@@ -581,32 +582,41 @@ async function setBroadcast(b: BroadcastRow, patch: Record<string, unknown>, fro
   return (await go()) || (await go());
 }
 
-/** Builder item 738: put an update back in the drafts and tell the owner why: it waits for a mailing
- *  address, or (`late`, builder item 905) its time passed long ago. One line for each update, and one
- *  held a second time is told again on the same line. Builder item 926: when that line can't be written, the update
- *  goes back in the queue with its own time, so the next run does both and nobody is left unaware. */
-async function holdBroadcast(b: BroadcastRow, late = false): Promise<void> {
-  const back = await setBroadcast(b, { status: 'draft', scheduled_at: null });
+/** Why an update went back to the drafts: no mailing address for its foot; its time passed long ago; or (lib/update_wait.ts)
+ *  its website or plan is off, or the site has a new owner. `head` finishes “Spring hours” …; a phone shows 140 of `body`. */
+const HELD: Record<'address' | 'late' | OffWhy, { head: string; body: string }> = {
+  address: { head: 'didn’t go out', body: 'It needs a mailing address at its foot: the law asks every update for one. Add it in Settings, then send the update again.' },
+  late: { head: 'didn’t go out on time', body: 'It’s back in your drafts, so nothing old goes out by surprise. Read it over, then send it again.' },
+  site: { head: 'is back in the drafts', body: 'The website is off just now, so nothing goes to its customers. Once it’s back on, read it over, then send it again.' },
+  plan: { head: 'is back in the drafts', body: 'The website’s plan isn’t active, so nothing goes to its customers. Once it is, read it over, then send it again.' },
+  owner: { head: 'is back in the drafts', body: 'The site has a new owner, so nothing goes out until you’ve seen it. Read it over, then send it when you’re ready.' },
+};
+
+/** Builder item 738: put an update back in the drafts and tell the owner why (HELD). One line for each update, and one
+ *  held a second time is told again on the same line. Builder item 926: when that line can't be written, the update goes
+ *  back in the queue with its own time, so the next run does both and nobody is left unaware. One of a site's old owner
+ *  stays a draft whatever happens: nothing would stop it later. */
+export async function holdBroadcast(b: BroadcastRow, why: keyof typeof HELD, from: 'sending' | 'scheduled' = 'sending'): Promise<void> {
+  const back = await setBroadcast(b, { status: 'draft', scheduled_at: null }, from);
   let told = false;
   try {
-    const site = await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`), s = rows(site)[0];
-    if (site.ok && !s?.client_id) return;   // nobody to tell
-    if (!site.ok) throw new Error('unread');
-    // both late and with no address: the address is what it needs first
-    if (late && (await addressFor(b.site_id).catch(() => null))?.line === '') late = false;
-    const { raiseNotice, raiseNoticeAgain, clearNotice, updateHeldPeriod } = await import('./notice.ts');
-    // short enough that the phone, which shows 80 letters, still says what happened to it
-    const subject = String(b.subject || '').trim() || 'Your update', short = subject.length > 55 ? `${subject.slice(0, 54).trimEnd()}…` : subject;
-    const words = { siteId: b.site_id, clientId: String(s.client_id),
-      headline: `“${short}” didn’t go out${late ? ' on time' : ''}`,
-      body: late ? 'It’s back in your drafts, so nothing old goes out by surprise. Read it over, then send it again.'
-        : 'It needs a mailing address at its foot: the law asks every update for one. Add it in Settings, then send the update again.' };
-    await clearNotice(words.clientId, 'update_held', updateHeldPeriod(b.id, !late));   // held for the other reason before: one line, not two
-    // only the write that returned the row says "just now", so only then is it told again; one whose answer was lost still tells, once
-    if (back) told = await raiseNoticeAgain({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
-    else await raiseNotice({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+    const site = await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`), client = rows(site)[0]?.client_id;
+    if (site.ok && !client) return;   // nobody to tell
+    if (site.ok) {
+      // both late and with no address: the address is what it needs first
+      if (why === 'late' && (await addressFor(b.site_id).catch(() => null))?.line === '') why = 'address';
+      const late = why !== 'address';   // which of its two lines: the one that opens the updates, or the one that opens the address
+      const { raiseNotice, raiseNoticeAgain, clearNotice, updateHeldPeriod } = await import('./notice.ts');
+      // short enough that the phone, which shows 80 letters, still says what happened to it
+      const subject = String(b.subject || '').trim() || 'Your update', short = subject.length > 55 ? `${subject.slice(0, 54).trimEnd()}…` : subject;
+      const words = { siteId: b.site_id, clientId: String(client), headline: `“${short}” ${HELD[why].head}`, body: HELD[why].body };
+      await clearNotice(words.clientId, 'update_held', updateHeldPeriod(b.id, !late));   // held for the other reason before: one line, not two
+      // only the write that returned the row says "just now", so only then is it told again; one whose answer was lost still tells, once
+      if (back) told = await raiseNoticeAgain({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+      else await raiseNotice({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+    }
   } catch { /* not told: below */ }
-  if (back && !told) await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || new Date().toISOString() }, 'draft');
+  if (back && !told && why !== 'owner') await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || new Date().toISOString() }, 'draft');
 }
 
 /** Builder item 738: run one claimed ("sending") update and leave it where someone can act on it.
@@ -626,7 +636,7 @@ export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = 
     return { outcome: 'sent', sent: res.sent, failed: res.failed };
   } catch (e) {
     if (e instanceof NoMailingError && !e.unchecked) {
-      await holdBroadcast(b);
+      await holdBroadcast(b, 'address');
       return { outcome: 'no_mailing', sent: 0, failed: 0 };
     }
     // S4: a capped update simply waits for a later run; a mailing address that couldn't be read is
@@ -692,7 +702,11 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
     if (!broadcastDue(row, nowIso)) continue;           // pure guard (defends the SQL window)
     const claimed = await claimScheduledBroadcast(row.id);
     if (!claimed) continue;                              // another tick took it
-    if (broadcastTooLate(claimed, nowIso)) { await holdBroadcast(claimed, true); continue; }   // builder item 905
+    // builder item 926: a website that is off emails nobody; one that couldn't be asked about waits, with its own time
+    const off = await siteOff(claimed.site_id);
+    if (off === null) { await setBroadcast(claimed, { status: 'scheduled' }); continue; }
+    if (off) { await holdBroadcast(claimed, off); continue; }
+    if (broadcastTooLate(claimed, nowIso)) { await holdBroadcast(claimed, 'late'); continue; }   // builder item 905
     // S4: a capped update simply waits for a later tick; builder item 531: so does one waiting for
     // a mailing address (now back in drafts, its owner told). Neither is a failure that pages.
     const run = await runClaimedBroadcast(claimed, { deadlineMs: stopAt, ...deps });

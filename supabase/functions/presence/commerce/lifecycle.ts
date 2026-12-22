@@ -239,8 +239,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // run counted from an old one); without it only when the column isn't there (before 0550)
   const lapse = async (e: EntitlementView) => {
     const path = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`;
-    const r = await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
-    return r.ok ? r : await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }) });
+    let r = await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
+    if (!r.ok) r = await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }) });
+    if (r.ok) await (await import('../lib/update_wait.ts')).holdUpdatesOfClient(String(e.client_id)).catch(() => {});   // builder item 926: its updates wait in the drafts
+    return r;
   };
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
