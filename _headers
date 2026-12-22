@@ -198,6 +198,9 @@
 # "+ Create" (create.js) — the shell loads it on idle; same policy as shell.js
 /create.js
   Cache-Control: no-cache, must-revalidate
+# the reading of a typed amount (amount.js, builder item 996): six pages name it, and the shell loads it before + Create
+/amount.js
+  Cache-Control: no-cache, must-revalidate
 # AI help (sales-ai.js, sales item 94): the record and the Inbox load it, and + Create's Log a call (sales
 # item 250); same policy as shell.js
 /sales-ai.js
@@ -210,6 +213,9 @@
   Cache-Control: no-cache, must-revalidate
 # Log time on a customer (customer-time.js, sales item 199): a customer's page loads it once drawn
 /customer-time.js
+  Cache-Control: no-cache, must-revalidate
+# A site changed hands (new-owner.js, sales item 421): a customer's page loads it only when there's something to ask
+/new-owner.js
   Cache-Control: no-cache, must-revalidate
 # The pitch pack's build box (prospects-pack.js): Prospects loads it on the first press
 /prospects-pack.js

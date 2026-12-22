@@ -13,6 +13,7 @@
 // export and the PDF all read the chosen price, with no change to any of them. A proposal
 // without a page reads exactly as it did. Pure: no database, no network. proposal-page.js
 // mirrors the choice and total rules for the page (tests/presence/proposal_page_test.mjs).
+import { centsSent, amountSays } from './amount.ts';
 import { quarterQty, readQty, packLineItems, splitLineItems, computeProposalTotals, normalizeRecurring, type LineItem, type ProposalMeta, type ProposalTotals } from './sales_lifecycle.ts';
 /** Sales item 291: how often a package is paid. A monthly care plan read "one time". */
 export type Every = 'once' | 'month' | 'year';
@@ -71,10 +72,8 @@ export const photoIdOk = (v: unknown): boolean => UUID.test(String(v ?? ''));
 
 /** A price in cents: whole, 0 to $1,000,000; null when it isn't one. */
 function centsOf(v: unknown): number | null {
-  if (v === '' || v === null || v === undefined) return 0;
-  const n = Number(v);
-  if (!Number.isFinite(n) || n < 0 || n > LIMITS.cents) return null;
-  return Math.round(n);
+  const n = centsSent(v, LIMITS.cents);   // builder item 996
+  return n === undefined ? null : n || 0;
 }
 
 /** Check and tidy a page the studio sends. Words are trimmed to their limits; a price that
@@ -114,7 +113,7 @@ export function normalizePage(raw: unknown): { ok: true; page: ProposalPage } | 
     const qty = quarterQty(o.qty === undefined || o.qty === '' ? 1 : o.qty);
     if (qty === null || qty < 0 || qty > 1_000_000) return { ok: false, error: `The quantity for “${label}” must be a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
     const cents = centsOf(o.unit_cents);
-    if (cents === null) return { ok: false, error: `The price for “${label}” must be between $0 and $1,000,000.` };
+    if (cents === null) return { ok: false, error: amountSays(LIMITS.cents, label) };
     lines.push({ label, qty, unit_cents: cents });
   }
   const packages: PagePackage[] = [];
@@ -122,7 +121,7 @@ export function normalizePage(raw: unknown): { ok: true; page: ProposalPage } | 
     const o = obj(pv);
     const name = line(o.name, LIMITS.name);
     const cents = centsOf(o.cents);
-    if (cents === null) return { ok: false, error: `The price for “${name || 'a package'}” must be between $0 and $1,000,000.` };
+    if (cents === null) return { ok: false, error: amountSays(LIMITS.cents, name || 'a package') };
     packages.push({ id: idFor(o.id, 'p', i), name: name || `Package ${i + 1}`, blurb: line(o.blurb, LIMITS.blurb), cents, every: everyOf(o.every),
       points: arr(o.points).map((x) => line(x, LIMITS.point)).filter(Boolean).slice(0, LIMITS.points), badge: line(o.badge, LIMITS.badge), starts: o.starts === true });
   }
@@ -135,7 +134,7 @@ export function normalizePage(raw: unknown): { ok: true; page: ProposalPage } | 
     const name = line(o.name, LIMITS.name);
     if (!name) continue;
     const cents = centsOf(o.cents);
-    if (cents === null) return { ok: false, error: `The price for “${name}” must be between $0 and $1,000,000.` };
+    if (cents === null) return { ok: false, error: amountSays(LIMITS.cents, name) };
     addons.push({ id: idFor(o.id, 'a', i), name, detail: line(o.detail, LIMITS.detail), cents, starts: o.starts === true,
       in: [...new Set(arr(o.in).map(String).filter((id) => pkgIds.has(id)))] });
   }

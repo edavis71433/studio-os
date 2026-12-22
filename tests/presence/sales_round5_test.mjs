@@ -86,7 +86,7 @@ base({
 {
   const r = await res(await SALES.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { amount_cents: 100, title: 'Second test', send: false }), site, owner, DEAL, cors));
   ok('312: Save without sending beside an open invoice saves nothing, and says so', r.status === 409 && r.body?.error === 'already_open' && T('presence_invoices').length === 1, JSON.stringify(r.body));
-  ok('312: …in a save’s words, naming the open one and how to make a second', r.body?.message === 'Nothing was saved: this deal already has an open invoice for $1.00. Open that one, or press Save another.', r.body?.message);
+  ok('312: …in a save’s words, naming the open one and how to make a second', r.body?.message === 'Nothing was saved: this deal already has an open invoice for $1.00. If you save another and send it, both can be paid. Open that one, or press Save another.', r.body?.message);
   ok('312: …with nothing sent and no "link copied"', outside.length === 0 && !/sent a moment ago|link copied/i.test(r.body?.message || ''), JSON.stringify(outside));
 }
 

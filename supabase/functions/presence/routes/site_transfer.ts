@@ -26,6 +26,7 @@ import {
   emailNextStep, emailOutcome,
 } from '../lib/site_transfer.ts';
 import type { TransferRow } from '../lib/site_transfer.ts';
+import { andList, payerWords } from '../lib/new_owner.ts';
 
 const lower = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const NEEDS_DB = 'Handing a site over needs a one-time database update first (APPLY-0177).';
@@ -192,8 +193,12 @@ export async function handleTransferAnswer(req: Request, id: string, verb: 'agre
     return json({ error: done.error, message }, status, cors);
   }
   const keepWords = t.keep_old ? 'You stay on as Co-owner.' : 'You no longer have access to it.';
-  await emailOutcome(t.from_email, t.site_id, `${t.to_email} now owns ${business}`, `${t.to_email} accepted, so they own ${business} now. ${keepWords}`);
-  if (lower(t.started_by) && lower(t.started_by) !== lower(t.from_email)) await emailOutcome(t.started_by, t.site_id, `${business} has a new owner`, `${t.to_email} accepted and owns ${business} now. Your studio keeps working on it as before.`);
+  // sales item 421: each of them hears where the invoices go now; the studio says so on the customer's record
+  const asked = (done.payers || []).filter((p) => p.ask), mine = asked.filter((p) => done.old.includes(p.email));
+  const bills = mine.length ? ` Invoices for ${andList(mine.flatMap((p) => p.jobs.map((j) => j.title)))} still come to ${andList([...new Set(mine.map((p) => p.email))])}${mine.some((p) => p.card) ? ', and a monthly plan paid by card stays on that card,' : ''} until ${(await studioNameOf(t.site_id)) || 'your studio'} changes that.` : '';
+  await emailOutcome(t.from_email, t.site_id, `${t.to_email} now owns ${business}`, `${t.to_email} accepted, so they own ${business} now. ${keepWords}${bills}`);
+  const studioBills = t.started_side === 'studio' && asked.length ? ` Invoices still go to ${andList(asked.map(payerWords))} until you say otherwise on the record of ${business}.` : '';
+  if (lower(t.started_by) && lower(t.started_by) !== lower(t.from_email)) await emailOutcome(t.started_by, t.site_id, `${business} has a new owner`, `${t.to_email} accepted and owns ${business} now. Your studio keeps working on it as before.${studioBills}`);
   await writeChangeEvent({ siteId: t.site_id, entityType: 'site', entityId: t.site_id, action: 'update', summary: `${maskEmail(t.to_email)} accepted and owns the site now`, principal, provenance: 'human' }).catch(() => {});
   return json({ data: { status: 'done', site_id: t.site_id, business, message: `${business} is yours now.` } }, 200, cors);
 }

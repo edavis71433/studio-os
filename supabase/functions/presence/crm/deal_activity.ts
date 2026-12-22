@@ -101,7 +101,7 @@ export function dayWords(ymd: unknown, year?: string): string {
   if (!m) return '';
   return `${MONTHS[Number(m[2]) - 1] || ''} ${Number(m[3])}` + (year && year === m[1] ? '' : `, ${m[1]}`);
 }
-export type DealChange = { change: 'value' | 'close' | 'owner'; from: unknown; to: unknown } | { change: 'step_done'; step: string };
+export type DealChange = { change: 'value' | 'close' | 'owner' | 'person'; from: unknown; to: unknown } | { change: 'step_done'; step: string };
 /** The history lines one saved change to a deal writes: `before` is the deal as it was, `patch`
  *  what was saved, `stepDone` that the next step was ticked (a cleared one alone writes nothing). Pure. */
 export function dealChanges(before: Record<string, unknown>, patch: Record<string, unknown>, stepDone = false): DealChange[] {
@@ -138,6 +138,7 @@ export function dealChangeLine(d: any, year?: string): string {
     return from && to ? `Close date moved from ${from} to ${to}` : to ? `Close date set to ${to}` : from ? `Close date cleared (it was ${from})` : 'Close date changed';
   }
   if (d?.change === 'owner') return 'Owner changed';   // the page names them: only it knows the team's names
+  if (d?.change === 'person') return `Person changed from ${String(d.from || 'someone')} to ${String(d.to || 'someone')}`;   // sales item 421: the site's new owner gets the invoices
   // sales items 181, 182: what Studio OS did with the deal's documents
   if (d?.change === 'withdrawn' && d.what === 'agreement') return 'Agreement taken back to update it' + (d.title ? ': ' + String(d.title) : '');
   if (d?.change === 'withdrawn' && d.what === 'proposal') return 'Proposal withdrawn' + (d.title ? ': ' + String(d.title) : '');   // sales item 321

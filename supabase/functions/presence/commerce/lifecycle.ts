@@ -50,7 +50,7 @@ import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, dealFollowupPeriodPrefix, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
@@ -1187,8 +1187,8 @@ export async function refreshUnpaidLine(clientId: string, inv: { id: string; tit
 /** Add the fee to one invoice: the amount and lines up by it, the old link off, a fresh link under
  *  the next number, a line on the deal. Guarded on the amount it had, so it is added once. Then the
  *  client is emailed the new amount and link, whatever the reminder switch says, and the studio is
- *  told (sales item 224). True when a fee was added. */
-async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; purpose?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; late_fee_waived_at?: string | null; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown; number?: number | null }, localYmd: string, cache: Map<string, unknown>): Promise<boolean> {
+ *  told (sales item 224). True when a fee was added, or waits for the next run. */
+async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; purpose?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; late_fee_waived_at?: string | null; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown; number?: number | null }, localYmd: string, cache: Map<string, unknown>, nowMs: number): Promise<boolean> {
   const s = await lateFeeSettingFor(inv.site_id, cache);
   const fee = lateFeeDue(inv, s, localYmd);
   if (!fee) return false;
@@ -1198,10 +1198,18 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
   // part-paid invoice the fee's lines were built against what was left, so they never added up and
   // the page fell back to one line: the "Late fee" line was lost, though the total was right.
-  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents`);
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&select=amount_cents,created_at,deleted_at`);
   if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
-  const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  const partRows = partsRead.json as Array<{ amount_cents?: unknown; created_at?: unknown; deleted_at?: unknown }>;
+  const parts = partRows.filter((p) => !p.deleted_at).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
+  // Sales item 406: a part payment being saved right now has its own row before the invoice drops by it, and once the fee
+  // moves the amount that payment is refused and taken back: counting it wrote lines that add up to too much. The stored
+  // lines say what the whole was; one plain amount has none, so with a payment that new its fee waits for the next run.
+  // Sales item 428: the same while one is being undone: its row goes before its money is back on the invoice
+  const stored = (Array.isArray(inv.lines) ? inv.lines as Array<{ amount_cents?: unknown }> : []).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
+  const known = stored >= was && stored <= was + parts;
+  if (!known && partRows.some((p) => nowMs - Date.parse(String(p.deleted_at || p.created_at || '')) < 120_000)) return true;   // true: no reminder this run either, so the fee's email is still the day's one
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, known ? stored : was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const { mintPayLink, sameLink } = await import('../lib/pay_link.ts');
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=id,site_id,amount_cents,currency,description,title,link_gen`,
@@ -1334,19 +1342,20 @@ export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown
 // dealFollowupPeriod carries the 7-day bucket (the supportAgingPeriod idiom):
 // send-once inside a week, speaks up again the next; the sales.ts teardowns
 // clear every bucket at once via dealFollowupPeriodPrefix (+ the legacy key).
-/** The nudge's one sentence per stage — the preview settings.html shows. Pure. */
-export function dealNudgeCopy(stage: unknown, days: number): string {
+/** The nudge's words. Sales item 390: they come from the deal's own next step (lib/next_step.ts), the one their page
+ *  shows, never from the stage: a deal stays at Proposal sent after the client says yes, and this said "with no
+ *  reply" about somebody who had answered. With no step to say, the plain sentence. settings.html shows one. Pure. */
+export function dealNudgeCopy(step: { state?: unknown; title?: unknown; words?: unknown } | null | undefined, days: number): string {
   const n = Math.max(1, Math.trunc(Number(days)) || AUTOMATION_DEFAULTS.deal_nudge_days);
   const quiet = n === 1 ? 'a day' : `${n} days`;
-  if (stage === 'proposal') return `A proposal has been out for ${quiet} with no reply — a quick nudge often closes it.`;
-  if (stage === 'contract') return `The agreement has been out for ${quiet} and isn’t signed yet — a gentle reminder helps it over the line.`;
-  return `This deal has had no next step for ${quiet} — a quick follow-up keeps it moving.`;
+  const title = String(step?.title || '').trim();
+  if (!title) return `This deal has had no next step for ${quiet} — a quick follow-up keeps it moving.`;
+  return [`Nothing has happened on this deal for ${quiet}.`, title, String(step?.words || '').trim(), step?.state === 'waiting' ? 'A short note from you can help.' : ''].filter(Boolean).join(' ');
 }
 export async function runDealFollowups(limit = 20): Promise<{ nudged: number; task_nudges: number }> {
   // #8 rides this registered step (see runDealTaskReminders below) so the
   // sweep needs no new /system/run wiring — same cadence, same revenue group.
   const task_nudges = (await runDealTaskReminders(limit).catch(() => ({ nudged: 0 }))).nudged;
-  const from = new Date(Date.now() - 30 * 86400_000).toISOString();   // not ancient (<30d)
   const to = new Date(Date.now() - 1 * 86400_000).toISOString();      // quiet at least a day; the site's own N (dealNudgeDue) decides from here
   let nudged = 0;
   // THE SWITCH (benchmark 2026-10, item 6): "Nudge me when a deal has had no next
@@ -1356,6 +1365,8 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   // already nudged this week. It read the oldest 100 quiet deals across every site, switch on or off, and kept
   // the ones it had nudged at the front, so a few sites' old deals filled the read and newer ones were never
   // looked at. A read that fails nudges nothing this run.
+  // Sales item 390: every open deal, however long it has been quiet. It read only deals changed in the last 30 days,
+  // so the ones forgotten longest were never mentioned, and a box set to 30 days or more never said anything.
   const now = Date.now();
   const on = await svc(`presence_settings?deal_nudges=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { nudged, task_nudges };
@@ -1365,46 +1376,74 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const quiet: QuietDeal[] = [];
   for (let i = 0; i < siteIds.length; i += 100) {
     const chunk = siteIds.slice(i, i + 100).join(',');
-    for (let page = 0; page < 5; page++) {
-      const q = await svc(`presence_deals?site_id=in.(${chunk})&deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at,assigned_to&order=updated_at.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);   // assigned_to: sales item 214
+    for (let page = 0; page < 25; page++) {
+      const q = await svc(`presence_deals?site_id=in.(${chunk})&deleted_at=is.null&converted_client_id=is.null&stage=in.(qualified,proposal,contract)&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,title,stage,updated_at,next_step_at,assigned_to&order=updated_at.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);   // assigned_to: sales item 214
       if (!q || !q.ok || !Array.isArray(q.json)) return { nudged, task_nudges };
       quiet.push(...(q.json as QuietDeal[]));
       if (q.json.length < 200) break;
-      if (page === 4) console.error('[deal-nudges] 1,000 quiet deals in one read: the rest wait for a later run');   // PR 712 review S4
+      if (page === 24) console.error('[deal-nudges] 5,000 quiet deals in one read: the rest wait for a later run');   // PR 712 review S4
     }
+  }
+  const settingsCache = new Map<string, AutomationSettings>();
+  const due: QuietDeal[] = [];
+  for (const deal of quiet) {
+    const auto = await automationSettingsFor(deal.site_id, settingsCache);
+    if (auto.deal_nudges && dealNudgeDue(deal, now, auto.deal_nudge_days)) due.push(deal);
   }
   // this week's nudges, read at once (a read that fails nudges nothing: raiseNotice still keys each one)
   const nudgedThisWeek = new Set<string>();
-  for (let i = 0; i < quiet.length; i += 100) {
-    const periods = quiet.slice(i, i + 100).map((d) => `"${dealFollowupPeriod(d.id, now)}"`).join(',');
+  for (let i = 0; i < due.length; i += 100) {
+    const periods = due.slice(i, i + 100).map((d) => `"${dealFollowupPeriod(d.id, now)}"`).join(',');
     const seen = await svc(`presence_plan_notices?kind=eq.deal_followup&period=in.(${periods})&select=period&limit=200`).catch(() => null);
     if (!seen || !seen.ok || !Array.isArray(seen.json)) return { nudged, task_nudges };
     for (const r of seen.json as Array<{ period?: string }>) nudgedThisWeek.add(String(r.period || ''));
   }
-  const settingsCache = new Map<string, AutomationSettings>();
-  for (const deal of quiet) {
-    if (nudgedThisWeek.has(dealFollowupPeriod(deal.id, now))) continue;
-    if (nudged >= limit) break;
-    const auto = await automationSettingsFor(deal.site_id, settingsCache);
-    if (!auto.deal_nudges) continue;
-    if (!dealNudgeDue(deal, Date.now(), auto.deal_nudge_days)) continue;
-    const siteQ = await svc(`presence_sites?id=eq.${deal.site_id}&select=client_id&limit=1`);
+  const todo = due.filter((d) => !nudgedThisWeek.has(dealFollowupPeriod(d.id, now))).slice(0, limit);
+  if (!todo.length) return { nudged, task_nudges };
+  const sites = [...new Set(todo.map((d) => d.site_id))];
+  const zones = await studioZones(sites);
+  const { readNextJobs } = await import('../agency/routes.ts');
+  for (const siteId of sites) {
+    const mine = todo.filter((d) => d.site_id === siteId);
+    const siteQ = await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
-    const title = deal.title || 'a deal';
-    const body = dealNudgeCopy(deal.stage, auto.deal_nudge_days);
-    const fresh = await raiseNotice({ siteId: deal.site_id, clientId, kind: 'deal_followup', period: dealFollowupPeriod(deal.id, Date.now()), headline: `Follow up on ${title}`, body });
-    if (fresh) {
-      nudged++;
-      // Parity with lead follow-ups: a quiet $5k proposal deserves at least the
-      // email a fresh $0 lead gets. Send-once (gated on the notice insert above).
-      try {
-        const base = appBase();
-        const brand = await loadEmailBrand(deal.site_id);
-        const safeBody = body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-        await emailOperator(deal.site_id, `Follow up on ${title}`, `<p>${safeBody}</p><p class="cta"><a href="${base}/pipeline.html?deal=${deal.id}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the deal →</a></p>`, 'deal_followup', undefined, { owner: deal.assigned_to, deal: deal.id }).catch(() => false);   // sales item 214: to the deal's owner; 351: waited for
-      } catch { /* the notice already carries it */ }
+    // where each one stands, by the rule its page uses; a read that fails says the plain sentence
+    const steps = new Map((await readNextJobs(siteId, localClock(zones.get(siteId), now).ymd, new Date(now).toISOString(), mine.map((d) => d.id)).catch(() => null) || []).map((s) => [s.deal_id, s]));
+    const days = (await automationSettingsFor(siteId, settingsCache)).deal_nudge_days;
+    const told: Array<{ deal: QuietDeal; title: string; body: string }> = [];
+    for (const deal of mine) {
+      const title = deal.title || 'a deal', body = dealNudgeCopy(steps.get(deal.id), days);
+      // one line a deal: last week's goes as this week's comes (a deal quiet for months had one a week)
+      const fresh = await raiseNotice({ siteId, clientId, kind: 'deal_followup', period: dealFollowupPeriod(deal.id, now), headline: `Follow up on ${title}`, body });
+      if (!fresh) continue;
+      nudged++; told.push({ deal, title, body });
+      await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.deal_followup&status=eq.active&period=like.${encodeURIComponent(dealFollowupPeriodPrefix(deal.id))}*&period=neq.${encodeURIComponent(dealFollowupPeriod(deal.id, now))}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
     }
+    if (!told.length) continue;
+    // Parity with lead follow-ups: a quiet $5k proposal deserves at least the
+    // email a fresh $0 lead gets. Send-once (gated on the notice insert above).
+    // Sales item 390: one email a person a run, listing theirs, never one a deal (old deals are read now too)
+    try {
+      const base = appBase();
+      const brand = await loadEmailBrand(siteId);
+      const safe = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+      const button = (href: string, label: string) => `<p class="cta"><a href="${href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${label} →</a></p>`;
+      // whose email each goes to, as emailOperator decides it (lib/team_owner.ts): a teammate's own to them, the
+      // rest together to the business's address, so nobody gets two
+      const { teammateAddress } = await import('../lib/team_owner.ts');
+      const byOwner = new Map<string, typeof told>();
+      for (const t of told) {
+        const o = String(t.deal.assigned_to || ''), k = o && (await teammateAddress(siteId, o, { money: true }).catch(() => null)) ? o : '';
+        byOwner.set(k, [...(byOwner.get(k) || []), t]);
+      }
+      for (const [owner, list] of byOwner) {
+        const one = list.length === 1 ? list[0] : null;
+        const html = one ? `<p>${safe(one.body)}</p>${button(`${base}/pipeline.html?deal=${one.deal.id}`, 'Open the deal')}`
+          : `<p>These deals have gone quiet:</p><ul>${list.map((t) => `<li><a href="${base}/pipeline.html?deal=${t.deal.id}">${safe(t.title)}</a>: ${safe(t.body)}</li>`).join('')}</ul>${button(`${base}/pipeline.html`, 'Open Pipeline')}`;
+        await emailOperator(siteId, one ? `Follow up on ${one.title}` : `${list.length} deals have gone quiet`, html, 'deal_followup', undefined, { owner: owner || list[0].deal.assigned_to || null, deal: list[0].deal.id }).catch(() => false);   // sales item 214: to the deal's owner
+      }
+    } catch { /* the notices already carry it */ }
   }
   return { nudged, task_nudges };
 }
@@ -1768,7 +1807,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       if (!morningYet(local)) continue;   // sales item 152: not before 9 in the studio's morning
       // sales items 167, 224: the late fee, once, N days after the due date, as a line with a fresh pay
       // link, and the client is told. Only from the read that can see a waived fee (APPLY-0297).
-      if (read === 0 && await addLateFee(inv, local.ymd, settingsCache).catch(() => false)) feeToldToday.add(String(inv.id));
+      if (read === 0 && await addLateFee(inv, local.ymd, settingsCache, nowMs).catch(() => false)) feeToldToday.add(String(inv.id));
       // Dec 13 2026 review, L03 #11 (sales item 341): the hold above lived in memory for one run, so the next run, an
       // hour later, sent the overdue reminder the same morning as the fee's email. The fee's own line says the day it
       // was added (the studio's day), and that day's reminder waits for the next
@@ -2247,15 +2286,22 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
   const to = new Date(Date.now() - 3 * 86400_000).toISOString();
   const base = appBase();
   let reminded = 0;
+  // sales item 390: the studio's own switch (Settings, Automations). Its documents are left out before anything is read
+  // for them, so the read is a wide one: a studio with it off never holds the places of the ones that have it on
+  const { docRemindersOn } = await import('../lib/doc_reminders.ts');
+  const wanted = new Map<string, boolean | null>();
   for (const kind of ['contract', 'proposal', 'estimate'] as const) {
     const table = kind === 'contract' ? 'presence_contracts' : kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
     // before APPLY-0145 the estimates read fails and that kind simply has nothing to remind
-    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc&limit=${limit}`);
+    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc,id.asc&limit=${Math.max(limit, 500)}`);
     const docs = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>;
-    const alreadyReminded = await docsReminded(docs.map((d) => String(d.id || '')));   // builder item 503: one read for the batch
+    const alreadyReminded = new Set<string>();   // builder item 503: one read for the batch (100 at a time)
+    for (let i = 0; i < docs.length; i += 100) for (const id of await docsReminded(docs.slice(i, i + 100).map((d) => String(d.id || '')))) alreadyReminded.add(id);
+    let tried = 0;
     for (const doc of docs) {
       if (alreadyReminded.has(String(doc.id).toLowerCase())) continue;   // reminded already: nothing left to read for it
       if (kind === 'estimate' && doc.expires_at && String(doc.expires_at) < new Date().toISOString()) continue;   // it can't be approved any more
+      if ((await docRemindersOn(doc.site_id, wanted)) !== true) continue;   // sales item 390: turned off, or couldn't be read (the next run asks again)
       // sales item 218: not one the studio reminded by hand, nor one a newer or a signed one replaced
       if (!(await (await import('../routes/documents_list.ts')).autoRemindOk(kind, doc))) continue;
       const siteQ = await svc(`presence_sites?id=eq.${doc.site_id}&select=client_id&limit=1`);
@@ -2271,6 +2317,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
         email = deal?.contact_id ? String((await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${doc.site_id}&select=email&limit=1`)).json?.[0]?.email || '') : '';
       } catch { gone = true; }
       if (gone) continue;
+      if (++tried > limit) break;   // this run's share
       const noticeBody = email
         ? `The ${what} has been out a few days, so we sent the client one gentle reminder with a fresh link. If it stays quiet, a personal note lands best.`
         : `The ${what} has been out a few days, but there's no client email on the deal — add one to the contact, or reach out personally.`;

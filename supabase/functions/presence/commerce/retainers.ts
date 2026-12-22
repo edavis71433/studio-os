@@ -16,6 +16,7 @@
 //     reminder, or entitlement read (all product=eq.presence) can ever see it.
 //
 // Pure cores up top (exhaustively unit-tested); the impure webhook sync below.
+import { centsSent, amountSays } from '../lib/amount.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
@@ -62,9 +63,9 @@ export function billingRailFor(md: Record<string, unknown> | null | undefined): 
 // ── validation ───────────────────────────────────────────────────────────────
 export interface RetainerInput { amount_cents: number; interval: RetainerInterval; }
 export function validateRetainerInput(amountCents: unknown, interval: unknown): { ok: true; value: RetainerInput } | { ok: false; error: string } {
-  const amt = Math.trunc(Number(amountCents));
-  if (!Number.isFinite(amt) || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
-  if (amt > 100_000_000) return { ok: false, error: 'That amount is over $1,000,000 — double-check it and try again.' };
+  const amt = centsSent(amountCents);   // builder item 996
+  if (amt === undefined) return { ok: false, error: amountSays() };
+  if (amt === null || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
   if (interval !== 'month' && interval !== 'year') return { ok: false, error: 'Choose monthly or annual billing.' };
   return { ok: true, value: { amount_cents: amt, interval } };
 }
@@ -222,11 +223,11 @@ export function retainerTwiceCopy(dealTitle: string, amountCents: number, interv
 /** What the client's portal shows of a retainer (sales item 117): the amount, how often,
  *  where it stands, its charges, and whether they can cancel it. Never a Stripe id. Pure. */
 export interface RetainerCharge { at: string; amount: number; id?: string; refunded?: number; refunded_at?: string | null; receipt_url?: string | null }   // sales item 174: a refunded charge says so and links its receipt (item 163)
-export function retainerPortalView(deal: { id: string; title?: unknown; retainer?: Partial<RetainerState> | null }, charges: RetainerCharge[]): Record<string, unknown> | null {
+export function retainerPortalView(deal: { id: string; title?: unknown; retainer?: Partial<RetainerState> | null }, charges: RetainerCharge[], unread = false): Record<string, unknown> | null {
   const r = deal?.retainer;
   if (!r || typeof r !== 'object' || !r.status) return null;
   const status = String(r.status);
-  if (status === 'canceled' && !charges.length) return null;   // set up and withdrawn before it ever charged: nothing of theirs to show
+  if (status === 'canceled' && !charges.length && !unread) return null;   // set up and withdrawn before it ever charged: nothing of theirs to show
   if (status === 'pending' && !r.checkout_url) return null;
   return {
     id: deal.id, name: String(deal.title || 'Retainer').slice(0, 200),
@@ -240,6 +241,7 @@ export function retainerPortalView(deal: { id: string; title?: unknown; retainer
     can_cancel: status === 'active' || status === 'past_due' || (Array.isArray(r.extra_subscription_ids) && r.extra_subscription_ids.length > 0),   // sales item 140: an approval that landed after a cancel still charges, and Cancel must stop it
     can_update_card: retainerCardFixable(r),   // sales item 129: Stripe's page for a new card
     charges: charges.slice(0, 24),
+    ...(unread ? { charges_unread: true } : {}),   // sales item 346: they couldn't be read, which isn't "none yet"
   };
 }
 

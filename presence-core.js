@@ -1186,7 +1186,7 @@ function editorAutosave(ed, read, patch, close, row) {
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
   ed._flush = flush; ed._close = close;
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
-  ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await flush()) close(); });
+  ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await ed._flush()) close(); });   // the card's own: a service's asks its booking's save too
 }
 // Builder item 442: Escape closed every inline editor at once, before its last field had saved
 // (a field only saves on its change event, which a browser may not send for a field removed with
@@ -2187,13 +2187,13 @@ function renderOfferings() {
 // a name, a price, the order and a removal reach the booking form when a version is published, never from a draft save.
 let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
-const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim());
-// Builder item 987: parseFloat made "1,200" one dollar and "$60" nothing, both under a green Saved. A box's one amount
-// ("$1,200", "1200", "95.50") in cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved
+const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim()) && bkPriceCents(t) <= 1e7;   // $100,000: a booking's price goes no higher (priceNo, routes/booking.ts)
+// Builder item 987: parseFloat made "1,200" one dollar and "$60" nothing, both under a green Saved. A box's one amount in
+// cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved. Item 996: read as everywhere (amount.js)
 function typedCents(inp) {
-  const s = inp.value.trim(), m = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d*)(\.\d{0,2})?$/.exec(s), good = !s || (!!m && /\d/.test(s));
-  boxWhy(inp, good ? "" : "Write one amount, like 60 or 1,200, or leave it empty for none.");
-  return !good ? undefined : s ? Math.round((m[1].replace(/,/g, "") + (m[2] || "")) * 100) : null;
+  const c = ddsAmount.cents(inp.value);
+  boxWhy(inp, c === undefined ? "Write one amount, like 60 or 1,200, or leave it empty for none." : "");
+  return c;
 }
 let WHY_N = 0;
 // beside the box (never inside its label, whose words are its name) until it is typed in again
@@ -2207,8 +2207,8 @@ function boxWhy(inp, why) {
   }
   fieldRefused(inp, inp.dataset.why, why);
 }
-// the server's own no about an amount goes there too
-const priceRefused = (err, inp, key) => !!inp && !!err && err.status === 422 && !!err.body && err.body.field === key && (boxWhy(inp, nice(err)), true);
+// the server's own no about an amount goes there too, while the box is on screen: said where nobody can see it, it was said to no one
+const priceRefused = (err, inp, key) => !!inp && !!inp.offsetParent && !!err && err.status === 422 && !!err.body && err.body.field === key && (boxWhy(inp, nice(err)), true);
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
 // ── Builder item 859: Book a visit's cards follow the service they were filled in from ──
 // A first draft and Add a page write each card once: from a booking service, its name, then its length and price; with
@@ -2393,9 +2393,9 @@ function dishLine(o, wash) {
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
-  row.addEventListener("click", () => {
+  row.addEventListener("click", async () => {
     const open = holder.querySelector(".editor");
-    if (open) { open.remove(); return; }
+    if (open) { if (await open._flush()) open.remove(); return; }
     holder.appendChild(dishEditor(o));
   });
   const line = el("div", "dishrow"); line.appendChild(row);
@@ -2432,16 +2432,12 @@ function dishEditor(o) {
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
   const bk = ed.querySelector("[data-book]");
-  if (bk) {
-    const more = ed.querySelector(".svc-book-more");
-    bk.addEventListener("change", async () => { bk.disabled = true; const done = await svcBook(o, bk.checked, ed); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
-    ed.querySelectorAll("[data-book-min],[data-book-price]").forEach((n) => n.addEventListener("change", () => { if (bk.checked) svcBook(o, true, ed); }));
-  }
   ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); if (await ed._flush()) renderOfferings(); }
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
+    if (!(await ed._flush())) return;
     try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
       Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
@@ -2450,7 +2446,25 @@ function dishEditor(o) {
     async (body) => {
       const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
       await svcCardFollows(o, was);   // builder item 859
-    }, () => { const bad = ed.isConnected && ed.querySelector("[aria-invalid]"); if (bad) bad.focus(); else renderOfferings(); }, { col: "offerings", id: o.id });
+    }, () => renderOfferings(), { col: "offerings", id: o.id });
+  // Builder item 996: the booking's length and price save by themselves as they change, and closing the card asked neither.
+  // Safari sends no "change" for a box taken away with the cursor in it, so a price typed and then Escape was gone without
+  // a word; and the server's no to one came after Done had closed the card. Every way to close it waits for that save
+  // now, sends what was never sent, and stays while the price is wrong or wasn't taken
+  if (bk) {
+    const more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._flush;
+    const at = () => min.value + "|" + (pb ? pb.value : "");
+    let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes)
+    const bookSave = (want) => { const s = sent = { at: at() }; return s.out = svcBook(o, want, ed).then((ok) => { s.out = null; if (ok) booked = s.at; return ok; }); };
+    const bookDone = () => (!bk.checked || at() === (sent.out ? sent.at : booked) ? sent.out || true : bookSave(true));
+    bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
+    [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
+    ed._flush = async () => {
+      const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
+      if (bad) bad.focus();
+      return ok && kept && !bad;
+    };
+  }
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
@@ -3379,9 +3393,9 @@ async function domainShop(panel) {
     const studio = (r.results || []).find((x) => x.cost_cents !== undefined);
     if (studio) {   // the studio's own price on top, said where it applies
       markupBox.hidden = false; markupBox.replaceChildren();
-      const mi = el("input"); mi.type = "number"; mi.min = "0"; mi.max = "1000"; mi.step = "1"; mi.value = String(Math.round((studio.markup_cents || 0) / 100)); mi.setAttribute("aria-label", "Your price on top, dollars a year");
+      const mk = studio.markup_cents || 0, mi = el("input"); mi.type = "text"; mi.inputMode = "decimal"; mi.autocomplete = "off"; mi.style.cssText = "flex:0 0 auto;width:110px;min-width:0"; mi.value = (mk / 100).toFixed(mk % 100 ? 2 : 0); mi.setAttribute("aria-label", "Your price on top, dollars a year");
       const ms = el("button", "textact", "Save your price on top"); ms.type = "button";
-      ms.addEventListener("click", async () => { ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: Math.round(Number(mi.value || 0) * 100) }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
+      ms.addEventListener("click", async () => { const m = ddsAmount.read(mi, { none: true, most: 100000, within: ".shop-markup" }); if (m === undefined) return; ms.disabled = true; try { await api("PUT", "/domains/shop/price", { markup_cents: m || 0 }); toast("Saved. Prices now include it."); row.requestSubmit(); } catch (err) { toast(nice(err), true); } ms.disabled = false; });
       markupBox.append(shopLine("Your price on top, a year:"), mi, ms);
     }
   });
@@ -4381,15 +4395,17 @@ const bkTzWords = (z) => BK_TZ_WORDS[z] || String(z || "").split("/").pop().repl
 const BK_ICSS = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;box-sizing:border-box";
 const BK_BTN = "padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer";
 let BK = { settings: null, types: [] };
-async function loadBookings() {
+async function loadBookings(again) {
   const wrap = $("bookingsWrap"); if (!wrap) return;
-  wrap.innerHTML = '<div class="loadline"><div class="lq">Loading bookings…</div><div class="shimmer"></div></div>';
+  const up = again === true && wrap.querySelector(".card");   // builder item 969: read again, the page that is up stays until the new one is in
+  if (!up) wrap.innerHTML = '<div class="loadline"><div class="lq">Loading bookings…</div><div class="shimmer"></div></div>';
   try {
     const [s, t, a] = await Promise.all([api("GET", "/bookings/settings"), api("GET", "/bookings/types"), api("GET", "/bookings/appointments")]);
     BK.settings = s.data || {}; BK.types = (t.data && t.data.types) || [];
     wrap.innerHTML = "";
     renderBookings(wrap, (a.data && a.data.appointments) || [], (a.data && Number(a.data.more)) || 0);
   } catch (err) {
+    if (up) return toast(nice(err), true);
     wrap.innerHTML = "";
     const box = el("div", "card"); box.style.cssText = "padding:18px;border:1px solid var(--line,#eee);border-radius:12px";
     box.appendChild(el("p", null, err.status === 503
@@ -4397,6 +4413,17 @@ async function loadBookings() {
       : nice(err)));
     wrap.appendChild(box);
   }
+}
+// Builder item 969 (F837): a press changes its own row, where it stands, with the keyboard on it (booking-extras.js put).
+// Every Save and Confirm drew the whole page again from "Loading bookings…", which went back to the top.
+const bkPut = (how, ...x) => loadBookingExtras().then((m) => m.put[how](...x)).catch(() => loadBookings(true));
+// The keyboard goes to a button and the page goes with it: when a tall form closes, Safari stays at the page's foot with the button above the screen.
+const bkLand = (n) => { n.focus(); requestAnimationFrame(() => { const r = n.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; if (mid < 64 || mid > innerHeight - ($("dock").offsetHeight ? 88 : 0)) n.scrollIntoView({ block: "center" }); }); };   // a phone has a bar at the foot
+const bkGiven = (r) => (r && r.data && r.data.appointment) || {};   // the booking as it stands now, in an answer
+// a refusal that says how the booking stands (somebody else was a moment before): its row says so too
+function bkTold(err, row) {
+  const a = bkGiven(err && err.body); if (!a.id) return false;
+  toast(nice(err), true); bkPut("appt", a, row); return true;
 }
 function bkCard(title, sub) {
   const c = el("div", "card"); c.style.cssText = "padding:18px 20px;border:1px solid var(--line,#eee);border-radius:12px;margin-bottom:18px";
@@ -4608,124 +4635,40 @@ function renderBookings(wrap, appts, more = 0) {
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
   // builder item 555: a health practice's visitors pick a visit by its length, and its bookings keep no service name or note
   if (BK.settings && BK.settings.health_practice) c3.appendChild(el("p", "hint", "Your site is a health practice’s, so visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.")).id = "bkHealthLine";
-  const list = el("div"); list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
-  if (!BK.types.length) list.appendChild(el("p", "hint", "No services yet — add your first below."));
+  const list = el("div"); list.id = "bkTypes"; list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
+  if (!BK.types.length) list.appendChild(bkNone());
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
-  c3.appendChild(list);
-  // builder item 567: the services the site already lists, not yet bookable, offered with their words filled in
-  const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
-  const linked = new Set(BK.types.map((t) => t.offering_id).filter(Boolean));   // builder item 740
-  const fromSite = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !linked.has(o.id) && !booked.has(String(o.name).trim().toLowerCase()));
-  if (fromSite.length) c3.appendChild(bkFromSite(fromSite));
-  c3.appendChild(bkServiceAdd());
+  c3.append(list, ...bkFromSite(), bkServiceAdd());
   wrap.appendChild(c3);
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
   const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
-  const alist = el("div"); alist.style.cssText = "display:grid;gap:10px";
-  // builder item 657: it said "once your site is live and a service is set up" on a live site with a service
-  const bkLive = siteIsLive(), bkServices = BK.types.length > 0;
-  if (!appts.length) alist.appendChild(el("p", "hint", "Nothing booked yet. " + (bkLive && bkServices ? "Bookings customers make on your site appear here." : bkServices ? "Once your site is live, bookings appear here." : bkLive ? "Once a service is set up, bookings appear here." : "Once your site is live and a service is set up, bookings appear here.")));
+  const alist = el("div"); alist.id = "bkUpcoming"; alist.style.cssText = "display:grid;gap:10px";
+  if (!appts.length) alist.appendChild(bkNone(true));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
   // builder item 745: the list shows the next 100; say how many come after them
   if (more > 0) alist.appendChild(el("p", "hint", "And " + more + " more after these. They show here as these pass."));
-  if (BK.types.length) c4.appendChild(bkAddBooking());   // builder item 544: a booking taken by phone
   c4.appendChild(alist);
   wrap.appendChild(c4);
   // builder item 893: the ones that have been, and how each went (booking-extras.js past)
   const c5 = bkCard("Past appointments", "Say how each one went. Nothing is sent to the customer, and you can change it."); c5.id = "bkPast"; c5.tabIndex = -1;
   c5.hidden = true; wrap.appendChild(c5);   // shown once its list is in
-  loadBookingExtras().then((m) => m.past(c5, { call: api, info: (a) => bkApptInfo(a, true), when: bkWhenLabel, toast, nice, asks: s.review_asks === true }))
+  loadBookingExtras().then((m) => { m.put.adding(alist); return m.past(c5, { call: api, info: (a) => bkApptInfo(a, true), when: bkWhenLabel, toast, nice, asks: s.review_asks === true }); })
     .catch(() => { c5.appendChild(el("p", "hint", "Your past appointments didn’t load. Reload the page to try again.")); c5.hidden = false; });
 }
-// ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
-// The diary offered times already taken by phone, and moving a booking meant cancelling it and
-// asking the customer to book again. Any time may be chosen, inside the online hours or not; the
-// server refuses one on top of another booking or a busy time on the owner's calendar. The looks
-// are the #bookingsWrap .bk-* classes in presence.css.
-function bkDayTime(slot) {
-  const box = el("div", "bk-when");
-  const d = el("input", "bk-fld bk-day"); d.type = "date"; d.setAttribute("aria-label", "Day");
-  const t = el("input", "bk-fld bk-time"); t.type = "time"; t.step = "300"; t.setAttribute("aria-label", "Time");
-  if (slot) { d.value = String(slot).slice(0, 10); t.value = String(slot).slice(11, 16); }
-  box.append(d, t);
-  return { box, value: () => (d.value && t.value ? d.value + "T" + t.value : ""), focus: () => d.focus() };
-}
-function bkAddBooking() {
-  const add = el("button", "bk-add-booking", "＋ Add a booking"); add.type = "button"; add.setAttribute("aria-expanded", "false");
-  const holder = el("div");
-  const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a booking"; add.setAttribute("aria-expanded", "false"); };
-  add.addEventListener("click", () => {
-    if (holder.firstChild) { close(); return; }
-    add.textContent = "Close"; add.setAttribute("aria-expanded", "true");
-    const f = el("form", "bk-new-booking"); f.noValidate = true;
-    const lab = (words, input) => { const l = el("label", "bk-lab"); l.append(el("span", null, words), input); return l; };
-    const type = el("select", "bk-fld bk-type");
-    BK.types.forEach((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; type.appendChild(o); });
-    const when = bkDayTime("");
-    const name = el("input", "bk-fld bk-name"); name.autocomplete = "off"; name.maxLength = 120;
-    const email = el("input", "bk-fld bk-email"); email.type = "email"; email.maxLength = 254;
-    const phone = el("input", "bk-fld bk-phone"); phone.type = "tel"; phone.maxLength = 40;
-    const note = el("input", "bk-fld bk-new-note"); note.maxLength = 1000;
-    const tellRow = el("label", "bk-tellrow");
-    const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = true;
-    tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
-    const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
-    const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
-    const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
-    // builder item 828: a health practice's bookings keep no note (item 555), so its form asks for none
-    const health = !!(BK.settings && BK.settings.health_practice);
-    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), ...(health ? [] : [lab("Note (optional)", note)]), tellRow, say, save);
-    f.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const slot = when.value();
-      if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
-      if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
-      save.disabled = true; say.textContent = "";
-      try {
-        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
-        toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
-        loadBookings();
-      } catch (err) { say.textContent = nice(err); save.disabled = false; }
-    });
-    holder.appendChild(f); type.focus();
-  });
-  const box = el("div"); box.append(add, holder); return box;
-}
-function bkMoveForm(a, row) {
-  const f = el("form", "bk-move"); f.noValidate = true;
-  const when = bkDayTime(a.slot_start_local || a.when);
-  const hasMail = !!String(a.customer_email || "").trim();
-  const tellRow = el("label", "bk-tellrow");
-  const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = hasMail; tell.disabled = !hasMail;
-  tellRow.append(tell, el("span", null, hasMail ? "Email them the new time" : "They left no email, so let them know yourself"));
-  const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
-  const acts = el("div", "bk-acts");
-  const save = el("button", "bk-btn bk-btn-go", "Move booking"); save.type = "submit";
-  const keep = el("button", "bk-btn bk-btn-tap", "Keep the time"); keep.type = "button";
-  acts.append(save, keep);
-  f.append(when.box, tellRow, say, acts);
-  keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
-  f.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const slot = when.value();
-    if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
-    save.disabled = true; say.textContent = "";
-    try {
-      const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
-      toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
-      loadBookings();
-    } catch (err) { say.textContent = nice(err); save.disabled = false; }
-  });
-  return { f, focus: () => when.focus() };
+// What an empty list says: of services, or of bookings to come
+function bkNone(appts) {
+  // builder item 657: it said "once your site is live and a service is set up" on a live site with a service
+  const live = siteIsLive(), some = BK.types.length > 0;
+  return el("p", "hint bk-none", !appts ? "No services yet — add your first below." : "Nothing booked yet. " + (live && some ? "Bookings customers make on your site appear here." : some ? "Once your site is live, bookings appear here." : live ? "Once a service is set up, bookings appear here." : "Once your site is live and a service is set up, bookings appear here."));
 }
 // Bump ?v= whenever booking-extras.js changes: browsers keep a .js file for a day.
 let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=5";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=6";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4764,13 +4707,14 @@ function bkServiceRow(t) {
   info.appendChild(el("div", "hint", meta)).style.margin = "2px 0 0";
   // builder item 740: one services list. Its name, price and order come from the service on the site's list
   if (t.offering_id) { const on = el("div", "hint bk-on-list"); on.style.margin = "2px 0 0"; on.appendChild(document.createTextNode("On your services list: its name, a plain price and its order follow it there when you publish. ")); const a = el("button", "textact", "Open it"); a.type = "button"; a.addEventListener("click", () => go("offerings")); on.appendChild(a); info.appendChild(on); }
+  if (t.price_cents > 0 && t.deposit_cents > t.price_cents) info.appendChild(el("div", "hint bk-dep-over", "The deposit is more than the price. Press Edit to change it.")).style.margin = "2px 0 0";   // builder item 996: a publish can bring a lower price
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 631: Cancel puts the row back as it was, with Edit to press again
-  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) e.focus(); })));
+  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) bkLand(e); })));
   del.addEventListener("click", async () => {
     if (!(await askYes("Remove “" + t.name + "”? Existing appointments keep their details.", { ok: "Remove", danger: true }))) return;
-    try { await api("DELETE", "/bookings/types/" + t.id); toast("Service removed"); loadBookings(); }
+    try { await api("DELETE", "/bookings/types/" + t.id); toast("Service removed"); bkPut("gone", t, row); }
     catch (err) { toast(nice(err), true); }
   });
   row.append(info, edit, del); return row;
@@ -4805,6 +4749,7 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
     const body = { name: name.value.trim(), duration_min: +dur.value || 30, description: desc.value.trim() };
     const cents = typedCents(price), dc = typedCents(depAmt) || null, bad = box.querySelector("[aria-invalid]");   // builder item 987
     if (bad) { bad.focus(); return; }
+    if (cents && dc > cents) { boxWhy(depAmt, "The deposit can’t be more than the price."); depAmt.focus(); return; }   // builder item 996
     if (cents != null) body.price_cents = cents;
     const pv = pay.value.trim(); if (pv !== ((t && t.pay_url) || "")) body.pay_url = pv;   // item 312: sent only when changed, so an emptied box clears it
     // item 312, part two: the deposit and its rule, sent only when changed
@@ -4821,11 +4766,11 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
       const o = t && t.offering_id ? (S.offerings || []).find((x) => x.id === t.offering_id) : null;
       const f = await bkCardsFollow(t ? [bkCardMove(t, o, bkTypeOf(r), o, BK.types)] : []);
       toast("Saved" + (f.said ? "." + f.said : ""), f.failed);
-      await loadBookings();
-      const at = document.querySelector('[data-type="' + (bkTypeOf(r) || {}).id + '"] > button'); if (at) at.focus();   // drawn again from its top: back to the service just saved
+      if (!t) onCancel(box);   // ＋ Add a service: its form is put away, the keyboard on the button that opened it
+      bkPut("types", [bkTypeOf(r)], t && box);
     } catch (err) {
       save.disabled = false;
-      if (priceRefused(err, price, "price_cents")) price.focus(); else if (priceRefused(err, depAmt, "deposit_cents")) depAmt.focus(); else toast(nice(err), true);
+      if (priceRefused(err, price, "price_cents")) price.focus(); else if (priceRefused(err, depAmt, "deposit_cents")) depAmt.focus(); else { toast(nice(err), true); save.focus(); }
     }
   });
   const payField = el("div"); payField.className = "bk-pay-field"; payField.append(bkField("Pay link (optional)", pay), payNote);
@@ -4845,11 +4790,12 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
 // services and their prices, so each was typed again. Each one the site lists and Bookings doesn't
 // is offered here: Use this opens the form with its name, price and words filled in and 60 minutes
 // to check; Add them all adds every one at 60 minutes. The price comes over only when the service's
-// price is one amount ("$75", "From $65"); a range or words leave the box for the owner.
+// price is one amount ("$75", "$5k"), or has one number among its words and that has a $ ("From $65"): "$5k" was $5 and
+// "Free, 30 minutes" $30. Anything else leaves the box for the owner.
 const BK_DEFAULT_MIN = 60;
 function bkPriceCents(text) {
-  const nums = String(text || "").replace(/,(?=\d{3}\b)/g, "").match(/\d+(?:\.\d{1,2})?/g) || [];
-  return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
+  const all = ddsAmount.cents(text), n = all === undefined ? String(text).match(/\$?\s*(?:\d[\d,]*)?\.?\d+\w*/g) || [] : [];
+  return all ?? (n.length === 1 && n[0][0] === "$" ? ddsAmount.cents(n[0]) ?? null : null);
 }
 function bkFromOffering(o) {
   const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200), offering_id: o.id };   // builder item 740: one services list
@@ -4865,11 +4811,18 @@ async function bkMakeBookable(b, more) {
   catch (err) { if (err && err.status === 503) { const { offering_id: _o, ...plain } = b; return api("POST", "/bookings/types", plain); } throw err; }
   const id = r && r.data && r.data.type && r.data.type.id;
   const { offering_id: _o, name: _n, duration_min: _d, price_cents: _p, ...rest } = b;
-  // its place in the order stays the service's: a save that names none would put it first
-  if (more && id && Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null)) await api("PATCH", "/bookings/types/" + id, { ...rest, name: r.data.type.name, duration_min: r.data.type.duration_min, ...(Number.isInteger(r.data.type.sort_order) ? { sort_order: r.data.type.sort_order } : {}), ...(b.price_cents != null ? { price_cents: b.price_cents } : r.data.type.price_cents != null ? { price_cents: r.data.type.price_cents } : {}) });
+  // its place in the order stays the service's: a save that names none would put it first. Builder item 996: the link takes the list's
+  // plain price, so another one typed in this form was gone under "Saved"
+  const p = b.price_cents ?? null;
+  if (more && id && (p !== (r.data.type.price_cents ?? null) || Object.keys(rest).some((k) => rest[k] !== "" && rest[k] != null))) { const a = await api("PATCH", "/bookings/types/" + id, { ...rest, name: r.data.type.name, duration_min: r.data.type.duration_min, ...(Number.isInteger(r.data.type.sort_order) ? { sort_order: r.data.type.sort_order } : {}), price_cents: p }); if ((bkTypeOf(a) || {}).id) r = a; }
   return r;
 }
-function bkFromSite(offs) {
+// The services the site already lists, not yet bookable, offered with their words filled in: [the box], or [] with none left
+function bkFromSite() {
+  const booked = new Set(BK.types.map((t) => String(t.name || "").trim().toLowerCase()));
+  const linked = new Set(BK.types.map((t) => t.offering_id).filter(Boolean));   // builder item 740
+  const offs = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim() && !linked.has(o.id) && !booked.has(String(o.name).trim().toLowerCase()));
+  if (!offs.length) return [];
   const box = el("div"); box.id = "bkFromSite"; box.style.cssText = "display:grid;gap:8px;margin:0 0 12px;padding:12px;border:1px dashed var(--line,#ddd);border-radius:10px";
   const head = el("div"); head.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap";
   head.appendChild(el("div", "hint", offs.length === 1 ? "Your site already lists this service. Use it, and check how long it takes." : "Your site already lists these services. Use one, and check how long it takes, or add them all.")).style.margin = "0";
@@ -4877,33 +4830,33 @@ function bkFromSite(offs) {
     const all = el("button", null, "Add them all at " + BK_DEFAULT_MIN + " minutes"); all.type = "button"; all.style.cssText = BK_BTN;
     all.addEventListener("click", async () => {
       all.disabled = true; all.textContent = "Adding…";
-      const added = []; let bad = null;
-      try { for (const o of offs) added.push(bkCardMove(null, o, bkTypeOf(await bkMakeBookable(bkFromOffering(o))), o)); } catch (err) { bad = err; }
+      const added = [], made = []; let bad = null;
+      try { for (const o of offs) { const t = bkTypeOf(await bkMakeBookable(bkFromOffering(o))); made.push(t); added.push(bkCardMove(null, o, t, o)); } } catch (err) { bad = err; }
       const f = await bkCardsFollow(added, true);   // builder item 859: one write for all their cards
       if (bad) toast((added.length ? added.length + " added, then: " : "") + nice(bad) + f.said, true);
       else toast(added.length + " services added at " + BK_DEFAULT_MIN + " minutes each. Change any one with Edit." + f.said, f.failed);
-      loadBookings();
+      bkPut("types", made, box);
     });
     head.appendChild(all);
   }
   box.appendChild(head);
   offs.forEach((o) => {
-    const row = el("div"); row.className = "bk-from"; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
+    const row = el("div"); row.className = "bk-from"; row.dataset.of = o.id; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
     const info = el("div"); info.style.cssText = "flex:1;min-width:160px";
     info.appendChild(el("div", null, o.name)).style.cssText = "font-weight:600";
     if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
     const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
     use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
-    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); use.focus(); }); row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); bkLand(use); }); f.dataset.of = o.id; row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
     row.append(info, use); box.appendChild(row);
   });
-  return box;
+  return [box];
 }
 function bkServiceAdd() {
   const add = el("button", null, "＋ Add a service"); add.style.cssText = "background:none;border:none;color:var(--plum,#5b3fa0);font:inherit;font-weight:600;cursor:pointer;padding:4px 0";
   const holder = el("div");
   const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a service"; };
-  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); add.focus(); })); add.textContent = "Close"; } });
+  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); bkLand(add); })); add.textContent = "Close"; } });
   const box = el("div"); box.append(add, holder); return box;
 }
 // "2026-10-20T14:30" → "Tue, Oct 20 · 2:30 PM" (the row used to print the raw timestamp)
@@ -4930,21 +4883,21 @@ function bkApptInfo(a, past) {
   return info;
 }
 function bkApptRow(a) {
-  const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px";
+  const row = el("div"); row.bk = a; row.style.cssText = "display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px";
   const info = bkApptInfo(a), noMail = !String(a.customer_email || "").trim();
-  const badge = el("span", null, a.status === "pending" ? "Waiting for you" : a.status === "confirmed" ? "Confirmed" : a.status === "held" ? "Paying the deposit" : a.status);
+  const badge = el("span", null, { pending: "Waiting for you", confirmed: "Confirmed", held: "Paying the deposit", canceled: "Canceled", completed: "They came", no_show: "No-show" }[a.status] || a.status);
   badge.style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;" + (a.status === "pending" ? "background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)" : a.status === "confirmed" ? "background:var(--sage-soft,#dcfce7);color:var(--sage,#166534)" : "background:color-mix(in srgb,var(--ink,#1b1525) 8%,transparent);color:var(--soft,#555)");
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px";
   if (a.status === "pending") {
     const conf = el("button", null, "Confirm"); conf.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    conf.addEventListener("click", async () => { conf.disabled = true; try { await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); loadBookings(); } catch (err) { toast(nice(err), true); conf.disabled = false; } });
+    conf.addEventListener("click", async () => { conf.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/confirm"); toast(noMail ? "Confirmed. They left no email, so let them know yourself." : "Confirmed — the customer was emailed"); bkPut("appt", bkGiven(r), row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); conf.disabled = false; conf.focus(); } });
     acts.appendChild(conf);
   }
   // builder item 544: an upcoming booking can be moved to another time
   if (a.status === "pending" || a.status === "confirmed") {
     const mv = el("button", "bk-move-btn bk-btn", "Move"); mv.type = "button";
     mv.setAttribute("aria-label", "Move the booking for " + (a.customer_name || "this customer"));
-    mv.addEventListener("click", () => { const open = row.querySelector(".bk-move"); if (open) { open.remove(); return; } const m = bkMoveForm(a, row); row.appendChild(m.f); m.focus(); });
+    mv.addEventListener("click", () => bkPut("move", a, row));
     acts.appendChild(mv);
   }
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
@@ -4952,8 +4905,8 @@ function bkApptRow(a) {
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
     : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full."
     : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
-  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); loadBookings(); } catch (err) { toast(nice(err), true); canc.disabled = false; } });
-  acts.appendChild(canc);
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); bkPut("appt", bkGiven(r), row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
+  if (/^(pending|confirmed|held)$/.test(a.status)) acts.appendChild(canc); else row.tabIndex = -1;   // it's over: said, with nothing left to press
   row.append(info, badge, acts); return row;
 }
 
@@ -11997,7 +11950,7 @@ async function undoStep(rec, dir) {
 async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
-  else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(); }
+  else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(true); }
   else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
   else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {

@@ -1387,7 +1387,7 @@
     (items || []).forEach(function (t) { if (!t || !t.due) return; if (t.due < today) late.push(t); else if (t.due === today) now.push(t); });
     return { late: late.length, today: now.length, items: late.concat(now) };
   }
-  window.ddsDueOf = dueOf;   // read by tests
+  window.ddsDueOf = dueOf;
   // the studio's own book: inside a client the read goes without the client, as Create's do
   function bookApi(path, opts) { return window.ddsApi(path, Object.assign({}, opts || {}, CTX && CTX.scope && CTX.scope.site_id ? { scope: '' } : {})); }
   function dueKey() { return 'dds-due:' + (ctxUid || '-') + ':' + (CTX && CTX.scope ? '-' : (scopeId() || '-')); }
@@ -1533,16 +1533,22 @@
     if (!CTX || !CTX.is_agency || isReviewerCtx()) return false;
     return (CTX.nav || []).some(function (s) { return s.key === 'pipeline' || (s.items || []).some(function (i) { return i && i.key === 'pipeline'; }); });
   }
+  // amount.js reads its boxes for money (builder item 996): it comes first, so Create is never there without it
   var createP = null;
-  function loadCreate() {
-    if (window.ddsCreate) return Promise.resolve(window.ddsCreate);
-    if (!createP) createP = new Promise(function (resolve, reject) {
+  function addScript(src, name) {
+    return window[name] ? Promise.resolve(window[name]) : new Promise(function (resolve, reject) {
       var sc = document.createElement('script');
-      sc.src = '/create.js'; sc.async = true;
-      sc.onload = function () { if (window.ddsCreate) resolve(window.ddsCreate); else { createP = null; reject(new Error('create')); } };
-      sc.onerror = function () { createP = null; sc.remove(); reject(new Error('create')); };
+      sc.src = src; sc.async = true;
+      sc.onload = function () { if (window[name]) resolve(window[name]); else reject(new Error(name)); };
+      sc.onerror = function () { sc.remove(); reject(new Error(name)); };
       document.head.appendChild(sc);
     });
+  }
+  function loadCreate() {
+    if (!createP) {
+      createP = addScript('/amount.js', 'ddsAmount').then(function () { return addScript('/create.js', 'ddsCreate'); });
+      createP.catch(function () { createP = null; });
+    }
     return createP;
   }
   // viaKey: opened from the keyboard, so the menu's first job takes focus (a tap leaves no ring)
@@ -2771,7 +2777,6 @@
       return false;
     });
   }
-  window.ddsOpenAsk = openAsk;   // a page's own "Ask for help" link opens the same helper
   // today's "How do I…?" panel, opened (never toggled shut), asked the question when there is one
   function showHelp(q, opener) {
     if (!(help && help.classList.contains('open'))) togglePanel();
@@ -3395,7 +3400,6 @@
     document.body.appendChild(bar); attachDismiss(bar, key);
     return true;
   };
-  window.ddsScanHints = scanHints;
 
   // ── Builder item 612: "seen" kept on the account ──────────────────────────────
   // A tip that was shown, and the welcome tour once finished or skipped, stay seen on every

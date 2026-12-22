@@ -967,6 +967,7 @@ async function askCorrectedDeposit(next,conId,agree){
   const n=next;if(!n||n.contract_id!==conId)return true;
   const title=n.corrected!==false?'Send the corrected agreement?':'Send this agreement?';
   if(n.mint&&n.fresh)return await ddsConfirm({title,text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
+  if(n.open&&n.none)return await ddsConfirm({title,text:'This agreement asks for no deposit, and the deposit request already open, '+money(n.open.amount_cents)+', stays open. They are asked to pay it when they sign. If they shouldn’t, choose Not now and void it first.',yes:'Send it as it is',no:'Not now'});
   if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title,text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then '+(n.fresh_after_void||n.corrected!==false?'send: a fresh one is made from the new price.':'request the new amount yourself before you send.'),yes:'Send it as it is',no:'Not now'});
   return true;
 }

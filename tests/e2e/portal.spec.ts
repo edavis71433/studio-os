@@ -2313,6 +2313,20 @@ test.describe('PS2 — Invoices on the Documents shelf (B1, item 179 part four)'
     expect(overflow).toBeLessThanOrEqual(0);
   });
 
+  // sales item 346: a retainer that couldn't be read was left out without a word, and its charges read as none
+  test('a retainer, or its charges, that couldn’t be read says so', async ({ page }) => {
+    await installApp(page, { api: { ...CLIENT_API, '/client/billing': { data: { billing_type: 'service', invoices: [], retainers: [], retainers_unread: true, summary: { open_count: 0, paid_count: 0 } } } } });
+    await page.goto('/client.html#documents');
+    await expect(page.locator('#shelf .fload')).toHaveText('We couldn’t check for a retainer just now — please try again in a moment.');
+    await expect(page.locator('#shelf')).not.toContainText('No invoices yet');
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await installApp(page, { api: retApi([{ ...RETAINER, charges: [], charges_unread: true }], []) });
+    await page.goto('/client.html?again=1#documents');
+    const card = page.locator('#main .retcard');
+    await expect(card.locator('.fload')).toHaveText('We couldn’t load its charges just now — please try again in a moment.');
+    await expect(card.getByRole('button', { name: 'Cancel retainer' })).toBeVisible();
+  });
+
   // sales item 262: their studio ended the work together, and the retainer stops at the period's end
   test('a retainer set to end says when it ends, and shows no next charge', async ({ page }) => {
     await installApp(page, { api: retApi([{ ...RETAINER, next_charge: null, ends_at: '2026-12-01T00:00:00Z' }]) });

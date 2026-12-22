@@ -43,6 +43,7 @@ globalThis.fetch = async (url, init = {}) => {
   return pg(url, init);
 };
 const RI = await import('../../supabase/functions/presence/routes/recurring_invoices.ts');
+const WS = await import('../../supabase/functions/presence/routes/workspace.ts');
 const R = await import('../../supabase/functions/presence/lib/recurring_invoices.ts');
 
 let pass = 0, fail = 0;
@@ -305,6 +306,35 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
   onLink = (id) => Object.assign(invoices().find((x) => x.id === id), { stripe_url: `https://pay.example.test/${id}`, stripe_payment_link_id: `plink_${id}` });   // another run was given the same link and saved it first
   await RI.runRecurringInvoices(); onLink = null;
   ok('9: another run saved that very link first: it stays on', off() === 0 && !!invoices()[0].stripe_url, JSON.stringify(stripe.map((x) => x.path)));
+}
+
+// ═══ 10. its payment link can't be made or kept: the studio is told, once ═══
+{
+  const told = () => (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'deal_followup' && String(n.period).startsWith('recurlink:'));
+  const run = () => RI.runRecurringInvoices();
+  for (const [what, off] of [['the database refuses the link', (v) => { linkRefused = v; }], ['Stripe is down', (v) => { stripeDown = v; }]]) {
+    world({ presence_recurring_invoices: [schedule()] });
+    off(true); await run();
+    ok(`10: ${what}, once: nobody is told, the next run may well send it`, told().length === 0);
+    await run(); await run(); await run(); off(false);
+    const n = told()[0];
+    ok(`10: ${what}, again and again: one line in Needs you, which opens that deal's Billing`, told().length === 1 && n.status === 'active' && n.period === `recurlink:${DEAL}:${S1}:${day(-1)}` && /hasn’t gone out to Blue Finch Café/.test(n.headline) && WS.noticeHrefFor(n) === `/pipeline.html?deal=${DEAL}&dtab=billing`, JSON.stringify(told()));
+    ok(`10: ${what}: still one invoice, its date kept, nothing emailed`, invoices().length === 1 && sched().next_on === day(-1) && mail.length === 0);
+    const r = await run();
+    ok(`10: ${what}, then it works: the same invoice goes out once and the line goes`, r.sent === 1 && invoices().length === 1 && mail.length === 1 && told().length === 0 && sched().next_on > TODAY, JSON.stringify([r, told()]));
+  }
+  for (const a of ['skip', 'stop', 'pause']) {
+    world({ presence_recurring_invoices: [schedule()] });
+    linkRefused = true; await run(); await run(); linkRefused = false;
+    const before = told().length; await act(S1, a);
+    ok(`10: ${a} takes the line down`, before === 1 && told().length === 0, JSON.stringify([before, told()]));
+  }
+  // the studio's own Send on that invoice: the schedule moves on, nothing goes twice, and the line goes
+  world({ presence_recurring_invoices: [schedule()] });
+  linkRefused = true; await run(); await run(); linkRefused = false;
+  Object.assign(invoices()[0], { stripe_url: 'https://pay.example.test/own', stripe_payment_link_id: 'plink_own' }); await run();
+  ok('10: sent by hand meanwhile: no second email, the schedule moves on and the line goes', mail.length === 0 && invoices().length === 1 && sched().next_on > TODAY && told().length === 0);
+  ok('10: an invoice email that didn’t go out opens that deal’s Billing too, where Send is', WS.noticeHrefFor({ kind: 'deal_followup', period: `recuremail:${DEAL}:${S1}:${day(-1)}` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`);
 }
 
 console.log(`\n════ RECURRING INVOICES (routes + sweep): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

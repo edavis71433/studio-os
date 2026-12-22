@@ -81,7 +81,7 @@ function clean(s: string): string {
   return out.trim();
 }
 
-type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
+type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true; say?: string };
 // Item 72: a JSON field's limits. Without them a 40 MB pages list was stored and then re-read
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
@@ -194,7 +194,7 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   invoice_reminders_asked: { kind: 'bool' },   // sales item 166 (0249): asked once, whichever way it was answered
   // sales items 167, 168 (0250): the "On every invoice" card: how else to pay, a tax number, the next number, the late fee
   invoice_pay_other: { max: 600 }, invoice_tax_id: { max: 80 }, invoice_tax_rate: { kind: 'rate', max: 30 }, invoice_number_start: { kind: 'int', min: 1, max: 999999 },
-  late_fee_mode: { max: 8 }, late_fee_value: { kind: 'int', min: 0, max: 1000000 }, late_fee_days: { kind: 'int', min: 1, max: 90 },
+  late_fee_mode: { max: 8 }, late_fee_value: { kind: 'int', min: 0, max: 1000000, say: 'Write one amount up to $10,000, like 60 or 1,200.' }, late_fee_days: { kind: 'int', min: 1, max: 90 },
   // sales item 88 (0176): who signs agreements for the studio — added beside the client's signature
   signs_as_name: { max: 120 }, signs_as_title: { max: 80 },
   mailing_address: { kind: 'mailing', max: 200 },   // builder item 531 (0333): the street address or P.O. box at the foot of marketing email
@@ -272,9 +272,9 @@ function validateFields(payload: Record<string, unknown>, spec: Record<string, F
       if (m && !mailingLooksFull(m)) { errors.push({ field: key, plain: true, message: 'Add the street address or P.O. box, with the town, state and ZIP.' }); continue; }
       cleanBody[key] = m || null; fields.push(key); continue;
     }
-    if (rule.kind === 'int') { const n = Number(v); if (!Number.isFinite(n)) { errors.push({ field: key, message: `${key} must be a number.` }); continue; } const t = Math.trunc(n); if ((rule.min !== undefined && t < rule.min) || (rule.max !== undefined && t > rule.max)) { errors.push({ field: key, message: `${key} must be between ${rule.min ?? '…'} and ${rule.max ?? '…'}.` }); continue; } cleanBody[key] = t; fields.push(key); continue; }
     // builder item 839: a percent with up to three decimals; blank is off
     if (rule.kind === 'rate') { const blank = v === null || String(v).trim() === ''; const n = blank ? 0 : Math.round(Number(v) * 1000) / 1000; if (!Number.isFinite(n) || n < 0 || n > (rule.max ?? 100)) { errors.push({ field: key, message: `Enter a rate from 0 to ${rule.max ?? 100}, like 9.5.`, plain: true }); continue; } cleanBody[key] = n; fields.push(key); continue; }
+    if (rule.kind === 'int') { const n = Number(v); if (!Number.isFinite(n)) { errors.push(rule.say ? { field: key, plain: true, message: rule.say } : { field: key, message: `${key} must be a number.` }); continue; } const t = Math.trunc(n); if ((rule.min !== undefined && t < rule.min) || (rule.max !== undefined && t > rule.max)) { errors.push(rule.say ? { field: key, plain: true, message: rule.say } : { field: key, message: `${key} must be between ${rule.min ?? '…'} and ${rule.max ?? '…'}.` }); continue; } cleanBody[key] = t; fields.push(key); continue; }
     if (rule.kind === 'uuid') { if (v === null || v === '') { cleanBody[key] = null; fields.push(key); continue; } if (!UUID_RE.test(String(v))) { errors.push({ field: key, message: `${key} isn’t a valid reference.` }); continue; } cleanBody[key] = v; fields.push(key); continue; }
     if (rule.kind === 'json') {
       const problem = rule.json ? jsonFieldProblem(v, rule.json) : null;

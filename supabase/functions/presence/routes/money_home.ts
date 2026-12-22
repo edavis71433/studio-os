@@ -53,15 +53,15 @@ export async function handleMoneyHome(req: Request, site: SiteRow, principal: Pr
   if (seesStripeBooks(principal) && stripeConfigured()) {
     const local = localClock(tz || undefined, Date.now());
     const month = local.ymd.slice(0, 7);
-    const start = Math.floor(Date.parse(month + '-01T00:00:00Z') / 1000) - 12 * 3600;   // the studio's month, with a day's grace at its edges
-    const nowSec = Math.floor(Date.now() / 1000);
-    const kept = stripKept.get(month);
+    const start = Math.floor(Date.parse(month + '-01T00:00:00Z') / 1000) - 14 * 3600;   // before the month starts in any zone; stripeStrip keeps the studio's own month (sales item 411)
+    const nowSec = Math.floor(Date.now() / 1000), key = `${month} ${tz}`;
+    const kept = stripKept.get(key);
     if (kept && Date.now() - kept.at < STRIPE_STRIP_KEEP_MS) stripe = kept.strip;
     else try {
       const [bts, pos] = await Promise.all([listPaymentBalanceTransactions(start, nowSec + DAY, 10), listPayouts(start, nowSec + 45 * DAY, 3)]);
-      stripe = stripeStrip(month, bts.data, pos.data, nowSec, bts.more || pos.more);
+      stripe = stripeStrip(month, bts.data, pos.data, nowSec, bts.more || pos.more, tz);
       if (stripKept.size > 24) stripKept.clear();
-      stripKept.set(month, { at: Date.now(), strip: stripe });
+      stripKept.set(key, { at: Date.now(), strip: stripe });
     } catch (e) {
       stripeFailed = true;
       stripeError = e instanceof StripeError ? e.code : 'no_answer';   // e.g. more_permissions_required; stripeReq logged Stripe's words

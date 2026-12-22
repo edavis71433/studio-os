@@ -20,6 +20,7 @@ import { tableMissing } from '../lib/table_missing.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { centsSent, amountSays } from '../lib/amount.ts';   // builder item 996
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const COLS = 'id,site_id,deal_id,customer_client_id,label,amount_cents,spent_on,receipt_media_id,bill,invoice_id,note,created_at,updated_at';
@@ -37,6 +38,11 @@ export async function unbilledCosts(siteId: string, dealId: string): Promise<Cos
   if (!r) return null;
   if (!r.ok) return tableMissing(r) ? [] : null;
   return costRows(rows(r));
+}
+/** The costs riding on one invoice (sales item 398: replaced, they go on the new one). Null when they couldn't be read. */
+export async function costsOn(siteId: string, invoiceId: string): Promise<CostRow[] | null> {
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&invoice_id=eq.${invoiceId}&deleted_at=is.null&select=id,label,amount_cents,spent_on&order=spent_on.asc,created_at.asc&limit=200`).catch(() => null);
+  return !r ? null : r.ok ? costRows(rows(r)) : tableMissing(r) ? [] : null;
 }
 /** A deal's costs for its own page, in one read: what waits for the next invoice, and what each invoice carries.
  *  Null when they couldn't be read (the page says so). */
@@ -111,7 +117,7 @@ export async function costsOnInvoice(siteId: string, invoiceId: string): Promise
 export function validateCost(b: any, todayYmd: string, partial = false): { ok: true; value: Record<string, unknown> } | { ok: false; message: string } {
   const out: Record<string, unknown> = {};
   if (b?.label !== undefined || !partial) { const label = tidy(b?.label, 200); if (!label) return { ok: false, message: 'Say what the cost was for.' }; out.label = label; }
-  if (b?.amount_cents !== undefined || !partial) { const c = Math.round(Number(b?.amount_cents)); if (!Number.isFinite(c) || c < 1) return { ok: false, message: 'Enter what it cost.' }; if (c > 100_000_000) return { ok: false, message: 'That amount is over $1,000,000. Double-check it.' }; out.amount_cents = c; }
+  if (b?.amount_cents !== undefined || !partial) { const c = centsSent(b?.amount_cents); if (c === undefined) return { ok: false, message: amountSays() }; if (!c) return { ok: false, message: 'Enter what it cost.' }; out.amount_cents = c; }
   if (b?.spent_on !== undefined || !partial) { const on = String(b?.spent_on || todayYmd).trim(); if (!YMD.test(on) || !Number.isFinite(Date.parse(on + 'T12:00:00Z'))) return { ok: false, message: 'Enter the day you paid it.' }; if (on > todayYmd) return { ok: false, message: 'The day can’t be in the future.' }; out.spent_on = on; }
   if (b?.bill !== undefined) out.bill = b.bill !== false;
   if (b?.receipt_media_id !== undefined) { const m = b.receipt_media_id === null || b.receipt_media_id === '' ? null : String(b.receipt_media_id); if (m && !UUID_RE.test(m)) return { ok: false, message: 'That receipt isn’t one of your files.' }; out.receipt_media_id = m; }

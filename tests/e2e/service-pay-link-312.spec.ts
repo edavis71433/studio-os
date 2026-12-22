@@ -77,8 +77,10 @@ test.describe('a service’s pay link, in the owner’s Bookings view (item 312)
     await form.getByRole('button', { name: 'Save' }).click();
     await expect.poll(() => patches.length).toBe(1);
     expect(patches[0]).not.toHaveProperty('pay_url');   // the link wasn't touched: left as it is
+    await expect(form).toHaveCount(0);   // the answer is in and its row is back: the first Edit is this service's again, not the next one's
     await rows.getByRole('button', { name: 'Edit' }).first().click();
     form = page.locator('#view-bookings .bk-sform');
+    await expect(form.getByLabel('Pay link (optional)')).toHaveValue(PAY);   // the next Edit still knows it
     refuse = true;
     await form.getByLabel('Pay link (optional)').fill('http://pay.example/haircut');
     await form.getByRole('button', { name: 'Save' }).click();

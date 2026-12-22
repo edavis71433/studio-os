@@ -40,6 +40,8 @@ sales-pipeline    110048  pipeline.html deal-path.js agreement-kit.js
 sales-record       76172  crm.html sales-ai.js
 # sales-record-time: the Log time card (sales 199), fetched after the page is drawn.
 sales-record-time   3300  customer-time.js
+# sales-record-owner: who gets the invoices after a site changed hands (sales 421), fetched only when there's something to ask.
+sales-record-owner  1600  new-owner.js
 # sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
 # (sales 253, 255); sales tax on Invoices (builder 839).
 sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html
@@ -54,4 +56,7 @@ portal             98326  client.html portal.html backup-codes.js sign-in-said.j
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
 shared             72084  shell.js shell.css shell-kit.js fonts/brand.css
 shared-scripts     33913  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
+# The reading of a typed amount (builder item 996): the six pages with a box for money name it, and the shell loads it
+# before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
+typed-amounts       1280  amount.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js

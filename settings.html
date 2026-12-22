@@ -357,7 +357,7 @@
   .fs.ok::before{content:"";width:13px;height:13px;flex:0 0 auto;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
   .fs.bad{color:var(--bad)}
   .fs .again{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-  @media (pointer:coarse){.fs .again{min-height:32px}}
+  @media (pointer:coarse){.fs .again{min-height:44px}}
   .flab{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;margin-bottom:var(--dds-s1,4px)}
   .form2 .flab label{margin:0}
   .flab .wl{margin:0}
@@ -856,20 +856,32 @@
     <div class="swrow" id="row-exp">
       <button type="button" class="sw" role="switch" id="sw-exp" aria-checked="false" aria-labelledby="sw-exp-l"></button>
       <div class="t"><b id="sw-exp-l">Remind them a week before a proposal or estimate runs out</b><span class="fs" id="fs-row-exp" role="status"></span>
-        <div class="how">A proposal is good for 30 days after you send it, an estimate until the date you set. One note with a fresh link, never on the day another reminder went, and never for a proposal you replaced.</div>
+        <div class="how">A proposal or an estimate is good for 30 days after you send it. One note with a fresh link, never on the day another reminder went, and never for a proposal you replaced.</div>
         <div class="say"><span class="lbl">What they’ll read</span><span id="say-exp">A quick note: your proposal for Website refresh is good until December 11. Here’s the link if you’d like another look.</span></div></div>
     </div>
     <div class="swrow" id="row-deal">
       <button type="button" class="sw" role="switch" id="sw-deal" aria-checked="false" aria-labelledby="sw-deal-l"></button>
       <div class="t"><b id="sw-deal-l">Nudge me when a deal has had no next step for <input type="number" id="n-deal" min="1" max="90" value="3" aria-label="Quiet days before a nudge"> days</b><span class="fs" id="fs-row-deal" role="status"></span>
-        <div class="how">An open deal with no edit, no logged contact and nothing scheduled for that long rings your bell and emails you — once a week while it stays quiet.</div>
-        <div class="say"><span class="lbl">What you’ll read</span><span id="say-deal">This deal has had no next step for 3 days — a quick follow-up keeps it moving.</span></div></div>
+        <div class="how">An open deal with no edit, no logged contact and nothing scheduled for that long rings your bell and emails you, once a week for as long as it stays quiet. It says where the deal stands.</div>
+        <div class="say"><span class="lbl">What you’ll read</span><span id="say-deal">Nothing has happened on this deal for 3 days. The proposal is with them. They haven’t opened it yet. You’ll be told when they answer. A short note from you can help.</span></div></div>
     </div>
     <div class="swrow" id="row-rev">
       <button type="button" class="sw" role="switch" id="sw-rev" aria-checked="false" aria-labelledby="sw-rev-l"></button>
       <div class="t"><b id="sw-rev-l">Ask for a review <input type="number" id="n-rev" min="1" max="90" value="3" aria-label="Days after a project is done"> days after a project is done</b><span class="fs" id="fs-row-rev" role="status"></span>
         <div class="how">When you mark a project complete, its client gets one email <span id="n-rev-echo">3</span> days later with a link to your review page — the same email as a request you send by hand. Once per project. Every client is asked, whatever they said in the quick survey: asking only happy clients breaks Google’s rules on reviews.</div>
         <div class="say"><span class="lbl">What they’ll read</span><span id="say-rev">Thanks for choosing us. If you have a moment, we’d love a quick review — it really helps.</span></div></div>
+    </div>
+    <!-- sales item 390: what already goes by itself, said here, with a switch for the one about documents -->
+    <h3 class="rp-h" id="autoAlready">Already goes by itself</h3>
+    <div class="swrow" id="row-doc">
+      <button type="button" class="sw" role="switch" id="sw-doc" aria-checked="true" aria-labelledby="sw-doc-l" aria-disabled="true"></button>
+      <div class="t"><b id="sw-doc-l">Remind them once about a proposal, agreement or estimate</b><span class="fs" id="fs-row-doc" role="status"></span>
+        <div class="how" id="docHow">If it’s still waiting for their answer after 3 days, they get one email with a fresh link. Not if you reminded them yourself, or sent a newer one.</div>
+        <div class="say"><span class="lbl">What they’ll read</span><span>Just a gentle reminder: your proposal is ready whenever you are. Here’s a fresh link — take your time, nothing is final until you decide.</span></div></div>
+    </div>
+    <div class="swrow" id="row-proj">
+      <div class="t"><b>Remind them about what a project needs from them</b>
+        <div class="how">A to-do, a questionnaire or an approval with no date: after 3 days, and once more after 7. An approval with a date: the day before, then 1, 3 and 7 days after it. To stop the ones with no date for one client, open them and choose Client portal in Settings.</div></div>
     </div>
   </section>
   <!-- builder list item 191: two-step sign-in (Figma B1 off, B3 on; the set-up sheet B2 and the code before
@@ -884,7 +896,7 @@
       <div class="full"><div class="flab"><label for="f-payother">Other ways to pay <span class="muted">(optional)</span></label><span class="fs" id="fs-f-payother" role="status"></span></div><textarea id="f-payother" maxlength="600" rows="2" placeholder="e.g. Zelle: pay@yourstudio.com · Checks to Your Studio, 12 Main St" aria-describedby="fs-f-payother"></textarea>
         <div class="how">Clients see this under the card button, with the invoice number to quote. One way per line, or separate them with a dot.</div></div>
       <div><div class="flab"><label for="f-taxid">Tax or licence number <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxid" role="status"></span></div><input id="f-taxid" maxlength="80" placeholder="e.g. EIN 12-3456789" aria-describedby="fs-f-taxid"></div>
-      <div id="taxRateBox" hidden><div class="flab"><label for="f-taxrate">Sales tax rate, % <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxrate" role="status"></span></div><input id="f-taxrate" type="number" min="0" max="30" step="0.001" inputmode="decimal" placeholder="Off" aria-describedby="fs-f-taxrate taxRateHow"></div>
+      <div id="taxRateBox" hidden><div class="flab"><label for="f-taxrate">Sales tax rate, % <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxrate" role="status"></span></div><input id="f-taxrate" inputmode="decimal" autocomplete="off" placeholder="Off" aria-describedby="fs-f-taxrate taxRateHow"></div>
       <div class="full how" id="taxRateHow" hidden>Blank is off. With a rate, you tick which lines it covers on each invoice. Ask your accountant what you need to tax.</div>
       <div><div class="flab"><label for="f-nextno">Next invoice number</label><span class="fs" id="fs-f-nextno" role="status"></span></div><input id="f-nextno" type="number" min="1" max="999999" step="1" placeholder="e.g. 1043" aria-describedby="fs-f-nextno"></div>
       <div class="full how">Set this once when moving from another tool: the next invoice takes this number, and the count carries on from it. Numbers already given never change.</div>
@@ -958,7 +970,7 @@
 </div>
 <script src="/fresh-code.js?v=792"></script>
 <script src="/backup-codes.js?v=694b"></script>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -1902,7 +1914,7 @@ function paintRecipes() {
   $('recipes').innerHTML = list.map((r) => { const on = r.on(st); return `<div class="recipe" role="listitem" data-recipe="${esc(r.key)}"${on ? ' data-on="1"' : ''}><b>${esc(r.title)}</b><span class="rl">${esc(typeof r.line === 'function' ? r.line(st) : r.line)}</span><span class="ra">${on ? '<span class="ron">On</span><button type="button" class="rgo" data-recipe-go="' + esc(r.key) + '">Change it</button>' : '<button type="button" class="btn sm primary" data-recipe-on="' + esc(r.key) + '">Turn on</button>'}</span></div>`; }).join('');
 }
 function goRow(id) { const row = $(id); if (!row) return; row.scrollIntoView({ behavior: 'auto', block: 'center' }); row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); const sw = row.querySelector('.sw'); if (sw) sw.focus({ preventScroll: true }); }
-const dealNudgeSentence = (n) => `This deal has had no next step for ${n === 1 ? 'a day' : n + ' days'} — a quick follow-up keeps it moving.`;   // mirrors commerce/lifecycle.ts dealNudgeCopy (qualified)
+const dealNudgeSentence = (n) => `Nothing has happened on this deal for ${n === 1 ? 'a day' : n + ' days'}. The proposal is with them. They haven’t opened it yet. You’ll be told when they answer. A short note from you can help.`;   // mirrors commerce/lifecycle.ts dealNudgeCopy, for a proposal not opened yet
 function paintAutomations() {
   const st = SETTINGS || {};
   // a repaint after one save must never clobber the field the owner is typing in, nor
@@ -1925,6 +1937,7 @@ function paintAutomations() {
   paintRecipes();
   // inside a client only their website's two rows; the studio's book stays out
   $('automations').querySelectorAll('.swrow').forEach((row) => { row.hidden = inClient() && !row.hasAttribute('data-scoped'); });
+  $('autoAlready').hidden = inClient();
   $('autoHint').textContent = inClient() ? 'What ' + possessive(scopeName() || 'this client') + ' website sends when someone writes in. Changes save as you go.' : 'Ready-made recipes, and the switches behind them. Changes save as you go.';
   const nRev = Number(st.review_request_after_days) >= 1 ? Math.trunc(Number(st.review_request_after_days)) : 3;
   setVal('n-rev', String(nRev), 'review_request_after_days'); if (echoes('n-rev', 'review_request_after_days')) $('n-rev-echo').textContent = String(nRev);
@@ -1937,6 +1950,7 @@ function paintAutomations() {
   $('automations').hidden = false;
   if (inClient()) return;   // the studio's own sections stay out of a client's settings
   $('stages').hidden = false;
+  loadDocReminder();
   paintInvoiceCard();   // sales items 167, 168
   loadStageNames();
   loadMenu();
@@ -2342,15 +2356,10 @@ let MENU_ASKED = false;   // finding C19: once per open, not again after every a
 let GOALAI = null, GOAL_MONTH = null, GOAL_BUSY = false, GOAL_SAVES = 0;
 const usd0 = (c) => ddsMoney(Math.round((Number(c) || 0) / 100) * 100);   // whole dollars on purpose (a summary line), in the shell's one money format
 const localDay = () => ddsDate.ymd();   // today, on this device: 'YYYY-MM-DD'
-function goalCentsOf(v) {   // "$8,000" or "8000.50" → cents; empty → null; anything else → NaN
-  const t = String(v || '').replace(/[$,\s]/g, '');
-  if (!t) return null;
-  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : NaN;
-}
 function paintGoalEx() {
   const el = $('goalEx'); if (!el) return;
-  const c = goalCentsOf($('goalAmt').value);
-  if (!GOAL_MONTH || !c) { el.textContent = c ? '' : 'No goal yet, so Home and Pipeline show none.'; return; }
+  const c = ddsAmount.cents($('goalAmt').value);   // builder item 996: the one reading, for every amount in the app
+  if (!GOAL_MONTH || !c) { el.textContent = c ? (GOAL_MONTH === false ? 'We couldn’t count what you won this month just now.' : '') : 'No goal yet, so Home and Pipeline show none.'; return; }
   const won = GOAL_MONTH.won, exp = GOAL_MONTH.expected, left = Math.max(0, c - won - exp);
   el.textContent = `This month so far: ${usd0(won)} won · ${usd0(exp)} still expected · ${usd0(left)} left to find`;
 }
@@ -2380,7 +2389,7 @@ async function loadGoalAi() {
   // sales item 359: the part shows once its read is in, like the other studio parts (only its row in the list showed it)
   const sec = $('goal'); if (sec && hasCap('configure')) sec.hidden = false;
   const sd = s && s.ok && s.body && s.body.data;
-  if (sd) GOAL_MONTH = { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
+  if (sd) GOAL_MONTH = sd.won_month === null ? false : { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
   if (!r || !r.ok || !r.body || !r.body.data) { $('goalAmt').disabled = true; $('aiWriting').disabled = true; $('sw-aihelp').setAttribute('aria-disabled', 'true'); $('goalEx').textContent = (r && r.body && r.body.message) || 'The goal and AI help couldn’t load just now. Refresh to try again.'; return; }
   if (saves !== GOAL_SAVES) return;
   GOALAI = r.body.data; paintGoalAi();
@@ -2400,8 +2409,8 @@ async function saveGoalAi(patch, slot, again) {
   amt.addEventListener('input', paintGoalEx);
   // builder item 165: the goal saves when you leave its box (or press Enter); no Save button
   const saveGoal = async () => {
-    const c = goalCentsOf(amt.value), slot = fsSlot('goal');
-    if (Number.isNaN(c)) { markBad(amt, true); saidFailed(slot, null, 'Enter the goal in dollars, like 8,000'); return; }
+    const c = ddsAmount.cents(amt.value), slot = fsSlot('goal');
+    if (c === undefined) { markBad(amt, true); saidFailed(slot, null, 'Enter the goal in dollars, like 8,000'); return; }
     if (GOALAI && (GOALAI.goal_cents || 0) === (c || 0) && amt.getAttribute('aria-invalid') !== 'true') return;   // nothing changed
     while (GOAL_BUSY) await new Promise((r) => setTimeout(r, 120));
     saidNothing(slot);
@@ -3171,6 +3180,25 @@ function paintStageNames(d) {
     if (labels[k]) { const c = $('sc-' + k), st = $('st-' + k); if (c) c.setAttribute('aria-label', 'Chance a deal at ' + labels[k] + ' closes, in percent'); if (st) st.setAttribute('aria-label', 'Stale after days — ' + labels[k]); }
   }
 }
+// ── sales item 390: the one reminder about a document out three days (GET/PUT /sales/auto-reminders) ──
+let DOC_REMIND_ASKED = false;
+async function loadDocReminder() {
+  if (DOC_REMIND_ASKED) return; DOC_REMIND_ASKED = true;
+  const b = $('sw-doc'), r = await api('/sales/auto-reminders').catch(() => null);
+  const got = r && r.ok && r.body && r.body.data;
+  if (!got || typeof got.documents !== 'boolean') { DOC_REMIND_ASKED = false; saidFailed(fsSlot('row-doc'), () => { saidNothing(fsSlot('row-doc')); return loadDocReminder(); }, 'Couldn’t load'); return; }
+  b.setAttribute('aria-checked', got.documents ? 'true' : 'false'); b.removeAttribute('aria-disabled');
+}
+async function saveDocReminder() {
+  const b = $('sw-doc'), slot = fsSlot('row-doc'), want = b.getAttribute('aria-checked') !== 'true';
+  if (b.getAttribute('aria-disabled') === 'true') return;
+  b.setAttribute('aria-checked', want ? 'true' : 'false'); b.setAttribute('aria-disabled', 'true'); saidNothing(slot);
+  const r = await api('/sales/auto-reminders', 'PUT', { documents: want });
+  b.removeAttribute('aria-disabled');
+  if (r.ok) { saidSaved(slot); return; }
+  b.setAttribute('aria-checked', want ? 'false' : 'true');
+  saidRefused(slot, r, saveDocReminder);
+}
 async function loadStageNames() {
   if (STAGE_NAMES_ASKED) return; STAGE_NAMES_ASKED = true;
   const r = await api('/sales/stages').catch(() => null);
@@ -3337,7 +3365,7 @@ function paintInvoiceCard() {
 function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
-  $('f-taxrate').addEventListener('change', () => { const el = $('f-taxrate'), raw = el.value.trim(), n = raw ? Math.round(Number(raw) * 1000) / 1000 : 0; if (el.validity.badInput || !Number.isFinite(n) || n < 0 || n > 30) { markBad(el, true); saidFailed(fsSlot('f-taxrate'), null, 'Enter a rate from 0 to 30, like 9.5.'); return; } markBad(el, false); saveAutomation({ invoice_tax_rate: n }, null, fsSlot('f-taxrate'), 'invoice_tax_rate').then((ok) => { if (!ok) markBad(el, true); }); });
+  $('f-taxrate').addEventListener('change', () => { const el = $('f-taxrate'), pct = ddsAmount.percent(el.value), n = pct === undefined ? NaN : Math.round((pct || 0) * 1000) / 1000; /* builder item 996: read as every percent is; blank is off */ if (!(n <= 30)) { markBad(el, true); saidFailed(fsSlot('f-taxrate'), null, 'Enter a rate from 0 to 30, like 9.5.'); return; } markBad(el, false); saveAutomation({ invoice_tax_rate: n }, null, fsSlot('f-taxrate'), 'invoice_tax_rate').then((ok) => { if (!ok) markBad(el, true); }); });
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
   // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
   // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
@@ -3346,16 +3374,20 @@ function wireInvoiceCard() {
   const turn = () => { FEE_WAITING--; return feeNow(); };
   const fee = () => { FEE_WAITING++; feeQ = feeQ.then(turn, turn); return feeQ; };
   const feeNow = () => {
-    const mode = $('f-latemode').value; const raw = String($('f-latevalue').value || '').replace(/[^0-9.]/g, ''); const days = Math.trunc(Number($('f-latedays').value));
+    const box = $('f-latevalue'), days = Math.trunc(Number($('f-latedays').value)); let mode = $('f-latemode').value;
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
-      const v = mode === 'flat' ? Math.round(parseFloat(raw || '0') * 100) : Number(raw || '0');
+      // builder item 996: read the one way (amount.js ddsAmount). A sign says the kind and the menu follows it: "10%" under
+      // "A flat amount" was saved as a $10 fee, and "60 to 80" as $6,080
+      const got = ddsAmount.either(box.value, mode), v = got && got.value, no = (words) => { markBad(box, true); saidFailed(fsSlot('f-latevalue'), null, words); };
+      const kind = got ? (got.mode === 'percent' ? 'percent' : 'flat') : mode;
+      if (kind !== mode) { mode = patch.late_fee_mode = $('f-latemode').value = kind; box.placeholder = kind === 'percent' ? '5' : '25.00'; $('lateHow').textContent = LATE_WORDS[kind]; }
       // Dec 13 2026 review, 26 #3 and 04 #9: a percent is kept whole, so 1.5 saved as 1 and 2.5 as 2 under
       // a Saved tick (and 0.5 as 0, no fee at all). A part of a percent is now refused out loud
-      if (mode === 'percent' && raw && Number.isFinite(v) && !Number.isInteger(v)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, 'Use a whole percent, like 2 or 5. A part of a percent can’t be kept.'); return; }
+      if (mode === 'percent' && got && !Number.isInteger(v)) { no('Use a whole percent, like 2 or 5. A part of a percent can’t be kept.'); return; }
       // sales item 333: a typed 0 is a value it can keep (the server allows 0; a $0 fee adds nothing); an empty box, a
       // non-number or a percent over 100 is still refused
-      if (!raw || !(v >= 0) || (mode === 'percent' && v > 100)) { markBad($('f-latevalue'), true); saidFailed(fsSlot('f-latevalue'), null, mode === 'percent' ? 'Enter a percent from 0 to 100.' : 'Enter the fee amount.'); return; }
+      if (!got) { no(mode === 'percent' ? 'Enter a percent from 0 to 100.' : got === null ? 'Enter the fee amount.' : 'Write one amount, like 60 or 1,200.'); return; }
       patch.late_fee_value = v;
       patch.late_fee_days = Number.isFinite(days) && days >= 1 && days <= 90 ? days : 7;
     }
@@ -3381,6 +3413,7 @@ function wireAutomations() {
   // item 165: the row's own place for the tick (fs-row-ack …), under its title
   const rowSlot = (el) => { const row = el && el.closest('.swrow'); return row ? fsSlot('row-' + row.id.replace(/^row-/, '')) : null; };
   const flip = (id, key) => { const b = $(id); b.addEventListener('click', () => { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', on ? 'true' : 'false'); saveAutomation({ [key]: on }, () => b.setAttribute('aria-checked', on ? 'false' : 'true'), rowSlot(b)); }); };   // the undo only serves C4's "couldn't load" refusal
+  $('sw-doc').addEventListener('click', saveDocReminder);   // sales item 390
   flip('sw-ack', 'auto_ack_enquiries'); flip('sw-inv', 'invoice_reminders'); flip('sw-deal', 'deal_nudges'); flip('sw-rev', 'review_requests');
   flip('sw-fu', 'enquiry_followups'); flip('sw-inv2', 'invoice_overdue_repeat'); flip('sw-exp', 'quote_expiry_reminders');   // item 87
   // item 87: the owner's own words save when the box is left; blank keeps the standard words

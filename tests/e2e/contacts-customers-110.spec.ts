@@ -180,6 +180,19 @@ test.describe('Customers: the preview reads again after Refresh (item 110, K2)',
   });
 });
 
+test('sales item 403: invoices that couldn’t be matched to a customer are said beside the count, and go once they can', async ({ page }) => {
+  let unsure = true;
+  await installApp(page, { api: CUST_API });
+  await page.route('**/functions/v1/presence/sales/receivables**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { items: [], paid: [], total_cents: 0, overdue_cents: 0, unsure } }) }));
+  await page.goto('/customers.html');
+  const head = page.locator('header.dds-ph');
+  await expect(head).toContainText('2 customers · Some invoices couldn’t be matched to a customer just now, so these amounts may be short');
+  unsure = false;
+  await page.locator('#refreshBtn').click();
+  await expect(head).not.toContainText('couldn’t be matched');
+  await expect(head).toContainText('2 customers');
+});
+
 test.describe('Customers › People past 100 (item 110, K4 and K6)', () => {
   test('Not yet asks the server for its people and their count', async ({ page }) => {
     await installApp(page, { api: CUST_API });
