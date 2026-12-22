@@ -110,6 +110,18 @@ for (const slug of TEMPLATES) {
   ok(`[${slug}] the number in the same-day sentence is underlined, not told by its colour alone`, textOf(link) === '(818) 555-0199' && /underline/.test(line), line);
 }
 
+// ═══ The rule of 966 in a table: a price or a word in a cell stays whole; only an address may wrap, where it is written to ═══
+{
+  const table = (headers, rows) => ({ type: 'table', title: 'Prices', headers, rows }), box = (page) => page.all.find((e) => e.classes.has('table-wrap')).attrs;
+  const two = await draw('atelier', [table(['Who', 'Email'], [['Reservations & events', 'reservations@golden-lantern.example'], ['Phone', '(818) 555-0199']])]);
+  const cells = two.all.filter((e) => e.tag === 'td' && inside(e, 'table-wrap')), long = cells.find((e) => textOf(e).includes('@'));
+  ok('a table’s cells say what was typed', cells.map(textOf).join('|') === 'Reservations & events|reservations@golden-lantern.example|Phone|(818) 555-0199', cells.map(textOf).join('|'));
+  ok('a long address may wrap after an @, a dot or a dash, and nothing shorter is touched', long.nodes.map((n) => (typeof n === 'string' ? n : `<${n.tag}>`)).join('') === 'reservations@<wbr>golden-<wbr>lantern.<wbr>example' && cells.filter((e) => e !== long).every((e) => !e.children.length), long.nodes.map((n) => (typeof n === 'string' ? n : `<${n.tag}>`)).join(''));
+  ok('a table of two columns has no tab stop: it fits', !('tabindex' in box(two)), JSON.stringify(box(two)));
+  const four = box(await draw('atelier', [table(['Service', 'Small', 'Medium', 'Large'], [['Wash', '$120', '$180', '$240']])]));
+  ok('a wider one, which may scroll, has a tab stop and a name', four.tabindex === '0' && four.role === 'group' && four['aria-label'] === 'Prices', JSON.stringify(four));
+}
+
 const bad = results.filter((r) => !r).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
 if (bad) Deno.exit(1);

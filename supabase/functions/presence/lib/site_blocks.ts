@@ -1430,6 +1430,10 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
 /** Builder item 959: what a strip that scrolls sideways needs to be moved with the keyboard: a tab stop, as Safari gives
  *  a box that scrolls none of its own, and a name to be read out when the keyboard lands on it (the slideshow has both). */
 const stripKeys = (name: string, attr: (s: string) => string): string => ` tabindex="0" role="group" aria-label="${attr(name)}"`;
+/** Builder item 966, in a table's cell: every word stays whole, so only one longer than words are (an email or web address)
+ *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore. The words themselves never change. */
+const cellWords = (t: string, esc: (s: string) => string): string =>
+  t.split(/(\s+)/).map((w) => (w.length > 20 ? esc(w).replace(/([@./_-])(?=.)/g, '$1<wbr>') : esc(w))).join('');
 /** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
  *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
 const figureEms = (v: string): number => {
@@ -2372,8 +2376,8 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
       }
       case 'table': {   // a simple data table; the wrapper scrolls it horizontally on phones
         const head = b.headers.length ? `<thead><tr>${b.headers.map((hd, i) => `<th scope="col"${dds(`headers.${i}`)}>${esc(hd)}</th>`).join('')}</tr></thead>` : '';
-        const body = `<tbody>${b.rows.map((r, ri2) => `<tr>${r.map((c, ci) => `<td${dds(`rows.${ri2}.${ci}`)}>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-        html = `<section class="block wrap block-table">${b.title ? h2(b.title, '', 'title') : ''}<div class="table-wrap"><table class="site-table">${head}${body}</table></div></section>`;
+        const body = `<tbody>${b.rows.map((r, ri2) => `<tr>${r.map((c, ci) => `<td${dds(`rows.${ri2}.${ci}`)}>${cellWords(c, esc)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+        html = `<section class="block wrap block-table">${b.title ? h2(b.title, '', 'title') : ''}<div class="table-wrap"${(b.headers.length || b.rows[0].length) > 2 ? stripKeys(b.title || 'Table', attr) : ''}><table class="site-table">${head}${body}</table></div></section>`;
         break;
       }
       case 'spotlight': {   // a prominent highlight band — eyebrow + heading + prose + optional button
@@ -2886,7 +2890,9 @@ ${EDGE_CSS}
 .block-linklist ul.linklist a{display:inline-block;padding:8px 0;color:var(--accent-dark,var(--accent));text-decoration:none;border-bottom:1px solid transparent}
 .block-linklist ul.linklist a:hover{border-bottom-color:var(--accent)}
 .block-table .table-wrap{overflow-x:auto;margin-top:12px;-webkit-overflow-scrolling:touch}
-table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem}
+/* builder item 966: a word or a price in a cell stays whole, so a table too wide for a phone scrolls in its own box, where
+   it used to squeeze "$120" into "$12" over "0" (its section's words may break anywhere) */
+table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem;overflow-wrap:break-word}
 table.site-table th,table.site-table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 table.site-table thead th{font-weight:700;color:var(--ink);border-bottom:2px solid var(--line)}
 table.site-table tbody tr:last-child td{border-bottom:none}

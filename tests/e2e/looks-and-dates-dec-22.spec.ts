@@ -181,13 +181,44 @@ test.describe('builder 967: every town’s pill can be seen', { tag: '@layout' }
   });
 });
 
+// The same rule broke "$120" into "$12" and "0" in a table: its words could break anywhere too, so it squeezed instead of scrolling.
+test.describe('builder 966, in a table: words and prices stay whole on a phone', { tag: '@layout' }, () => {
+  const TABLES = [
+    { title: 'By service', headers: ['Service', 'Price'], rows: [['Full detail inside and out, wax and polish, engine bay, headlights and trim', '$1,250'], ['Wash', '$45']] },
+    { title: 'By size', headers: ['Service', 'Small', 'Medium', 'Large'], rows: [['Deep cleaning', '$120', '$180', '$240'], ['Move out', '$220', '$310', '$1,250']] },
+    { title: 'By day', headers: ['Service', 'Small', 'Medium', 'Large', 'Saturday', 'Appointment'], rows: [['Deep cleaning', '$120', '$180', '$240', 'By request', 'Recommended']] },
+    { title: 'Who to write to', headers: ['Who', 'Email'], rows: [['Reservations', 'reservations@golden-lantern.example']] }].map((t) => ({ type: 'table', ...t }));
+  for (const design of DESIGNS) test(`on a client’s page [${design}]`, async ({ page }) => {
+    await designPage(page, design, TABLES);
+    for (const width of [320, 360, 375, 390, 430]) {
+      await page.setViewportSize({ width, height: 800 });
+      const got = await page.locator('.table-wrap').evaluateAll((boxes) => boxes.map((box) => ({
+        broken: [...box.querySelectorAll('th,td')].flatMap((cell) => {
+          const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), out: string[] = [];
+          for (let n = walk.nextNode() as Text | null; n; n = walk.nextNode() as Text | null) for (const m of n.data.matchAll(/\S+/g)) {
+            const r = document.createRange(); r.setStart(n, m.index!); r.setEnd(n, m.index! + m[0].length);
+            if (new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1) out.push(m[0]);
+          }
+          return out;
+        }),
+        over: box.scrollWidth - box.clientWidth, inside: box.getBoundingClientRect().right <= innerWidth })));
+      expect(got.map((g) => g.broken), `words broken at ${width} wide`).toEqual([[], [], [], []]);
+      expect(got.every((g) => g.inside), `every table keeps to the page at ${width} wide`).toBe(true);
+      expect([got[0].over, got[3].over], `two columns fit without scrolling at ${width} wide`).toEqual([0, 0]);
+      expect(got[2].over, `six columns scroll in their own box at ${width} wide`).toBeGreaterThan(40);
+    }
+  });
+});
+
 // Safari's engine gives a box that scrolls no tab stop of its own; Chrome's does. Both must have a name.
 test.describe('builder 959: a strip that scrolls sideways can be moved with the keyboard', { tag: '@layout' }, () => {
-  test('photos as a film strip, and reviews as a strip', async ({ page }) => {
+  test('photos as a film strip, reviews as a strip, and a wide table', async ({ page }) => {
     await designPage(page, 'atelier', [
       { type: 'gallery', title: 'Recent work', variant: 'filmstrip', image_ids: [1, 2, 3, 4, 5, 6, 7, 8].map(photo) },
-      { type: 'reviews_wall', title: 'What customers say', variant: 'strip', max: 8 }]);
-    for (const [name, box] of [['Recent work', '.gallery'], ['What customers say', '.rw-strip']]) {
+      { type: 'reviews_wall', title: 'What customers say', variant: 'strip', max: 8 },
+      { type: 'table', title: 'Our prices', headers: Array.from({ length: 6 }, (_, i) => `Appointments ${i + 1}`), rows: [Array(6).fill('Recommended')] }]);
+    await page.setViewportSize({ width: 390, height: 800 });
+    for (const [name, box] of [['Recent work', '.gallery'], ['What customers say', '.rw-strip'], ['Our prices', '.table-wrap']]) {
       const strip = page.locator(box);
       expect(await strip.evaluate((e) => e.scrollWidth - e.clientWidth), `${name} is wider than the page`).toBeGreaterThan(100);
       for (let i = 0; i < 40 && !(await strip.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
