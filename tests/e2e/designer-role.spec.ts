@@ -310,7 +310,7 @@ const TEAM_API = {
     { id: 't-1', email: 'eric@brightstudio.example', role: 'owner', status: 'active', created_at: '2026-01-10T00:00:00Z' },
     { id: 't-2', email: 'lee@pixel.example', role: 'designer', status: 'active', created_at: '2026-11-15T00:00:00Z' },
   ] },
-  '/agency/usage': { data: { plan: 'agency', seats: { used: 2, limit: 5 }, clients: { used: 3, active: 3, archived: 0, limit: 10 }, editions: {}, publishes_30d: 1 } },
+  '/agency/limits': { data: { seats: { used: 2, limit: 5 }, sites: { used: 3, limit: 10 } } },
   '/commerce/subscription': { data: { plan: 'agency', plan_name: 'Agency', status: 'active', can_manage_billing: false } },
 };
 test.describe('Settings › Team', () => {

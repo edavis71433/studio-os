@@ -392,7 +392,7 @@ test.describe('Two-step sign-in (builder item 191)', () => {
   test('Settings, Team: an owner or admin seat with no second step is said beside the name', async ({ page }) => {
     await installApp(page, { api: {
       '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
-      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/limits': { data: { seats: { used: 3, limit: 5 } } },
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
       '/agency/members': { data: [
         { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', two_step: true },
@@ -412,7 +412,7 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     const sent: string[] = [];
     await installApp(page, { api: {
       '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
-      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/limits': { data: { seats: { used: 3, limit: 5 } } },
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
       '/agency/members': { data: [
         { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', user_id: 'u1' },
