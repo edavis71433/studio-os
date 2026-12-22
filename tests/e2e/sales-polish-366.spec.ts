@@ -108,6 +108,25 @@ test.describe('sales item 366: a row reads as a row, and its own button opens it
     await page.waitForURL(new RegExp(`/crm\\.html\\?contact=${PRIYA}&tab=details`));
   });
 
+  // Safari's Tab passes over a plain button unless a setting is on, and stops on one that asks for it, as the rows themselves did
+  test('pressing Tab stops on a person’s name, in Safari’s engine too', async ({ page }) => {
+    await installApp(page, { api: API });
+    for (const [url, list, how, name] of [
+      ['/customers.html', 'customers', 'table', 'Preview Harbor Bakery'], ['/customers.html?tab=people', 'customers', 'table', 'Preview Ana Ruiz'],
+      ['/contacts.html', 'contacts', 'table', 'Open Ana Ruiz'], ['/contacts.html', 'contacts', 'cards', 'Open Ana Ruiz'],
+    ] as Array<[string, string, 'table' | 'cards', string]>) {
+      await show(page, list, how);
+      await page.goto(url);
+      const open = page.getByRole('button', { name, exact: true });
+      await expect(open).toHaveCount(1);
+      await page.getByRole('main').getByLabel(/^Search (customers|people|contacts)$/).focus();
+      const been: string[] = [];
+      for (let n = 0; n < 24 && been.at(-1) !== name; n++) { await page.keyboard.press('Tab'); been.push(await page.evaluate(() => { const e = document.activeElement; return e?.getAttribute('aria-label') || e?.textContent?.trim().slice(0, 40) || e?.tagName || ''; })); }
+      expect(been, `${url} as ${how}`).toContain(name);
+      await expect(open).toBeFocused();
+    }
+  });
+
   test('Contacts: each of your own fields says which box is which', async ({ page }) => {
     await installApp(page, { api: { ...API, '/sales/contacts/fields': { data: [{ key: 'referred_by', label: 'Referred by', type: 'text' }, { key: 'size', label: 'Size', type: 'select', choices: ['Small', 'Large'] }] } } });
     await page.goto('/contacts.html');
