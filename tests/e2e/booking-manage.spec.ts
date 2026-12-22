@@ -95,11 +95,48 @@ test.describe('the customer’s own booking page', () => {
     await expect(page.getByRole('link', { name: 'Google' })).toBeVisible();   // still worth having in a calendar
   });
 
+  // builder item 774: the page is the business's, not nobody's
+  test('it wears the business: name, colour, and logo when there is one', async ({ page }) => {
+    await openManage(page, [{ ...BOOKING, brand: { name: 'Marlow Salon', logo_url: null, accent: '#0a5c4a' } }]);
+    const brand = page.locator('#brand');
+    await expect(brand).toBeVisible();
+    await expect(brand).toHaveText('MMarlow Salon');   // the letter chip, hidden from screen readers, and the name
+    await expect(page).toHaveTitle('Your booking with Marlow Salon');
+    await expect(page.getByRole('button', { name: 'Pick another time' })).toHaveCSS('background-color', 'rgb(10, 92, 74)');
+    await expect(page.getByRole('button', { name: 'Pick another time' })).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await page.getByRole('button', { name: 'Cancel booking' }).click();
+    await expect(brand).toBeVisible();   // it stays through every step
+  });
+
+  test('its logo stands in for the name; one that won’t load gives the name back', async ({ page }) => {
+    const LOGO = 'https://logo-test.supabase.co/logo.svg';
+    let there = true;
+    await page.route(LOGO, (route) => there ? route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"><rect width="300" height="80" fill="#0a5c4a"/></svg>' }) : route.fulfill({ status: 404, body: '' }));
+    await openManage(page, [{ ...BOOKING, brand: { name: 'Marlow Salon', logo_url: LOGO, accent: '#0a5c4a' } }]);
+    await expect(page.locator('#brand').getByRole('img', { name: 'Marlow Salon' })).toBeVisible();
+    await expect(page.locator('#brand')).toHaveText('');
+    there = false;
+    await page.goto(`/booking.html?t=${T}&again=1`);
+    await expect(page.locator('#brand')).toHaveText('MMarlow Salon');
+    await expect(page.locator('#brand img')).toHaveCount(0);
+  });
+
+  test('a very long name fits a phone, and the page is plain when no name came', async ({ page }) => {
+    await openManage(page, [{ ...BOOKING, brand: { name: 'The Longest Named Neighborhood Barbershop and Beard Studio of Greater Example Valley', logo_url: null, accent: '#5b3fa0' } }]);
+    await expect(page.locator('#brand')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.unrouteAll();
+    await openManage(page, [{ ...BOOKING, brand: null }]);
+    await expect(page.getByRole('heading', { name: 'Your booking' })).toBeVisible();
+    await expect(page.locator('#brand')).toBeHidden();
+  });
+
   test('a link that isn’t one says so, and an incomplete one asks the server nothing', async ({ page }) => {
     let asked = 0;
     await page.route(`${PROD}?**`, (route) => { asked++; return answer(route, 404, { error: 'not_found', message: 'That link didn’t work.' }); });
     await page.goto(`/booking.html?t=${T}`);
     await expect(page.getByRole('heading', { name: 'That link didn’t work' })).toBeVisible();
+    await expect(page.locator('#brand')).toBeHidden();   // item 774: nobody's name on a link that isn't one
     await page.goto('/booking.html?t=junk');
     await expect(page.getByRole('heading', { name: 'That link didn’t work' })).toBeVisible();
     expect(asked).toBe(1);

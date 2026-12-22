@@ -9,7 +9,7 @@ import { headerAction } from './helpers/page-header';
 //   B2  a Google or Outlook file: the label/type columns beside each value are never
 //       read, and the first column with a value wins (the last one used to, even empty)
 //   B5  past 500 rows the panel says how many were left out, before and after
-//   B6  Close (Stop, while it runs) stops the run; Import CSV again can't start a second
+//   B6  Close (Stop, while it runs) stops the run; Import again can't start a second
 //   B21 a quote inside a cell ("6" sub") no longer swallows the rows after it, and a
 //       "Last activity" column is not a surname
 // Every name and address below is made up.
@@ -65,7 +65,7 @@ test.describe('item 97 — Google and Outlook files map the right columns (B2)',
     await installApp(page, { api: { '/studio/customers': { data: [] } } });
     await page.route('**/functions/v1/presence/sales/customers', (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { mode: 'connect', pending: true } }) }); });
     await page.goto('/customers.html');
-    await page.getByRole('button', { name: 'Import CSV' }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
     const outlook = 'First Name,Last Name,Company,Business Street,Business City,Business Phone,E-mail Address,E-mail Type,E-mail Display Name,E-mail 2 Address\n'
       + 'Ana,Ruiz,Harbor Lane Bakery,1 Pier Rd,Seaside,555 0100,ana@harbor.example,SMTP,Ana Ruiz (ana@harbor.example),\n'
       + 'Cy,Moss,,9 Elm St,Hillview,555 0300,,SMTP,,cy@moss.example\n';
@@ -83,8 +83,8 @@ test.describe('item 97 — Google and Outlook files map the right columns (B2)',
     await page.route('**/functions/v1/presence/sales/contacts', (route) => { if (route.request().method() !== 'POST') return route.fallback(); contacts.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'ct-' + contacts.length } }) }); });
     await page.route('**/functions/v1/presence/sales/deals', (route) => { if (route.request().method() !== 'POST') return route.fallback(); deals.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: '{"data":{}}' }); });
     await page.goto('/pipeline.html');
-    if (await page.locator('.dds-ph-dots').isVisible()) await page.locator('.dds-ph-dots').click();   // builder item 165: on a phone Import CSV waits behind the header's ⋯
-    await page.getByRole('button', { name: 'Import CSV' }).click();
+    if (await page.locator('.dds-ph-dots').isVisible()) await page.locator('.dds-ph-dots').click();   // builder item 165: on a phone Import waits behind the header's ⋯
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
     await page.locator('#csvZone input[type=file]').setInputFiles(csvFile('deals.csv', 'Deal,First Name,Last Name,Last activity date,Account Name,Account Owner\nMenu redesign,Ana,Ruiz,2026-11-01,Harbor Lane Bakery,Sam\n'));
     await expect(page.locator('#csvZone')).toContainText('1 deal found');
     await page.locator('#csvZone').getByRole('button', { name: 'Import 1' }).click();
@@ -125,17 +125,17 @@ test.describe('item 97 — Close stops a running import (B6)', () => {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { connected: true } }) });
     });
     await page.goto('/customers.html');
-    await page.getByRole('button', { name: 'Import CSV' }).click();
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
     const rows = Array.from({ length: 40 }, (_, i) => `Business ${i + 1},p${i + 1}@example.com`).join('\n');
     await page.locator('#csvZone input[type=file]').setInputFiles(csvFile('people.csv', 'Business,Email\n' + rows + '\n'));
     await page.locator('#csvZone').getByRole('button', { name: 'Import 40' }).click();
     await expect.poll(() => sent.length).toBe(5);                                                // five at a time, all five on their way
     await expect(page.locator('#csvZone input[type=file]')).toBeDisabled();                     // no second file under a running one
-    await (await headerAction(page, '#importCsv')).click();                                                    // Import CSV again: the running panel stays
+    await (await headerAction(page, '#importCsv')).click();                                                    // Import again: the running panel stays
     await expect(page.locator('#csvZone .dds-csvgo')).toBeDisabled();
     await page.locator('#csvZone').getByRole('button', { name: 'Stop' }).click();
     await expect(page.locator('#csvZone input[type=file]')).toHaveCount(0);
-    // focus goes back to what opened it: Customers keeps Import CSV in the list's own toolbar at every width (builder item 165)
+    // focus goes back to what opened it: Customers keeps Import in the list's own toolbar at every width (builder item 165)
     await expect(page.locator('#importCsv')).toBeFocused();
     open();                                                                                      // the five on their way land
     await expect(toastWith(page, 'Stopped after 5 of 40 — 5 already yours')).toBeVisible();

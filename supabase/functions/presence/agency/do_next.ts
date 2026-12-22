@@ -22,7 +22,7 @@ import { normalizeFromTemplate, stillWaiting, SETUP_SWITCHES } from '../lib/kit_
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
-export interface DoNextDeps { needs: () => Promise<{ rows?: any[]; rest?: any[] }> }
+export interface DoNextDeps { needs: () => Promise<{ rows?: any[]; rest?: any[] }>; /** builder item 853: the reader's own day */ today?: string }
 
 /** What the list is made from, for one client site. Each read is best-effort. */
 export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Promise<DoNextFacts> {
@@ -89,8 +89,8 @@ export async function handleDoNext(req: Request, route: string, method: string, 
     // a coach idea is decided in the coach too, so it isn't suggested again
     const idea = key.match(/^idea:([0-9a-f-]{36})$/);
     if (idea && (b.decision === 'done' || b.decision === 'not_relevant')) await decideOpportunity(site.id, idea[1], b.decision === 'done' ? 'accept' : 'dismiss').catch(() => null);
-    return json({ data: composeDoNext(await doNextFacts(site, deps.needs), normalizeDecisions(saved), nowIso) }, 200, cors);
+    return json({ data: composeDoNext(await doNextFacts(site, deps.needs), normalizeDecisions(saved), nowIso, deps.today) }, 200, cors);
   }
   const [facts, decisions] = await Promise.all([doNextFacts(site, deps.needs), readReservedJson(site.id, RESERVED_NAMES.doNext)]);
-  return json({ data: composeDoNext(facts, normalizeDecisions(decisions), nowIso) }, 200, cors);
+  return json({ data: composeDoNext(facts, normalizeDecisions(decisions), nowIso, deps.today) }, 200, cors);
 }

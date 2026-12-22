@@ -79,6 +79,9 @@ test.describe('item 97 — "5k" is $5,000 (B20)', () => {
     await page.goto('/pipeline.html');
     const got = await page.evaluate(() => { const f = (window as unknown as { amountCents: (s: string) => number }).amountCents; return ['5k', '1.5K', '2,5k', '$2,400', '1.200,50', '€ 950', '5 k', 'lots'].map(f); });
     expect(got).toEqual([500000, 150000, 250000, 240000, 120050, 95000, 500000, 0]);
+    // some tools export every amount with four decimals: 2400.0000 came in as $24,000,000. Three digits after a dot stay thousands
+    const long = await page.evaluate(() => { const f = (window as unknown as { amountCents: (s: string) => number }).amountCents; return ['2400.0000', '$1,250.5000', '298.37512', '0.0750', '1.200', '1,200', '12,000.00', '19.29'].map(f); });
+    expect(long).toEqual([240000, 125050, 29838, 8, 120000, 120000, 1200000, 1929]);
   });
 });
 

@@ -37,7 +37,7 @@ import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceCh
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
 import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';   // builder item 749 (the small pure part)
-import { parseWindow, isVisibleNow } from './content_window.ts';
+import { parseWindow, isVisibleNow, boundAt } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
@@ -1352,10 +1352,10 @@ function blockImg(m: MediaRef, esc: (s: string) => string, attr: (s: string) => 
 // What is told is only what the wall shows: the reviews on it, each with the name its writer gave
 // (one with no name is left out of the list, never given one), and the average and count the
 // wall prints.
-export function reviewsSchema(blocks: SiteBlock[] | undefined, now?: string): { aggregateRating: object; review?: object[] } | null {
+export function reviewsSchema(blocks: SiteBlock[] | undefined, now?: string, tz?: string): { aggregateRating: object; review?: object[] } | null {
   const rw = (blocks || []).find((b) => b.type === 'reviews_wall'
     // Phase EXP: a reviews wall outside its window isn't shown, so it emits no schema either.
-    && (!now || isVisibleNow(b as { show_from?: string; show_until?: string }, now))) as SiteBlockReviewsWall | undefined;
+    && (!now || isVisibleNow(b as { show_from?: string; show_until?: string }, now, tz))) as SiteBlockReviewsWall | undefined;
   if (!rw || !rw.aggregate || rw.aggregate.count < 1 || !rw.reviews.length) return null;
   const named = rw.reviews.slice(0, 20).filter((r) => r.author && r.author !== UNNAMED_REVIEWER);
   return {
@@ -1386,6 +1386,8 @@ export interface BlockRenderCtx {
    *  When absent (e.g. a direct unit call), every section renders — so no-window
    *  output is byte-identical to before this feature. */
   now?: string;
+  /** builder item 851: the business's own time zone, which its sections' days and its events' go by (siteZone) */
+  tz?: string;
   /** G13 (internal): set by the columns-cell re-entry so a NESTED block render
    *  emits no data-dds-* stamps — a nested cell isn't a page section and its
    *  fields need a ctx path prefix (a later slice, design doc §4). */
@@ -1439,13 +1441,13 @@ const planPrice = (p: string, esc: (s: string) => string): string => {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_24_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
-/** Item 299: has this event's day passed at `nowIso`? An event stays listed through its own day,
- *  everywhere on earth (its day ends at the end of that date in UTC plus nothing: the sweep's
- *  "until" bound, lib/content_window.ts eventUntil, is the same instant). Pure. */
-export const eventUntil = (ymd: string): string | null => (ISO_DATE_RE.test(ymd) ? `${ymd}T23:59:59.999Z` : null);
-export function eventPassed(ymd: string, nowIso: string): boolean {
-  const until = eventUntil(ymd);
-  return !!until && until < nowIso;
+/** Item 299: has this event's day passed at `nowIso`? An event stays listed through its own day in the
+ *  business's own time zone (builder item 851: it went by London's, so tonight's event was gone at 4 PM
+ *  in Burbank). The sweep's bound, lib/content_window.ts eventDays, is the same instant. Pure. */
+export const eventUntil = (ymd: string, tz?: string): string | null => (ISO_DATE_RE.test(ymd) ? boundAt(`${ymd}T23:59:59.999Z`, 'until', tz)! : null);
+export function eventPassed(ymd: string, nowIso: string, tz?: string): boolean {
+  const until = eventUntil(ymd, tz);
+  return !!until && (tz ? until <= nowIso : until < nowIso);
 }
 /** Item 303: "2026-05-02" → "May 2, 2026" (null when not a plausible ISO date). */
 const humanDateLong = (d: string): string | null => {
@@ -1829,7 +1831,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
     // Phase EXP: auto-expiring content — a section outside its window at the publish
     // clock is omitted entirely (no HTML, no schema, no anchor, absent from the TOC).
     // No window (the default) → always visible → byte-identical to before.
-    if (ctx.now && !isVisibleNow(b as { show_from?: string; show_until?: string }, ctx.now)) continue;
+    if (ctx.now && !isVisibleNow(b as { show_from?: string; show_until?: string }, ctx.now, ctx.tz)) continue;
     let html = '', ld: object | undefined;
     // builder item 722 (review Dec 13, 25 #11): a script that rides after a section (the booking widget's) goes on
     // after the band step; inside `html` it hid the section's closing tag, and a coloured booking section was
@@ -2009,7 +2011,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // draws nothing. Each event has a place: its own, else the business's address.
         // Item 554: a weekly event stays: "Every Tuesday", with "from Dec 8" until its first night is over
         // (the sweep republishes once, the day after, as for any event), and never comes off by itself.
-        const keep = (it: { date: string; repeat?: string }) => it.repeat === 'weekly' || !ctx.now || !eventPassed(it.date, ctx.now);
+        const keep = (it: { date: string; repeat?: string }) => it.repeat === 'weekly' || !ctx.now || !eventPassed(it.date, ctx.now, ctx.tz);
         const items = b.items.filter(keep);
         if (!items.length) break;
         const placeOf = (it: { place?: string }) => it.place || ctx.place?.address || '';
@@ -2017,7 +2019,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           if (!keep(it)) return [];
           const nice = humanDate(it.date);
           const weekly = it.repeat === 'weekly' && nice;
-          const upcoming = !ctx.now || !eventPassed(it.date, ctx.now);
+          const upcoming = !ctx.now || !eventPassed(it.date, ctx.now, ctx.tz);
           const when = weekly
             ? `Every ${weekdayOf(it.date)}${upcoming ? `<span class="ev-time">from <time datetime="${attr(it.date)}">${esc(nice)}</time></span>` : ''}`
             : nice ? `<time datetime="${attr(it.date)}">${esc(nice)}</time>` : esc(it.date);

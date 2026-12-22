@@ -26,6 +26,10 @@
 //      studio, so it is dropped and never drawn.
 //   3. nothing: the band keeps the product's plum and names no one. No product name is
 //      ever shown to a client here.
+// Builder item 774: a page opened from an email's own link (<html data-pf-link>: join, review,
+// intake, spam, unsubscribe) skips 1 and 2. Its server reads the business from the link's token and
+// the page hands it to paint(); an address can name any business, and a remembered studio is
+// another one. Until then, or when it can't be told, the band names no one.
 // The name and logo fade in; the band's height is reserved so the words below never move.
 // The band's words are white: the server's accent is already darkened until white reads on
 // it (lib/brand_kit.ts readableOnWhiteText), and a remembered accent came from that server.
@@ -45,6 +49,8 @@
   }
   var ASKED = String(q.get('studio') || '').toLowerCase();
   if (!ID.test(ASKED)) ASKED = '';
+  var LINK = document.documentElement.hasAttribute('data-pf-link');   // builder item 774
+  if (LINK) ASKED = '';
   /** The studio a sign-in left on this device, or null. Item 636: one carrying a contact was left
    *  by this frame before (a sign-in never saves one): a business, not their studio, so it goes. */
   function remembered() {
@@ -152,6 +158,7 @@
   function sync() {
     if (synced) { if (current && !drawn) paint(current); return current; }
     synced = true;
+    if (LINK) return current;   // only the page's own answer names anyone
     var signed = remembered();
     // a page naming a site draws that site at once only from a memory of that same site; with no
     // site named, the studio a sign-in left, by name and colour only

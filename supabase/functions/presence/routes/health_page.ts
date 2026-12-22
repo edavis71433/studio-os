@@ -17,7 +17,7 @@ import { siteLaunchChecklist } from './services.ts';
 import { buildWebsiteHealth, type WebsiteHealthInput } from '../lib/website_health.ts';
 import { loadVisitAgg } from './analytics.ts';
 import { speedOf } from '../lib/visits.ts';
-import { siteOrigin } from '../lib/site.ts';
+import { siteOrigin, waitsForDomain } from '../lib/site.ts';
 import { TOOLS_BASE_URL } from '../../_shared/tools/config.ts';
 import { buildContentPerformance } from '../lib/content_performance.ts';
 import { sslStatus } from '../lib/netlify.ts';
@@ -165,6 +165,7 @@ async function websiteHealthData(site: SiteRow) {
     contact_form_working: arr(formQ).length > 0,
     versions_saved: arr(snapQ).length > 0,
     domain: site.custom_domain || null,
+    waits_for_domain: waitsForDomain(site),   // builder item 309
     domain_straight: await straightP,   // builder item 671: the records point straight at the host
     // Real "online right now" from the latest probe. `typeof === 'boolean'` gates
     // the card: null (never probed) / missing column (pre-0094) → inference.

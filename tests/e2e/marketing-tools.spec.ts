@@ -711,6 +711,65 @@ test.describe('tools family (live)', () => {
     expect(await activeInfo(), 'local-visibility: backward focus').toEqual({ tag: 'H2', card: 'q1' });
   });
 
+  // Builder item 831. A step hands the focus to the next question's heading, and under styles.css's smooth
+  // scrolling the page then slid to it for up to 0.4 s. An answer pressed meanwhile slid out from under the
+  // finger: the press began on one answer, ended on another and chose neither, so Next stayed off. The two
+  // flows above failed four times in 45 runs on GitHub's phone, one of them on record at a Next that had
+  // stayed off. No visitor met it: both pages are retired and their addresses forward (_redirects). A step
+  // lands at once now. Both tests use a phone's screen on every device: Next is far enough below its
+  // question there for the page to have to move.
+  for (const { f, steps, results } of [
+    { f: 'pricing-estimator.html', results: '#peResultsHeading', steps: [['#q1_new', '#q1next'], ['#q2_4-7', '#q2next'], ['#q3_custom', '#q3next'], ['#q4_seo', '#q4next'], ['#q5_flexible', '#q5next']] },
+    { f: 'local-visibility.html', results: '#lvResultsHeading', steps: [['#q1_restaurant', '#q1next'], ['#q2_yes_claimed', '#q2next'], ['#q3_decent', '#q3next'], ['#q4_partial', '#q4next'], ['#q5_some', '#q5next'], ['', '#q6next']] },
+  ]) {
+    test(`${f}: each step lands at once and the page stands still (item 831)`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.goto(`/${f}`);
+      // presses a button in the middle of the screen, then reads where the page stands in each frame after it
+      const lands = async (button: string, heading: string) => {
+        const { before, after } = await page.locator(button).evaluate(async (b: HTMLElement) => {
+          b.scrollIntoView({ block: 'center', behavior: 'instant' });
+          const before = scrollY, after: number[] = [];
+          b.click();
+          for (const end = performance.now() + 200; performance.now() < end;) after.push(await new Promise<number>((frame) => requestAnimationFrame(() => frame(scrollY))));
+          return { before, after };
+        });
+        expect(after[0], `${button}: the page is at the heading by the next frame`).not.toBe(before);
+        expect([...new Set(after)], `${button}: and stands still from there`).toHaveLength(1);
+        await expect(page.locator(heading)).toBeFocused();
+        await expect(page.locator(heading)).toBeInViewport({ ratio: 1 });
+      };
+      await page.click(steps[0][0]);
+      await lands('#q1next', '#q2 h2');
+      await lands('#q2 .back-btn', '#q1 h2');
+      for (const [i, [answer, next]] of steps.entries()) {
+        if (answer) await page.click(answer);
+        else { await page.fill('#q6_name', "Rosa's Bakery"); await page.fill('#q6_city', 'Burbank'); }
+        await lands(next, steps[i + 1] ? `#q${i + 2} h2` : results);
+      }
+    });
+
+    test(`${f}: an answer pressed straight after Next counts, and its question is clear of the menu bar (item 831)`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 664 });
+      await page.goto(`/${f}`);
+      await page.click(steps[0][0]);
+      await page.click('#q1next');
+      const answer = page.locator('#q2 .opt').first(), at = (await answer.boundingBox())!;
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2, { delay: 80 });   // held as long as a tap lasts
+      await expect(answer).toHaveClass(/\bselected\b/);
+      await expect(page.locator('#q2next')).toBeEnabled();
+      // Next pressed with question 1 behind the menu bar, which stays on top: question 2 would stand there too
+      await page.click('#q2 .back-btn');
+      const clear = await page.evaluate(() => {
+        const top = (q: string) => document.querySelector(q)!.getBoundingClientRect().top;
+        scrollBy({ top: top('#q1 h2') - 20, behavior: 'instant' });
+        document.querySelector<HTMLElement>('#q1next')!.click();
+        return top('#q2 h2') - document.querySelector('header.nav')!.getBoundingClientRect().bottom;
+      });
+      expect(clear, 'the question stands below the menu bar').toBeGreaterThanOrEqual(0);
+    });
+  }
+
   test('form placeholders and brass micro-labels clear AA in the light scheme too', async ({ page }) => {
     // P6/P8: the placeholder color and the smallest brass mono labels sat
     // just under AA in LIGHT mode as well — pin both schemes.

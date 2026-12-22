@@ -604,9 +604,12 @@ const apiPostStudio=(path,body)=>ddsApi(path,{method:'POST',body,scope:''}).then
 // the Overview as it was.
 const DN_TAG = { 'needs': 'Needs you', 'template': 'Template', 'holiday': 'Holiday', 'health': 'Health', 'search': 'Search', 'reviews': 'Reviews', 'ai': 'AI answers', 'idea': 'Idea' };   // quoted: the role-limits test reads an unquoted needs: as a marked control
 let DN = null, DN_SHOW = false;
+// builder item 853: this list is Home's, so it goes by this device's day and clock, as Home does (agency.html dayQ): from
+// 4 PM in Burbank it said "Yesterday" for things done today, and called an invoice due today a day late
+const dayQ=()=>'today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset();
 async function mountDoNext(){
   const id=new URLSearchParams(location.search).get('client');if(!id)return;
-  let r=null;try{r=await apiGetStudio('/agency/sites/'+encodeURIComponent(id)+'/do-next');}catch(_){/* the Overview stays as it was, its line with the site's own count */}
+  let r=null;try{r=await apiGetStudio('/agency/sites/'+encodeURIComponent(id)+'/do-next?'+dayQ());}catch(_){/* the Overview stays as it was, its line with the site's own count */}
   if(!r||!r.data||!Array.isArray(r.data.items)){paintSub(SUB&&SUB.needs);return;}   // an older server, or another answer: the same
   DN=dnOf(r.data);paintDoNext();
 }
@@ -642,7 +645,7 @@ async function decideDoNext(btn,id){
   if(!it)return;
   btn.disabled=true;
   try{
-    const r=await apiPostStudio('/agency/sites/'+encodeURIComponent(id)+'/do-next/decide',{key:it.key,decision,title:it.title});
+    const r=await apiPostStudio('/agency/sites/'+encodeURIComponent(id)+'/do-next/decide?'+dayQ(),{key:it.key,decision,title:it.title});
     if(r.data&&Array.isArray(r.data.items))DN=dnOf(r.data);
     paintDoNext();
     if(window.ddsToast)ddsToast(decision==='done'?'Done. It’s off the list for 30 days.':decision==='not_relevant'?'Off the list for good.':'Back on the list.');
