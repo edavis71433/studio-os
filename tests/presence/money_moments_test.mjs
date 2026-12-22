@@ -413,10 +413,10 @@ try {
   // away, so nothing downstream could know whether this was the FIRST time.
   ok('sign: raiseDealReady returns a boolean (it no longer discards raiseNotice’s send-once flag)',
     /async function raiseDealReady\([^)]*\): Promise<boolean>/.test(sales));
-  ok('sign: …and it returns raiseNotice’s created flag, not a constant',
-    /const fresh = await raiseNotice\(\{ siteId, clientId: site\.client_id, kind: 'deal_signed'/.test(sales) && /\n    return fresh;/.test(sales));
+  ok('sign: …and it returns whether the studio was told just now, not a constant',   // sales item 371: true for a second yes too
+    /const fresh = await raiseNoticeAgain\(\{ siteId, clientId: site\.client_id, kind: 'deal_signed'/.test(sales) && /\n    return fresh;/.test(sales));
   const signFn = sales.slice(sales.indexOf('export async function handleSalesContractSign'), sales.indexOf('export async function handleSalesPublicView'));
-  ok('sign: the sign path captures that flag', /const signedIsNews = await raiseDealReady\(tok\.site_id, dealId, 'signed', id\)/.test(signFn));
+  ok('sign: the sign path captures that flag', /const signedIsNews = await raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore\);/.test(signFn));
   ok('sign: …and the operator email is GATED on it, so a replayed sign emails once',
     /if \(signedIsNews\) \{[\s\S]{0,1400}?emailOperator\(tok\.site_id,/.test(signFn));
   ok('sign: the operator email names the signer, the deal, and links to the deal',

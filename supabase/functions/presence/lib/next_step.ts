@@ -133,6 +133,17 @@ function planOf(p: NextProposal | null): { cents: number; every: 'month' | 'year
   const c = cents(raw?.cents), every = raw?.every === 'year' ? 'year' : raw?.every === 'month' ? 'month' : null;
   return c && every ? { cents: c, every } : null;
 }
+/** Sales item 371: the plan every agreed proposal set, added up: an extra one's plan adds to the first's, and a
+ *  revision's old version is left out. The monthly total when there is one, else the yearly. Null with none. */
+export function agreedPlan(list: NextProposal[] | null | undefined): { cents: number; every: 'month' | 'year' } | null {
+  let month = 0, year = 0;
+  for (const p of live(list)) {
+    if (str(p.status) !== 'accepted' || replaced(p)) continue;
+    const pl = planOf(p);
+    if (pl) { if (pl.every === 'year') year += pl.cents; else month += pl.cents; }
+  }
+  return month ? { cents: month, every: 'month' } : year ? { cents: year, every: 'year' } : null;
+}
 const planWords = (pl: { cents: number; every: 'month' | 'year' }): string => `${money(pl.cents)} a ${pl.every}`;
 /** A retainer set up on the deal: running, behind on a payment, or waiting for their yes. */
 const retainerSet = (d: NextFacts['deal']): boolean => ['active', 'past_due', 'trialing', 'pending'].includes(str(d?.retainer?.status));
@@ -153,8 +164,9 @@ const waitsOnThem = (i: NextInvoice): boolean => str(i.status || 'open') === 'op
 export function dealWorth(f: NextFacts): number {
   const v = cents(f.deal?.expected_value_cents);
   if (v) return v;
-  const acc = live(f.proposals).find((p) => str(p.status) === 'accepted' && !replaced(p));
-  if (acc && proposalCents(acc)) return proposalCents(acc);
+  // sales item 371: what was agreed is every accepted proposal on the deal, added up (a revision's old version left out)
+  const agreed = live(f.proposals).filter((p) => str(p.status) === 'accepted' && !replaced(p)).reduce((a, p) => a + proposalCents(p), 0);
+  if (agreed) return agreed;
   return liveInvoices(f.invoices).reduce((a, i) => a + cents(i.amount_cents), 0);
 }
 
@@ -238,7 +250,7 @@ function pathStep(f: NextFacts): NextStep | null {
       return make('deposit', 'waiting', 'deposit', 'They signed. The deposit invoice is waiting for them.', [`It’s for ${amt ? money(amt) : 'the deposit'}, and they were asked to pay it right after signing.`, reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
     }
     // a plan with no one-time price (sales item 329): the retainer is how they start paying
-    const plan = planOf(accepted);
+    const plan = agreedPlan(props);   // sales item 371: every agreed proposal's plan
     if (plan && !proposalCents(accepted as NextProposal) && !retainerSet(deal)) {
       return make('deposit', 'todo', 'retainer', 'They signed. Set up their monthly plan.', `They accepted ${planWords(plan)} in the proposal. Nothing is charged until they agree to it on Stripe’s page.`, { label: 'Set up the retainer', act: 'monthly_care' }, ['They agree to it: you get told, and the button becomes Start building.'], null, f);
     }
@@ -342,7 +354,7 @@ function afterSale(f: NextFacts): NextStep {
   const projDone = str(proj?.status) === 'complete' || str(proj?.status) === 'archived';
   const care = !!f.care_active || ['active', 'past_due', 'trialing'].includes(str(deal?.retainer?.status)) || live(f.recurring as Array<{ status?: unknown; deleted_at?: unknown }> | null).some((r) => str(r.status) === 'active');
   // sales item 329: the plan they accepted in the proposal, when there is one, is the monthly care to set up
-  const plan = planOf(live(f.proposals).filter((p) => !replaced(p)).find((p) => str(p.status) === 'accepted') || null);
+  const plan = agreedPlan(f.proposals);   // sales item 371
   const careUnknown = f.care_active === null && !care;   // review M4: never "set up monthly care" from a read that failed
   const lookAfter = (): NextStep => care
     ? make('lookafter', 'done', 'care', 'Their monthly care is running.', 'Nothing waits on you right now.', proj?.id ? { label: 'Open their project', act: 'open_project', id: str(proj.id) } : null, [], 'won', f, [...PATH])

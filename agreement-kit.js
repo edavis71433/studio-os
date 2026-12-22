@@ -44,7 +44,12 @@ function partsIntoAgreement(text,parts,totalCents){let out=String(text==null?'':
 function dealParts(proposals){const list=(proposals||[]).filter(p=>!splitPropLI(p.line_items).meta.superseded_by).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));const p=list.find(x=>x.status==='accepted')||list.find(x=>x.status==='sent')||list.find(x=>x.status==='draft');const sch=p&&splitPropLI(p.line_items).meta.schedule;return Array.isArray(sch)&&sch.length>=2?{parts:sch,total:propTotals(p.line_items).total}:null;}
 
 // "2026-08-01" → "Aug 1, 2026" — people read dates, not database strings
-const niceDay=(s)=>{const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):String(s||'');};
+// A date with no time is the day it says. A moment (an accept, a withdrawal, an estimate's last minute) is kept in UTC, so
+// it is told as the studio's own day (docTz; Pacific when there is none, as the Effective date is): at 4:12 PM in Burbank
+// its first ten characters are already tomorrow, and an agreement to sign said "accepted on Dec 22" on Dec 21 (sales item 345)
+const niceDay=(s,tz)=>{const v=String(s||''),t=/^\d{4}-\d{2}-\d{2}[T ]\d{2}:/.test(v)?new Date(v):null;
+  if(t&&isFinite(t)){const f=(z)=>t.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:z});try{return f(String(tz||'').trim()||'America/Los_Angeles');}catch(_){return f('America/Los_Angeles');}}
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(v);return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):String(s||'');};
 
 // ── Document placeholders — the CLIENT-SIDE mirror of lib/doc_placeholders.ts ─
 // Kept in sync by hand, exactly like PIPELINE_GUIDANCE above. This matters: the
@@ -845,7 +850,7 @@ const unfilledBlanks=(text)=>String(text==null?'':text).match(DDS_BLANK_RE)||[];
 // The newest accepted proposal that no newer version replaced (the deal read lists newest first).
 function acceptedProposal(proposals){return (proposals||[]).find(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by)||null;}
 function proposalHeadOf(p){const h=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';if(h)return h;const t=String((p&&p.title)||'').trim();return t&&!/^proposal$/i.test(t)?t:'';}
-function agreementFromProposal(p){
+function agreementFromProposal(p,tz){
   const page=p.page&&p.page.price?p.page:null,T=propTotals(p.line_items),items=T.items;
   const head=proposalHeadOf(p)||'The project described below';
   const ch=page&&page.chosen&&page.chosen.package?page.chosen:null;
@@ -877,7 +882,7 @@ Revisions:      2 rounds included, see Agreement §3
 Timeline:       ${liveBy?'Live by '+liveBy+', as set out below':weeks?weeks+' weeks, as set out below':'As set out below; it depends on timely client input'}
 Effective date: {{today}}
 
-This is one document and one signature. The scope of work below is what {{client_name}} chose in the proposal they accepted${p.decided_at?' on '+niceDay(p.decided_at):''}; the Project Agreement that follows it sets the terms that govern the work.`);
+This is one document and one signature. The scope of work below is what {{client_name}} chose in the proposal they accepted${p.decided_at?' on '+niceDay(p.decided_at,tz):''}; the Project Agreement that follows it sets the terms that govern the work.`);
   const sc=['SCOPE OF WORK',''];let n=0;
   sc.push(`${++n}. THE PRICE, AS ACCEPTED`,'');
   for(const i of items)sc.push(row(said(i.label)+(Math.round(Number(i.qty)*100)!==100?' × '+(+i.qty):''),lineC(i.qty,i.unit_cents)));

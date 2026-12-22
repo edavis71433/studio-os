@@ -20,6 +20,7 @@
 // handleCommerce answers for the CALLER. A signed-in route asked in a client's
 // context (?client=) never reaches it: index.ts sends it through the scope gate to
 // routes/commerce_scoped.ts instead. Only the public routes ignore a scope.
+import { paidHeadline } from '../../_shared/paid_words.ts';   // sales item 283
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { timingSafeEqual } from '../../_shared/hmac.ts';   // builder item 397: secrets compared the careful way
@@ -406,7 +407,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
     }
   }
 
-  const headline = `${isDeposit ? 'Deposit' : 'Paid'} — ${what} (${amount})${who ? ` from ${who}` : ''}`;
+  const headline = paidHeadline(inv, amount, who);   // sales item 283: the payment hook's own line says the same
   // raiseNoticeDetailed, not a raw insert: same unique (client_id, kind, period)
   // row the webhook wrote before, PLUS the Web Push it was silently skipping,
   // PLUS the created-flag that is the send-once gate for the email below.

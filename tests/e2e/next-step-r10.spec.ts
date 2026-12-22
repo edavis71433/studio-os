@@ -203,6 +203,22 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     expect(sent).toEqual([]);
   });
 
+  // sales item 345 (Dec 21 live check): drafted at 4:12 PM Pacific, the text to sign said "accepted on Dec 22, 2026" under
+  // "Effective date: December 21, 2026", because the day was cut from the accept's UTC stamp
+  for (const [who, tz, at, day, long] of [
+    ['a Burbank studio at 4:12 PM', 'America/Los_Angeles', '2026-12-22T00:12:00Z', 'Dec 21, 2026', 'December 21, 2026'],
+    ['a Burbank studio at 9 AM', 'America/Los_Angeles', '2026-12-21T17:00:00Z', 'Dec 21, 2026', 'December 21, 2026'],
+    ['a New York studio at 1:30 AM', 'America/New_York', '2026-12-22T06:30:00Z', 'Dec 22, 2026', 'December 22, 2026'],
+  ]) test(`345: %s: the agreement to sign says one day, ${day}`.replace('%s', who), async ({ page }) => {
+    await pinClock(page, at);
+    await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [{ ...ACCEPTED, decided_at: at }], next_job: NEXT.accepted, studio_tz: tz }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const text = page.locator('#conDlg #conText');
+    await expect(text).toHaveValue(new RegExp(`chose in the proposal they accepted on ${day};`));
+    await expect(text).toHaveValue(new RegExp(`Effective date: ${long}`));
+  });
+
   test('review S1: a plan with no one-time price says no deposit goes with it, whatever its words say', async ({ page }) => {
     const PLAN = { ...ACCEPTED, total_cents: 0, subtotal_cents: 0, line_items: [{ __meta__: { recurring: { label: 'Website care', cents: 15000, every: 'month' } } }] };
     await installApp(page, { api: API({ stage: 'proposal' }, { proposals: [PLAN], next_job: { ...NEXT.accepted, words: 'It’s drafted from the proposal they accepted. Check it, then send.' } }) });

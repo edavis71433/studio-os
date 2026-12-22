@@ -63,7 +63,7 @@ eq('a paid invoice reminder is still stale', F.renderableNotices([{ id: 'i', kin
 
 // ── the sources the rule depends on ──
 const ws = read('supabase/functions/presence/routes/workspace.ts');
-ok('the bell read selects the period (else nothing can collapse in the count)', /presence_plan_notices\?site_id=eq\.\$\{site\.id\}&status=eq\.active&select=id,kind,period&limit=100/.test(ws));
+ok('the bell read selects the period and the time (else nothing can collapse in the count, and an accept since a signature is cleared)', /presence_plan_notices\?site_id=eq\.\$\{site\.id\}&status=eq\.active&select=id,kind,period,created_at&limit=100/.test(ws));
 ok('stale rows are cleared by their own kind, not a hard-coded one', /clearNotice\(String\(site\.client_id\), String\(n\.kind\), String\(n\.period\)\)/.test(ws));
 const sales = read('supabase/functions/presence/routes/sales.ts');
 ok('signing clears the accepted step at the source', /if \(event === 'signed'\) await clearNotice\(site\.client_id, 'deal_signed', `accepted:\$\{dealId\}`\)/.test(sales));

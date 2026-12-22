@@ -50,10 +50,10 @@ const FILES = walkTs(new URL('supabase/functions/', ROOT)).map((u) => ({
 ok('A0: the scan reads the platform source (guard against an empty haystack)',
   FILES.length > 50 && FILES.reduce((a, f) => a + f.src.length, 0) > 200_000);
 
-// 1) every raiseNotice/raiseNoticeDetailed call site → (file, kind, period expr)
+// 1) every raiseNotice/raiseNoticeDetailed/raiseNoticeAgain call site → (file, kind, period expr)
 const raises = [];
 for (const f of FILES) {
-  const re = /raiseNotice(?:Detailed)?\(\{/g;
+  const re = /raiseNotice(?:Detailed|Again)?\(\{/g;
   let m;
   while ((m = re.exec(f.src)) !== null) {
     const win = f.src.slice(m.index, m.index + 700);
@@ -107,7 +107,7 @@ const TERMINAL_OK = [
   { kind: 'deal_followup', marker: 'remind:', why: 'the unsigned-doc reminder is deliberately once-ever (a silent ledger row)' },
   { kind: 'deal_followup', marker: 'remindfail:', why: 'sales item 350: the one "Reminder didn\'t send" line for a document, raised once after three failed tries (the reminder itself is once-ever), cleared when the document is decided' },
   { kind: 'deal_followup', marker: 'declined:', why: 'a proposal is declined once; period is per-deal — see the adjacent-finding note' },
-  { kind: 'deal_signed', marker: '${event}:', why: 'signing/acceptance is terminal per deal; the clear (convert) is terminal too' },
+  { kind: 'deal_signed', marker: '${event}:', why: 'one row per deal, told again on the same row for a second proposal accepted or agreement signed (raiseNoticeAgain, sales item 371). It was called terminal per deal, and a second yes told nobody' },
   { kind: 'deletion_requested', marker: 'del:', why: 'a cancelled deletion request that is re-requested mints a NEW request id' },
   { kind: 'new_review', marker: 'review:', why: 'one row per review; moderating THAT review is terminal — a new review mints a new id' },
   { kind: 'new_booking', marker: 'appt:', why: 'one row per appointment; deciding THAT booking is terminal — a new booking mints a new id' },
@@ -164,6 +164,14 @@ for (const t of TERMINAL_OK) {
   ok(`A2: TERMINAL_OK entry '${t.kind}' + '${t.marker}' still matches a real raise site`,
     clearedRaises.some((r) => r.kind === t.kind && r.period.includes(t.marker)),
     'remove or update the stale justification');
+}
+
+// sales item 371: raiseNoticeAgain tells every time it is called, so it may only be called where a guarded status flip
+// lets one request through. A new call site needs that guard, and a line here saying which one it is.
+const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' }];
+{
+  const again = FILES.flatMap(({ path: file, src }) => [...src.matchAll(/raiseNoticeAgain\(\{/g)].map((m) => ({ file, call: src.slice(m.index, m.index + 300) })));
+  ok('A3: every raiseNoticeAgain call site is one listed here with its guard', again.length === AGAIN_OK.length && again.every((c) => AGAIN_OK.some((a) => c.file.endsWith(a.file) && c.call.includes(a.marker))), JSON.stringify(again.map((c) => [c.file, c.call.slice(0, 80)])));
 }
 
 // 4) the documented pass: email_auth has NO clear path today, so its once-ever

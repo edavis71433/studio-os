@@ -571,6 +571,63 @@ export function dealWorth(expectedCents: unknown, invoicedCents: unknown): { cen
   const i = summaryCents(invoicedCents);
   return i > 0 ? { cents: i, from: 'invoice' } : { cents: 0, from: null };
 }
+/** Sales item 371: what was agreed on a deal is every accepted proposal on it. An accepted extra proposal adds to what
+ *  was agreed and never takes its place: a second, smaller one made the deal's $900 into $50 and dropped its monthly plan.
+ *  The one exception is a revision: Revise stamps superseded_by on the version it replaced (and revised_from on the new
+ *  one), so the replaced version is left out and the revision counts in its place. Removed, declined, sent and draft
+ *  proposals never count. Every reader of "the accepted proposal" for money goes through these two. Pure. */
+export function agreedProposals<T extends { status?: unknown; line_items?: unknown; deleted_at?: unknown }>(list: T[] | null | undefined): T[] {
+  return (list || []).filter((p) => !!p && !p.deleted_at && p.status === 'accepted' && !splitLineItems(p.line_items).meta?.superseded_by);
+}
+/** A proposal's own versions among these (itself, the ones it revised, the ones that replaced it), and the first of them. */
+function versionsOf<T extends { id?: unknown; line_items?: unknown }>(list: T[], p: T): { ids: Set<string>; first: T } {
+  const byId = new Map(list.map((x) => [String(x.id), x]));
+  const ids = new Set<string>([String(p.id)]);
+  let first: T = p;
+  for (let k = 0; k < 50; k++) { const from = splitLineItems(first.line_items).meta?.revised_from; const prev = from ? byId.get(String(from)) : undefined; if (!prev || ids.has(String(prev.id))) break; ids.add(String(prev.id)); first = prev; }
+  for (let cur: T = p, k = 0; k < 50; k++) { const to = splitLineItems(cur.line_items).meta?.superseded_by; const next = to ? byId.get(String(to)) : undefined; if (!next || ids.has(String(next.id))) break; ids.add(String(next.id)); cur = next; }
+  return { ids, first };
+}
+/** Sales item 371: when a proposal went out as an extra to work already agreed (another proposal, not one of its own
+ *  versions, was accepted before its first version was sent), the time it was sent: agreements sent and deposits
+ *  asked before then were for that earlier work, so its own page never asks for them or opens them. Null when it is
+ *  no extra, or when the times can't be read. Pure. */
+export function extraSentAt<T extends { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown; sent_at?: unknown; decided_at?: unknown }>(list: T[] | null | undefined, p: T | null | undefined): string | null {
+  if (!p) return null;
+  const all = (list || []).filter((x) => !!x);
+  const { ids, first } = versionsOf(all, p);
+  const sent = Date.parse(String(first.sent_at || ''));
+  if (!Number.isFinite(sent)) return null;
+  const before = all.some((q) => !q.deleted_at && q.status === 'accepted' && !ids.has(String(q.id)) && Date.parse(String(q.decided_at || '')) < sent);
+  return before ? new Date(sent).toISOString() : null;
+}
+/** Sales item 371: an agreement can't go with a proposal first drafted after it was. Its price, its deposit and its
+ *  later parts came from the newest accepted proposal on the deal, so the agreement for a $600 job, sent after a $50
+ *  extra was accepted, asked a $25 deposit. This is the newest agreed proposal that was already drafted when the
+ *  agreement was. Null when nothing can be ruled out (one agreed proposal, or times that can't be read): the caller's
+ *  own pick stands. The list needs its replaced versions too, so a revision counts from its first one. Pure. */
+export function proposalForAgreement<T extends { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown; created_at?: unknown }>(list: T[] | null | undefined, contract: { created_at?: unknown } | null | undefined): T | null {
+  const at = Date.parse(String(contract?.created_at || ''));
+  const all = (list || []).filter((x) => !!x), agreed = agreedProposals(all);
+  if (!Number.isFinite(at) || agreed.length < 2) return null;
+  const could = agreed.filter((p) => { const made = Date.parse(String(versionsOf(all, p).first.created_at || '')); return !Number.isFinite(made) || made <= at; });
+  if (!could.length || could.length === agreed.length) return null;
+  return could.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+}
+/** What every agreed proposal on a deal comes to: the one-time totals added, the plans added by month and by year, and
+ *  the deal's value as accepting sets it (the one-time total plus a first year of each plan, acceptedValueCents's rule,
+ *  bounded the same way). `plan` is the monthly plan when there is one, else the yearly. Pure. */
+export function agreedValue(list: Array<{ status?: unknown; line_items?: unknown; deleted_at?: unknown }> | null | undefined): { value_cents: number; one_time_cents: number; plans: Array<{ cents: number; every: 'month' | 'year' }>; plan: { cents: number; every: 'month' | 'year' } | null; count: number } {
+  const agreed = agreedProposals(list);
+  let once = 0, month = 0, year = 0;
+  for (const p of agreed) {
+    const v = acceptedValueCents(p.line_items);
+    once += v.one_time_cents;
+    if (v.plan) { if (v.plan.every === 'year') year += v.plan.cents; else month += v.plan.cents; }
+  }
+  const plans = [...(month > 0 ? [{ cents: month, every: 'month' as const }] : []), ...(year > 0 ? [{ cents: year, every: 'year' as const }] : [])];
+  return { value_cents: Math.min(1_000_000_00, once + month * 12 + year), one_time_cents: once, plans, plan: plans[0] || null, count: agreed.length };
+}
 /** Builder item 812: the invoices that make a deal's worth: not void, not deleted, not a part paid toward another. */
 export const DEAL_WORTH_INVOICES = 'deleted_at=is.null&status=neq.void&payment_for=is.null';
 /** A deal that became a customer (or was marked won) — the honest "won" set,
