@@ -120,7 +120,7 @@
   .badge{margin-left:auto;font-size:12px;font-weight:600;padding:var(--dds-s1,4px) 10px;border-radius:999px;white-space:nowrap}
   .badge.wait{color:var(--warn);background:var(--warn-soft)} .badge.ok{color:var(--good);background:var(--good-soft)}
   .facts{display:flex;flex-wrap:wrap;gap:6px 10px;margin:10px 0 0}
-  td .pn{display:block;font-size:12.5px;color:var(--soft);font-weight:400}   /* item 22: the person behind the business */
+  td .pn,td .ow{display:block;font-size:12.5px;color:var(--soft);font-weight:400}   /* item 22: the person behind the business */
   .fact{font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px}
   .fact.owe{color:var(--warn);background:var(--warn-soft)} .fact.wait{color:var(--p);background:var(--p-soft)}
   /* sales item 262: a customer whose work with you is ending reads Leaving, then Past client */
@@ -582,7 +582,7 @@ function tableHtml(list){
     const st=String(c.status||'active');
     const why=VIEWNAME==='attention'?needWhy(c):'';
     const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
-      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,owed:()=>{const f=OWED_INFO[String(c.client_id)]||{},o=Number(OWED[String(c.client_id)]||0);return `<td class="num" data-col="owed">${o?`<b>${esc(fmtOwed(o))}</b>${f.late?`<span class="pn why">${f.late<o?esc(fmtOwed(f.late))+' ':''}overdue</span>`:''}`:OWED_READ?'—':'<span class="pn">couldn’t load</span>'}</td>`;},status:()=>`<td>${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
+      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,owed:()=>{const f=OWED_INFO[String(c.client_id)]||{},o=Number(OWED[String(c.client_id)]||0);return `<td class="num" data-col="owed">${o?`<b>${esc(fmtOwed(o))}</b>${f.late?`<span class="ow">${f.late<o?esc(fmtOwed(f.late))+' ':''}overdue</span>`:''}`:OWED_READ?'—':'<span class="ow">couldn’t load</span>'}</td>`;},status:()=>`<td>${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
