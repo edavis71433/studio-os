@@ -34,7 +34,6 @@ import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './te
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
 import { BOOKING_FILES } from './site_send.ts';
-import { FORM_CSS } from './forms.ts';   // builder item 828: the Contact page's form wears the forms' own look
 import { normHex } from './brand_kit.ts';
 import { isHealthPractice, HEALTH_LINE, CALL_BACK_ID, CALL_TIMES, withoutTreatmentNames } from './health_practice.ts';   // builder item 555
 import { forwardLine, orderForwards } from './redirect_import.ts';   // builder item 524: "?" forwards and folder rules
@@ -1020,7 +1019,7 @@ ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : '
 // as a template styles no select box.
 function callBackForm(endpoint: string, br: string, fs: string): string {
   const times = CALL_TIMES.map((t, i) => `<label for="f-time-${i}" style="display:inline-flex;align-items:center;gap:6px;margin:6px 16px 0 0;font-weight:400"><input type="radio" id="f-time-${i}" name="best_time" value="${attr(t)}" style="width:auto;margin:0"> ${esc(t)}</label>`).join('');
-  return `${FORM_CSS}<form method="post" action="${attr(endpoint)}" class="card presence-form" style="margin-top:24px">
+  return `<form method="post" action="${attr(endpoint)}" class="card presence-form" style="margin-top:24px">
 <h2>Request a call back</h2>
 <input type="hidden" name="form_id" value="${CALL_BACK_ID}">
 <input type="hidden" name="form_kind" value="contact">
@@ -1044,11 +1043,12 @@ function contactBody(look: TemplateLook, c: SnapshotContent, site: SiteConfig, w
   const br = inline ? '<br>' : '', fs = inline ? ' style="width:100%;padding:10px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,8px));background:var(--card,#fff);color:var(--ink)"' : '';   // builder item 473: the same field as every form's
   // builder item 555: a health practice's page asks for a call back (callBackForm, above), never a message.
   // Builder item 828 (live check, Dec 21): either form looked unlike the site's other forms; both wear the forms' own
-  // class and style block (lib/forms.ts), which the page carries once (lib/site_send.ts formStylesOnce).
+  // class, so the stylesheet's field rules for forms (lib/site_blocks.ts) draw their boxes as a Form section's are.
+  // Not the forms' inline style block: it would take the Contact page past its page weight (builder item 211).
   const form = site.formEndpoint && isHealthPractice(c.settings?.industry)
     ? callBackForm(site.formEndpoint, br, fs)
     : site.formEndpoint
-    ? `${FORM_CSS}<form method="post" action="${attr(site.formEndpoint)}" class="card presence-form" style="margin-top:24px" data-one-of="email phone">
+    ? `<form method="post" action="${attr(site.formEndpoint)}" class="card presence-form" style="margin-top:24px" data-one-of="email phone">
 <h2>Send us a message</h2>
 <input type="hidden" name="form_kind" value="contact">
 <input type="hidden" name="source_page" value="/contact/">
