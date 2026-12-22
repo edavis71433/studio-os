@@ -14,6 +14,7 @@
 //   Part E: what Home, Sites, the bell, the coach and the next version's name say is waiting afterwards. A post's line in
 //   the history was written after its publish, and each of them takes a line newer than the last publish for a change that
 //   waits: Home said "changes are sitting unpublished" and Review "There's nothing waiting", with nothing left to press.
+//   Part F: the two looks that finish a late publish, with a stand-in that hands back only the columns they ask for.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
@@ -570,6 +571,25 @@ for (const [what, line, go] of [['a scheduled post', WENT, () => tick()], ['Publ
   await go();
   const w = await waiting();
   ok(`E5: ${what} on a site that is offline goes out with the next publish, and is said to wait for it`, host.deploys.length === 0 && w.home === 'changes are sitting unpublished' && w.sites === 1 && w.coach === 1 && w.next === line, JSON.stringify([host.deploys.length, w]));
+}
+
+// ═══ F. the two looks that finish a publish late ask for every column the post needs ═══
+// The stand-in hands back whole rows whatever a read names, so a list one column short showed nowhere here, and on the live
+// app a post whose publish ended late would have stayed as it was, with nobody told. Here it hands back what was asked for.
+{
+  const { publishHistoryRows } = await import(`${P}/routes/publish.ts`);
+  db.honourSelect = true;
+  for (const [who, look] of [['the 15-minute job', reconcile], ['opening the site’s versions', () => quiet(() => publishHistoryRows(site()))]]) {
+    const late = async (begin, ended, opts = {}) => { clockAt(0); world(opts); host.state = 'uploading'; await begin(); host.state = ended; clockAt(15); await look(); };
+    await late(() => tick(), 'ready');
+    ok(`F1: a post set for later, and the host finishes it late: ${who} marks it, its line just before that publish`, status() === 'published' && said(WENT).length === 1 && lineOf(WENT).created_at < lastPublish().created_at, JSON.stringify([status(), said(WENT).map((l) => l.created_at), lastPublish().created_at]));
+    await late(() => press(), 'ready');
+    ok(`F2: Take it off your site, and the host finishes it late: ${who} makes it a draft, in the name of whoever pressed`, status(OTHER) === 'draft' && said(TOOK).length === 1 && said(TOOK)[0].actor_user_id === OWNER, JSON.stringify([status(OTHER), said(TOOK).map((l) => l.actor_user_id)]));
+    await late(() => publishNow(), 'error', { post: { status: 'draft', published_at: null } });
+    ok(`F3: Publish now, and the host fails it late: ${who} sets it to go again, and the owner is told once`, status() === 'scheduled' && told(true).length === 1 && /isn’t on your site yet/.test(told()[0]?.headline || ''), JSON.stringify([status(), told(true).map((n) => n.headline)]));
+  }
+  db.honourSelect = false;
+  clockAt(0);
 }
 
 const passed = results.filter((r) => r.p).length;
