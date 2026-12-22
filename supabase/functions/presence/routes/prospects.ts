@@ -155,9 +155,9 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
     const old = rows(r).filter((p: any) => p.site_reason === null && p.site_health === 'dated').slice(0, 10);
     if (old.length) await afterResponseOrNow(Promise.all(old.map((p: any) => lookAgain(site.id, p))));
     const packs = new Map<string, any>();
-    const backs = new Map<string, any>();   // sales item 255: the open call-back about each (before APPLY-0650, none)
+    const backs = new Map<string, any>();   // sales item 255: the open call-back about each (before APPLY-0655, none)
     const [pk, cb] = await Promise.all([
-      svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces,views,last_viewed_at&limit=1000`)   // sales item 253: its looks (APPLY-0650)
+      svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces,views,last_viewed_at&limit=1000`)   // sales item 253: its looks (APPLY-0655)
         .then((r) => r.ok ? r : svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`)).catch(() => null),
       svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=not.is.null&status=eq.open&deleted_at=is.null&select=id,prospect_id,due_date&order=created_at.asc&limit=1000`).catch(() => null),
     ]);
@@ -190,7 +190,7 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
       };
       const add = () => svc(`presence_prospects`, { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(row_) }).catch(() => null);
       let ins = await add();
-      if (ins && !(ins as any).ok && missingInsertColumns((ins as any).json, (ins as any).text, ['site_reason']).length) { delete row_.site_reason; ins = await add(); }   // before APPLY-0650
+      if (ins && !(ins as any).ok && missingInsertColumns((ins as any).json, (ins as any).text, ['site_reason']).length) { delete row_.site_reason; ins = await add(); }   // before APPLY-0655
       if (ins && !(ins as any).ok && tableMissing(ins as any)) return needsUpdate(cors);
       const row = ins && (ins as any).ok ? rows(ins)[0] : null;
       if (row) { saved.push(withWord(row)); seenNames.add(norm(name)); if (site_) seenHosts.add(host(site_)); } else skipped++;
@@ -202,7 +202,7 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
 
 function withWord(p: any) { return { ...p, health_word: healthWord(p.site_health, p.site_reason) }; }
 /** Sales item 255: a fresh quick look at one prospect's website, kept on its row. A look that couldn't
- *  tell keeps what was known. Before APPLY-0650 (no site_reason) the answer is used and not kept. */
+ *  tell keeps what was known. Before APPLY-0655 (no site_reason) the answer is used and not kept. */
 async function lookAgain(siteId: string, p: any): Promise<any> {
   const look = await quickSiteLook(p.website || '').catch(() => null);
   if (!look) return p;
@@ -210,7 +210,7 @@ async function lookAgain(siteId: string, p: any): Promise<any> {
   await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(seen) }).catch(() => null);
   return { ...p, ...seen };
 }
-/** A read of prospects with why each website needs work, or as it was before APPLY-0650. */
+/** A read of prospects with why each website needs work, or as it was before APPLY-0655. */
 async function readProspects(path: (cols: string) => string) {
   const r = await svc(path(`${COLS},site_reason`)).catch(() => null);
   return r && !(r as any).ok && !tableMissing(r as any) ? await svc(path(COLS)).catch(() => null) : r;

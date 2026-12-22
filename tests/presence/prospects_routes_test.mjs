@@ -330,7 +330,7 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   db.tables.presence_prospects[0].deleted_at = '2026-12-20T00:00:00Z';
   const gone = (await res(await TD.handleSalesTasks(req('GET', '/sales/tasks'), site, owner, cors))).body.data.items[0];
   ok('255: a prospect taken off the list leaves an ordinary to-do', gone.for === 'me' && gone.href === '/todos.html');
-  // before APPLY-0650 there is no prospect_id: it is added as it was
+  // before APPLY-0655 there is no prospect_id: it is added as it was
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const all = decodeURIComponent(String(url)) + String(init.body || '');

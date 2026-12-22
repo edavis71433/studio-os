@@ -1,14 +1,19 @@
--- rollback: alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views; alter table public.presence_deal_tasks drop column if exists prospect_id; alter table public.presence_prospects drop column if exists site_reason; (the kind 'pack_looked' may stay on the notices' list: it holds nothing on its own)
--- Sales items 255 and 253 (Dec 21 2026): the Prospects page.
---   site_reason     why a prospect's website needs work, so the list says "Not made for phones"
---                   and never a number;
---   prospect_id     the prospect a call-back to-do is about, so it opens them, and a new day moves
---                   that to-do instead of adding another;
---   views,          how many times each pitch pack was looked at, and when last. Nothing about
---   last_viewed_at  the visitor is kept;
---   pack_looked     the notice behind the one Needs you row for the first look.
--- Adds four columns, an index and a kind of notice; changes and removes no row. Every page works
--- without it: the draft and the list still work, a call-back is added as it was, nothing is counted.
+-- ===========================================================================
+--  APPLY PACK - migration 0655  (owner-apply, prod)
+-- ===========================================================================
+--  Covers: supabase/migrations/0655_prospect_looks.sql
+--
+--  Run this ONCE (Supabase -> SQL Editor, or the Supabase connector), just BEFORE the deploy.yml
+--  run that ships sales items 253 and 255 (the release refuses to go out until the change ledger
+--  has 655). Safe to re-run: columns and the index are added only when missing.
+--
+--  What it does: a prospect keeps why its website needs work; a call-back to-do keeps which
+--  prospect it is about; a pitch pack keeps how many times it was looked at and when last (nothing
+--  about the visitor); and notices may be of the kind pack_looked. Changes and removes no row.
+--
+--  If the deploy went first: nothing breaks. The list and the draft work, a call-back is added as
+--  it was before, and looks are not counted until this runs.
+
 alter table public.presence_prospects add column if not exists site_reason text check (site_reason is null or char_length(site_reason) <= 60);
 alter table public.presence_deal_tasks add column if not exists prospect_id uuid references public.presence_prospects(id) on delete set null;
 create index if not exists presence_deal_tasks_prospect_id_idx on public.presence_deal_tasks (prospect_id);
@@ -37,4 +42,9 @@ begin
     (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
 end $$;
 
-select public.presence_ledger_note(650, 'prospect_looks');
+select public.presence_ledger_note(655, 'prospect_looks');
+
+-- Check: expect 4 and true.
+select (select count(*) from information_schema.columns where table_schema = 'public' and (table_name, column_name) in
+  (('presence_prospects','site_reason'), ('presence_deal_tasks','prospect_id'), ('presence_pitch_packs','views'), ('presence_pitch_packs','last_viewed_at'))) as columns_added,
+  (select pg_get_constraintdef(oid) like '%pack_looked%' from pg_constraint where conrelid = 'public.presence_plan_notices'::regclass and conname = 'presence_plan_notices_kind_check') as kind_added;

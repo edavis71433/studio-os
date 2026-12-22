@@ -1452,7 +1452,7 @@ export async function loadMyTasks(siteId: string, userId: string | null, team: T
   const [dealsRead, dealTasksRead, projectTasksRead] = await Promise.all([
     read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=201`),
     // item 37: each to-do's owner (APPLY-0199), then the item 85 select, then the oldest
-    svc(tasksPath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,status,assigned_to'))   // sales item 255: the prospect (APPLY-0650)
+    svc(tasksPath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,status,assigned_to'))   // sales item 255: the prospect (APPLY-0655)
       .then((r) => r.ok ? r : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status,assigned_to')))
       .then((r) => r.ok ? rows(r) : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status')).then((r2) => r2.ok ? rows(r2) : read(tasksPath('id,deal_id,title,due_date,status'))))
       .catch(() => read(tasksPath('id,deal_id,title,due_date,status'))),

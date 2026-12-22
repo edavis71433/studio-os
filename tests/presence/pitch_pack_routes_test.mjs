@@ -245,7 +245,7 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   await res(await PX.handleProspect(new Request('https://fn.test/x', { method: 'DELETE' }), site, owner, P_DINER, cors));
   ok('253: taking the prospect off the list takes its row away', notices().length === 0);
 
-  // before APPLY-0650 there is nowhere to count
+  // before APPLY-0655 there is nowhere to count
   world({ presence_pitch_packs: [pack()], presence_plan_notices: [], presence_deal_tasks: [] });
   const real = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => /presence_pitch_packs/.test(String(url)) && /views|last_viewed_at/.test(decodeURIComponent(String(url)) + String(init.body || ''))

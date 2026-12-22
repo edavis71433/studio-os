@@ -57,7 +57,7 @@ export async function insertTodo(siteId: string, t: { deal_id: string | null; co
   if (owner && UUID_RE.test(owner)) row.assigned_to = owner;   // item 37: whoever adds it owns it
   if (prospect) row.prospect_id = prospect;   // sales item 255
   let ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
-  // before APPLY-0650 it saves without its prospect, as it did
+  // before APPLY-0655 it saves without its prospect, as it did
   if (!ins.ok && 'prospect_id' in row && missingInsertColumns(ins.json, ins.text, ['prospect_id']).length) { delete row.prospect_id; ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }
   // before APPLY-0199 the to-do saves without its owner
   if (!ins.ok && 'assigned_to' in row && missingInsertColumns(ins.json, ins.text, ['assigned_to']).length) { delete row.assigned_to; ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }
@@ -68,7 +68,7 @@ export async function insertTodo(siteId: string, t: { deal_id: string | null; co
 }
 
 /** Sales item 255: the open call-back about this prospect, moved to its new day (and onto the deal, once there is
- *  one). null when there is none to move, or before APPLY-0650; 'failed' when it couldn't be read or moved, so a
+ *  one). null when there is none to move, or before APPLY-0655; 'failed' when it couldn't be read or moved, so a
  *  second one is never added beside it. */
 async function moveCallBack(site: SiteRow, prospectId: string, title: string, due: string | null, dealId: string | null): Promise<any | null | 'failed'> {
   const r = await svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=eq.${prospectId}&status=eq.open&deleted_at=is.null&select=id&order=created_at.desc&limit=1`).catch(() => null);
@@ -93,7 +93,7 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
     const [mine, doneR] = await Promise.all([
       loadMyTasks(site.id, principal.userId || null, team),
       // each done one's owner (0199) rides along, then the reads from before it
-      svc(donePath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,completed_at,assigned_to')).then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at,assigned_to')))   // sales item 255: APPLY-0650
+      svc(donePath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,completed_at,assigned_to')).then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at,assigned_to')))   // sales item 255: APPLY-0655
         .then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at')))
         .then((r) => r.ok ? r : svc(donePath('id,deal_id,title,due_date,completed_at'))).catch(() => null),
     ]);

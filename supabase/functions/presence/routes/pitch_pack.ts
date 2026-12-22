@@ -315,7 +315,7 @@ export async function handlePackSeen(req: Request, tokenRaw: string, cors: Recor
   const t = clean(tokenRaw, 64), ua = req.headers.get('user-agent') || '';
   if (!/^[0-9a-f]{24,64}$/.test(t) || !ua || parseUA(ua).bot) return done();
   const pack = rows(await svc(`presence_pitch_packs?token=eq.${t}&status=eq.ready&select=id,site_id,prospect_id,views,last_viewed_at&limit=1`).catch(() => null) || { json: [] })[0];
-  if (!pack || !Number.isInteger(pack.views)) return done();   // not a link, or before APPLY-0650
+  if (!pack || !Number.isInteger(pack.views)) return done();   // not a link, or before APPLY-0655
   if (now() - (Date.parse(String(pack.last_viewed_at || '')) || 0) < SAME_LOOK_MS) return done();
   const [p, s] = (await Promise.all([
     svc(`presence_prospects?id=eq.${pack.prospect_id}&site_id=eq.${pack.site_id}&deleted_at=is.null&select=id,business_name&limit=1`).catch(() => null),
