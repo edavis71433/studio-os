@@ -145,6 +145,8 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
     if (claim.ok && !rows(claim)[0]) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
+    // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
+    if (!rows(claim)[0]) { const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=status,stripe_url&limit=1`); if (!v.ok || (rows(v)[0]?.status === 'open' && !rows(v)[0]?.stripe_url)) return { result: 'failed', invoice_id: inv.id }; }
     if (rows(claim)[0]) {
       const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
       const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
