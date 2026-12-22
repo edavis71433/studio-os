@@ -423,11 +423,13 @@ const NOTICE_HREF: Record<string, string> = {
   domain_spend: '/sites.html',   // round eight (review 07 #1): a client spent the studio's money on a domain → that client's Domain card (noticeHrefFor)
   search_setup: '/presence.html#search',
   welcome_back: '/today.html',
-  // account/billing notices land where billing can actually be FIXED — the
-  // billing card in Settings (presence.html), which every edition's nav carries.
-  capacity: '/presence.html#settings', trial_ending: '/presence.html#settings', trial_ended: '/presence.html#settings',
-  payment_trouble: '/presence.html#settings', account_lapsed: '/presence.html#settings',
-  winddown_reminder: '/presence.html#settings', win_back: '/presence.html#settings', deletion_requested: '/presence.html#settings',
+  // about the plan (builder item 928: they opened the website's Business details) → Settings, Your plan
+  capacity: '/settings.html#billing', trial_ending: '/settings.html#billing', trial_ended: '/settings.html#billing',
+  payment_trouble: '/settings.html#billing', account_lapsed: '/settings.html#billing',
+  winddown_reminder: '/settings.html#billing', win_back: '/settings.html#billing', deletion_requested: '/settings.html#billing',
+  client_said_paid: '/invoices.html',   // builder item 928: a client says they paid → the invoice, with Confirm and Not received
+  agreement_renewal: '/documents.html',   // builder item 928: an agreement is about to end → the signed agreements
+  retainer_status: '/pipeline.html',   // its deal, when the line names one (noticeHrefFor)
   approval_decided: '/presence.html#activity',   // a reviewer/client decided something — the overview's Recent activity (timeline.html retired)
   new_booking: '/presence.html#bookings',   // a customer booked online → the Bookings desk (confirm/cancel)
   booking_followup: '/presence.html#bookings-past', // #164: how a past booking went; builder item 893: its two answers are there, and on Home's card
