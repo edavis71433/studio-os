@@ -65,6 +65,10 @@ async function pressScripted(page: Page, f: Frame) {
   await expect(open(f)).toHaveCount(0);
   await expect(f.locator('a.ga-zoom').nth(2)).toBeFocused();   // back on the photo that was open
   await expect(f.locator('.cr-dot')).toHaveCount(3);
+  // builder item 958: they are buttons a finger can press, with a dot in each, by the styles the site ships
+  for (const b of await f.locator('.cr-prev, .cr-next, .cr-dot').all()) { const box = (await b.boundingBox())!; expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44); }
+  const dots = await f.locator('.cr-dot').evaluateAll((all) => all.map((d) => { const c = getComputedStyle(d, '::before'), words = getComputedStyle(d.closest('.block-carousel')!).color; return `${c.width} ${c.borderTopColor === words ? 'ring' : 'faint'} ${c.backgroundColor === words ? 'full' : 'empty'}`; }));
+  expect(dots).toEqual(['10px ring full', '10px ring empty', '10px ring empty']);
   await f.locator('.cr-next').click();
   await expect(f.locator('.cr-dot').nth(1)).toHaveAttribute('aria-current', 'true');
 }
