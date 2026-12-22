@@ -60,14 +60,14 @@ globalThis.fetch = async (url, init = {}) => {
   if (gate.missing === 'sign-ins' && u.pathname.startsWith('/auth/v1/admin/')) return jres(500, { message: 'boom' });
   if (gate.missing === table) return jres(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` });
   if (method === 'GET' || method === 'HEAD' || !db.tables[table]) return pg(url, init);
-  // The stand-in stamps what is written from a clock of its own (noon on Nov 8, then on by a second). The real tables
-  // stamp it with now(), and presence_invoices has no trigger that moves updated_at: only what the code writes does
-  const was = new Map(db.tables[table].map((r) => [r, r.updated_at]));
-  let r = await pg(url, init); const now = new Date().toISOString(), own = /^2026-11-08T12:/;
+  // The stand-in stamps what is written from a clock of its own. The real tables stamp it with now(), and
+  // presence_invoices has no trigger that moves updated_at: only what the code writes does
+  const was = new Map(db.tables[table].map((r) => [r, r.updated_at])), wrote = (col) => String(init.body || '').includes(`"${col}"`);
+  let r = await pg(url, init); const now = new Date().toISOString();
   if (gate.lost === table && method === 'POST') { gate.lost = ''; r = jres(504, { message: 'upstream request timeout' }); }
   for (const row of db.tables[table] || []) {
-    if (own.test(String(row.created_at))) row.created_at = now;
-    if (own.test(String(row.updated_at))) row.updated_at = table === 'presence_invoices' && was.has(row) && !/"updated_at"/.test(String(init.body || '')) ? was.get(row) : now;
+    if (!was.has(row)) for (const col of ['created_at', 'updated_at']) { if (!wrote(col)) row[col] = now; }
+    else if (row.updated_at !== was.get(row)) row.updated_at = table === 'presence_invoices' && !wrote('updated_at') ? was.get(row) : now;
   }
   return r;
 };
