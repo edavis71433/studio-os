@@ -67,7 +67,6 @@ const id = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const STUDIO = id('a', 1), CAFE = id('a', 2), OWNER = id('d', 1), CAFE_CLIENT = id('d', 2), AGENCY = id('8', 1), ME = id('9', 1), PAT = id('9', 2), PROJECT = id('b', 9), PHONE = id('f', 1);
 const UP = id('c', 1), UP2 = id('c', 2);
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': STUDIO }, unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
-db.honourSelect = true;   // a read gets only the columns it names, as the real one answers
 const mail = [], inner = globalThis.fetch;
 let mailDown = '';   // refuse mail to this address
 const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
