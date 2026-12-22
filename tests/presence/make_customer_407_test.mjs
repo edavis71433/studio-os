@@ -13,6 +13,8 @@
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+const restoreClock = pinClock('2026-12-22T18:00:00Z', { ticking: true });   // 10 AM in Burbank
 
 const STUDIO = '11111111-1111-4111-8111-111111111111', STUDIO_CLIENT = '22222222-2222-4222-8222-222222222222';
 const OTHER = '11111111-1111-4111-8111-111111111112', OTHER_CLIENT = '22222222-2222-4222-8222-222222222223';
@@ -173,5 +175,6 @@ db.reset(base());
   ok('…and their page opens', r.status === 200, JSON.stringify(r).slice(0, 200));
 }
 
+restoreClock();
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { console.log('FAILED:\n  ' + failed.join('\n  ')); Deno.exit(1); }
