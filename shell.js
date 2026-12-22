@@ -253,7 +253,6 @@
   // separate-window "signed out" edge case, no popup blocker to fight. Any link
   // marked [data-dds-editor] or .edit, or a deep-link into the editor
   // (/presence.html#section), routes through here.
-  window.ddsOpenEditor = function (href) { location.assign(href); return true; };
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || a.target === '_blank') return;
@@ -265,7 +264,7 @@
     var isEdit = a.hasAttribute('data-dds-editor') || a.classList.contains('edit') || /\/presence\.html#[a-z]/i.test(href);
     if (!isEdit) return;
     e.preventDefault();
-    window.ddsOpenEditor(a.href);
+    location.assign(a.href);
   }, true);
 
   // The one API helper (window.ddsApi), the toast, the styled confirm, money and dates live in
@@ -1392,7 +1391,6 @@
     (items || []).forEach(function (t) { if (!t || !t.due) return; if (t.due < today) late.push(t); else if (t.due === today) now.push(t); });
     return { late: late.length, today: now.length, items: late.concat(now) };
   }
-  window.ddsDueOf = dueOf;
   // the studio's own book: inside a client the read goes without the client, as Create's do
   function bookApi(path, opts) { return window.ddsApi(path, Object.assign({}, opts || {}, CTX && CTX.scope && CTX.scope.site_id ? { scope: '' } : {})); }
   function dueKey() { return 'dds-due:' + (ctxUid || '-') + ':' + (CTX && CTX.scope ? '-' : (scopeId() || '-')); }

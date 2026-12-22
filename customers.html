@@ -292,6 +292,11 @@
   @keyframes cp-sh{to{background-position:-200% 0}}
   @media (prefers-reduced-motion:reduce){dialog.cprev,.cp-skel{animation:none}}
   @media (pointer:coarse){.chip{min-height:44px}.cp-x{width:44px;height:44px}.cp-acts>*{min-height:64px}.nlink{min-height:44px}}
+  /* sales item 366: a customer's name is a link already, so the button that opens the row is out of sight and the ring goes round
+     the row (its last cell sticks to the edge over the row's own ring, so it draws its part) */
+  .dds-rowgo.quiet{position:absolute;width:1px;min-width:0;height:1px;overflow:hidden;clip-path:inset(50%)}
+  tr:has(.dds-rowgo.quiet:focus-visible){outline:2px solid var(--dds-p);outline-offset:-2px}
+  tr:has(.dds-rowgo.quiet:focus-visible)>td:last-child{box-shadow:inset 0 2px var(--dds-p),inset 0 -2px var(--dds-p),inset -2px 0 var(--dds-p)}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>
