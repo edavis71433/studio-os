@@ -319,17 +319,12 @@ async function joinList(siteId: string, raw: Record<string, unknown>): Promise<{
   if (await autoReplyVerdict('join', siteId, email) !== 'send') return { ok: true };
   const t = await joinLinkToken(siteId, email, page);
   if (!t) return { ok: false, error: 'write_failed', message: 'That didn’t go through. Please try again in a minute.' };
-  const [brand, replyTo] = await Promise.all([loadEmailBrand(siteId), ownerReplyTo(siteId)]);
-  const business = await businessName(siteId, brand.name);
+  const { listBrand } = await import('../lib/join_welcome.ts');   // under the name on the live site (builder item 979)
+  const [brand, replyTo] = await Promise.all([listBrand(siteId), ownerReplyTo(siteId)]), business = brand.name;
   // to a visitor who typed their address on the business's own site: from the business,
   // and an answer reaches the owner (items 72 and 78)
   const went = await sendEmail(email, joinEmailSubject(business), joinEmailHtml({ business, email, link: `${appBase()}/join.html?t=${encodeURIComponent(t)}`, accent: brand.accent }), brand, { critical: true, asBusiness: true, replyTo });
   return went ? { ok: true } : { ok: false, error: 'write_failed', message: 'We couldn’t send your email just now. Please try again later.' };
-}
-/** The business's name as its visitors know it: the business details, else its brand. */
-async function businessName(siteId: string, fallback: string): Promise<string> {
-  const ident = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null);
-  return String(ident?.json?.[0]?.business_name || fallback || '').trim();
 }
 
 // ═══ Item 203 · join.html: "Yes, add me" ═══
@@ -354,8 +349,9 @@ async function onList(siteId: string, email: string): Promise<{ id: string; subs
 export async function handleJoinGet(req: Request, cors: Record<string, string>) {
   const hit = await joinTarget(req, new URL(req.url).searchParams.get('t'), cors);
   if (hit instanceof Response) return hit;
-  // builder item 774: whose list it is, by name, logo and colour (none when it has no name on file)
-  const [studio, row] = await Promise.all([linkStudio(hit.siteId), onList(hit.siteId, hit.email)]);
+  // builder item 774: whose list it is, by name, logo and colour (none when it has no name on file); the name its email had (979)
+  const [now, row, name] = await Promise.all([linkStudio(hit.siteId), onList(hit.siteId, hit.email), import('../lib/join_welcome.ts').then((m) => m.liveName(hit.siteId))]);
+  const studio = now && name ? { ...now, name } : now;
   return json({ data: { business: studio?.name || '', studio, email: hit.email, joined: !!(row && row.subscribed_at) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 export async function handleJoinPost(req: Request, cors: Record<string, string>) {
