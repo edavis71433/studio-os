@@ -9,7 +9,9 @@
 // books, paid straight into the business's own Stripe account. The card says why deposits
 // aren't available yet (Stripe Connect not switched on, or the business's Stripe not connected
 // or not finished), or connects it (Stripe's own pages, then back here), or shows the account.
-// Builder item 893: "Past appointments", each with They came and No-show (past(), at the end).
+// Builder item 893: "Past appointments", each with They came and No-show (past()).
+// Builder items 544 and 969: a booking added or moved by hand, and each press on Bookings changing
+// its own row (put, at the end).
 // Loaded on first use by presence.html (loadBookingExtras); bump its ?v= there when this
 // file changes.
 (function () {
@@ -316,5 +318,152 @@
     return read(false);
   }
 
-  window.DDSBookingExtras = { mount, past, calendarLine, noticeWords, depositsLine };
+  // ── Builder item 544: the owner adds a booking (one taken by phone) and moves one ──
+  // The diary offered times already taken by phone, and moving a booking meant cancelling it and
+  // asking the customer to book again. Any time may be chosen, inside the online hours or not; the
+  // server refuses one on top of another booking or a busy time on the owner's calendar. The looks
+  // are the #bookingsWrap .bk-* classes in presence.css. (Here since item 969, not in presence-core.js: only Bookings needs them.)
+  function dayTime(slot) {
+    const box = el("div", "bk-when");
+    const d = el("input", "bk-fld bk-day"); d.type = "date"; d.setAttribute("aria-label", "Day");
+    const t = el("input", "bk-fld bk-time"); t.type = "time"; t.step = "300"; t.setAttribute("aria-label", "Time");
+    if (slot) { d.value = String(slot).slice(0, 10); t.value = String(slot).slice(11, 16); }
+    box.append(d, t);
+    return { box, value: () => (d.value && t.value ? d.value + "T" + t.value : ""), focus: () => d.focus() };
+  }
+  // The services to pick from, the one that was picked kept
+  function pickFrom(pick) {
+    const was = pick.value;
+    pick.replaceChildren(...BK.types.map((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; o.selected = t.id === was; return o; }));
+    return pick;
+  }
+  function addBox() {
+    const add = el("button", "bk-add-booking", "＋ Add a booking"); add.type = "button"; add.setAttribute("aria-expanded", "false");
+    const holder = el("div");
+    const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a booking"; add.setAttribute("aria-expanded", "false"); };
+    add.addEventListener("click", () => {
+      if (holder.firstChild) { close(); return; }
+      add.textContent = "Close"; add.setAttribute("aria-expanded", "true");
+      const f = el("form", "bk-new-booking"); f.noValidate = true;
+      const lab = (words, input) => { const l = el("label", "bk-lab"); l.append(el("span", null, words), input); return l; };
+      const type = pickFrom(el("select", "bk-fld bk-type"));
+      const when = dayTime("");
+      const name = el("input", "bk-fld bk-name"); name.autocomplete = "off"; name.maxLength = 120;
+      const email = el("input", "bk-fld bk-email"); email.type = "email"; email.maxLength = 254;
+      const phone = el("input", "bk-fld bk-phone"); phone.type = "tel"; phone.maxLength = 40;
+      const note = el("input", "bk-fld bk-new-note"); note.maxLength = 1000;
+      const tellRow = el("label", "bk-tellrow");
+      const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = true;
+      tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
+      const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+      const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
+      const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
+      // builder item 828: a health practice's bookings keep no note (item 555), so its form asks for none
+      const health = !!(BK.settings && BK.settings.health_practice);
+      f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), ...(health ? [] : [lab("Note (optional)", note)]), tellRow, say, save);
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const slot = when.value();
+        if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+        if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
+        save.disabled = true; say.textContent = "";
+        try {
+          const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
+          toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
+          close(); add.focus(); bkPut("appt", bkGiven(r));
+        } catch (err) { say.textContent = nice(err); save.disabled = false; }
+      });
+      holder.appendChild(f); type.focus();
+    });
+    const box = el("div"); box.id = "bkAddBox"; box.append(add, holder); return box;
+  }
+  function moveForm(a, row) {
+    const f = el("form", "bk-move"); f.noValidate = true;
+    const when = dayTime(a.slot_start_local || a.when);
+    const hasMail = !!String(a.customer_email || "").trim();
+    const tellRow = el("label", "bk-tellrow");
+    const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = hasMail; tell.disabled = !hasMail;
+    tellRow.append(tell, el("span", null, hasMail ? "Email them the new time" : "They left no email, so let them know yourself"));
+    const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
+    const acts = el("div", "bk-acts");
+    const save = el("button", "bk-btn bk-btn-go", "Move booking"); save.type = "submit";
+    const keep = el("button", "bk-btn bk-btn-tap", "Keep the time"); keep.type = "button";
+    acts.append(save, keep);
+    f.append(when.box, tellRow, say, acts);
+    keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const slot = when.value();
+      if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
+      save.disabled = true; say.textContent = "";
+      try {
+        const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
+        toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
+        bkPut("appt", bkGiven(r), row);
+      } catch (err) { if (bkTold(err, row)) return; say.textContent = nice(err); save.disabled = false; }
+    });
+    return { f, focus: () => when.focus() };
+  }
+
+  // ── Builder item 969 (F837): a press on Bookings changes its own row ──
+  // Every Confirm, Cancel, Move, Save, Add and Remove drew the page again from "Loading bookings…": it went back to the
+  // top, a form open elsewhere lost what was typed in it, and the keyboard was nowhere. Each answer says how the booking
+  // or the service stands now, so its row is drawn from that, where it is, and the keyboard goes on from it. When an
+  // answer doesn't say (an older server's), the lists are read again and the page stays up meanwhile. The rows are
+  // presence-core.js's own (bkApptRow, bkServiceRow), and so is BK, what the page knows.
+  const byId = (id) => document.getElementById(id);
+  const land = (row) => (row.querySelector(':scope > button, :scope > div > button, input') || row).focus();   // its Edit or first button, never a link among its words
+  const later = (x, t) => ((x.sort_order || 0) - (t.sort_order || 0) || String(x.name).localeCompare(String(t.name))) > 0;   // the server's order for services
+  /** What hangs on which services there are: both empty lines, the site's own list, and adding a booking by hand. */
+  function follow() {
+    const list = byId('bkTypes'), upcoming = byId('bkUpcoming'), none = list.querySelector('.bk-none'), some = BK.types.length > 0;
+    if (some && none) none.remove(); else if (!some && !none) list.append(bkNone());
+    const was = byId('bkFromSite'), now = bkFromSite();
+    // one of the site's own that is half filled in stays as it is
+    if (was) was.querySelectorAll('.bk-sform').forEach((f) => { const row = now[0] && now[0].querySelector(`.bk-from[data-of="${CSS.escape(f.dataset.of)}"]`); if (row) row.replaceWith(f); });
+    if (was) was.replaceWith(...now); else list.after(...now);
+    const empty = upcoming.querySelector('.bk-none'); if (empty) empty.replaceWith(bkNone(true));
+    put.adding(upcoming);
+  }
+  const put = {
+    /** ＋ Add a booking stands above the upcoming ones while there is a service to book. */
+    adding(list) {
+      const add = byId('bkAddBox'), pick = add && add.querySelector('.bk-type'), some = BK.types.length > 0;
+      if (some && !add) list.before(addBox()); else if (!some && add) add.remove(); else if (pick) pickFrom(pick);
+    },
+    /** Move, pressed: its form under the booking, or away again. */
+    move(a, row) {
+      const open = row.querySelector('.bk-move'); if (open) { open.remove(); return; }
+      const m = moveForm(a, row); row.append(m.f); m.focus();
+    },
+    /** A booking as it stands now: over its old row, or by its day and time when it has moved or is new. */
+    appt(a, old) {
+      if (!a.id || !a.slot_start_local || (old && !old.isConnected)) return loadBookings(true);
+      const list = byId('bkUpcoming'), row = bkApptRow(a), none = list.querySelector('.bk-none');
+      if (none) none.remove();
+      if (old && old.bk.slot_start_local === a.slot_start_local) old.replaceWith(row);
+      else { if (old) old.remove(); list.insertBefore(row, [...list.children].find((r) => !r.bk || r.bk.slot_start_local > a.slot_start_local) || null); }
+      if (old) land(row);
+    },
+    /** Services saved or added: over an Edit's form or the old row, a new one where the server lists it. */
+    types(all, form) {
+      if (all.some((t) => !t || !t.id) || (form && !form.isConnected)) return loadBookings(true);
+      const list = byId('bkTypes'), rows = all.map((t) => {
+        const i = BK.types.findIndex((x) => x.id === t.id), at = BK.types.findIndex((x) => later(x, t)), row = bkServiceRow(t);
+        if (i >= 0) { list.children[i].replaceWith(row); BK.types[i] = t; }
+        else { list.insertBefore(row, at < 0 ? null : list.children[at]); BK.types.splice(at < 0 ? BK.types.length : at, 0, t); }
+        return row;
+      });
+      follow();
+      if (form) land(rows[0] || byId('bkFromSite'));
+    },
+    /** A service taken away: the keyboard goes on to the next one, or to where one is added. */
+    gone(t, row) {
+      const next = row.nextElementSibling || row.previousElementSibling || byId('bkTypes').parentNode.lastElementChild;
+      BK.types = BK.types.filter((x) => x.id !== t.id);
+      row.remove(); follow(); land(next);
+    },
+  };
+
+  window.DDSBookingExtras = { mount, past, put, calendarLine, noticeWords, depositsLine };
 })();
