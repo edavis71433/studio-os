@@ -41,7 +41,7 @@ for (const m of MOTIONS) {
   let parses = true; try { new Function(MOTION_JS); } catch (e) { parses = String(e); }
   ok('B1: it parses, and has nothing a site’s safety rule would take for a handler', parses === true && !/\bon[a-z]+=/.test(MOTION_JS), String(parses));
   const marks = MOTION_JS.indexOf('c.add(r)'), looks = MOTION_JS.indexOf('o=new IntersectionObserver');
-  ok('B2: nothing is marked to wait until the browser has looked at the page, and never the first section', marks > looks && looks > 0 && (MOTION_JS.match(/\.add\(r\)/g) || []).length === 1 && MOTION_JS.includes('q("main>section~section")'));
+  ok('B2: nothing is marked to wait until the browser has looked at the page, and never the first section', marks > looks && looks > 0 && (MOTION_JS.match(/\.add\(r\)/g) || []).length === 1 && MOTION_JS.includes('q("main>section~section,[data-dds-each]>*")'));
   ok('B3: a visitor asking for less motion, or a browser that can’t watch, gets nothing marked', MOTION_JS.startsWith('(()=>{if(!window.IntersectionObserver||matchMedia("(prefers-reduced-motion: reduce)").matches)return;'));
 }
 
@@ -97,7 +97,7 @@ for (const m of MOTIONS) {
   const map = { 'index.html': page };
   ok('D2: with no motion, or one there isn’t, the pages are the very same ones', applyMotion(map, undefined) === map && applyMotion(map, '') === map && applyMotion(map, 'bounce') === map);
   const render = read('supabase/functions/presence/lib/render.ts');
-  ok('D3: this code is read only for a site that has a motion, never at a cold start', !/^import .*site_motion/m.test(render) && /!tokens\?\.motion \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion, \{ template: snapshot\.template_slug \}\)/.test(render));
+  ok('D3: this code is read only for a site that has a motion, never at a cold start', !/^import .*site_motion/m.test(render) && /!tokens\?\.motion \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion, \{ template: snapshot\.template_slug, speed: tokens\.motion_speed, cards: tokens\.motion_cards \}\)/.test(render));
 }
 
 console.log(`\n════ BUILDER ITEM 940: MOTION, SCALE AND ZOOM: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

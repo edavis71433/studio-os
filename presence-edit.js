@@ -647,7 +647,7 @@ function motionRow(host, T) {
     const pic = el("span", "ins-motion-pic"); pic.setAttribute("aria-hidden", "true");
     pic.append(el("i", "ph"), el("i", "ln"), el("i", "ln s"));
     b.append(pic, document.createTextNode(name));
-    const play = () => { pic.classList.remove("play"); void pic.offsetWidth; pic.classList.add("play"); };
+    const play = () => { pic.classList.remove("play"); void pic.offsetWidth; pic.classList.add("play"); const k = { slow: .58, quick: 1.75 }[T.motion_speed]; if (k) pic.getAnimations({ subtree: true }).forEach((a) => { a.playbackRate = k; }); };   // item 942: at the speed picked
     b.addEventListener("mouseenter", play); b.addEventListener("focus", play);
     b.addEventListener("click", () => { if (v === String((DESIGN_TOKENS && DESIGN_TOKENS.motion) || "")) return; saveTokens({ motion: v }, v ? "Motion: " + name.toLowerCase() : "Motion: still"); row.querySelectorAll(".ins-motion").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); says.textContent = motionSays(v); });
     if (now === v && v) setTimeout(play, 300);
@@ -656,6 +656,14 @@ function motionRow(host, T) {
   wrap.appendChild(row);
   says.textContent = motionSays(now);
   wrap.appendChild(says);
+  if (now) {   // item 942: how fast, and cards and photos one by one (lib/site_motion.ts)
+    const sp = pillRow(wrap, "Speed", [["Slow", "slow"], ["Normal", ""], ["Quick", "quick"]], (o) => String(T.motion_speed || "") === o[1], (o) => saveTokens({ motion_speed: o[1] }, "Motion speed: " + o[0].toLowerCase()));
+    sp.id = "motionSpeed"; sp.classList.add("ins-heros");
+    const sw = el("label", "pg-sw"), cb = el("input"); cb.type = "checkbox"; cb.checked = T.motion_cards === "on";
+    sw.style.cssText = "display:flex;margin:4px 0 0;font-weight:400;color:var(--ink)";   // over the card's own rule for a field's label
+    cb.addEventListener("change", () => saveTokens({ motion_cards: cb.checked ? "on" : "" }, cb.checked ? "Cards and photos come in one by one" : "Cards and photos come in with their section"));
+    sw.append(el("span", null, "Cards and photos come in one by one"), cb); wrap.appendChild(sw);
+  }
   host.appendChild(wrap);
   return wrap;
 }

@@ -246,7 +246,7 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // canvas, whose drawing goes through withoutMotion), and the tab shows the site's own icon when
   // the owner picked one
   const motioned = !tokens?.motion ? drawn
-    : (await import('./site_motion.ts')).applyMotion(drawn, tokens.motion, { template: snapshot.template_slug });   // read only for a site that has one
+    : (await import('./site_motion.ts')).applyMotion(drawn, tokens.motion, { template: snapshot.template_slug, speed: tokens.motion_speed, cards: tokens.motion_cards });   // read only for a site that has one
   const moved = applySiteIcon(motioned, (snapshot.content as SnapshotContent)?.settings?.icon);
   // item 217: the button set and form style, when one is picked, in the canvas too; before the
   // developer layer, so a developer's own CSS still has the last word
@@ -280,7 +280,7 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
 export function withoutMotion(snapshot: Snapshot): Snapshot {
   const dev = snapshot.dev_customization;
   if (!dev?.theme_tokens?.motion) return snapshot;
-  const { motion: _motion, ...theme_tokens } = dev.theme_tokens;
+  const { motion: _motion, motion_speed: _speed, motion_cards: _cards, ...theme_tokens } = dev.theme_tokens;
   return { ...snapshot, dev_customization: { ...dev, theme_tokens } };
 }
 
