@@ -48,7 +48,7 @@ const TASKS: Record<WriterKind, { summary: string; fields: string; optionCount: 
   page_copy: { summary: 'page copy', optionCount: 2,
     fields: 'payload.document: {title, body} — the requested page copy as a document (the site template does not have this page type yet)' },
   starter_site: { summary: 'a starter website draft', optionCount: 1,
-    fields: 'payload.identity (tagline, description, story, seo_title, seo_description), payload.faqs (3), payload.post (one welcome update), and payload.offerings_new built ONLY from the services provided in the task (their names/prices verbatim; you may write descriptions)' },
+    fields: 'payload.identity (tagline, description, story, seo_title, seo_description), payload.faqs (3 {question, answer}), payload.post ({title, body_md, excerpt?}, one welcome update), and payload.offerings_new ({name, description?, price_text?}) built ONLY from the services provided in the task (their names/prices verbatim; you may write descriptions)' },
 };
 
 export interface GenerateSummary {
@@ -91,7 +91,10 @@ export function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind
       .filter((o) => ids.has(o.id) && o.description);   // only EXISTING offerings — never invents items
   }
   if (raw.post && (kind === 'post' || kind === 'starter_site')) {
-    const post = { title: noteIn(raw.post.title) ? '' : s(raw.post.title, 160), body_md: s(raw.post.body_md, 20000), excerpt: s(raw.post.excerpt, 300) || undefined };
+    // builder item 739: a site's first draft wasn't told what a post's parts are called, and one whose words came as
+    // "body" was dropped without a word: six drafts in a row landed with no post
+    const said = raw.post as Record<string, unknown>;
+    const post = { title: noteIn(raw.post.title) ? '' : s(raw.post.title, 160), body_md: s(said.body_md ?? said.body ?? said.content ?? said.text, 20000), excerpt: s(raw.post.excerpt, 300) || undefined };
     if (post.title && post.body_md) p.post = post;
   }
   if (Array.isArray(raw.offerings_new) && kind === 'starter_site') {
@@ -193,6 +196,11 @@ export async function generateDraft(site: SiteRow, req: WriterRequest, model: Mo
  *  question the site already asks. Pure. */
 export const sameQuestion = (q: unknown) => String(q || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** A service's name as typed, for finding the same one, and in plain words: letters of any alphabet, no accents, no
+ *  punctuation but the + and # that tell two names apart (builder item 739). Pure. */
+export const sameName = (n: unknown) => String(n || '').trim().toLowerCase();
+export const plainName = (n: unknown) => String(n || '').normalize('NFKD').toLowerCase().replace(/\p{M}+/gu, '').replace(/[^\p{L}\p{N}+#]+/gu, ' ').trim();
+
 /** Builder item 758: a post's address from its title, numbered past any address the site has used (deleted
  *  and draft posts too: the database holds one address per post for a site, migration 0015). Pure. */
 export function freePostSlug(title: string, taken: ReadonlySet<string>): string {
@@ -222,10 +230,15 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
     // builder item 481: + New site puts the owner's services on the site when it is made, so a first draft's
     // service with the same name is the same service: it gets the line written for it (and a price, when it
     // had none), never a second copy
-    const byName = new Map((merged.offerings || []).map((o, i) => [String(o.name || '').trim().toLowerCase(), i]));
+    // builder item 739: nor does a full stop or a space make it another one ("Drain cleaning.")
+    const names = (merged.offerings || []).map((o) => o.name);
+    const find = (n: string) => {
+      const at = names.findIndex((x) => sameName(x) === sameName(n));
+      return at >= 0 || !plainName(n) ? at : names.findIndex((x) => plainName(x) === plainName(n));
+    };
     const fresh = p.offerings_new.filter((o) => {
-      const at = byName.get(String(o.name || '').trim().toLowerCase());
-      if (at === undefined) return true;
+      const at = find(o.name);
+      if (at < 0) return true;
       const had = merged.offerings[at];
       merged.offerings[at] = { ...had, ...(!String(had.description || '').trim() && o.description ? { description: o.description } : {}), ...(!String(had.price_text || '').trim() && o.price_text ? { price_text: o.price_text } : {}) };
       return false;

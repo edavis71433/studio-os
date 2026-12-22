@@ -205,7 +205,8 @@ async function svcInChunks(pathFor: (ids: string) => string, ids: string[]): Pro
   return reads.flatMap((r) => arr(r));
 }
 
-async function clientByMedia(site: SiteRow): Promise<Map<string, MediaClient>> {
+/** Whose work each file is; with `only`, that one file's (builder item 596: its own panel asks too). */
+async function clientByMedia(site: SiteRow, only?: string): Promise<Map<string, MediaClient>> {
   // one log, naming the hop — the silence this replaces made a whole-library
   // mislabel look exactly like a studio that simply has no client files
   const bail = (hop: string): Map<string, MediaClient> => {
@@ -219,7 +220,7 @@ async function clientByMedia(site: SiteRow): Promise<Map<string, MediaClient>> {
     // `id` is the tiebreaker, not decoration: rows written in one transaction share
     // created_at and PostgREST's order between them is undefined, so without it
     // "first wins" is not a total order and two reads can attribute differently.
-    const dlR = await svc(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null&select=media_id,project_id,title,created_at&order=created_at.asc,id.asc&limit=${DELIVERABLE_CAP}`);
+    const dlR = await svc(`presence_deliverables?site_id=eq.${site.id}&deleted_at=is.null${only ? `&media_id=eq.${only}` : ''}&select=media_id,project_id,title,created_at&order=created_at.asc,id.asc&limit=${DELIVERABLE_CAP}`);
     if (!dlR.ok) return bail('hop 1 (deliverables)');
     const dl = arr(dlR);
     if (!dl.length) return new Map();
@@ -292,7 +293,7 @@ function present(a: Asset, opts: { in_use?: boolean; thumb?: string | null; clie
     // and optional in exactly the same way — omitted entirely when the file was
     // never delivered on a linked project (the studio's own brand marks and site
     // photography), which the roster groups under "Studio". Operator-only: only
-    // handleAssetsList passes `client`, and /assets is never reviewer-reachable.
+    // handleAssetsList and handleAssetDetail pass `client`, and /assets is never reviewer-reachable.
     client_id: c?.client_id || undefined,
     client_name: c?.client_name || undefined,
     project_id: c?.project_id || undefined,
@@ -573,8 +574,10 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   const asset = await loadAsset(site.id, id);
   if (!asset) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   const probe: RepeatProbe = { hash: asset.content_hash || null, bytes: asset.bytes, width: asset.width, height: asset.height };
-  const [refInfo, live, thumb, thumbFallback, download, twins] = await Promise.all([
-    referencedRefs(site), liveMediaIds(site),
+  const [refInfo, live, byClient, thumb, thumbFallback, download, twins] = await Promise.all([
+    // builder item 596: whose file it is. Without it the panel took a client's photo for the studio's own: no name, no
+    // "private" switch, and buttons that set the studio's own website's share picture and icon
+    referencedRefs(site), liveMediaIds(site), clientByMedia(site, asset.id),
     signThumb(asset.storage_path, asset.mime || ''),
     // the untransformed original, so the panel's big preview has somewhere honest
     // to go when the transformed one won't load (see lib/media.ts signOriginal)
@@ -596,7 +599,7 @@ export async function handleAssetDetail(site: SiteRow, id: string, cors: Record<
   }
   const supersededBy = typeof meta.replaced_by === 'string' ? String(meta.replaced_by) : null;
   return json({ data: {
-    asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb }),
+    asset: present(asset, { in_use: usage.some((u) => u.site !== false), thumb, client: byClient.get(asset.id) }),
     usage, summary: usageSummary(usage), usage_complete: refInfo.complete, repeats,
     on_live: live.has(id),   // item 218: Delete says the live site keeps it until the next publish
     versions: { prior, superseded_by: supersededBy, has_history: !!prior },

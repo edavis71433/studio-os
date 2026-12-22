@@ -128,12 +128,12 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   const layout = PL.listReadyPages().find((p) => p.key === 'book_a_visit').blocks;
   const blocks = NS.bookingPageBlocks(['Leak repair', 'Water heaters']);
   const cards = blocks.find((b) => b.type === 'cards');
-  eq('A5: item 482: What you can book names their services, each keeping the page’s own line for its length, never a length set for them', cards.cards, [{ heading: 'Leak repair', text: 'How long it takes, and the price.' }, { heading: 'Water heaters', text: 'How long it takes, and the price.' }]);
+  eq('A5: item 482: What you can book names their services, with no length set for them and no line for them to write', cards.cards, [{ heading: 'Leak repair' }, { heading: 'Water heaters' }]);
   ok('A6: the rest of the page is the ready-made one, its ids the editor’s own', blocks.length === layout.length && blocks.map((b) => b.type).join() === layout.map((b) => b.type).join() && cards.id === 'cards_bookable' && !JSON.stringify(blocks).includes('A service'));
-  ok('A7: with nothing to book, the ready-made page as it is', JSON.stringify(NS.bookingPageBlocks([]).find((b) => b.type === 'cards').cards) === JSON.stringify(layout.find((b) => b.type === 'cards').cards));
+  ok('A7: with nothing to book, the ready-made page without that section', NS.bookingPageBlocks([]).map((b) => b.type).join() === layout.map((b) => b.type).filter((t) => t !== 'cards').join());
   const post = NS.welcomePost('Ridge Plumbing', ABOUT);
   ok('A8: item 482: a blog’s first post says only their answers, plainly', post.title === 'Welcome to our new website' && post.body_md === 'Welcome to Ridge Plumbing’s new website.\n\nWe offer Leak repair, Water heaters and Drain cleaning in Burbank, CA.\n\nSame-day visits, upfront prices, and we clean up after.\n\nHave a look around, and get in touch any time.' && post.slug === 'welcome-to-our-new-website', JSON.stringify(post));
-  ok('A9: no services and no words of theirs, no post', NS.welcomePost('Ridge', { services: [], town: 'Burbank', different: '' }) === null && NS.welcomePost('', ABOUT) === null);
+  ok('A9: nothing typed, no post; a town alone is enough for one (builder item 739)', NS.welcomePost('Ridge', { services: [], town: '', different: '' }) === null && NS.welcomePost('', ABOUT) === null && /We’re in Burbank\./.test(NS.welcomePost('Ridge', { services: [], town: 'Burbank', different: '' })?.body_md || ''));
 }
 
 // ═══ B. the ready New website questionnaire, and its answers read back (item 483) ═══
@@ -165,9 +165,9 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   ok('C3: the writer is given their words as a fact, to keep as said', req.starter.goals === 'What makes them different, in their own words: “Same-day visits.”. Based in Burbank, CA.' && /Use their own words for what makes them different, as they said them\./.test(req.instructions) && !/Write no update post/.test(req.instructions));
   ok('C4: with the blog not ticked, the writer is told to write no post', /Write no update post\./.test(F.starterRequest(F.cleanAsk({ services: ['A'] }), 'plumber', 'R').instructions));
   const payload = { identity: { tagline: 'Plumbers who come to you', description: 'x' }, post: { title: 'Welcome', body_md: 'Hi' }, offerings_new: [{ name: 'Leak repair' }] };
-  const e1 = F.draftEdits(payload, ask), e2 = F.draftEdits(payload, F.cleanAsk({ services: ['A'] }));
+  const e1 = F.draftEdits(payload, ask), e2 = F.draftEdits(payload, F.cleanAsk({ services: ['Leak repair'] }));
   ok('C5: the line under the name stays their own words; the post stays with the blog ticked', e1.identity.tagline === 'Same-day visits.' && e1.post && e1.identity.description === 'x' && payload.identity.tagline === 'Plumbers who come to you');
-  const long = F.draftEdits(payload, F.cleanAsk({ services: ['A'], different: 'x'.repeat(141), blog: true }));
+  const long = F.draftEdits(payload, F.cleanAsk({ services: ['Leak repair'], different: 'x'.repeat(141), blog: true }));
   ok('C5b: words longer than the line under the name leave the writer’s line there (theirs sit in the second line from Create)', long === null);
   ok('C6: with the blog unticked the post goes, whatever the writer wrote; nothing to change is no edit', !e2.post && e2.offerings_new.length === 1 && F.draftEdits({ identity: { tagline: 'x' } }, F.cleanAsk({ services: ['A'], blog: true })) === null);
   const cur = { identity: { business_name: 'R', description: '', phone: '', email: '' }, offerings: [{ id: 'o1', name: 'Leak repair', category: 'Services', description: '', price_text: '', sort_order: 1 }], faqs: [], posts: [], testimonials: [], locations: [], redirects: [] };
@@ -196,7 +196,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const types = live('presence_appointment_types', id);
   ok('D4: item 482: each made a booking service of an hour, switched off until its length is checked, and online booking is left off', types.length === 3 && types.every((t) => t.duration_min === 60 && t.active === false) && live('presence_booking_settings', id).length === 0);
   const page = (settingsOf(id).pages || []).find((p) => p.slug === 'book-a-visit');
-  ok('D5: item 482: the Book a visit page, What you can book naming their services with the page’s own line for the length', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n, text: 'How long it takes, and the price.' }))));
+  ok('D5: item 482: the Book a visit page, What you can book naming their services', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n }))));
   const posts = live('presence_posts', id);
   ok('D6: item 482: the blog’s first post, from their answers, and no AI was asked for anything', posts.length === 1 && posts[0].status === 'published' && posts[0].title === 'Welcome to our new website' && modelCalls === 0);
   ok('D7: the change list says what came from the questions', db.tables.presence_change_events.filter((e) => e.site_id === id && /new-site questions|Book a visit/.test(e.summary)).length >= 4);
@@ -217,6 +217,19 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   ok('D9: with the first draft ticked too, the post is the draft’s to write, so none is made at Create', r.body.data?.start?.blog === 'draft' && live('presence_posts', id).length === 0 && r.body.data?.start?.booking === null);
   const d = await draft({ services: ABOUT.services, town: 'Burbank, CA', tone: 'friendly', blog: true }, id);
   ok('D10: and the draft with the blog ticked brings its one post', d.status === 200 && live('presence_posts', id).length === 1);
+}
+{
+  // builder item 739, as seen live on Dec 21: the writer sends no post, and words the services its own way
+  seed();
+  const was = MODEL_OUT.options[0].payload, { post: _none, ...rest } = was;
+  MODEL_OUT.options[0].payload = { ...rest, offerings_new: [{ name: 'Drain Cleaning Services', description: 'Clogged drains cleared.' }, { name: 'Water heater repair', description: 'Tanks fixed.' }, { name: 'Emergency plumbing', description: 'Day or night.' }] };
+  const r = await newSite({ business_name: 'Ridge Plumbing', template_slug: 'harbor', industry_key: 'plumber', about: ABOUT_D, make: { blog: true, draft: true } });
+  const id = r.body.data?.site_id;
+  const d = await draft({ services: ABOUT_D.services, town: 'Burbank, CA', tone: 'friendly', blog: true }, id);
+  const posts = live('presence_posts', id), offs = live('presence_offerings', id);
+  ok('D10b: the writer sent no post: the blog still gets its first one, and the ready sheet hears of it', d.status === 200 && posts.length === 1 && posts[0].status === 'published' && /Ridge Plumbing/.test(posts[0].body_md) && d.body?.data?.posts === 1, JSON.stringify([d.status, posts.map((p) => [p.title, p.status]), d.body?.data]));
+  ok('D10c: the services are still the three they typed, two of them with the line written for them', offs.map((o) => o.name).join() === ABOUT_D.services.join() && offs.map((o) => o.description || '').join('|') === 'Clogged drains cleared.|Tanks fixed.|', JSON.stringify(offs.map((o) => [o.name, o.description])));
+  MODEL_OUT.options[0].payload = was;
 }
 {
   seed();
@@ -276,7 +289,7 @@ function seedCustomer() {
   const svc = await draw({ page: 'services', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: {} });
   ok('F3: Services shows their three, with photos', svc.status === 200 && ABOUT.services.every((s) => svc.data.html.includes(s)) && (svc.data.html.match(/<img /g) || []).length >= 3);
   const book = await draw({ page: 'book', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: { booking: true } });
-  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples, and no length set for them', book.status === 200 && book.data.html.includes('Leak repair') && book.data.html.includes('How long it takes, and the price.') && !book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
+  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples, and no length set for them', book.status === 200 && book.data.html.includes('Leak repair') && !book.data.html.includes('How long it takes, and the price.') && !book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
   ok('F4b: item 482: its name shows once, not as a second heading under the first (item 471’s onceNamed)', [...book.data.html.matchAll(/<h[12][^>]*>\s*Book a visit\s*</gi)].length === 1);
   ok('F5: a page the draft doesn’t have, or a design that isn’t built in, isn’t drawn', (await draw({ page: 'book', industry: 'plumber', about: ABOUT, make: {} })).status === 404 && (await draw({ slug: 'nope', page: 'home', about: ABOUT })).status === 404);
   const empty = await draw({ page: 'about', industry: 'plumber', name: '', about: { services: [], town: '', different: '' }, make: {} });

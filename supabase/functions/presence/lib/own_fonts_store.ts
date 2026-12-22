@@ -42,15 +42,36 @@ export async function fontBytes(path: string): Promise<Uint8Array | null> {
   } catch { return null; }
 }
 
-/** The site's own families, as stored. */
-export async function readOwnFonts(siteId: string): Promise<OwnFont[] | null> {
-  const r = await svc(`presence_settings?site_id=eq.${siteId}&select=own_fonts&limit=1`).catch(() => null);
+type Stored = { fonts: OwnFont[]; at: string | null; row: boolean };
+/** The site's own families, and when its settings were last saved; null when they couldn't be read. */
+async function stored(siteId: string): Promise<Stored | null> {
+  const r = await svc(`presence_settings?site_id=eq.${siteId}&select=own_fonts,updated_at&limit=1`).catch(() => null);
   if (!r || !r.ok) return null;
-  return normalizeOwnFonts((Array.isArray(r.json) ? r.json[0] : null)?.own_fonts);
+  const row = (Array.isArray(r.json) ? r.json[0] : null) as { own_fonts?: unknown; updated_at?: string } | null | undefined;
+  return { fonts: normalizeOwnFonts(row?.own_fonts), at: row?.updated_at || null, row: !!row };
 }
-async function writeOwnFonts(siteId: string, fonts: OwnFont[]): Promise<boolean> {
-  const w = await svc('presence_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: siteId, own_fonts: fonts }) }).catch(() => null);
-  return !!w?.ok;
+/** The site's own families, as stored. */
+export const readOwnFonts = async (siteId: string): Promise<OwnFont[] | null> => (await stored(siteId))?.fonts ?? null;
+
+type Change = { fonts: OwnFont[]; drop: string[] };   // the list after the change, and the files it no longer names
+/** Lay a change over the site's fonts as they stand. It's written only if the settings haven't been saved since they
+ *  were read; if they have, it's laid again over what's there now. Builder 852: two fonts added at the same time both
+ *  read the list before either had saved, so the second save wrote over the first. */
+async function changeFonts(siteId: string, now: Stored | null, change: (fonts: OwnFont[]) => Change | FontAnswer, remove: Remove): Promise<FontAnswer> {
+  for (let n = 0; now && n < 8; n++, now = await stored(siteId)) {
+    const next = change(now.fonts);
+    if ('ok' in next) return next;
+    // always later than the save it was read from, so two saves in one millisecond still tell apart
+    const body = { own_fonts: next.fonts, updated_at: new Date(Math.max(Date.now(), (Date.parse(now.at || '') || 0) + 1)).toISOString() };
+    const w = await (now.row
+      ? svc(`presence_settings?site_id=eq.${siteId}&updated_at=${now.at ? 'eq.' + encodeURIComponent(now.at) : 'is.null'}&select=site_id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) })
+      : svc('presence_settings?on_conflict=site_id&select=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, ...body }) })).catch(() => null);
+    if (!w?.ok) break;
+    if (!Array.isArray(w.json) || !w.json.length) continue;   // saved by someone else in between
+    if (next.drop.length) await remove(next.drop);
+    return { ok: true, fonts: next.fonts };
+  }
+  return { ok: false, status: 502, error: 'write_failed', message: 'That didn’t save. Nothing was changed.' };
 }
 const b64 = (s: string): Uint8Array | null => {
   try { const bin = atob(s.replace(/^data:[^,]*,/, '').replace(/\s+/g, '')); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; } catch { return null; }
@@ -61,15 +82,13 @@ export type FontAnswer = { ok: true; fonts: OwnFont[] } | { ok: false; status: n
  *  { own_font: { family, weight: '400' | '700', data: base64, licence: true } } or { remove_own_font: id }. */
 export async function saveOwnFont(siteId: string, body: Record<string, unknown>, deps: { put?: Put; remove?: Remove } = {}): Promise<FontAnswer> {
   const put = deps.put || putObject, remove = deps.remove || removeObjects;
-  const now = await readOwnFonts(siteId);
+  const now = await stored(siteId);
   if (!now) return { ok: false, status: 503, error: 'unavailable', message: 'Your own fonts need a database update first. Nothing was changed.' };
   if ('remove_own_font' in body) {
-    const gone = now.find((f) => f.id === String(body.remove_own_font));
-    if (!gone) return { ok: true, fonts: now };
-    const left = now.filter((f) => f !== gone);
-    if (!(await writeOwnFonts(siteId, left))) return { ok: false, status: 502, error: 'write_failed', message: 'That didn’t save. Nothing was changed.' };
-    await remove(Object.values(gone.files).map((x) => x!.path));
-    return { ok: true, fonts: left };
+    return changeFonts(siteId, now, (fonts) => {
+      const gone = fonts.find((f) => f.id === String(body.remove_own_font));
+      return gone ? { fonts: fonts.filter((f) => f !== gone), drop: Object.values(gone.files).map((x) => x!.path) } : { ok: true, fonts };
+    }, remove);
   }
   const o = (body.own_font && typeof body.own_font === 'object' ? body.own_font : {}) as Record<string, unknown>;
   const family = familyName(o.family);
@@ -81,16 +100,20 @@ export async function saveOwnFont(siteId: string, body: Record<string, unknown>,
   if (bytes.length > MAX_FONT_BYTES) return { ok: false, status: 413, error: 'too_large', message: `That file is too big. ${FONT_TYPE_WORDS}` };
   const ext = fontKind(bytes);
   if (!ext) return { ok: false, status: 415, error: 'not_a_font', message: `That file isn’t a font this site can use. ${FONT_TYPE_WORDS}` };
-  const same = now.find((f) => f.family.toLowerCase() === family.toLowerCase());
-  if (!same && now.length >= MAX_OWN_FONTS) return { ok: false, status: 409, error: 'full', message: `A site can have ${MAX_OWN_FONTS} fonts of its own. Remove one first.` };
-  const path = `fonts/${siteId}/${crypto.randomUUID()}.${ext}`;
+  const path = `fonts/${siteId}/${crypto.randomUUID()}.${ext}`, id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  const add = (fonts: OwnFont[]): Change | FontAnswer => {
+    const same = fonts.find((f) => f.family.toLowerCase() === family.toLowerCase());
+    if (!same && fonts.length >= MAX_OWN_FONTS) return { ok: false, status: 409, error: 'full', message: `A site can have ${MAX_OWN_FONTS} fonts of its own. Remove one first.` };
+    const old = same?.files[weight]?.path;
+    const font: OwnFont = same ? { ...same, files: { ...same.files, [weight]: { path, ext } } } : { id, family, css: cssName(family), files: { [weight]: { path, ext } } };
+    return { fonts: same ? fonts.map((f) => (f === same ? font : f)) : [...fonts, font], drop: old ? [old] : [] };
+  };
+  const room = add(now.fonts);
+  if ('ok' in room) return room;   // no room: said before the file goes up
   if (!(await put(path, bytes, FONT_MIME[ext]))) return { ok: false, status: 502, error: 'write_failed', message: 'The file didn’t save. Please try again.' };
-  const old = same?.files[weight]?.path;
-  const font: OwnFont = same ? { ...same, files: { ...same.files, [weight]: { path, ext } } } : { id: crypto.randomUUID().replace(/-/g, '').slice(0, 16), family, css: cssName(family), files: { [weight]: { path, ext } } };
-  const fonts = same ? now.map((f) => (f === same ? font : f)) : [...now, font];
-  if (!(await writeOwnFonts(siteId, fonts))) { await remove([path]); return { ok: false, status: 502, error: 'write_failed', message: 'That didn’t save. Nothing was changed.' }; }
-  if (old) await remove([old]);
-  return { ok: true, fonts };
+  const saved = await changeFonts(siteId, now, add, remove);
+  if (!saved.ok) await remove([path]);
+  return saved;
 }
 
 /** The builder's canvas and Preview are drawn inside the app, where a site's /fonts/own/ files don't
