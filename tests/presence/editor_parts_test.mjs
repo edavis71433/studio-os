@@ -130,6 +130,8 @@ ok('…with its last statement, after all of it has run', !!last && last.type ==
   for (const st of R.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
   const used = []; for (const [ast, file] of [[C, 'presence-core.js'], [E, 'presence-edit.js']]) { const out = new Set(); names(ast, out); for (const n of out) if (inside.has(n) && !dc.all.has(n) && !de.all.has(n)) used.push(`${n} in ${file}`); }
   ok('…nothing outside it uses a name of its own', inside.size > 10 && used.length === 0, used.join(', '));
+  const kept = [...inside].filter((n) => dc.all.has(n) || de.all.has(n));
+  ok('…and the core holds none of its lines still, as a join that kept both would', kept.length === 0, kept.join(', '));
 
   // the core's door, run against a pretend page: it brings the part, then opens the page with what it was given
   const node = (tag, _c, words) => ({ tag, words, kids: [], listens: {}, style: {}, setAttribute() {}, addEventListener(k, f) { this.listens[k] = f; }, append(...x) { this.kids.push(...x); } });
