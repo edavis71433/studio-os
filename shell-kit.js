@@ -687,9 +687,10 @@
     return first ? null : out;
   }
   function soFar(box, how) {
-    var v = readAmount(box, Object.assign({}, how, { quiet: true }));
-    if (v !== undefined) box.ddsLast = v;
-    return v !== undefined ? v : box.ddsLast == null ? null : box.ddsLast;
+    how = Object.assign({}, how, { quiet: true });
+    var v = readAmount(box, how);
+    if (v === undefined) v = box.ddsLast !== undefined ? box.ddsLast : readAmount({ value: box.defaultValue }, how);   // never read yet: the amount the box was drawn with
+    return (box.ddsLast = v === undefined ? null : v);
   }
   // under the box, outside its label (whose words are its name)
   function sayBeside(box, why, within) {

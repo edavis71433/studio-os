@@ -143,6 +143,7 @@
   .ed-pricing textarea{min-height:88px;resize:vertical}
   .ed-pricing .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}   /* side by side where Discount can still show "$1,200.50": on a phone it was cut (builder item 996) */
   .ed-said{font-size:13px;line-height:1.4;min-height:1.4em;margin-top:4px;color:var(--ed-sub)}   /* builder item 996: what Discount was read as */
+  .ed-cell:has(.dds-why:not([hidden])) .ed-said{display:none}
   .ed-canvas .dds-why{font-family:var(--dds-sans);font-size:13px;letter-spacing:0;white-space:normal}
   /* the photo picker */
   dialog.ed-dlg{border:0;border-radius:20px;padding:0;width:min(720px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3)}
