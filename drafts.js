@@ -100,6 +100,15 @@
 .dr-edit textarea{scroll-margin:12px 0 80px}
 .dr-foot{padding-bottom:16px}
 .dr-foot .btn{flex:1}
+}
+/* the phone's or the tablet's own keyboard is up (fit, below): the list is the part of the screen that is seen */
+#draftsDlg.dr-kb{top:var(--kb-t);bottom:auto;margin:0 auto;height:var(--kb-h);max-height:none;padding-bottom:0}
+@media (max-width:640px),(max-height:500px){#draftsDlg.dr-kb::backdrop{background:var(--dds-card,#fff)}}
+/* a phone on its side leaves a line or two, and the words have it */
+@media (max-height:500px){
+#draftsDlg.dr-kb .dr-top{display:none}
+#draftsDlg.dr-kb .dr-one>.dr-acts{position:static}
+#draftsDlg.dr-kb textarea{scroll-margin:4px 0}
 }`;
     document.head.appendChild(st);
   }
@@ -130,7 +139,24 @@
     const ask = (method, path, body) => Promise.resolve().then(() => o.req(method, path, body)).catch(() => null).then((r) => ({ ok: !!(r && r.ok), status: (r && r.status) || 0, body: (r && r.body) || {} }));
     const said = (r, or) => (r.body && r.body.message) || or;
     const shut = () => d.close();
-    d.addEventListener('close', () => { closed = true; d.remove(); o.done(changed); });
+    // The keyboard covers the foot of the screen, and Safari doesn't bring a list like this one out from under it: the
+    // cursor and Send sat behind it. While it is up, the list is exactly what is seen of the screen, and the box fits it.
+    // Once Safari's address slides under the keyboard it says 100 points more, but its own bar with the tick lies over
+    // the foot of those, so the least it said is what counts, until it moves by more than that
+    const vv = window.visualViewport, root = document.documentElement;
+    let least = 0, was = 'x' + root.clientWidth;
+    const fit = () => {
+      const up = vv.scale < 1.1 && root.clientHeight - vv.height > 120;
+      least = up && d.classList.contains('dr-kb') && vv.height - least < 120 ? Math.min(least, vv.height) : vv.height;
+      d.style.setProperty('--kb-h', Math.round(least) + 'px'); d.style.setProperty('--kb-t', Math.round(vv.offsetTop) + 'px');
+      d.classList.toggle('dr-kb', up);
+      const now = (up ? Math.round(least) : '') + 'x' + root.clientWidth;
+      if (now === was) return;
+      was = now;
+      cards.forEach((c) => { if (c.editing && !c.over) tall(c); });
+    };
+    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    d.addEventListener('close', () => { closed = true; if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); } d.remove(); o.done(changed); });
     d.querySelector('.dr-x').onclick = shut;
 
     function count(did) {
@@ -190,7 +216,8 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       const $ = (s) => c.el.querySelector(s), ta = $('textarea');
       c.$ = $; c.send = $('.dr-send'); c.ed = $('.dr-ed'); c.skip = $('.dr-skip'); c.who = who; c.ai = false;
       ta.value = c.text;
-      ta.oninput = () => { c.text = ta.value; keep(c.d, c.text); err(c, ''); words(c); };
+      ta.oninput = () => { c.text = ta.value; c.at = 0; keep(c.d, c.text); err(c, ''); words(c); };
+      ta.onclick = (e) => { c.at = e.clientY - ta.getBoundingClientRect().top + ta.scrollTop; };   // the line they tapped (tall)
       $('.dr-mine button').onclick = () => { ta.value = c.d.body; ta.oninput(); (c.editing ? ta : c.ed).focus(); };
       c.send.onclick = () => send(c); c.skip.onclick = () => skip(c); c.ed.onclick = () => edit(c, !c.editing);
       if (c.editing) edit(c, true, true); else words(c);
@@ -205,9 +232,19 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       c.ed.textContent = on ? 'Done editing' : 'Edit'; c.ed.setAttribute('aria-label', (on ? 'Done editing the message to ' : 'Edit the message to ') + c.who);
       if (!on) { if (!still) c.ed.focus(); return; }
       const ta = c.$('textarea');
-      ta.style.height = Math.min(ta.scrollHeight + 4, Math.round(window.innerHeight * .55)) + 'px';
-      if (!still) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: 'nearest' }); }   // from the middle of a long message, the box comes to them
+      c.at = 0; tall(c);
+      if (!still) { ta.setSelectionRange(0, 0); ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: 'nearest' }); }   // from the middle of a long message, the box comes to them, at its first words
       if (!c.ai) warmer(c);
+    }
+    // The box is as high as its words, and never higher than there is room for: with the keyboard up, that is over the
+    // buttons. The line they tapped to bring the keyboard up is then still in sight
+    function tall(c) {
+      const ta = c.$('textarea'), h = box.clientHeight;
+      const room = d.classList.contains('dr-kb') ? Math.max(40, h - 24 - (h > 160 ? c.$('.dr-acts').offsetHeight : 0)) : Math.round(root.clientHeight * .55);
+      ta.style.height = ''; ta.style.height = Math.min(ta.scrollHeight + 4, room) + 'px';
+      if (document.activeElement !== ta) return;
+      if (c.at > ta.scrollTop + ta.clientHeight - 30) ta.scrollTop = c.at - ta.clientHeight / 2;
+      ta.scrollIntoView({ block: 'nearest' });
     }
     function warmer(c) {
       const row = c.$('.dr-ai'); c.ai = true;

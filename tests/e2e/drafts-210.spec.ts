@@ -393,6 +393,90 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(c.getByRole('textbox', { name: 'The words' })).toBeInViewport({ ratio: .5 });
   });
 
+  // A test can't raise a real keyboard, so visualViewport is given one's shape, in the numbers an iPhone 17 gave on Dec 22:
+  // 330 points gone, then 100 of them back once Safari's address slides under the keyboard, where its bar with the tick
+  // still lies over them. With the phone on its side it leaves a line or two of the page, or nothing at all
+  const keyboard = async (page: Page) => {
+    const { row, dlg, card } = await open(page);
+    const c = card('Ana Ruiz'), ta = c.getByRole('textbox', { name: 'The words' }), size = page.viewportSize()!, phone = size.width <= 640;
+    const at = (l: Locator) => l.evaluate((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), foot: Math.round(b.bottom), high: Math.round(b.height) }; });
+    const seen = (height: number | null, offsetTop = 0, scale = 1) => page.evaluate((part) => {
+      const vv = window.visualViewport as VisualViewport & Record<string, unknown>;
+      for (const [k, v] of Object.entries(part)) if (part.height === null) delete vv[k]; else Object.defineProperty(vv, k, { configurable: true, get: () => v });
+      vv.dispatchEvent(new Event('resize'));
+    }, { height, offsetTop, scale });
+    const list = await at(dlg);
+    await btn(c, 'Edit').click();
+    await expect(ta).toBeFocused();
+    expect(await ta.evaluate((e: HTMLTextAreaElement) => [e.selectionStart, e.scrollTop]), 'the cursor is at the first words').toEqual([0, 0]);
+    const tall = (await at(ta)).high;
+    const above = async (height: number, top = 0) => {
+      const [l, w, send, room] = [await at(dlg), await at(ta), await at(btn(c, 'Send')), await at(dlg.locator('.dr-in'))];
+      expect(l, 'the list is what is seen of the screen').toEqual({ top, foot: top + height, high: height });
+      expect(w.top, 'the first words are in it, under its title').toBeGreaterThanOrEqual(room.top);
+      expect(w.foot, 'and the last line of the box').toBeLessThanOrEqual(phone ? send.top : l.foot);
+      if (phone) expect(send.foot, 'and Send').toBeLessThanOrEqual(l.foot);
+      expect(w.high, 'with room for a few lines').toBeGreaterThan(90);
+    };
+    const whole = async (say: string) => expect.poll(async () => [await at(dlg), (await at(ta)).high], say).toEqual([list, tall]);
+    return { row, dlg, c, ta, size, phone, list, tall, at, seen, above, whole };
+  };
+  test('with a keyboard up, the words being changed and Send are both above it, and the list fills the screen again after', { tag: '@layout' }, async ({ page }) => {
+    await page.addInitScript(() => {
+      const vv = window.visualViewport!, w = window as unknown as { __heard: number }, [on, off] = [vv.addEventListener.bind(vv), vv.removeEventListener.bind(vv)];
+      w.__heard = 0;
+      vv.addEventListener = ((...a: Parameters<typeof on>) => { w.__heard++; on(...a); }) as typeof vv.addEventListener;
+      vv.removeEventListener = ((...a: Parameters<typeof off>) => { w.__heard--; off(...a); }) as typeof vv.removeEventListener;
+    });
+    const { row, dlg, ta, size: { height: full }, list, tall, at, seen, above, whole } = await keyboard(page);
+    await seen(full / 2, 30, 2);
+    expect(await at(dlg), 'two fingers to look closer is no keyboard').toEqual(list);
+    await seen(full - 330);
+    await above(full - 330);
+    await seen(full - 230);   // no lower than it was: the foot of what Safari adds is under its own bar
+    await above(full - 330);
+    await seen(full - 330, 40);
+    await above(full - 330, 40);
+    await seen(null);
+    await whole('the keyboard went');
+    // a tap on a low line, and then the keyboard: that line is still in sight
+    const low = tall - 30;
+    await ta.click({ position: { x: 60, y: low } });
+    await seen(full - 330);
+    await above(full - 330);
+    expect(await ta.evaluate((e: HTMLTextAreaElement) => e.scrollTop + e.clientHeight), 'the line they tapped').toBeGreaterThan(low + 12);
+    const heard = () => page.evaluate(() => (window as unknown as { __heard: number }).__heard), during = await heard();
+    await dlg.getByRole('button', { name: 'Close' }).first().click();
+    await expect(dlg).toBeHidden();
+    expect(during - await heard(), 'and nothing listens once it is closed').toBe(2);
+    await expect(row).toBeVisible();
+  });
+  test('a small phone, and one on its side: the words have what room there is, and nothing is over them', { tag: '@layout' }, async ({ page }) => {
+    test.skip((page.viewportSize()?.width || 0) > 640, 'a phone');
+    const { dlg, c, ta, size, at, seen, above, whole } = await keyboard(page), side = { width: 844, height: 292 };
+    await seen(285);   // a small phone
+    await above(285);
+    await seen(null);
+    await page.setViewportSize(side);
+    await seen(56);
+    const w = await at(ta);
+    expect([(await at(dlg)).foot, w.top >= 0, w.foot <= 56], 'on its side').toEqual([56, true, true]);
+    expect(await ta.evaluate((e) => { const b = e.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === e; }), 'with nothing over them').toBe(true);
+    await expect(dlg.locator('#drH')).toBeHidden();
+    await seen(0);
+    await page.setViewportSize(size);   // turned back with the keyboard still up
+    await seen(size.height - 330);
+    await above(size.height - 330);
+    await seen(null);
+    await whole('held up again, and the keyboard gone');
+    await btn(c, 'Done editing').click();
+    await page.setViewportSize(side);
+    await btn(c, 'Edit').click();
+    expect((await at(ta)).high, 'opened on its side').toBeLessThan(200);
+    await page.setViewportSize(size);
+    await whole('and then held up');
+  });
+
   // the shared AI control is 44px where a finger presses it
   test('taps are 44px and on screen', { tag: '@touch' }, async ({ page }) => {
     const { dlg, card } = await open(page);

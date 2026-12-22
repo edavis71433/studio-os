@@ -25,7 +25,7 @@ editor-edit-mode  134557  presence-edit.js
 # and Drafts for your OK when its row is opened (sales item 210).
 dashboard          31537  agency.html
 dashboard-ask       4736  home-ask.js
-dashboard-drafts    6147  drafts.js
+dashboard-drafts    6671  drafts.js
 
 # The sales pages: Pipeline, a customer's record, and the other sales lists.
 sales-pipeline    104816  pipeline.html deal-path.js agreement-kit.js
