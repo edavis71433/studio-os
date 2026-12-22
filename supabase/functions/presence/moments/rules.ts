@@ -142,7 +142,7 @@ export const TEMPLATES: MomentTemplate[] = [
       const p = pagesIn(ofType(ev, 'accessibility.img_alt_missing'));
       const s = ofType(ev, 'media.alt_short').length;
       if (!p && !s) return null;
-      const how = 'In Files, choose Edit description on a photo. A few words on each helps customers who can’t see the pictures, and helps people searching find you.';
+      const how = 'In Files, press a photo, then Edit description. A few words on each helps customers who can’t see the pictures, and helps people searching find you.';
       if (p) return { headline: `Photos on ${p} ${plural(p, 'page have', 'pages have')} no description.`,
         summary: s ? `${s} more ${plural(s, 'photo has a description', 'photos have descriptions')} too short to help. ${how}` : how,
         bundleWord: `descriptions for photos on ${p} ${plural(p, 'page', 'pages')}` };

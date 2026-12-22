@@ -66,7 +66,8 @@ const tpl = (key) => TEMPLATES.find((t) => t.key === key);
     ev('media.alt_short', 'm1', { id: 'm1', alt: 'img', length: 3, floor: 8 }),
   ]));
   ok('photo descriptions: pages with none', m.headline === 'Photos on 2 pages have no description.', m.headline);
-  ok('photo descriptions: the short ones too, and Edit description in Files', m.summary.startsWith('1 more photo has a description too short to help. In Files, choose Edit description'), m.summary);
+  // builder item 913: the button is in the photo once it is pressed, not on its square
+  ok('photo descriptions: the short ones too, and Edit description in Files', m.summary.startsWith('1 more photo has a description too short to help. In Files, press a photo, then Edit description. '), m.summary);
   const s = one(rec('accessibility_content', [ev('media.alt_short', 'm1', {}), ev('media.alt_short', 'm2', {})]));
   ok('photo descriptions: only short ones', s.headline === '2 photo descriptions are too short to help.', s.headline);
 }
