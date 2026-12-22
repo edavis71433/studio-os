@@ -571,8 +571,16 @@ test.describe('it reads well', () => {
     const where = await open(page);
     await expect(page.locator('.dds-why').locator('visible=true').first()).toBeVisible();
     await animationsDone(page);
-    // nothing runs off the side
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    // the words push nothing off the side, on the page or in the form. The page is measured with and without them: on an iPad
+    // the Invoices page's own table is wider than its room
+    const wider = await page.evaluate((at) => {
+      const whys = [...document.querySelectorAll<HTMLElement>('.dds-why')], over = () => [document.documentElement, document.querySelector(at)!].map((e) => e.scrollWidth - e.clientWidth), withThem = over();
+      whys.forEach((w) => { w.style.display = 'none'; });
+      const without = over();
+      whys.forEach((w) => { w.style.display = ''; });
+      return withThem.map((n, i) => n - without[i]);
+    }, where);
+    expect(wider, 'the words push nothing off the side').toEqual([0, 0]);
     const { violations } = await new AxeBuilder({ page }).include(where).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
   });
