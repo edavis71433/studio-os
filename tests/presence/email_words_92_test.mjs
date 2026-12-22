@@ -117,7 +117,7 @@ ok('the paid receipt names the studio ("has been told"), not "Your studio has be
 ok('a support reply is "A reply from <the studio>"', !/'A reply from your studio'/.test(src('routes/service_intake.ts')) && /`A reply from \$\{brand\.name\}`/.test(src('routes/service_intake.ts')));
 ok('a project message is "A message from <the studio>"', !/'A message from your studio'/.test(src('routes/project_comms.ts')) && /`A message from \$\{who\}`/.test(src('routes/project_comms.ts')));
 ok('the approval email names the studio and links "See what changes"', /\$\{esc\(sender\.name\)\} has \$\{n\} ready for you/.test(src('routes/commercial.ts')) && /See what changes →/.test(src('routes/commercial.ts')) && !/Your studio has \$\{items\.length\}/.test(src('routes/commercial.ts')));
-ok('the invoice reminder links the invoice, offers a reply and comes from the studio', /const more = invoiceReminderMore\(doc, brand\.accentDark\);/.test(src('commerce/lifecycle.ts')) && /\{ critical: true, asBusiness: true, siteId: inv\.site_id(?:, keep: 'money')? \}/.test(src('commerce/lifecycle.ts')));
+ok('the invoice reminder links the invoice, offers a reply and comes from the studio', /const more = invoiceReminderMore\(doc, brand\.accentDark\);/.test(src('commerce/lifecycle.ts')) && /\{ critical: true, asBusiness: true, siteId: inv\.site_id, result, key: reminderKey\(period, email\) \}/.test(src('commerce/lifecycle.ts')));   // sales item 422: under a key of its own
 ok('the proposal nudge offers a reply', /<p class="cta">\$\{btn\}<\/p>\$\{REPLY_LINE\}`, brand, \{ siteId: doc\.site_id, asBusiness: true(?:, result(?:: \w+)?)? \}/.test(src('commerce/lifecycle.ts')));
 {
   const ok1 = page('payment-success.html'), ok2 = page('payment-canceled.html'), ap = page('approve.html');
