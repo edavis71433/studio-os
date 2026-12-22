@@ -71,6 +71,14 @@ let CODES = [];
 }
 
 {
+  // An older link or code starts with http://, and a page here only ever links to https://: the video wasn't drawn, and nothing said so
+  const http = [[YT.replace('https:', 'http:'), YT], [`http://youtu.be/${BUNNY}`, `https://youtu.be/${BUNNY}`], ['HTTP://vimeo.com/76979871', VIMEO], [`//www.youtube.com/watch?v=${BUNNY}`, YT],
+    [`<iframe width="420" height="315" src="http://www.youtube.com/embed/${BUNNY}" frameborder="0"></iframe>`, `https://www.youtube.com/embed/${BUNNY}`], ['http://videos.example.org/watch/9', 'https://videos.example.org/watch/9']];
+  ok('a link that starts with http:// is kept at its https:// address, a pasted code’s too', http.every(([raw, at]) => T.pastedAddress(raw) === at), JSON.stringify(http.map(([raw, at]) => [T.pastedAddress(raw), at]).find(([a, b]) => a !== b)));
+  const seen = http.map(([url]) => drawBlocks([{ type: 'video', url }])), inBlocks = drawBlocks([{ type: 'stack', items: [{ kind: 'video', url: http[0][0] }] }]);
+  ok('…so its video is on the page, and plays there', seen.slice(0, 5).every((h) => count(h, ' data-open="') === 1) && count(seen[5], 'href="https://videos.example.org/watch/9"') === 1 && count(inBlocks, ' data-open="') === 1, JSON.stringify(seen.map((h) => count(h, ' data-open="'))));
+}
+{
   // Another company's code may hold no page to open, only a script that draws one: TikTok's, Instagram's, Wistia's. The first script's
   // address was taken for the video's link, so "Watch the video" opened a file of computer code on a client's live page.
   const scripts = {

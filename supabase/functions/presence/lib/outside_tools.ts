@@ -146,15 +146,17 @@ export const SHORT_LIST_WORDS: Record<string, { heading: string; button: string 
 const CALENDLY_OWN = new Set(['app', 'login', 'signup', 'event_types', 'users', 'organization', 'integrations', 'scheduled_events', 'admin', 'oauth', 'help', 'pricing', 'blog', 'legal']);
 const OPENTABLE = /^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie|it|nl|jp|hk|sg|ae)$/;
 
+/** A page here only ever links to https://, so an older http:// link goes there too, as a browser takes it today. */
+const secure = (at: string) => at.replace(/^(?:http:)?\/\//i, 'https://');
 /** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one
  *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script).
  *  Nobody else's script is read: what it holds is computer code, not a page (TikTok's, Instagram's, Wistia's). */
 export function pastedAddress(raw: unknown): string {
   const text = String(raw ?? '').slice(0, 4000).trim();
-  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, LONGEST);
+  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : secure(text), LONGEST);
   const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text)
     || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(text);
-  return m ? s(m[1].replace(/&amp;/g, '&').replace(/^\/\//, 'https://'), LONGEST) : '';
+  return m ? s(secure(m[1].replace(/&amp;/g, '&')), LONGEST) : '';
 }
 
 /** The tool on the short list a link belongs to, or null. */
