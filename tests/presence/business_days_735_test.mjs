@@ -284,5 +284,33 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   globalThis.fetch = inner;
 }
 
+// ═══ G · A retainer's days, in Ask a question and on Invoices ═══
+{
+  // set up at 5 PM on Dec 10 in Burbank, so it is charged at 5 PM on the 10th of each month: Jan 11, 1:00 in London
+  const L = await import(`${P}/lib/portal_ask.ts`);
+  const facts = (r, tzo) => L.factsText(L.factsFrom({ todayYmd: '2026-12-15', tzo, studio: '', off: [], projects: [], bundles: {}, billing: { invoices: [], retainers: [{ name: 'Monthly care', amount: 150, interval: 'month', status: 'active', ...r }] }, documents: null, reports: null })).split('\n').find((l) => /Monthly care/.test(l)) || '';
+  const live = facts({ next_charge: '2027-01-11T01:00:00Z', since: '2026-12-11T01:00:00Z' }, 480);
+  ok('G · Ask a question says the day the portal shows: the next charge is Jan 10', /next charge Jan 10, 2027/.test(live), live);
+  const gone = facts({ status: 'canceled', canceled_at: DEC31 }, 480);
+  ok('G · …one cancelled at 4:30 PM on Dec 31 was cancelled on Dec 31, 2026', /Dec 31, 2026/.test(gone) && !/Jan 1, 2027/.test(gone), gone);
+  ok('G · …and in New York, 11:30 PM on Jan 10 is still Jan 10', /next charge Jan 10, 2027/.test(facts({ next_charge: '2027-01-11T04:30:00Z' }, 300)), facts({ next_charge: '2027-01-11T04:30:00Z' }, 300));
+
+  const { readRepeating } = await import(`${P}/routes/invoices_list.ts`);
+  const seed = (zone, end) => db.reset({
+    presence_locations: zone ? [{ id: U(1, '9'), site_id: STUDIO, timezone: zone, created_at: '2026-01-01T00:00:00Z' }] : [],
+    presence_recurring_invoices: [{ id: U(1, 'a'), site_id: STUDIO, deal_id: DEAL, title: 'Hosting', amount_cents: 4000, currency: 'usd', every: 'month', next_on: '2027-01-11', status: 'active', deleted_at: null, created_at: '2026-10-01T00:00:00Z' }],
+    presence_deals: [{ id: DEAL, site_id: STUDIO, title: 'Bakery care', contact_id: null, converted_client_id: null, deleted_at: null, created_at: '2026-10-01T00:00:00Z', retainer: { status: 'active', amount_cents: 15000, interval: 'month', current_period_end: end } }],
+    presence_contacts: [], clients: [],
+  });
+  const next = async (zone, end) => { seed(zone, end); const list = await readRepeating({ id: STUDIO }); return (list || []).map((r) => `${r.kind} ${r.next_on}`).join(' | '); };
+  ok('G · Invoices, Repeating: that retainer’s next charge is Jan 10, and a recurring invoice’s plain day stays', await next(LA, '2027-01-11T01:00:00+00:00') === 'recurring 2027-01-11 | retainer 2027-01-10', await next(LA, '2027-01-11T01:00:00+00:00'));
+  ok('G · …5 PM in July, summer time, is still that day', await next(LA, '2027-07-11T00:00:00Z') === 'recurring 2027-01-11 | retainer 2027-07-10', await next(LA, '2027-07-11T00:00:00Z'));
+  ok('G · …a studio in New York reads its own day', await next(NY, '2027-01-11T04:30:00Z') === 'recurring 2027-01-11 | retainer 2027-01-10' && await next(NY, '2027-01-11T05:30:00Z') === 'recurring 2027-01-11 | retainer 2027-01-11');
+  seed(LA, '2027-01-11T01:00:00Z'); db.fail.add('presence_locations');
+  const list = await readRepeating({ id: STUDIO });
+  ok('G · …its clock can’t be read: Pacific, as everywhere, and never an empty list', (list || []).length === 2 && list[1].next_on === '2027-01-10', list);
+  db.fail.clear();
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
