@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { API, META, PAGE_HTML, SECTIONS, BLOCKS } from './helpers/editor';
 
@@ -18,7 +18,7 @@ const HOME: Wall = { on: ['Home'], live_on: ['Home'], max: 12, published: true }
 const NONE: Wall = { on: [], live_on: [], max: 12, published: true };
 
 type World = { reviews: Rev[]; wall?: Wall; google?: Record<string, unknown>; paid?: Array<Record<string, unknown>>; older?: { more: number; aggregate: { count: number; average: number } }; refuse?: string; hold?: Promise<unknown>; slow?: number; reads: number; savedBy: number[]; sent: Array<{ path: string; body: any }>; puts: any[] };
-async function openReviews(page: Page, w: Partial<World> & { reviews: Rev[] }): Promise<World> {
+async function openReviews(page: Page, w: Partial<World> & { reviews: Rev[] }, at = '#reviews', drawn = true): Promise<World> {
   const world: World = { reads: 0, savedBy: [], sent: [], puts: [], ...w };
   const settings = { blocks: BLOCKS, section_meta: META, pages: [] };
   await installApp(page, { api: { ...API, '/settings': { data: settings } } as never });
@@ -51,8 +51,8 @@ async function openReviews(page: Page, w: Partial<World> & { reviews: Rev[] }): 
     if (act === 'reply') r.owner_reply = String(body.reply || '');
     return answer({ data: { ok: true, status: r.status, owner_reply: r.owner_reply } });
   });
-  await page.goto('/presence.html#reviews');
-  await expect(page.getByRole('heading', { name: /^Approved/ })).toBeVisible();
+  await page.goto('/presence.html' + at);
+  if (drawn) await expect(page.getByRole('heading', { name: /^Approved/ })).toBeVisible();
   return world;
 }
 const card = (page: Page, title: RegExp) => page.locator('#reviewsWrap .card').filter({ has: page.getByRole('heading', { name: title }) });
@@ -66,6 +66,37 @@ test.beforeEach(async ({ page }) => {
   (page as unknown as { __errors: string[] }).__errors = errors;
 });
 test.afterEach(async ({ page }) => { expect((page as unknown as { __errors: string[] }).__errors).toEqual([]); });
+
+// The page's own script is a part of its own (presence-reviews.js): a first visit to the builder doesn't carry it.
+test.describe('the page’s own script', () => {
+  const PART = /\/presence-reviews\.js(\?|$)/;
+  const go = (page: Page, view: string) => page.evaluate((v) => (window as unknown as { go: (v: string) => void }).go(v), view);
+  test('comes with the page’s first opening, not with the builder', { tag: '@layout' }, async ({ page }) => {
+    let asked = 0;
+    page.on('request', (r) => { if (PART.test(r.url())) asked++; });
+    await openReviews(page, { reviews: [rev(1)], wall: HOME }, '', false);
+    await expect(page.locator('#ssStatus')).not.toBeEmpty();
+    await settled(page, { requests: false });
+    expect(asked, 'the Overview doesn’t ask for it').toBe(0);
+    await go(page, 'reviews');
+    await expect(card(page, /^Approved/).locator('.rv-where')).toContainText('On your Home page.');
+    await go(page, 'today'); await go(page, 'reviews');
+    await expect(row(page, 1)).toBeVisible();
+    expect(asked).toBe(1);
+  });
+  test('that doesn’t come: the page says so, and Try again brings it', { tag: '@layout' }, async ({ page }) => {
+    let refuse = true;
+    await page.route(PART, (route: Route) => (refuse ? route.abort('failed') : route.fallback()));
+    await openReviews(page, { reviews: [rev(1)], wall: HOME }, '#reviews', false);   // as a link on Home, in the bell or in an email opens it
+    const wrap = page.locator('#reviewsWrap');
+    await expect(wrap.getByRole('alert')).toHaveText('That didn’t open. Check your connection and try again.');
+    await expect(wrap).not.toContainText('Loading');
+    refuse = false;
+    await wrap.getByRole('button', { name: 'Try again' }).click();
+    await expect(row(page, 1)).toBeVisible();
+    await expect(wrap.getByRole('alert')).toHaveCount(0);
+  });
+});
 
 test.describe('where an approved review shows (915)', () => {
   test('on no page: it says so, and its button puts a Reviews wall at the end of Home', { tag: '@layout' }, async ({ page }) => {
