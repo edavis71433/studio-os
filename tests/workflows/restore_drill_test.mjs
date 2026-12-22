@@ -7,7 +7,9 @@
 // database address (builder item 507), and the real scripts/restore-drill.sh stops before
 // it reads or writes anything when the drill project is production or isn't empty
 // (stand-in psql, npx, openssl and curl that log every call). database_copy_test.mjs loads a
-// real copy through the drill.
+// real copy through the drill. Its first step and its choice of copies run here too, the choice
+// against github_runs.mjs, which answers as GitHub does.
+import { aRun, githubRuns } from './github_runs.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
@@ -20,7 +22,7 @@ const WF = read('.github/workflows/restore-drill.yml');
 ok('starts only by hand: no schedule, no push, no pull request', /^on:\n {2}workflow_dispatch:/m.test(WF) && !/^ {2}(schedule|push|pull_request):/m.test(WF));
 ok('behind a typed phrase that arrives as data', WF.includes('CONFIRM: ${{ github.event.inputs.confirm }}') && WF.includes('[ "$CONFIRM" = restore-drill ]'));
 ok('refuses without the drill\'s database or the passphrase, before checking anything out', WF.indexOf('DRILL_DB_URL (the throwaway project') > 0 && WF.indexOf('DRILL_DB_URL (the throwaway project') < WF.indexOf('actions/checkout'));
-ok('restores the database and the files from their copies\' artifacts, the newest green ones by default', WF.includes('actions/workflows/$1/runs?status=success') && WF.includes('pick database-copy.yml "$ASKED_DATABASE"') && WF.includes('pick storage-copy.yml "$ASKED_FILES"') && WF.includes('name: database-encrypted') && WF.includes('name: uploaded-files-encrypted'));
+ok('restores the database and the files from their copies\' artifacts', WF.includes('pick database-copy.yml "$ASKED_DATABASE"') && WF.includes('pick storage-copy.yml "$ASKED_FILES"') && WF.includes('name: database-encrypted') && WF.includes('name: uploaded-files-encrypted'));
 ok('may read the repository and the runs, nothing else', /^permissions:\n {2}contents: read\n {2}actions: read\n(?! {2})/m.test(WF));
 // builder item 614: the one upload is a named site's rows, encrypted (site_rows_test.mjs holds its shape)
 ok('uploads nothing from a whole drill: the one upload is a named site\'s encrypted rows', (WF.match(/upload-artifact/g) || []).length === 1 && /if: github\.event\.inputs\.site != ''\n {8}uses: actions\/upload-artifact/.test(WF) && WF.includes('name: site-rows-encrypted'));
@@ -29,8 +31,50 @@ ok('nothing can pass on its own failure', !WF.includes('continue-on-error'));
 const SCRIPT_TEXT = read('scripts/restore-drill.sh');
 ok('507: never given production\'s database address, and dumps nothing: it loads from the copies', !WF.includes('SUPABASE_DB_URL') && !WF.includes('db dump') && !SCRIPT_TEXT.includes('PROD_DB_URL') && !SCRIPT_TEXT.includes('db dump') && !/^\s*npx /m.test(SCRIPT_TEXT));
 
-// ── The script's guards, run for real ────────────────────────────────────────
+// ── Its first step, and which copies it takes, run for real ──────────────────
 const dir = await Deno.makeTempDir({ prefix: 'restore-drill-test-' });
+{
+  const STEPS = WF.slice(WF.indexOf('\n    steps:\n')).split(/\n {6}(?=- )/).slice(1);
+  const work = `${dir}/steps`; await Deno.mkdir(work);
+  const github = await githubRuns(work);
+  // a step's own lines, given only what its `env` names
+  const step = async (body, given = {}) => {
+    const env = Object.fromEntries([...(body.match(/\n {8}env:\n((?: {10}.*\n)+)/)?.[1] || '').matchAll(/^ {10}(\w+): \$\{\{ (.+) \}\}$/gm)].map((m) => [m[1], given[m[2]] ?? '']));
+    await Deno.writeTextFile(`${work}/step.sh`, (body.match(/\n {8}run: \|\n((?: {10}.*(?:\n|$)|\n)+)/)?.[1] || 'exit 9').replace(/^ {10}/gm, '')); await Deno.writeTextFile(`${work}/out`, '');
+    const { code, stdout } = await new Deno.Command('bash', { args: ['-e', `${work}/step.sh`], cwd: work, stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: `${work}:${Deno.env.get('PATH')}`, GITHUB_OUTPUT: `${work}/out`, ...env } }).output();
+    return { code, log: new TextDecoder().decode(stdout).trim(), out: Deno.readTextFileSync(`${work}/out`).trim().split('\n').filter(Boolean).join(' '), env: Object.keys(env), asked: github.asked() };
+  };
+  await github.holds({});
+  for (const [n, ref] of [['another branch', 'refs/heads/try-it'], ['a tag called main', 'refs/tags/main'], ['a branch whose name ends in main', 'refs/heads/not/main']]) {
+    const f = await step(STEPS[0], { 'github.ref': ref });
+    ok(`the first step, from ${n}: stops, holding nothing but where it runs`, f.code === 1 && f.log === '::error title=Restore drill::Run this from main. Nothing was done.' && f.env.join() === 'REF', `${f.code} ${f.log} ${f.env.join()}`);
+  }
+  const m = await step(STEPS[0], { 'github.ref': 'refs/heads/main' });
+  ok('…from main: goes on, without a word', m.code === 0 && m.log === '', `${m.code} ${m.log}`);
+
+  const PICK = STEPS.find((s) => /\n {8}id: copy\n/.test(s)) || '';
+  const pick = async (world, { site = '', database = '', files = '' } = {}) => { await github.holds(world); return await step(PICK, { 'github.token': 't', 'github.repository': 'owner/repo', 'github.event.inputs.database_run': database, 'github.event.inputs.copy_run': files, 'github.event.inputs.site': site }); };
+  // the copies' own runs, and beside them newer green ones of another branch or another event
+  const beside = (id) => [aRun('2026-12-22T20:00:00Z', { id, head_branch: 'try-it' }), aRun('2026-12-22T19:00:00Z', { id: id + 1, head_branch: 'try-it', event: 'schedule' }), aRun('2026-12-22T18:00:00Z', { id: id + 2, event: 'pull_request' }), aRun('2026-12-22T17:00:00Z', { id: id + 3, event: 'push' })];
+  const daily = (at, id, over = {}) => aRun(at, { id, event: 'schedule', ...over });
+  const copies = { 'database-copy.yml': [...beside(910), daily('2026-12-22T16:00:00Z', 105, { conclusion: 'failure' }), daily('2026-12-21T16:00:00Z', 104), daily('2026-12-20T16:00:00Z', 103)], 'storage-copy.yml': [...beside(920), daily('2026-12-21T15:00:00Z', 204), daily('2026-12-20T15:00:00Z', 203)] };
+  let p = await pick({ runs: copies });
+  ok('it takes main\'s own newest green copies, whatever else the lists hold', p.code === 0 && p.out === 'database=104 files=204', `${p.code} ${p.out} ${p.log}`);
+  p = await pick({ runs: { 'database-copy.yml': [...copies['database-copy.yml'], aRun('2026-12-21T18:00:00Z', { id: 106 })], 'storage-copy.yml': [...copies['storage-copy.yml'], aRun('2026-12-19T18:00:00Z', { id: 206 })] } });
+  ok('…a copy started by hand counts like a scheduled one: the newer of the two', p.code === 0 && p.out === 'database=106 files=204', `${p.code} ${p.out}`);
+  p = await pick({ runs: copies }, { site: '00000000-0000-4000-8000-000000000001' });
+  ok('…for one site\'s rows, the database\'s copy alone', p.code === 0 && p.out === 'database=104' && !p.asked.some((a) => a.includes('storage-copy')), `${p.out} | ${p.asked.join(' | ')}`);
+  p = await pick({ runs: copies }, { database: '77', files: '78' });
+  ok('…runs named by hand are taken as they are, asking nothing', p.code === 0 && p.out === 'database=77 files=78' && !p.asked.length, `${p.out} | ${p.asked.join(' | ')}`);
+  p = await pick({ runs: { ...copies, 'database-copy.yml': beside(910) } });
+  ok('…with none of main\'s own, it says so and stops', p.code === 1 && !p.out && p.log === '::error title=Restore drill::No green \'Database copy\' run was found to restore from.', `${p.code} ${p.out} ${p.log}`);
+  p = await pick({ runs: { ...copies, 'storage-copy.yml': beside(920) } });
+  ok('…the files\' copy the same', p.code === 1 && !p.out && p.log === '::error title=Restore drill::No green \'Copy of uploaded files\' run was found to restore from.', `${p.code} ${p.out} ${p.log}`);
+  p = await pick({ runs: copies, silent: ['database-copy'] });
+  ok('…and when GitHub doesn\'t answer', p.code === 1 && !p.out && p.log.includes('No green \'Database copy\' run was found'), `${p.code} ${p.out} ${p.log}`);
+}
+
+// ── The script's guards, run for real ────────────────────────────────────────
 const bin = `${dir}/bin`;
 await Deno.mkdir(bin);
 for (const tool of ['npx', 'curl', 'openssl']) {

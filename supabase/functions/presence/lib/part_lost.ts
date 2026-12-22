@@ -12,3 +12,5 @@ export const partLost = (part: string) => async (e: unknown): Promise<null> => {
   await svc('ops_errors', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ kind: `presence:${part}`, detail, version: BUILD }) }).catch(() => null);
   return null;
 };
+/** The same, for a part whoever asked can't do without: writes it, then fails as the load did (builder item 984). */
+export const partNeeded = (part: string) => async (e: unknown): Promise<never> => { await partLost(part)(e); throw e; };

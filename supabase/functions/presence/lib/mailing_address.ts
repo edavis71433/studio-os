@@ -90,5 +90,6 @@ export async function mailingAddressOf(siteId: string | null | undefined, opts: 
   } catch { return null; }
 }
 
-/** The words Send an update says when there is no address to put at the foot. Pure. */
-export const NO_MAILING_WORDS = 'Add a mailing address first. The law asks every update to carry one at its foot: a street address or a P.O. box. It goes in Settings, Studio profile, Mailing address for emails.';
+/** The words Send an update says when there is no address to put at the foot. Builder item 929: they name the box, not
+ *  the part of Settings it is in: a studio reads "Studio profile" there, an owner "Business profile". Pure. */
+export const NO_MAILING_WORDS = 'Add a mailing address first. The law asks every update to carry one at its foot: a street address or a P.O. box. It goes in Settings, under “Mailing address for emails”.';

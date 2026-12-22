@@ -1,5 +1,5 @@
 // ═══ EMAIL A PERSON FROM THEIR RECORD OR DEAL (sales item 80, Nov 2026) ═══════
-//   POST /sales/email { deal_id? | contact_id? | client_id?, subject, body, files?, track? }
+//   POST /sales/email { deal_id? | contact_id? | client_id?, subject, body, files?, other_files_ok?, track? }
 // Salesforce's Email tab on a record: write, send, and it is on the timeline. Before this a person
 // with no project could only be emailed from your own mail app, and nothing was recorded.
 //   to       the address on file for that deal's person, that person, or that customer: never
@@ -14,6 +14,9 @@
 //   GET /sales/email?deal_id= | contact_id= | client_id= is what the Email box reads before it
 //            draws: who it goes to, whether that address still takes email, who it goes out as
 //            and where a reply comes back. A missing or stopped address is said up front.
+//   files    (sales item 391) another customer's file is refused (409 other_customer_file, naming it and
+//            whose it is) until the person says yes to that file: its id in other_files_ok. Whose a file
+//            is comes from lib/file_owners.ts, which also answers the box's list (GET … &files=1).
 //   track    (sales item 203) the Email box's "Tell me when it's opened", off unless ticked: only then
 //            does the email carry the open image updates carry (lib/email_engagement.ts), as the
 //            privacy page says. Kept off by default for the same reason updates alone had it: an
@@ -91,6 +94,8 @@ export async function handleRecordEmailInfo(req: Request, site: SiteRow, cors: R
   const q = new URL(req.url).searchParams;
   const to = await recipientFor(site.id, { deal_id: q.get('deal_id'), contact_id: q.get('contact_id'), client_id: q.get('client_id') });
   if ('status' in to) return json({ error: to.error, message: to.message }, to.status, cors);
+  // sales item 391: From Files, pressed: the files it can carry, and whose each one is
+  if (q.get('files') === '1') { const { filesToPick } = await import('../lib/file_owners.ts'); return json({ data: await filesToPick(site.id, to) }, 200, cors); }
   const has = EMAIL_RE.test(to.email);
   const { suppressionDetail } = await import('./email_infra.ts');
   const sup = has ? await suppressionDetail(to.email, site.id).catch(() => null) : null;   // builder item 532: this business's list
@@ -132,6 +137,16 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   // sales item 203: the files it carries (as links), checked before anything is kept or sent
   const picked = await pickRecordFiles(site.id, b.files);
   if ('error' in picked) return json({ error: 'bad_files', message: picked.error }, 422, cors);
+  // sales item 391: another customer's file goes only with a yes to that very file; when whose it is can't be read, nothing goes
+  if (picked.rows.length) {
+    const { filesFor, studioFileName } = await import('../lib/file_owners.ts');
+    const whose = await filesFor(site.id, to, picked.rows).catch((e) => { console.error(`[record-email] whose file: ${String((e as Error)?.message || e)}`); return null; });
+    if (!whose) return json({ error: 'try_again', message: 'We couldn’t check whose files these are just now, so nothing went out. Try again in a moment.' }, 503, cors);
+    const yes = new Set((Array.isArray(b.other_files_ok) ? b.other_files_ok : []).map((x: unknown) => String(x).toLowerCase()));
+    const others = whose.filter((w) => w.whose === 'other' && !yes.has(String(w.file.id).toLowerCase())).map((w) => ({ id: w.file.id, name: studioFileName(w.file), customer: w.customer }));
+    if (others.length) return json({ error: 'other_customer_file', files: others,
+      message: `Not sent. ${others.map((f) => `“${f.name}” is ${f.customer}’s file.`).join(' ')} Take ${others.length === 1 ? 'it' : 'them'} off, or send again and say yes when it asks.` }, 409, cors);
+  }
   // sales item 342 (L14 #15g): the same email to the same person a second time within a few minutes (a second
   // press, or a retry after a slow answer) is the first one, never a second email. Claimed once, on the studio's
   // ledger (a silent row); a send that fails gives the claim back, so trying again works

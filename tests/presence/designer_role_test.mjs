@@ -84,6 +84,7 @@ const DESIGNER_DECIDED = [
   'POST /import/old-site/plan', 'POST /import/old-site/bring',   // builder item 535
   'GET /media', 'POST /media/upload-url', 'PUT /media/:id',
   'GET /assets', 'GET /assets/collections', 'GET /assets/health', 'GET /assets/match', 'GET /assets/trash', 'POST /assets/bulk', 'POST /assets/folders/move',
+  'GET /assets/words', 'POST /assets/words', 'POST /media/words',   // builder item 776: the photos' descriptions, as changing one is
   'GET /assets/:id', 'PATCH /assets/:id', 'GET /assets/:id/download', 'GET /assets/:id/social', 'GET /assets/:id/cards',
   ...['replace', 'rollback', 'duplicate', 'suggest', 'remove-background', 'cutout', 'put-back'].map((a) => `POST /assets/:id/${a}`),   // item 218: put-back deletes nothing
   'GET /assets/cutout/:job',

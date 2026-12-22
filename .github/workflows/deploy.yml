@@ -79,8 +79,8 @@ jobs:
           CREDITS_PER_RELEASE: "15"
         run: |
           today=$(TZ=America/Los_Angeles date +%F)
-          # this workflow's other runs: finished ones that succeeded, and any still going
-          stamps=$(gh run list --repo "$REPO" --workflow deploy.yml --limit 50 --json databaseId,createdAt,conclusion,status \
+          # main's other releases: finished ones that succeeded, and any still going
+          stamps=$(gh run list --repo "$REPO" --workflow deploy.yml --branch main --event workflow_dispatch --limit 50 --json databaseId,createdAt,conclusion,status \
             --jq ".[] | select(.databaseId != $RUN_ID) | select(.conclusion == \"success\" or .status != \"completed\") | .createdAt" 2>/dev/null) || stamps=""
           n=1
           for ts in $stamps; do
@@ -186,8 +186,8 @@ jobs:
                 # Builder item 640: main's browser runs take turns, one running and one waiting, so this
                 # commit's run can wait up to a whole run for the one before it: waiting its turn is on its
                 # way. A newer merge replaces a waiting run, and then this commit gets no check at all.
-                turn=$(gh api "repos/$REPO/actions/workflows/e2e.yml/runs?head_sha=$SHA&per_page=10" \
-                  --jq 'if any(.workflow_runs[]; .status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested") then "waiting" elif any(.workflow_runs[]; .conclusion == "cancelled") then "replaced" else "" end') || turn=
+                turn=$(gh api "repos/$REPO/actions/workflows/e2e.yml/runs?head_sha=$SHA&branch=main&per_page=10" \
+                  --jq '[.workflow_runs[] | select(.event == "push" or .event == "schedule" or .event == "workflow_dispatch")] | if any(.[]; .status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested") then "waiting" elif any(.[]; .conclusion == "cancelled") then "replaced" else "" end') || turn=
                 case "$turn" in
                   waiting)
                     echo "The browser check on this commit is waiting its turn behind main's run before it; waiting for it." ;;
@@ -439,7 +439,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          prev=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+          prev=$(gh api "repos/$REPO/actions/workflows/deploy.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
           {
             if [ -n "$prev" ] && git merge-base --is-ancestor "$prev" "$SHA" 2>/dev/null; then
               n=$(git rev-list --count "$prev..$SHA")

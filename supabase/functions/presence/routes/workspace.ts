@@ -83,7 +83,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 const { alertOwner } = lazyRoutes(() => import('../lib/security_alerts.ts'));
 import { publishedOnce, siteState } from '../lib/site_live.ts';
-import { overOnceLive } from '../moments/contract.ts';   // builder item 590
+import { notesNow } from '../moments/contract.ts';   // builder items 590 and 914
 
 export { reviewerAllowed, memberWriteGate } from '../lib/member_gate.ts';   // builder item 761: the router asks them before any route loads
 
@@ -656,7 +656,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
   const markFor = (key: string) => (marks ? (marks[key] ?? null) : null);
   // Benchmark 8: every feed row carries a tier (needs_you | update) and a
   // priority flag (approvals + money) — the bell's tabs and ordering read them.
-  const moments = filterForRole(role, ((momQ.ok && momQ.json) || []).filter((m: any) => !overOnceLive(m, publishedOnce(site))), (m: any) => ({ surface: 'business_moments', override: overrideFor(shares, 'business_moments', m.id) })).map(({ moment_key: _k, ...m }: any) => ({ ...m, tier: 'update', priority: false }));
+  const moments = filterForRole(role, notesNow((momQ.ok && momQ.json) || [], publishedOnce(site), await unfinishedP, true), (m: any) => ({ surface: 'business_moments', override: overrideFor(shares, 'business_moments', m.id) })).map(({ moment_key: _k, ...m }: any) => ({ ...m, tier: 'update', priority: false }));
   // approvals are 'always' visible to the reviewer (they must see what to approve)
   const showApprovals = visibleTo(role, 'approvals');
   const pending = (showApprovals ? [
