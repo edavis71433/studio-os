@@ -471,13 +471,25 @@ export function yesLine(d: { status?: unknown; decided_name?: unknown; decided_a
   return `${word} by ${name}${when ? ', ' + when : ''}${ip && ip !== 'unknown' ? `, from ${ip}${b ? ` (${b})` : ''}` : ''}.`;
 }
 
+/** Sales item 337: what a replaced document's own copy says, on the page and in its PDF. `by` is why Documents calls
+ *  it Replaced (routes/documents_list.ts replacedBy). '' for one that wasn't. Pure. */
+export function replacedNote(kind: DocKind, d: { replaced?: unknown; status?: unknown } | null | undefined): string {
+  const by = String(d?.replaced || '');
+  if (!by) return '';
+  if (kind === 'contract') return by === 'signed' ? 'This agreement was replaced: another one was signed after it. It can’t be signed.' : 'This agreement was replaced by a newer one. It can’t be signed.';
+  const what = kind === 'estimate' ? 'estimate' : 'proposal', yes = kind === 'estimate' ? 'approved' : 'accepted';
+  if (by === 'accepted') return 'This proposal was replaced: a newer one was accepted. This one can’t be accepted.';
+  return d?.status === 'accepted' || d?.status === 'approved' ? `This ${what} was ${yes}, then replaced by a newer version.` : `This ${what} was replaced by a newer version. It can’t be ${yes}.`;
+}
+
 // ── PROPOSAL (and ESTIMATE, item 47 — the same lines, its own label and note) ──
 export function renderProposalDocument(p: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
-  const statusNote = p?.status === 'accepted' ? ['Accepted — thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ')
+  const gone = replacedNote('proposal', p);
+  const statusNote = gone ? [gone, p?.status === 'accepted' ? yesLine(p, 'Accepted', ctx?.tz) : ''].filter(Boolean).join(' ') : p?.status === 'accepted' ? ['Accepted — thank you.', yesLine(p, 'Accepted', ctx?.tz)].filter(Boolean).join(' ')
     : p?.status === 'declined' ? 'This proposal was declined.'
     : p?.status === 'withdrawn' ? 'Your studio withdrew this proposal, so it can no longer be accepted.'   // sales item 182
     : 'This is a proposal — nothing is final until you accept.';
-  const pill = p?.status === 'accepted' ? '<span class="pill paid">Accepted</span>' : p?.status === 'declined' ? '<span class="pill void">Declined</span>' : p?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : '';
+  const pill = gone ? '<span class="pill void">Replaced</span>' : p?.status === 'accepted' ? '<span class="pill paid">Accepted</span>' : p?.status === 'declined' ? '<span class="pill void">Declined</span>' : p?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : '';
   return renderLineItemsDocument(p, brandIn, { docLabel: 'Proposal', heading: String(p?.title || 'Proposal'), note: statusNote, pill }, ctx);
 }
 /** An estimate prints like a proposal: its lines, discount, tax and total, its
@@ -499,12 +511,13 @@ export function estimateDetails(e: any, tz?: string | null): string[] {
 export function renderEstimateDocument(e: any, brandIn?: Partial<DocBrand> | null, ctx?: DocContext | null): string {
   const tz = ctx?.tz;
   const until = /^\d{4}-\d{2}-\d{2}/.test(String(e?.expires_at || '')) ? studioDayOf(String(e.expires_at), tz) : '';   // the band's pill, on the studio's day (L05 #5)
-  const note = e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', tz)].filter(Boolean).join(' ')
+  const gone = replacedNote('estimate', e);
+  const note = gone ? [gone, e?.status === 'approved' ? yesLine(e, 'Approved', tz) : ''].filter(Boolean).join(' ') : e?.status === 'approved' ? ['Approved — thank you.', yesLine(e, 'Approved', tz)].filter(Boolean).join(' ')
     : e?.status === 'declined' ? 'You chose not now on this estimate.'
     : e?.status === 'withdrawn' ? 'Your studio withdrew this estimate, so it can no longer be approved.'
     : 'This is an estimate, not a final price — nothing is charged until you get an invoice.';
   const no = invoiceNo(e?.number), details = estimateDetails(e, tz);
-  const pill = e?.status === 'approved' ? '<span class="pill paid">Approved</span>' : e?.status === 'declined' ? '<span class="pill void">Not now</span>' : e?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : until ? `<span class="pill due">Good until ${esc(dayLabel(until) || until)}</span>` : '';
+  const pill = gone ? '<span class="pill void">Replaced</span>' : e?.status === 'approved' ? '<span class="pill paid">Approved</span>' : e?.status === 'declined' ? '<span class="pill void">Not now</span>' : e?.status === 'withdrawn' ? '<span class="pill void">Withdrawn</span>' : until ? `<span class="pill due">Good until ${esc(dayLabel(until) || until)}</span>` : '';
   return renderLineItemsDocument(e, brandIn, { docLabel: no ? 'Estimate ' + no : 'Estimate', heading: String(e?.title || 'Estimate'), note, pill, details }, ctx);
 }
 /** Sales item 291: a package paid each month or year, under the total ("Then: Care plan, $150 a month"). */
@@ -676,9 +689,9 @@ export function renderContractDocument(c: any, brandIn?: Partial<DocBrand> | nul
       <p class="note">Typing a name to sign constitutes an electronic signature. The fingerprint identifies the exact text that was signed — it changes if even one character does, so this copy is tamper-evident.</p></div>`;
   }
   const statusSub = signed ? 'Executed copy — this is the signed document of record.'
-    : c?.status === 'sent' ? 'Sent for signature — not yet signed.'
+    : replacedNote('contract', c) || (c?.status === 'sent' ? 'Sent for signature — not yet signed.'
     : c?.status === 'voided' ? 'Taken back by the studio to update it. It can’t be signed.'   // sales item 181
-    : 'Draft — not yet sent for signature.';
+    : 'Draft — not yet sent for signature.');
   // sales item 88: the text laid out as a document (the signed characters unchanged), then both signatures
   const sigs = signed ? `<div class="hr"></div><h2 class="sigh" id="signatures">Signatures</h2>${signaturesHtml(c, brand, ctx)}` : '';
   const body = `<div class="agreement">${agreementHtml(String(c?.body || ''))}</div>${sigs}${cert}${signed ? '' : `<p class="note">This copy is not an executed agreement until it is signed.</p>`}`;
@@ -686,7 +699,7 @@ export function renderContractDocument(c: any, brandIn?: Partial<DocBrand> | nul
   const heads = agreementContents(agreementBlocks(c?.body));
   const rail = heads.length >= 3 ? `<nav class="rail no-print" aria-label="In this agreement"><div class="lbl" style="padding:0 10px 8px">In this agreement</div>${heads.map((h) => `<a href="#${esc(h.id)}">${h.n ? `<b>${esc(h.n)}</b>` : ''}${esc(h.text)}</a>`).join('')}${signed ? '<a href="#signatures">Signatures</a><a href="#certificate">Certificate of record</a>' : ''}</nav>` : '';
   const both = signed && c?.countersigned_name;
-  const pill = signed ? `<span class="pill paid">✓ ${both ? 'Signed by both' : 'Signed'}</span>` : c?.status === 'sent' ? '<span class="pill due">Waiting for a signature</span>' : '<span class="pill void">Draft</span>';
+  const pill = signed ? `<span class="pill paid">✓ ${both ? 'Signed by both' : 'Signed'}</span>` : c?.replaced ? '<span class="pill void">Replaced</span>' : c?.status === 'sent' ? '<span class="pill due">Waiting for a signature</span>' : '<span class="pill void">Draft</span>';
   const clientName = forWhomOf(ctx);
   const label = `<div class="doclabel">${signed ? 'Signed agreement' : 'Agreement'}</div>${clientName ? `<span>· Between ${esc(brand.name)} and ${esc(clientName)}</span>` : ''}`;
   return shell({ title: `${c?.title || 'Agreement'} — ${brand.name}`, brand, kickerHtml: label, heading: String(c?.title || 'Service agreement'), sub: statusSub, figure: { pillHtml: pill }, railHtml: rail || undefined, bodyHtml: body, pdfUrl: ctx?.pdfUrl, pdfName: ctx?.pdfName, lasting: signed });
