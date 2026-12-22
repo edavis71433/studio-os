@@ -92,7 +92,7 @@ html.dds-has-shell .dds-num{font-variant-numeric:tabular-nums}
    itself was read in place of its cells. It looks like the name, and a finger gets 44px round it. */
 .dds-rowgo{position:relative;margin:0 -3px;padding:0 3px;border:0;border-radius:4px;background:none;font:inherit;line-height:1.25;color:inherit;text-align:inherit;cursor:pointer}
 html.dds-has-shell .dds-rowgo:focus-visible{outline-offset:0}
-@media (pointer:coarse){.dds-rowgo{min-width:44px}.dds-rowgo::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}}
+@media (pointer:coarse){.dds-rowgo{min-width:44px}.dds-rowgo::after{content:"";position:absolute;inset:calc(50% - 22px) 0}}
 
 /* ── PAGE WIDTH TIERS — the one place a page's `.wrap` cap is decided ────────
    Before this there were 17 different `.wrap{max-width}` values between 600px
