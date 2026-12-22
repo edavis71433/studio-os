@@ -1398,7 +1398,7 @@ html.dds-side .dds-nav .sec .site-menu .navitem.on{background:color-mix(in srgb,
 html.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in srgb,var(--dds-ink) 5%,transparent);color:var(--dds-ink)}
 html.site-home.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in srgb,var(--dds-p) 12%,transparent);color:var(--dds-p)}
 
-/* Builder item 996: what is wrong with an amount, under its box (shell-kit.js ddsAmount). In a row of boxes it takes a line of its own;
+/* Builder item 996: what is wrong with an amount, under its box (amount.js ddsAmount). In a row of boxes it takes a line of its own;
    the website page keeps its own amber. The margins are a phone's bars, at the top and at the foot */
 .dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:64px 0 88px}
 input[data-why][data-why][aria-invalid="true"]{border-color:var(--amber,var(--dds-bad));box-shadow:0 0 0 1px var(--amber,var(--dds-bad))}

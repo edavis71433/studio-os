@@ -189,7 +189,7 @@
 </header>
 <div id="notes"></div>
 <main class="ed-canvas" id="canvas"><div class="spin" role="status" aria-label="Opening the proposal"></div></main>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=331"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script src="/proposal-page.js?v=331"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -366,7 +366,7 @@ function wirePricing(box){
   te.onchange=()=>draw();
 }
 // ── the boxes for money and percents (builder item 996) ──
-// Each is read the one way (shell-kit.js ddsAmount): Discount took $1 off for "1,200" and nothing for "$60", and a price typed
+// Each is read the one way (amount.js ddsAmount): Discount took $1 off for "1,200" and nothing for "$60", and a price typed
 // "free" was $0. While a text isn't one amount, the page and every save keep the one saved last, or from before the visit to the box; leaving the box says
 // so under it, and Save draft and Send wait. WRONG holds such a text by its box, so drawing the page again keeps it.
 const MOST=100000000;   // $1,000,000, the server's own limit (lib/proposal_page.ts)

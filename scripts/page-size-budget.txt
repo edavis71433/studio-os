@@ -54,4 +54,7 @@ portal             98326  client.html portal.html backup-codes.js sign-in-said.j
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
 shared             72084  shell.js shell.css shell-kit.js fonts/brand.css
 shared-scripts     33913  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
+# The reading of a typed amount (builder item 996): the six pages with a box for money name it, and the shell loads it
+# before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
+typed-amounts       1280  amount.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js

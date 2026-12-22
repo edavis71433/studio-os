@@ -2189,7 +2189,7 @@ let SVC_BOOK;
 const SVC_MINUTES = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240];
 const svcPlainPrice = (t) => /^\$?\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?$/.test(String(t || "").trim()) && bkPriceCents(t) <= 1e7;   // $100,000: a booking's price goes no higher (priceNo, routes/booking.ts)
 // Builder item 987: parseFloat made "1,200" one dollar and "$60" nothing, both under a green Saved. A box's one amount in
-// cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved. Item 996: read as everywhere (shell-kit.js)
+// cents, null when it is empty, and undefined when it isn't one: the box says so, nothing is saved. Item 996: read as everywhere (amount.js)
 function typedCents(inp) {
   const c = ddsAmount.cents(inp.value);
   boxWhy(inp, c === undefined ? "Write one amount, like 60 or 1,200, or leave it empty for none." : "");

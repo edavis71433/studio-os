@@ -567,7 +567,7 @@
 </div>
 <div class="dds-hint" data-hint="crm-notes" hidden>Notes here stay private to you unless you mark one “shared” — then the client sees it too.</div>
 
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script>
 <script src="/deal-path.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
@@ -2571,8 +2571,7 @@ const docLine=(l,i,first,tax)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit
 // builder item 996: a price is read the one way (ddsAmount; a minus is allowed on a line). While one is half typed the total keeps the
 // last amount, and nothing is saved until linesRight finds every one right: "60 to 80" went on the invoice as $6,080, "free" as $0
 const LINE={minus:true,within:'.dl'};
-// with more than one line an empty price is asked for: the line went out as $0.00. `fee`: a late fee's line rides along
-const linesRight=(host,fee)=>{const b=[...host.querySelectorAll('.dl-a')],how=b.length>1||fee?{...LINE,need:'Write this line’s price, or 0 if it has none.'}:LINE;return !!ddsAmount.all(b.map(x=>[x,how]));};
+const linesRight=(host,fee)=>!!ddsAmount.lines(host.querySelectorAll('.dl-a'),LINE,fee);   // `fee`: a late fee's line rides along
 function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=ddsAmount.soFar(r.querySelector('.dl-a'),LINE)||0;
   const amount_cents=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
   const t=r.querySelector('.dl-tax');

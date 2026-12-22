@@ -6,7 +6,7 @@ import { PAGE_ID, DEAL_ID, editorRead } from './helpers/proposal-page-fixture';
 
 // Builder item 996: a proposal's Discount typed "1,200" took $1 off and "$60" took nothing; a new deal's value typed "5k"
 // was $5; "60 to 80" was $6,080 and "free" was $0 in most boxes, each under a Saved. Now every box for money is read one
-// way (shell-kit.js ddsAmount): one amount is saved as it was typed, and anything else is said beside its box, with the
+// way (amount.js ddsAmount): one amount is saved as it was typed, and anything else is said beside its box, with the
 // keyboard there and nothing saved. The reading itself and the server's half: tests/presence/typed_money_996_test.mjs.
 // Bookings and the services list: typed-price-987.spec.ts. Every name is made up.
 test.beforeEach(async ({ page }) => { await pinClock(page); });   // builder item 421

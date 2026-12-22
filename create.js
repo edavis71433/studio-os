@@ -661,9 +661,8 @@
   }
   // sales item 170: an invoice can have more than one line. "What for" is the first line; each
   // extra line has its own words and amount, and the amount box becomes the lines added up.
-  // builder item 996: every amount here is read the one way (shell-kit.js ddsAmount). While one is half typed the sum keeps
+  // builder item 996: every amount here is read the one way (amount.js ddsAmount). While one is half typed the sum keeps
   // the last amount, and Send says what is wrong beside its box: an extra line's "free" went out on the invoice as $0
-  var CR_LINE = { within: '.cr-line > div' };
   function crLines() {
     var out = [];
     [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { if (!r.querySelector('.cr-ll')) return; var t = r.querySelector('.cr-ltax'), l = { label: r.querySelector('.cr-ll').value.trim(), amount_cents: ddsAmount.soFar(r.querySelector('.cr-la')) || 0 }; if (t && t.checked) l.taxed = true; out.push(l); });
@@ -674,7 +673,7 @@
   function crTaxTick(cls, words) { return '<label class="cr-tick" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" class="' + cls + '"><span>' + esc(words) + ' (' + TAX + '%)</span></label>'; }
   function crTaxed() {   // every line with its amount, the ticked ones marked
     var extra = crLines(), first = dlg.querySelector('#cr-first'), t = dlg.querySelector('.cr-tax0');
-    var ab = first || dlg.querySelector('#cr-amt'), one = { amount_cents: ab ? ddsAmount.soFar(ab) || 0 : 0 };
+    var one = { amount_cents: ddsAmount.soFar(first || dlg.querySelector('#cr-amt')) || 0 };
     if (t && t.checked) one.taxed = true;
     return [one].concat(extra);
   }
@@ -691,7 +690,7 @@
   function crSumLines() {
     crTaxWords();
     var extra = crLines(); if (!extra.length) { var h0 = dlg.querySelector('#cr-amt-h'); if (h0) h0.hidden = true; var a0 = dlg.querySelector('#cr-amt'); if (a0) a0.readOnly = false; return; }
-    var f1 = dlg.querySelector('#cr-first'), first = f1 ? ddsAmount.soFar(f1) || 0 : 0;
+    var first = ddsAmount.soFar(dlg.querySelector('#cr-first')) || 0;
     var sum = first + extra.reduce(function (n, l) { return n + (l.amount_cents || 0); }, 0);
     var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true; ddsAmount.beside(a, '');
     var h = dlg.querySelector('#cr-amt-h'); if (h) h.hidden = false;
@@ -866,7 +865,7 @@
   function preview() {
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
     lookCosts();
-    var ab = dlg.querySelector('#cr-amt'), amt = ab ? ddsAmount.soFar(ab) || 0 : 0, tax = amt && S.kind === 'invoice' ? crTaxNow() : 0, cs = dlg.querySelector('#cr-costs');
+    var amt = ddsAmount.soFar(dlg.querySelector('#cr-amt')) || 0, tax = amt && S.kind === 'invoice' ? crTaxNow() : 0, cs = dlg.querySelector('#cr-costs');
     cs.textContent = S.wait === null ? 'We couldn’t read the costs waiting on this deal, so they aren’t in this total.' : S.wait ? 'With the ' + crMoney(S.wait) + ' in costs waiting on this deal, as its own lines.' : '';
     cs.hidden = !cs.textContent;
     if (amt) amt += tax + (S.wait || 0);
@@ -995,10 +994,8 @@
     // item 97: a value that isn't a number is said, never saved as no value (up to $1,000,000, the server's own limit: more was cut to it)
     if (k === 'deal' && ddsAmount.read(f.querySelector('#cr-value'), { none: true, most: 100000000 }) === undefined) return;
     if (k === 'invoice') {
-      // with more than one line an empty price is asked for: the line went out as $0.00
-      var many = crLines().length > 0, price = { need: 'Write this line’s price, or 0 if it has none.' }, boxes = many ? [[f.querySelector('#cr-first'), price]] : [[f.querySelector('#cr-amt'), {}]];
-      if (many) [].slice.call(f.querySelectorAll('.cr-la')).forEach(function (x) { boxes.push([x, Object.assign({}, CR_LINE, price)]); });
-      if (!ddsAmount.all(boxes)) return;
+      var many = f.querySelectorAll('#cr-first,.cr-la');   // with more than one line the amount is their sum
+      if (!ddsAmount.lines(many.length ? many : [f.querySelector('#cr-amt')], { within: '.cr-line > div' })) return;
       if (!ddsAmount.cents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
     }
     if (k === 'invoice' && crLines().some(function (l) { return !l.label; })) return need('Every line needs a few words saying what it is for.', '#cr-lines .cr-ll');
@@ -1070,8 +1067,7 @@
         // sales item 170: more than one line goes with the invoice (the first line is "What for")
         var extra = crLines().filter(function (l) { return l.label || l.amount_cents; });
         if (extra.length) {
-          var firstEl = dlg.querySelector('#cr-first');
-          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: (firstEl && ddsAmount.cents(firstEl.value)) || 0 }].concat(extra.map(function (l) { var x = { label: l.label, qty: 1, amount_cents: l.amount_cents }; if (l.taxed) x.taxed = true; return x; }));
+          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: ddsAmount.soFar(dlg.querySelector('#cr-first')) || 0 }].concat(extra.map(function (l) { var x = { label: l.label, qty: 1, amount_cents: l.amount_cents }; if (l.taxed) x.taxed = true; return x; }));
         }
         var t0 = dlg.querySelector('.cr-tax0');
         if ((t0 && t0.checked) || extra.some(function (l) { return l.taxed; })) {   // builder item 839

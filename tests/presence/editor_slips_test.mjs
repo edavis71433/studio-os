@@ -228,7 +228,7 @@ const lift = (file, name, ctx = {}) => {
 // ── 859: Book a visit's cards follow the service they were filled in from ──
 {
   const { bookingPageBlocks } = await import(`${P}/lib/new_site_answers.ts`);
-  globalThis.window ??= globalThis; await import('../../shell-kit.js'); const { ddsAmount } = globalThis;   // how a price is read
+  globalThis.window ??= globalThis; await import('../../shell-kit.js'); await import('../../amount.js'); const { ddsAmount } = globalThis;   // how a price is read
   const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
   const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
   const door = core.slice(core.indexOf('function settingsPut('), core.indexOf('\n}', core.indexOf('function settingsPut(')) + 2);   // the one every settings save goes through

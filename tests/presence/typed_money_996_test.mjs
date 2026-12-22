@@ -2,7 +2,7 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/typed_money_996_test.mjs
 // A proposal's Discount typed "1,200" took $1 off and "$60" took nothing; a deal's value typed "5k" was $5; an imported
 // "$5,000 - $10,000" was $1,000,000; an extra line typed "free" went out on the invoice as $0. Each page read its boxes
-// by itself. Now one reading does it (shell-kit.js ddsAmount), and this holds it there:
+// by itself. Now one reading does it (amount.js ddsAmount), and this holds it there:
 //   A  the pages: no parseFloat, number box with cents or hand-made reading of a typed amount in any shipped page, but
 //      for the few named here with why. A page that brings one back fails
 //   B  the reading itself: amounts, percents, and a box that takes either
@@ -49,16 +49,16 @@ for (const f of pages) {
   const s = await Deno.readTextFile(new URL(f, ROOT));
   for (const [why, re] of WAYS) for (const m of s.matchAll(re)) if (!FINE.some(([what, where]) => where.test(f) && what.test(s.slice(m.index, m.index + 120)))) found.push(`${f}:${lineAt(s, m.index)} ${why}: ${s.slice(Math.max(0, m.index - 30), m.index + 60).replace(/\s+/g, ' ')}`);
 }
-ok(`A: in ${pages.length} shipped pages and scripts no box for money is read by hand; ask ddsAmount (shell-kit.js)`, pages.length > 60 && !found.length, `${found.length} found:\n        ${found.join('\n        ')}`);
+ok(`A: in ${pages.length} shipped pages and scripts no box for money is read by hand; ask ddsAmount (amount.js)`, pages.length > 60 && !found.length, `${found.length} found:\n        ${found.join('\n        ')}`);
 {
   const loads = [];
-  for (const f of pages.filter((x) => x.endsWith('.html'))) { const s = await Deno.readTextFile(new URL(f, ROOT)); if (/ddsAmount/.test(s) && !/src="\/shell-kit\.js/.test(s)) loads.push(f); }
+  for (const f of pages.filter((x) => x.endsWith('.html'))) { const s = await Deno.readTextFile(new URL(f, ROOT)); if (/ddsAmount/.test(s) && !/src="\/shell-kit\.js"><\/script><script src="\/amount\.js"/.test(s)) loads.push(f); }
   ok('A: every page that asks ddsAmount loads the file it is in', !loads.length, loads.join(', '));
 }
 
 // ═══ B. the reading itself ═══
 globalThis.window = globalThis;
-await import('../../shell-kit.js');
+await import('../../shell-kit.js'); await import('../../amount.js');
 const M = globalThis.ddsAmount || { cents: () => 'none', percent: () => 'none', either: () => 'none', read: () => 'none', soFar: () => 'none', words: () => 'none' };
 const AMOUNTS = [
   ['1,200', 120000], ['$1,200', 120000], ['$1,200.50', 120050], ['1200', 120000], ['$60', 6000], ['$ 60', 6000], [' 60 ', 6000], ['60.5', 6050], ['95.', 9500], ['.50', 50], ['0', 0], ['$0', 0],

@@ -1,5 +1,5 @@
 // ── An amount or a percent a save names (builder item 996) ──
-// The pages read a typed amount one way (shell-kit.js ddsAmount), but the server has the last word: from a tab opened
+// The pages read a typed amount one way (amount.js ddsAmount), but the server has the last word: from a tab opened
 // before that, a script or a connector, words were saved as $0 or as no discount under a "Saved", and more than the
 // limit was cut to it. Now a save that names something that isn't one amount says so, in the pages' own words, and
 // nothing is written. Pure.

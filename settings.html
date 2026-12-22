@@ -958,7 +958,7 @@
 </div>
 <script src="/fresh-code.js?v=792"></script>
 <script src="/backup-codes.js?v=694b"></script>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -3344,7 +3344,7 @@ function wireInvoiceCard() {
     const box = $('f-latevalue'), days = Math.trunc(Number($('f-latedays').value)); let mode = $('f-latemode').value;
     const patch = { late_fee_mode: mode };
     if (mode !== 'off') {
-      // builder item 996: read the one way (shell-kit.js ddsAmount). A sign says the kind and the menu follows it: "10%" under
+      // builder item 996: read the one way (amount.js ddsAmount). A sign says the kind and the menu follows it: "10%" under
       // "A flat amount" was saved as a $10 fee, and "60 to 80" as $6,080
       const got = ddsAmount.either(box.value, mode), v = got && got.value, no = (words) => { markBad(box, true); saidFailed(fsSlot('f-latevalue'), null, words); };
       const kind = got ? (got.mode === 'percent' ? 'percent' : 'flat') : mode;
