@@ -32,7 +32,8 @@
   var CSS = [
     '#custDlg .done{text-align:center;padding:var(--dds-s2,8px) 0 var(--dds-s1,4px)}',
     '#custDlg .same-m{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line,#e3e0d8)}',   // sales item 190
-    '#custDlg .same-m .btn{min-height:44px}',
+    '#custDlg .same-m>div{min-width:0;overflow-wrap:anywhere}#custDlg .same-m .btn{min-height:44px;flex:0 0 auto}',   // sales item 377: a long name wraps beside its Open button
+    '#cust-done .btn{white-space:normal;overflow-wrap:anywhere;max-width:100%}',
     '#custDlg .done .tick{width:48px;height:48px;border-radius:50%;background:var(--dds-good-soft,#e7f1ea);color:var(--dds-good,#33664b);display:flex;align-items:center;justify-content:center;font-size:22px;margin:0 auto var(--dds-s3,12px)}',
     '#custDlg .done p{color:var(--dds-soft,#6b6478);font-size:14px;margin:6px 0 0}',
     '#custDlg .cu-lead{font-size:13.5px;color:var(--dds-soft,#6b6478);margin:0 0 var(--dds-s2,8px);line-height:1.5}',
@@ -258,7 +259,7 @@
     var box = $('cust-same'), who = m.name || m.email || 'someone you already have';
     var name = $('cu-name').value.trim(), business_name = $('cu-biz').value.trim(), said = contactOf($('cu-email').value), email = said.email || '', phone = said.phone || '';
     box.innerHTML = '<h3 style="margin:0 0 6px">This email belongs to ' + esc(who) + '</h3><p class="opt" style="margin:0 0 10px">' + esc(email) + ' is saved on ' + esc(who) + '. One email belongs to one person, so add what you typed to them, or use another email for ' + esc(business_name || name || 'this customer') + '.</p>'
-      + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" id="cu-same-open" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open ' + esc(who) + '</a></div>'
+      + '<div class="same-m"><div><b>' + esc(who) + '</b><div class="opt">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + '</div></div><a class="btn ghost" id="cu-same-open" aria-label="Open ' + esc(who) + '" href="/crm.html?contact=' + encodeURIComponent(m.id || '') + '">Open</a></div>'
       + '<div class="row2"><button type="button" class="btn ghost" id="cu-same-back">Use another email</button><button type="button" class="btn" id="cu-same-add">Add these details to them</button></div>';
     $('cust-fields').style.display = 'none'; box.style.display = '';
     $('cu-same-back').onclick = function () { box.style.display = 'none'; box.innerHTML = ''; $('cust-fields').style.display = ''; var el = $('cu-email'); el.focus(); el.select(); };
@@ -458,6 +459,11 @@
   // customer: { client_id, name, website: { state: 'none'|'workspace'|'ours'|'elsewhere', in_trash, live }, can_manage_sites }
   var TRASH = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M10 7V5h4v2M6.5 7l1 13h9l1-13"/></svg>';
   var CLOCK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  // sales item 377: a deal still open isn't deleted with them, so the question says where it stays
+  function dealsStay(list) {
+    if (!Array.isArray(list) || !list.length) return '';
+    return list.length === 1 ? ' Their open deal, “' + esc(list[0].title || 'Deal') + '”, stays on your Pipeline.' : ' Their ' + list.length + ' open deals stay on your Pipeline.';
+  }
   function openDelete(o) {
     css();
     var c = o.customer || {}, w = c.website || {};
@@ -468,7 +474,7 @@
     var d = document.createElement('dialog'); d.id = 'custDelDlg'; d.setAttribute('aria-labelledby', 'cd-title');
     d.innerHTML = '<form class="dbody" method="dialog" id="cd-form">'
       + '<div class="cd-head"><span class="cd-mark">' + TRASH + '</span><h3 id="cd-title">Delete ' + esc(c.name || 'this customer') + '?</h3></div>'
-      + '<p class="cd-what">They leave Customers and Contacts, with their project and its messages. Their invoices stay in Invoices, as money records always do.</p>'
+      + '<p class="cd-what">They leave Customers and Contacts, with their project and its messages. Their invoices stay in Invoices, as money records always do.' + dealsStay(c.open_deals) + '</p>'
       + (hasSite ? '<fieldset id="cd-site"><legend>Their ' + what + '</legend>'
         + '<label class="cd-opt"><input type="radio" name="cdsite" value="trash"' + (canTrash ? ' checked' : ' disabled') + '><span><strong>Move it to the Trash</strong><span>'
         + (canTrash ? 'It leaves Sites' + (w.live ? ' and goes offline' : '') + '. You can restore it from the Trash on Sites for 90 days.' : 'Only someone who looks after your clients’ sites can move one to the Trash.') + '</span></span></label>'

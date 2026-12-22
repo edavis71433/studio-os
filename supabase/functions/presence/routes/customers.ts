@@ -167,9 +167,18 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const [client, ws, people] = await Promise.all([
     svc(`clients?id=eq.${clientId}&select=id,name,email,contact_email,contact_id&limit=1`).then(one),
     siteOfClient(clientId),
-    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email,company&order=created_at.asc&limit=5`).then(rows).catch(() => [] as any[]),
+    // sales item 377: everyone there, oldest first, each with their Good to know (0287): a draft reads them all
+    (async () => {
+      const read = (cols: string) => svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=${cols}&order=created_at.asc&limit=25`);
+      const q = await read('id,name,email,company,good_to_know');
+      return rows(q.ok ? q : await read('id,name,email,company'));
+    })().catch(() => [] as any[]),
   ]);
   if (!client) return notYours(cors);
+  // sales item 377: the deals a Delete leaves on the board, so its question can say so; null when they can't be read
+  const theirs = (people as any[]).map((p) => String(p.id)).filter((x) => UUID_RE.test(x));
+  const openDeals = await svc(`presence_deals?site_id=eq.${site.id}&or=(converted_client_id.eq.${clientId}${theirs.length ? `,contact_id.in.(${theirs.join(',')})` : ''})&stage=not.in.(won,lost)&deleted_at=is.null&select=id,title&order=created_at.asc&limit=20`)
+    .then((r) => (r.ok ? rows(r).map((d: any) => ({ id: String(d.id), title: String(d.title || 'Deal') })) : null)).catch(() => null);
   // builder item 522: a site moving here keeps its old address on file; the profile says where it moves from
   const elsewhere = ws ? await elsewhereAddress(ws.id) : '';
   const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
@@ -186,6 +195,8 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     next_job,
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
+    people: (people as any[]).map((p) => ({ id: String(p.id), name: String(p.name || ''), email: String(p.email || ''), ...(p.good_to_know === undefined ? {} : { good_to_know: String(p.good_to_know ?? '') }) })),
+    open_deals: openDeals,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
     website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
       moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },

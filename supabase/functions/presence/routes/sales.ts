@@ -4768,8 +4768,15 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
       const clientId = existing.id;
       const customerSite = rows(await svc(`presence_sites?client_id=eq.${clientId}&select=id&limit=1`))[0];
       const managed = await linkAgencyPortfolio(principal, customerSite?.id, email);
-      const ct = await ensureConnectContact(site.id, email, name);   // record them in the CRM
-      await linkContactToCustomer(site.id, ct?.id, clientId);
+      // Sales item 377: Add a customer with another customer's sign-in email says "nothing new was made", and it added the
+      // person typed to that customer's people. Someone already in the contacts is linked; nobody new is made.
+      if (mode === 'save' && existing.name) {
+        const had = rows(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(email)}&deleted_at=is.null&select=id&limit=1`))[0];
+        if (had) await linkContactToCustomer(site.id, had.id, clientId);
+      } else {
+        const ct = await ensureConnectContact(site.id, email, name);   // record them in the CRM
+        await linkContactToCustomer(site.id, ct?.id, clientId);
+      }
       await markSubmissionConverted(site.id, b.source_submission_id);
       let projectId: string | null = null, bridged = false, ownedElsewhere = false;
       if (clientId !== site.client_id) {   // self-guard: never bridge the studio to itself

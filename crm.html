@@ -992,7 +992,7 @@ async function sendInvite(btn,email){
 function openDeleteCustomer(){
   if(!CUST||!window.ddsCustomerDelete)return;
   const name=(REC&&REC.header&&REC.header.name)||CUST.business_name||'this customer';
-  window.ddsCustomerDelete.open({request:(m,p,b)=>apiAg(p,m,b),toast,back:$('act-more'),customer:{client_id:CUST.client_id,name,website:CUST.website,can_manage_sites:!!(CUST.offers&&CUST.offers.can_manage_sites)},onDeleted:(d)=>showDeleted(name,d)});
+  window.ddsCustomerDelete.open({request:(m,p,b)=>apiAg(p,m,b),toast,back:$('act-more'),customer:{client_id:CUST.client_id,name,website:CUST.website,open_deals:CUST.open_deals,can_manage_sites:!!(CUST.offers&&CUST.offers.can_manage_sites)},onDeleted:(d)=>showDeleted(name,d)});
 }
 // the profile is gone: say so in place, with Undo for the next while and the way back to Customers
 function showDeleted(name,d){
@@ -1232,7 +1232,7 @@ async function loadPanels(){
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(!ids.deal){renderPath();renderHighlights();}}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
@@ -3159,42 +3159,58 @@ function renderGoodToKnow(inRail){
   }
   drawGoodToKnow();
 }
+// Sales item 377: a customer's other people have notes too. Every draft reads them all (sales item 248) and only the
+// first person's could be seen or changed. One box each, under theirs (GET /sales/customers/:id sends the people).
+let GTKS=[];   // the others, each shaped as GTK, kept while the same customer is open
+function gtkOthers(){
+  const main=gtkPid(),list=((CUST&&CUST.people)||[]).filter(p=>p&&p.id!==main&&typeof p.good_to_know==='string');
+  GTKS=list.map(p=>GTKS.find(g=>g.pid===p.id)||{pid:p.id,who:callName(p.name)||p.email||'them',text:p.good_to_know,editing:false,busy:false,draft:null});
+  return GTKS;
+}
+const gtkOf=(pid)=>GTK&&GTK.pid===pid?GTK:GTKS.find(g=>g.pid===pid);
 function gtkHost(){const rail=document.querySelector('aside.rail'),inRail=!!(rail&&!rail.hidden);return $(inRail?'gtk':'gtkMain');}
-function drawGoodToKnow(focusTa){
+function drawGoodToKnow(focusPid){
   const host=gtkHost();if(!host)return;
   if(!GTK||typeof GTK.text!=='string'){host.innerHTML='';return;}   // not read yet, or no box before the update
-  const who=aiWho(),t=GTK.text;
-  if(GTK.editing){
-    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH"><div class="gtk-h"><h2 id="gtkH">Good to know about ${esc(who||'them')}</h2></div>
-      <label class="sr-only" for="gtkTa">Good to know about ${esc(who||'them')}</label>
-      <textarea id="gtkTa" maxlength="${GTK_MAX}" aria-describedby="gtkHow" placeholder="How they like to be reached, who pays the invoices, what matters to them">${esc(GTK.draft!=null?GTK.draft:t)}</textarea>
-      <p class="gtk-foot" id="gtkHow">AI help reads this whenever it drafts to ${esc(who||'them')} or sums them up.</p>
-      <div class="gtk-acts"><button type="button" class="abtn primary" data-gtk="save"${GTK.busy?' disabled':''}>Save</button><button type="button" class="abtn" data-gtk="cancel">Cancel</button><span class="gtk-n" id="gtkN" aria-live="polite"></span></div></section>`;
-    const ta=$('gtkTa'),n=$('gtkN');
+  const at=document.activeElement;if(!focusPid&&at&&at.tagName==='TEXTAREA'&&host.contains(at))focusPid=at.closest('[data-pid]').dataset.pid;   // the others arriving never takes the box from someone typing
+  host.innerHTML='';
+  drawGtk(host,GTK,aiWho(),'',focusPid===GTK.pid);
+  gtkOthers().forEach((g,i)=>drawGtk(host,g,g.who,String(i+2),focusPid===g.pid));
+}
+function drawGtk(into,G,who,n0,focusTa){
+  const host=document.createElement('div'),t=G.text;host.dataset.pid=G.pid;if(n0)host.style.marginTop='10px';into.appendChild(host);
+  if(G.editing){
+    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH${n0}"><div class="gtk-h"><h2 id="gtkH${n0}">Good to know about ${esc(who||'them')}</h2></div>
+      <label class="sr-only" for="gtkTa${n0}">Good to know about ${esc(who||'them')}</label>
+      <textarea id="gtkTa${n0}" maxlength="${GTK_MAX}" aria-describedby="gtkHow${n0}" placeholder="How they like to be reached, who pays the invoices, what matters to them">${esc(G.draft!=null?G.draft:t)}</textarea>
+      <p class="gtk-foot" id="gtkHow${n0}">AI help reads this whenever it drafts to ${esc(who||'them')} or sums them up.</p>
+      <div class="gtk-acts"><button type="button" class="abtn primary" data-gtk="save"${G.busy?' disabled':''}>Save</button><button type="button" class="abtn" data-gtk="cancel">Cancel</button><span class="gtk-n" id="gtkN${n0}" aria-live="polite"></span></div></section>`;
+    const ta=$('gtkTa'+n0),n=$('gtkN'+n0);
     const count=()=>{if(n)n.textContent=ta.value.length>GTK_MAX*0.8?ta.value.length+' of '+GTK_MAX:'';};
-    ta.addEventListener('input',()=>{GTK.draft=ta.value;count();});count();   // what's typed outlives a redraw of the record
+    ta.addEventListener('input',()=>{G.draft=ta.value;count();});count();   // what's typed outlives a redraw of the record
     if(focusTa){ta.focus();try{ta.setSelectionRange(ta.value.length,ta.value.length);}catch(_){}}
   }else{
-    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH"><div class="gtk-h"><h2 id="gtkH">Good to know about ${esc(who||'them')}</h2><button type="button" class="gtk-ed" data-gtk="edit">${t?'Edit':'Add a note'}</button></div>
+    host.innerHTML=`<section class="gtk" aria-labelledby="gtkH${n0}"><div class="gtk-h"><h2 id="gtkH${n0}">Good to know about ${esc(who||'them')}</h2><button type="button" class="gtk-ed" data-gtk="edit"${n0?` aria-label="${t?'Edit':'Add a note'}: good to know about ${esc(who)}"`:''}>${t?'Edit':'Add a note'}</button></div>
       ${t?`<p class="gtk-t">${esc(t)}</p>`:`<p class="gtk-t none">Nothing yet. Add what AI help should keep in mind when it writes to them.</p>`}</section>`;
   }
-  host.querySelectorAll('[data-gtk]').forEach(b=>b.addEventListener('click',()=>gtkAct(b.getAttribute('data-gtk'))));
+  host.querySelectorAll('[data-gtk]').forEach(b=>b.addEventListener('click',()=>gtkAct(b.getAttribute('data-gtk'),G.pid)));
 }
-async function gtkAct(a){
-  if(!GTK)return;
-  if(a==='edit'){GTK.editing=true;drawGoodToKnow(true);return;}
-  if(a==='cancel'){GTK.editing=false;GTK.draft=null;drawGoodToKnow();const e=gtkHost()&&gtkHost().querySelector('[data-gtk="edit"]');if(e)e.focus();return;}
-  if(a!=='save'||GTK.busy)return;
-  const ta=$('gtkTa');if(!ta)return;
-  const v=ta.value.trim(),pid=GTK.pid;
-  GTK.busy=true;const sb=gtkHost().querySelector('[data-gtk="save"]');if(sb)sb.disabled=true;
+async function gtkAct(a,pid){
+  const G=gtkOf(pid);if(!G)return;
+  const box=()=>{const h=gtkHost();return h&&[...h.children].find(x=>x.dataset.pid===pid);},edit=()=>{const e=box()&&box().querySelector('[data-gtk="edit"]');if(e)e.focus();};
+  if(a==='edit'){G.editing=true;drawGoodToKnow(pid);return;}
+  if(a==='cancel'){G.editing=false;G.draft=null;drawGoodToKnow();edit();return;}
+  if(a!=='save'||G.busy)return;
+  const ta=box()&&box().querySelector('textarea');if(!ta)return;
+  const v=ta.value.trim();
+  G.busy=true;const sb=box().querySelector('[data-gtk="save"]');if(sb)sb.disabled=true;
   let r;try{r=await apiP('/sales/contacts/'+encodeURIComponent(pid),'PATCH',{good_to_know:v});}catch(_){r={ok:false,body:{}};}
-  if(!GTK||GTK.pid!==pid)return;
-  GTK.busy=false;
-  if(!r.ok){if(sb)sb.disabled=false;toast((r.body&&r.body.message)||'That didn’t save just now. Your note is still in the box.','err');return;}
-  GTK.text=(r.body&&r.body.data&&typeof r.body.data.good_to_know==='string')?r.body.data.good_to_know:v;GTK.editing=false;GTK.draft=null;CONTACT_CACHE=null;
-  drawGoodToKnow();toast(GTK.text?'Saved. AI help will keep it in mind.':'Note removed.');
-  const e=gtkHost()&&gtkHost().querySelector('[data-gtk="edit"]');if(e)e.focus();
+  if(gtkOf(pid)!==G)return;
+  G.busy=false;
+  if(!r.ok){const s=box()&&box().querySelector('[data-gtk="save"]');if(s)s.disabled=false;toast((r.body&&r.body.message)||'That didn’t save just now. Your note is still in the box.','err');return;}
+  G.text=(r.body&&r.body.data&&typeof r.body.data.good_to_know==='string')?r.body.data.good_to_know:v;G.editing=false;G.draft=null;if(G===GTK)CONTACT_CACHE=null;
+  drawGoodToKnow();toast(G.text?'Saved. AI help will keep it in mind.':'Note removed.');
+  edit();
 }
 function emAiTools(row,k){
   if(!window.ddsSalesAi)return;
