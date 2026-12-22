@@ -1707,8 +1707,8 @@ async function loadStudioLook() {
   $('studioLookMark').style.display = hasLogo ? 'none' : 'grid'; $('studioLookMark').textContent = d.name.charAt(0).toUpperCase();
   if (d.accent) $('studioLookMark').style.background = d.accent;
   $('studioLookHow').innerHTML = hasLogo
-    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/files.html">Files</a>, pick the new one and choose Set as logo.'
-    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/files.html">Files</a>: upload it, then choose Set as logo.';
+    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/presence.html#media">Files</a>, pick the new one and choose Set as logo.'
+    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/presence.html#media">Files</a>: upload it, press it, then choose Set as logo.';
   $('studioLook').hidden = false;
 }
 async function loadProfile() {

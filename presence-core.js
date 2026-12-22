@@ -4101,6 +4101,7 @@ function FL_render() {
   const grid = $("mediaGrid"); if (!grid) return;
   FL_paintBar();
   if (FL_S.col === "stock") return FL_renderStock();
+  const held = grid.contains(document.activeElement) && document.activeElement.closest(".mcell");   // builder item 913: drawn again, the photo in hand keeps the focus
   grid.innerHTML = "";
   if (!FL_S.rows.length) {
     grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">${FL_S.q ? "No files match that search." : "Nothing here yet."}</div><div class="eh">Photos, PDFs and brand files all live here — add one above and it’s ready to place anywhere on your site.</div></div>`;
@@ -4113,8 +4114,8 @@ function FL_render() {
     // alt edit · AI suggest · focus · delete) via the same cell builder
     const cell = m ? mediaCell(grid, m, true) : FL_cell(a);
     if (a.state === "pending") { const b = el("span", "badge flpend", "Pending"); if (cell.querySelector(".badge")) b.style.top = "36px"; cell.appendChild(b); }
-    if (m) { const row = cell.querySelector("div"); (row || cell).appendChild(FL_openLink(a.id)); }
     grid.appendChild(cell);
+    if (held && m && held.__mediaId === m.id) cell.querySelector(".mopen").focus({ preventScroll: true });
   });
 }
 // Non-image kinds (and images the classic /media list doesn't carry, e.g. archived):
@@ -4130,7 +4131,7 @@ function FL_cell(a) {
   const alt = el("span", "alt", a.name || "");
   const use = el("i", "usedline", a.in_use ? "at work: on your site" : "not used yet");
   use.prepend(el("i", "fldot" + (a.in_use ? " on" : "")));
-  alt.appendChild(use);
+  twoLines(alt, use);
   cell.appendChild(alt);
   return cell;
 }
@@ -5154,100 +5155,14 @@ function mediaCell(grid, m, manage, onPick) {
   if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
   if (m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
   const alt = el("span", "alt", m.alt_text || "");
-  if (m.used_by && m.used_by.length) alt.appendChild(el("i", "usedline", "at work: " + m.used_by.join(", ")));
+  twoLines(alt, m.used_by && m.used_by.length ? el("i", "usedline", usedWords(m.used_by)) : null);
   cell.appendChild(alt);
   if (onPick) cell.addEventListener("click", () => onPick(m.id));
   if (manage) {
-    // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it
-    const row = el("div"); row.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap";
-    const mkAssign = (field, onLabel, offLabel) => {
-      const on = S.settings && S.settings[field] === m.id;
-      const b = el("button", null, on ? onLabel + " ✓" : offLabel);
-      b.type = "button";
-      b.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid " + (on ? "var(--plum,#5b3fa0)" : "var(--line, #ddd)") + ";background:" + (on ? "var(--plum,#5b3fa0)" : "transparent") + ";color:" + (on ? "var(--fill-ink,#fff)" : "inherit") + ";cursor:pointer";
-      b.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        try {
-          const body = {}; body[field] = on ? null : m.id;
-          await settingsPut(body);
-          renderMediaGrid(grid, true);
-          toast(on ? offLabel + " cleared" : onLabel + " set — publish to apply");
-          scheduleChangesRefresh();
-        } catch (err) { toast(nice(err), true); }
-      });
-      return b;
-    };
-    row.appendChild(mkAssign("logo_media_id", "Logo", "Set as logo"));
-    row.appendChild(mkAssign("cover_media_id", "Hero photo", "Set as hero image"));
-    row.appendChild(mkAssign("og_media_id", "Share image", "Use when shared"));
-    row.appendChild(mkAssign("icon_media_id", "Site icon", "Use as site icon"));   // item 158
-    // Phase O: edit the photo description (alt text) after upload — a11y/SEO
-    const ed = el("button", null, "Edit description");
-    ed.type = "button";
-    ed.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
-    ed.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".altedit")) return;
-      const inp = el("input", "altedit");
-      inp.type = "text"; inp.value = m.alt_text || ""; inp.maxLength = 300;
-      inp.setAttribute("aria-label", "Photo description");
-      inp.style.cssText = "width:100%;margin-top:6px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
-      const commit = async () => {
-        const val = inp.value.trim();
-        if (val === (m.alt_text || "") || val.length < 3) { inp.remove(); return; }
-        try {
-          await api("PUT", `/media/${m.id}`, { alt_text: val });
-          m.alt_text = val; renderMediaGrid(grid, true);
-          toast("Description updated — publish to apply");
-        } catch (err) { toast(nice(err), true); inp.remove(); }
-      };
-      inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") inp.remove(); });
-      inp.addEventListener("blur", commit);
-      cell.appendChild(inp); inp.focus(); inp.select();
-    });
-    row.appendChild(ed);
-    // AI-proposed description + tags + caption — one tap, propose-then-approve.
-    // Nothing saves until the owner accepts; the manual "Edit description" above
-    // always works, so this is calm and obviously optional.
-    const ai = el("button", null, "✦ Suggest with AI");
-    ai.type = "button";
-    ai.title = "Let AI propose a description, a few tags, and a caption — you approve or edit before anything saves";
-    ai.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--plum-line,#cfc2ee);background:color-mix(in srgb,var(--plum,#5b3fa0) 6%,transparent);color:var(--plum,#5b3fa0);cursor:pointer";
-    ai.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".aisuggest")) return;
-      const label = ai.textContent; ai.disabled = true; ai.textContent = "Looking at the photo…";
-      try {
-        const r = await api("POST", `/assets/${m.id}/suggest`, {});
-        showSuggest(cell, m, grid, (r.data || {}).proposal || {});
-      } catch (err) { toast(nice(err), true); }
-      finally { ai.disabled = false; ai.textContent = label; }
-    });
-    row.appendChild(ai);
-    // Phase CP-2 (DS-5): focus point — 3×3 chooser; used wherever the site crops
-    const fp = el("button", null, "Set focus");
-    fp.type = "button";
-    fp.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
-    fp.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".focalgrid")) return;
-      const g = el("div", "focalgrid");
-      g.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:6px;width:96px";
-      [["Top left",0,0],["Top",50,0],["Top right",100,0],["Left",0,50],["Center",50,50],["Right",100,50],["Bottom left",0,100],["Bottom",50,100],["Bottom right",100,100]].forEach(([nm,x,y]) => {
-        const dot = el("button", null, "");
-        dot.type = "button"; dot.title = "Focus: " + nm; dot.setAttribute("aria-label", "Focus point: " + nm);
-        const cur = (m.focal_x === x && m.focal_y === y);
-        dot.style.cssText = "width:28px;height:22px;border-radius:5px;cursor:pointer;border:1px solid var(--line,#ccc);background:" + (cur ? "var(--plum,#5b3fa0)" : "color-mix(in srgb,var(--ink,#1b1525) 8%,transparent)");
-        dot.addEventListener("click", async () => {
-          try { await api("PUT", `/media/${m.id}`, { focal_x: x, focal_y: y }); m.focal_x = x; m.focal_y = y; g.remove(); toast("Focus set — publish to apply"); scheduleChangesRefresh(); }
-          catch (err) { toast(nice(err), true); }
-        });
-        g.appendChild(dot);
-      });
-      cell.appendChild(g);
-    });
-    row.appendChild(fp);
-    cell.appendChild(row);
+    const open = el("button", "mopen"); open.type = "button"; open.setAttribute("aria-label", "Open photograph" + (m.alt_text ? ": " + m.alt_text : ""));
+    open.title = (m.used_by || []).map(hbCap).join("\n");
+    open.addEventListener("click", () => openPhoto(m));
+    cell.appendChild(open);
     const del = icoBtn("x", "Remove photograph: " + (m.alt_text || ""), "del", 14); del.dataset.needs = "delete"; del.title = "Move this photograph to the Trash";
     del.addEventListener("click", async () => {
       // item 218: Remove moves the photo to Files' Trash for 30 days; Files puts it back
@@ -5259,10 +5174,121 @@ function mediaCell(grid, m, manage, onPick) {
   }
   return cell;
 }
+// Builder item 913: a photo's words are cut by its square, so they are two lines of the description and one that says
+// where it is at work; the whole of both is in the photo opened (openPhoto).
+function twoLines(alt, line) {
+  const words = el("span", "altw"); words.append(...alt.childNodes);
+  alt.append(words); if (line) alt.append(line);
+}
+function usedWords(used) {
+  const pages = used.map((u) => (/ on (your (?:Home|“[^“”]*”) page)$/.exec(u) || [])[1]), n = new Set(pages).size;
+  if (pages.every(Boolean)) return n > 1 ? "On " + n + " pages" : "On " + pages[0];
+  return used.length > 1 ? "In " + used.length + " places" : hbCap(used[0]);
+}
+// Builder item 913: a photo opened from Files, with every place it is used and its buttons. The buttons stood under the
+// photo's square, which cuts off what doesn't fit, so nobody could see or press one.
+function openPhoto(m) {
+  const d = svDialog("This photo", m.alt_text || "No description yet."), cell = d.body, used = m.used_by || [];
+  cell.className = "ph-open";
+  if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = ""; cell.appendChild(img); }
+  cell.appendChild(el("p", "hint", used.length ? "Where it’s used:" : "Not used on your site yet."));
+  if (used.length) { const list = el("ul"); used.forEach((u) => list.appendChild(el("li", null, hbCap(u)))); cell.appendChild(list); }
+  const done = () => { d.close(); loadMedia(); scheduleChangesRefresh(); };   // saved: back to the squares, read again, so each says where it is used now
+  // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it
+  const row = el("div", "ph-acts"); row.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap";
+  const mkAssign = (field, onLabel, offLabel) => {
+    const on = S.settings && S.settings[field] === m.id;
+    const b = el("button", null, on ? onLabel + " ✓" : offLabel);
+    b.type = "button";
+    b.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid " + (on ? "var(--plum,#5b3fa0)" : "var(--line, #ddd)") + ";background:" + (on ? "var(--plum,#5b3fa0)" : "transparent") + ";color:" + (on ? "var(--fill-ink,#fff)" : "inherit") + ";cursor:pointer";
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        const body = {}; body[field] = on ? null : m.id;
+        await settingsPut(body);
+        done();
+        toast(onLabel + (on ? " taken off" : " set") + " — publish to apply");
+      } catch (err) { toast(nice(err), true); }
+    });
+    return b;
+  };
+  row.appendChild(mkAssign("logo_media_id", "Logo", "Set as logo"));
+  row.appendChild(mkAssign("cover_media_id", "Hero photo", "Set as hero image"));
+  row.appendChild(mkAssign("og_media_id", "Share image", "Use when shared"));
+  row.appendChild(mkAssign("icon_media_id", "Site icon", "Use as site icon"));   // item 158
+  // Phase O: edit the photo description (alt text) after upload — a11y/SEO
+  const ed = el("button", null, "Edit description");
+  ed.type = "button";
+  ed.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
+  ed.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".altedit")) return;
+    const inp = el("input", "altedit");
+    inp.type = "text"; inp.value = m.alt_text || ""; inp.maxLength = 300;
+    inp.setAttribute("aria-label", "Photo description");
+    inp.style.cssText = "width:100%;margin-top:6px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
+    const commit = async () => {
+      const val = inp.value.trim();
+      if (val === (m.alt_text || "") || val.length < 3) { inp.remove(); return; }
+      try {
+        await api("PUT", `/media/${m.id}`, { alt_text: val });
+        m.alt_text = val; done();
+        toast("Description updated — publish to apply");
+      } catch (err) { toast(nice(err), true); inp.remove(); }
+    };
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") { ev.preventDefault(); inp.removeEventListener("blur", commit); inp.remove(); ed.focus(); } });
+    inp.addEventListener("blur", commit);
+    cell.appendChild(inp); inp.focus(); inp.select();
+  });
+  row.appendChild(ed);
+  // AI-proposed description + tags + caption — one tap, propose-then-approve.
+  // Nothing saves until the owner accepts; the manual "Edit description" above
+  // always works, so this is calm and obviously optional.
+  const ai = el("button", null, "✦ Suggest with AI");
+  ai.type = "button";
+  ai.title = "Let AI propose a description, a few tags, and a caption — you approve or edit before anything saves";
+  ai.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--plum-line,#cfc2ee);background:color-mix(in srgb,var(--plum,#5b3fa0) 6%,transparent);color:var(--plum,#5b3fa0);cursor:pointer";
+  ai.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".aisuggest")) return;
+    const label = ai.textContent; ai.disabled = true; ai.textContent = "Looking at the photo…";
+    try {
+      const r = await api("POST", `/assets/${m.id}/suggest`, {});
+      showSuggest(cell, m, done, (r.data || {}).proposal || {});
+    } catch (err) { toast(nice(err), true); }
+    finally { ai.disabled = false; ai.textContent = label; }
+  });
+  row.appendChild(ai);
+  // Phase CP-2 (DS-5): focus point — 3×3 chooser; used wherever the site crops
+  const fp = el("button", null, "Set focus");
+  fp.type = "button";
+  fp.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
+  fp.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".focalgrid")) return;
+    const g = el("div", "focalgrid");
+    g.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:6px;width:max-content";
+    [["Top left",0,0],["Top",50,0],["Top right",100,0],["Left",0,50],["Center",50,50],["Right",100,50],["Bottom left",0,100],["Bottom",50,100],["Bottom right",100,100]].forEach(([nm,x,y]) => {
+      const dot = el("button", null, "");
+      dot.type = "button"; dot.title = "Focus: " + nm; dot.setAttribute("aria-label", "Focus point: " + nm);
+      const cur = (m.focal_x === x && m.focal_y === y);
+      dot.style.cssText = "width:28px;height:22px;border-radius:5px;cursor:pointer;border:1px solid var(--line,#ccc);background:" + (cur ? "var(--plum,#5b3fa0)" : "color-mix(in srgb,var(--ink,#1b1525) 8%,transparent)");
+      dot.addEventListener("click", async () => {
+        try { await api("PUT", `/media/${m.id}`, { focal_x: x, focal_y: y }); m.focal_x = x; m.focal_y = y; done(); toast("Focus set — publish to apply"); }
+        catch (err) { toast(nice(err), true); }
+      });
+      g.appendChild(dot);
+    });
+    cell.appendChild(g);
+  });
+  row.appendChild(fp);
+  if (FL_S.loaded) row.appendChild(FL_openLink(m.id));
+  cell.appendChild(row);
+}
 // The AI proposal panel: fills editable description / tags / caption fields for the
 // owner to accept or edit. It NEVER auto-saves — accepting writes alt via /media and
 // tags+caption via /assets; dismissing throws the suggestion away.
-function showSuggest(cell, m, grid, p) {
+function showSuggest(cell, m, done, p) {
   const prev = cell.querySelector(".aisuggest"); if (prev) prev.remove();
   const panel = el("div", "aisuggest");
   panel.style.cssText = "margin-top:8px;padding:11px 12px;border:1px solid var(--plum-line,#d8cef0);background:color-mix(in srgb,var(--plum,#5b3fa0) 5%,transparent);border-radius:10px;font-size:12px";
@@ -5273,7 +5299,7 @@ function showSuggest(cell, m, grid, p) {
     const l = el("label", null, labelText); l.style.cssText = "display:block;font-size:12px;color:var(--ink-2);margin-bottom:2px";
     const i = el("input"); i.type = "text"; i.value = value || ""; i.maxLength = max;
     i.style.cssText = "width:100%;margin-bottom:8px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
-    panel.appendChild(l); panel.appendChild(i); return i;
+    l.appendChild(i); panel.appendChild(l); return i;
   };
   const altI = mkField("Description (alt text)", p.alt, 200);
   const tagsI = mkField("Tags", (p.tags || []).join(", "), 240);
@@ -5290,7 +5316,7 @@ function showSuggest(cell, m, grid, p) {
       m.alt_text = alt;
       const tags = tagsI.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 40);
       try { await api("PATCH", `/assets/${m.id}`, { tags, caption: capI.value.trim() }); } catch (_) { /* alt is the essential save; tags/caption best-effort */ }
-      panel.remove(); renderMediaGrid(grid, true);
+      done();
       toast("Saved — publish to apply"); scheduleChangesRefresh();
     } catch (err) { accept.disabled = false; toast(nice(err), true); }
   });

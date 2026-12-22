@@ -277,12 +277,14 @@ test.describe('Settings page', () => {
     await expect(look.locator('#studioLookLogo')).toHaveAttribute('src', 'https://store.example/sign/logo.png');
     await expect(look.locator('#studioLookMark')).toBeHidden();
     await expect(look).toContainText('To change the logo, open Files');
+    await expect(look.getByRole('link', { name: 'Files' })).toHaveAttribute('href', '/presence.html#media');   // builder item 913: the page whose photos have Set as logo
     // no logo yet: the initial on the studio's colour, and how to add one
     await installApp(page, { api: { ...API, '/portal/context': AGENCY_CTX, '/brand/studio': { data: { name: 'Harbor Dental', logo_url: null, accent: '#2f5d8a', is_default: false } } } });
     await page.goto('/settings.html');
     await expect(look.locator('#studioLookMark')).toHaveText('H');
     await expect(look.locator('#studioLookLogo')).toBeHidden();
     await expect(look).toContainText('Add a logo in Files');
+    await expect(look.getByRole('link', { name: 'Files' })).toHaveAttribute('href', '/presence.html#media');
     // inside a client the studio's own look is not shown
     await installApp(page, { api: { ...API, '/portal/context': SCOPED_CTX, '/brand/studio': { data: { name: 'X', logo_url: null, accent: '', is_default: false } } } });
     await page.goto(`/settings.html?client=${CLIENT}`);
