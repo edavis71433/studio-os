@@ -191,6 +191,25 @@ test.describe('SS4 — broadcasts console', () => {
     await expect(page.locator('#send')).toHaveText('Reschedule');
   });
 
+  test('builder item 938: one that is waiting for some people says who has it, and so does Cancel', async ({ page }) => {
+    const wait = { ...ROW_SCHED, scheduled_at: new Date(Date.now() - 20 * 60_000).toISOString(), recipient_count: 3, sent_count: 2, failed_count: 0 };
+    let row = { ...wait };
+    await installApp(page, { api: { ...API, [`POST /broadcasts/${S_ID}/cancel`]: { data: { ok: true, status: 'canceled', sent_count: 2 } } } });
+    await page.route(/\/functions\/v1\/presence\/broadcasts(\?|$)/, (r) => r.request().method() === 'GET' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { broadcasts: [row, ROW_SENT] } }) }) : r.fallback());
+    await page.goto('/broadcasts.html');
+    const bc = page.locator('.bc').filter({ hasText: 'Weekend tasting event' });
+    await expect(bc).toContainText('2 people have it, 1 waiting. We try again every 15 minutes');
+    await expect(bc).not.toContainText('Scheduled for');
+    await bc.getByRole('button', { name: 'Cancel', exact: true }).click();
+    const dlg = page.locator('dialog[open]');
+    await expect(dlg).toContainText('2 people have it already. Nobody else will get it.');
+    await expect(dlg).not.toContainText('It won’t go out');
+    row = { ...wait, status: 'canceled' };
+    await dlg.getByRole('button', { name: 'Cancel it' }).click();
+    await expect(page.locator('body')).toContainText('Canceled. 2 people have it already.');
+    await expect(bc).toContainText('Canceled · 2 people got it first');
+  });
+
   test('sending a drilled-open row closes its panel — no empty detail left visible', async ({ page }) => {
     await installApp(page, { api: { ...API, ['/broadcasts/' + S_ID + '/send']: { data: { status: 'scheduled' } } } });
     await page.goto('/broadcasts.html');

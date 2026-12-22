@@ -553,10 +553,17 @@ function histBody(){
   if(!LIST_OK)return `<div class="notice" id="bcNotice"><span>Your past updates couldn’t load just now.</span> <button class="ghost" id="bcRetry" type="button">Try again</button></div>`;
   return BROADCASTS.length?BROADCASTS.map(bcCard).join(''):`<div class="empty"><span class="eic" aria-hidden="true">${IC.mail}</span><p>Nothing sent yet — your first update will show up here.</p></div>`;
 }
+// builder item 938: one the email service held up says who has it and who waits, not a time that has passed
+const haveIt=n=>n===1?'1 person has it':n+' people have it';
+function onItsWay(b){
+  const got=Number(b.sent_count)||0,all=Number(b.recipient_count)||0,left=Math.max(0,all-got-(Number(b.failed_count)||0));
+  if(all&&b.scheduled_at&&Date.parse(b.scheduled_at)<=Date.now())return `${got?haveIt(got):'Nobody has it yet'}, ${left} waiting. We try again every 15 minutes`;
+  return `Scheduled for ${b.scheduled_at?whenLabel(b.scheduled_at):'soon'}${got?' · '+haveIt(got)+' already':''}`;
+}
 function bcCard(b){
   const cnt=b.status==='sent'?`${b.sent_count||0} sent${b.skipped_count?' · '+b.skipped_count+' skipped':''}${b.failed_count?' · '+b.failed_count+' failed':''}`
-    :b.status==='scheduled'?`Scheduled for ${b.scheduled_at?whenLabel(b.scheduled_at):'soon'}`
-    :b.status==='draft'?'Draft — not sent':b.status==='sending'?'Going out now':b.status==='canceled'?'Canceled':b.status;
+    :b.status==='scheduled'?onItsWay(b)
+    :b.status==='draft'?(b.sent_count?`Draft · ${haveIt(b.sent_count)} already`:'Draft — not sent'):b.status==='sending'?'Going out now':b.status==='canceled'?(b.sent_count?`Canceled · ${b.sent_count===1?'1 person':b.sent_count+' people'} got it first`:'Canceled'):b.status;
   const open=OPEN===b.id;
   const acts=[];
   if(b.status==='draft')acts.push(`<button class="ghost sm" data-edit="${esc(b.id)}">Edit draft</button>`,`<button class="ghost sm" data-del="${esc(b.id)}" data-needs="delete" type="button" aria-label="Delete the draft “${esc(b.subject||'no subject')}”">Delete</button>`);
@@ -673,7 +680,7 @@ function detailHtml(d){
   const b=(d&&d.broadcast)||{};
   let counts='';
   if(b.status==='sent')counts=`${b.sent_count||0} sent${b.skipped_count?' · '+b.skipped_count+' skipped':''}${b.failed_count?' · '+b.failed_count+' failed':''}${b.sent_at?' · '+when(b.sent_at):''}`;
-  else if(b.status==='scheduled')counts=`Scheduled for ${b.scheduled_at?whenLabel(b.scheduled_at):'soon'} · ${d.recipient_count||0} on the list today`;
+  else if(b.status==='scheduled')counts=`${onItsWay(b)} · ${d.recipient_count||0} on the list today`;
   else counts=`${d.recipient_count||0} ${d.recipient_count===1?'person':'people'} would get this today${d.suppressed_count?' · '+d.suppressed_count+' unsubscribed and left out':''}${coldWords(d)}`;
   // The API doesn't expose per-address failures — the honest line is the count.
   const failed=(b.status==='sent'&&b.failed_count)?`<p class="failnote">${b.failed_count} address${b.failed_count===1?'':'es'} couldn’t be reached — everyone else got it.</p>`:'';
@@ -994,11 +1001,13 @@ async function deleteDraft(id){
   toast('Deleted.');await load();
 }
 async function cancelBc(id){
-  if(!(await ddsConfirm('Cancel this scheduled update?','It won’t go out. It stays in your history and nothing is deleted.','Cancel it',{danger:true})))return;
+  const got=Number((BROADCASTS.find(x=>x.id===id)||{}).sent_count)||0;
+  if(!(await ddsConfirm('Cancel this scheduled update?',(got?`${haveIt(got)} already. Nobody else will get it.`:'It won’t go out.')+' It stays in your history and nothing is deleted.','Cancel it',{danger:true})))return;
   const r=await api('/broadcasts/'+id+'/cancel','POST',{});
   if(!r.ok){toast(r.body&&r.body.message||'Couldn’t cancel.','err');return;}
   delete DETAILS[id];if(OPEN===id)OPEN=null;
-  toast('Canceled.');await load();
+  const had=Number(r.body&&r.body.data&&r.body.data.sent_count)||0;   // the server counts again: a run may have gone out since the list was read
+  toast(had?`Canceled. ${haveIt(had)} already.`:'Canceled.');await load();
 }
 
 // ══ Builder list item 221 (Nov 2026, drawn in Figma and agreed) ══════════════════

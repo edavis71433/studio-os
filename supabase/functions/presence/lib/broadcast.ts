@@ -517,7 +517,7 @@ const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  *  per recipient (the claim guard) so a retried dispatch never double-mails. Sends
  *  flow through the ONE send point, inheriting suppression + one-click unsubscribe.
  *  Deps injectable ⇒ fully unit-tested. */
-export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; again: number; sent_total: number; failed_total: number }> {
+export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; again: number; sent_total: number; failed_total: number; so_far: Record<string, number> | null }> {
   const loadBrand = deps.loadBrand || loadEmailBrand;
   const send = deps.sendFn || sendEmail;
   const claim = deps.claimFn || defaultClaim;
@@ -584,7 +584,9 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   // the whole update's figures, earlier runs included (an address that failed before counts as failed)
   let sentBefore = 0, failedBefore = 0;
   if (before) for (const r of recipients) { const was = before.get(r.email.toLowerCase()); if (was === 'sent') sentBefore++; else if (was === 'failed') failedBefore++; }
-  return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more: more || again > 0, again: stopped ? 0 : again, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
+  // how far it got, for the row of one going back in the queue (builder item 938); not when who had it couldn't be read
+  const so_far = before ? { recipient_count: recipients.length, sent_count: sent + sentBefore, failed_count: failed + failedBefore, skipped_count: suppressed } : null;
+  return { so_far, sent, failed, already, skipped: suppressed, recipients: recipients.length, more: more || again > 0, again: stopped ? 0 : again, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
 }
 
 /** The address an update ends with. Builder item 905: "none" is always asked again, so an address saved
@@ -653,7 +655,7 @@ export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = 
   const now = () => new Date().toISOString();
   try {
     const res = await dispatchBroadcast(b, { deadlineMs: Date.now() + SEND_RUN_MS, ...deps });
-    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
+    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now(), ...res.so_far }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
     const done = await setBroadcast(b, { status: 'sent', sent_at: now(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total });
     if (!done) console.error(`[broadcast] ${b.id} went out but "sent" didn't save; the next run puts it right`);
     return { outcome: 'sent', sent: res.sent, failed: res.failed };

@@ -269,6 +269,18 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   }
   reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await press(); service = null; row().status = 'draft'; refuse = unread; const again = await press(); refuse = null;
   ok('938: …Send now in that moment never says it was sent', again.error === 'send_failed' && row().status !== 'sent' && mail.length === 2, [again, row().status]);
+  // the reader's 5: the update's own row says how far it got, and Cancel says who has it
+  const far = () => [row().status, row().recipient_count, row().sent_count, row().failed_count].join(), cancel = async () => (await quiet(() => R.handleBroadcastCancel(site(), UP, {}))).json();
+  reset({ presence_broadcasts: [update(5, { recipient_count: 0, sent_count: 0, failed_count: 0 })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const swept = far(); await run();
+  ok('938: back in the queue, the row says that 2 of 3 have it, run after run', swept === 'scheduled,3,2,0' && far() === swept, [swept, far()]);
+  refuse = unread; service = null; await run(); const kept = far(); refuse = null;
+  ok('938: …and a run that can’t read who has it leaves those figures alone', kept === swept, kept);
+  let c = await cancel(); ok('938: canceled then: the answer and the row say that 2 people have it', c.data?.status === 'canceled' && c.data?.sent_count === 2 && row().status === 'canceled' && row().sent_count === 2, [c, row()]);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await press();
+  ok('938: Send now leaves the same figures on the row', far() === 'scheduled,3,2,0', far());
+  reset({ presence_broadcasts: [update(-60)] }); c = await cancel(); ok('938: one that reached nobody is canceled with nothing more to say', c.data?.status === 'canceled' && c.data?.sent_count === 0, c);
+  reset({ presence_broadcasts: [update(-60)] }); refuse = (u) => u.includes('/presence_broadcast_sends?'); c = await cancel(); refuse = null;
+  ok('938: who has it can’t be read: it is canceled, and the answer doesn’t claim that nobody has it', c.data?.status === 'canceled' && c.data?.sent_count === null, c);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -245,7 +245,10 @@ export async function handleBroadcastCancel(site: SiteRow, id: string, cors: Rec
   });
   if (!up.ok) return unavailable(cors);
   if (!rows(up)[0]) return json({ error: 'not_cancelable', message: 'That update has already been sent or is sending.' }, 409, cors);
-  return json({ data: { ok: true, status: 'canceled' } }, 200, cors);
+  // builder item 938: some may have it already (the rest were waiting for the email service): the answer and the row say how many. null: couldn't be read
+  const log = await reachedBy(id).catch(() => null);
+  if (log?.got && log.got !== Number(rows(up)[0].sent_count)) await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.canceled`, { method: 'PATCH', body: JSON.stringify({ sent_count: log.got }) }).catch(() => null);
+  return json({ data: { ok: true, status: 'canceled', sent_count: log ? log.got : null } }, 200, cors);
 }
 
 /** Send now, or schedule for a future time. The ONE explicit owner approval. */
@@ -319,7 +322,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
     if (res.more && !res.again) throw new Error('stopped partway');
     // builder item 938: the email service refused some for a moment: the update goes back in the queue, and the next run asks for them again
     if (res.again) {
-      const back = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'scheduled', updated_at: nowIso() }) }).then((r) => r.ok, () => false);
+      const back = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'scheduled', ...res.so_far, updated_at: nowIso() }) }).then((r) => r.ok, () => false);
       if (!back) console.error(`[broadcast] ${id} has people left and didn't go back in the queue; the next run's look for old ones does it`);
       const waiting = Math.max(0, res.recipients - res.sent_total - res.failed_total);
       return json({ data: { status: 'queued', sent_count: res.sent_total, waiting_count: waiting, recipient_count: res.recipients, skipped_count: res.skipped,
