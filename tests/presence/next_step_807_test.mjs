@@ -124,6 +124,15 @@ ok('nothing to say with no deal and no customer', N.nextStep({}) === null);
   ok('in the Trash: Open the Trash', N.nextStep(cust({ state: 'ours', in_trash: true, site_id: S1 })).button.act === 'open_trash');
   const added = N.nextStep({ customer: { client_id: C1, website: { state: 'none' } }, today: TODAY });
   ok('a customer added with no deal starts at Build', added.step === 'build' && added.button.act === 'start_building');
+  // sales item 379: a customer added by hand had no enquiry, proposal, agreement or deposit, so none is ticked
+  const hand = (website, over = {}) => N.nextStep({ customer: { client_id: C1, website }, by_hand: true, today: TODAY, ...over });
+  eq('379: added by hand, no website: nothing ticked', hand({ state: 'none' }).done, []);
+  eq('379: …their website built here and not live: Build', [hand({ state: 'ours', live: false, site_id: S1 }).step, hand({ state: 'ours', live: false, site_id: S1 }).done], ['golive', ['build']]);
+  eq('379: …live: Build and Go live', hand({ state: 'ours', live: true, site_id: S1 }).done, ['build', 'golive']);
+  eq('379: …hosted elsewhere, with nothing built here: nothing', hand({ state: 'elsewhere' }).done, []);
+  eq('379: …a finished project: Build', hand({ state: 'none' }, { project: { id: 'p1', status: 'complete' } }).done, ['build']);
+  eq('379: …with care running, Look after is ticked too', hand({ state: 'ours', live: true, site_id: S1 }, { care_active: true }).done, ['build', 'golive', 'lookafter']);
+  eq('379: a customer who came through a deal keeps their ticks', added.done, ['enquiry', 'proposal', 'agreement', 'deposit']);
   const bare = N.nextStep(base({ deal: { stage: 'won', converted_client_id: C1, created_project_id: 'p1' } }));
   ok('a converted deal read without the customer: Open their project', bare.button.act === 'open_project' && bare.button.id === 'p1');
 }

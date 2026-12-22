@@ -281,7 +281,7 @@ const feed = async (principal = { kind: 'operator', userId: 'op-1', email: 'ops@
   const all = ['pending', 'confirmed', 'completed', 'no_show', 'canceled', 'held'].map((status, i) => appt(i + 1, -3 - i, { status }));
   const pack = HP.customerCsvs({ submissions: [], appointments: all, reviews: [] }).find((f) => /bookings/.test(f.name)).text;
   const copy = new TextDecoder().decode(PC.copyFiles({ business: 'Marlow Salon', made: NOW, name: 'Pat 1', email: 'pat1@customer.example', emails: [], phone: '', contact: null, bookings: all, doNotEmail: null, more: false,
-    ...Object.fromEntries(['merged', 'enquiries', 'deletedEnquiries', 'reviews', 'sentEmails', 'heldEmails', 'newsletters', 'threads', 'outbox', 'timeline', 'todos', 'deals', 'dealNotes', 'invoices', 'agreements', 'signing'].map((k) => [k, []])) }).find((f) => /booking/i.test(f.name)).data);
+    ...Object.fromEntries(['merged', 'enquiries', 'deletedEnquiries', 'reviews', 'sentEmails', 'heldEmails', 'newsletters', 'threads', 'outbox', 'timeline', 'todos', 'deals', 'dealNotes', 'invoices', 'agreements', 'signing', 'surveys', 'reviewAsks'].map((k) => [k, []])) }).find((f) => /booking/i.test(f.name)).data);
   const words = ['Not confirmed', 'Confirmed', 'Came', 'No-show', 'Canceled', 'Waiting for the deposit'];
   ok('H5: a spreadsheet says it in the same words, never no_show', words.every((w) => pack.includes(`,${w},`) && copy.includes(`,${w},`)) && !/no_show|completed/.test(pack + copy), pack);
 }

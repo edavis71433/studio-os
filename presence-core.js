@@ -3872,7 +3872,9 @@ function renderFoundations(f, plans, dom) {
         a.download = "my-website-export.json";
         a.click();
         URL.revokeObjectURL(a.href);
-        toast("Exported. It's all in there — and it's all yours.");
+        // review of 863 (5): answers that couldn't be read aren't "all in there"
+        if (r.data && r.data.project_survey_answers === null) toast("Exported, but the answers to “How did it go?” couldn’t be read just now. Download it again in a few minutes to have those too.", true);
+        else toast("Exported. It's all in there — and it's all yours.");
       } catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(b);
@@ -4814,7 +4816,7 @@ function bkPriceCents(text) {
 }
 function bkFromOffering(o) {
   const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200), offering_id: o.id };   // builder item 740: one services list
-  const cents = bkPriceCents(o.price_text); if (cents != null) t.price_cents = cents;
+  const cents = bkPriceCents(o.price_text); if (cents != null && cents <= 1e7) t.price_cents = cents;   // over $100,000 no booking asks: the box is left for the owner
   return t;
 }
 // Builder item 740: a service of the site's own list made bookable through the one link (PUT /offerings/:id/booking), its

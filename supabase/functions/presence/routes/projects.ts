@@ -57,9 +57,10 @@ export async function isStudioSide(jwt: string, site: SiteRow, principal: Princi
 export const studioDenied = (cors: Record<string, string>) =>
   json({ error: 'forbidden', message: 'Only your studio can change service-delivery records.' }, 403, cors);
 
-export async function projectEvent(siteId: string, projectId: string, kind: string, principal: Principal, clientVisible: boolean, detail: Record<string, unknown> = {}) {
-  await svc('presence_project_events', { method: 'POST', headers: { Prefer: 'return=minimal' },
-    body: JSON.stringify({ project_id: projectId, site_id: siteId, kind, actor: principal.email || principal.userId || 'system', actor_kind: principal.kind, client_visible: clientVisible, detail }) }).catch(() => {});
+export async function projectEvent(siteId: string, projectId: string, kind: string, principal: Principal, clientVisible: boolean, detail: Record<string, unknown> = {}): Promise<boolean> {
+  const w = await svc('presence_project_events', { method: 'POST', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ project_id: projectId, site_id: siteId, kind, actor: principal.email || principal.userId || 'system', actor_kind: principal.kind, client_visible: clientVisible, detail }) }).catch(() => null);
+  return !!w?.ok;   // most callers go on either way; one that rests on the line looks (project_wrap.ts)
 }
 
 export async function loadProject(siteId: string, id: string) {

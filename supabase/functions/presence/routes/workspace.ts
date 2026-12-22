@@ -28,7 +28,8 @@ import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
-import { clearNotice } from '../lib/notice.ts';
+import { clearNotice, heldUpdateOf } from '../lib/notice.ts';
+import { settledUpdates } from '../lib/update_held.ts';
 import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the drawing code, for the editor's count alone
 const { unfinishedSectionsOf } = lazyRoutes(() => import('../lib/unfinished.ts'));
 import { healSupportOwners } from '../lib/service_bridge.ts';
@@ -75,7 +76,8 @@ async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
     // item 90: all at once; one after another, they held up the bell
     await Promise.all(stale.filter((n) => n.kind && n.period).map((n) => clearNotice(String(site.client_id), String(n.kind), String(n.period)).catch(() => {})));
   }
-  return keep;
+  const went = await settledUpdates(keep, () => site.client_id, site.id);   // builder item 905: an update that went since, or has an address now
+  return went.size ? keep.filter((n) => !went.has(n)) : keep;
 }
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
@@ -444,7 +446,10 @@ const NOTICE_HREF: Record<string, string> = {
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
   care_month: '/care.html',   // sales item 261: the monthly care round
-  reminder_email_failed: '/settings.html#notify',   // PR 707 review M2: to-do reminders that couldn't be emailed → where alerts go
+  pack_looked: '/prospects.html',   // sales item 253: a prospect opened their pitch pack → that prospect (noticeHrefFor)
+  renewal_reminder: '/settings.html#billing',   // builder item 905: a yearly plan renews soon → Settings, Your plan
+  update_held: '/settings.html#mailing',   // builder item 905: an update waits for a mailing address → where it goes in (noticeHrefFor: one that ran late → the updates)
+  reminder_email_failed: '/settings.html#email',   // PR 707 review M2: to-do reminders that couldn't be emailed → the address they go to (a teammate's: Team, noticeHrefFor)
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
@@ -485,8 +490,14 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (back) return `/pipeline.html?deal=${back[2]}&dtab=billing`;
   // round eight (review 07 #1): money a client spent on the studio's Name.com account (buy, renew or
   // move:<client site>:<domain>:<when>) opens that client's Domain card
+  const looked = n.kind === 'pack_looked' ? /^pack:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (looked) return `/prospects.html?prospect=${looked[1]}`;
   const spend = n.kind === 'domain_spend' ? /^(?:buy|renew|move):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (spend) return `/presence.html?client=${spend[1]}#domain`;
+  // builder item 905: an update whose time passed is in the drafts; a teammate's address is on the Team card
+  if (n.kind === 'update_held' && heldUpdateOf(n.period)?.late) return '/broadcasts.html';
+  if (n.kind === 'reminder_email_failed' && String(n.period || '').startsWith('matemail:')) return '/settings.html#team';
+  if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
   return base;
 };
 

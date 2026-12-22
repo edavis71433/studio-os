@@ -62,8 +62,9 @@ async function ownOf(siteId: string): Promise<{ own: string; business: string; n
 }
 
 /** The address at the foot of this business's marketing email, and whose it is. Null when it
- *  couldn't be read (Send an update then says so and waits). */
-export async function mailingAddressOf(siteId: string | null | undefined): Promise<Mailing | null> {
+ *  couldn't be read (Send an update then says so and waits). Builder item 905: `askAgain` doesn't take
+ *  a kept "none" for an answer, so an address saved a moment ago counts at once. */
+export async function mailingAddressOf(siteId: string | null | undefined, opts: { askAgain?: boolean } = {}): Promise<Mailing | null> {
   const id = String(siteId || '').toLowerCase();
   const platform = (): Mailing => {
     const p = platformPostalAddress();
@@ -71,7 +72,7 @@ export async function mailingAddressOf(siteId: string | null | undefined): Promi
   };
   if (!/^[0-9a-f-]{36}$/.test(id)) return platform();
   const k = kept.get(id);
-  if (k && Date.now() - k.at < (k.m.line ? KEEP_MS : KEEP_NONE_MS)) return k.m;
+  if (k && (k.m.line || !opts.askAgain) && Date.now() - k.at < (k.m.line ? KEEP_MS : KEEP_NONE_MS)) return k.m;
   try {
     const me = await ownOf(id);
     if (!me) return null;
