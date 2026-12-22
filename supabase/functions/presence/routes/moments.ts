@@ -8,7 +8,7 @@
 import { json } from '../../_shared/http.ts';
 import type { SiteDb } from '../lib/db.ts';
 import { clientView } from '../moments/contract.ts';
-import { standingNotes } from '../lib/unfinished.ts';
+import { standingNotes } from '../moments/standing.ts';
 import { dismissMoment } from '../moments/engine.ts';
 import type { SiteRow } from '../lib/site.ts';
 

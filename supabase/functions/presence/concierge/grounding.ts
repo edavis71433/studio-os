@@ -7,7 +7,7 @@
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { buildBusinessMemory, type BusinessMemory } from '../lib/business_memory.ts';
-import { standingNotes } from '../lib/unfinished.ts';
+import { standingNotes } from '../moments/standing.ts';
 
 export interface Grounding {
   businessName: string;

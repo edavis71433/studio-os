@@ -13,8 +13,6 @@ import { getTemplate } from './render.ts';
 import { serializeDraft } from './serializer.ts';
 import { validateSnapshot } from './manifest_validate.ts';
 import { buildContentTree, inASection } from './content_tree.ts';
-import { goByCount, notesNow } from '../moments/contract.ts';
-import { publishedOnce } from './site_live.ts';
 import type { Snapshot, TemplateManifest } from './render_types.ts';
 import type { SiteRow } from './site.ts';
 
@@ -54,11 +52,4 @@ export async function unfinishedSectionsOf(site: SiteRow): Promise<number | null
     await svc(`presence_sites?id=eq.${site.id}&${same}&unfinished_sections=is.null`, { method: 'PATCH', body: JSON.stringify({ unfinished_sections: n }) }).catch(() => null);
   }
   return n;
-}
-
-/** Builder item 914: the notes that stand right now (moments/contract.ts notesNow). The count is read only before the first
- *  publish, and only for a note that goes by it; one that can't be read promises nothing. */
-export async function standingNotes<T extends { moment_key?: unknown }>(site: SiteRow, notes: T[], beside = false): Promise<T[]> {
-  const published = publishedOnce(site);
-  return notesNow(notes, published, !published && goByCount(notes) ? await unfinishedSectionsOf(site).catch(() => null) : null, beside);
 }
