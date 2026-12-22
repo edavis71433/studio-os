@@ -240,7 +240,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     expect(posts[1].body).toEqual({ key: FX.changed.body.draft.key, body: FX.changed.body.draft.body, to: INV.to.email });
   });
 
-  test('someone else is the deal’s contact now: Send stops with their card, and words written for the first person are never put on it', async ({ page }) => {
+  test('someone else is the deal’s contact when the list opens again: words written for the first person are not in their message', async ({ page }) => {
     const { dlg, card, posts, row } = await open(page, { lists: [FX.list, FX.list_someone_else], sends: [FX.someone_else, FX.sent.invoice] });
     const ana = card('Ana Ruiz'), kim = card('Kim Park');
     await btn(ana, 'Edit').click();
@@ -255,14 +255,18 @@ test.describe('sales item 210: Drafts for your OK', () => {
     expect(posts).toEqual([]);
   });
 
-  test('a press on a card whose person changed since: nothing goes, and it becomes the new person’s card', async ({ page }) => {
+  test('a press on a card whose person changed since: nothing goes, it becomes the new person’s card, and words written for the first one are only there to copy', async ({ page }) => {
     const { card, posts } = await open(page, { sends: [FX.someone_else, FX.sent.invoice] });
-    await btn(card('Ana Ruiz'), 'Send').click();
-    const kim = card('Kim Park');
+    const ana = card('Ana Ruiz'), kim = card('Kim Park'), mine = 'Hi Ana, a nudge about the homepage.';
+    await btn(ana, 'Edit').click();
+    await ana.getByRole('textbox').fill(mine);
+    await btn(ana, 'Send').click();
     await expect(kim.getByRole('alert')).toContainText('This changed since you opened it, so nothing was sent.');
     await expect(kim.locator('.dr-body')).toContainText('Hi Kim,');
-    await expect(card('Ana Ruiz')).toHaveCount(0);
-    expect(posts[0].body).toEqual({ key: INV.key, body: INV.body, to: 'ana@juniper.example' });
+    await expect(kim.locator('.dr-body')).not.toContainText(mine);
+    await expect(kim).toContainText(`What you had written, to copy from:${mine}`);
+    await expect(ana).toHaveCount(0);
+    expect(posts[0].body).toEqual({ key: INV.key, body: mine, to: 'ana@juniper.example' });
     await btn(kim, 'Send').click();
     await expect.poll(() => posts.length).toBe(2);
     expect(posts[1].body).toEqual({ key: INV.key, body: FX.someone_else.body.draft.body, to: 'kim@juniper.example' });
