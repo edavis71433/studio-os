@@ -169,8 +169,9 @@ test.describe('A typed price is read as it was written, or said (builder item 98
   });
 
   test('after Save the person is at the service just saved, with the keyboard on it', async ({ page }) => {
-    const { sent } = await open(page, '#bookings', Array.from({ length: 14 }, (_, i) => service(`t${i + 1}`, `Garden visit ${i + 1}`, { sort_order: i })));
-    const row = services(page).locator('div:has(> div + button)').filter({ hasText: 'Garden visit 13' });
+    const { sent } = await open(page, '#bookings', Array.from({ length: 14 }, (_, i) => service(`t${i + 1}`, `Visit ${i + 1} to the garden`, { sort_order: i })));
+    // a row reads its name and its length in one go, so the number stands inside the name: “Visit 1” with “30 min” after it was 13 too
+    const row = services(page).locator('div:has(> div + button)').filter({ hasText: 'Visit 13 to the garden' });
     await row.getByRole('button', { name: 'Edit' }).click();
     await form(page).getByLabel('Price (optional)').fill('1,200');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
@@ -178,6 +179,14 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     await expect(row.getByRole('button', { name: 'Edit' })).toBeFocused();
     await expect(row).toBeInViewport();
     expect(sent.map((s) => s.how)).toEqual(['PATCH /bookings/types/t13']);
+  });
+
+  test('Add them all: a price over what a booking can ask is left for the owner, and every service is added', async ({ page }) => {
+    const off = (id: string, name: string, price_text: string, sort_order: number): Row => ({ id, name, category: 'Services', price_text, description: '', is_visible: true, sort_order });
+    const { sent } = await open(page, '#bookings', [service('t0', 'Site visit')], [off('o1', 'Water heaters', 'From $400', 0), off('o2', 'A whole new garden', 'From $150,000', 1), off('o3', 'Leak repair', '$60', 2)]);
+    await page.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect(page.getByText('3 services added at 60 minutes each').first()).toBeVisible();
+    expect(sent.map((s) => [s.how, s.body.price_cents])).toEqual([['PUT /offerings/o1/booking', 40000], ['PUT /offerings/o2/booking', undefined], ['PUT /offerings/o3/booking', 6000]]);
   });
 
   test('Services, “Price to book online”: read the same way, and Done keeps a wrong one on screen', async ({ page }) => {
