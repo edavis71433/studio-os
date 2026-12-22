@@ -26,10 +26,11 @@
 //
 // Pure: no DB, no network, no clock (nowIso is an input). routes.ts gathers the
 // rows (fixed query count) and calls needsYouPayload().
-import { agreementWithThem, clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
+import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
+import { agreementWithThem } from '../lib/inbox_feed.ts';   // sales item 399
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
 import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf, dayFor } from './needs_dates.ts';

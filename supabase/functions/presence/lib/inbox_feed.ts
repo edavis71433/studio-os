@@ -166,8 +166,8 @@ export function noticePriority(kind: unknown, period: unknown): boolean {
 }
 
 export interface BellInput {
-  /** active presence_plan_notices rows (kind, and body for the one notice that can be either tier) */
-  notices: Array<{ kind?: unknown; body?: unknown }>;
+  /** active presence_plan_notices rows (kind only is used) */
+  notices: Array<{ kind?: unknown }>;
   /** presence_form_submissions with status=new (raw count — deduped here) */
   newEnquiries: number;
   proposedPlans: number;
@@ -222,7 +222,7 @@ export function studioBellCount(i: BellInput): number {
   // F1: the client-portal notices are the email throttle key, not a count.
   // Benchmark 8: an UPDATE (money landed, the studio published) is news, not an
   // ask — it renders under the bell's Updates tab and never rings the badge.
-  const countedNotices = notices.filter((n) => !CLIENT_ACTIVITY_NOTICE_KINDS.has(String(n?.kind ?? '')) && noticeTier(n?.kind, n?.body) === 'needs_you').length;
+  const countedNotices = notices.filter((n) => !CLIENT_ACTIVITY_NOTICE_KINDS.has(String(n?.kind ?? '')) && noticeTier(n?.kind) === 'needs_you' && !agreementWithThem(n)).length;
   // detail.from='client' is stamped ONLY by the client door (client_delivery.ts /
   // inbound_email.ts) — actor_kind can't tell the customer from the studio owner
   // (both 'client'), and the studio's own actions must never ring its own bell.

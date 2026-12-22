@@ -4,15 +4,22 @@
 // alone, so this reads the rest, for the deals those are on, and asks the same rule: the three never disagree.
 import { mustRows, readAll, svc } from './db.ts';
 import { invoiceNotSent } from './money_state.ts';
-import { laterPart, partsNotYet } from './next_step.ts';
+import { laterPart, partsNotYet, type NextInvoice } from './next_step.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Unsent = { id: string; deal_id?: unknown; recurring_id?: unknown; payment_for?: unknown; send_on_due?: unknown };
 
-/** When a website first went live; null when it never did. A read that fails throws. */
-export async function firstLiveAt(siteId: string | null | undefined): Promise<string | null> {
-  if (!UUID.test(String(siteId || ''))) return null;
-  return mustRows<{ created_at?: string }>(await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=created_at&order=created_at.asc&limit=1`), 'when their website went live')[0]?.created_at || null;
+/** When their work was last finished: their project marked done, or their website here first live, whichever came
+ *  later; null when neither has. Read only for a deal with an unsent later payment that has no date, since nothing
+ *  else asks. A read that fails throws. */
+export async function workDoneAt(siteId: string, invoices: NextInvoice[], project: { id?: unknown; status?: unknown } | null | undefined, website: { state?: unknown; site_id?: unknown } | null | undefined): Promise<string | null> {
+  if (!invoices.some((i) => i.not_sent === true && !i.due_date && laterPart(i, invoices))) return null;
+  const done = ['complete', 'archived'].includes(String(project?.status)) && UUID.test(String(project?.id)), ours = website?.state === 'ours' && UUID.test(String(website.site_id));
+  const [finished, live] = await Promise.all([
+    done && svc(`presence_projects?id=eq.${project!.id}&site_id=eq.${siteId}&select=updated_at&limit=1`).then((r) => mustRows<{ updated_at?: string }>(r, 'when their project was done')[0]?.updated_at),
+    ours && svc(`presence_publishes?site_id=eq.${website!.site_id}&status=eq.live&select=created_at&order=created_at.asc&limit=1`).then((r) => mustRows<{ created_at?: string }>(r, 'when their website went live')[0]?.created_at),
+  ]);
+  return [finished, live].filter((t): t is string => !!t).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || null;
 }
 
 /** Of these unsent invoices of one studio, the ids of those whose time hasn't come. `today` is the studio's own day.
@@ -35,20 +42,19 @@ export async function partsNotYetAmong(siteId: string, unsent: Unsent[], today: 
   // still being sold: their papers say whether it waits on them. A customer: their project and their website say
   // whether the work is done, asked only for a payment that has no date
   const selling = deals.filter((d) => !d.converted_client_id).map((d) => d.id), building = deals.filter((d) => d.converted_client_id && of(later, String(d.id)).some((v) => !v.due_date));
-  const [proposals, contracts, projects, live] = await Promise.all([
+  const [proposals, contracts, done] = await Promise.all([
     own('presence_proposals', 'deal_id', selling, 'id,deal_id,status,line_items,expires_at,decided_at,page,created_at'),
     own('presence_contracts', 'deal_id', selling, 'id,deal_id,status,created_at'),
-    own('presence_projects', 'id', building.map((d) => d.created_project_id), 'id,status,created_at,updated_at'),
-    Promise.all(building.map(async (d) => {
+    own('presence_projects', 'id', building.map((d) => d.created_project_id), 'id,status').then((projects) => Promise.all(building.map(async (d) => {
       const s = mustRows<{ id: string; edition: string }>(await svc(`presence_sites?client_id=eq.${d.converted_client_id}&select=id,edition&limit=1`), 'their website')[0];
-      return [String(d.id), s && s.edition !== 'monitor' ? await firstLiveAt(s.id) : null] as const;   // hosted elsewhere: we never publish it
-    })).then((x) => new Map(x)),
+      const site = s && s.edition !== 'monitor' ? { state: 'ours', site_id: s.id } : null;   // hosted elsewhere: we never publish it
+      return [String(d.id), await workDoneAt(siteId, of(invoices, String(d.id)), projects.find((p) => p.id === d.created_project_id), site)] as const;
+    }))).then((x) => new Map(x)),
   ]);
   const waitsFor = contracts.some((k) => k.status === 'draft') ? (await import('../routes/sales.ts')).agreementWaitsFor : () => null;
   for (const d of deals) {
-    const id = String(d.id), since = live.get(id) || null, props = of(proposals, id);
-    const customer = d.converted_client_id ? { customer: { client_id: d.converted_client_id, website: { state: since ? 'ours' : 'none', live_since: since } }, project: projects.find((p) => p.id === d.created_project_id) || null } : {};
-    for (const v of partsNotYet({ deal: d, proposals: props, contracts: of(contracts, id).map((k) => (k.status === 'draft' ? { ...k, waits: waitsFor(props, k) } : k)), invoices: of(invoices, id), today, ...customer })) if (asked.has(String(v.id))) notYet.add(String(v.id));
+    const id = String(d.id), props = of(proposals, id);
+    for (const v of partsNotYet({ deal: d, proposals: props, contracts: of(contracts, id).map((k) => (k.status === 'draft' ? { ...k, waits: waitsFor(props, k) } : k)), invoices: of(invoices, id), today, work_done_at: done.get(id) })) if (asked.has(String(v.id))) notYet.add(String(v.id));
   }
   return notYet;
 }

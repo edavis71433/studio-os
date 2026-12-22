@@ -93,6 +93,8 @@ export interface NextFacts {
   proposals?: NextProposal[] | null;
   contracts?: NextContract[] | null;
   invoices?: NextInvoice[] | null;
+  /** when their work was last finished, for a payment that waits for it (lib/parts_later.ts workDoneAt, sales item 400) */
+  work_done_at?: string | null;
   /** recurring invoices on the deal (lib/recurring_invoices.ts) */
   recurring?: Array<{ status?: unknown; every?: unknown; amount_cents?: unknown; deleted_at?: unknown }> | null;
   /** they wrote (a website enquiry) and nobody has answered yet: no reply sent from the
@@ -103,7 +105,7 @@ export interface NextFacts {
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
   customer?: {
     client_id?: unknown;
-    website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown; live_since?: unknown } | null;   // live_since: when it first went live (sales item 400)
+    website?: { state?: unknown; live?: unknown; site_id?: unknown; in_trash?: unknown; left?: unknown } | null;
   } | null;
   project?: { id?: unknown; status?: unknown } | null;
   /** a monthly plan already running for them (a retainer, a recurring invoice, a care plan); null when the
@@ -222,12 +224,10 @@ export function laterPart(i: NextInvoice, all: NextInvoice[] | null | undefined)
  *  step. Pure. */
 export function partsNotYet(f: NextFacts, at: NextStep | null = pathStep(f)): NextInvoice[] {
   const today = dayOf(f.today), all = live(f.invoices), waits = at?.state === 'waiting' ? at.step : '';
-  const proj = f.project as { status?: unknown; updated_at?: unknown } | null | undefined, w = f.customer?.website || null;
   const depositOwed = all.some((x) => str(x.purpose) === 'deposit' && str(x.status || 'open') === 'open');
   const begun = (i: NextInvoice): boolean => all.some((x) => !x.payment_for && str(x.status) === 'paid' && (str(x.purpose) === 'deposit' || str(x.created_at) === str(i.created_at)));
   const held = (i: NextInvoice): boolean => at?.state === 'closed' || waits === 'agreement' || ((waits === 'proposal' || (waits === 'deposit' && depositOwed)) && !begun(i));
-  const since = (i: NextInvoice, t: unknown): boolean => !(Date.parse(str(t)) < Date.parse(str(i.created_at)));
-  const workDone = (i: NextInvoice): boolean => (['complete', 'archived'].includes(str(proj?.status)) && since(i, proj?.updated_at)) || (str(w?.state) === 'ours' && !!w?.live_since && since(i, w.live_since));
+  const workDone = (i: NextInvoice): boolean => !!f.work_done_at && !(Date.parse(str(f.work_done_at)) < Date.parse(str(i.created_at)));
   const due = (i: NextInvoice): boolean => {
     const day = dayOf(i.due_date);
     if (at?.button?.act === 'send_invoice' && at.button.id === str(i.id)) return true;

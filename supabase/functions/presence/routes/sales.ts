@@ -58,7 +58,6 @@ import {
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
-import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from '../lib/accepted_notice.ts';   // sales item 399
 import { agreementFigures, billedSinceDraft, coversWorkAfter, proposalsOfAgreement, proposalsToAgree, toAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
@@ -80,6 +79,8 @@ import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_o
 import { readCloseDates } from '../lib/deal_closes.ts';
 import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';   // sales item 179
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
+import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from '../lib/accepted_notice.ts';   // sales item 399
+import { workDoneAt } from '../lib/parts_later.ts';   // sales item 400
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
 import { contactMoreFrom, cleanTag, CONTACT_MORE_COLS } from '../lib/contact_fields.ts';   // item 89: address, job title, second phone, tags
 import { phoneDigits } from '../lib/record_search.ts';   // sales item 192: a phone number by its digits in the Contacts box
@@ -90,7 +91,7 @@ import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, im
 import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
-import { laterPart, nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
+import { nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -1930,17 +1931,16 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
       askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
       svc(`presence_settings?site_id=eq.${site.id}&select=invoice_reminders&limit=1`).then((r) => (r.ok ? { on: rows(r)[0]?.invoice_reminders === true } : null)).catch(() => null),
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
-      converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status,updated_at&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
+      converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
     ]);
     const facts: NextFacts = {
       deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
       awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
+      work_done_at: converted ? await workDoneAt(site.id, parts.invoices, project, website) : null,   // sales item 400: a payment for when the work is done
       invoice_reminders: settings ? settings.on : null,
       today: todayIn(nowIso(), parts.tz || null),
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project } : {}),
     };
-    // sales item 400: a payment for when the work is done comes up once their website has gone live since, so when that was
-    if (website?.state === 'ours' && parts.invoices.some((i: any) => i.not_sent && !i.due_date && laterPart(i, parts.invoices))) Object.assign(website, { live_since: await (await import('../lib/parts_later.ts')).firstLiveAt(website.site_id) });
     return nextStep(facts);
   } catch { return null; }   // the deal read stands without it; the page then shows no card
 }

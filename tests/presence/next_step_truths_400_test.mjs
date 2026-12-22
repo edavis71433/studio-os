@@ -71,7 +71,7 @@ const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
 }
 {
   // once they are a customer: near its date, or once the work is done
-  const customer = (invoices, website = {}, more = {}) => deal('won', invoices, { ...agreement('signed'), deal: { converted_client_id: CUSTOMER, retainer: { status: 'active', amount_cents: 15000, interval: 'month' } }, customer: { client_id: CUSTOMER, website: { state: 'ours', live: true, site_id: HERS, live_since: '2026-03-02T10:00:00Z', ...website } }, project: { id: PROJECT, status: 'active', updated_at: '2026-12-19T10:00:00Z' }, ...more });
+  const customer = (invoices, website = {}, more = {}) => deal('won', invoices, { ...agreement('signed'), deal: { converted_client_id: CUSTOMER, retainer: { status: 'active', amount_cents: 15000, interval: 'month' } }, customer: { client_id: CUSTOMER, website: { state: 'ours', live: true, site_id: HERS, ...website } }, project: { id: PROJECT, status: 'active' }, ...more });
   const paid = dep({ status: 'paid' });
   const quiet = (s) => s.state === 'done' && s.key === 'lookafter:care', sends = (s, which = BAL) => s.state === 'todo' && s.button.act === 'send_invoice' && s.button.id === which;
   const far = customer([paid, minted(2, { due_date: '2026-12-23' })]);
@@ -81,13 +81,14 @@ const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
   ok('400 C3 …and still once its day has passed', sends(customer([paid, minted(2, { due_date: '2026-12-01' })])));
   const auto = customer([paid, minted(2, { due_date: '2026-12-20', send_on_due: true })]);
   ok('400 C4 one set to go by itself is never asked about, as on Home', quiet(auto), says(auto));
-  const done = (x = {}, project = {}, website = {}) => customer([paid, minted(3, { id: BAL, ...x })], website, { project: { id: PROJECT, status: 'active', updated_at: '2026-12-19T10:00:00Z', ...project } });
-  ok('400 C5 the part for when the work is done waits while the project is going, on a site that was live long before', quiet(done()), says(done()));
-  const complete = done({}, { status: 'complete' });
-  ok('400 C6 …the project is marked done: it is time, and it says what the payment is for', sends(complete) && /\$50, for when the work is done\. Check it, then send it\./.test(complete.words), says(complete));
-  ok('400 C7 …a project finished before the plan was written says nothing about this work', quiet(done({}, { status: 'complete', updated_at: '2026-11-02T10:00:00Z' })), says(done({}, { status: 'complete', updated_at: '2026-11-02T10:00:00Z' })));
-  ok('400 C8 …their website went live since it was written: it is time', sends(done({}, {}, { live_since: '2026-12-19T12:00:00Z' })));
-  ok('400 C9 …a Balance set up on the deal by hand is the same kind', quiet(customer([paid, bal()])) && sends(customer([paid, bal()], { live_since: '2026-12-19T12:00:00Z' })), says(customer([paid, bal()])));
+  // work_done_at: when their project was marked done or their website first went live (lib/parts_later.ts, group G)
+  const done = (x = {}, work_done_at = null) => customer([paid, minted(3, { id: BAL, ...x })], {}, { work_done_at });
+  ok('400 C5 the part for when the work is done waits while the work is going', quiet(done()), says(done()));
+  const complete = done({}, '2026-12-19T10:00:00+00:00');
+  ok('400 C6 …the work is finished: it is time, and it says what the payment is for', sends(complete) && /\$50, for when the work is done\. Check it, then send it\./.test(complete.words), says(complete));
+  ok('400 C7 …work finished before the plan was written says nothing about this work', quiet(done({}, '2026-11-02T10:00:00+00:00')), says(done({}, '2026-11-02T10:00:00+00:00')));
+  ok('400 C8 …a time that can’t be read brings it up: it is asked about sooner, never forgotten', sends(done({}, 'soon')));
+  ok('400 C9 …a Balance set up on the deal by hand is the same kind', quiet(customer([paid, bal()])) && sends(customer([paid, bal()], {}, { work_done_at: '2026-12-19T12:00:00+00:00' })), says(customer([paid, bal()])));
   const old = done({ created_at: '2026-11-19T19:00:00+00:00' }), young = done({ created_at: '2026-11-20T19:00:00+00:00' });
   ok('400 C10 …nobody marked it done: 30 days after it was written it comes up, so it is never forgotten', sends(old) && /for when the work is done/.test(old.words) && quiet(young), says([old, young]));
 }
@@ -244,6 +245,13 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   ok('400 G3 …a site that was live long before the plan says nothing about this work', !r.deal && !r.home, JSON.stringify([r.j, toSend(r.h)]));
   started({}, { presence_sites: live, presence_publishes: wentLive(200), presence_projects: [{ ...theirs.presence_projects[0], status: 'complete' }] }); r = await both();
   ok('400 G4 …until its project is marked done', r.deal && r.home, JSON.stringify([r.j, toSend(r.h)]));
+  const finished = (days) => [{ ...theirs.presence_projects[0], status: 'complete', updated_at: ago(days) }];
+  started({}, { presence_sites: live, presence_publishes: wentLive(200), presence_projects: finished(40) }); r = await both();
+  ok('400 G4b …a project marked done before the plan was written says nothing either', !r.deal && !r.home, JSON.stringify([r.j, toSend(r.h)]));
+  started({}, { presence_sites: live, presence_publishes: wentLive(2), presence_projects: finished(40) }); r = await both();
+  ok('400 G4c …with that one done and their website live since: the later of the two counts', r.deal && r.home, JSON.stringify([r.j, toSend(r.h)]));
+  started({}, { presence_sites: [live[0], { ...live[1], edition: 'monitor' }], presence_publishes: wentLive(2) }); r = await both();
+  ok('400 G4d …a website on its own host is never ours to publish, so only the project says', !r.deal && !r.home, JSON.stringify([r.j, toSend(r.h)]));
   started({ due_date: inDays(3) }, { presence_sites: live, presence_publishes: wentLive(200) }); r = await both();
   ok('400 G5 one with a date comes up three days before it, on both', r.deal && r.home && r.words === '$50, due Dec 22. Check it, then send it.', JSON.stringify([r.j, toSend(r.h)]));
   started({ due_date: inDays(4) }, { presence_sites: live, presence_publishes: wentLive(200) }); r = await both();
@@ -251,6 +259,8 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   // a read that fails never hides an invoice
   started({}, { presence_sites: live, presence_publishes: wentLive(200) }); world.down = (u) => u.includes('/presence_publishes?') && u.includes(HERS); r = { h: await home() };
   ok('400 G7 when Home can’t tell, it lists the invoice and says the list may be missing something', toSend(r.h).includes(BAL) && r.h.partial === true, JSON.stringify([toSend(r.h), r.h.partial]));
+  started({}, { presence_sites: live, presence_publishes: wentLive(200), presence_projects: finished(1) }); world.down = (u) => u.includes('/presence_projects?') && u.includes('select=updated_at'); r = { j: await theDeal() };
+  ok('400 G8 when the deal can’t tell, it shows no next step rather than a wrong one', !r.j, JSON.stringify(r.j));
   world.down = null;
 }
 {
