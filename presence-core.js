@@ -12796,10 +12796,7 @@ function renderLeft(wrap, rows, scoped) {
   wrap.appendChild(tasks);
   if (!scoped && full) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
 }
@@ -12848,12 +12845,15 @@ function renderSetup() {
   wrap.appendChild(tasks);
   if (!scoped) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
+}
+// Builder item 677 (F388): hidden at once, and back with a word when it couldn't be saved
+async function hideSetup() {
+  SETUP_DISMISSED = true; renderTodoLine();
+  try { await api("POST", "/commerce/first-run/dismiss"); }
+  catch (err) { SETUP_DISMISSED = false; renderTodoLine(); toast(nice(err), true); }
 }
 // The owner's own list: read whether they hid it. A client view never asks (the
 // server refuses the route under a scope) and shows the client's list as it stands.
