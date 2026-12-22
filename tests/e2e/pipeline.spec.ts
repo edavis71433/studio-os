@@ -2185,7 +2185,7 @@ test.describe('deal page — "Manage their access" carries the customer', () => 
         : contractDeal(SIGNED_NO_TERM)) });
     });
     await page.goto(`/pipeline.html?deal=${DEAL7}&dtab=billing`);
-    await expect(page.locator('#convWrap')).toContainText('Nothing is made or sent unless you tick it.');
+    await expect(page.locator('#convWrap')).toContainText('Only what’s ticked in the box is made or sent.');
     await page.locator('#convert').click();
     const box = page.locator('#startDlg');
     await expect(box.locator('#st-web')).not.toBeChecked();

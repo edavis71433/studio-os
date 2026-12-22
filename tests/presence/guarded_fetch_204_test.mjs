@@ -83,10 +83,17 @@ const { handlePushSubscribe } = await import('../../supabase/functions/presence/
   answers['http://203.0.113.5/'] = new Response('<html></html>', { status: 200 });
   ok('Search: a public link that answers is fine', await linkOk('http://203.0.113.5/') === true);
   fresh();
-  ok('Prospects: a private “website” scores as not working, and is never asked', JSON.stringify(await quickSiteLook('http://10.0.0.5/')) === JSON.stringify({ health: 'unreachable', score: 85 }) && asked.length === 0);
+  ok('Prospects: a private “website” can’t be checked, and is never asked', JSON.stringify(await quickSiteLook('http://10.0.0.5/')) === JSON.stringify({ health: 'unknown', score: 50 }) && asked.length === 0);
   fresh();
-  answers['http://203.0.113.5/'] = moved('http://192.168.1.1/');
-  ok('Prospects: …nor a redirect to one', (await quickSiteLook('http://203.0.113.5/')).health === 'unreachable' && !reachedPrivate());
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = moved('http://192.168.1.1/');   // https is tried first
+  ok('Prospects: …nor a redirect to one', (await quickSiteLook('http://203.0.113.5/')).health === 'unknown' && asked.length > 0 && !reachedPrivate());
+  fresh();
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = moved('https://203.0.113.6/');
+  answers['https://203.0.113.6/'] = () => { throw new TypeError('connection refused'); };
+  ok('Prospects: a site that answers and forwards somewhere that won’t connect isn’t called “won’t open”', (await quickSiteLook('http://203.0.113.5/')).health === 'unknown');
+  fresh();
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = () => { throw new TypeError('connection refused'); };
+  ok('Prospects: one that refuses at both addresses is', (await quickSiteLook('http://203.0.113.5/')).health === 'unreachable');
   fresh();
   answers['http://203.0.113.5/'] = moved('http://10.0.0.1/admin');
   const opt = await collectOptimization({ id: 'site-1', custom_domain: '203.0.113.5' }, 'http://127.0.0.1/', null);

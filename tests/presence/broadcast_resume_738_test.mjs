@@ -25,10 +25,13 @@ const quiet = async (fn) => { const e = console.error, w = console.warn, l = con
 
 const inner = globalThis.fetch;
 const mail = [];
+let breakClaim = () => '', breakLog = false;
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)); mail.push(String(Array.isArray(b.to) ? b.to[0] : b.to).toLowerCase()); return new Response(JSON.stringify({ id: `e${mail.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.startsWith('https://api.resend.com/')) return new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.includes('/presence_broadcast_sends') && init.method === 'POST') { const how = breakClaim(); if (how === 'times out') throw new DOMException('Signal timed out.', 'TimeoutError'); if (how) return new Response('{}', { status: 500 }); }
+  if (breakLog && u.includes('/presence_broadcast_sends') && (init.method || 'GET') !== 'POST') return new Response('{}', { status: 500 });
   if (u.includes('/rest/v1/rpc/')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
   return inner(url, init);
 };
@@ -193,6 +196,30 @@ const req = (method, body) => new Request('https://fn.test/functions/v1/presence
   reset({ presence_contacts: people, suppressed_emails: rows });
   const res = await B.resolveSendable(SITE, 'contacts');
   ok('1,101 rows for one batch of 100: the bounce in the last of them still counts (a read of 1,000 missed it)', res.suppressed === 1 && !res.recipients.some((x) => x.email === last), JSON.stringify({ suppressed: res.suppressed }));
+}
+
+// ═══ Dec 21 review · a small send that breaks partway: Delete keeps the record of who got it ═══
+for (const how of ['times out', 'is refused']) {
+  reset({ presence_contacts: [1, 2, 3, 4].map((i) => person(i)), presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'Holiday hours', body: 'Closed Friday.', audience: 'contacts', status: 'draft', created_at: '2026-12-13T19:00:00Z', updated_at: '2026-12-13T19:00:00Z' }] });
+  let n = 0; breakClaim = () => ++n === 3 ? how : '';
+  const send = async () => { const r = await quiet(() => R.handleBroadcastSend(req('POST', {}), site, owner, BC, {})); return { status: r.status, body: await r.json() }; };
+  const del = async () => { const r = await quiet(() => R.handleBroadcastDelete(site, BC, {})); return { status: r.status, body: await r.json() }; };
+  const first = await send(); breakClaim = () => '';
+  const got = [...mail];
+  ok(`four people, the third ${how}: two were emailed, and it is a saved update again`, got.length === 2 && db.tables.presence_broadcasts[0]?.status === 'draft', JSON.stringify([first, got, db.tables.presence_broadcasts]));
+  ok('…the answer says how many got it, and that sending again goes only to the rest', first.status === 502 && /2 people got it/.test(first.body.message) && /only to the rest/.test(first.body.message), JSON.stringify(first));
+  const no = await del();
+  ok('…Delete says 2 people already got it, and keeps it with the record of who', no.status === 409 && /2 people already got/.test(no.body.message) && db.tables.presence_broadcasts.length === 1 && db.tables.presence_broadcast_sends.length === 2, JSON.stringify([no, db.tables.presence_broadcast_sends]));
+  const again = await send();
+  ok('…sending it again reaches the other two, and nobody twice', again.status === 200 && mail.length === 4 && new Set(mail).size === 4 && db.tables.presence_broadcasts[0].status === 'sent' && db.tables.presence_broadcasts[0].sent_count === 4, JSON.stringify([again, mail]));
+}
+{
+  reset({ presence_broadcasts: [{ id: BC, site_id: SITE, subject: 'x', body: 'y', audience: 'contacts', status: 'draft' }] });
+  breakLog = true;
+  const r = await quiet(() => R.handleBroadcastDelete(site, BC, {}));
+  breakLog = false;
+  ok('who got it can’t be read: nothing is deleted', r.status === 503 && db.tables.presence_broadcasts.length === 1, String(r.status));
+  ok('…one nobody was sent is deleted, as before', (await R.handleBroadcastDelete(site, BC, {})).status === 200 && db.tables.presence_broadcasts.length === 0);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

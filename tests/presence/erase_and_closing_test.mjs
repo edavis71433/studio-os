@@ -107,6 +107,27 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
   ok('the review\'s seven are cleared: Google reviews, Recently deleted (both), AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_deleted_customers', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
 }
 
+// ═══ 3b. builder item 863: the tables kept by client, with no site id ═══
+// The walk above reads tables with a site id, so survey_responses, filed under a client alone, was never
+// seen by it and closing an account left it. Every table that names a client and no site is now either in
+// the closing run or on this list. The old server's tables are listed as they stand, not as settled.
+{
+  const { schemaFromMigrations } = await import('./schema_from_migrations.mjs');
+  const run = Deno.readTextFileSync(new URL('../../supabase/functions/presence/commerce/deletion.ts', import.meta.url));
+  const NOT_IN_THE_RUN = {
+    presence_customer_agency: 'which studio looks after a client: ids only', presence_service_links: 'which project is for which client: ids only',
+    presence_ai_usage: 'what the AI cost: counts only', presence_search_terms: 'words the website was found by',
+    presence_terms_acceptances: 'the record of what was agreed, kept as evidence', presence_customer_endings: 'the studio’s record of the last day',
+    stripe_payments: 'money: payments stay, as tax law asks', invoices: 'money: the old server’s invoices', approvals: 'the old server’s', files: 'the old server’s',
+    messages: 'the old server’s', notifications: 'the old server’s', opportunities: 'the old server’s', partnerships: 'the old server’s', signals: 'the old server’s', timeline: 'the old server’s',
+  };
+  const byClient = Object.entries(schemaFromMigrations()).filter(([, c]) => !('site_id' in c) && ['client_id', 'customer_client_id'].some((k) => k in c)).map(([t]) => t);
+  const missed = byClient.filter((t) => !new RegExp(`[\`']${t}\\?`).test(run) && !(t in NOT_IN_THE_RUN));
+  ok(`every table that names a client and no site (${byClient.length}) is in the closing run or listed`, byClient.includes('survey_responses') && missed.length === 0, missed.join(', '));
+  const stale = Object.keys(NOT_IN_THE_RUN).filter((t) => !byClient.includes(t));
+  ok('…and the list names only tables there are', stale.length === 0, stale.join(', '));
+}
+
 // ═══ 4. 07 #5, L02 #1, L02 #9: the closing run ═══
 const past = new Date(Date.now() - 86_400_000).toISOString();
 const old = new Date(Date.now() - 400 * 86_400_000).toISOString(), recent = new Date(Date.now() - 30 * 86_400_000).toISOString();

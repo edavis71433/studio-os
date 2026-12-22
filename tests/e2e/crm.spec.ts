@@ -511,7 +511,7 @@ test.describe('Relationship view', () => {
     await page.locator('#bf-amt').fill('1600');
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`/sales/deals/${DEAL}/invoice`));
     await page.locator('#bf-go').click();                               // 2: Send invoice
-    expect(JSON.parse((await posted).postData() || '{}')).toEqual({ purpose: 'service', amount_cents: 160000 });
+    expect(JSON.parse((await posted).postData() || '{}')).toEqual({ purpose: 'service', amount_cents: 160000, expect_cents: 160000 });   // and the total it showed (sales item 386)
   });
   test('P1 — Billing lists invoices with Record payment · Resend · Copy link · Void · PDF, and a won deal demotes the unsent draft', async ({ page }) => {
     await installApp(page, { api: { '/crm/record': HUB_RECORD, [`/sales/deals/${DEAL}`]: HUB_DEAL, '/crm/activity': activityFx(), [`/projects/${PROJECT}`]: { data: { project: { id: PROJECT, name: 'Marlow’s Kitchen', status: 'active' }, milestones: [], tasks: [], deliverables: [] } } } });

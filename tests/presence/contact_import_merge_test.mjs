@@ -33,6 +33,12 @@ const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), sit
   ok('importChanges: notes go under the ones there', patch.notes === 'Met at the expo\n\nWants a quote');
   ok('importChanges: your own fields fill in key by key', JSON.stringify(patch.custom) === JSON.stringify({ size: '5', area: 'North' }));
   ok('importChanges: every change keeps its before and after', changes.company.before === '' && changes.company.after === 'Bluebird Bakery' && Object.keys(changes).length === Object.keys(patch).length);
+  // sales item 382: two notes that together are over the 2,000 a note holds. The next Edit cut the end off without a word
+  const long = 'Likes mornings. '.repeat(90).trim(), add = 'Ask about parking and the side door. '.repeat(45).trim();
+  const j = String(L.importChanges({ notes: long }, { notes: add }).patch.notes);
+  ok('importChanges: the note stays within what one holds: theirs whole, the new part cut at a word and marked', j.length <= 2000 && j.length > 1900 && j.startsWith(long + '\n\nAsk about') && j.endsWith('…'), `${j.length} ${j.slice(-20)}`);
+  ok('importChanges: the same file again adds nothing more', !('notes' in L.importChanges({ notes: j }, { notes: add }).patch));
+  ok('importChanges: a full note is left alone', !('notes' in L.importChanges({ notes: 'x'.repeat(1998) }, { notes: add }).patch) && !('notes' in L.importChanges({ notes: 'x'.repeat(2600) }, { notes: add }).patch));
   const back = L.undoPatch({ ...ex, ...patch, company: 'Changed since' }, changes);
   ok('undoPatch: puts fields back, leaves one changed since', back.patch.notes === 'Met at the expo' && !('company' in back.patch) && back.kept.includes('company'));
   const m = L.mergeValues({ name: 'Jordan Ellis', email: 'jordan@ellis.example', phone: '', tags: ['referral'], notes: 'A', custom: { a: '1' } }, { name: 'J. Ellis', email: 'j.ellis@mail.example', phone: '555-0144', tags: ['dental'], notes: 'B', custom: { a: '2', b: '3' } }, { email: 'other' });
@@ -133,6 +139,21 @@ const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), sit
   ok('item 122: more than 500 is refused with a sentence, nothing written', big.status === 413 && /500 people at a time/.test(big.body?.message || '') && db.tables.presence_contacts.length === 2);
   const none = await res(await M.handleContactImports(req('POST', '/sales/contacts/imports', { rows: [] }), site, owner, cors));
   ok('item 122: an empty file is refused plainly', none.status === 422);
+}
+{
+  // a note holds 2,000 characters: how many people's note from the file isn't all there
+  const long = (n) => 'Likes tea. '.repeat(400).slice(0, n).trim(), nobody = { presence_contact_imports: [], presence_contact_import_rows: [], presence_sales_templates: [] };
+  const go = (rows, on_existing = 'update') => M.handleContactImports(req('POST', '/sales/contacts/imports', { on_existing, rows }), site, owner, cors).then(res).then((r) => r.body?.data?.counts || {});
+  const here = [contact(C1, { name: 'Ana', email: 'ana@example.com', notes: 'x '.repeat(750).trim() }), contact(C2, { name: 'Bo', email: 'bo@example.com', notes: 'y'.repeat(1990) })];
+  db.reset({ presence_contacts: here, ...nobody });
+  const file = [{ name: 'Ana', email: 'ana@example.com', notes: long(800) }, { name: 'Bo', email: 'bo@example.com', notes: 'Call after five' }, { name: 'Cy', email: 'cy@example.com', notes: long(2500) }, { name: 'Di', email: 'di@example.com', notes: long(1900) }];
+  const c = await go(file);
+  ok('a note cut to fit, one with no room, and a new person’s that is too long are counted; one that fits isn’t', c.notes_cut === 3 && c.updated === 1 && c.existed === 1 && c.added === 2 && live(C1).notes.length <= 2000, JSON.stringify(c));
+  const again = await go(file.slice(0, 2));
+  ok('…the same file again still says so, since they still aren’t all there', again.notes_cut === 2 && again.updated === 0, JSON.stringify(again));
+  db.reset({ presence_contacts: here, ...nobody });
+  const skip = await go(file.slice(0, 2), 'skip');
+  ok('…and people left as they were are not counted', skip.notes_cut === 0 && skip.existed === 2, JSON.stringify(skip));
 }
 {
   // someone with one of the file's emails is added between the read and the write: that hundred goes again one by one

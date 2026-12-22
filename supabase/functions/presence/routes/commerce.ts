@@ -112,7 +112,9 @@ async function handleSubscription(jwt: string, cors: Record<string, string>) {
   // billed SEPARATELY from this software subscription? Keep the two distinct.
   // sales item 360: Studio OS's own invoices (presence_invoices, by the customer); it read the old
   // pre-Studio OS table, so a client billed here never saw the line
-  const invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  let invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  // sales item 383: a first deposit waiting on a job that isn't theirs in name yet is on their portal's list too
+  if (Array.isArray(invCount) && !invCount.length) invCount = (await (await import('../lib/customer_invoices.ts')).waitingInvoicesOf(String(site.client_id), 'id,site_id', 1)) || [];
   const del = await delP;
   const open = del && del.ok && Array.isArray(del.json) ? (del.json[0] || null) : undefined;
   return json({ data: {
@@ -474,7 +476,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
       `<p>${isDeposit ? 'The deposit is in — the work can start.' : 'Nothing else to do; the invoice is marked paid.'}</p>` +
       // Item 115: the offer, as a link — nothing sends unless the operator presses the button there.
       (isDeposit ? '' : `<p style="color:#555">A customer who just paid is the best person to ask for a review — <a href="${base}/presence.html#reviews">open Reviews to send the ask</a>${who ? ` to ${esc(who)}` : ''}.</p>`),
-      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link });
+      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link }, { deal: inv.deal_id });
     // it didn't go: the claim comes off, so the next echo for this payment (a retry, the daily check) sends it
     if (!emailed) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(mailPeriod)}`, { method: 'DELETE' }).catch(() => {});
   }

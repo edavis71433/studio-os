@@ -8,7 +8,7 @@ import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   /
 export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { isReadFailed, svc, svcPages, svcCount } from '../lib/db.ts';
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -87,7 +87,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal. Item 605:
   // 0394 is applied, so there is no second, narrower read; a failed read says so instead of a half list
   const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
-  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only,studio_own&limit=1000`);   // studio_own: builder item 629 (0650), the studio's own site
   if (!linksQ.ok || !Array.isArray(linksQ.json)) throw new Error('your client list couldn’t be read just now. Try again in a moment');
   const links = linksQ.json as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
@@ -226,7 +226,8 @@ async function portalSlugOf(siteId: string): Promise<string | null> {
   const r = await svc(`presence_sites?id=eq.${siteId}&select=portal_slug&limit=1`).catch(() => ({ ok: false, json: null }));
   return r.ok && Array.isArray(r.json) ? (r.json[0]?.portal_slug ?? null) : null;   // pre-0254: no column, no name
 }
-const activeClientsOf = (input: { links: Array<{ site_id: string; status: string }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active')
+// builder item 629: never the studio's own site, so it is in no portal list and gets no invite
+const activeClientsOf = (input: { links: Array<{ site_id: string; status: string; studio_own?: boolean | null }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active' && l.studio_own !== true)
   .map((l) => ({ site_id: l.site_id, name: input.clientNames[l.site_id] || 'A client' }))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 /** Builder 782 (and the team invite): the one email that invites someone to the studio's team. */
@@ -298,6 +299,7 @@ export async function handleAgency(req: Request, route: string, method: string, 
   try {
     return await handleAgencyInner(req, route, method, member, principal, cors);
   } catch (e) {
+    if (isReadFailed(e)) return json({ error: 'read_failed', message: 'We couldn’t read everything just now, so this stopped. Try again in a moment.' }, 502, cors);
     // honest failure, never a bare 500: nothing was half-done downstream
     return json({ error: 'agency_failed', message: `That didn’t come through: ${(e as Error)?.message?.slice(0, 200) || 'unknown error'}` }, 502, cors);
   }
@@ -476,9 +478,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const noPortal = homeReach(member.role) !== 'full' ? [] : await (async () => {
       try {
         const lr = await svc(`presence_service_links?agency_site_id=eq.${own.id}&status=eq.active&select=customer_client_id,customer_site_id&limit=500`);
+        const mineOwn = new Set(input.links.filter((l) => l.studio_own === true).map((l) => String(l.site_id)));   // builder item 629
         const seen = new Set(people.map((p) => p.site_id));
         const ids = [...new Set((lr.ok && Array.isArray(lr.json) ? lr.json as Array<{ customer_client_id: string | null; customer_site_id: string | null }> : [])
-          .filter((l) => l.customer_client_id && (!l.customer_site_id || !seen.has(String(l.customer_site_id)))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
+          .filter((l) => l.customer_client_id && (!l.customer_site_id || (!seen.has(String(l.customer_site_id)) && !mineOwn.has(String(l.customer_site_id))))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
         if (!ids.length) return [];
         const cr = await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=100`);
         return (cr.ok && Array.isArray(cr.json) ? cr.json as Array<{ id: string; name: string | null }> : [])
@@ -848,12 +851,13 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (typeof b.owner_email === 'string') patch.owner_email = b.owner_email.toLowerCase().slice(0, 200);
       if (Array.isArray(b.assigned)) patch.assigned = b.assigned.slice(0, 10).map((e: unknown) => String(e).toLowerCase());
       if (b.status === 'archived' || b.status === 'active') patch.status = b.status;   // archive / restore
+      if (typeof b.studio_own === 'boolean') patch.studio_own = b.studio_own;   // builder item 629: the studio's own site, set on Sites
       if (!Object.keys(patch).length) return json({ error: 'empty_update', message: 'Nothing to change.' }, 400, cors);
       // Dec 13 2026 review, L02 #7 (sales item 340): this door moves a row between active and archived only. A row
       // in the Trash came back through it with no site-limit check, its plan left paused at Stripe and trashed_at
       // still set; the Trash has its own Restore
       const onlyLive = 'status' in patch ? '&status=in.(active,archived)' : '';
-      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}${onlyLive}&select=site_id,status,tags,owner_email,assigned,notes`, {
+      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}${onlyLive}&select=site_id,status,tags,owner_email,assigned,notes,studio_own`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
       if (w.ok && !w.json?.[0] && onlyLive) {
@@ -1668,6 +1672,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // item 126: repeats fold into one line, and a site the studio turned off stays out
     // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
     const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    // builder item 905: and a line about an update that went since, or that has an address for its foot now
+    if ((input.notices || []).some((n) => n.kind === 'update_held')) (await (await import('../lib/update_held.ts')).settledUpdates(input.notices || [], (id) => (input.sites as Array<{ id: string; client_id?: string }>).find((s) => s.id === id)?.client_id)).forEach((n) => oldPublished.add(n));
     // builder item 630: only the sites the alerts count, the active ones: a booking on a site in the Trash
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
@@ -1682,7 +1688,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
  *  Kitchen", with how many in `count`, the line in `title` and its one link's words in
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',
-  'auto_reply_ceiling', 'email_not_sent']);   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'auto_reply_ceiling', 'email_not_sent',   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'update_held']);   // builder item 905: an update that didn't go out
 export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set(), live?: ReadonlySet<string>) {
   const since = new Date(Date.parse(nowIso) - 14 * 86_400_000).toISOString();
   const items = notices

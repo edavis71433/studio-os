@@ -104,6 +104,9 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
       const erased = await eraseSiteData(String(s.id));
       if (!erased.ok) return { ok: false, error: `customer data on site ${s.id}: ${erased.step}` };
     }
+    // builder item 863: what this account answered to its studio's project survey is filed under the account, on no site
+    const said = await svc(`survey_responses?client_id=eq.${enc(clientId)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    if (!said.ok) return { ok: false, error: 'survey answers: not erased' };
     // 4) DELETE THE AUTH USER — without this the login (and its email/last-IP
     //    metadata) survived "deletion". Runs BEFORE anonymization: a failure here
     //    retries with the lookup email intact (after anonymizing, the user would
@@ -183,6 +186,10 @@ async function executeOne(d: any): Promise<{ ok: boolean; error?: string; held?:
         const r = await svc(path, init);
         if (!r.ok) return { ok: false, error: `${name}: not anonymised` };
       }
+      // builder items 863 and 883: what a studio keeps under this address alone
+      const { forgetAddress } = await import('../lib/survey_answers.ts');
+      const left = await forgetAddress(em);
+      if (left) return { ok: false, error: `${left}: not erased` };
     }
     // 6) anonymize the customer PII (retain the row so entitlement/payment FKs survive for tax/audit), last
     const anon = await svc(`clients?id=eq.${enc(clientId)}`, { method: 'PATCH', body: JSON.stringify({ name: 'Deleted account', email: `deleted-${clientId}@deleted.invalid`, contact_email: null, status: 'deleted' }) });
