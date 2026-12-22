@@ -2051,10 +2051,10 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
 export async function runRenewalReminders(limit = 50): Promise<{ reminded: number }> {
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
-  const base = appBase();
-  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,current_period_end&limit=${limit}`);
+  // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told
+  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&limit=${limit}`);
   let reminded = 0;
-  for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; current_period_end: string }>) {
+  for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; term: string; cancel_at_period_end: boolean; current_period_end: string }>) {
     const win = renewalReminderWindow(e, nowIso);
     if (!win) continue;
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
@@ -2067,7 +2067,7 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
     const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind: 'renewal_reminder', period: renewalNoticePeriod(e.current_period_end, win), headline: copy.headline, body: copy.body });
     if (fresh) {
       reminded++;
-      emailOperator(siteId, copy.subject, `<p>${copy.body}</p><p><a href="${base}/portal.html">Review or manage your plan →</a></p>`, 'renewal_reminder').catch(() => {});
+      emailOperator(siteId, copy.subject, `<p>${copy.body}</p><p><a href="${PLAN_URL}">Review or manage your plan →</a></p>`, 'renewal_reminder').catch(() => {});
     }
   }
   return { reminded };

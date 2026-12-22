@@ -14,7 +14,9 @@
 //       the time, refused every row without one, and so none ever went and none was ever held. One found
 //       more than 12 hours late goes back to the drafts, its owner told, rather than out by surprise;
 //   D · the emails about to-dos: one line for each person, the newest day's, gone when an email gets
-//       through or the address in Settings changes; a teammate's says whose and opens Team.
+//       through or the address in Settings changes; a teammate's says whose and opens Team;
+//   E · the note that a yearly plan is about to renew: the same fault as the updates set for later. The run
+//       never asked for the plan's term, took every plan for a monthly one, and so none was ever told.
 // The real handlers are driven; the database, the mail and the phone are stand-ins. Every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { allowedLists, schemaFromSql } from './schema_from_migrations.mjs';
@@ -271,6 +273,19 @@ const remind = async (times = 1, day = 0) => { for (let k = 0; k < times; k++) a
   ok('…theirs getting through takes away theirs alone', b.map((n) => n.headline).join() === 'Your to-do reminders couldn’t be emailed', JSON.stringify(b.map((n) => n.headline)));
   reset({ presence_deal_tasks: [theirs()] }); db.tables.presence_agency_members[1].display_name = null; mailDown = 'studio.test'; await remind(3); b = await bell();
   ok('…a teammate with no name on file is “A teammate”, never an empty name', b.length === 1 && b[0].headline === 'A teammate’s to-do reminders couldn’t be emailed', JSON.stringify(b));
+}
+
+// ═══ E · a yearly plan about to renew ═══
+{
+  const plan = (x = {}) => ({ id: id('5', 1), client_id: OWNER, product: 'presence', plan: 'presence', status: 'active', term: 'annual', cancel_at_period_end: false, current_period_end: '2027-01-10T20:00:00.000Z', ...x });
+  const look = async (times = 1) => { for (let k = 0; k < times; k++) { await quiet(() => LC.runRenewalReminders()); await wait(20); } return [notices('renewal_reminder').length, mail.length]; };
+  reset({ presence_entitlements: [plan()] }); const first = await look(3), n = notices('renewal_reminder')[0], m = mail[0];
+  ok('a yearly plan that renews in 20 days: one line and one email, however often the run looks', first.join() === '1,1' && n.headline.endsWith('plan renews January 10, 2027') && m.to.includes('hello@studio.test') && m.subject === n.headline, JSON.stringify([first, n, m?.subject]));
+  ok('…both open the plan in Settings, not Today or the page a studio’s clients sign in at', W.noticeHref('renewal_reminder') === '/settings.html#billing' && /href="[^"]*\/settings\.html#billing"/.test(m?.html || '') && !/portal\.html/.test(m?.html || ''), JSON.stringify([W.noticeHref('renewal_reminder'), /href="[^"]*"[^>]*>Review/.exec(m?.html || '')?.[0]]));
+  pinClock('2027-01-05T20:00:00.000Z', { ticking: true }); const last = await look(2); pinClock(NOW, { ticking: true });
+  ok('…and once more in its last week', last.join() === '2,2' && mail[1].subject.endsWith('plan renews on January 10, 2027'), JSON.stringify([last, mail.map((x) => x.subject)]));
+  const none = []; for (const x of [{ term: 'monthly' }, { term: null }, { cancel_at_period_end: true }, { current_period_end: '2027-02-10T20:00:00.000Z' }]) { reset({ presence_entitlements: [plan(x)] }); none.push((await look()).join()); }
+  ok('a monthly plan, one on trial, one set to end and one more than a month off are left alone', none.every((x) => x === '0,0'), JSON.stringify(none));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

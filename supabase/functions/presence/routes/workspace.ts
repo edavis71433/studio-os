@@ -472,6 +472,7 @@ const NOTICE_HREF: Record<string, string> = {
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
   care_month: '/care.html',   // sales item 261: the monthly care round
+  renewal_reminder: '/settings.html#billing',   // builder item 905: a yearly plan renews soon → Settings, Your plan
   update_held: '/settings.html#mailing',   // builder item 905: an update waits for a mailing address → where it goes in (noticeHrefFor: one that ran late → the updates)
   reminder_email_failed: '/settings.html#email',   // PR 707 review M2: to-do reminders that couldn't be emailed → the address they go to (a teammate's: Team, noticeHrefFor)
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
