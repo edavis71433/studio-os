@@ -3,18 +3,27 @@
 // owner found and uploaded a picture of one; Wix put a map on the typed address without being
 // asked. Published sites load nothing from another company (no map embed, no tiles, no key): so
 // the server draws the map once, as a picture, and keeps it in Files like any photo. The address
-// is found on OpenStreetMap (Nominatim), the map is made from OpenStreetMap's own tiles around it,
-// with a pin on the spot, and the page credits OpenStreetMap under it, as its licence asks.
+// is found by the US Census Bureau's free lookup (no key, no account), or OpenStreetMap's (Nominatim)
+// outside the US; the map is made from OpenStreetMap's own tiles around it, with a pin on the spot, and
+// the page credits OpenStreetMap under it, as its licence asks.
 //
 // The pure part: where a place falls on the map's tiles, reading a tile (PNG), putting the tiles
 // together, the pin. The I/O part, drawPlaceMap: one address lookup and a few tiles, with time
 // limits, once per address (routes/preview.ts asks, after it answers; lib/place_map.ts keeps it).
+import { guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';
 export { mapKey, MAP_CREDIT_HTML };   // the small pure parts live in place_map_core.ts (loaded at every start)
 
 export const MAP_W = 768, MAP_H = 432, MAP_ZOOM = 16;   // 16:9, at most 4 by 3 tiles
 const TILE = 256;
-const UA = 'StudioOS-Map/1.0 (+https://davisdigitalstudio.com)';   // the app's own name, as OpenStreetMap's policy asks
+const WHO = 'StudioOS-Map/1.0', UA = `${WHO} (+https://davisdigitalstudio.com)`;   // the app's own name; OpenStreetMap's policy asks for an address too
+const LIMIT_MS = 8000;   // each ask, the lookup's and each tile's
+/** Every ask goes out through the address guard: an inside address, one it is sent on to included, is refused.
+ *  The limit (the ask's own signal) covers the guard's name check too, which has none of its own. */
+const guarded = ((input: string | URL | Request, init?: RequestInit) => Promise.race([
+  guardedFetch(String(input), init),
+  new Promise<never>((_, stop) => init?.signal?.addEventListener('abort', () => stop(init.signal!.reason), { once: true })),
+])) as typeof fetch;
 
 /** A place's position in pixels on the whole map at zoom `z` (Web Mercator, 256-pixel tiles). Pure. */
 export function lonLatToPixel(lon: number, lat: number, z: number): { x: number; y: number } {
@@ -174,45 +183,98 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) paint(x, y, [255, 255, 255], sample(inDot, x, y));
 }
 
+type Spot = { lat: number; lon: number };
+/** Where the Census Bureau's lookup reaches: the US and its islands. */
+const CENSUS_KNOWS = /^(?:US|PR|GU|VI|AS|MP)$/;
+const spotOf = (lat: unknown, lon: unknown): Spot | null => {
+  const at = { lat: Number(lat ?? NaN), lon: Number(lon ?? NaN) };
+  return Number.isFinite(at.lat) && Number.isFinite(at.lon) && Math.abs(at.lat) <= 85 && Math.abs(at.lon) <= 180 ? at : null;
+};
 
-/** Where an address is, from OpenStreetMap's address lookup: the first answer, or why there is none. `not_found` only
- *  when the lookup answered and doesn't know it; turned away is `lookup_403` (its number), no answer `lookup_failed`
- *  (builder item 749: both were kept as "not found", so the site's note hid the cause and it wasn't asked again for a day). */
-export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | { error: string }> {
+interface CensusMatch { matchedAddress?: unknown; coordinates?: { x?: unknown; y?: unknown }; addressComponents?: { zip?: unknown; city?: unknown; state?: unknown; preDirection?: unknown; suffixDirection?: unknown } }
+const WAYS: Record<string, string> = { NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', NORTHEAST: 'NE', NORTHWEST: 'NW', SOUTHEAST: 'SE', SOUTHWEST: 'SW' };
+const wordsOf = (x: unknown) => String(x ?? '').toUpperCase().replace(/\./g, '').split(/[^A-Z0-9-]+/).filter(Boolean);
+const waysIn = (words: string[]) => words.map((w) => WAYS[w] || (/^(?:[NS][EW]?|[EW])$/.test(w) ? w : '')).filter(Boolean);
+const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
+
+/** Is what the lookup found the address that was asked for? It answers with the nearest thing it knows and doesn't
+ *  say so: 200 S Spring St for 200 N Spring St, 300 metres off. The house number, the North or South, East or West
+ *  of the street, and the state must not differ, nor the ZIP code and the town both. Pure. */
+export function sameAddress(m: CensusMatch, address: string): boolean {
+  const parts = address.split(','), c = m?.addressComponents || {}, digits = (w: string) => w.replace(/\D/g, '');
+  const street = wordsOf((parts.length > 2 ? parts.slice(0, -2) : parts.slice(0, 1)).join(' '));
+  const numbers = street.map(digits).filter(Boolean), number = digits(wordsOf(m?.matchedAddress)[0] || '');
+  if (number && numbers.length && !numbers.includes(number)) return false;
+  const asked = waysIn(street);
+  if (asked.length && waysIn([...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)]).some((w) => !asked.includes(w))) return false;
+  const state = parts.length > 1 ? wordsOf(parts[parts.length - 1]).find((w) => /^[A-Z]{2}$/.test(w)) : '';
+  if (state && c.state && String(c.state).toUpperCase() !== state) return false;
+  const zip = zipOf(address), town = parts.length > 2 ? wordsOf(parts[parts.length - 2]).join(' ') : '';
+  return !zip || !c.zip || String(c.zip) === zip || !town || wordsOf(c.city).join(' ') === town;
+}
+
+/** The Census lookup's answer. An address with no East or West in it, where the street has both, comes back
+ *  as two places a mile apart: a pin on the wrong one would send customers there, so that is `several`,
+ *  unless the ZIP code settles it. */
+function censusSpot(answer: { result?: { addressMatches?: unknown } } | null, address: string): Spot | { error: string } {
+  const matches = answer?.result?.addressMatches as CensusMatch[] | undefined;
+  if (!Array.isArray(matches)) return { error: 'lookup_failed' };
+  const all = matches.filter((m) => sameAddress(m, address)), zip = zipOf(address);
+  if (!all.length) return { error: 'not_found' };
+  const inZip = all.filter((m) => zip && String(m?.addressComponents?.zip || '') === zip);
+  const spots = (inZip.length ? inZip : all).map((m) => spotOf(m?.coordinates?.y, m?.coordinates?.x));
+  const first = spots[0];
+  if (!first || spots.some((p) => !p)) return { error: 'lookup_failed' };
+  const metres = (p: Spot) => Math.hypot(p.lat - first.lat, (p.lon - first.lon) * Math.cos(first.lat * Math.PI / 180)) * 111_320;
+  return spots.some((p) => metres(p!) > 150) ? { error: 'several' } : first;   // both sides of one street are one place
+}
+
+/** Where an address is, or why that isn't known. A US address is looked up with the US Census Bureau's free lookup,
+ *  sent the address and nothing else; any other with OpenStreetMap's, which refuses our server (builder item 749:
+ *  the live note, Dec 21, said lookup_403). `not_found` only when the lookup answered and doesn't know the address;
+ *  `several` when it fits two places; turned away is `lookup_403` (its number), no answer `lookup_failed`. */
+export async function findAddress(address: string, fetcher: typeof fetch = guarded, country = ''): Promise<Spot | { error: string }> {
   const q = String(address || '').replace(/\s+/g, ' ').trim().slice(0, 300);
   if (!q) return { error: 'not_found' };
-  // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there
-  const cc = /^[a-z]{2}$/i.test(String(country || '').trim()) ? `&countrycodes=${String(country).trim().toLowerCase()}` : '';
+  // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there. None named is the US (lib/serializer.ts)
+  const cc = String(country || 'US').trim().toUpperCase(), census = CENSUS_KNOWS.test(cc);
+  const ask = census
+    ? `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&format=json`
+    : `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${/^[A-Z]{2}$/.test(cc) ? `&countrycodes=${cc.toLowerCase()}` : ''}&q=${encodeURIComponent(q)}`;
   try {
-    const r = await fetcher(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${cc}&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { error: `lookup_${r.status}` }; }
+    const r = await fetcher(ask, { headers: { 'User-Agent': census ? WHO : UA, Accept: 'application/json' }, signal: AbortSignal.timeout(LIMIT_MS) });
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => {});
+      // the Census lookup answers 400 to an address it can't read, one past 100 letters: asking again wouldn't help
+      return { error: census && r.status === 400 ? 'not_found' : `lookup_${r.status}` };
+    }
     const j = await r.json().catch(() => null);
-    if (!Array.isArray(j)) return { error: 'lookup_failed' };
-    const hit = j[0];
-    const lat = Number(hit?.lat), lon = Number(hit?.lon);
-    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : { error: 'not_found' };
+    if (census) return censusSpot(j, q);
+    return Array.isArray(j) ? spotOf(j[0]?.lat, j[0]?.lon) || { error: 'not_found' } : { error: 'lookup_failed' };
   } catch { return { error: 'lookup_failed' }; }
 }
 
 /** The map picture for an address: found, its tiles fetched (three at a time, 8 seconds each,
- *  2 MB at most each), put together with the pin, as a PNG. An error in words when it can't be. */
-export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
+ *  2 MB at most each), put together with the pin, as a PNG. When it can't be, why: the lookup's reason, or
+ *  the tiles' the same way (`tiles_403` refused, `tiles_failed` no answer, `tiles` not a picture). */
+export async function drawPlaceMap(address: string, fetcher: typeof fetch = guarded, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
   const at = await findAddress(address, fetcher, country);
   if ('error' in at) return at;
   const frame = mapFrame(at.lon, at.lat);
   const got: Array<{ width: number; height: number; rgba: Uint8Array } | null> = new Array(frame.tiles.length).fill(null);
-  for (let i = 0; i < frame.tiles.length; i += 3) {
+  let why = '';   // once one is refused or doesn't come, the rest aren't asked for
+  for (let i = 0; i < frame.tiles.length && !why; i += 3) {
     await Promise.all(frame.tiles.slice(i, i + 3).map(async (t, j) => {
       try {
-        const r = await fetcher(`https://tile.openstreetmap.org/${MAP_ZOOM}/${t.x}/${t.y}.png`, { headers: { 'User-Agent': UA, Accept: 'image/png' }, signal: AbortSignal.timeout(8000) });
-        if (!r.ok) { await r.body?.cancel().catch(() => {}); return; }
+        const r = await fetcher(`https://tile.openstreetmap.org/${MAP_ZOOM}/${t.x}/${t.y}.png`, { headers: { 'User-Agent': UA, Accept: 'image/png' }, signal: AbortSignal.timeout(LIMIT_MS) });
+        if (!r.ok) { why = `tiles_${r.status}`; await r.body?.cancel().catch(() => {}); return; }
         const b = new Uint8Array(await r.arrayBuffer());
         if (b.length <= 2 * 1024 * 1024) got[i + j] = await decodePng(b);
-      } catch { /* a tile that doesn't come is left plain */ }
+      } catch { why ||= 'tiles_failed'; }
     }));
   }
   // PR 703 review S5: every tile, or none kept: a half-grey map was saved once and never drawn again
-  if (got.some((t) => !t)) return { error: 'tiles' };
+  if (got.some((t) => !t)) return { error: why || 'tiles' };
   const { encodePng } = await import('./icon_png.ts');   // loaded only when a map is drawn (the cold start budget)
   return { png: await encodePng(MAP_W, MAP_H, composeMap(frame, got)), lat: at.lat, lon: at.lon };
 }

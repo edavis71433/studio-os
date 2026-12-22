@@ -15,6 +15,7 @@ import { serializeDraft, draftSectionHtml } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { previewUrlMap } from '../lib/media.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
+import { placeMapAddress } from '../lib/place_map_core.ts';   // builder item 749 (the small pure part)
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
@@ -82,6 +83,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   let snapshot: Snapshot, mediaManifest: any[];
   let blockers = 0, warnings = 0;
   let ownName: string | null = null;   // the draft's real name, for the badge, before any sample words
+  let mapWhy: Promise<string> | null = null;   // builder item 749: a draft with an address and no map of it says why
 
   const loaded = await loadSnapshotFor(site, version, publishId, launchId, scheduledId);
   if (loaded && 'error' in loaded) return json({ error: loaded.error, message: loaded.message }, loaded.status, cors);
@@ -93,9 +95,11 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     ({ snapshot, mediaManifest } = await serializeDraft(site.id, t.manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now, keepEmpty: true }));
     // builder item 749: the map of the business's address is drawn once, after this answer, while it
     // has none (only on the live server: a test or a local run never reaches out to the map's source)
-    if (!snapshot.content?.settings?.place_map && (globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) {
-      const { placeMapAddress, ensurePlaceMap } = await import('../lib/place_map.ts');
-      if (placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0])) runAfterResponse(ensurePlaceMap(site.id));
+    const address = snapshot.content?.settings?.place_map ? '' : placeMapAddress(snapshot.content?.locations?.[0] as Parameters<typeof placeMapAddress>[0]);
+    if (address) {
+      const { ensurePlaceMap, mapWhyTag } = await import('../lib/place_map.ts');
+      mapWhy = mapWhyTag(site.id, address);   // read while the page is drawn
+      if ((globalThis as { EdgeRuntime?: unknown }).EdgeRuntime) runAfterResponse(ensurePlaceMap(site.id));
     }
     // preview is allowed while INVALID — clients need to see drafts — but blockers ride along in headers
     const v = validateSnapshot(snapshot, t.manifest);
@@ -174,6 +178,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     }
     html = injectPreviewBadge(html!, bizName, what);
   }
+  if (mapWhy) { const tag = await mapWhy; html = html!.replace('</head>', () => `${tag}</head>`); }
 
   return new Response(html, {
     status: 200,

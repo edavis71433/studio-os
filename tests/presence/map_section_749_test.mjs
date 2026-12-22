@@ -2,8 +2,8 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/map_section_749_test.mjs
 //
 // The Contact page had no map and a Map section showed one only from the owner's own picture. Now
-// the server draws the map of the business's address once (OpenStreetMap's address lookup and
-// tiles, played here by a stand-in fetch), keeps it in Files, and the Contact page and any Map
+// the server draws the map of the business's address once (the Census Bureau's address lookup and
+// OpenStreetMap's tiles, played here by a stand-in fetch), keeps it in Files, and the Contact page and any Map
 // section without a picture show it, with Directions and OpenStreetMap's credit. Published pages
 // still load nothing from another company. Every business here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -22,6 +22,10 @@ const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
 const IMG = { alt: 'Map of 123 Olive Ave, Burbank, CA 91502', variants: { w400: '/img/map-400.webp', w800: '/img/map-800.webp' }, width: 800, height: 450 };
 const PLACE = { name: 'Bread & Butter', address: '123 Olive Ave, Burbank, CA 91502' };
+// the lookup's answer, in its own shape (map_lookup_749_test.mjs holds the lookup itself)
+const CENSUS = 'https://geocoding.geo.census.gov/';
+const found = (lat, lon) => new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: lon, y: lat }, addressComponents: { zip: '91502' } }] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const nowhere = () => new Response(JSON.stringify({ result: { addressMatches: [] } }), { status: 200 });
 const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks), () => null, ctx.place ? { hasPlace: true } : undefined), { esc, attr, safeHref, ...ctx }).map((x) => x.html).join('');
 
 // ═══ the section: no picture of its own shows the business's map, with Directions and the credit ═══
@@ -90,7 +94,7 @@ else {
   const asked = [];
   const fetcher = async (url, init = {}) => {
     const u = String(url); asked.push({ u, ua: init?.headers?.['User-Agent'] || '' });
-    if (u.startsWith('https://nominatim.openstreetmap.org/search')) return new Response(JSON.stringify([{ lat: '34.1808', lon: '-118.3089' }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.startsWith(CENSUS)) return found(34.1808, -118.3089);
     if (u.startsWith('https://tile.openstreetmap.org/16/')) return new Response(png, { status: 200, headers: { 'Content-Type': 'image/png' } });
     return new Response('no', { status: 404 });
   };
@@ -99,21 +103,21 @@ else {
   const px = (x, y) => (pic ? Array.from(pic.rgba.subarray((y * 768 + x) * 4, (y * 768 + x) * 4 + 3)) : null);
   const red = px(384, 182), dot = px(384, 191);
   ok('the map is drawn: 768 by 432, the red pin over the spot, a white dot in its head', !!pic && pic.width === 768 && pic.height === 432 && red[0] > 180 && red[1] < 120 && dot[0] > 240 && dot[1] > 240, JSON.stringify({ red, dot }));
-  ok('one address lookup and the tiles, each saying who asks', asked.filter((a) => /nominatim/.test(a.u)).length === 1 && asked.filter((a) => /tile\.openstreetmap/.test(a.u)).length === f.tiles.length && asked.every((a) => /StudioOS-Map/.test(a.ua)), JSON.stringify(asked.length));
-  ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('nowhere at all', async () => new Response('[]', { status: 200 }))).error === 'not_found');
+  ok('one address lookup and the tiles, each saying who asks', asked.filter((a) => a.u.startsWith(CENSUS)).length === 1 && asked.filter((a) => /tile\.openstreetmap/.test(a.u)).length === f.tiles.length && asked.every((a) => /StudioOS-Map/.test(a.ua)), JSON.stringify(asked.length));
+  ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('nowhere at all', async () => nowhere())).error === 'not_found');
   // a live site's own note, Dec 21: a lookup the map service turned away was kept as "not found", and left for a day
   const why = async (answer) => (await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', answer)).error;
   ok('a lookup the map service turns away is kept as that, with its number, never as "not found"', (await why(async () => new Response('Access blocked', { status: 403 }))) === 'lookup_403' && (await why(async () => new Response('', { status: 429 }))) === 'lookup_429');
   ok('…and one that gets no answer, or one it can’t read, as that', (await why(async () => { throw new TypeError('down'); })) === 'lookup_failed' && (await why(async () => new Response('<html>', { status: 200 }))) === 'lookup_failed');
   const due = (reason, minutes) => PM.placeMapDue({ address: '123 Olive Ave', failed_at: '2026-12-21T20:00:00Z', reason }, '123 Olive Ave', Date.parse('2026-12-21T20:00:00Z') + minutes * 60000);
-  ok('…so it’s asked again after an hour, not a day; an address the map doesn’t know still waits the day', !due('lookup_403', 59) && due('lookup_403', 60) && due('lookup_failed', 60) && !due('not_found', 60) && !due('tiles', 60) && due('not_found', 24 * 60));
-  // PR 703 review S4, S5: the country goes with the lookup; a tile that doesn't come keeps no map
+  ok('…so it’s asked again after an hour, not a day; an address the map doesn’t know still waits the day', !due('lookup_429', 59) && due('lookup_429', 60) && due('lookup_failed', 60) && !due('not_found', 60) && !due('tiles', 60) && due('not_found', 24 * 60));
+  // PR 703 review S4, S5: the country goes with OpenStreetMap's lookup (outside the US); a tile that doesn't come keeps no map
   let lookupUrl = '';
-  await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', async (url, init) => { if (/nominatim/.test(String(url))) lookupUrl = String(url); return fetcher(url, init); }, 'US');
-  ok('S4: the lookup names the location’s country', /&countrycodes=us&/.test(lookupUrl), lookupUrl);
+  await MP.drawPlaceMap('123 Queen St W, Toronto, ON M5H 2M9', async (url, init) => { if (/nominatim/.test(String(url))) { lookupUrl = String(url); return new Response(JSON.stringify([{ lat: '43.65', lon: '-79.38' }]), { status: 200 }); } return fetcher(url, init); }, 'CA');
+  ok('S4: the lookup names the location’s country', /&countrycodes=ca&/.test(lookupUrl), lookupUrl);
   let n = 0;
   const gap = await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', async (url, init) => (/tile\./.test(String(url)) && ++n === 2 ? new Response('', { status: 503 }) : fetcher(url, init)));
-  ok('S5: with one tile missing, no half-grey map is made (it is tried again later)', gap.error === 'tiles', JSON.stringify(Object.keys(gap)));
+  ok('S5: with one tile missing, no half-grey map is made (it is tried again later)', !gap.png && gap.error === 'tiles_503', JSON.stringify(gap.error || Object.keys(gap)));
 }
 
 // ═══ kept: drawn once per address, in Files, and the draft reads it ═══
@@ -129,7 +133,7 @@ else {
   };
   const tile = await encodePng(256, 256, new Uint8Array(256 * 256 * 4).fill(230));
   let lookups = 0, tilesDown = false;
-  const fetcher = async (url) => { const u = String(url); if (/nominatim/.test(u)) { lookups++; return new Response(JSON.stringify([{ lat: '34.18', lon: '-118.31' }]), { status: 200 }); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
+  const fetcher = async (url) => { const u = String(url); if (u.startsWith(CENSUS)) { lookups++; return found(34.18, -118.31); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
   const loc = { site_id: SITE, address_line1: '123 Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: '2026-01-01T00:00:00Z' };
   db.reset({ presence_locations: [loc], presence_media: [], presence_sales_templates: [], presence_sites: [{ id: SITE, client_id: 'c1', template_slug: 'aurora', template_version: '1.0.0' }] });
   const now = Date.parse('2026-12-13T20:00:00Z');
@@ -143,7 +147,7 @@ else {
   tilesDown = true;
   ok('a new address draws a new map; one that fails is noted', (await PM.ensurePlaceMap(SITE, now + 120_000, fetcher)) === 'failed' && !!note()?.failed_at);
   tilesDown = false;
-  ok('…and is tried again a day later, not before', (await PM.ensurePlaceMap(SITE, now + 3600_000, fetcher)) === 'kept' && (await PM.ensurePlaceMap(SITE, now + 25 * 3600_000, fetcher)) === 'drawn');
+  ok('…and is tried again an hour later, not before (the map’s own pictures were refused, which says nothing of the address)', note()?.reason === 'tiles_503' && (await PM.ensurePlaceMap(SITE, now + 60 * 60_000, fetcher)) === 'kept' && (await PM.ensurePlaceMap(SITE, now + 62 * 60_000, fetcher)) === 'drawn');
   // the owner deleted the map in Files: that address isn't drawn again
   for (const m of db.tables.presence_media) m.deleted_at = '2026-12-14T00:00:00Z';
   db.tables.presence_sales_templates.forEach((r) => { if (r.name === RESERVED_NAMES.placeMap) r.body = JSON.stringify({ address: '9 Elm St, Burbank, CA 91502' }); });
