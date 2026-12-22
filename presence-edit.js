@@ -3623,7 +3623,7 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
     sub.appendChild(el("div", "hint", S.isStudio ? "For any other tool, name it for this site below, then choose it here." : "For any other tool, ask your studio. Once they add it, you choose it here."));
   }
   if (blk.url && !was && !tools.some((t) => linkSite(t.url) === linkSite(blk.url))) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
-  const intro = stkField(sub, "A short line (optional)", stkInput(blk.intro, 300, "Pick a table for tonight."));
+  const intro = stkField(sub, "A short line (optional)", stkInput(blk.intro, 300, "Shows above the button"));
   intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
   const btn = stkField(sub, "Words on the button (optional)", stkInput(blk.button, 40));
   btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
@@ -4116,6 +4116,7 @@ function renderCellBlockEditor(cb, save, host, now) {   // now(): the component 
   const taCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box;margin-bottom:6px";
   const t = cb.type;
   if (t === "video") {
+    host.classList.add("vid-cell");
     const u = stkField(host, "Video link", stkInput(cb.url, 2000, "https://www.youtube.com/watch?v=…"));
     const commit = (over) => save({ type: "video", url: link(), caption: cap.value.trim() || undefined, ...over });
     const link = videoLinkBox(u, () => commit());

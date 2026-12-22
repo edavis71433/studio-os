@@ -2962,10 +2962,12 @@ textarea.stk-in{line-height:1.55;resize:vertical}
    (tests/presence/colour_literals_test.mjs counts the inline ones) */
 .f554-in{display:block;width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin:6px 0;box-sizing:border-box;background:var(--card,#fff);color:inherit}
 /* builder item 290: the line under a link box: what the link does, or why it can't go there */
-.paste-say{margin:0}.paste-say:empty,.map-why:empty{display:none}
+.ins-field>.paste-say{margin:0}.paste-say:empty,.map-why:empty{display:none}
+#settingsPanel[data-mode="section"] #blocksCard .paste-say{margin-top:-10px}   /* right under its own box, whose margin the panel sets */
 #settingsPanel #blocksCard .paste-say.no{color:var(--dds-bad,#b3261e)}
 .ins-field>.f554-in{margin:0}
 .stk-photo>span:empty{display:none}.vid-cover>.ins-lbl{color:var(--ink-3)}
+.vid-cell{display:flex;flex-direction:column;gap:12px;margin-bottom:10px}
 .f554-in.f554-sm{padding:5px 6px;font-size:12px;margin:4px 0 0}
 .f554-btn{font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;color:inherit;cursor:pointer}
 .f554-row{display:flex;align-items:center;gap:8px;margin-top:6px}
