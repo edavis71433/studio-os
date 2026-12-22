@@ -64,7 +64,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname === '/rest/v1/rpc/presence_ai_meter') { meter.push(JSON.parse(String(init.body))); return reply(null); }
   if (u.pathname.startsWith('/rest/v1/rpc/rate_hit')) return reply(hourly);
   if (u.pathname === '/rest/v1/rpc/presence_media_usage') return reply([]);
-  return pg(url, init);
+  // the real database's own refusals come with a code; the stand-in's have none
+  const r = await pg(url, init);
+  return r.status === 500 ? reply({ code: 'XX000', details: null, hint: null, message: 'boom' }, 500) : r;
 };
 
 const P = '../../supabase/functions/presence';
@@ -601,12 +603,12 @@ for (const mode of ['down', 'busy', 'limit']) {
 }
 // The database gives up on a slow answer after its time limit, and the write may have landed by then.
 // `landed`: it did its work and only the answer was lost. `reads` too: nothing answers at all.
-// `gateway`: its own error page comes in place of the database's answer
+// `gateway`: its own error page comes in place of the database's answer, or its own plain 500
 const silent = (table, times, { landed = false, reads = false, gateway = false } = {}) => {
   const was = globalThis.fetch, seen = { writes: 0, reads: 0 };
   globalThis.fetch = async (url, init = {}) => {
     const method = (init.method || 'GET').toUpperCase(), hit = String(url).includes(`/${table}?`);
-    if (hit && method === 'PATCH') { seen.writes++; if (times-- > 0) { if (landed) await was(url, init); if (gateway) return new Response('<html><body><h1>504 Gateway Time-out</h1></body></html>', { status: 504 }); throw new DOMException('Signal timed out.', 'TimeoutError'); } }
+    if (hit && method === 'PATCH') { seen.writes++; if (times-- > 0) { if (landed) await was(url, init); if (gateway) return gateway === 500 ? reply({ message: 'An unexpected error occurred', request_id: 'x1' }, 500) : new Response('<html><body><h1>504 Gateway Time-out</h1></body></html>', { status: 504 }); throw new DOMException('Signal timed out.', 'TimeoutError'); } }
     else if (hit && reads && method === 'GET' && seen.writes) { seen.reads++; throw new DOMException('Signal timed out.', 'TimeoutError'); }
     return was(url, init);
   };
@@ -643,6 +645,9 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   fresh(); const door = silent('presence_media', 1, { gateway: true });
   const shut = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }]); door.back();
   ok('…and so it goes for a gateway’s error page, which isn’t the database’s word', left(shut, NAMED)?.reason === 'no_answer' && /may not have saved/.test(shut.json?.message || ''), JSON.stringify(shut.json));
+  fresh(); const bare = silent('presence_media', 1, { gateway: 500 });
+  const five = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }]); bare.back();
+  ok('…or its plain 500 (was: “Nothing was changed”)', left(five, NAMED)?.reason === 'no_answer' && /may not have saved/.test(five.json?.message || '') && !/Nothing was changed/.test(JSON.stringify(five.json)), JSON.stringify(five.json));
   fresh(); db.failMethod.set('presence_media', 'PATCH');
   const no = await save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'person' }]); db.failMethod.delete('presence_media');
   ok('…but one the database turned down didn’t save, and that is what it says', left(no, NAMED)?.reason === 'failed' && no.status === 502, JSON.stringify(no.json));
@@ -798,9 +803,11 @@ const meanwhile = async (id, change, items) => {
   fresh(stockInPost); let slow = silent('presence_media', 1, { landed: true });
   const lost = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
   ok('…and when the photo’s own answer is lost, but the words landed, the post follows all the same', lost.status === 200 && lost.json?.data?.asset?.alt_text === 'A red barber chair' && post().body_md === line('A red barber chair', INPOST) && eventsFor(INPOST).length === 1, `${JSON.stringify(lost).slice(0, 300)} ${post().body_md}`);
-  fresh(stockInPost); slow = silent('presence_media', 1, { landed: true, gateway: true });
-  const page = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
-  ok('…a gateway’s error page in its place too (was: “That file isn’t here”)', page.status === 200 && post().body_md === line('A red barber chair', INPOST), JSON.stringify(page).slice(0, 200));
+  for (const gateway of [true, 500]) {
+    fresh(stockInPost); slow = silent('presence_media', 1, { landed: true, gateway });
+    const page = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
+    ok(`…a gateway’s ${gateway === 500 ? 'plain 500' : 'error page'} in its place too (was: “That file isn’t here”)`, page.status === 200 && post().body_md === line('A red barber chair', INPOST), JSON.stringify(page).slice(0, 200));
+  }
   fresh(stockInPost); slow = silent('presence_media', 1);
   const never = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
   ok('…one that didn’t land is still an error, and nothing else moved', !!never.threw && row(INPOST).alt_text === CAPTION && post().body_md === line(CAPTION, INPOST) && !eventsFor(INPOST).length, JSON.stringify(never).slice(0, 200));

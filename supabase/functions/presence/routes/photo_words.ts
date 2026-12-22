@@ -228,7 +228,7 @@ const unthrown = (asked: ReturnType<typeof svc>) => asked.catch((e) => ({ ok: fa
 const patched = async (path: string, change: Record<string, unknown>): Promise<'done' | 'moved' | 'failed' | 'silent'> => {
   const r = await unthrown(svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(change) }));
   if (r.ok) return !Array.isArray(r.json) ? 'silent' : r.json.length ? 'done' : 'moved';
-  return !r.status || (r.status > 500 && typeof r.json?.code !== 'string') ? 'silent' : 'failed';
+  return !r.status || (r.status >= 500 && typeof r.json?.code !== 'string') ? 'silent' : 'failed';
 };
 /** One row as it is now; undefined when it has gone, null when no answer came. */
 const rowNow = async (path: string): Promise<Record<string, unknown> | undefined | null> => {

@@ -104,6 +104,9 @@
       return (one ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]) + (maybe ? ' may still have' : one ? ' still has' : ' still have') + ' the old words in the ' + (one ? 'post itself. ' : 'posts themselves. ') + (maybe ? 'Check' : 'Change') + (one && maybe ? ' it' : ' them') + ' there.';
     }
     var typed = function (r) { return r.box ? clean(r.box.value) : ''; };
+    /** Is it a person's own words that wait to be put back, not a draft? Then those are the ones to give back, however many
+        drafts come after them, or somebody else's words. */
+    var ownWait = function (r) { return !!r.before && r.drafts.indexOf(r.before) < 0; };
     /** What Save would send: words for a photo that needs them, or changed words for one that has some. After a Save
         nobody answered (`sent`), the words it had are a change too: the ones sent may be on the site by now. */
     var unsaved = function () { return rows.filter(function (r) { var t = typed(r); return !r.skip && !r.shut && t && (r.p.needs || r.sent.length || t !== clean(r.p.words)); }); };
@@ -230,9 +233,7 @@
         var words = got.get(r.p.id), was = clean(r.at); r.busy = false; r.bad = false;
         if (words && r.box.value !== r.at) { r.drafts.push(words); r.said = 'You were typing, so your words stayed.'; }
         else if (words) {
-          // their own words are the ones to give back, however many drafts come after them, or somebody else's words
-          var theirs = r.before && r.drafts.indexOf(r.before) < 0;
-          if (!theirs || (was && r.drafts.indexOf(was) < 0 && was !== clean(r.p.words))) r.before = was;
+          if (!ownWait(r) || (was && r.drafts.indexOf(was) < 0 && was !== clean(r.p.words))) r.before = was;
           took.push(r); r.drafts.push(words); r.box.value = words;
         } else if (res.ok) {
           var no = miss.get(r.p.id) || {}; none++; r.bad = true;
@@ -318,11 +319,12 @@
           left++; maybe = maybe || one.reason === 'no_answer'; if (one.reason !== 'no_answer') unsure.delete(one.id); r.said = one.message || 'This one didn’t save. Press Save again.'; r.bad = true;
           if (one.reason === 'not_here') { rows = rows.filter(function (other) { return other !== r; }); r.edit.hidden = true; r.now.textContent = r.said; }
           // someone else wrote words for it: theirs stay however often Save is pressed, and what was in the box is a press away
-          if (one.words) { r.sent = []; r.before = typed(r); r.p.words = one.words; r.p.needs = false; r.p.kind = 'described'; r.p.why = ''; r.box.value = clean(one.words); r.shut = true; }
+          if (one.words) { r.sent = []; if (!ownWait(r) || r.drafts.indexOf(typed(r)) < 0) r.before = typed(r); r.p.words = one.words; r.p.needs = false; r.p.kind = 'described'; r.p.why = ''; r.box.value = clean(one.words); r.shut = true; }
         });
         // turned away at the door (signed out, the site moved on): nothing was saved, and nobody need wonder
         if (!(res.status >= 400 && res.status < 500)) unsure.forEach(function (words, id) { var r = by.get(id); r.sent = r.sent.concat(words).slice(-5); r.maybe = r.owes.length > 0; });
-        if (!res.ok) fail = res;
+        // an answer that can't be read, or leaves a photo out, is no answer
+        if (!res.ok || (v.saved || []).length + (v.left || []).length < items.length) fail = res;
       }
       saving = false; if (closed) return;
       todo.forEach(function (r) { r.box.readOnly = false; }); rows.forEach(paintRow); paint();

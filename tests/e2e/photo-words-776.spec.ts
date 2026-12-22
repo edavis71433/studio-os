@@ -507,6 +507,17 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
     await inRow(page, 4, 'Put my words back').click();
     await expect(box(page, 4)).toHaveValue('Our own counter');
+    // …and when it is a draft over their own words that somebody else's took the place of
+    s.onSave = () => ({ body: { data: { saved: [], left: [{ id: HOLD.id, reason: 'changed', message: 'Someone changed this photo’s description a moment ago, so theirs was kept.', words: 'The shop window at night' }] } } });
+    await inRow(page, 4, 'Skip').click();
+    await inRow(page, 1, 'Leave it as it was').click();
+    await box(page, 2).fill('Our own two barbers');
+    await inRow(page, 2, 'Write again').click();
+    await expect(box(page, 2)).toHaveValue(DRAFT[HOLD.id]);
+    await press(page, 'Save 1 description');
+    await expect(row(page, 2)).toContainText('“The shop window at night”');
+    await inRow(page, 2, 'Put my words back').click();
+    await expect(box(page, 2)).toHaveValue('Our own two barbers');
   });
 
   test('after a Save nobody answered, no line on the screen says more than anyone knows', async ({ page }) => {
@@ -574,6 +585,19 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await press(page, 'Save 5 descriptions');
     await expect(foot(page)).toHaveText('Saved 5 descriptions. They go live the next time this site is published.');
     expect(s.saves.map((x) => (x.items || []).length)).toEqual([25, 5, 5, 5, 5]);
+  });
+
+  test('a Save whose answer can’t be read is one nobody answered', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = (_sent, n) => (n === 1 ? { body: {} } : null);
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Press Save again in a minute.');
+    await expect(row(page, 1)).toContainText('Before the last Save: “IMG_2034”');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+    expect(s.saves[1]).toEqual({ items: [{ id: NAMED.id, words: 'Three black barber chairs', was: 'IMG_2034', by: 'person' }] });
   });
 
   test('a photo the database never answered about may have saved, and is said that way', async ({ page }) => {

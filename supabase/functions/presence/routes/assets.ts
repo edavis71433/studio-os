@@ -821,7 +821,7 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
   // builder item 776: with no word from the database, new words may have landed. Pressed again they'd be the same, and a post would keep the old ones for good
   const landed = async () => { const now = patch.alt_text ? await loadAsset(site.id, id).catch(() => null) : null; return now && now.alt_text === patch.alt_text ? { ok: true, status: 200, json: [now], text: '' } : null; };
   const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) })
-    .then(async (w) => (w.status > 500 && await landed()) || w, async (e) => { const w = await landed(); if (w) return w; throw e; });
+    .then(async (w) => (w.status >= 500 && await landed()) || w, async (e) => { const w = await landed(); if (w) return w; throw e; });
   // pre-0131 database: say so, instead of a generic "isn't here" for a file that is
   if (!r.ok && 'client_private' in patch && missingColumnSignal(r.json, r.text, 'client_private')) return json({ error: 'needs_migration', message: 'Private files need the 0131 database update first — nothing was changed.' }, 503, cors);
   if (!(r.ok && arr(r)[0])) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
