@@ -1300,7 +1300,8 @@ function closeDetail(){
   // Tab into its invisible buttons. Safe: openDetail always re-renders innerHTML.
   $('panel').innerHTML='';
 }
-const cameraName=(t)=>/^(img|dsc[nf]?|pxl|mvimg|dji|gopr|screenshot|screen shot|whatsapp image|photo|image|picture)[\s_.-]*\d[\w\s.:()-]*$/i.test(t)||/^\d[\d_.\s-]{5,}$/.test(t);
+// what a phone or a camera calls a photo: IMG_4021, IMG_E4021 once edited, "image" from an iPhone's camera, a date, a long code
+const cameraName=(t)=>/^(img|dsc[nf]?|pxl|mvimg|dji|gopr|screenshot|screen shot|whatsapp image|photo|image|picture|fullsizerender)[\s_.-]*(e?\d[\w\s.:()-]*)?$/i.test(t)||/^(\d[\d_.\s-]{5,}|[\da-f]{8}(-[\da-f]{4,12}){4})$/i.test(t);
 const titleOf=(a)=>String((a.metadata&&a.metadata.title)||'').trim();
 function stillFileName(a){
   const alt=String(a.alt_text||'').trim(),title=titleOf(a);
@@ -1970,9 +1971,9 @@ $('replacer').onchange=async(e)=>{
 };
 async function replaceWith(old,file){
   const isDoc=file.type==='application/pdf';const dims=await dimsOf(file);
-  // builder item 854: a photo still under its old file name takes the new one's; words someone wrote stay, and the panel says to check them
+  // builder item 854: a photo still under its old file name takes the new one's, unless a camera gave it; words someone wrote stay. The panel says to check what stayed
   const fresh=String(file.name||'').replace(/\.[a-z0-9]+$/i,'').trim(),title=titleOf(old);
-  const describe=!isDoc&&fresh.length>=3&&stillFileName(old),rename=describe&&(!title||cameraName(title)||title.toLowerCase()===String(old.alt_text).trim().toLowerCase());
+  const describe=!isDoc&&fresh.length>=3&&!cameraName(fresh)&&stillFileName(old),rename=describe&&(!title||cameraName(title)||title.toLowerCase()===String(old.alt_text).trim().toLowerCase());
   const alt=isDoc?old.name:(describe?fresh:old.alt_text||old.name);
   const up=await api('/media/upload-url','POST',{mime:file.type,bytes:file.size,alt_text:alt,width:dims.width,height:dims.height,content_hash:(await fileHash(file))||undefined});
   if(!up.ok){toast((up.body&&up.body.message)||'Upload could not start','err');return;}

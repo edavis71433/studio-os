@@ -125,6 +125,21 @@ test.describe('builder 854: Replace in Files, and its undo, stay on the file', (
     await expect.poll(() => marked(page)).toEqual([id(9)]);
     expect(s.names).toEqual([]);
   });
+
+  test('a camera’s name takes the place of nothing, and says less than the old one', async ({ page }) => {
+    const s = await open(page, file(2, 'Front window'));
+    await replaceWith(page, 'IMG_4021.png');
+    const panel = page.locator('#panel');
+    await expect.poll(() => marked(page)).toEqual([id(9)]);
+    await expect(panel.locator('.ptitle')).toHaveText('Front window');
+    await expect(panel.locator('#f-alt')).toHaveValue('Front window');
+    await expect(panel).toContainText('It kept the old file’s name and description. If it shows something else now, change them here.');
+    expect([s.uploads[0].alt_text, s.names]).toEqual(['Front window', []]);
+    // what phones and cameras call a photo, and names that only look a little like it
+    const camera = (names: string[]) => page.evaluate((l) => l.filter((n) => (0, eval)('cameraName')(n)), names);
+    const THEIRS = ['IMG_4021', 'IMG_E4021', 'IMG-20261221-WA0001', 'DSC_0042', 'DSC00042', 'PXL_20261221_101010', 'Screenshot 2026-12-21 at 9.41.00 AM', '20261221_101010', 'image', 'FullSizeRender', '3F2504E0-4F89-11D3-9A0C-0305E82C3301'];
+    expect(await camera([...THEIRS, 'Front window', 'Photo of the front window', 'Imagine', 'Picture frames', 'Images for spring', 'logo-v2'])).toEqual(THEIRS);
+  });
 });
 
 test.describe('builder 854: a date typed into Until', () => {
@@ -258,6 +273,13 @@ test.describe('builder 854: Layers calls a section by its heading', () => {
     // the Notes list names them the same way
     await page.evaluate(() => (window as any).closeTrayPanel());
     expect(await page.evaluate(() => [0, 1, 2].map((i) => (window as any).dcBlockName(i)))).toEqual(['Our story', 'Text box', 'Come and see us']);
+  });
+  test('and so do the ones under "Not on the page now"', async ({ page }) => {
+    const gone = { show_until: '2020-12-25T23:59:59.999Z' }, blocks = [...BLOCKS, { type: 'richtext', title: 'Our story', body: 'We began in 2011.', ...gone }, { type: 'richtext', body: 'No heading here.', ...gone }, { type: 'stack', items: [{ kind: 'heading', text: 'Come and see us' }], ...gone }];
+    await mountCanvas(page, { settings: { blocks, section_meta: META } });
+    await page.evaluate(() => (window as any).openTrayPanel('contents'));
+    await expect(page.locator('#designTreeList')).toContainText('Not on the page now');
+    await expect(page.locator('#designTreeList .dc-tree-row.off .dc-tree-name')).toHaveText(['Our story', 'Text box', 'Come and see us']);
   });
 });
 

@@ -10648,10 +10648,10 @@ function dcTreeOffRows(host, main) {
   if (!off.length) return;
   host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Not on the page now"));
   off.forEach(({ b, bi, why }) => {
-    const def = BLOCK_DEFS.find((x) => x.type === b.type), row = el("div", "dc-tree-row block under-page off");
+    const row = el("div", "dc-tree-row block under-page off");
     const go = el("button", "dc-tree-main"); go.type = "button"; go.title = "Open its settings";
     go.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: trayIcon(b.type) }));
-    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", (def && def.name) || b.type || "Section")); txt.appendChild(el("span", "dc-tree-meta", why));
+    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", blockHeading(b) || blockKind(b))); txt.appendChild(el("span", "dc-tree-meta", why));   // builder item 854: by its heading, as the rows above
     go.appendChild(txt); go.addEventListener("click", () => eeEditBlock(bi, b.show_from || b.show_until ? "when" : "content"));
     row.appendChild(go); host.appendChild(row);
   });
