@@ -256,7 +256,7 @@ test.describe('builder 873: small slips in the workspace', () => {
     const said: Array<[string, string, string]> = await page.evaluate((kinds) => kinds.map((k) => { const w = (0, eval)(`S.settings.industry_key = ${JSON.stringify(k)}; vocabWords()`); return [k, w.example, w.catHint]; }), allIndustryKeys());
     expect(said.length).toBeGreaterThan(40);
     expect(said.filter(([, example]) => /leak/i.test(example)).map(([k]) => k)).toEqual(['home_services', 'plumber']);
-    // a group's hint is the trade's too: only trades that repair or install say so
+    // the hint for a new group: only trades that repair or install are offered "Repairs, Installations…"
     expect(said.filter(([, , hint]) => /Installations/.test(hint)).map(([k]) => k)).toEqual(['home_services', 'plumber', 'hvac', 'electrician', 'contractor', 'roofing']);
     expect(said.filter(([, example, hint]) => !/ …… /.test(example) || !/…$/.test(hint)).map(([k]) => k)).toEqual([]);
   });

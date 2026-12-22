@@ -11599,23 +11599,21 @@ const OFFER_WORDS = {
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
   generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "First visit …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
-// Builder item 873: the empty page's example, and the hint for a new group, are the trade's own: they were a
-// plumber's for every business that sells services, a barber's too. A trade not named here has the plain ones above.
-const OFFER_FIXES = "Repairs, Installations, Maintenance…", OFFER_LEAK = ["Leak repair …… from $95", OFFER_FIXES];
+// Builder item 873: the empty page's example is the trade's own. It was a plumber's for every business that sells
+// services, a barber's too. A trade not named here has the plain one above.
 const OFFER_EXAMPLES = {
-  home_services: OFFER_LEAK, plumber: OFFER_LEAK, hvac: ["AC tune-up …… from $89", OFFER_FIXES], electrician: ["Outlet repair …… from $120", OFFER_FIXES],
-  contractor: ["Deck repair …… from $450", OFFER_FIXES], roofing: ["Roof repair …… from $400", OFFER_FIXES],
-  landscaping: ["Lawn care …… from $60", "Lawn care, Planting, Cleanups…"], cleaning: ["Deep clean …… from $180", "Homes, Offices, Move-outs…"],
-  salon: ["Cut and style …… from $65", "Cuts, Color, Treatments…"], barber: ["Haircut …… from $35", "Cuts, Beards, Shaves…"],
-  spa: ["Facial …… from $95", "Facials, Body, Packages…"], nail_salon: ["Gel manicure …… from $45", "Manicures, Pedicures, Extras…"], massage: ["One-hour massage …… from $90", "Massages, Packages, Extras…"],
-  medical: ["New patient visit …… from $150", "Checkups, Tests, Treatments…"], dental: ["Checkup and cleaning …… from $120", "Checkups, Cosmetic, Emergencies…"], veterinary: ["Wellness exam …… from $75", "Checkups, Vaccines, Surgery…"],
-  law: ["First consultation …… from $150", "Family, Estates, Business…"], accounting: ["Tax return …… from $250", "Taxes, Bookkeeping, Payroll…"], insurance: ["Policy review …… Free", "Home, Auto, Life…"],
-  consulting: ["Strategy session …… from $250", "Sessions, Projects, Retainers…"], marketing: ["Website review …… from $250", "Websites, Ads, Social media…"], real_estate: ["Home valuation …… Free", "Buying, Selling, Renting…"],
-  photography: ["Portrait session …… from $250", "Portraits, Weddings, Events…"], videography: ["Event film …… from $900", "Weddings, Events, Business…"],
-  auto_repair: ["Oil change …… from $60", "Repairs, Tires, Maintenance…"], auto_detailing: ["Full detail …… from $180", "Inside, Outside, Packages…"], moving: ["Two movers and a truck …… from $140", "Local, Long distance, Packing…"],
-  pest_control: ["Ant treatment …… from $120", "Homes, Businesses, Inspections…"], pet_grooming: ["Bath and trim …… from $60", "Dogs, Cats, Extras…"], childcare: ["Full day …… from $80", "Infants, Toddlers, After school…"],
-  tutoring: ["Math tutoring …… from $50", "Math, Reading, Test prep…"], event_planning: ["Day-of planning …… from $900", "Weddings, Parties, Business…"], interior_design: ["Room design …… from $500", "Rooms, Whole homes, Consultations…"],
+  home_services: "Leak repair …… from $95", plumber: "Leak repair …… from $95", hvac: "AC tune-up …… from $89", electrician: "Outlet repair …… from $120",
+  contractor: "Deck repair …… from $450", roofing: "Roof repair …… from $400", landscaping: "Lawn care …… from $60", cleaning: "Deep clean …… from $180",
+  salon: "Cut and style …… from $65", barber: "Haircut …… from $35", spa: "Facial …… from $95", nail_salon: "Gel manicure …… from $45", massage: "One-hour massage …… from $90",
+  medical: "New patient visit …… from $150", dental: "Checkup and cleaning …… from $120", veterinary: "Wellness exam …… from $75",
+  law: "First consultation …… from $150", accounting: "Tax return …… from $250", insurance: "Policy review …… Free",
+  consulting: "Strategy session …… from $250", marketing: "Website review …… from $250", real_estate: "Home valuation …… Free",
+  photography: "Portrait session …… from $250", videography: "Event film …… from $900",
+  auto_repair: "Oil change …… from $60", auto_detailing: "Full detail …… from $180", moving: "Two movers and a truck …… from $140",
+  pest_control: "Ant treatment …… from $120", pet_grooming: "Bath and trim …… from $60", childcare: "Full day …… from $80",
+  tutoring: "Math tutoring …… from $50", event_planning: "Day-of planning …… from $900", interior_design: "Room design …… from $500",
 };
+const OFFER_FIXERS = ["home_services", "plumber", "hvac", "electrician", "contractor", "roofing"];
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
   // template_slug is the template itself; `template` is "<slug> <version>", sent since item 63.
@@ -11630,8 +11628,9 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
-  const [example, catHint] = OFFER_EXAMPLES[k] || [];
-  return example ? { ...OFFER_WORDS.generic, example, catHint } : OFFER_WORDS.generic;
+  const own = OFFER_EXAMPLES[k] ? { example: OFFER_EXAMPLES[k] } : {};
+  if (OFFER_FIXERS.includes(k)) own.catHint = "Repairs, Installations, Maintenance…";
+  return { ...OFFER_WORDS.generic, ...own };
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
 // Builder item 464: the online ordering link drives the home page's Order online button, a food
