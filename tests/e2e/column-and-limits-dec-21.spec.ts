@@ -1,6 +1,9 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, settled } from './helpers/app';
 import { API } from './helpers/editor';
+import { pinClock } from './helpers/clock';
+
+test.beforeEach(({ page }) => pinClock(page));   // an event below holds a date, read against one day whenever this runs
 
 // Builder items 674 (what a column holds) and 667 (how much of a section's limit is used), Dec 21 2026. Every word here is invented.
 
