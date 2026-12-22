@@ -1133,22 +1133,6 @@ document.addEventListener("keydown", (e) => {
   if ($("ritualWrap").classList.contains("on")) closeRitual();
 });
 
-// Builder item 854: a browser sends "change" at each digit of a year, so 12212026 typed into an Until box was kept as
-// the year 0002, and the redraw took the box from under the digits still to come. No date box in the editor acts on a
-// year that's still being typed. Leaving the box on two digits means this century ("26" is 2026); any other unfinished
-// year goes back to the date the box held.
-const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
-document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
-document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
-function yearDone(t) {
-  if (yearWhole(t)) return;
-  const two = yearTyped(t) > 9 && yearTyped(t) < 100;
-  t.value = two ? "20" + t.value.slice(2) : t.__held || "";
-  t.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { yearDone: true }));   // as a browser sends them: the special dates form listens to this one
-  if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
-}
-document.addEventListener("focusout", (e) => yearDone(e.target));
-
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
 function debounce(key, fn, ms) { clearTimeout(debounces[key]); debounceFns[key] = fn; debounces[key] = setTimeout(() => { delete debounceFns[key]; fn(); }, ms); }
@@ -1699,7 +1683,6 @@ let SD_FRESH = false;
 ["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
   ev.preventDefault();
-  yearDone($("sdDate"));
   if (SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));

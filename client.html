@@ -3417,7 +3417,7 @@ function bookPickDays(t){
   const dt=$('bk-date');
   const press=()=>document.querySelectorAll('[data-bkday]').forEach(b=>b.setAttribute('aria-pressed',b.getAttribute('data-bkday')===dt.value?'true':'false'));
   const load=()=>{press();bookLoadSlots(dt.value);};
-  dt.addEventListener('change',load);
+  dt.addEventListener('change',()=>{if(dt.value>'1')load();});   // builder item 872: not at each digit of the year (0002, 0020)
   document.querySelectorAll('[data-bkday]').forEach(b=>b.addEventListener('click',()=>{dt.value=b.getAttribute('data-bkday');load();}));
   load();
 }
