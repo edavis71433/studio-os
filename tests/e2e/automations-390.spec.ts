@@ -1,7 +1,7 @@
 // Sales 390: Settings, Automations lists what already goes by itself, with a switch for the one reminder about a
 // proposal, agreement or estimate, and its sentences are true. Made-up names; no network.
 import { test, expect } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 
 const SAVED = { site_id: 's', deal_nudges: false, deal_nudge_days: 3, invoice_reminders: false };
 const open = async (page: import('@playwright/test').Page, documents: boolean | null) => {
@@ -51,7 +51,7 @@ test.describe('sales 390: what already goes by itself', () => {
     await page.goto('/settings.html#automations');
     await expect(page.locator('#fs-row-doc')).toContainText('Couldn’t load');
     await page.locator(sw).click({ force: true });
-    await page.waitForTimeout(200);
+    await settled(page);
     expect(puts).toBe(0);
   });
 });

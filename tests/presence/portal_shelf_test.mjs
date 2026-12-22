@@ -108,7 +108,7 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const view=shelfUrl(d.view_url);const amt=d.amount?fmtMoney(d.amount):'';
     if(d.kind==='contract'){
       const signed=!!d.signed_at||d.status==='signed';
-      rows.push({cat:'agreements',kind:'Agreement',title:d.title||'Agreement',info:signed?'signed '+shelfDay(d.signed_at||d.created_at,now):'waiting for your signature',when:String(d.created_at||''),
+      rows.push({cat:'agreements',kind:'Agreement',title:d.title||'Agreement',info:signed?'signed '+(d.signed_words||shelfDay(d.signed_at||d.created_at,now)):'waiting for your signature',when:String(d.created_at||''),
         chip:signed?'Signed':'Your signature',tone:signed?'sig':'ask',act:view?{verb:signed?'View':'Look',href:view}:null});
       continue;
     }
@@ -221,6 +221,7 @@ const row = (rows, title) => rows.find((r) => r.title === title);
   const r = shelfRows([], docs, [], [], TODAY, [], NOW);
   const s1 = row(r, 'Website agreement'), s2 = row(r, 'Care agreement');
   ok('agreement: signed → Signed, View, "signed Sep 3"', s1.cat === 'agreements' && s1.kind === 'Agreement' && s1.chip === 'Signed' && s1.tone === 'sig' && s1.act.verb === 'View' && s1.info === 'signed Sep 3');
+  ok('agreement: the server’s words for when it was signed, in the studio’s time, are used as they come', shelfRows([], [{ ...docs[0], signed_words: 'Sep 3, 2026, 11:00 AM Pacific time' }], [], [], TODAY, [], NOW)[0].info === 'signed Sep 3, 2026, 11:00 AM Pacific time');
   ok('agreement: waiting → Your signature, Look', s2.chip === 'Your signature' && s2.tone === 'ask' && s2.act.verb === 'Look' && s2.info === 'waiting for your signature');
   ok('proposal: accepted → Accepted, "$2,400 · accepted", View', row(r, 'Your new website').chip === 'Accepted' && row(r, 'Your new website').info === '$2,400 · accepted' && row(r, 'Your new website').act.verb === 'View' && row(r, 'Your new website').cat === 'proposals');
   ok('proposal: waiting → Your OK, Look; no amount, no "$0"', row(r, 'Care plan').chip === 'Your OK' && row(r, 'Care plan').tone === 'ask' && row(r, 'Care plan').act.verb === 'Look' && row(r, 'Care plan').info === 'waiting for your OK');
