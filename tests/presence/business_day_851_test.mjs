@@ -38,6 +38,11 @@ for (const [when, at, tz, want] of [
   ['5:44 PM Pacific with no time zone on file: Pacific', EVE, '', 'Ends tonight, Only today, Carols tonight'],
 ]) { const got = has(await page(at, tz)); ok(`${when}: the page shows ${want}`, got === want, got); }
 
+{ // "until 12/31/9999" means for good: in Burbank that day ends in the year 10000, which is written "+010000" and sorts before today
+  const [good] = B.validateBlocks([{ type: 'cta', text: 'Always here', show_until: '9999-12-31' }]);
+  ok('a section until 12/31/9999 stays up, in Burbank and in New York', [LA, NY].every((tz) => W.isVisibleNow(good, EVE, tz)), String(W.boundAt(good.show_until, 'until', LA)));
+  ok('…an event on that day hasn’t passed, and the site isn’t sent again for either', !B.eventPassed('9999-12-31', EVE, LA) && !W.blocksNeedRewindow([good, { type: 'events', items: [{ name: 'One day', date: '9999-12-31' }] }], NINE, EVE, LA)); }
+
 // ═══ the editor's quick redraw of the one section being edited ═══
 const SER = await import('../../supabase/functions/presence/lib/serializer.ts'), { getTemplate } = await import('../../supabase/functions/presence/lib/render.ts');
 const oneSection = async (at, tz) => { const site = 'a0000000-0000-4000-8000-000000000002'; db.reset({ presence_locations: [{ id: 'l1', site_id: site, timezone: tz, created_at: '2026-01-01T00:00:00Z' }] });

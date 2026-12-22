@@ -151,7 +151,8 @@ export function specialDateEnds(locations: unknown): Array<{ show_until: string 
  *  doesn't know counts as UTC. Pure. */
 export function dayEndIn(ymd: string, tz: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(wallToUtc(Date.UTC(y, m - 1, d + 1), tz)).toISOString();   // it keeps each zone's clock: a page asks for each event's day three times over
+  const end = new Date(wallToUtc(Date.UTC(y, m - 1, d + 1), tz)).toISOString();   // it keeps each zone's clock: a page asks for each event's day three times over
+  return end.startsWith('+') ? '9999-12-31T23:59:59.999Z' : end;   // "until 12/31/9999" means for good; it ends in the year 10000, written "+010000", which sorts before today
 }
 
 /** The next instant after `afterIso` at which any of these sections appears or comes down,
