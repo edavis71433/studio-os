@@ -14,7 +14,7 @@
 const DDS_PART_SRC = {"edit":"/presence-edit.js?v=7"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -68,6 +68,7 @@ function dcOpenPage(...a) { return ddsStub("edit", "dcOpenPage", a, true); }
 function pcEverySub(...a) { return ddsStub("edit", "pcEverySub", a, true); }
 function dcSaveNav(...a) { return ddsStub("edit", "dcSaveNav", a, true); }
 function dcSwitchPage(...a) { return ddsStub("edit", "dcSwitchPage", a, true); }
+function dcAddAt(...a) { return ddsStub("edit", "dcAddAt", a, true); }   // builder item 915: a Reviews wall for Home, from the Reviews page
 function ipeCommit(...a) { return ddsStub("edit", "ipeCommit", a, false); }
 function closePagesCard(...a) { return ddsStub("edit", "closePagesCard", a, false); }
 function eeEditCore(...a) { return ddsStub("edit", "eeEditCore", a, true); }
