@@ -2018,9 +2018,9 @@ function paintFpPreview() {
     .forEach((t, k) => { if (k) links.appendChild(document.createTextNode(" · ")); links.appendChild(el("span", "fp-foot-a", t)); });
   row.appendChild(links); foot.appendChild(row);
   const page = $("fpPrevPriv"); page.textContent = "";
-  const st = fpPrivState(), see = $("fpSeePriv");
-  if (st.url) { page.appendChild(el("p", "fp-page-own", "Your footer’s Privacy link opens your page at " + st.url + ". We don’t publish ours.")); see.textContent = "Open your page"; return; }
-  see.textContent = "See the whole page";
+  const st = fpPrivState(), see = $("fpSeePriv"), say = (t) => { if (see.textContent !== t) see.textContent = t; };   // the same words again, as a save lands, would lose the tap in Safari (item 823's fault)
+  if (st.url) { page.appendChild(el("p", "fp-page-own", "Your footer’s Privacy link opens your page at " + st.url + ". We don’t publish ours.")); say("Open your page"); return; }
+  say("See the whole page");
   if (st.slug) { page.appendChild(el("p", "fp-page-own", "Your page “" + st.title + "” shows at /privacy/, where your footer’s Privacy link goes. We don’t publish ours.")); return; }
   page.appendChild(el("p", "fp-page-h", "Your choices"));
   page.appendChild(el("p", "fp-page-p", "If you’ve sent us a message and would like to see, correct, or delete it, contact us using the details above and we’ll take care of it."));
