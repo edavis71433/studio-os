@@ -184,6 +184,7 @@ const DECIDED = {
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the welcome email to each new person on the list
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip
+    'PUT /sales/auto-reminders',   // sales item 390: the one reminder about a document
     'PUT /sales/goal-ai',   // sales item 94: the month's goal (the AI help switch in it is the owner's alone, said by the route)
   ],
   approve: [
@@ -432,6 +433,7 @@ const CHANGED = [
   { name: 'DELETE /email/log-address', run: (r, p) => handleEmailLogAddress(r, A, p, cors) },
   { name: 'POST /reviews/google-link', body: { place_id: 'ChIJTestPlace_1234' }, run: (r, p) => handleReviewGoogleLink(r, A, p, cors) },     // sales review item 115
   { name: 'POST /sales/setup', body: { hidden: true }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/setup_strip.ts')).handleSetupStrip(r, A, p, cors) },     // sales item 105: hiding Home's setup strip
+  { name: 'PUT /sales/auto-reminders', body: { documents: false }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/auto_reminders.ts')).handleAutoReminders(r, A, p, cors) },   // sales item 390
   { name: 'PUT /sales/goal-ai', body: { goal_cents: 800000 }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/sales_ai.ts')).handleGoalAi(r, p.jwt || '', A, p, cors) },     // sales item 94: the month's goal
   { name: 'PUT /report/monthly', body: { note: 'A line for the client' }, run: (r, p) => handleReportPut(r, A, p, cors) },     // builder list item 58 (a line, not the switch: this stub answers every read with a row, which reads as a do-not-send entry)
   { name: 'POST /report/monthly/preview', fx: { only: ['clients'] }, run: (r, p) => handleReportPreview(A, p, cors) },   // with every read answering a row the address reads as suppressed; the send is the write
@@ -624,6 +626,7 @@ const WRITE_HANDLERS = [
   'handleWriterGenerate', 'handleWriterRewrite',
   'handleSetupStrip',   // sales item 105: POST hides Home's setup strip (configure)
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
+  'handleAutoReminders',   // sales item 390: PUT /sales/auto-reminders (configure)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)

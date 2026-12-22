@@ -1427,11 +1427,13 @@ export async function readUnsentInvoices(siteId: string): Promise<{ rows: Array<
 // stay off this list: Home has its own row for each invoice. They signed and a plan or a deposit is the studio's move:
 // deposit:retainer and deposit:missing are on it.
 export const NEXT_JOB_KEYS: ReadonlySet<string> = new Set(['proposal:send', 'proposal:declined', 'proposal:expired', 'agreement:write', 'agreement:send', 'agreement:remake', 'deposit:retainer', 'deposit:missing', 'build:start']);
-export async function readNextJobs(siteId: string, today: string, nowIso: string): Promise<Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> | null> {
+// Sales item 390: the quiet-deal nudge takes its words from the same rule. With `only` (deal ids) it answers those deals'
+// steps whatever they are, a client's move too, with the step's `words` and `state`.
+export async function readNextJobs(siteId: string, today: string, nowIso: string, only?: string[]): Promise<Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; words: string; state: string; verb: string; href: string; at: string | null }> | null> {
   try {
     const [{ readAll }, { nextStep, nextHref }, { agreementWaitsFor }, { invoiceNotSent: notSent }, { proposalTotals, acceptedValueCents }, { linesWithPlan }] = await Promise.all([import('../lib/db.ts'), import('../lib/next_step.ts'), import('../routes/sales.ts'), import('../lib/money_state.ts'), import('../lib/sales_lifecycle.ts'), import('../lib/proposal_page.ts')]);
     // the retainer rides on the deal: a plan already set up is no job (the rule's retainerSet)
-    const deals = (await readAll<any>(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&converted_client_id=is.null&stage=in.(lead,qualified,proposal,contract,won)&select=id,title,stage,expected_value_cents,converted_client_id,created_project_id,contact_id,retainer,updated_at`, { order: 'updated_at.desc', what: 'deals' })).rows;
+    const deals = (await readAll<any>(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&converted_client_id=is.null&stage=in.(lead,qualified,proposal,contract,won)${only ? `&id=in.(${only.join(',')})` : ''}&select=id,title,stage,expected_value_cents,converted_client_id,created_project_id,contact_id,retainer,updated_at`, { order: 'updated_at.desc', what: 'deals' })).rows;
     const ids = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
     if (!ids.length) return [];
     const chunks: string[][] = [];
@@ -1448,7 +1450,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
     const bodyOf = new Map<string, any>();
     for (let k = 0; k < signedIds.length; k += 150) for (const r of (await readAll<any>(`presence_contracts?site_id=eq.${siteId}&id=in.(${signedIds.slice(k, k + 150).join(',')})&select=id,body,terms_snapshot`, { order: 'id.asc', what: 'presence_contracts' })).rows) bodyOf.set(String(r.id), { body: String(r.body || ''), terms_snapshot: r.terms_snapshot });
     const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
-    const out: Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; verb: string; href: string; at: string | null }> = [];
+    const out: Array<{ deal_id: string; deal_title: string; contact_id: string | null; key: string; title: string; words: string; state: string; verb: string; href: string; at: string | null }> = [];
     for (const d of deals) {
       const id = String(d.id), p = props.get(id) || [], c = cons.get(id) || [];
       // the plan a proposal set and its total, as the deal's own read gives them (routes/sales.ts)
@@ -1456,9 +1458,9 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
       // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
       const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
         invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
-      if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
-      if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
-      out.push({ deal_id: id, deal_title: String(d.title || ''), contact_id: d.contact_id ? String(d.contact_id) : null, key: step.key, title: step.title, verb: step.button?.label || 'Open', href: nextHref({ deal: d }), at: d.updated_at ? String(d.updated_at) : null });
+      if (!step || (!only && (step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)))) continue;
+      if (!only && step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
+      out.push({ deal_id: id, deal_title: String(d.title || ''), contact_id: d.contact_id ? String(d.contact_id) : null, key: step.key, title: step.title, words: step.words, state: step.state, verb: step.button?.label || 'Open', href: nextHref({ deal: d }), at: d.updated_at ? String(d.updated_at) : null });
     }
     return out;
   } catch { return null; }

@@ -214,6 +214,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     '(POST|DELETE) /email/log-address',   // sales review item 69: the private log-this-email address is a setting too
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip is the studio's setting
+    'PUT /sales/auto-reminders',   // sales item 390: whether clients get the one reminder about a document out three days
     'PUT /sales/goal-ai',   // sales item 94: the month's goal is the studio's setting (the AI help switch in it is the owner's alone, said by the route)
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58: the client's monthly report is a setting; its preview emails the caller
     `POST /sales/customers/${ID}/ending/report`,   // sales item 262: a leaving client's report and reminders off, the same settings

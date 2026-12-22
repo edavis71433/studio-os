@@ -450,18 +450,18 @@ test.describe('Settings — automations', () => {
     return out;
   };
 
-  test('the card opens the section: the recipes and seven switches, all off by default, each with the sentence it will send', async ({ page }) => {
+  test('the card opens the section: the recipes and seven switches, all off by default (and the one that already goes, on), each with the sentence it will send', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/settings.html');
     await page.locator('[data-card="auto"]').click();
     await expect(page.locator('#automations')).toBeVisible();
-    await expect(page.locator('#automations [role="switch"]')).toHaveCount(7);   // sales item 87 added three
+    await expect(page.locator('#automations [role="switch"]')).toHaveCount(8);   // sales item 87 added three, 390 the document reminder
     await expect(page.locator('#recipes [data-recipe]')).toHaveCount(6);
     await expect(page.locator('#recipes [data-recipe-on]')).toHaveCount(6);       // none on yet
     for (const id of ['sw-ack', 'sw-inv', 'sw-deal', 'sw-rev', 'sw-fu', 'sw-inv2', 'sw-exp']) await expect(page.locator('#' + id)).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#say-ack')).toHaveText('Thanks for getting in touch — we’ve got your message, and we’ll get back to you as soon as we can.');
     await expect(page.locator('#say-inv')).toContainText('Just a friendly nudge: the invoice for $1,250.00 is still open.');
-    await expect(page.locator('#say-deal')).toHaveText('This deal has had no next step for 3 days — a quick follow-up keeps it moving.');
+    await expect(page.locator('#say-deal')).toHaveText('Nothing has happened on this deal for 3 days. The proposal is with them. They haven’t opened it yet. You’ll be told when they answer. A short note from you can help.');
     await expect(page.locator('#n-inv')).toHaveValue('2');
     await expect(page.locator('#n-deal')).toHaveValue('3');
     await expect(page.locator('#say-rev')).toContainText('If you have a moment, we’d love a quick review — it really helps.');
@@ -509,7 +509,7 @@ test.describe('Settings — automations', () => {
     await expect(page.locator('#sw-deal')).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#n-inv')).toHaveValue('5');
     await expect(page.locator('#n-inv-echo')).toHaveText('5');
-    await expect(page.locator('#say-deal')).toHaveText('This deal has had no next step for 7 days — a quick follow-up keeps it moving.');
+    await expect(page.locator('#say-deal')).toHaveText('Nothing has happened on this deal for 7 days. The proposal is with them. They haven’t opened it yet. You’ll be told when they answer. A short note from you can help.');
     await expect(page.locator('#st-proposal')).toHaveValue('7');
     await expect(page.locator('#st-lead')).toHaveValue('');
     await page.locator('#sw-deal').click();
@@ -519,7 +519,7 @@ test.describe('Settings — automations', () => {
     await expect.poll(() => sent.length).toBe(2);
     await page.locator('#n-deal').fill('10');
     await page.locator('#n-deal').press('Tab');
-    await expect(page.locator('#say-deal')).toHaveText('This deal has had no next step for 10 days — a quick follow-up keeps it moving.');
+    await expect(page.locator('#say-deal')).toHaveText('Nothing has happened on this deal for 10 days. The proposal is with them. They haven’t opened it yet. You’ll be told when they answer. A short note from you can help.');
     await expect.poll(() => sent.length).toBe(3);
     await page.locator('#st-lead').fill('21');
     await page.locator('#st-lead').press('Tab');
