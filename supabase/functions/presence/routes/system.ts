@@ -30,7 +30,7 @@ const { runTrafficSpikes } = lazyRoutes(() => import('../ops/traffic_spikes.ts')
 const { runHostingWatch, runTrafficWeek } = lazyRoutes(() => import('../ops/hosting_watch.ts'));   // builder item 526: the credits watch and the weekly traffic read
 const { runLimitsWatch, readHealthReadings } = lazyRoutes(() => import('../ops/limits_watch.ts'));   // builder item 551: the email and database limits, watched and read for Health
 const { runLeavingWatch } = lazyRoutes(() => import('../ops/client_leaving.ts'));   // builder item 534: the daily watch over clients who are leaving
-import { TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
+import { TRASH_PAUSE_NOTE } from '../lib/trash_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 const { runEmailOutbox } = lazyRoutes(() => import('../lib/email_outbox.ts'));
 const { runUploadChecks } = lazyRoutes(() => import('../lib/upload_check.ts'));
 const { runMonthlyReports } = lazyRoutes(() => import('../ops/monthly_report.ts'));

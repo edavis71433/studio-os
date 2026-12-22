@@ -149,7 +149,7 @@ call('a signed-in call, before its own route', gates, 460_000);
 for (const m of WATCHES) ok(`${m} loads after routes/system.ts, so it can't stop it from loading`, exists(presence(m).href) && !status.has(presence(m).href));
 ok('…and the three the alarm check asks for never bring the fourth', !alarm.has(presence(WATCHES[3]).href));
 ok('no route file loads with a signed-in call\'s gates, and only its own with the alarm check', routeFiles(gates).length === 0 && routeFiles(alarm).join() === 'routes/system.ts', `with the gates: ${routeFiles(gates).join(', ') || 'none'}; with the alarm check: ${routeFiles(alarm).join(', ')}`);
-for (const m of ['lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts']) ok(`neither the alarm check nor /status loads ${m}`, exists(presence(m).href) && !alarm.has(presence(m).href));
+for (const m of ['lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts', 'lib/plan_pause.ts']) ok(`neither the alarm check nor /status loads ${m}`, exists(presence(m).href) && !alarm.has(presence(m).href));
 
 // the 15-minute job: each chore's file is asked for when the chore's turn comes, never at the top of routes/system.ts
 const SYS = text(presence('routes/system.ts'));
