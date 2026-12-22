@@ -113,6 +113,7 @@ test.describe('a proposal on its page', () => {
   test('what isn’t one amount is said under its box; the page keeps the one before it, and Send waits', async ({ page }) => {
     const saves = await open(page), box = page.locator('#edDisc');
     await page.locator('#edDiscMode').selectOption('fixed');
+    expect((await box.boundingBox())!.width, 'what is typed can be read on a phone too').toBeGreaterThan(110);
     await box.fill('600');
     await expect(total(page)).toHaveText('$3,300');
     for (const typed of ['60 to 80', 'free', '1.200,50']) {
@@ -131,6 +132,13 @@ test.describe('a proposal on its page', () => {
     await expect(total(page)).toHaveText('$3,200');
     await expect.poll(() => last(saves).discount).toEqual({ mode: 'fixed', value: 70000 });
     await expect(page.locator('#stateWords')).toHaveText('Saved just now');
+    // two wrong ones, left one right after the other, are both said
+    await box.fill('60 to 80');
+    await box.press('Tab');
+    await page.locator('#edTax').fill('8,25');
+    await page.locator('#edTax').press('Tab');
+    await saidBeside(page, page.locator('#edTax'), PERCENT);
+    await saidBeside(page, box, NONE);
   });
 
   test('Tax and a package’s price are read the same way', async ({ page }) => {
