@@ -261,7 +261,7 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     });
   }
 
-  test('somebody else signs in here while the save is on its way: the password is this person’s, the other stays signed in, and the page asks', async ({ page }) => {
+  test('somebody else signs in here while the save is on its way: the password is this person’s, the other stays signed in, and the page asks; whoever its button names goes in', async ({ page }) => {
     const s = service(); s.turns.save.push('hold'); await s.open(page); await s.signedIn(page, STUDIO, PAT);
     await page.goto('/set-password.html?for=me');
     await readyBoxOf(page, 'Pat Rivera (pat@example.com)');
@@ -273,6 +273,24 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     await expect(page.locator('#askState')).toContainText('sam@example.com is signed in on this browser.');
     expect(s.log).toEqual([`password of ${PAT.email}`]);
     expect(await kept(page, STUDIO), 'the sign-in kept here is the very one it was').toBe(theirs);
+    await page.getByRole('button', { name: `Sign in as ${PAT.email}` }).click();
+    await atTheDoor(page, '/studio.html');
+    expect(await keptId(page, STUDIO)).toBe(PAT.id);
+    expect(s.log).toHaveLength(1);
+  });
+
+  test('somebody else signs in at the studio’s door while a client’s save is on its way: the client reaches their portal, and the other stays signed in', async ({ page }) => {
+    const s = service(); s.turns.save.push('hold'); await s.open(page); await s.signedIn(page, STUDIO, CLEO);
+    await page.goto('/set-password.html?for=me');
+    await readyBoxOf(page, CLEO.email);
+    await typePassword(page); await save(page).click();
+    await expect.poll(() => s.turns.save.length, 'the save is on its way').toBe(0);
+    await s.signedIn(page, STUDIO, SAM); const theirs = await kept(page, STUDIO);
+    s.letGo();
+    await atTheDoor(page, '/portal.html');
+    expect(await keptId(page, CLIENT)).toBe(CLEO.id);
+    expect(await kept(page, STUDIO), 'the sign-in kept there is the very one it was').toBe(theirs);
+    expect(s.log).toEqual([`password of ${CLEO.email}`]);
   });
 
   test('whenever somebody else signs in here after the press, their password and their sign-in stay as they are', async ({ page }) => {
@@ -285,13 +303,14 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
       await page.goto('/set-password.html?for=me');
       await readyBoxOf(page, 'Pat Rivera (pat@example.com)');
       await typePassword(page);
-      // as from another tab: somebody else is signed in right after the page has looked for the nth time since the press
+      // as from another tab: somebody else is signed in right after the page has looked for the nth time since the press.
+      // What another tab writes comes in between two runs of a page's code, never in the middle of one (measured in both engines)
       await page.evaluate(([key, theirs, nth]) => {
-        const read = Storage.prototype.getItem; let n = 0; sessionStorage.removeItem('e2e-came-in');
+        const read = Storage.prototype.getItem, next = new MessageChannel(); let n = 0; sessionStorage.removeItem('e2e-came-in');
+        next.port1.onmessage = () => { localStorage.setItem(key, theirs); sessionStorage.setItem('e2e-came-in', '1'); };
         Storage.prototype.getItem = function (k) {
-          const was = read.call(this, k);
-          if (this === localStorage && k === key && ++n === nth) { localStorage.setItem(key, theirs as string); sessionStorage.setItem('e2e-came-in', '1'); }
-          return was;
+          if (this === localStorage && k === key && ++n === nth) next.port2.postMessage(0);
+          return read.call(this, k);
         };
       }, [STUDIO, JSON.stringify(s.signIn(SAM)), look] as const);
       await save(page).click();
