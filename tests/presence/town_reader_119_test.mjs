@@ -24,7 +24,16 @@ eq('a street on its own is no town', T.townFromAddress('2 Main St'), '');
 eq('nothing is nothing', T.townFromAddress(''), '');
 eq('a state on its own is no town', T.townFromAddress('CA 91502, USA'), '');
 
+eq('a country is no town: Germany', T.townFromAddress('Hauptstr. 5, 10115 Berlin, Germany'), '');
+eq('…a country on its own', T.townFromAddress('Germany'), '');
+eq('…“United States” on its own', T.townFromAddress('United States'), '');
+eq('…USA after a street', T.townFromAddress('2 Main St, USA'), '');
+eq('…the town in front of it is read', T.townFromAddress('Berlin, Germany'), 'Berlin');
+eq('…a town that shares a country’s name keeps it, with its state', T.townFromAddress('5 Oak St, Lebanon, PA 17042, USA'), 'Lebanon');
+eq('…and a city that is its own country', T.townFromAddress('Singapore'), 'Singapore');
 // ═══ townOf: the address first, else the town it was found in ═══
+eq('a search for a country names no town', T.townOf({ address: 'United States', search_query: 'plumbers in Germany' }), '');
+eq('…nor one for “the United States”', T.townOf({ search_query: 'plumbers in the United States' }), '');
 eq('the address wins over the search', T.townOf({ address: '123 Main St, Burbank, CA 91502, USA', search_query: 'plumbers in Glendale' }), 'Burbank');
 eq('no address: the search phrase’s town', T.townOf({ address: null, search_query: 'plumbers in Burbank' }), 'Burbank');
 eq('a search town with its state', T.townOf({ search_query: 'diners in Burbank, CA' }), 'Burbank');

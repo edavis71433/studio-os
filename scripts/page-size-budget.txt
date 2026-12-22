@@ -30,9 +30,19 @@ dashboard-ask       4736  home-ask.js
 dashboard-drafts    6671  drafts.js
 
 # The sales pages: Pipeline, a customer's record, and the other sales lists.
-sales-pipeline    104816  pipeline.html deal-path.js agreement-kit.js
-sales-record       72256  crm.html sales-ai.js
-sales-lists        96803  customers.html contacts.html prospects.html todos.html invoices.html documents.html
+# sales-pipeline, Dec 22 2026: sales tax ticks and totals on a deal's forms (builder 839), the amount shown is the amount
+# billed (sales 380, 386), Delete for the deals picked and an import's Undo (sales 382).
+sales-pipeline    110048  pipeline.html deal-path.js agreement-kit.js
+# sales-record, Dec 22 2026: tax lines, late fee sums and the bill's total are worked out as the invoice form is filled in
+# (builder 839, sales 386).
+sales-record       76172  crm.html sales-ai.js
+# sales-record-time: the Log time card (sales 199), fetched after the page is drawn.
+sales-record-time   3300  customer-time.js
+# sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
+# (sales 253, 255); sales tax on Invoices (builder 839).
+sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html
+# prospects-pack: the pitch pack's build box, fetched on the first press.
+prospects-pack      1184  prospects-pack.js
 
 # The client portal: a client's updates, and the client sign-in.
 portal             98326  client.html portal.html backup-codes.js

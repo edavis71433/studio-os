@@ -77,7 +77,7 @@ const { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEs
 const { handleRecurringStart, handleRecurringChange, handleRecurringAction } = lazyRoutes(() => import('./routes/recurring_invoices.ts'));   // sales review item 47
 const { handleInvoicePayment, handleInvoicePaymentUndo } = lazyRoutes(() => import('./routes/invoice_payments.ts'));   // sales review item 77
 const { handleEmailLogAddress } = lazyRoutes(() => import('./routes/email_log.ts'));   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
-const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
+const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastDelete, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 const { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } = lazyRoutes(() => import('./routes/commercial.ts'));
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleOfferingBooking, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
@@ -397,10 +397,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/retainer-card' && method === 'POST') return (await import('./routes/retainer_card.ts')).handleRetainerCardOpen(req, cors);
 
   // ── Pitch pack (sales item 113): PUBLIC, pre-auth, authorized by the pack's own
-  //    unguessable token (routes/pitch_pack.ts). Read-only; pitch.html renders it. ──
+  //    unguessable token (routes/pitch_pack.ts). pitch.html renders it; item 253 counts a look. ──
   {
-    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})$/);
-    if (m && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})(\/seen)?$/);
+    if (m && !m[2] && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    if (m && m[2] && method === 'POST') return (await import('./routes/pitch_pack.ts')).handlePackSeen(req, m[1], cors);
   }
 
   // ── Builder list item 176: the content form a studio sends a client — PUBLIC,
@@ -943,6 +944,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     let m = route.match(/^\/broadcasts\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return handleBroadcastGet(site, m[1], cors);
     if (m && method === 'PATCH') return handleBroadcastUpdate(req, site, m[1], cors);
+    if (m && method === 'DELETE') return handleBroadcastDelete(site, m[1], cors);   // sales item 375: a saved one, never sent
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/send$/);
     if (m && method === 'POST') return handleBroadcastSend(req, site, principal, m[1], cors);
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/test$/);
@@ -1024,7 +1026,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/convert$/);
     if (pm && method === 'POST') return px.handleProspectConvert(req, site, principal, pm[1], cors);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/draft$/);
-    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors);
+    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors, jwt);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/pack$/);   // item 113: build the next piece of the pitch pack
     if (pm && method === 'POST') return (await import('./routes/pitch_pack.ts')).handleProspectPack(req, site, principal, pm[1], cors);
   }
@@ -1149,6 +1151,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/costs.ts')).handleDealCosts(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/costs\/([0-9a-f-]{36})$/);
     if (m && (method === 'PATCH' || method === 'DELETE')) return (await import('./routes/costs.ts')).handleCost(req, site, principal, m[1], cors);
+    if (/^\/sales\/time(\/|$)/.test(route)) return (await import('./routes/customer_time.ts')).handleCustomerTime(req, route, site, principal, cors);   // sales item 199
     // Sales item 127: the proof Studio OS holds for a disputed payment, in one zip (lazy: rarely needed)
     m = route.match(/^\/sales\/disputes\/([0-9a-f-]{36})\/proof$/);
     if (m && method === 'GET') return (await import('./routes/dispute_proof.ts')).handleDisputeProof(req, site, principal, m[1], cors);
