@@ -24,7 +24,7 @@ import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
-import { waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
+import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
@@ -334,7 +334,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
 // ═══ DOCUMENTS (the client's proposals, agreements and estimates, findable in-portal) ═══
 // A top client-portal gap: signing worked ONLY via an emailed link, so a client who
 // lost the email couldn't find their proposal/contract again. This lists every
-// document on the deals that made them a customer, with a branded view link (a short-
+// document on their deals (lib/customer_invoices.ts), with a branded view link (a short-
 // lived signed doc token → the read-only Document of Record). Read-only; drafts are
 // never exposed; scoped to the caller's own client id.
 export async function handleClientDocuments(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -342,10 +342,10 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   if (!me) return json({ data: { documents: [] } }, 200, cors);
   // sales item 346: a read that failed is never an empty shelf; the portal says it couldn't load
   const papersFailed = () => json({ error: 'read_failed', message: 'Your documents couldn’t load just now. Try again in a moment.' }, 502, cors);
-  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=51`);
-  if (!dq.ok) return papersFailed();
-  const deals = rows(dq).slice(0, 50);
-  let partial = rows(dq).length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
+  const theirs = await dealsOfCustomer(me);   // sales item 388: a second job's papers too, before Start building
+  if (!theirs) return papersFailed();
+  const deals = theirs.slice(0, 50);
+  let partial = theirs.length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
   if (!deals.length) return json({ data: { documents: [] } }, 200, cors);
   const ids = deals.map((d) => d.id).join(',');
   const [props, cons, ests] = await Promise.all([

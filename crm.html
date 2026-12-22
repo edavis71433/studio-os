@@ -1267,6 +1267,8 @@ function renderHighlights(){
   const paid=inv.filter(v=>invState(v)==='paid'); const openInv=invWaiting(inv);
   const got=paid.reduce((a,b)=>a+Math.max(0,(b.amount_cents||0)-(b.refunded_cents||0)),0);   // sales item 126: what was kept
   const owed=DEAL&&DEAL.deal?openInv.reduce((a,b)=>a+(b.amount_cents||0),0):(hl.owed_cents||0);
+  // sales item 388: what they owe is what all their deals wait on, as Customers says; the line under it says how much is on another
+  const more=DEAL&&DEAL.deal?Number(hl.other_owed_cents)||0:0;
   // the four states, one formula (item 2): the tile's sub-line names them
   const mb=moneyBuckets(inv,recTodayYmd());
   const nx=nextJob();
@@ -1278,7 +1280,8 @@ function renderHighlights(){
     const sub=rp.cents?(got?'Incl. '+fmtC(rp.cents)+' retainer':'Retainer')+(rp.last_at?' · '+atLabel(rp.last_at):''):lastSub;
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
   const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
-  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed)),ico:'owed',tone:owed?'warn':(mb.processing.count?'info':''),s:esc(owedSub)});
+  const moreSub=more?(owed?owedSub+' · ':'')+fmtC(more)+' on their other deals':hl.owed_unread?owedSub+' · other deals couldn’t load':owedSub;
+  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed+more)),ico:'owed',tone:owed+more?'warn':(mb.processing.count?'info':''),s:esc(moreSub)});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
   // own "do next" (a won deal says "open their project", never a blank dash)
@@ -1935,7 +1938,7 @@ function renderDealTab(host){
   if(relD.length>1){
     html+=`<section id="allDeals"><h2>All deals · ${relD.length}</h2><div class="card">`+relD.map(r=>{
       const cur=String(r.id)===String(d.id||'');
-      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents));
+      const bits=[stageLabel(r.stage)]; if(r.value_cents)bits.push(fmtC(r.value_cents)); if(r.owed_cents)bits.push(fmtC(r.owed_cents)+' waiting');
       return `<div class="rrow"><span class="rt">${esc(r.title||'Deal')}<span class="s">${esc(bits.join(' · '))}${cur?' · shown above':''}</span></span><a class="link" href="${esc(agHref('pipeline.html','deal='+encodeURIComponent(r.id)))}">Open →</a></div>`;
     }).join('')+`</div></section>`;
   }

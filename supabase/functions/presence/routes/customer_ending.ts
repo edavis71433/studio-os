@@ -25,6 +25,7 @@
 //   POST   /sales/customers/:id/ending/:step    { how } press one step's button
 // Before migration 0395 there's nowhere to keep it, and it says so.
 import { json } from '../../_shared/http.ts';
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { can, studioMember } from '../agency/auth.ts';
@@ -64,7 +65,7 @@ export interface EndingRow {
 export interface EndingFacts {
   /** their invoices: on their deals, or naming them */
   invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null }>;
-  /** the deal a final invoice goes on (their newest), null: they have none */
+  /** the deal a final invoice goes on (their newest that made them a customer, else their newest), null: they have none */
   bill_deal: string | null;
   retainers: Array<{ deal_id: string; title: string; status: string; amount_cents: number; interval: string; ends_at?: string | null; extras: number }>;
   recurring: Array<{ id: string; deal_id: string; title: string; status: string }>;
@@ -75,6 +76,8 @@ export interface EndingFacts {
   report_on: boolean | null;
   reminders_on: boolean | null;
   pack: { sent_at: string | null; can_email: boolean } | null;
+  /** the money steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
+  unread?: Partial<Record<'invoice' | 'retainer' | 'recurring', true>>;
 }
 export interface StepButton { how: string; label: string; href?: string; confirm?: string }
 export interface StepView { key: EndingStepKey; title: string; done: boolean; none: boolean; words: string; buttons: StepButton[] }
@@ -106,9 +109,11 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   const when = shortDay(e.last_day);
   const view = (key: EndingStepKey, done: boolean, none: boolean, words: string, buttons: StepButton[] = []): StepView => ({ key, title: STEP_TITLES[key], done, none, words, buttons: done ? [] : buttons });
   const out: StepView[] = [];
+  const unread = f.unread || {}, UNREAD = 'We couldn’t read this just now, so we can’t say if it’s done. Refresh to check again.';
 
   // ── the final invoice ──
-  {
+  if (unread.invoice) out.push(view('invoice', false, false, UNREAD));
+  else {
     const since = f.invoices.filter((i) => i.first_sent_at && String(i.first_sent_at) >= String(e.started_at)).sort((a, b) => String(b.first_sent_at).localeCompare(String(a.first_sent_at)))[0];
     const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i));
     const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
@@ -127,7 +132,8 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── the retainer ──
-  {
+  if (unread.retainer) out.push(view('retainer', false, false, UNREAD));
+  else {
     const live = f.retainers.filter((r) => r.status !== 'canceled' || r.extras > 0);
     const running = live.filter((r) => (!r.ends_at && r.status !== 'canceled') || r.extras > 0);
     const ending = live.filter((r) => !!r.ends_at && r.status !== 'canceled' && !r.extras);
@@ -148,7 +154,8 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── recurring invoices ──
-  {
+  if (unread.recurring) out.push(view('recurring', false, false, UNREAD));
+  else {
     const running = f.recurring.filter((r) => r.status === 'active' || r.status === 'paused');
     if (!running.length) out.push(view('recurring', true, !marks.recurring, marks.recurring ? 'Stopped. No more invoices go out on a schedule.' : 'No recurring invoices.'));
     else out.push(view('recurring', false, false, `${plural(running.length, 'recurring invoice still runs', 'recurring invoices still run')}: ${running.map((r) => r.title || 'Recurring invoice').join(', ')}.`, [{
@@ -225,27 +232,30 @@ export async function openEnding(studioSiteId: string, clientId: string): Promis
 }
 
 /** Everything the list asks about one customer, read side by side. Best-effort: a failed read
- *  leaves that step showing what it can. */
+ *  leaves that step showing what it can. The money steps say they couldn't be read: "none" would tell the
+ *  studio there is nothing to stop while a monthly invoice keeps going out (sales item 388). */
 export async function endingFacts(studioSiteId: string, clientId: string, principal: Principal): Promise<EndingFacts> {
-  const [deals, ws, client, am] = await Promise.all([
-    svc(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,title,retainer,updated_at&order=updated_at.desc&limit=50`).then(rows).catch(() => [] as any[]),
+  const [theirDeals, ws, client, am] = await Promise.all([
+    dealsOfCustomer(clientId, { siteId: studioSiteId, select: 'title,retainer,updated_at' }),
     svc(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`).then(one).catch(() => null),
     svc(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`).then(one).catch(() => null),
     principal.jwt ? studioMember(principal).catch(() => null) : Promise.resolve(null),
   ]);
+  const deals = theirDeals || [], unread: EndingFacts['unread'] = theirDeals ? {} : { invoice: true, retainer: true, recurring: true };
+  const read = (step: 'invoice' | 'recurring') => (r: { ok?: boolean; json?: unknown } | null) => { if (!r || !r.ok || !Array.isArray(r.json)) unread[step] = true; return rows(r); };
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
   const [invoices, recurring, onList, report, portal, pack] = await Promise.all([
-    svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).then(rows).catch(() => [] as any[]),
-    dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=100`).then(rows).catch(() => [] as any[]) : Promise.resolve([] as any[]),
+    svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice')),
+    dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
     ws && am ? svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
     ws ? import('../ops/monthly_report.ts').then((m) => m.readReportSetting(String(ws.id))).then((s) => s.enabled === true).catch(() => null) : Promise.resolve(null),
     ws ? readPortalSettings(studioSiteId).then((p) => !p.reminders_off.includes(String(ws.id).toLowerCase())).catch(() => null) : Promise.resolve(null),
     ws ? readReservedJson(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => null) : Promise.resolve(null),
   ]);
   return {
-    invoices,
-    bill_deal: dealIds[0] || null,
+    invoices, unread,
+    bill_deal: String((deals.find((d) => d.converted_client_id) || deals[0])?.id || '') || null,
     retainers: deals.filter((d) => d.retainer && typeof d.retainer === 'object' && d.retainer.status).map((d) => ({
       deal_id: String(d.id), title: String(d.title || ''), status: String(d.retainer.status), amount_cents: Number(d.retainer.amount_cents) || 0,
       interval: String(d.retainer.interval || 'month'), ends_at: d.retainer.ends_at ? String(d.retainer.ends_at) : null,
@@ -267,7 +277,7 @@ async function listAnswer(studioSiteId: string, clientId: string, row: EndingRow
   const steps = endingSteps(row, facts);
   const left = steps.filter((s) => !s.done).length;
   const doneAt = left === 0 ? (row.done_at || nowIso()) : null;
-  if ((doneAt || null) !== (row.done_at || null)) await svc(`presence_customer_endings?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ done_at: doneAt }) }).catch(() => null);
+  if (!Object.keys(facts.unread || {}).length && (doneAt || null) !== (row.done_at || null)) await svc(`presence_customer_endings?id=eq.${row.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ done_at: doneAt }) }).catch(() => null);
   return {
     ending: { last_day: row.last_day, last_day_words: longDay(row.last_day), portal_until: row.portal_until || null, started_at: row.started_at, started_by: row.started_by || null },
     status: endingStatus(row, left, today), steps, left, today, ...extra,
@@ -347,7 +357,7 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
     } else notes.push('Sites still has their website’s last day: someone who looks after your clients’ sites can clear it there.');
   }
   if (facts?.retainers.some((r) => r.status !== 'canceled' && r.ends_at)) notes.push('A retainer set to end still ends. Set one up again on their deal if they keep paying you every month.');
-  if (facts && !facts.recurring.some((r) => r.status === 'active' || r.status === 'paused') && (row.steps || {}).recurring) notes.push('Stopped recurring invoices stay stopped. Start a new one on their deal if you need it.');
+  if (facts && !facts.unread?.recurring && !facts.recurring.some((r) => r.status === 'active' || r.status === 'paused') && (row.steps || {}).recurring) notes.push('Stopped recurring invoices stay stopped. Start a new one on their deal if you need it.');
   await history(site, clientId, `${await nameOf(clientId)} is staying: we called off ending our work together`, principal);
   return json({ data: { stopped: true, notes, status: endingStatus(null, null, today) } }, 200, cors);
 }
@@ -366,6 +376,9 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
   const how = String(b.how || '');
   const facts = await endingFacts(site.id, clientId, principal);
   const kept = async (next: EndingRow | null, said: string) => next ? answer(next, { said }) : refused(cors, 502, 'write_failed', 'It was done, but the list didn’t save that. Refresh to see it.');
+
+  // a step whose read failed is never marked done: it would say "none was still running"
+  if (facts.unread?.[key as 'invoice' | 'retainer' | 'recurring']) return refused(cors, 502, 'read_failed', 'We couldn’t read what’s still running just now, so nothing changed. Try again in a moment.');
 
   if (key === 'invoice') {
     if (how !== 'nothing') return refused(cors, 400, 'bad_request', 'Make the final invoice on their deal; this button says there’s nothing more to bill.');

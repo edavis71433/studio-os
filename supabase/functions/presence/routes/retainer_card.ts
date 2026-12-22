@@ -13,6 +13,7 @@
 // changes a retainer: Stripe uses the new card at its next try, and the webhook says
 // so when the charge lands. Stripe's own failed-card and expiring-card emails, when
 // they are switched on in Stripe, link to Stripe's page too.
+import { dealOfCustomer } from '../lib/customer_invoices.ts';
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
@@ -72,14 +73,13 @@ export function cardRefusal(r: Partial<RetainerState> | null, who: 'studio' | 'c
 
 // ── POST /client/retainers/:deal/card — Update your card, on the client's portal ──
 // Scoped like /client/retainers/:deal/cancel: the caller is on their own site and the
-// retainer is theirs only when its deal became their client account. An 'edit' write
+// retainer is theirs only when its deal is theirs (lib/customer_invoices.ts). An 'edit' write
 // (lib/site_roles.ts): a new card keeps the retainer paid and stops nothing.
 export async function handleClientRetainerCard(_req: Request, site: SiteRow, _principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
   const me = site.client_id ? String(site.client_id) : '';
   if (!UUID_RE.test(dealId) || !me) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
-  const dr = await svc(`presence_deals?id=eq.${dealId}&converted_client_id=eq.${me}&deleted_at=is.null&select=id,site_id,retainer&limit=1`);
-  if (!dr.ok) return json({ error: 'unavailable', message: 'We couldn’t open the card page just now. Please try again in a minute.' }, 503, cors);
-  const deal = rows(dr)[0];
+  const deal = await dealOfCustomer(me, dealId, 'retainer');
+  if (deal === null) return json({ error: 'unavailable', message: 'We couldn’t open the card page just now. Please try again in a minute.' }, 503, cors);
   const r = retainerOf(deal);
   if (!deal || !r) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
   if (!retainerCardFixable(r)) return json({ error: 'bad_state', message: cardRefusal(r, 'client') }, 409, cors);

@@ -12,6 +12,7 @@
 //   POST /crm/notes                — add { audience, body }
 //   POST /crm/notes/:id/pin        — { pinned }
 //   DELETE /crm/notes/:id          — soft-delete
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { loadCustomerNames } from '../lib/customer_names.ts';
 import { loadStageLabels, renameMovedTo, DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
@@ -736,9 +737,23 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
       if (lk) { if (!clientId) clientId = String(lk.customer_client_id || ''); customerSiteId = customerSiteId || String(lk.customer_site_id || ''); if (!dealId && lk.deal_id) dealId = String(lk.deal_id); }
       else projectId = '';
     }
+    // sales item 388: every deal of theirs, by the one rule, read once. Null when it couldn't be read
+    let dealsP: Promise<any[] | null> | null = null;
+    const theirDeals = () => (dealsP ??= clientId && AS ? dealsOfCustomer(clientId, { siteId: AS, select: 'title,stage,expected_value_cents,updated_at,converted_site_id,created_project_id' }) : Promise.resolve([]));
+    // what each of them waits on: sent, not paid and not on its way, by deal; '' for one that names them and no deal of theirs
+    let owedP: Promise<Map<string, number> | null> | null = null;
+    const owedByDeal = () => (owedP ??= (async () => {
+      const deals = await theirDeals(); if (!deals) return null;
+      const ids = deals.map((d) => String(d.id)), whose = ids.length ? `or=(deal_id.in.(${ids.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
+      const r = await svc(`presence_invoices?site_id=eq.${AS}&${whose}&status=eq.open&processing_since=is.null&deleted_at=is.null&select=deal_id,amount_cents,stripe_url,first_sent_at,link_gen,processing_since&limit=1000`);
+      if (!r.ok || !Array.isArray(r.json)) return null;
+      const out = new Map<string, number>();
+      for (const i of arr(r).filter((x) => !invoiceNotSent(x))) { const k = ids.includes(String(i.deal_id)) ? String(i.deal_id) : ''; out.set(k, (out.get(k) || 0) + (Number(i.amount_cents) || 0)); }
+      return out;
+    })().catch(() => null));
     // client → newest deal (+ its converted site)
     if (clientId && !dealId) {
-      const d = one(await svc(`presence_deals?converted_client_id=eq.${clientId}&site_id=eq.${AS}&deleted_at=is.null&select=id,converted_site_id,created_project_id&order=updated_at.desc&limit=1`));
+      const all = (await theirDeals()) || [], d = all.find((x) => x.converted_client_id) || all[0];   // the one that made them a customer, else their person's
       if (d) { dealId = String(d.id); if (!customerSiteId && d.converted_site_id) customerSiteId = String(d.converted_site_id); if (!projectId && d.created_project_id) projectId = String(d.created_project_id); }
     }
     // deal → its contact + convert outputs
@@ -847,14 +862,22 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
     const highlightsP = (async (): Promise<Record<string, unknown>> => {
       const highlights: Record<string, unknown> = {};
       try {
-        const invFilter = dealId ? `deal_id=eq.${dealId}` : `customer_client_id=eq.${clientId}`;
+        const invFilter = `deal_id=eq.${dealId}`;   // a customer's come from owedByDeal, all their deals at once
         const [dv, inv] = await Promise.all([
           dealId ? svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&select=stage,expected_value_cents,next_step&limit=1`).then(one) : Promise.resolve(null),
-          (dealId || clientId) ? svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=amount_cents&limit=100`).then((r) => r.ok ? arr(r) : svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=amount_cents&limit=100`).then(arr)) : Promise.resolve([] as any[]),   // sales item 141
+          dealId && !clientId ? svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=amount_cents&limit=100`).then((r) => r.ok ? arr(r) : svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&select=amount_cents&limit=100`).then(arr)) : Promise.resolve([] as any[]),   // sales item 141
         ]);
         if (dv) { if (dv.expected_value_cents) highlights.value_cents = Number(dv.expected_value_cents) || 0; if (dv.stage) highlights.stage = String(dv.stage); if (dv.next_step) highlights.next_step = String(dv.next_step); }
         const owed = inv.reduce((a: number, i: any) => a + (Number(i.amount_cents) || 0), 0);
         if (owed) highlights.owed_cents = owed;
+        // sales item 388: a customer owes what all their deals wait on, and the page says how much of it isn't on the deal
+        // it shows. It read the one deal's, so a second job's $500.00 showed nowhere but on Customers
+        const by = clientId ? await owedByDeal() : null;
+        if (by) {
+          const all = [...by.values()].reduce((a, c) => a + c, 0), other = all - (by.get(dealId) || 0);
+          if (all) highlights.owed_cents = all;
+          if (dealId && other) highlights.other_owed_cents = other;
+        } else if (clientId) highlights.owed_unread = true;
       } catch { /* highlights are additive — never block the record */ }
       return highlights;
     })();
@@ -873,13 +896,14 @@ export async function handleCrmRecord(req: Request, jwt: string, site: SiteRow, 
           .map((p) => ({ id: String(p.id), name: String(p.name || 'Project'), status: String(p.status || 'active') }));
       } catch { return []; }
     })();
-    // …and the same for deals: every deal that became this customer (a second
-    // site, a retainer after a build), newest first.
-    const relatedDealsP = (async (): Promise<Array<{ id: string; title: string; stage: string; value_cents: number }>> => {
+    // …and the same for deals: every deal of theirs (a second site, a retainer
+    // after a build), newest first, with what each still waits on.
+    const relatedDealsP = (async (): Promise<Array<{ id: string; title: string; stage: string; value_cents: number; owed_cents?: number }>> => {
       try {
         if (!clientId) return [];
-        return arr(await svc(`presence_deals?converted_client_id=eq.${clientId}&site_id=eq.${AS}&deleted_at=is.null&select=id,title,stage,expected_value_cents,updated_at&order=updated_at.desc&limit=50`))
-          .map((d) => ({ id: String(d.id), title: String(d.title || 'Deal'), stage: String(d.stage || 'lead'), value_cents: Number(d.expected_value_cents) || 0 }));
+        const [deals, by] = await Promise.all([theirDeals(), owedByDeal()]);
+        return (deals || []).slice(0, 50)
+          .map((d) => ({ id: String(d.id), title: String(d.title || 'Deal'), stage: String(d.stage || 'lead'), value_cents: Number(d.expected_value_cents) || 0, ...(by ? { owed_cents: by.get(String(d.id)) || 0 } : {}) }));
       } catch { return []; }
     })();
     // sales item 211: the person a "Good to know about them" note belongs to: the record's own person,

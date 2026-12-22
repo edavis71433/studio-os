@@ -15,6 +15,7 @@
 //   · Money that went back (a refund, or a dispute lost) is money back that also comes off what
 //     was billed, so a refunded invoice ends at zero, as it does on the invoice's own page, the
 //     Invoices page and the portal. It used to be added to what was owed.
+import { customerOfDeal, dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -85,10 +86,14 @@ export function statementRows(x: StatementIn, p: { from: string; to: string }, t
 async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices: any[]; charges: Array<{ amount_cents: number; paid_at: string }>; returned: ReturnType<typeof returnedPayments>; deals: string[]; title: string } | null> {
   const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,contact_id,converted_client_id&limit=1`))[0];
   if (!deal) return null;
-  // every deal of the same customer account, or of the same person, counts as the one customer
-  let dealIds = [String(deal.id)];
-  const q = deal.converted_client_id ? `converted_client_id=eq.${deal.converted_client_id}` : deal.contact_id ? `contact_id=eq.${deal.contact_id}` : '';
-  if (q) { const r = await svc(`presence_deals?site_id=eq.${site.id}&${q}&deleted_at=is.null&select=id&limit=200`); if (r.ok) dealIds = [...new Set([...dealIds, ...rows(r).map((d) => String(d.id))])]; }
+  // every deal of the same customer counts (sales item 388: the one rule, lib/customer_invoices.ts), or, for someone who
+  // isn't a customer yet, every deal of theirs that isn't somebody else's. A read that fails is said, never a shorter statement
+  const customer = await customerOfDeal(site.id, deal);
+  if (customer === null) return null;
+  const own = customer ? await dealsOfCustomer(customer, { siteId: site.id })
+    : deal.contact_id ? await svc(`presence_deals?site_id=eq.${site.id}&contact_id=eq.${deal.contact_id}&converted_client_id=is.null&deleted_at=is.null&select=id&limit=200`).then((r) => (r.ok ? rows(r) : null)) : [];
+  if (!own) return null;
+  const dealIds = [...new Set([String(deal.id), ...own.map((d: any) => String(d.id))])];
   const inQ = `deal_id=in.(${dealIds.join(',')})`;
   // sales item 219: whether each went out (stripe_url, first_sent_at, link_gen, processing_since: APPLY-0188)
   let ir = await svc(`presence_invoices?site_id=eq.${site.id}&${inQ}&deleted_at=is.null&select=id,number,title,amount_cents,purpose,status,paid_at,paid_method,payment_for,created_at,refunded_cents,stripe_url,first_sent_at,link_gen,processing_since&order=created_at.asc&limit=1000`);

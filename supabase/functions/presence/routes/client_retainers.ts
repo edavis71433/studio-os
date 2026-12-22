@@ -6,13 +6,14 @@
 // the studio's own Cancel makes; it never refunds, and the studio is told at once.
 //
 // Scoped like every /client/* route: the caller is on THEIR OWN site, and a
-// retainer is theirs only when its deal was converted into their client account
-// (presence_deals.converted_client_id). Nothing from Stripe's side (subscription,
+// retainer is theirs only when its deal is theirs: made into their client account, or
+// their own person's (lib/customer_invoices.ts, sales item 388). Nothing from Stripe's side (subscription,
 // customer or link ids) leaves the server; the one address that does is the
 // approval link of a retainer still waiting for them.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { dealOfCustomer, dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { mergeRetainerState, retainerPortalView, retainerSubscriptionIds, retainerNoticePeriodPrefix, cancelRetainerSubscriptions, updateRetainer, type RetainerCharge, type RetainerState } from '../commerce/retainers.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -27,8 +28,7 @@ const usd = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US
 export async function clientRetainers(clientId: string): Promise<Array<Record<string, unknown>>> {
   try {
     if (!UUID_RE.test(clientId)) return [];
-    const dr = await svc(`presence_deals?converted_client_id=eq.${clientId}&retainer=not.is.null&deleted_at=is.null&select=id,site_id,title,retainer&order=created_at.desc&limit=20`);
-    const deals = dr.ok ? rows(dr) : [];
+    const deals = ((await dealsOfCustomer(clientId, { select: 'title,retainer,created_at', filter: 'retainer=not.is.null' })) || []).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 20);
     if (!deals.length) return [];
     const er = await svc(`presence_deal_events?deal_id=in.(${deals.map((d) => d.id).join(',')})&kind=eq.invoice_paid&select=id,deal_id,site_id,detail,created_at&order=created_at.desc&limit=500`);
     // sales item 174: a charge refunded in Stripe (presence_money_returns, applies_to retainer, by its Stripe invoice) says so
@@ -60,10 +60,9 @@ export async function clientRetainers(clientId: string): Promise<Array<Record<st
 export async function handleClientRetainerCancel(_req: Request, site: SiteRow, principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
   const me = site.client_id ? String(site.client_id) : '';
   if (!UUID_RE.test(dealId) || !me) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
-  // theirs only: the deal that became THIS client account
-  const read = await svc(`presence_deals?id=eq.${dealId}&converted_client_id=eq.${me}&deleted_at=is.null&select=id,site_id,title,retainer,updated_at&limit=1`);
-  if (!read.ok) return json({ error: 'read_failed', message: 'We couldn’t load your retainer just now, so nothing changed. Please try again in a moment.' }, 502, cors);   // 502: pages read a 503 as "not switched on"
-  const deal = rows(read)[0];
+  // theirs only, by the one rule (sales item 388)
+  const deal = await dealOfCustomer(me, dealId, 'title,retainer,updated_at');
+  if (deal === null) return json({ error: 'read_failed', message: 'We couldn’t load your retainer just now, so nothing changed. Please try again in a moment.' }, 502, cors);   // 502: pages read a 503 as "not switched on"
   const prior: Partial<RetainerState> | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
   if (!deal || !prior) return json({ error: 'not_found', message: 'That retainer isn’t here.' }, 404, cors);
   const main = String(prior.stripe_subscription_id || '');

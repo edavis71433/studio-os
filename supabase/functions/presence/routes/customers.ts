@@ -24,6 +24,7 @@
 //     with them (90 days there) or stays on Sites, the studio's choice. Restore
 //     (POST /sales/customers/:id/restore, also from Recently deleted) puts back exactly
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows } from '../lib/db.ts';
@@ -210,7 +211,7 @@ async function customerNextJob(site: SiteRow, clientId: string, links: Link[], w
   const [project, deals, tz] = await Promise.all([
     pid ? svc(`presence_projects?id=eq.${pid}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
     // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
-    svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
+    dealsOfCustomer(clientId, { siteId: site.id, select: 'retainer' }),
     studioZone(site.id).catch(() => ''),
   ]);
   const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
