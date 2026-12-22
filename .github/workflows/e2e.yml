@@ -167,6 +167,20 @@ jobs:
               supabase/functions/presence/lib/section_changes.ts) run=true ;;
               supabase/functions/presence/lib/section_words.ts) run=true ;;
               supabase/functions/presence/lib/page_access.ts) run=true ;;
+              # looks-and-dates-dec-22.spec.ts draws sections in every design with the first of these, which reaches the rest (builder items 959, 965 to 967).
+              supabase/functions/presence/lib/site_blocks.ts) run=true ;;
+              supabase/functions/presence/lib/brand_kit.ts) run=true ;;
+              supabase/functions/presence/lib/content_window.ts) run=true ;;
+              supabase/functions/presence/lib/google_wall.ts) run=true ;;
+              supabase/functions/presence/lib/layout_sample_lines.ts) run=true ;;
+              supabase/functions/presence/lib/outside_tools.ts) run=true ;;
+              supabase/functions/presence/lib/palettes.ts) run=true ;;
+              supabase/functions/presence/lib/place_map_core.ts) run=true ;;
+              supabase/functions/presence/lib/reviews.ts) run=true ;;
+              supabase/functions/presence/lib/sample_words_check.ts) run=true ;;
+              supabase/functions/presence/lib/section_links.ts) run=true ;;
+              supabase/functions/presence/lib/uuid.ts) run=true ;;
+              supabase/functions/presence/lib/zoned_time.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;
