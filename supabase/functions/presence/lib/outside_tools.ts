@@ -73,6 +73,8 @@ export interface PlayableVideo {
   name: 'YouTube' | 'Vimeo';
   /** the player's address: YouTube's no-cookie player, or Vimeo's told not to track */
   player: string;
+  /** the video's own page, when the link given is a bare player's (from a company's code for a page) */
+  page?: string;
   /** an upright video (a YouTube Short) */
   tall?: true;
 }
@@ -101,14 +103,16 @@ export function playableVideo(raw: unknown): PlayableVideo | null {
     // eleven letters long too, and not a video: a playlist's player, and a channel's live one
     if (!id || !/^[\w-]{11}$/.test(id) || id === 'videoseries' || id === 'live_stream') return null;
     const from = seconds(q.get('t') || q.get('start') || (/^#t=(.+)$/.exec(u.hash) || [])[1] || null);
-    return { key: `youtube:${id}`, name: 'YouTube', player: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0${from ? `&start=${from}` : ''}`, ...(kind === 'shorts' ? { tall: true as const } : {}) };
+    return { key: `youtube:${id}`, name: 'YouTube', player: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0${from ? `&start=${from}` : ''}`,
+      ...(kind === 'embed' || kind === 'v' ? { page: `https://www.youtube.com/watch?v=${id}${from ? `&t=${from}s` : ''}` } : {}), ...(kind === 'shorts' ? { tall: true as const } : {}) };
   }
   if (host === 'vimeo.com' || host === 'player.vimeo.com') {
     // vimeo.com/ID, /ID/CODE (unlisted), /channels/NAME/ID, /groups/NAME/videos/ID, /showcase/N/video/ID, player.vimeo.com/video/ID?h=CODE
     const m = /^\/(?:video\/|videos\/|channels\/[\w-]+\/|groups\/[\w-]+\/videos\/|(?:album|showcase)\/\d+\/video\/|manage\/videos\/)?(\d{1,12})(?:\/([0-9a-f]{6,20}))?\/?$/.exec(u.pathname);
     if (!m) return null;
     const code = m[2] || (/^[0-9a-f]{6,20}$/.exec(q.get('h') || '') || [])[0] || '', from = seconds((/^#t=(.+)$/.exec(u.hash) || [])[1] || null);
-    return { key: `vimeo:${m[1]}${code ? `/${code}` : ''}`, name: 'Vimeo', player: `https://player.vimeo.com/video/${m[1]}?${code ? `h=${code}&` : ''}dnt=1&autoplay=1${from ? `#t=${from}s` : ''}` };
+    const which = `${m[1]}${code ? `/${code}` : ''}`, at = from ? `#t=${from}s` : '';
+    return { key: `vimeo:${which}`, name: 'Vimeo', player: `https://player.vimeo.com/video/${m[1]}?${code ? `h=${code}&` : ''}dnt=1&autoplay=1${at}`, ...(host === 'player.vimeo.com' ? { page: `https://vimeo.com/${which}${at}` } : {}) };
   }
   return null;
 }
@@ -197,8 +201,8 @@ export function frameSource(address: string, named: readonly string[]): string |
 export const PRESS_JS = "(function(){var back;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-open]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();"
   + "var n=a.getAttribute('data-from'),u=a.getAttribute('data-open'),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)};s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;"
   + "if(b){f.className='tool-frame';s('title',n);s('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');s('allow','payment');b.insertBefore(f,b.firstChild);b.classList.add('tool-on');a.textContent='Not showing? Open '+n+' in a new tab'}"
-  + "else{if(back)back();f.className=a.className.replace('v-link','v-frame');s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; fullscreen; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") center/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
-  + "a.className='v-out';a.removeAttribute('data-open');a.removeAttribute('aria-label');f.focus({preventScroll:true})})})();";
+  + "else{if(back)back();f.className=a.className.replace('v-link','vid-frame');s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; fullscreen; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") center/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
+  + "a.className='way-out';a.removeAttribute('data-open');a.removeAttribute('aria-label');f.focus({preventScroll:true})})})();";
 
 /** The press's script on every page that has a video or a tool to open in place, once. */
 export function injectPress(files: FileMap): FileMap {

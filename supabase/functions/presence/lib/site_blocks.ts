@@ -1787,15 +1787,15 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
   // plays it right there (PRESS_JS, lib/outside_tools.ts, which reads the player's address off the link). With
   // scripts off, or a video held anywhere else, the link opens it on its own site. The caption shows once, under it.
   const videoHtml = (v: { url: string; title?: string; caption?: string; poster?: MediaRef | null }, sizes: string, capAt: string): string => {
-    const href = v.url ? safeHref(v.url) : null;
+    const play = playableVideo(v.url), href = v.url ? safeHref(play?.page || v.url) : null;
     if (!href) return '';
-    const play = playableVideo(v.url), what = v.caption || v.title || '';
+    const what = v.caption || v.title || '';
     const inner = v.poster
       ? `<span class="v-poster">${blockImg(v.poster, esc, attr, sizes)}<span class="v-play" aria-hidden="true">${PLAY_MARK(30)}</span></span>`
       : `<span class="v-textlink">${PLAY_MARK(18)}Watch the video</span>`;
     // its name for a screen reader starts with the words on it, when it has any
     const name = !what ? (v.poster ? 'Watch the video' : '') : `Watch${v.poster ? '' : ' the video'}: ${what}`;
-    return `<a class="v-link${play ? ` v-here${play.tall ? ' v-tall' : ''}` : ''}" href="${attr(href)}" rel="noopener"${name ? ` aria-label="${attr(name)}"` : ''}${play ? ` data-open="${attr(play.player)}" data-from="${play.name}"` : ''}>${inner}</a>`
+    return `<a class="v-link${play ? ` vid-in${play.tall ? ' vid-tall' : ''}` : ''}" href="${attr(href)}" rel="noopener"${name ? ` aria-label="${attr(name)}"` : ''}${play ? ` data-open="${attr(play.player)}" data-from="${play.name}"` : ''}>${inner}</a>`
       + (v.caption ? `<p class="v-cap"${dds(capAt)}>${esc(v.caption)}</p>` : '');
   };
   // Item 57: one block of a Blocks section. Its root carries its place in the section
@@ -2622,11 +2622,12 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center}
 .v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
 .v-textlink svg{vertical-align:-3px;margin-right:6px}
-/* item 290: the cover and the player that takes its place are the same shape, so nothing on the page moves */
-.v-here .v-poster img{aspect-ratio:16/9;object-fit:cover}
-.v-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:200px;margin-top:6px;border:0;border-radius:12px;background:#000}
-.v-tall{max-width:360px}.v-tall .v-poster img,.v-frame.v-tall{aspect-ratio:9/16}.block--align-center .v-tall,.stk-ac .v-tall{margin-left:auto;margin-right:auto}
-.v-out{display:inline-block;padding:10px 0;font-size:.95rem}
+/* item 290: the cover and the player that takes its place are the same shape, so nothing on the page moves.
+   (vid-, not v-: v-frame and the like are the section layouts' own names) */
+.vid-in .v-poster img{aspect-ratio:16/9;min-height:200px;object-fit:cover}
+.vid-frame{display:block;width:100%;height:auto;aspect-ratio:16/9;min-height:200px;margin-top:6px;border:0;border-radius:12px;background:#000}
+.vid-tall{max-width:360px}.vid-tall .v-poster img,.vid-frame.vid-tall{aspect-ratio:9/16}.block--align-center .vid-tall,.stk-ac .vid-tall{margin-left:auto;margin-right:auto}
+.way-out{display:inline-block;padding:10px 0;font-size:.95rem}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
 .block-newsletter{text-align:center}
 .nl-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
@@ -3082,7 +3083,7 @@ a.ff-el.btn{display:inline-flex;align-items:center;justify-content:center;text-a
 .stk-btns{display:flex;flex-wrap:wrap;gap:12px}
 .block-stack.block--align-center .stk-btns,.stk .stk-btns.stk-ac{justify-content:center}
 .stk .stk-btns.stk-al{justify-content:flex-start}.stk .stk-btns.stk-ar{justify-content:flex-end}
-.stk-video .v-link,.stk-video .v-frame{margin-top:0}
+.stk-video .v-link,.stk-video .vid-frame{margin-top:0}
 .stk-video .v-poster img{height:auto}
 .stk-space-s{height:12px}.stk-space-m{height:32px}.stk-space-l{height:72px}
 .stk-hr{border:0;border-top:1px solid var(--line);height:0;width:100%}

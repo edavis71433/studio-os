@@ -124,7 +124,7 @@ const draw = (list) => renderSiteBlocks(resolveBlockMedia(validateBlocks(list), 
     { kind: 'image', image_id: PHOTO, decorative: true },
   ] }]);
   // builder item 290: a video that can play in the page says where from (video_tools_290_test.mjs presses it)
-  ok('a video is its picture and a link: nothing of the player is in the page', media.includes('<a class="v-link" href="https://www.youtube.com/watch?v=x"') && media.includes('class="v-poster"') && media.includes('aria-label="Watch: A morning at the bakery"') && media.includes('<a class="v-link v-here" href="https://vimeo.com/1"') && media.includes('Watch the video</span>') && !/<iframe|<script/i.test(media));
+  ok('a video is its picture and a link: nothing of the player is in the page', media.includes('<a class="v-link" href="https://www.youtube.com/watch?v=x"') && media.includes('class="v-poster"') && media.includes('aria-label="Watch: A morning at the bakery"') && media.includes('<a class="v-link vid-in" href="https://vimeo.com/1"') && media.includes('Watch the video</span>') && !/<iframe|<script/i.test(media));
   ok('a map is the owner’s picture, the address and a directions link out', media.includes('class="map-img"') && media.includes('data-dds-field="items.2.address">12 Olive Ave, Burbank') && media.includes('https://www.google.com/maps/search/?api=1&amp;query=12%20Olive%20Ave%2C%20Burbank'));
   ok('a decorative photo is silent to screen readers', media.includes('alt="" role="presentation"'));
   const bad = draw([{ type: 'stack', items: [
