@@ -13,7 +13,7 @@ import { json } from '../../_shared/http.ts';
 import { projectIdOfApprovalPeriod } from '../lib/approvals.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { capabilitiesOf, contentWriteNeeds, memberWriteNeeds, siteCan, seatCan, seatCapabilities, SEAT_WORDS, publishWords, websiteOnly } from '../lib/site_roles.ts';
+import { capabilitiesOf, siteCan, seatCapabilities, SEAT_WORDS, publishWords, websiteOnly } from '../lib/site_roles.ts';
 import { leadIdOfNoticePeriod } from '../lib/commercial.ts';
 import type { SiteRole } from '../lib/site_roles.ts';
 import { buildNav, landingFor, normalizeHidden } from '../lib/navigation.ts';
@@ -28,8 +28,10 @@ import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
-import { clearNotice } from '../lib/notice.ts';
-import { unfinishedSectionsOf } from '../lib/unfinished.ts';
+import { clearNotice, heldUpdateOf } from '../lib/notice.ts';
+import { settledUpdates } from '../lib/update_held.ts';
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the drawing code, for the editor's count alone
+const { unfinishedSectionsOf } = lazyRoutes(() => import('../lib/unfinished.ts'));
 import { healSupportOwners } from '../lib/service_bridge.ts';
 import { supportActivityAt } from '../lib/support_activity.ts';
 
@@ -69,47 +71,16 @@ async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
     // item 90: all at once; one after another, they held up the bell
     await Promise.all(stale.filter((n) => n.kind && n.period).map((n) => clearNotice(String(site.client_id), String(n.kind), String(n.period)).catch(() => {})));
   }
-  return keep;
+  const went = await settledUpdates(keep, () => site.client_id, site.id);   // builder item 905: an update that went since, or has an address now
+  return went.size ? keep.filter((n) => !went.has(n)) : keep;
 }
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
-import { alertOwner } from '../lib/security_alerts.ts';
+const { alertOwner } = lazyRoutes(() => import('../lib/security_alerts.ts'));
 import { publishedOnce, siteState } from '../lib/site_live.ts';
 import { overOnceLive } from '../moments/contract.ts';   // builder item 590
 
-/** The ONLY routes a client_reviewer (the client portal audience) may reach.
- *  Everything else in the client gate is 403 for a reviewer — so the simplified
- *  portal is a real security boundary, not a UI facade. Pure + exported for tests.
- *  Reviewer = read the shared feed, and approve the plans put to them. */
-export function reviewerAllowed(route: string, method: string): boolean {
-  if (method === 'GET' && (route === '/portal/context' || route === '/portal/feed')) return true;
-  // NOTE (P2-D hardening): the customer's service-delivery view is NOT reached as a
-  // client_reviewer on the agency site — it is served through the Agency–Client
-  // Bridge under /client/* on the customer's OWN site (they are its owner, so they
-  // pass this boundary normally). Reviewer P2-D delivery access was removed to
-  // eliminate the site-wide `client_visible` path that could expose one client's
-  // records to another reviewer on a shared site. /client/* is bridge-scoped.
-  if (method === 'POST' && /^\/foundations\/plans\/[0-9a-f-]{36}\/decide$/.test(route)) return true;   // approve an infra plan
-  if (method === 'POST' && /^\/connections\/[a-z0-9_]+\/write\/[0-9a-f-]{36}\/decide$/.test(route)) return true; // approve a connected write
-  if (method === 'POST' && /^\/assets\/[0-9a-f-]{36}\/status$/.test(route)) return true; // DAM-2: approve/reject a file (action-restricted in the handler)
-  if (method === 'POST' && /^\/launches\/[0-9a-f-]{36}\/decide$/.test(route)) return true; // FD-T7: approve/reject a staged launch
-  return false;
-}
-
-/** A member's write gets what their role allows, or a 403 that says so. A write
- *  on no list is refused. Marks the seat cleared for a content write, which is what
- *  lets siteDb send it: a write contentWriteNeeds doesn't recognise is never cleared,
- *  so it fails closed there. Reads a clone of the body, so the handler can still read it. */
-export async function memberWriteGate(req: Request, route: string, method: string, member: NonNullable<Principal['member']>, cors: Record<string, string>): Promise<Response | null> {
-  const fields = route === '/settings' ? Object.keys(await req.clone().json().catch(() => null) ?? {}) : [];
-  const content = contentWriteNeeds(route, method, fields);
-  const needs = content ?? memberWriteNeeds(route, method);
-  // builder item 220: the seat, not the role alone, says whether a Designer publishes (item 495: or a Developer)
-  if (needs === 'publish' && websiteOnly(member.role) && !seatCan(member, 'publish')) return json({ error: 'forbidden', message: 'Your changes are saved in the draft. The owner or the studio publishes them.' }, 403, cors);
-  if (needs !== 'open' && (!needs || !seatCan(member, needs))) return json({ error: 'forbidden', message: 'Your role on this site doesn’t include that — ask the account owner.' }, 403, cors);
-  member.cleared = !!content;
-  return null;
-}
+export { reviewerAllowed, memberWriteGate } from '../lib/member_gate.ts';   // builder item 761: the router asks them before any route loads
 
 async function requireManager(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<{ role: SiteRole } | Response> {
   const role = await resolveSiteRoleCached(principal, jwt, site.id);
@@ -311,7 +282,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // page. Missing = null ("not known yet"), never the site's own count.
   if (agencyMember && !scopedName && seesFull) {
     try {
-      const { keptStudioNeedsTotal } = await import('../agency/routes.ts');
+      const { keptStudioNeedsTotal } = await import('../agency/kept_needs.ts');
       const kept = keptStudioNeedsTotal(String((agencyMember as any).agency_id || ''), String((agencyMember as any).role || ''), String(principal.userId || principal.email || ''));   // builder 783c: per reach; 806: the reader's own list
       attention_count = kept ? kept.total : null;
       attention_stale = !kept || !kept.fresh;
@@ -473,7 +444,10 @@ const NOTICE_HREF: Record<string, string> = {
   client_approval: '/presence.html#activity',  // a client decided an approval → Recent activity (matches approval_decided)
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
   care_month: '/care.html',   // sales item 261: the monthly care round
-  reminder_email_failed: '/settings.html#notify',   // PR 707 review M2: to-do reminders that couldn't be emailed → where alerts go
+  pack_looked: '/prospects.html',   // sales item 253: a prospect opened their pitch pack → that prospect (noticeHrefFor)
+  renewal_reminder: '/settings.html#billing',   // builder item 905: a yearly plan renews soon → Settings, Your plan
+  update_held: '/settings.html#mailing',   // builder item 905: an update waits for a mailing address → where it goes in (noticeHrefFor: one that ran late → the updates)
+  reminder_email_failed: '/settings.html#email',   // PR 707 review M2: to-do reminders that couldn't be emailed → the address they go to (a teammate's: Team, noticeHrefFor)
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
@@ -514,8 +488,14 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (back) return `/pipeline.html?deal=${back[2]}&dtab=billing`;
   // round eight (review 07 #1): money a client spent on the studio's Name.com account (buy, renew or
   // move:<client site>:<domain>:<when>) opens that client's Domain card
+  const looked = n.kind === 'pack_looked' ? /^pack:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (looked) return `/prospects.html?prospect=${looked[1]}`;
   const spend = n.kind === 'domain_spend' ? /^(?:buy|renew|move):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (spend) return `/presence.html?client=${spend[1]}#domain`;
+  // builder item 905: an update whose time passed is in the drafts; a teammate's address is on the Team card
+  if (n.kind === 'update_held' && heldUpdateOf(n.period)?.late) return '/broadcasts.html';
+  if (n.kind === 'reminder_email_failed' && String(n.period || '').startsWith('matemail:')) return '/settings.html#team';
+  if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
   return base;
 };
 

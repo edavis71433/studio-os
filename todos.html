@@ -296,7 +296,7 @@ function rowHtml(t,today,g){
 // days); Tomorrow and Next week move one in a tap, from the day it is today. ──
 const canEdit=(t)=>t.kind==='deal_task'||t.kind==='next_step';
 const plusDays=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d.getTime());};
-function forValue(t){return t.for==='person'?'contact:'+t.parent_id:t.for==='customer'?'client:'+t.parent_id:t.for==='deal'?'deal:'+t.parent_id:'';}
+function forValue(t){return t.for==='person'?'contact:'+t.parent_id:t.for==='customer'?'client:'+t.parent_id:t.for==='deal'?'deal:'+t.parent_id:t.for==='prospect'?'prospect:'+t.parent_id:'';}
 function forBody(v){return v.startsWith('contact:')?{contact_id:v.slice(8)}:v.startsWith('client:')?{client_id:v.slice(7)}:v.startsWith('deal:')?{deal_id:v.slice(5)}:{};}
 // the one save each kind goes to: a to-do's own route, or the deal's next step
 function editReq(t,ch){

@@ -71,6 +71,8 @@ export async function applyEntitlementPatch(clientId: string, patch: Entitlement
   let r = await write(body);
   if (!r.ok && 'lapsed_at' in body) { const { lapsed_at: _gone, ...before0550 } = body; r = await write(before0550); }   // before 0550 the column isn't there
   const applied = r.ok && Array.isArray(r.json) && r.json.length > 0;
+  // builder item 925: a plan that just stopped sends no more of its updates
+  if (applied && priorStatus !== willBe && (willBe === 'lapsed' || willBe === 'paused')) await (await import('../lib/update_wait.ts')).holdUpdatesOfClient(clientId).catch(() => {});
   if (applied && !trashHeld && !graceHeld && patch.status === 'active' && (priorStatus === 'lapsed' || priorStatus === 'paused')) {
     try {
       const [siteQ, clQ] = await Promise.all([

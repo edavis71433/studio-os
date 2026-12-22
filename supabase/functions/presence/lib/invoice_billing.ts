@@ -2,6 +2,7 @@
 // Pure: no I/O, no clock beyond what the caller passes. routes/sales.ts reads
 // the rows and asks these; tests/presence/invoice_billing_test.mjs pins them.
 import { taxAdded } from './invoice_tax.ts';
+import { feeAddedOn } from './late_fee_day.ts';
 
 /** What the accepted proposal still has to bill: its total, less every invoice
  *  already raised on the deal (open or paid, any purpose: a deposit is part of
@@ -42,14 +43,6 @@ export function taxOnTop(taxed: boolean[], invoices: any[]): string {
   const names = withTax.map((i) => Number(i.number) > 0 ? `#${String(Math.trunc(Number(i.number))).padStart(4, '0')}` : `“${String(i.title || 'Invoice').slice(0, 60)}”`);
   const one = names.length === 1;
   return `One accepted proposal has tax and another doesn’t, and ${one ? 'invoice' : 'invoices'} ${one ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1)} had tax added by hand. We can’t tell which proposal ${one ? 'it was' : 'they were'} for, so type the amount to bill.`;
-}
-/** The studio's day a late fee was added, from its own line ("Late fee (added 2026-12-13)"), or null. Pure. */
-export function feeAddedOn(lines: unknown): string | null {
-  for (const l of (Array.isArray(lines) ? lines : []) as Array<{ label?: unknown }>) {
-    const m = /^Late fee \(added (\d{4}-\d{2}-\d{2})\)$/.exec(String(l?.label ?? '').trim());
-    if (m) return m[1];
-  }
-  return null;
 }
 /** The invoices on a deal that bill a piece of the job: each invoice with its part payments
  *  folded in, and what of it was the job's price (`job_cents`: the whole, less its late fee

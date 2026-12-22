@@ -33,14 +33,16 @@ export async function handleProjectAsks(req: Request, jwt: string, site: SiteRow
   if (req.method === 'GET') {
     const { callerToday } = await import('../lib/sales_lifecycle.ts');
     const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
-    const [ap, sv, rs] = await Promise.all([
+    const { surveyAnswersFor } = await import('../lib/survey_answers.ts');   // builder item 863
+    const [ap, sv, rs, after] = await Promise.all([
       svc(`presence_approvals?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,subject_type,subject_id,title,status,due_date,requested_at,created_at,decided_at,decision_note,last_reminded_at&order=created_at.desc&limit=200`),
       svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,questions,status,created_at,asked_at,last_reminded_at&order=created_at.desc&limit=200`),
       svc(`presence_survey_responses?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&status=eq.submitted&select=survey_id,answers,status,submitted_at&order=submitted_at.asc&limit=1000`),
+      UUID_RE.test(String(project.client_id || '')) ? surveyAnswersFor(site.id, String(project.client_id)) : Promise.resolve([]),
     ]);
     // a read that fails is said, never shown as "nothing asked yet"
-    if (!ap.ok || !sv.ok || !rs.ok || !Array.isArray(ap.json) || !Array.isArray(sv.json) || !Array.isArray(rs.json)) return json({ error: 'read_failed', message: 'What you asked them couldn’t be read just now.' }, 502, cors);
-    return json({ data: asksOf({ approvals: rows(ap), surveys: rows(sv), responses: rows(rs) }, today) }, 200, cors);
+    if (!after || !ap.ok || !sv.ok || !rs.ok || !Array.isArray(ap.json) || !Array.isArray(sv.json) || !Array.isArray(rs.json)) return json({ error: 'read_failed', message: 'What you asked them couldn’t be read just now.' }, 502, cors);
+    return json({ data: asksOf({ approvals: rows(ap), surveys: rows(sv), responses: rows(rs), after: after.filter((a) => a.project_id === projectId) }, today) }, 200, cors);
   }
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }

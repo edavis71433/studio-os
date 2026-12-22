@@ -6,7 +6,7 @@
 // must run the suite is pinned here. It lives outside the browser suite because
 // a broken gate must not be what decides whether its own test runs.
 // It also runs the `browser` job's verdict step, the device step's choice of tests
-// and the summary script, each with made-up inputs.
+// and the summary script, each with made-up inputs, and reads the nightly strict run.
 
 const ROOT = new URL('../../', import.meta.url);
 const WORKFLOW = Deno.readTextFileSync(new URL('.github/workflows/e2e.yml', ROOT));
@@ -87,7 +87,7 @@ const edit = (...paths) => async () => { for (const p of paths) await write(p, '
 // ── Static: the shape a required check depends on ────────────────────────────
 ok('no path filter, so a pull request always gets a `browser` result', !/^\s*paths(-ignore)?:/m.test(WORKFLOW));
 ok('no branch filter on pull requests', /^ {2}pull_request:\n {2}workflow_dispatch:/m.test(WORKFLOW));
-ok('four jobs: the decision, the devices, the check to require, and the record of what passed', Object.keys(JOBS).join() === 'scope,devices,browser,passed-files', Object.keys(JOBS).join());
+ok('five jobs: the decision, the devices, the check to require, the record of what passed, and the strict run', Object.keys(JOBS).join() === 'scope,devices,browser,passed-files,strict', Object.keys(JOBS).join());
 // GitHub names a job's check after its `name:`, or its key when there is none.
 ok('the check to require is called browser', !!JOBS.browser && !/^ {4}name:/m.test(JOBS.browser));
 // A job that is skipped reports as a pass, so the check to require must run whatever happened before it.
@@ -134,7 +134,7 @@ const madeOf = {};
 for (const EVENT of ['pull_request', 'push', 'schedule', 'workflow_dispatch']) madeOf[EVENT] = (await decide('main', { EVENT, BEFORE: BASE })).parts || [];
 const partsOf = (p, event) => madeOf[event].filter((x) => x.project === p);
 for (const event of Object.keys(madeOf)) {
-  ok(`${event}: each device in playwright.config.ts gets machines, and only those`, projects.length === 3 && madeOf[event].length > 0 && madeOf[event].every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p, event).length > 0), madeOf[event].map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
+  ok(`${event}: each device in playwright.config.ts gets machines, and only those`, projects.length === 4 && madeOf[event].length > 0 && madeOf[event].every((x) => projects.includes(x.project)) && projects.every((p) => partsOf(p, event).length > 0), madeOf[event].map((x) => `${x.project} ${x.shard}/${x.shards}`).join(', '));
   for (const p of projects) {
     const list = partsOf(p, event), n = list[0]?.shards;
     ok(`${event}, ${p}: each part from 1 to ${n} once, and every part agrees how many there are`, !!n && list.length === n && list.every((x) => x.shards === n) && list.map((x) => x.shard).sort((a, b) => a - b).join() === Array.from({ length: n }, (_, i) => i + 1).join(), list.map((x) => `${x.shard}/${x.shards}`).join(', '));
@@ -145,6 +145,12 @@ for (const event of Object.keys(madeOf)) {
 }
 ok('the tablet is one part on a pull request and on main, where it runs its touch and layout tests alone (item 767)', partsOf('tablet', 'pull_request').length === 1 && partsOf('tablet', 'push').length === 1);
 ok('…and three in the nightly run and a run by hand, where it runs in full', partsOf('tablet', 'schedule').length === 3 && partsOf('tablet', 'workflow_dispatch').length === 3);
+// Builder item 843: Chrome at an Android phone's size, for what a visitor opens: published pages, booking and forms.
+const visitorSpecs = [...(CONFIG.match(/const VISITOR_SPECS = \[([^\]]*)\]/)?.[1] || '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
+const notThere = visitorSpecs.filter((n) => { try { return !Deno.statSync(new URL(`../e2e/${n}.spec.ts`, import.meta.url)).isFile; } catch { return true; } });
+ok('Chrome runs at an Android phone\'s size, one machine, on the visitor\'s tests alone (item 843)', /\{ name: 'android', use: \{ \.\.\.devices\['Pixel 7'\] \}, testMatch: VISITOR_SPECS\.map\(/.test(CONFIG) && Object.keys(madeOf).every((e) => partsOf('android', e).length === 1));
+ok('…every file it names is there, so one that is renamed isn\'t dropped in silence', visitorSpecs.length > 0 && notThere.length === 0, notThere.join(', '));
+ok('…and it holds published pages, booking and forms', ['published-sites-nov-29', 'booking-471', 'forms-474'].every((n) => visitorSpecs.includes(n)));
 // Four workers were measured slower than two on the phone's WebKit, and timed out a test (item 419).
 ok('each machine runs two workers, the number measured fastest', /^ {2}workers: process\.env\.CI \? 2 : undefined,$/m.test(CONFIG));
 // Two parts uploading under one name make the second upload fail, and that part with it.
@@ -245,6 +251,14 @@ ok('a tree is written down; anything else fails the record', await nameTree('a'.
   const skipped = await pullRequest(edit('docs/plan.md'));
   ok('a pull request the suite skipped says so, whatever its tree (and so writes no record)', skipped.run === 'run=false' && skipped.tree.length === 40);
 }
+
+// ── Builder item 885: the nightly strict run of the quick suites ─────────────
+const STRICT = JOBS.strict || '', CI = Deno.readTextFileSync(new URL('.github/workflows/ci.yml', ROOT));
+const denoIn = (src) => src.match(/denoland\/setup-deno@[^\n]+\n\s+with:\n\s+deno-version: "[^"]+"/)?.[0].replace(/\s+/g, ' ');
+ok('the strict run is for the night and a run by hand, so a pull request and main get no slower', /^ {4}if: github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'$/m.test(STRICT));
+ok('…nothing waits for it, and it waits for nothing', !/^ {4}needs:/m.test(STRICT) && !Object.values(JOBS).some((job) => /needs:.*\bstrict\b/.test(job)));
+ok('…it is the same sweep a pull request runs, on the same Deno, with NOT NULL held as well', /^ {8}env:\n {10}FAKE_PGRST_NOT_NULL: all\n {8}run: bash scripts\/ci-pure-tests\.sh$/m.test(STRICT) && !!denoIn(STRICT) && denoIn(STRICT) === denoIn(CI));
+ok('…and a pull request\'s run doesn\'t ask for it', !CI.includes('FAKE_PGRST_'));
 
 // ── The summary names each flaky and failed test ─────────────────────────────
 const fixture = {

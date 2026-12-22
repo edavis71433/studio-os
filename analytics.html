@@ -105,6 +105,9 @@
   .chartnote{font-size:12px;color:var(--faint);margin-top:6px;font-variant-numeric:tabular-nums}
   .srcs{display:grid;grid-template-columns:minmax(90px,130px) 1fr 48px;gap:10px var(--dds-s3,12px);align-items:center;font-size:13px}
   .srcs .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+  .srcmore{margin-top:var(--dds-s2,8px)}   /* builder item 854 */
+  .srcmore summary{cursor:pointer;width:fit-content;padding:6px 0;font-size:13px;font-weight:600;color:var(--p)}
+  .srcmore[open] summary span:first-child,.srcmore:not([open]) summary span:last-child{display:none}
   .srcai{margin:var(--dds-s3,12px) 0 0;font-size:12.5px;color:var(--soft)}   /* list item 153 */
   /* builder item 374: who reads the site, from the host's own counts, across both columns */
   #robotsSlot{grid-column:1/-1;min-width:0}
@@ -339,7 +342,7 @@
   @media (max-width:560px){.dpanel{position:fixed;left:16px;right:16px;top:auto;bottom:88px;width:auto}}
   @media print{.dates,.qx,.qpop{display:none!important}}
   /* builder item 98: a card's link is a 44px tap on a touch screen */
-  @media (pointer:coarse){.card-h a.lk,.stat .k a{display:inline-flex;align-items:center;min-height:44px}.stat .k a{margin-left:12px}}
+  @media (pointer:coarse){.srcmore summary{padding:12px 0;min-height:44px;box-sizing:border-box}.card-h a.lk,.stat .k a{display:inline-flex;align-items:center;min-height:44px}.stat .k a{margin-left:12px}}
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>
@@ -795,7 +798,10 @@ function websiteBand(d){
   {
     let body=null;
     if(measuring&&(t.top_sources||[]).length){
-      body=`<div class="srcs">${t.top_sources.map(s=>`<span>${esc(s.source)}</span><div class="progress" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,Number(s.share)||0))}%"></i></div><span class="n">${num(s.visits)}</span>`).join('')}</div>`;
+      const srcRows=list=>`<div class="srcs">${list.map(s=>`<span>${esc(s.source)}</span><div class="progress" aria-hidden="true"><i style="width:${Math.max(0,Math.min(100,Number(s.share)||0))}%"></i></div><span class="n">${num(s.visits)}</span>`).join('')}</div>`;
+      const more=(t.sources||[]).slice(t.top_sources.length);
+      // builder item 854: the five largest first, and the rest on a press
+      body=srcRows(t.top_sources)+(more.length?`<details class="srcmore"><summary><span>Show ${num(more.length)} more</span><span>Show fewer</span></summary>${srcRows(more)}</details>`:'');
       // list item 153: the "AI assistants" row, by assistant
       if((t.ai_sources||[]).length)body+=`<p class="srcai">From AI assistants: ${t.ai_sources.map(a=>`${esc(a.name)} ${num(a.visits)}`).join(' · ')}</p>`;
     }

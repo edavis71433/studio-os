@@ -1,0 +1,3 @@
+{
+ "about": "Builder item 885 (Dec 21 2026): the values the app still writes that the real database refuses, by the suite that drives the write. In that suite alone the pretend database (fake_pgrst.mjs) takes that one value, and holds it to everything else. strict_db_885_test.mjs lets no other line in. Put the app or the database's list right, then take the line out; FAKE_PGRST_CHECKS=all runs a suite with no excuse."
+}

@@ -8,7 +8,7 @@ const CUST = '44444444-4444-4444-8444-444444444444', PROJ = '55555555-5555-4555-
 const C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
 const D1 = 'd0000000-0000-4000-8000-000000000001', D2 = 'd0000000-0000-4000-8000-000000000002';
 const SUB = 'e0000000-0000-4000-8000-000000000001';
-const db = installFakePostgrest({ unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@studio.test' } }, columns: true, unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
 const FV = await import('../../supabase/functions/presence/lib/found_via.ts');
 const Z = await import('../../supabase/functions/presence/lib/zip_csv.ts');
 const R = await import('../../supabase/functions/presence/lib/sales_reports.ts');
@@ -22,6 +22,8 @@ const owner = { kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt
 const cors = {};
 const req = (method, path, b) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
 const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
+// the studio's own team (sales item 199: only it reads the notes on time logged)
+const AG = '66666666-6666-4666-8666-666666666666', TEAM = { presence_agencies: [{ id: AG, status: 'active', home_site_id: SITE, name: 'Studio' }], presence_agency_members: [{ id: '66666666-6666-4666-8666-666666666667', agency_id: AG, user_id: U, email: 'owner@studio.test', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z' }] };
 const day = (n) => new Date(Date.now() + n * 86400_000).toISOString();
 const world = () => ({
   presence_contacts: [
@@ -143,19 +145,34 @@ const unzip = (bytes) => {
     presence_tasks: [{ id: 't2', site_id: SITE, project_id: PROJ, title: 'Build the pages', due_date: day(3), status: 'todo', deleted_at: null, created_at: day(-1) }],
     presence_projects: [{ id: PROJ, site_id: SITE, name: 'Larkspur site' }],
     presence_service_links: [{ project_id: PROJ, agency_site_id: SITE, customer_client_id: CUST, status: 'active', created_at: day(-5) }],
-    clients: [{ id: CUST, name: 'Larkspur Studio', email: 'jordan@example.com', contact_email: null, created_at: day(-5) }],
+    clients: [{ id: CUST, name: 'Larkspur Studio', email: 'jordan@example.com', contact_email: null, created_at: day(-5) }, { id: '77777777-7777-4777-8777-777777777777', name: 'Pine Cafe', email: '', contact_email: null, created_at: day(-5) }],
+    // sales item 199: time logged on a customer known only by a won deal, with no service link
+    presence_agencies: TEAM.presence_agencies, presence_agency_members: TEAM.presence_agency_members,   // the notes are for the studio's team (third read of 199, 2)
+    presence_customer_time: [{ id: 'e1', site_id: SITE, customer_client_id: '77777777-7777-4777-8777-777777777777', minutes: 45, day: '2026-12-02', note: 'Menu photos', created_at: day(-1) }],
   });
   const r = await X.handleSalesExport(site, owner, cors);
   ok('the owner gets one zip, as a download', r.status === 200 && r.headers.get('Content-Type') === 'application/zip' && /attachment; filename="studio-data-\d{4}-\d{2}-\d{2}\.zip"/.test(r.headers.get('Content-Disposition') || ''));
   const files = unzip(new Uint8Array(await r.arrayBuffer()));
+  ok('time.csv names a customer known only by a won deal, and customers.csv still lists only the linked ones', /Pine Cafe,2026-12-02,45,Menu photos/.test(files['time.csv']) && !/Pine Cafe/.test(files['customers.csv']), files['time.csv']);
+  ok('…with its note, for the owner, and nothing said of notes left out', !/notes in time\.csv/.test(files['READ-ME.txt']));
+  {
+    const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');
+    const get = async (p) => { forgetAgencyMembers(); return unzip(new Uint8Array(await (await X.handleSalesExport(site, p, cors)).arrayBuffer())); };
+    for (const [who, p] of [['a Co-owner seat whose holder isn’t on the team', { ...owner, userId: null, jwt: 'jwt-books', member: { site_id: SITE, role: 'business_owner' } }], ['a bigger studio working inside this one', { ...owner, userId: null, jwt: 'jwt-books', scope: { site_id: SITE, name: 'Studio' } }]]) {
+      const z = await get(p);
+      ok(`199, third read, 2: ${who} gets the time without the words of any note, and READ-ME.txt says so`, /Pine Cafe,2026-12-02,45,,/.test(z['time.csv']) && !JSON.stringify(z).includes('Menu photos') && /notes in time\.csv are left out: only the studio's team/.test(z['READ-ME.txt']), z['time.csv'] + z['READ-ME.txt']);
+    }
+    db.fail.add('presence_agency_members'); const z = await get(owner); db.fail.delete('presence_agency_members'); forgetAgencyMembers();
+    ok('…and a team that couldn’t be read is a no, said as that', !JSON.stringify(z).includes('Menu photos') && /couldn't check just now/.test(z['READ-ME.txt']), z['READ-ME.txt']);
+  }
   const names = Object.keys(files).sort().join(',');
-  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,tasks.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
+  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,survey-answers.csv,tasks.csv,time.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
   ok('deals: stage names, dollars, how they found you, the contact', /Website rebuild,Won,2500\.00,,manual,Google,jordan@example\.com/.test(files['deals.csv']) && /Logo refresh,Proposal sent,900\.00/.test(files['deals.csv']), files['deals.csv']);
   // sales item 212: the second phone, job title, address, tags, notes and Good to know sit between
   ok('contacts carry their answer; customers name the business', /Jordan Ellis,jordan@example\.com,,,Larkspur Studio,(,){9}Referral/.test(files['contacts.csv']) && /Larkspur Studio,jordan@example\.com,active/.test(files['customers.csv']));
   ok('invoices, agreements, proposals, support and tasks name their deal or project', /Website rebuild,Deposit,1250\.00,paid/.test(files['invoices-and-payments.csv']) && /Website rebuild,Service agreement,signed/.test(files['agreements.csv']) && /Logo refresh,Logo refresh,1,sent,900\.00/.test(files['proposals.csv']) && /Logo tweak,Larkspur Studio,open,normal/.test(files['support-requests.csv']) && /Deal: Logo refresh,Send the quote/.test(files['tasks.csv']) && /Project: Larkspur site,Build the pages/.test(files['tasks.csv']));
   ok('an enquiry that looks like a formula is kept as text', files['enquiries.csv'].includes(`"'=HYPERLINK(""x"")"`), files['enquiries.csv']);
-  const studioReads = db.log.filter((c) => c.method === 'GET' && /\/rest\/v1\/presence_/.test(c.url));
+  const studioReads = db.log.filter((c) => c.method === 'GET' && /\/rest\/v1\/presence_(?!agenc)/.test(c.url));   // the team is the studio's, not the site's
   ok('every read is this studio\'s own', studioReads.length > 0 && studioReads.every((c) => c.url.includes(`site_id=eq.${SITE}`)), JSON.stringify(db.log.filter((c) => c.method === 'GET' && !c.url.includes(SITE)).map((c) => c.url)));
 
   db.fail.add('presence_invoices');
@@ -201,23 +218,25 @@ const unzip = (bytes) => {
       ok('F6: a table past 50,000 rows is named in the READ-ME, with where it stops', /These hold only their first 50,000 rows, oldest first: tasks\.csv\./.test(cut['READ-ME.txt']) && cut['tasks.csv'].trim().split('\r\n').length - 1 >= 50000, cut['READ-ME.txt']);
     } finally { globalThis.fetch = fake; }
   }
-  // a table without deleted_at (enquiries) is refused that filter (400) and read without it;
-  // a read that merely failed is a failure, never a file with deleted rows in it
+  // enquiries have no deleted_at, so they are read without asking for it (builder item 885: that ask was refused, 400, at
+  // the start of every download); a read that merely failed is a failure, never a file with deleted rows in it
   {
     const fake = globalThis.fetch;
-    let mode = 'no_column';
+    let down = '', refused = 0; const asked = [];
     globalThis.fetch = (url, init) => {
       const u = decodeURIComponent(String(url));
-      if (/\/rest\/v1\/presence_form_submissions\?/.test(u) && u.includes('deleted_at=is.null')) return Promise.resolve(new Response(JSON.stringify(mode === 'no_column' ? { code: '42703', message: 'column presence_form_submissions.deleted_at does not exist' } : { message: 'boom' }), { status: mode === 'no_column' ? 400 : 503, headers: { 'Content-Type': 'application/json' } }));
+      if (/\/rest\/v1\/presence_form_submissions\?/.test(u) && u.includes('deleted_at')) { refused++; return Promise.resolve(new Response(JSON.stringify({ code: '42703', message: 'column presence_form_submissions.deleted_at does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } })); }
+      if (down && u.includes(`/rest/v1/${down}?`)) { asked.push(u); return Promise.resolve(new Response(JSON.stringify({ message: 'boom' }), { status: 503, headers: { 'Content-Type': 'application/json' } })); }
       return fake(url, init);
     };
+    const download = async (table = '') => { down = table; asked.length = 0; db.reset(world()); return unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer())); };
     try {
-      db.reset(world());
-      const a = unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer()));
-      ok('F6: no deleted_at column (400) → read without it', /Sam,sam@example\.com/.test(a['enquiries.csv'] || ''));
-      mode = 'down';
-      const b = unzip(new Uint8Array(await (await X.handleSalesExport(site, owner, cors)).arrayBuffer()));
-      ok('F6: a read that failed (503) is left out and named, not read again without the filter', !('enquiries.csv' in b) && /couldn't be read just now.*enquiries\.csv/.test(b['READ-ME.txt']));
+      const a = await download();
+      ok('F6: enquiries are in the file, and nothing asked for a deleted_at they don’t have', /Sam,sam@example\.com/.test(a['enquiries.csv'] || '') && refused === 0, `${refused} refused`);
+      const b = await download('presence_form_submissions');
+      ok('F6: a read that failed (503) is left out and named', !('enquiries.csv' in b) && /couldn't be read just now.*enquiries\.csv/.test(b['READ-ME.txt']));
+      const c = await download('presence_support_requests');
+      ok('F6: …and not read again without the filter, where the table has one', !('support-requests.csv' in c) && /couldn't be read just now.*support-requests\.csv/.test(c['READ-ME.txt']) && asked.length > 0 && asked.every((u) => u.includes('deleted_at=is.null')), JSON.stringify(asked).slice(0, 200));
     } finally { globalThis.fetch = fake; }
   }
 

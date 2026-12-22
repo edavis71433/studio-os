@@ -4,6 +4,8 @@
 // per-site engines / read EXISTING rows. Nothing here has a power that a
 // single-site route lacks; nothing bypasses client ownership (drafts and
 // plans still wait on the client; publishing runs the one frozen pipeline).
+import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   // builder item 761: the router forgets them without loading this file
+export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { isReadFailed, svc, svcPages, svcCount } from '../lib/db.ts';
@@ -53,13 +55,8 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { runEvidence } from '../evidence/engine.ts';
-import { runJudgment } from '../judgment/engine.ts';
-import { runRecommendation } from '../recommendation/engine.ts';
-import { runMoments } from '../moments/engine.ts';
-import { runGrowthCoach } from '../coach/engine.ts';
-import { runReview } from '../reviewer/engine.ts';
-import { runBrandReview } from '../guardian/engine.ts';
+import { partLost } from '../lib/part_lost.ts';
+import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -205,7 +202,6 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
 // within GATHER_SHARE_MS share one gather. The result is only ever read, never
 // changed; any agency write forgets it, and a failed gather isn't kept.
 export const GATHER_SHARE_MS = 2_000;
-const gathers = new Map<string, { at: number; p: Promise<PortfolioInput> }>();
 export function sharedGather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
   const hit = gathers.get(agencyId);
   if (hit && Date.now() - hit.at < GATHER_SHARE_MS) return hit.p;
@@ -214,10 +210,6 @@ export function sharedGather(agencyId: string, nowIso: string): Promise<Portfoli
   p.catch(() => { if (gathers.get(agencyId)?.p === p) gathers.delete(agencyId); });
   return p;
 }
-/** The Nov 30 speed test: every kept Needs-you run and shared gather in this worker, forgotten
- *  after any write it answers (index.ts), whoever made it: the list reads many tables, and a
- *  visitor's enquiry or a client's publish changes it as surely as the studio's own writes do. */
-export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); needsTotals.clear(); }   // Dec 21: the kept count too, or the bell counted a site moved to the Trash for up to 30 minutes
 /** Forget what this agency's reads are sharing — after any write. */
 export function forgetAgencyReads(agencyId: string): void {
   gathers.delete(agencyId);
@@ -1384,25 +1376,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 // kept run (forgetKeptNeeds, from index.ts): a change made here shows at once, one made through
 // another worker or by the clock within the minute, and a page that just changed something asks
 // with ?fresh=1. What the list says is unchanged; only how often it is worked out.
-export const NEEDS_TOTAL_TTL_MS = 60_000;
-export const NEEDS_TOTAL_KEEP_MS = 30 * 60_000;
 export const NEEDS_SHARE_MS = 2_000;
 export const NEEDS_KEEP_MS = 60_000;
-const needsTotals = new Map<string, { at: number; total: number }>();
-const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
-/** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
- *  doesn't see (a Designer's Home has no money or deal rows). Builder 806 (round ten): and per reader, since the
- *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
-const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
-/** The kept total for a page boot — never computed here. Null when none is kept. */
-/** The count kept for the next page boot, as the route keeps it after each run (a seam for tests/presence/home_trash_nag_test.mjs). */
-export function keepNeedsTotal(agencyId: string, role: AgencyRole | string | null | undefined, reader: string, total: number): void { needsTotals.set(needsKey(agencyId, role, reader), { at: Date.now(), total: Number(total) || 0 }); }
-export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
-  const hit = needsTotals.get(needsKey(agencyId, role, reader));
-  if (!hit) return null;
-  const age = Date.now() - hit.at;
-  return age > NEEDS_TOTAL_KEEP_MS ? null : { total: hit.total, fresh: age < NEEDS_TOTAL_TTL_MS };
-}
 /** Builder 812 (round ten): the studio's open invoices that never went out: no pay link, no first-sent day, no
  *  earlier link (lib/money_state.ts invoiceNotSent decides; the filter only narrows the read). Oldest first, 200 at
  *  most: past that the list is long enough to say so another way. Null when it can't be read, so the list says it
@@ -1711,6 +1686,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // item 126: repeats fold into one line, and a site the studio turned off stays out
     // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
     const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    // builder item 905: and a line about an update that went since, or that has an address for its foot now
+    if ((input.notices || []).some((n) => n.kind === 'update_held')) (await (await import('../lib/update_held.ts')).settledUpdates(input.notices || [], (id) => (input.sites as Array<{ id: string; client_id?: string }>).find((s) => s.id === id)?.client_id)).forEach((n) => oldPublished.add(n));
     // builder item 630: only the sites the alerts count, the active ones: a booking on a site in the Trash
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
@@ -1725,7 +1702,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
  *  Kitchen", with how many in `count`, the line in `title` and its one link's words in
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',
-  'auto_reply_ceiling', 'email_not_sent']);   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'auto_reply_ceiling', 'email_not_sent',   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'update_held']);   // builder item 905: an update that didn't go out
 export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set(), live?: ReadonlySet<string>) {
   const since = new Date(Date.parse(nowIso) - 14 * 86_400_000).toISOString();
   const items = notices
@@ -1766,6 +1744,12 @@ const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);  
  *  publish runs the frozen pipeline whose history restores in one step. */
 async function runBulk(action: string, ids: string[], principal: Principal): Promise<Array<{ site_id: string; ok: boolean; note: string }>> {
   const sites = await loadSites(ids);
+  // Builder item 761: an engine loads when its action is asked for, since no page of the studio's needs one. One that can't
+  // load costs this action alone: each site says so in plain words, and it is written once, where a crash is.
+  let lost: Promise<null> | null = null;
+  const engine = async <M>(load: Promise<M>): Promise<M> => {
+    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error('This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.'); }
+  };
   // the client names the scope carries (one batched read; the publish path
   // only needs site_id to attribute, the name is for the record)
   const names = new Map<string, string>();
@@ -1778,13 +1762,13 @@ async function runBulk(action: string, ids: string[], principal: Principal): Pro
   const results: Array<{ site_id: string; ok: boolean; note: string }> = [];
   for (const site of sites) {
     try {
-      if (action === 'observe') { const r = await runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
-      else if (action === 'judge') { const r = await runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
-      else if (action === 'recommend') { const r = await runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
-      else if (action === 'moments') { const r = await runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
-      else if (action === 'coach') { const r = await runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
-      else if (action === 'review') { const r = await runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
-      else if (action === 'brand_review') { const r = await runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
+      if (action === 'observe') { const r = await (await engine(import('../evidence/engine.ts'))).runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
+      else if (action === 'judge') { const r = await (await engine(import('../judgment/engine.ts'))).runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
+      else if (action === 'recommend') { const r = await (await engine(import('../recommendation/engine.ts'))).runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
+      else if (action === 'moments') { const r = await (await engine(import('../moments/engine.ts'))).runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
+      else if (action === 'coach') { const r = await (await engine(import('../coach/engine.ts'))).runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
+      else if (action === 'review') { const r = await (await engine(import('../reviewer/engine.ts'))).runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
+      else if (action === 'brand_review') { const r = await (await engine(import('../guardian/engine.ts'))).runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
       else if (action === 'readiness') { const r = await computeReadiness(site); results.push({ site_id: site.id, ok: !!r, note: r ? 'readiness refreshed' : 'no verified connection' }); }
       else if (action === 'publish') {
         if (site.edition === 'monitor') { results.push({ site_id: site.id, ok: false, note: 'monitor sites never publish' }); continue; }

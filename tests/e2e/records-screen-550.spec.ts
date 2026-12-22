@@ -119,4 +119,14 @@ test.describe('the records screen (builder item 550)', () => {
     await expect(page.locator('[data-records-screen]')).toHaveCount(0);
     await settled(page);
   });
+
+  test('Download everything I own says when the survey answers couldn’t be read, never "all in there" (review of builder 863)', async ({ page }) => {
+    for (const [answers, said] of [[null, /the answers to “How did it go\?” couldn’t be read just now/], [[], /all in there/]] as const) {
+      await installApp(page, { api: { ...BASE, '/foundations': WORDS, '/foundations/domain': ATTACHED, '/foundations/records': { data: { runs: false, why: 'not_here', domain: 'bistro.example' } }, '/export': { data: { format: 'studio-os-export/1', project_survey_answers: answers } } } });
+      await page.goto('/presence.html#domain');
+      await page.reload();
+      await page.getByRole('button', { name: 'Download everything I own' }).click();
+      await expect(page.getByText(said).first()).toBeVisible();
+    }
+  });
 });

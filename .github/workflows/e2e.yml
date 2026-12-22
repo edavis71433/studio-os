@@ -10,8 +10,9 @@ name: E2E (Playwright)
 # the `browser` job always reports. When the suite doesn't need to run, `browser`
 # still reports green in under a minute.
 #
-# The three devices run at the same time, split across machines (`devices`): the phone in
+# The devices run at the same time, split across machines (`devices`): the phone in
 # five parts and the desktop in three (Playwright's own --shard), two workers on each machine.
+# Chrome at an Android phone's size runs the visitor's tests alone, in one part (builder item 843).
 # On a pull request and on main the tablet runs its touch and layout tests alone, in one part;
 # in the nightly run and a run by hand it runs in full, in three. They run inside Playwright's
 # own image, which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
@@ -25,6 +26,7 @@ name: E2E (Playwright)
 # On pull requests and on main, the tablet runs only what a tablet adds: the tests
 # tagged @touch and @layout. The nightly run tests the tablet in full, with the desktop
 # and the phone, and GitHub emails a failed nightly run like any failed scheduled one.
+# The nightly run also holds the quick suites harder than a pull request does (`strict`).
 #
 # To make this a REQUIRED gate: Settings → Branches → protect `main` and add
 # "browser" as a required status check: the last job below, not a device. Leave
@@ -107,6 +109,8 @@ jobs:
               supabase/functions/presence/lib/site_roles.ts) run=true ;;
               # site-send.spec.ts drives the script this one puts on client sites.
               supabase/functions/presence/lib/site_send.ts) run=true ;;
+              # ...which takes the visitor's addresses from this one (builder item 761).
+              supabase/functions/presence/lib/visitor_route.ts) run=true ;;
               # ad-tags.spec.ts runs the cookie notice and its loader (list item 152).
               supabase/functions/presence/lib/ad_tags.ts) run=true ;;
               # button-presses.spec.ts runs the visit counter's own script (list item 157).
@@ -158,6 +162,11 @@ jobs:
               supabase/functions/presence/lib/popup.ts) run=true ;;
               supabase/functions/presence/lib/industry_vocab.ts) run=true ;;
               supabase/functions/presence/lib/own_fonts.ts) run=true ;;
+              # editor-slips-dec-21.spec.ts answers the editor with the real publish list, the first of these, which reaches the rest (builder item 889).
+              supabase/functions/presence/lib/diff.ts) run=true ;;
+              supabase/functions/presence/lib/section_changes.ts) run=true ;;
+              supabase/functions/presence/lib/section_words.ts) run=true ;;
+              supabase/functions/presence/lib/page_access.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;
@@ -185,7 +194,7 @@ jobs:
           # nothing for 40 seconds and stop.
           case "$EVENT" in pull_request|push) tablet=1 ;; *) tablet=3 ;; esac
           parts=
-          for device in mobile:5 desktop-chromium:3 "tablet:$tablet"; do
+          for device in mobile:5 desktop-chromium:3 android:1 "tablet:$tablet"; do
             for i in $(seq 1 "${device#*:}"); do
               parts="$parts,{\"project\":\"${device%:*}\",\"shard\":$i,\"shards\":${device#*:}}"
             done
@@ -321,7 +330,7 @@ jobs:
             echo "::error title=Browser check::At least one part of one device didn't pass (the devices ended $DEVICES). Each part's run names its failures."
             exit 1
           fi
-          echo "Every part of the desktop, the tablet and the phone passed."
+          echo "Every part of the desktop, the tablet, the phone and Android passed."
 
   # Builder item 767: the exact files a full run passed on, written down for the release. A release
   # waited 15 to 35 minutes for main's own run of files its pull request had just passed on: a squash
@@ -354,3 +363,22 @@ jobs:
           retention-days: 7
           overwrite: true
           if-no-files-found: error
+
+  # Builder item 885: the quick suites (scripts/ci-pure-tests.sh) again, held harder than ci.yml holds them on a pull
+  # request. There, a suite on tests/presence/fake_pgrst.mjs is held to the real columns and lists. Here a NOT NULL
+  # column left empty is refused too, and a suite with a stand-in of its own has each request go to the strict one
+  # first (tests/presence/strict_run.mjs). A pull request gets no slower: this is for the night and a run by hand, and
+  # nothing waits for it. A failure names the suite, what was refused and the line of the app that sent it.
+  strict:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: "2.9.1"
+      - name: The quick suites, on a stand-in that refuses all the real database refuses
+        env:
+          FAKE_PGRST_NOT_NULL: all
+        run: bash scripts/ci-pure-tests.sh

@@ -22,10 +22,10 @@ Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so taps are attempte
 Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'eric@studio.test' }, 'jwt-mate': { id: MATE, email: 'info@studio.test' } } });
 const inner = globalThis.fetch;
-const mails = [], stripe = {}, refuses = new Set();
+const mails = [], stripe = {}, refuses = new Set(), down = new Set();
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
-  if (u.includes('api.resend.com')) { const b = init.body ? JSON.parse(String(init.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: b.subject || '' }); return new Response(JSON.stringify({ id: 'em' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.includes('api.resend.com')) { const b = init.body ? JSON.parse(String(init.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: b.subject || '', html: b.html || '' }); if (down.has([].concat(b.to || []).join(','))) return new Response(JSON.stringify({ message: 'no' }), { status: 422, headers: { 'Content-Type': 'application/json' } }); return new Response(JSON.stringify({ id: 'em' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (u.startsWith('https://api.stripe.com/') && refuses.has(new URL(u).pathname.split('/').pop())) return new Response(JSON.stringify({ error: { message: 'down' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
   if (u.startsWith('https://api.stripe.com/')) { const o = stripe[new URL(u).pathname.split('/').pop()]; return new Response(JSON.stringify(o || { object: 'list', data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
@@ -74,6 +74,17 @@ db.reset(world());
   await B.emailOperator(SITE, 'Follow up on Old deal', '<p>x</p>', 'deal_followup', undefined, { owner: OWNER });
   await B.emailOperator(SITE, 'A support request is waiting', '<p>x</p>', 'support_aging');
   ok('an alert about the teammate’s deal goes to the teammate', mails[0] && mails[0].to === 'info@studio.test', JSON.stringify(mails));
+  const WHY = /This was for <b>Maya Ortiz &lt;b&gt;<\/b>, but it couldn’t be sent to their email address/;
+  ok('…with nothing said of anybody else’s address', !mails.some((m) => /This was for/.test(m.html)));
+  const usual = mails.splice(0);
+  db.tables.presence_agency_members[1].display_name = 'Maya Ortiz <b>'; down.add('info@studio.test');
+  const went = await B.emailOperator(SITE, 'Follow up on New website', '<p>x</p>', 'deal_followup', undefined, { owner: MATE });
+  db.tables.presence_agency_members[1].display_name = null;
+  await B.emailOperator(SITE, 'Follow up on New website', '<p>x</p>', 'deal_followup', undefined, { owner: MATE });
+  const hello = mails.filter((m) => m.to === 'hello@studio.test'), first = mails.find((m) => m.to === 'info@studio.test');
+  ok('one a teammate’s address refuses goes to the business, and its first words say who it was for and where to check', went && hello.length === 2 && WHY.test(hello[0].html) && /Settings, Team/.test(hello[0].html) && hello[0].html.includes('<p>x</p>') && !/This was for/.test(first.html), JSON.stringify(mails));
+  ok('…a teammate with no name on file is “a teammate”', /This was for <b>a teammate<\/b>/.test(hello[1]?.html || ''), hello[1]?.html);
+  down.clear(); mails.splice(0, mails.length, ...usual); db.tables.presence_agency_members[1].display_name = 'Maya Ortiz';
   ok('the owner’s, and one nobody owns, go to the business’s address as before', mails[1]?.to === 'hello@studio.test' && mails[2]?.to === 'hello@studio.test', JSON.stringify(mails));
 }
 

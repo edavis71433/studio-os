@@ -28,7 +28,8 @@ import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
 import { suppressionFor } from '../../_shared/email_infra.ts';
 import { normalizeLists } from './saved_views.ts';
-import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { siteOff, type OffWhy } from './update_wait.ts';
+import { readReservedJson, readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { BOOKING_TOKEN_RE, BOOKING_LINE_RE, IMAGE_LINE_RE, LINK_LINE_RE, bookingHref, bookingButton, linkButton, imageBlock, loadUpdateExtras, type UpdateExtras } from './update_media.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -71,8 +72,8 @@ export type AudienceKey = SegmentKey | `list:${string}`;
 const LIST_KEY_RE = /^list:[A-Za-z0-9-]{6,40}$/;
 export function isListKey(k: unknown): k is `list:${string}` { return typeof k === 'string' && LIST_KEY_RE.test(k); }
 export function isAudienceKey(k: unknown): k is AudienceKey { return isSegmentKey(k) || isListKey(k); }
-/** The site's picked lists (newest last), read from its own reserved store. */
-export async function loadPickedLists(siteId: string) { return normalizeLists(await readReservedJson(siteId, RESERVED_NAMES.broadcastLists)); }
+/** The site's picked lists (newest last), read from its own reserved store. Strict: a failed read throws. */
+export async function loadPickedLists(siteId: string, strict = false) { return normalizeLists(await (strict ? readReservedJsonOrThrow : readReservedJson)(siteId, RESERVED_NAMES.broadcastLists)); }
 
 // ── Merge tokens (a FEW, safe): {{first_name}} + {{business_name}} ───────────
 // Merge happens on the RAW markdown/subject text; renderMarkdown then escapes all
@@ -216,6 +217,14 @@ export function broadcastDue(b: { status?: string; scheduled_at?: string | null 
   return b?.status === 'scheduled' && !!b.scheduled_at && b.scheduled_at <= nowIso;
 }
 
+/** Builder item 905: was it set for a time that passed long ago? The run goes every 15 minutes, and puts
+ *  back in the queue "due now" what it couldn't finish, so an update is this late only when nothing ran.
+ *  What it says ("open late tonight") may no longer be true, and an email can't be taken back. Pure. */
+export const TOO_LATE_MS = 12 * 3600_000;
+export function broadcastTooLate(b: { scheduled_at?: string | null }, nowIso: string): boolean {
+  return Date.parse(nowIso) - Date.parse(String(b?.scheduled_at || '')) > TOO_LATE_MS;
+}
+
 /** Decide send-now vs schedule-for-later from the owner's requested time. Pure.
  *  No time (or a past/now time) = send now; a future time = schedule. */
 export function scheduleDecision(scheduledAtInput: unknown, nowIso: string):
@@ -248,7 +257,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
   // read as every website enquiry, the last case below)
   if (!isAudienceKey(key)) return [];
   if (isListKey(key)) {
-    const l = (await loadPickedLists(siteId)).find((x) => `list:${x.id}` === key);
+    const l = (await loadPickedLists(siteId, !!opts.strict)).find((x) => `list:${x.id}` === key);
     if (!l) return [];   // a removed list reaches no one
     // S4: only the studio's own people, also for a list saved before this check.
     // Strict: if they can't be read, this throws, so nothing goes to strangers.
@@ -388,6 +397,8 @@ export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = 
 }
 
 export interface SendableDeps {
+  /** builder item 925: when sending, people who can't be read are never "nobody" (the update was marked sent, to no one) */
+  strict?: boolean;
   fetchRows?: (key: AudienceKey) => Promise<Array<{ email?: string; name?: string }>>;
   // builder item 532: asked with the sending site, so only this business's unsubscribes (and
   // bounces or spam reports, which stop everyone's mail) leave a person out
@@ -401,7 +412,7 @@ export interface SendableDeps {
 export async function resolveSendable(siteId: string, key: AudienceKey, deps: SendableDeps = {}): Promise<{ recipients: Recipient[]; suppressed: number; audience: number; cold_left_out?: number }> {
   // sales item 230: "All contacts" also says how many who came in cold it left out
   let coldLeftOut = 0;
-  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k));
+  const fetchRows = deps.fetchRows || ((k: AudienceKey) => k === 'contacts' ? allContactsAudience(siteId, { strict: deps.strict }).then((a) => { coldLeftOut = a.left_out; return a.rows; }) : fetchAudienceRows(siteId, k, { strict: deps.strict }));
   const recips = normalizeRecipients(await fetchRows(key));
   // PR 707 review M1: one read for every 100 addresses (it was one read a person, in a row: 5,000 people
   // took longer than a whole run, so a big update sent nobody and went back in the queue for ever).
@@ -442,7 +453,7 @@ export async function audienceCount(siteId: string, key: AudienceKey, opts: { st
   return normalizeRecipients(await fetchAudienceRows(siteId, key, opts)).length;
 }
 
-export interface BroadcastRow { id: string; site_id: string; subject: string; body: string; audience: AudienceKey; status?: string }
+export interface BroadcastRow { id: string; site_id: string; subject: string; body: string; audience: AudienceKey; status?: string; scheduled_at?: string | null }
 
 export interface DispatchDeps extends SendableDeps {
   loadBrand?: (siteId: string) => Promise<EmailBrand>;
@@ -472,14 +483,16 @@ export interface DispatchDeps extends SendableDeps {
 
 export type Claim = 'inserted' | { id: string } | 'duplicate' | 'error';
 /** Insert a send-log row, ignoring duplicates. The unique(broadcast_id, lower(email))
- *  index makes this the send-once guard: an already-mailed address returns an empty
- *  representation ⇒ 'duplicate'. A new row answers with its id. */
+ *  index makes this the send-once guard: on_conflict can't name a rule on lower(email), so
+ *  an already-mailed address answers 409 ⇒ 'duplicate' (builder item 885: it was read as an
+ *  error, and the run stopped there). A new row answers with its id. */
 async function defaultClaim(broadcastId: string, siteId: string, email: string): Promise<Claim> {
   const r = await svc('presence_broadcast_sends', {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify({ broadcast_id: broadcastId, site_id: siteId, email: email.toLowerCase(), status: 'sent' }),
   });
+  if (r.status === 409 && (r.json as { code?: string } | null)?.code === '23505') return 'duplicate';
   if (!r.ok) return 'error';
   if (!Array.isArray(r.json) || !r.json.length) return 'duplicate';
   const id = String(r.json[0]?.id || '');
@@ -512,14 +525,14 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const claim = deps.claimFn || defaultClaim;
   const markFailed = deps.markFailedFn || defaultMarkFailed;
   const recordSkipped = deps.recordSkippedFn || defaultRecordSkipped;
-  const resolve = deps.resolveFn || ((siteId: string, key: AudienceKey) => resolveSendable(siteId, key, deps));
+  const resolve = deps.resolveFn || ((siteId: string, key: AudienceKey) => resolveSendable(siteId, key, { strict: true, ...deps }));
 
   const brand = await loadBrand(b.site_id);
   const businessName = brand?.name || 'us';
   const extras = await (deps.extrasFn || loadUpdateExtras)(b.site_id, b.body).catch(() => ({ bookingUrl: '', images: {} }));
   // Builder item 531: the law asks every update for a mailing address at its foot; none (or unread), none goes.
   // Builder item 738: asked before the audience is read, so an update waiting for one costs one read a try.
-  const mailing = await (deps.mailingFn || (async (siteId: string) => (await import('./mailing_address.ts')).mailingAddressOf(siteId)))(b.site_id).catch(() => null);
+  const mailing = await (deps.mailingFn || addressFor)(b.site_id).catch(() => null);
   if (!mailing || !mailing.line) throw new NoMailingError(!mailing);
   const { recipients, suppressed } = await resolve(b.site_id, b.audience);
   // S4: the daily cap, checked right before anything goes out (the callers check it
@@ -564,6 +577,10 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
 }
 
+/** The address an update ends with. Builder item 905: "none" is always asked again, so an address saved
+ *  a moment before the update goes is found, rather than the update being held. */
+const addressFor = async (siteId: string) => (await import('./mailing_address.ts')).mailingAddressOf(siteId, { askAgain: true });
+
 /** Builder item 738: how long one run sends before it hands the rest to the next (the host stops a
  *  request at about 150 seconds; one email takes about a quarter of a second). */
 export const SEND_RUN_MS = 90_000;
@@ -578,17 +595,41 @@ async function setBroadcast(b: BroadcastRow, patch: Record<string, unknown>, fro
   return (await go()) || (await go());
 }
 
-/** Builder item 738: tell the owner once that an update is waiting for their mailing address. */
-async function tellNoMailing(b: BroadcastRow): Promise<void> {
+/** Why an update went back to the drafts: no mailing address for its foot; its time passed long ago; or (lib/update_wait.ts)
+ *  its website or plan is off, or the site has a new owner. `head` finishes “Spring hours” …; a phone shows 140 of `body`. */
+const HELD: Record<'address' | 'late' | OffWhy, { head: string; body: string }> = {
+  address: { head: 'didn’t go out', body: 'It needs a mailing address at its foot: the law asks every update for one. Add it in Settings, then send the update again.' },
+  late: { head: 'didn’t go out on time', body: 'It’s back in your drafts, so nothing old goes out by surprise. Read it over, then send it again.' },
+  site: { head: 'is back in the drafts', body: 'The website is off just now, so nothing goes to its customers. Once it’s back on, read it over, then send it again.' },
+  plan: { head: 'is back in the drafts', body: 'The website’s plan isn’t active, so nothing goes to its customers. Once it is, read it over, then send it again.' },
+  owner: { head: 'is back in the drafts', body: 'The site has a new owner, so nothing goes out until you’ve seen it. Read it over, then send it when you’re ready.' },
+};
+
+/** Builder item 738: put an update back in the drafts and tell the owner why (HELD). One line for each update, and one
+ *  held a second time is told again on the same line. Builder item 925: when that line can't be written, the update goes
+ *  back in the queue with its own time, so the next run does both and nobody is left unaware. One of a site's old owner
+ *  stays a draft whatever happens: nothing would stop it later. */
+export async function holdBroadcast(b: BroadcastRow, why: keyof typeof HELD, from: 'sending' | 'scheduled' = 'sending'): Promise<void> {
+  const back = await setBroadcast(b, { status: 'draft', scheduled_at: null }, from);
+  let told = false;
   try {
-    const s = rows(await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`))[0];
-    if (!s?.client_id) return;
-    const { raiseNotice } = await import('./notice.ts');
-    const subject = String(b.subject || '').trim().slice(0, 80) || 'Your update';
-    await raiseNotice({ siteId: b.site_id, clientId: String(s.client_id), kind: 'update_held', period: `update:${b.id}`,
-      headline: `“${subject}” didn’t go out`,
-      body: 'It needs your mailing address at its foot: the law asks every update for one. Add it in Settings, Studio profile, Mailing address for emails, then send the update again.' });
-  } catch { /* the update is back in drafts either way */ }
+    const site = await svc(`presence_sites?id=eq.${b.site_id}&select=client_id&limit=1`), client = rows(site)[0]?.client_id;
+    if (site.ok && !client) return;   // nobody to tell
+    if (site.ok) {
+      // both late and with no address: the address is what it needs first
+      if (why === 'late' && (await addressFor(b.site_id).catch(() => null))?.line === '') why = 'address';
+      const late = why !== 'address';   // which of its two lines: the one that opens the updates, or the one that opens the address
+      const { raiseNotice, raiseNoticeAgain, clearNotice, updateHeldPeriod } = await import('./notice.ts');
+      // short enough that the phone, which shows 80 letters, still says what happened to it
+      const subject = String(b.subject || '').trim() || 'Your update', short = subject.length > 55 ? `${subject.slice(0, 54).trimEnd()}…` : subject;
+      const words = { siteId: b.site_id, clientId: String(client), headline: `“${short}” ${HELD[why].head}`, body: HELD[why].body };
+      await clearNotice(words.clientId, 'update_held', updateHeldPeriod(b.id, !late));   // held for the other reason before: one line, not two
+      // only the write that returned the row says "just now", so only then is it told again; one whose answer was lost still tells, once
+      if (back) told = await raiseNoticeAgain({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+      else await raiseNotice({ kind: 'update_held', period: updateHeldPeriod(b.id, late), ...words });
+    }
+  } catch { /* not told: below */ }
+  if (back && !told && why !== 'owner') await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || new Date().toISOString() }, 'draft');
 }
 
 /** Builder item 738: run one claimed ("sending") update and leave it where someone can act on it.
@@ -596,36 +637,37 @@ async function tellNoMailing(b: BroadcastRow): Promise<void> {
  *  queue, due now, and the next run goes on. Over the day's cap: back in the queue. No mailing
  *  address: back to drafts, and the owner is told once (it was tried every 15 minutes for ever).
  *  Anything else: back in the queue. A final write that fails leaves it "sending", and the next
- *  run's look for old "sending" updates puts it back. */
+ *  run's look for old "sending" updates puts it back. Back in the queue it keeps the time its owner
+ *  chose (builder item 925): "now" written over it let a 40-day-old one past the 12-hour rule. */
 export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ outcome: RunOutcome; sent: number; failed: number }> {
   const now = () => new Date().toISOString();
   try {
     const res = await dispatchBroadcast(b, { deadlineMs: Date.now() + SEND_RUN_MS, ...deps });
-    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
+    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
     const done = await setBroadcast(b, { status: 'sent', sent_at: now(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total });
     if (!done) console.error(`[broadcast] ${b.id} went out but "sent" didn't save; the next run puts it right`);
     return { outcome: 'sent', sent: res.sent, failed: res.failed };
   } catch (e) {
     if (e instanceof NoMailingError && !e.unchecked) {
-      await setBroadcast(b, { status: 'draft', scheduled_at: null });
-      await tellNoMailing(b);
+      await holdBroadcast(b, 'address');
       return { outcome: 'no_mailing', sent: 0, failed: 0 };
     }
     // S4: a capped update simply waits for a later run; a mailing address that couldn't be read is
     // asked again next time; anything else is tried again (the per-person guard prevents double-mail)
-    await setBroadcast(b, { status: 'scheduled', scheduled_at: now() });
+    await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() });
     return { outcome: e instanceof DailyCapError ? 'capped' : e instanceof NoMailingError ? 'waiting_mailing' : 'failed', sent: 0, failed: 0 };
   }
 }
 
 /** Builder item 738: updates left "sending" by a run that was cut off (the host's time limit, a
  *  restart) go back in the queue, so the next run finishes them. Nothing looked for them: the owner
- *  couldn't send, cancel or edit it, and the people not reached never got it. */
+ *  couldn't send, cancel or edit it, and the people not reached never got it. Each keeps its own time
+ *  (builder item 925); one with none is due now. */
 export async function releaseStaleSending(nowMs = Date.now()): Promise<number> {
   const before = new Date(nowMs - STALE_SENDING_MS).toISOString();
-  const r = await svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: 'scheduled', scheduled_at: new Date(nowMs).toISOString(), updated_at: new Date(nowMs).toISOString() }) }).catch(() => null);
-  return r && r.ok ? rows(r).length : 0;
+  const at = new Date(nowMs).toISOString(), put = (which: string, body: Record<string, string>) => svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&scheduled_at=${which}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'scheduled', ...body, updated_at: at }) }).then((r) => (r.ok ? rows(r).length : 0), () => 0);
+  return await put('is.null', { scheduled_at: at }) + await put('not.is.null', {});
 }
 
 /** "Send me a test" (bold redesign, Nov 2026): the draft to ONE address — the
@@ -645,9 +687,10 @@ export async function sendBroadcastTest(b: BroadcastRow, to: string, deps: Pick<
 
 /** Atomically CLAIM a scheduled broadcast for dispatch: flip scheduled→sending and
  *  return the row ONLY to the caller that won the flip (so two ticks never both
- *  dispatch the same send). */
+ *  dispatch the same send). Only while its time has still passed (builder item 925): one its
+ *  owner moved to Thursday while this run was sending another stays set for Thursday. */
 export async function claimScheduledBroadcast(id: string): Promise<BroadcastRow | null> {
-  const r = await svc(`presence_broadcasts?id=eq.${id}&status=eq.scheduled`, {
+  const r = await svc(`presence_broadcasts?id=eq.${id}&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(new Date().toISOString())}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'sending', updated_at: new Date().toISOString() }),
   });
@@ -663,7 +706,7 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
   // builder item 738: first, updates a cut-off run left "sending" go back in the queue
   const released = await releaseStaleSending();
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status&order=scheduled_at.asc&limit=${limit}`);
+  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status,scheduled_at&order=updated_at.asc&limit=${limit}`);   // builder item 905: scheduled_at too, or broadcastDue refuses every one (no update set for later ever went); 925: the one tried longest ago first, so a long list never holds up another studio's
   if (!q.ok) return { dispatched: 0, sent: 0, failures: 0, released };   // pre-0098 → clean no-op
   let dispatched = 0, sent = 0, failures = 0;
   const stopAt = Date.now() + SEND_RUN_MS;   // one run's time for all of them together
@@ -672,6 +715,11 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
     if (!broadcastDue(row, nowIso)) continue;           // pure guard (defends the SQL window)
     const claimed = await claimScheduledBroadcast(row.id);
     if (!claimed) continue;                              // another tick took it
+    // builder item 925: a website that is off emails nobody; one that couldn't be asked about waits, with its own time
+    const off = await siteOff(claimed.site_id);
+    if (off === null) { await setBroadcast(claimed, { status: 'scheduled' }); continue; }
+    if (off) { await holdBroadcast(claimed, off); continue; }
+    if (broadcastTooLate(claimed, nowIso)) { await holdBroadcast(claimed, 'late'); continue; }   // builder item 905
     // S4: a capped update simply waits for a later tick; builder item 531: so does one waiting for
     // a mailing address (now back in drafts, its owner told). Neither is a failure that pages.
     const run = await runClaimedBroadcast(claimed, { deadlineMs: stopAt, ...deps });
