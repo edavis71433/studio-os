@@ -94,7 +94,7 @@ function world(over = {}) {
 }
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url)); const method = (init.method || 'GET').toUpperCase();
-  if (u.hostname === 'dns.google') { const n = u.searchParams.get('name'), t = u.searchParams.get('type'); return reply({ Answer: ((w.dns[n] || {})[t] || []).map((d) => ({ data: d + '.' })) }); }
+  if (u.hostname === 'dns.google') { const n = u.searchParams.get('name'), t = u.searchParams.get('type'); return reply({ Status: 0, Answer: ((w.dns[n] || {})[t] || []).map((d) => ({ data: d + '.' })) }); }
   if (u.hostname === 'api.netlify.com') { if (u.pathname.endsWith('/ssl')) return method === 'POST' ? reply({}) : reply(w.ssl); return reply({ id: 'nf1', name: 'bistro', default_domain: 'bistro.netlify.app', url: 'https://bistro.netlify.app' }); }
   if (u.hostname === 'rdap.org') return reply({ events: [{ eventAction: 'expiration', eventDate: '2027-06-01T00:00:00Z' }], entities: [] });
   if (w.pages[u.hostname]) { const p = w.pages[u.hostname]; if (p.fail) throw new Error('down'); return reply(p.body, 200, { Server: p.server }); }

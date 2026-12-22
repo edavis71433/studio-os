@@ -32,27 +32,35 @@ export function netlifyAddressSet(lookups: ReadonlyArray<ReadonlyArray<string>>)
   for (const list of lookups) for (const ip of list || []) if (IS_ADDRESS.test(String(ip))) out.add(String(ip).toLowerCase());
   return out;
 }
-let addrCache: { at: number; target: string | null; set: Set<string> } | null = null;
+/** Netlify's own addresses. Builder item 677 (F260): `short` says a look-up of them failed, so one that isn't
+ *  here may still be Netlify's. A short list is never kept, names nothing to delete, and decides no deletion. */
+export interface HostAddresses extends ReadonlySet<string> { short?: boolean }
+let addrCache: { at: number; target: string | null; set: HostAddresses } | null = null;
 const ADDR_CACHE_MS = 60 * 60_000;
 /** Netlify's addresses right now, looked up (and kept an hour in this process). `target`
  *  is the site's own netlify.app name when known; its addresses join the set too. */
-export async function netlifyAddresses(target: string | null): Promise<Set<string>> {
+export async function netlifyAddresses(target: string | null): Promise<HostAddresses> {
   const now = Date.now();
   if (addrCache && now - addrCache.at < ADDR_CACHE_MS && (addrCache.target === target || !target)) return addrCache.set;
-  const [lb, own] = await Promise.all([dnsLookup(NETLIFY_APEX_NAME, 'A'), target ? dnsLookup(target, 'A') : Promise.resolve([])]);
-  const set = netlifyAddressSet([lb, own]);
-  addrCache = { at: now, target, set };
+  const lists = await Promise.all([NETLIFY_APEX_NAME, ...(target ? [target] : [])].map((n) => dnsAnswer(n, 'A')));
+  const set: Set<string> & HostAddresses = netlifyAddressSet(lists.map((l) => l || []));
+  if (lists.includes(null)) set.short = true;
+  else addrCache = { at: now, target, set };
   return set;
 }
 
-export async function dnsLookup(name: string, type: 'A' | 'CNAME'): Promise<string[]> {
+/** A DNS answer that tells a failed lookup from an empty one: null when it couldn't be read. */
+export async function dnsAnswer(name: string, type: 'A' | 'CNAME', fetchImpl: typeof fetch = fetch): Promise<string[] | null> {
   try {
-    const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`, { headers: { Accept: 'application/json' } });
-    if (!r.ok) return [];
+    const r = await fetchImpl(`https://dns.google/resolve?name=${encodeURIComponent(name)}&type=${type}`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
     const j = await r.json();
-    return Array.isArray(j.Answer) ? j.Answer.map((a: any) => String(a.data || '').replace(/\.$/, '').toLowerCase()) : [];
-  } catch { return []; }
+    // 0 = an answer (or none of this type), 3 = the name doesn't exist; anything else is a failure
+    if (j.Status !== 0 && j.Status !== 3) return null;
+    return Array.isArray(j.Answer) ? j.Answer.map((a: { data?: unknown }) => String(a.data || '').replace(/\.$/, '').toLowerCase()) : [];
+  } catch { return null; }
 }
+export const dnsLookup = async (name: string, type: 'A' | 'CNAME'): Promise<string[]> => await dnsAnswer(name, type) || [];
 
 // item 162 (review domains finding 24): every record at a name, for the Domains side panel.
 // Only the asked type AT that name: a CNAME on the way to an answer is its own row, and the
@@ -113,11 +121,13 @@ type SslAnswer = Awaited<ReturnType<typeof sslStatus>>;
 /** What a caller has already read, so one open of the sheet asks each thing once (Nov 12
  *  review, finding 25: the sheet asked the hosting company four times and looked the domain
  *  up twice). Anything left out is read here as before. */
-export interface DomainRead { nf?: SiteAnswer | null; ssl?: SslAnswer | null; lookups?: { cnames: string[]; aRecords: string[] }; names?: NameCheck[] }
+export interface DomainRead { nf?: SiteAnswer | null; ssl?: SslAnswer | null; lookups?: Lookup; names?: NameCheck[] }
+/** What one name's records say. `failed` (builder item 677): one of the two questions got no answer, so "none" isn't known. */
+export interface Lookup { cnames: string[]; aRecords: string[]; failed?: true }
 
-export async function lookupName(name: string): Promise<{ cnames: string[]; aRecords: string[] }> {
-  const [cnames, aRecords] = await Promise.all([dnsLookup(name, 'CNAME'), dnsLookup(name, 'A')]);
-  return { cnames, aRecords };
+export async function lookupName(name: string): Promise<Lookup> {
+  const [cnames, aRecords] = await Promise.all([dnsAnswer(name, 'CNAME'), dnsAnswer(name, 'A')]);
+  return { cnames: cnames || [], aRecords: aRecords || [], ...(cnames && aRecords ? {} : { failed: true as const }) };
 }
 
 /** Pure: the registered name a domain sits under, when the lookup hasn't said. Two parts
@@ -158,7 +168,7 @@ export async function domainHealth(site: { id?: string; custom_domain: string | 
   }
   const nf = 'nf' in pre ? pre.nf : site.netlify_site_id ? await getSite(site.netlify_site_id) : null;
   const target = nf && nf.ok && nf.site ? nf.site.default_domain.toLowerCase() : null;
-  const { cnames, aRecords } = pre.lookups || await lookupName(site.custom_domain);
+  const { cnames, aRecords, failed } = pre.lookups || await lookupName(site.custom_domain);
   const ours = await netlifyAddresses(target);
   // builder item 550: a www pointed at the site's hosting name, on the studio's domain, points here
   const hosting = await hostingNameReady(site.id);
@@ -173,6 +183,7 @@ export async function domainHealth(site: { id?: string; custom_domain: string | 
     health === 'ok' && straight ? `The records point at the site and the padlock is on. One change lets your studio move the site to another host later without asking you: point ${site.custom_domain} at ${hosting} instead of ${target}.`
     : health === 'ok' ? 'The records point at the site and the padlock is on.'
     : health === 'ssl_pending' ? `The records are right. The padlock is being switched on. ${DOMAIN_WAIT}`
+    : failed || ours.short ? `We couldn’t check where ${site.custom_domain} points just now. Check again in a minute.`
     : `The records for ${site.custom_domain} don’t point at the site yet${aRecords.length ? ` (it goes to ${aRecords.join(', ')} now)` : ' (no record found)'}.`;
   return {
     custom_domain: site.custom_domain, health, message,
@@ -236,7 +247,7 @@ export function twinName(domain: string, registered?: string | null): string | n
  *  reaches the site all the same, because its own page is our latest one: through a proxy in
  *  front ('proxy': someone other than the host answered), or by a record the lookup can't see
  *  behind ('page': the host answered, as with a flattened record). */
-export interface NameCheck { name: string; points: boolean; leftovers: string[]; via?: 'proxy' | 'page' }
+export interface NameCheck { name: string; points: boolean; leftovers: string[]; via?: 'proxy' | 'page'; unsure?: true }   // unsure: item 677, a look-up failed, so nobody can say where it points
 export interface CheckLine { key: string; ok: boolean; words: string }
 /** What one name's own page showed, compared with ours, and who answered the name (the Server
  *  header of its first answer, before any redirect). */
@@ -279,7 +290,7 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
   const shownAt = (name: string) => i.serving === 'latest' && name.toLowerCase() === String(i.domain || '').toLowerCase();
   for (const n of i.names) {
     const points = n.points || shownAt(n.name);
-    out.push({ key: `points:${n.name}`, ok: points, words: !points ? `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here` });
+    out.push({ key: `points:${n.name}`, ok: points, words: !points ? n.unsure ? `We couldn’t check where ${n.name} points just now` : `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here` });
     for (const ip of n.leftovers) out.push({ key: `leftover:${n.name}:${ip}`, ok: false, words: ip.includes(':') ? `An old IPv6 record is still on ${n.name}: delete the AAAA record ${ip} at the provider, or many phones reach the old site` : `An old record is still on ${n.name}: delete ${ip} at the provider` });
   }
   if (i.padlockOn) {
@@ -359,28 +370,32 @@ export async function pageSeenAt(name: string, target: string | null): Promise<P
 // many phone visitors, whose networks prefer IPv6, to the old site. It is a leftover like an old
 // IPv4 one, unless it is one of Netlify's own (`ours6`: the load balancer's and the site's own
 // netlify.app name's IPv6 addresses, looked up at check time).
-export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: ReadonlySet<string> = NETLIFY_KNOWN_IPS, hosting = '', aaaa: string[] = [], ours6: ReadonlySet<string> = new Set()): NameCheck {
+export function nameCheckFrom(name: string, target: string | null, cnames: string[], aRecords: string[], ourIps: HostAddresses = NETLIFY_KNOWN_IPS, hosting = '', aaaa: string[] = [], ours6: HostAddresses = new Set<string>()): NameCheck {
   const viaCname = namesThisSite(cnames, target, hosting);   // builder item 550: or the site's hosting name
   const ours = aRecords.filter((ip) => ourIps.has(ip));
   const leftovers = cnames.length || !ours.length ? [] : [
-    ...aRecords.filter((ip) => IS_ADDRESS.test(ip) && !ourIps.has(ip)),
-    ...aaaa.map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':') && !ours6.has(ip)),   // item 364
+    ...ourIps.short ? [] : aRecords.filter((ip) => IS_ADDRESS.test(ip) && !ourIps.has(ip)),   // item 677: on a short list it may be Netlify's own
+    ...ours6.short ? [] : aaaa.map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':') && !ours6.has(ip)),   // item 364
   ];
-  return { name, points: viaCname || ours.length > 0, leftovers };
+  const points = viaCname || ours.length > 0;
+  return { name, points, leftovers, ...(!points && ourIps.short && aRecords.some((ip) => IS_ADDRESS.test(ip)) ? { unsure: true as const } : {}) };
 }
-let addr6Cache: { at: number; target: string | null; set: Set<string> } | null = null;
-/** Netlify's own IPv6 addresses now (builder item 364), kept an hour like netlifyAddresses. */
-export async function netlifyAddresses6(target: string | null): Promise<Set<string>> {
+let addr6Cache: { at: number; target: string | null; set: HostAddresses } | null = null;
+/** Netlify's own IPv6 addresses now (builder item 364), kept an hour like netlifyAddresses. A name
+ *  may have none, so here only a look-up that failed makes the list short. */
+export async function netlifyAddresses6(target: string | null): Promise<HostAddresses> {
   const now = Date.now();
   if (addr6Cache && now - addr6Cache.at < ADDR_CACHE_MS && (addr6Cache.target === target || !target)) return addr6Cache.set;
-  const lists = await Promise.all([dnsRecords(NETLIFY_APEX_NAME, 'AAAA'), target ? dnsRecords(target, 'AAAA') : Promise.resolve([] as string[])]);
-  const set = new Set(lists.flat().map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':')));
-  addr6Cache = { at: now, target, set };
+  const lists = await Promise.all([NETLIFY_APEX_NAME, ...(target ? [target] : [])].map((n) => dnsRecordsSure(n, 'AAAA')));
+  const set: Set<string> & HostAddresses = new Set(lists.flatMap((l) => l || []).map((ip) => String(ip).toLowerCase()).filter((ip) => ip.includes(':')));
+  if (lists.includes(null)) set.short = true;
+  else addr6Cache = { at: now, target, set };
   return set;
 }
 export async function checkName(name: string, target: string | null, hosting = ''): Promise<NameCheck> {
-  const [{ cnames, aRecords }, ours, aaaa, ours6] = await Promise.all([lookupName(name), netlifyAddresses(target), dnsRecords(name, 'AAAA').catch(() => [] as string[]), netlifyAddresses6(target).catch(() => new Set<string>())]);
-  return nameCheckFrom(name, target, cnames, aRecords, ours, hosting, aaaa, ours6);
+  const [{ cnames, aRecords, failed }, ours, aaaa, ours6] = await Promise.all([lookupName(name), netlifyAddresses(target), dnsRecords(name, 'AAAA').catch(() => [] as string[]), netlifyAddresses6(target)]);
+  const c = nameCheckFrom(name, target, cnames, aRecords, ours, hosting, aaaa, ours6);
+  return failed && !c.points ? { ...c, unsure: true } : c;
 }
 
 /** The live checks for one hosted site: both names, the padlock's names, and what the domain shows.

@@ -1524,6 +1524,12 @@ function clInsertLink(item) {
   CL_SHOW = false; renderBlocksCard(); toast("Linked — edits to the saved section update everywhere");
 }
 function clItemById(ref) { return (CL_ITEMS || []).find((x) => x.id === ref) || null; }
+// Builder item 677 (F389): a read that failed leaves them unread (null), never "none", and is asked again ten seconds on
+let CL_FAILED = 0;
+const clDue = () => CL_ITEMS === null && !CL_LOADING && Date.now() - CL_FAILED > 10000;
+function clRead(say) {
+  return api("GET", "/content-library").then((r) => { CL_ITEMS = Array.isArray(r && r.data) ? r.data : []; CL_FAILED = 0; }, (err) => { CL_FAILED = Date.now(); if (say) toast(nice(err), true); });
+}
 // CL-LINK: push the edited saved-section content back to the ONE library item — this
 // updates every linked placement (at next publish). Then revert this slot to a link.
 async function clUpdateSource(idx) {
@@ -1554,6 +1560,12 @@ function renderLinkedChip(blk, idx, card) {
   dn.addEventListener("click", () => { if (idx === BLOCKS_WORK.length - 1 || lockStop(idx)) return; panelSwap(idx, idx + 1); renderBlocksCard(); });
   rm.addEventListener("click", () => { if (lockStop(idx)) return; panelRemove(idx); renderBlocksCard(); });
   head.append(nm, up, dn, rm); sub.appendChild(head);
+  if (!item && CL_ITEMS === null && CL_FAILED) {
+    const again = el("button", null, "Try again"); again.type = "button"; again.style.cssText = miniBtn + ";margin-top:8px";
+    again.addEventListener("click", () => clRead(true).then(() => renderBlocksCard()));
+    sub.append(el("div", "hint", "The saved section this links to couldn’t load just now."), again);
+    card.appendChild(sub); return;
+  }
   if (!item && CL_ITEMS !== null) {
     sub.appendChild(el("div", "hint", "The saved section this links to was removed, so this spot simply won’t appear on your site. Remove it here to tidy up."));
     card.appendChild(sub); return;
@@ -2756,9 +2768,9 @@ function renderBlocksCard() {
   { const sp = $("settingsPanel"); if (sp) { if (STK_ITEM != null) sp.dataset.blk = "1"; else delete sp.dataset.blk; } }
   // CL-LINK: a linked section needs the saved-items list to show its name + let it be
   // edited. Lazy-load it once when any placement is a link (or being edited from one).
-  if (CL_ITEMS === null && !CL_LOADING && BLOCKS_WORK.some((b) => b && (b.type === "linked" || b._clEdit))) {
+  if (clDue() && BLOCKS_WORK.some((b) => b && (b.type === "linked" || b._clEdit))) {
     CL_LOADING = true;
-    api("GET", "/content-library").then((r) => { CL_ITEMS = (r && r.data) || []; }).catch(() => { CL_ITEMS = []; }).then(() => { CL_LOADING = false; renderBlocksCard(); });
+    clRead().then(() => { CL_LOADING = false; renderBlocksCard(); });
   }
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
   const miniBtn = "font:inherit;font-size:12px;padding:2px 9px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -3200,7 +3212,7 @@ function renderBlocksCard() {
       const link = el("button", null, "Saved sections — reuse later"); link.type = "button";
       link.style.cssText = "font:inherit;font-size:12.5px;font-weight:600;padding:0;border:none;background:none;color:inherit;cursor:pointer";
       const hint = el("span", "hint", "  — show"); hint.style.fontWeight = "400"; link.appendChild(hint);
-      link.addEventListener("click", async () => { CL_SHOW = true; try { CL_ITEMS = (await api("GET", "/content-library")).data || []; } catch (_) { CL_ITEMS = []; } renderBlocksCard(); });
+      link.addEventListener("click", async () => { CL_SHOW = true; await clRead(true); renderBlocksCard(); });
       libRow.appendChild(link);
     } else if (!CL_ITEMS.length) {
       libRow.appendChild(Object.assign(el("div", null, "Saved sections — reuse later"), { style: "font-weight:600;font-size:12.5px" }));
@@ -6337,9 +6349,9 @@ function renderBlockTray() {
   });
   if (!shown) host.appendChild(el("div", "tray-empty", TRAY_QUERY ? "No sections match “" + TRAY_QUERY + "”." : "Every section type is already on your page. Reorder or edit them in the middle."));
   // the sections saved for reuse live in All sections; the row says how many, once known
-  if (CL_ITEMS === null && !CL_LOADING) {
+  if (clDue()) {
     CL_LOADING = true;
-    api("GET", "/content-library").then((r) => { CL_ITEMS = Array.isArray(r && r.data) ? r.data : []; }).catch(() => { CL_ITEMS = []; }).then(() => { CL_LOADING = false; if ($("designTray") && $("designTray").querySelector(".tray-saved")) renderBlockTray(); });
+    clRead().then(() => { CL_LOADING = false; if ($("designTray") && $("designTray").querySelector(".tray-saved")) renderBlockTray(); });
   }
   const saved = el("button", "tray-saved"); saved.type = "button"; saved.title = "Ready-made layouts and the sections you saved for reuse";
   saved.insertAdjacentHTML("afterbegin", uiIcon("clock", 16));

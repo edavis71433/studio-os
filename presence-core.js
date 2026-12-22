@@ -6599,7 +6599,7 @@ function hbLoadBoardExtras(view) {
   }
   if (view === "history" && !HB_ASKED.timeline) {
     HB_ASKED.timeline = true;
-    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => {});
+    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => { HB_TIMELINE = false; renderActivity(); });
   }
 }
 // Item 84: the Files list's pasted menus and the Business tab's "already live elsewhere" card
@@ -6976,6 +6976,13 @@ function ueHealthBlock() {
 function renderActivity() {
   const sec = $("activitySec"), list = $("activityList"), more = $("activityMore"); if (!sec || !list) return;
   const t = HB_TIMELINE;
+  if (t === false) {   // builder item 677 (F487): its read failed. Hidden, the card read as "nothing happened"
+    const row = el("div", "hb-row act"), acts = el("div", "acts"), again = el("button", "pillbtn sm", "Try again"); again.type = "button";
+    again.onclick = () => { again.disabled = true; sec.focus({ preventScroll: true }); HB_ASKED.timeline = false; hbLoadBoardExtras("history"); };
+    acts.appendChild(again); row.append(el("div", "t", "This couldn’t load just now."), acts);
+    list.textContent = ""; list.appendChild(row); sec.hidden = false; if (more) more.hidden = true;
+    return;
+  }
   const evs = t && Array.isArray(t.groups) ? t.groups.filter((g) => g.key !== "upcoming").reduce((a, g) => a.concat(g.events || []), []) : [];
   if (!evs.length) { sec.hidden = true; return; }
   sec.hidden = false; list.innerHTML = "";
@@ -12851,10 +12858,7 @@ function renderLeft(wrap, rows, scoped) {
   wrap.appendChild(tasks);
   if (!scoped && full) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
 }
@@ -12903,12 +12907,15 @@ function renderSetup() {
   wrap.appendChild(tasks);
   if (!scoped) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
+}
+// Builder item 677 (F388): hidden at once, and back with a word when it couldn't be saved
+async function hideSetup() {
+  SETUP_DISMISSED = true; renderTodoLine();
+  try { await api("POST", "/commerce/first-run/dismiss"); }
+  catch (err) { SETUP_DISMISSED = false; renderTodoLine(); toast(nice(err), true); }
 }
 // The owner's own list: read whether they hid it. A client view never asks (the
 // server refuses the route under a scope) and shows the client's list as it stands.

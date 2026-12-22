@@ -956,7 +956,7 @@
   </div>
   </div>
 </div>
-<script src="/fresh-code.js?v=191"></script>
+<script src="/fresh-code.js?v=792"></script>
 <script src="/backup-codes.js?v=694b"></script>
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -2849,17 +2849,19 @@ async function saveLook(change) {
   if (!r.ok || !r.body || !r.body.data) { toast(nice(r.body, 'That didn’t save. It’s as it was.'), true); paintLook(); return; }
   PORTALSET.look = r.body.data.look || cur; LOOK_BRAND = null; paintLook();
   $('portalLookSaved').innerHTML = '<span class="nsaved" role="status">Saved</span>';
+  return true;   // builder item 677 (F250): it saved, for a caller that says so
 }
 async function openCoverPicker() {
   const dlg = $('portalCoverDlg'), grid = $('portalCoverGrid');
   grid.innerHTML = '<p class="how">Looking in your Files…</p>';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   const r = await api('/media', 'GET').catch(() => null);
-  const list = (r && r.ok && r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
+  if (!r || !r.ok) { grid.innerHTML = '<p class="how">Your Files wouldn’t load just now. Close this and try again.</p>'; return; }
+  const list = (r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
   const pics = (Array.isArray(list) ? list : []).filter((m) => m && m.id && m.thumb);
   if (!pics.length) { grid.innerHTML = '<p class="how">No photos in your Files yet. Upload one in <a href="/files.html">Files</a>, then come back.</p>'; return; }
   grid.innerHTML = pics.map((m) => `<button type="button" class="cover-opt" data-cover="${esc(m.id)}" aria-label="Use ${esc(m.alt_text || 'this picture')}" style="padding:0;border:2px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;overflow:hidden;cursor:pointer"><img src="${esc(m.thumb)}" alt="" style="width:100%;height:90px;object-fit:cover;display:block"></button>`).join('');
-  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); await saveLook({ cover_media_id: b.getAttribute('data-cover') }); toast('Your sign-in page has its picture.'); }));
+  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); if (await saveLook({ cover_media_id: b.getAttribute('data-cover') })) toast('Your sign-in page has its picture.'); }));
 }
 function paintReply() {   // item 353
   const r = (PORTALSET && PORTALSET.reply) || { within: '', hours: '' }, locked = portalLocked();

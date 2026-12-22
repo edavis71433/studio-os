@@ -962,7 +962,7 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="/fresh-code.js?v=191"></script>
+<script src="/fresh-code.js?v=792"></script>
 <script src="/backup-codes.js?v=694b"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -3672,7 +3672,11 @@ function wireAccountSection(){
   }
   const email=(USER&&USER.email)?USER.email:'';
   const ap=$('appearance');if(ap)ap.addEventListener('click',()=>{cycleClientTheme();ap.textContent=themeLabel();});
-  const cp=$('chgpw');if(cp)cp.addEventListener('click',async()=>{cp.disabled=true;try{await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/set-password.html?next=/portal.html'});toast('Check your email for a code to set a new password.');}catch(_){toast('Couldn’t send that just now.');cp.disabled=false;}});
+  const cp=$('chgpw');if(cp)cp.addEventListener('click',async()=>{   // builder item 677 (F252): it says a code is coming only when the service took the request (fresh-code.js reads its answer)
+    cp.disabled=true;
+    const asked=window.ddsFresh&&window.ddsFresh.codeAsked?await window.ddsFresh.codeAsked(()=>sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/set-password.html?next=/portal.html'})):{went:false,message:'Couldn’t send that just now.'};
+    toast(asked.went?'Check your email for a code to set a new password.':asked.message);cp.disabled=asked.went;
+  });
   const so=$('signout2');if(so)so.addEventListener('click',doSignOut);
   paintTwoStep().catch(()=>{});
 }

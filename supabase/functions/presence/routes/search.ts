@@ -39,6 +39,8 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
     // those, not the first 50 of all of them
     svc(`presence_redirects?site_id=eq.${site.id}&to_path=like.http*&select=to_path&limit=50`),
   ]);
+  // builder item 677 (F392): nothing is "not set" when it couldn't be read
+  if (!identQ.ok || !setQ.ok || !redirQ.ok) return json({ error: 'read_failed', message: 'The search check couldn’t run just now. Try again in a moment.' }, 502, cors);
   const ident = identQ.json?.[0] ?? {}; const set = setQ.json?.[0] ?? {};
   const v = vocabFor(set.industry_key);
   // the rot-capable links: everything the customer typed
@@ -67,7 +69,8 @@ export const FIXED = new Set(SITE_OWN_PAGES);   // builder item 680: the one lis
 
 export async function handleRedirectsList(site: SiteRow, cors: Record<string, string>) {
   const r = await svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&order=from_path.asc&limit=${REDIRECT_CAP}`);
-  return json({ data: r.json ?? [], cap: REDIRECT_CAP }, 200, cors);
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your forwards couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F392)
+  return json({ data: r.json, cap: REDIRECT_CAP }, 200, cors);
 }
 
 export async function handleRedirectCreate(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {

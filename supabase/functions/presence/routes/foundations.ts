@@ -15,7 +15,7 @@ import { namecomConfigured } from '../lib/registrar_namecom.ts';
 import { getSite } from '../lib/netlify.ts';
 import { svc, type SiteDb } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { readZone, bareDomain } from '../platform/dns.ts';
+import { readZone, bareDomain, notRead } from '../platform/dns.ts';
 import { explainRecord } from '../platform/dns.ts';
 import { planConnectDomain, planEmailAuth, planRegistrarCare, planHostingRestore } from '../platform/plans.ts';
 import { planMigration } from '../platform/migration.ts';
@@ -34,6 +34,8 @@ import type { InfraPlan } from '../platform/plans.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
+// builder item 677 (F413): records nobody answered for are never "missing"; a second sender record breaks a domain's email
+const RECORDS_UNREAD = { error: 'read_failed', message: 'We couldn’t read this domain’s records just now. Try again in a minute.' };
 const PLAN_SELECT = 'id,kind,title,summary,steps,risk,reversible,rollback_note,requires_approval,status,extra,decided_at,applied_at,created_at';
 
 /** The domain this site lives on (custom domain, or the verified monitor domain). */
@@ -143,7 +145,8 @@ export async function handleFoundationsPrepare(req: Request, site: SiteRow, prin
       // Nov 12 review, findings 14 and 15: read who runs the email on the bare name, give that
       // company's records, and only the ones that are missing
       const bare = bareDomain(domain);
-      zoneNow = await readZone(bare, now);
+      const z = zoneNow = await readZone(bare, now);
+      if ([{ type: 'MX', name: bare }, { type: 'TXT', name: bare }, { type: 'TXT', name: `_dmarc.${bare}` }].some((r) => notRead(z, r))) return json(RECORDS_UNREAD, 502, cors);
       const mail = emailFacts(zoneNow.records, bare);
       if (!mail.hasMail) return json({ error: 'no_mail', message: 'We couldn’t find email on this domain just now. If it has email, try again in a minute.' }, 409, cors);
       if (mail.hasSpf && mail.hasDmarc) return json({ error: 'already_protected', message: 'Both records are already there. Email from this domain is protected.' }, 409, cors);
@@ -183,11 +186,13 @@ export async function handleFoundationsPrepare(req: Request, site: SiteRow, prin
       if (!domain) return json({ error: 'no_domain', message: 'DNS repair needs a domain first.' }, 400, cors);
       const [zQ, observed] = await Promise.all([
         svc(`presence_dns_zones?site_id=eq.${site.id}&select=records&limit=1`),
-        readZone(domain, now),
+        readZone(bareDomain(domain), now),   // the bare name, as the sheet reads it
       ]);
-      const drift = diffZones(zQ.json?.[0]?.records ?? [], observed.records);
+      if (!zQ.ok || !Array.isArray(zQ.json)) return json({ error: 'read_failed', message: 'We couldn’t read the records you decided on just now. Try again in a moment.' }, 502, cors);
+      const drift = diffZones(zQ.json[0]?.records ?? [], observed.records);
+      if (drift.missing.some((r) => notRead(observed, r))) return json(RECORDS_UNREAD, 502, cors);
       if (!drift.missing.length) return json({ error: 'no_drift', message: 'Reality already matches what you decided — nothing to repair.' }, 409, cors);
-      plan = planDnsRepair(domain, drift);
+      plan = planDnsRepair(bareDomain(domain), drift);
     } else if (body.goal === 'migration') {
       const c = await svc(`presence_monitor_connections?site_id=eq.${site.id}&status=eq.verified&select=domain,readiness&limit=1`);
       const conn = c.json?.[0];
@@ -277,6 +282,7 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
   const release = () => releaseApprovedPlanClaim('presence_infra_plans', planId, 'applied_at');
   const steps = plan.steps as Array<{ what: string; automated: boolean; done: boolean; records?: DnsRecord[] }>;
   const notes: string[] = [];
+  let saved = false as boolean;
 
   // ── D1: when the automatic DNS adapter is active AND this domain's zone is
   // managed here, a plan's record-carrying steps are APPLIED, not instructed.
@@ -333,7 +339,12 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
   }
   await svc(`presence_infra_plans?id=eq.${planId}`, {
     method: 'PATCH', body: JSON.stringify({ status: 'applied', steps, applied_at: new Date().toISOString() }),
-  });
+  }).then((r) => { saved = r.ok; }).catch(() => {});
+  // builder item 677 (F414): "applied" only once it saved. The steps can safely run twice, so the claim is let go for another try.
+  if (!saved) {
+    await release().catch(() => {});
+    return json({ error: 'save_failed', message: 'The steps are done, but that didn’t save, so the plan is still here. Mark it as done again in a moment.' }, 502, cors);
+  }
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Applied the plan: ${plan.title}`, principal, provenance: 'human', fields: ['infra_plan'] });
   return json({ data: { id: planId, status: 'applied', notes } }, 200, cors);
 }

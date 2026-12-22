@@ -419,7 +419,8 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
     .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
   // one past the page, so the queue can say when it stops short of every enquiry
   const r = await svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,form_kind,name,email,phone,message,source_page,status,created_at,fields&order=created_at.desc&limit=${FORM_INBOX_PAGE + 1}`);
-  const all = Array.isArray(r.json) ? r.json : [];
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F389)
+  const all = r.json;
   const more = all.length > FORM_INBOX_PAGE;
   const rows = all.slice(0, FORM_INBOX_PAGE);
   // P2-F G1 — link each website enquiry to the CRM deal it became (if any), so the
