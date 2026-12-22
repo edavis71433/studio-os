@@ -20,7 +20,8 @@
 //                answered them anywhere else, nor once they wrote or booked from any address the studio
 //                holds as theirs. Someone with a deal or a customer record is followed up from there;
 //                a customer deleted, or a deal lost, before they wrote says nothing of a new enquiry.
-//   a person     one message at a time, and 2 days between two about different things.
+//   a person     one message at a time, and 2 days between two about different things, unless they've paid or
+//                decided the first since.
 //   Skip         14 days, or sooner when the amount, the date or the conversation changes: the
 //                key carries them, so a changed case has a new key and comes back by itself.
 //

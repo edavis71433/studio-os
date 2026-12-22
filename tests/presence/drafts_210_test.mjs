@@ -40,7 +40,7 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 // the email service: takes it, refuses it, or never answers. `before` runs as a send arrives.
 const mail = { mode: 'ok', out: [], hold: null };   // hold: a promise each send waits on, so another window can act while one is in the air
 const asked = [];   // what the sign-in service was asked
-const gate = { before: null, slow: null, missing: '', lost: '' };   // lost: the next write to this table lands, and its answer doesn't
+const gate = { before: null, slow: null, missing: '', lost: '', url: '' };   // lost: the next write to this table lands, and its answer doesn't
 //   // before: runs as each request lands, for another window's write in between
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -61,6 +61,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname.startsWith('/auth/v1/admin/')) asked.push(u.pathname);
   if (gate.missing === 'sign-ins' && u.pathname.startsWith('/auth/v1/admin/')) return jres(500, { message: 'boom' });
   if (gate.missing === 'sign-ins never' && u.pathname.startsWith('/auth/v1/admin/')) return new Promise((_, no) => init.signal?.addEventListener('abort', () => no(init.signal.reason)));
+  if (gate.url && method === 'GET' && decodeURIComponent(u.pathname + u.search) === gate.url) return jres(500, { message: 'boom' });   // that one request
   if (gate.missing === table) return jres(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` });
   if (method === 'GET' || method === 'HEAD' || !db.tables[table]) return pg(url, init);
   // The stand-in stamps what is written from a clock of its own. The real tables stamp it with now(), and
@@ -145,7 +146,7 @@ const world = (more = {}) => ({
   presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_site_members: [], contacts: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_inbound_held: [], presence_person_emails: [], presence_estimates: [],
   ...more,
 });
-const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; mail.hold = null; gate.slow = null; gate.before = null; gate.missing = ''; gate.lost = ''; db.reset(world(more)); db.honourSelect = true; };
+const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; mail.hold = null; gate.slow = null; gate.before = null; gate.missing = ''; gate.lost = ''; gate.url = ''; db.reset(world(more)); db.honourSelect = true; };
 const call = async (method, route, body, as = owner, site = studio) => {
   if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
   const req = new Request('https://x.test' + route, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -286,6 +287,14 @@ for (const [kind, words, anas] of [
   start({ presence_plan_notices: [notice(`remind:${PB}`, day(-22)), notice(`expiry:${PB}`, day(-2))], presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })], presence_proposals: [proposal(PB, DB, { remind_count: 1, reminded_at: day(-1) })] });
   const h = left(await list(), 'invoice')?.why || '';
   ok('B37b …while a reminder sent by hand since is said as one that went', /^They had an email from you about something else on November 19\./.test(h), h);
+  // and one drafted here that went is a sure one too, though its marks stand where the automatic ones would
+  start({ presence_deals: [deal(DA, CA, { stage: 'lost' }), deal(DB, CB, { stage: 'proposal' })], presence_form_submissions: [enquiry(EL, 'Ana Ruiz', 'ana@juniper.example')], presence_invoices: [invoice(IA, DA, { due_date: ymd(-1) })] });
+  const went = await press('enquiry'); moveTo(day(1)); const next = left(await list(), 'invoice')?.why || '';
+  ok('B37c …as is a follow-up from this list that went', went.status === 200 && /^They had an email from you about something else on November 20\./.test(next), JSON.stringify([went.status, went.message, next]));
+  // a proposal that ran out the day after its note went is off the list, and the note still counts
+  start({ presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })], presence_proposals: [proposal(PB, DB, { expires_at: day(1) })] });
+  const note = await press('proposal'); moveTo(day(1, 20)); const later = left(await list(), 'invoice')?.why || '';
+  ok('B37d …and a note about a proposal that has run out since', note.status === 200 && /^They had an email from you about something else on November 20\. This can go from November 22\./.test(later), JSON.stringify([note.status, note.message, later]));
 }
 // the other way round: a draft sent, then every switch turned on
 for (const kind of ['invoice', 'proposal', 'enquiry']) {
@@ -552,6 +561,9 @@ const stops = [
     // the first merge says who by itself; the second filed the address it dropped, and the file leads on
     db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-3), merged_into: CL2, merge_record: { into: CL2 } }), contact(CL2, 'Lena Ortiz', HOME, { deleted_at: day(-2), merged_into: CL3, merge_record: { into: CL3, kept_email: HOME } }), contact(CL3, 'Lena Ortiz', 'lena@third.example'));
     db.tables.presence_person_emails.push(alsoAt(HOME, { contact_id: CL3 })); wroteFrom('lena@third.example'); }, /in touch again/],
+  ['enquiry', 'two records were merged into theirs, one after the other, and they answered from the first one’s address', () => {
+    db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', HOME, { deleted_at: day(-3), merged_into: CL2, merge_record: { into: CL2 } }), contact(CL2, 'Lena Ortiz', 'lena@third.example', { deleted_at: day(-2), merged_into: CL3, merge_record: { into: CL3, kept_email: 'lena@third.example' } }), contact(CL3, 'Lena Ortiz', 'lena@ortiz.example'));
+    db.tables.presence_person_emails.push(alsoAt('lena@third.example', { contact_id: CL3 })); wroteFrom(HOME); }, /in touch again/],
   ['enquiry', 'they answered from a third address, kept on the record theirs was merged into', () => { merged(); db.tables.presence_person_emails.push(alsoAt('lena@third.example', { contact_id: CL2 })); wroteFrom('lena@third.example'); }, /in touch again/],
   ['enquiry', 'merged twice before the app kept old addresses, and they answered from the last one’s', () => { mergedTwice(); wroteFrom('lena@third.example'); }, /in touch again/],
   ['enquiry', 'merged twice, in the end into the record of a customer', () => mergedTwice({ client_id: CLIENT_A }), /deal or a customer record/],
@@ -765,7 +777,7 @@ for (const [what, table, id, more] of [['its invoice names the other', 'presence
   ok(`D4b someone with two businesses, one of them archived, and ${what}: still drafted, and it goes`, !!of(r, 'invoice') && s.status === 200 && mail.out.length === 1, JSON.stringify([left(r, 'invoice'), s.status, s.message]));
 }
 // two people at one customer. A dispute over the other one's own business, named by its invoice or by its deal, says nothing of this one
-for (const [what, bill, dealt] of [['its invoice', { customer_client_id: CLIENT_B }, {}], ['its deal', {}, { converted_client_id: CLIENT_B }]]) {
+for (const [what, bill, dealt] of [['its invoice', { customer_client_id: CLIENT_B }, {}], ['its deal', {}, { converted_client_id: CLIENT_B }], ['its invoice, on a deal that became this customer', { customer_client_id: CLIENT_B }, { converted_client_id: CLIENT_A }]]) {
   start(); for (const c of [CA, CB]) Object.assign(rowIn('presence_contacts', c), { client_id: CLIENT_A });
   Object.assign(rowIn('presence_invoices', IA), { customer_client_id: CLIENT_A }); Object.assign(rowIn('presence_deals', DB), dealt);
   db.tables.presence_invoices.push(invoice(uuid('8'), DB, { status: 'paid', paid_at: day(-20), number: 44, ...bill }));
@@ -941,11 +953,38 @@ for (const [name, table] of [['the customer who wrote', 'clients'], ['who has a 
   ok('E14g a sign-in service that never answers holds the list up for a few seconds at most, and only the enquiry', took < 8000 && slow.data?.drafts.length === 2 && /couldn’t check whether/.test(left(slow, 'enquiry')?.why || ''), JSON.stringify([Math.round(took), slow.data?.drafts?.length]));
   start(unknown); gate.missing = 'sign-ins'; const atHome = await home(); gate.missing = '';
   ok('E14h …and Home counts the two, and says that part of its list couldn’t be read', /2 messages/.test(atHome.row[0]?.what || '') && atHome.data?.partial === true, JSON.stringify([atHome.row[0]?.what, atHome.data?.partial]));
+  // the studio answers people every day. Its own team is on record, so that asks nobody anything and holds nothing back
+  start(); talk('zed@else.example', [[owner.userId, day(-1)], [who('manager').userId, day(-2)]]); gate.missing = 'sign-ins'; asked.length = 0;
+  const team = await list(); gate.missing = '';
+  ok('E14i the studio’s own answers to other people ask the sign-in service nothing, and hold nothing back', !!of(team, 'enquiry') && asked.length === 0, JSON.stringify([left(team, 'enquiry')?.why, asked.length]));
+  start({ presence_support_requests: Array.from({ length: 25 }, () => signedInNote(crypto.randomUUID())) }); gate.missing = 'sign-ins'; asked.length = 0;
+  await list(); gate.missing = '';
+  ok('E14j a sign-in service that is down is asked about ten of twenty-five, and not about the rest', asked.length === 10, String(asked.length));
+  start({ presence_support_requests: [{ ...unknown.presence_support_requests[0], created_at: day(-8) }], presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-12), status: 'replied', fields: { __studio_replies: [{ body: 'x', at: day(-6) }] } })] }); gate.missing = 'sign-ins';
+  const earlier = await list(); gate.missing = '';
+  ok('E14k a message from before the studio’s own reply is no answer to it, whoever wrote it', !!of(earlier, 'enquiry') && earlier.data.failed.length === 0, JSON.stringify([left(earlier, 'enquiry')?.why, earlier.data?.failed]));
   // sixty people at customers wrote this week. Their rows say who they are, so the sign-in service isn't asked about one of them
   const many = Array.from({ length: 60 }, (_, i) => [crypto.randomUUID(), `p${i}@customer.example`]);
   start({ presence_support_requests: many.map(([n]) => signedInNote(n, { client_id: CLIENT_A })), presence_site_members: many.map(([n, e]) => seat(n, e)) }); asked.length = 0;
   const l = await list();
   ok('E14f sixty customers’ people wrote: their own rows say who they are, and the sign-in service isn’t asked once', !!of(l, 'enquiry') && asked.length === 0, JSON.stringify([!!of(l, 'enquiry'), asked.length]));
+}
+{
+  // and for someone with a whole history: an old merge, another address, a lost deal, a call long ago, another enquiry, and other people's messages, seats, disputes and deletions
+  start({ presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example'), contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { deleted_at: day(-100), merged_into: CL2, merge_record: { into: CL2 } }), contact(CL2, 'Lena Ortiz', HOME)],
+    presence_person_emails: [alsoAt('lena@third.example', { contact_id: CL2 })], presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'proposal' }), deal(uuid('8'), CL2, { stage: 'lost', created_at: day(-400), updated_at: day(-1) }), deal(uuid('9'), CB, { stage: 'won' })],
+    presence_deal_events: [{ id: uuid('8'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-390), from_stage: 'proposal', to_stage: 'lost', detail: {} }],
+    presence_deleted_customers: [deletedCustomer(CLIENT_L, 'gone@customer.example', 40)], presence_agency_clients: [{ site_id: SITE_A, agency_id: AG, status: 'archived' }],
+    presence_money_returns: [{ id: uuid('8'), site_id: STUDIO, invoice_id: uuid('8'), deal_id: uuid('9'), kind: 'dispute', status: 'open', happened_at: day(-2), amount_cents: 100 }], presence_invoices: [invoice(IA, DA), invoice(uuid('8'), uuid('9'), { status: 'paid', paid_at: day(-20), number: 44 })],
+    presence_site_members: [seat(uid(7), 'pat@customer.example')] });
+  talk(uid(7), [[uid(7), day(-1)], [owner.userId, day(-1)]], { client_id: CLIENT_A });
+  await list(); db.log = []; const whole = await list();
+  const urls = [...new Set(db.log.filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/') && !c.url.startsWith('/rest/v1/presence_agency_members?agency_id')).map((c) => c.url))], bad = [];
+  for (const url of urls) {
+    gate.url = url; const r = await list(); gate.url = '';
+    if (!(r.status === 502 || (r.status === 200 && r.data.failed.length > 0 && r.data.failed.every((k) => !r.data.drafts.some((d) => d.kind === k))))) bad.push(`${url.slice(9, 170)} (${r.status} ${JSON.stringify(r.data?.failed)})`);
+  }
+  ok(`E14l someone with a whole history: each of the ${urls.length} requests, failed one at a time, is said`, !!of(whole, 'enquiry') && urls.length > 40 && bad.length === 0, JSON.stringify([left(whole, 'enquiry')?.why, urls.length, bad.slice(0, 4)]));
 }
 start(); db.fail.add('presence_proposals');
 {

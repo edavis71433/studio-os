@@ -46,7 +46,7 @@ import { studioOwnSite } from '../lib/studio_home.ts';
 import { replacedBy, canRemind, remindCount, nextRemindAt } from './documents_list.ts';
 import { flowLink, docLinkFor } from './sales.ts';
 import {
-  DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, lastWord, settle, stopWords, homeLine, readKey, dayOf,
+  DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, PERSON_GAP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, lastWord, settle, stopWords, homeLine, readKey, dayOf,
   type Day, type DraftKind, type Found, type InvoiceContext, type Person, type Stop, type Touch,
 } from '../lib/drafts.ts';
 
@@ -56,6 +56,9 @@ const DEAL_REFUND_DAYS = 30;
 const DAY_MS = 86_400_000;
 const CHUNK = 40;   // ids or addresses in one read, so its address stays short
 const SIGN_IN_MS = 3000;   // how long the sign-in service has to say whose a sign-in is
+/** Two days between two emails to one person: so a proposal that ran out since its note went, and an enquiry answered by its
+ *  follow-up, are read for this long after. Neither is drafted again; the rules see when the email went. */
+const JUST_OVER_DAYS = PERSON_GAP_DAYS + 1;
 
 type Row = Record<string, any>;
 type Case = Found & { row: Row; deal?: Row | null; claimed?: string[] };
@@ -226,8 +229,8 @@ async function invoiceCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
 
 const PROPOSAL_COLS = 'id,deal_id,title,line_items,status,version,sent_at,first_viewed_at,expires_at,decided_at,created_at,reminded_at,remind_count,deleted_at';
 async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
-  const S = `presence_proposals?site_id=eq.${siteId}&deleted_at=is.null`, nowIso = new Date(nowMs).toISOString();
-  const [c, { rows: soon }] = await Promise.all([ctx, readAll<Row>(`${S}&status=eq.sent&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(isoAgo(nowMs, -QUOTE_EXPIRY_LEAD_DAYS))}&select=${PROPOSAL_COLS}`, { order: 'expires_at.asc', what: 'proposals about to run out' })]), { day } = c;
+  const S = `presence_proposals?site_id=eq.${siteId}&deleted_at=is.null`, nowIso = new Date(nowMs).toISOString(), from = isoAgo(nowMs, JUST_OVER_DAYS);
+  const [c, { rows: soon }] = await Promise.all([ctx, readAll<Row>(`${S}&status=eq.sent&expires_at=gt.${encodeURIComponent(from)}&expires_at=lte.${encodeURIComponent(isoAgo(nowMs, -QUOTE_EXPIRY_LEAD_DAYS))}&select=${PROPOSAL_COLS}`, { order: 'expires_at.asc', what: 'proposals about to run out' })]), { day } = c;
   if (!soon.length) return [];
   const mine = ids(soon.map((d) => d.id)), dealIds = ids(soon.map((d) => d.deal_id));
   const [who, marks, sameDeal] = await Promise.all([
@@ -270,7 +273,7 @@ interface Said { at: number; by: string[] | null; to: string[] | null }
  *  someone, moves that too, and nobody wrote. */
 async function saidSince(site: string, since: string): Promise<Said[]> {
   const read = async (path: string, what: string) => (await readAll<Row>(path, { order: 'created_at.asc', what })).rows;
-  const TALK = `presence_support_requests?${site}&select=id,requester,client_id,created_at`, NEW = `&created_at=gt.${since}`, LINE = `${NEW}&deleted_at=is.null&select=id,author,created_at`;
+  const TALK = `presence_support_requests?${site}&select=id,requester,client_id,created_at`, NEW = `&created_at=gt.${since}`, LINE = `${NEW}&select=id,author,created_at`;
   const [opened, lines, project] = await Promise.all([
     read(TALK + NEW, 'messages in the Inbox'),
     read(`presence_support_messages?${site}${LINE},request_id`, 'messages in the Inbox'),
@@ -345,7 +348,8 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   const site = `site_id=eq.${siteId}`, S = `presence_form_submissions?${site}`;
   // one day either side: the rule counts the studio's own days, the read counts hours
   const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + 1))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
-  const { day } = c, quiet = lately.rows.filter((e) => !enquiryState(e as never, day));
+  const { day } = c, answered = (e: Row) => { const w = lastWord(e as never); return !!w?.ours && w.at > nowMs - JUST_OVER_DAYS * DAY_MS; };
+  const quiet = lately.rows.filter((e) => !enquiryState(e as never, day) || answered(e));
   if (!quiet.length) return [];
   const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at));
   const PEOPLE = `presence_contacts?${site}&select=id,name,email,client_id,created_at,deleted_at,merged_into,merge_record`;
@@ -384,7 +388,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const others = asked.filter((r) => String(r.id) !== id && hers([normEmail(r.email)])), deals = book.deals.filter((d) => them.has(String(d.contact_id)));
     // the customer they are on file for, or that they were, until the studio deleted it. Someone who wrote again since, or was added again, is here
     const client = String(filing?.client_id || ''), left = Math.max(ms(gone.since.get(email)), ms(gone.since.get(client)));
-    const let_go = (left > at && !live.some((p) => ms(p.created_at) > left)) || (!live.length && theirs.some((p) => !book.contacts.has(String(p.merged_into || '')) && ms(p.deleted_at) > at));
+    const let_go = (left > at && !live.some((p) => ms(p.created_at) > left)) || (!live.length && theirs.some((p) => ms(p.deleted_at) > at));
     // a deal lost before they wrote is over. One closed since is the studio's answer
     const counts = (d: Row) => dealOutcome(d) !== 'lost' || ms(closes.closedAt[String(d.id)] || d.updated_at) > at;
     const touched = Math.max(0, ...book.logs.filter((t) => them.has(String(t.contact_id))).map((t) => ms(t.occurred_at)), ...onDeals.filter((t) => !t.unsure && deals.some((d) => String(d.id) === t.deal)).map((t) => ms(t.at)),
