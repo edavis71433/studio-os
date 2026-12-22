@@ -18,7 +18,8 @@
     invoice: ['Overdue invoice', 'bad', 'See the invoice', 'overdue invoices'],
     enquiry: ['Quiet enquiry', 'violet', 'See the enquiry', 'quiet enquiries'],
   };
-  const EDITS = new Map();   // words changed and not sent yet, by draft: closing the list loses nothing while Home is open
+  const EDITS = new Map();   // words changed and not sent yet, by draft and by who it is to: closing the list loses nothing while Home is open
+  const editKey = (v) => `${v.key} ${v.to.email}`;
   const X = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => (Array.from(w)[0] || '').toUpperCase()).join('') || '?';
@@ -129,7 +130,7 @@
       }
       limits = { days: x.skip_days || 14, max: x.body_max || 4000 };
       failed = (x.failed || []).map((k) => (KIND[k] || [])[3] || 'others');
-      cards = x.drafts.map((v) => ({ d: v, text: EDITS.has(v.key) ? EDITS.get(v.key) : v.body }));
+      cards = x.drafts.map((v) => ({ d: v, text: EDITS.has(editKey(v)) ? EDITS.get(editKey(v)) : v.body }));
       const left = x.left_out || [];
       box.innerHTML = (failed.length ? `<div class="dr-note" role="alert"><p>Your ${esc(and(failed))} couldn’t be read just now, so there may be more than you see here.</p><button type="button" class="btn ghost" data-dr="again">Try again</button></div>` : '')
         + (cards.length ? '' : `<p class="dr-none">${failed.length ? 'None of the ones we could read is waiting for your OK.' : 'Nothing is waiting for your OK.'}</p>`)
@@ -169,7 +170,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       const $ = (s) => c.el.querySelector(s), ta = $('textarea');
       c.$ = $; c.send = $('.dr-send'); c.ed = $('.dr-ed'); c.skip = $('.dr-skip'); c.who = who; c.ai = false;
       ta.value = c.text;
-      ta.oninput = () => { c.text = ta.value; if (c.text === c.d.body) EDITS.delete(c.d.key); else EDITS.set(c.d.key, c.text); err(c, ''); words(c); };
+      ta.oninput = () => { c.text = ta.value; if (c.text === c.d.body) EDITS.delete(editKey(c.d)); else EDITS.set(editKey(c.d), c.text); err(c, ''); words(c); };
       $('.dr-mine button').onclick = () => { ta.value = c.d.body; ta.oninput(); (c.editing ? ta : c.ed).focus(); };
       c.send.onclick = () => send(c); c.skip.onclick = () => skip(c); c.ed.onclick = () => edit(c, !c.editing);
       if (c.editing) edit(c, true, true); else words(c);
@@ -223,10 +224,10 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       if (!body) { err(c, 'The message is empty. Write something first, or press Skip.'); return; }
       const key = c.d.key;
       busy(c, true, 'Sending…'); err(c, ''); going++;
-      const r = await ask('POST', '/sales/drafts/send', { key, body }), b = r.body, code = String(b.error || '');
+      const r = await ask('POST', '/sales/drafts/send', { key, body, to: c.d.to.email }), b = r.body, code = String(b.error || '');
       going--;
       const settled = r.ok || code === 'stopped' || code === 'already_sent' || code === 'may_have_gone';
-      if (settled) { changed = true; EDITS.delete(key); }
+      if (settled) { changed = true; EDITS.delete(editKey(c.d)); }
       const text = r.ok ? (b.data && b.data.saved ? `Sent to ${b.data.to}. It’s on their record.` : said(r, 'Sent.')) : r.status === 0 ? 'We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.' : said(r, 'That didn’t go out. Try again in a moment.');
       if (closed) { o.toast(`${c.who}: ${text}`, !r.ok); if (settled) o.done(true); return; }   // they closed the list while it went
       busy(c, false, 'Sending…');
@@ -237,7 +238,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
     /** The record moved on: the new words, and theirs kept beside them, since theirs may hold the old amount. */
     function fresh(c, now, text) {
       const theirs = c.text === c.d.body ? '' : c.text;
-      EDITS.delete(c.d.key); c.d = now; c.text = now.body; c.editing = false; paint(c); err(c, text);
+      EDITS.delete(editKey(c.d)); c.d = now; c.text = now.body; c.editing = false; paint(c); err(c, text);
       if (theirs) { const p = document.createElement('div'); p.className = 'dr-small'; p.innerHTML = `What you had written, to copy from:<blockquote>${esc(theirs)}</blockquote>`; c.$('.dr-msg').appendChild(p); }
       c.$('h3').focus({ preventScroll: true });
     }

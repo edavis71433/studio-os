@@ -95,7 +95,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     go();
     await expect(ben).toContainText('Sent to ben@cole.example. It’s on their record.');
     await expect(btn(ben, 'Send')).toHaveCount(0);
-    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: PRO.key, body: PRO.body } }]);
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: PRO.key, body: PRO.body, to: PRO.to.email } }]);
     expect(await focused(page)).toContain('Sent to ben@cole.example');
     await page.keyboard.press('Enter');
     // an impatient click where Send was: the next message never moved up under it
@@ -138,7 +138,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await noOverflow(page);
     await btn(c, 'Send').click();
     await expect(c).toContainText('Sent to lena@ortiz.example.');
-    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: ENQ.key, body: 'Is Tuesday any good?' } }]);
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: ENQ.key, body: 'Is Tuesday any good?', to: ENQ.to.email } }]);
   });
 
   test('Write it warmer fills the box and sends nothing; Send waits for it, Undo puts the words back, and a refusal leaves them alone', async ({ page }) => {
@@ -186,7 +186,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(box).toHaveValue(WARM);
     await btn(c, 'Send').click();
     await expect(c).toContainText('Sent to ana@juniper.example.');
-    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: INV.key, body: WARM } }]);
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: INV.key, body: WARM, to: INV.to.email } }]);
     await expect(dlg.getByRole('button', { name: 'Write it warmer' })).toHaveCount(0);
   });
 
@@ -237,7 +237,35 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(c).toContainText('a nudge about the $650.00.');
     await btn(c, 'Send').click();
     await expect(c).toContainText('Sent to ana@juniper.example.');
-    expect(posts[1].body).toEqual({ key: FX.changed.body.draft.key, body: FX.changed.body.draft.body });
+    expect(posts[1].body).toEqual({ key: FX.changed.body.draft.key, body: FX.changed.body.draft.body, to: INV.to.email });
+  });
+
+  test('someone else is the deal’s contact now: Send stops with their card, and words written for the first person are never put on it', async ({ page }) => {
+    const { dlg, card, posts, row } = await open(page, { lists: [FX.list, FX.list_someone_else], sends: [FX.someone_else, FX.sent.invoice] });
+    const ana = card('Ana Ruiz'), kim = card('Kim Park');
+    await btn(ana, 'Edit').click();
+    await ana.getByRole('textbox').fill('Hi Ana, a nudge about the homepage.');
+    // the list is closed and opened again, and by then the contact has changed
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    await pressButton(row.getByRole('link', { name: 'Read them' }));
+    await expect(kim).toContainText('kim@juniper.example');
+    await expect(kim.locator('.dr-body')).toContainText('Hi Kim,');
+    await expect(dlg).not.toContainText('a nudge about the homepage');
+    expect(posts).toEqual([]);
+  });
+
+  test('a press on a card whose person changed since: nothing goes, and it becomes the new person’s card', async ({ page }) => {
+    const { card, posts } = await open(page, { sends: [FX.someone_else, FX.sent.invoice] });
+    await btn(card('Ana Ruiz'), 'Send').click();
+    const kim = card('Kim Park');
+    await expect(kim.getByRole('alert')).toContainText('This changed since you opened it, so nothing was sent.');
+    await expect(kim.locator('.dr-body')).toContainText('Hi Kim,');
+    await expect(card('Ana Ruiz')).toHaveCount(0);
+    expect(posts[0].body).toEqual({ key: INV.key, body: INV.body, to: 'ana@juniper.example' });
+    await btn(kim, 'Send').click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1].body).toEqual({ key: INV.key, body: FX.someone_else.body.draft.body, to: 'kim@juniper.example' });
   });
 
   test('a send that failed, or never answered, says which, and can be pressed again', async ({ page }) => {

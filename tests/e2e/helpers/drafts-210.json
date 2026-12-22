@@ -169,6 +169,112 @@
    }
   }
  },
+ "someone_else": {
+  "status": 409,
+  "body": {
+   "error": "changed",
+   "message": "This changed since you opened it, so nothing was sent. Here it is as it stands now.",
+   "draft": {
+    "key": "draft:invoice:dddddddd-dddd-4ddd-8ddd-dddddddddddd:2026-11-08:65000",
+    "kind": "invoice",
+    "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    "to": {
+     "name": "Kim Park",
+     "email": "kim@juniper.example"
+    },
+    "why": "Due November 8, 12 days ago. No reminder on record.",
+    "subject": "A gentle reminder: Homepage design ($650.00)",
+    "body": "Hi Kim,\n\nYour invoice #0042 for $650.00 (Homepage design) was due on November 8, and it’s still open on our side.\n\nThe button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.\n\nThank you,\nPine Studio",
+    "button": "Pay $650.00 securely",
+    "link": "View the invoice",
+    "quote": null,
+    "href": "/crm.html?deal=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb&tab=billing",
+    "ready_at": "2026-11-10T08:00:00.000Z"
+   }
+  }
+ },
+ "list_someone_else": {
+  "status": 200,
+  "body": {
+   "data": {
+    "drafts": [
+     {
+      "key": "draft:proposal:11111111-2222-4333-8444-555555555503:2026-11-25",
+      "kind": "proposal",
+      "id": "11111111-2222-4333-8444-555555555503",
+      "to": {
+       "name": "Ben Cole",
+       "email": "ben@cole.example"
+      },
+      "why": "Runs out November 25, in 5 days. They’ve opened it.",
+      "subject": "Your proposal runs out on November 25: Website refresh",
+      "body": "Hi Ben,\n\nWe sent you our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,\nPine Studio",
+      "button": "Review the proposal",
+      "link": null,
+      "quote": null,
+      "href": "/crm.html?deal=11111111-2222-4333-8444-555555555501",
+      "ready_at": "2026-11-18T18:00:00.000Z"
+     },
+     {
+      "key": "draft:invoice:dddddddd-dddd-4ddd-8ddd-dddddddddddd:2026-11-08:65000",
+      "kind": "invoice",
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "to": {
+       "name": "Kim Park",
+       "email": "kim@juniper.example"
+      },
+      "why": "Due November 8, 12 days ago. No reminder on record.",
+      "subject": "A gentle reminder: Homepage design ($650.00)",
+      "body": "Hi Kim,\n\nYour invoice #0042 for $650.00 (Homepage design) was due on November 8, and it’s still open on our side.\n\nThe button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.\n\nThank you,\nPine Studio",
+      "button": "Pay $650.00 securely",
+      "link": "View the invoice",
+      "quote": null,
+      "href": "/crm.html?deal=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb&tab=billing",
+      "ready_at": "2026-11-10T08:00:00.000Z"
+     },
+     {
+      "key": "draft:enquiry:11111111-2222-4333-8444-555555555504:1794679200",
+      "kind": "enquiry",
+      "id": "11111111-2222-4333-8444-555555555504",
+      "to": {
+       "name": "Lena Ortiz",
+       "email": "lena@ortiz.example"
+      },
+      "why": "They wrote November 14. There’s no reply on record.",
+      "subject": "Re: your message",
+      "body": "Hi Lena,\n\nOn November 14 you sent us a message, and we wanted to check in. If you’d still like a hand, just reply to this email and we’ll pick it up from there.\n\nIf now isn’t the right time, that’s fine too.\n\nThank you,\nPine Studio",
+      "button": null,
+      "link": null,
+      "quote": "Do you redo dental sites? We would like online booking too.",
+      "href": "/inbox.html#enquiries?sel=lead:11111111-2222-4333-8444-555555555504",
+      "ready_at": "2026-11-17T08:00:00.000Z"
+     }
+    ],
+    "left_out": [
+     {
+      "kind": "invoice",
+      "id": "11111111-2222-4333-8444-555555555507",
+      "who": "Cy Park",
+      "what": "invoice #0050 for $650.00",
+      "why": "They say they’ve paid this one. Confirm it, or press Not received, first.",
+      "href": "/crm.html?deal=88888888-8888-4888-8888-888888888888&tab=billing"
+     },
+     {
+      "kind": "invoice",
+      "id": "11111111-2222-4333-8444-555555555510",
+      "who": "Dee Fox",
+      "what": "invoice #0051 for $1,200.00",
+      "why": "You skipped this one. It comes back December 3, or sooner if something changes.",
+      "href": "/crm.html?deal=11111111-2222-4333-8444-555555555508&tab=billing",
+      "key": "draft:invoice:11111111-2222-4333-8444-555555555510:2026-11-08:120000"
+     }
+    ],
+    "failed": [],
+    "skip_days": 14,
+    "body_max": 4000
+   }
+  }
+ },
  "may_have_gone": {
   "status": 502,
   "body": {

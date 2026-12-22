@@ -9,7 +9,10 @@
 //                Automations: 2 unless changed). One with no due date counts as due a week after
 //                it went out, as the automatic reminders count it. Then 7 days after any reminder,
 //                or after it was sent again or changed (a Resend by hand leaves only that mark).
-//   a proposal   in its last 7 days, the same week the automatic note uses.
+//                A deposit is made as its agreement goes out, and the client sees it once they've
+//                signed: before that it isn't asked for, and its days count from the signing.
+//   a proposal   in its last 7 days, the same week the automatic note uses. Not on a deal marked Won,
+//                unless they accepted another one on it: then this one is new work.
 //   an enquiry   3 days with no reply on record, or 5 days after the studio's last reply, never
 //                more than 30 days after the last word or 60 after they wrote. One drafted follow-up
 //                each, ever. Not once the studio logged a call, an email or a meeting with them.
@@ -46,15 +49,15 @@ export const DRAFT_KINDS: readonly DraftKind[] = ['proposal', 'invoice', 'enquir
 
 /** Why a case has no draft. The ones in LISTED are said on the list; the rest are simply not due, or finished. */
 export type StopWhy =
-  | 'gone' | 'paid' | 'settling' | 'voided' | 'unsent' | 'no_link' | 'not_due'                          // an invoice's own state
-  | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired' | 'not_soon' | 'closed'              // a proposal's
+  | 'gone' | 'paid' | 'settling' | 'voided' | 'unsent' | 'unsigned' | 'no_link' | 'not_due'             // an invoice's own state
+  | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired' | 'not_soon' | 'closed' | 'won'      // a proposal's
   | 'answered' | 'in_touch' | 'wrote_back' | 'booked' | 'customer' | 'marked' | 'not_quiet' | 'too_old'   // an enquiry's
   | 'example' | 'deleted' | 'archived'                                                                 // whose it is
   | 'says_paid' | 'paid_part' | 'disputed' | 'returned'                                                // money talks going on
   | 'no_email' | 'opt_out' | 'bounce' | 'complaint' | 'off'                                             // don't write to them
   | 'auto_next' | 'auto_went' | 'fee_next' | 'had_one' | 'lately' | 'sent_again' | 'twice'              // never the same nudge twice
   | 'person_waiting' | 'person_lately' | 'skipped';
-export const LISTED: ReadonlySet<StopWhy> = new Set<StopWhy>(['says_paid', 'paid_part', 'disputed', 'returned', 'no_email', 'opt_out', 'bounce', 'complaint', 'off',
+export const LISTED: ReadonlySet<StopWhy> = new Set<StopWhy>(['unsigned', 'won', 'says_paid', 'paid_part', 'disputed', 'returned', 'no_email', 'opt_out', 'bounce', 'complaint', 'off',
   'auto_next', 'auto_went', 'fee_next', 'had_one', 'lately', 'sent_again', 'twice', 'person_waiting', 'person_lately', 'skipped']);
 export interface Stop { why: StopWhy; at?: string | null; until?: string | null }
 
@@ -143,18 +146,22 @@ export interface InvoiceContext {
   returned: boolean;             // money went back on it, or on a part of it
   says_paid: boolean;            // the client told us they paid another way, and it still pauses the reminders
   fee_on: string | null;         // the day the app adds its late fee and emails them, when that is today or in the next days
+  /** a deposit's agreement: `out` while they haven't signed it, and the day they did. */
+  agreement: { out: boolean; signed_at: string | null };
   touch: Touch | null;
 }
 export interface InvoiceAuto { on: boolean; after_days: number; again: boolean }
 
-/** How late an invoice is on the studio's day: its due day, or a week after it went out. Null when it never went. Pure. */
-export function lateness(inv: InvoiceFacts, day: Day): { due: string; dated: boolean; sent: string; days: number } | null {
+/** How late an invoice is on the studio's day: its due day, or a week after it went out. `signed` is the day they
+ *  signed the agreement it came with, when that was later: they saw it then. Null when it never went. Pure. */
+export function lateness(inv: InvoiceFacts, day: Day, signedAt: string | null = null): { due: string; dated: boolean; sent: string; signed: string; days: number } | null {
   const today = todayOf(day);
-  const sent = dayOf(inv.first_sent_at, day.tz);
+  const sent = dayOf(inv.first_sent_at, day.tz), signedOn = signedAt ? dayOf(signedAt, day.tz) : '';
   const explicit = /^(\d{4}-\d{2}-\d{2})/.exec(String(inv.due_date ?? ''))?.[1] ?? '';
   if (!sent) return null;
-  const due = explicit || plusDays(sent, UNDATED_DUE_DAYS);
-  return { due, dated: !!explicit, sent, days: daysFrom(due, today) };
+  const signed = signedOn > sent ? signedOn : '';
+  const due = explicit || plusDays(signed || sent, UNDATED_DUE_DAYS);
+  return { due, dated: !!explicit, sent, signed, days: daysFrom(due, today) };
 }
 /** The invoice's own state, before anything else is read: null when it is late enough to ask about. Pure. */
 export function invoiceState(inv: InvoiceFacts, day: Day, afterDays: number): Stop | null {
@@ -177,9 +184,11 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
   const stop = (s: Stop): Found => ({ ...base, stop: s });
   const own = invoiceState(inv, day, auto.after_days);
   if (own) return stop(own);
-  const l = lateness(inv, day)!;
+  const l = lateness(inv, day, x.agreement.signed_at)!;
   const who = personStop(p);
   if (who) return stop(who);
+  if (x.agreement.out) return stop({ why: 'unsigned' });
+  if (l.days < Math.max(1, auto.after_days)) return stop({ why: 'not_due' });
   if (x.says_paid) return stop({ why: 'says_paid' });
   if (x.returned) return stop({ why: 'returned' });
   // the automatic reminders: while one is still to go, it goes by itself and nothing is drafted
@@ -191,23 +200,26 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
   const partDay = x.part_paid_at ? dayOf(x.part_paid_at, day.tz) : '';
   if (partDay && daysFrom(partDay, today) < REMIND_GAP_DAYS) return stop({ why: 'paid_part', at: partDay, until: plusDays(partDay, REMIND_GAP_DAYS) });
   // sent again, or changed: the row's own mark, which its first send sets too (that one waits two days)
-  if (daysFrom(l.sent, today) < JUST_SENT_DAYS) return stop({ why: 'not_due' });
+  if (daysFrom(l.signed || l.sent, today) < JUST_SENT_DAYS) return stop({ why: 'not_due' });
   const touched = dayOf(inv.updated_at, day.tz);
   const again = touched > l.sent ? touched : '';
   if (again && daysFrom(again, today) < REMIND_GAP_DAYS) return stop({ why: 'sent_again', at: again, until: plusDays(again, REMIND_GAP_DAYS) });
 
   const title = text(inv.title), plain = !title || /^(invoice|deposit)$/i.test(title), named = plain ? '' : ` (${title})`;
   const what = `${inv.purpose === 'deposit' ? 'deposit invoice' : 'invoice'}${no ? ` ${no}` : ''}`;
-  const due = dayWords(l.due, today), sent = dayWords(l.sent, today);
-  const fee = cents(inv.late_fee_cents) > 0 ? ` That includes a late fee of ${usd(inv.late_fee_cents)}.` : '';
+  const due = dayWords(l.due, today), sent = dayWords(l.sent, today), signedOn = l.signed ? dayWords(l.signed, today) : '';
+  // with part of it paid, nobody can say how much of what is left is the fee
+  const fee = cents(inv.late_fee_cents) > 0 && x.parts_cents <= 0 ? ` That includes a late fee of ${usd(inv.late_fee_cents)}.` : '';
   const line = x.parts_cents > 0
-    ? `There’s ${amount} left to pay on your ${what}${named}. ${l.dated ? `It was due on ${due}` : `We sent it on ${sent}`}, and it’s still open on our side.${fee}`
-    : `${l.dated ? `Your ${what} for ${amount}${named} was due on ${due}` : `We sent your ${what} for ${amount}${named} on ${sent}`}, and it’s still open on our side.${fee}`;
+    ? `There’s ${amount} left to pay on your ${what}${named}. ${l.dated ? `It was due on ${due}` : signedOn ? `You signed our agreement on ${signedOn}` : `We sent it on ${sent}`}, and it’s still open on our side.`
+    : l.dated ? `Your ${what} for ${amount}${named} was due on ${due}, and it’s still open on our side.${fee}`
+    : signedOn ? `You signed our agreement on ${signedOn}, and your ${what} for ${amount}${named} is still open on our side.${fee}`
+    : `We sent your ${what} for ${amount}${named} on ${sent}, and it’s still open on our side.${fee}`;
   const key = `draft:invoice:${inv.id}:${l.due}:${cents(inv.amount_cents)}`;
   const ready = [plusDays(l.due, Math.max(1, auto.after_days)), ...[lastDay, partDay, again].filter(Boolean).map((d) => plusDays(d, REMIND_GAP_DAYS))].sort().pop()!;
   return { ...base, key, draft: {
     key, kind: 'invoice', id: String(inv.id), to: { name: p.name, email: p.email },
-    why: `${l.dated ? `Due ${due}, ${agoWords(l.days)}` : `Sent ${sent}, with no due date`}. ${lastDay ? `Last reminder ${dayWords(lastDay, today)}` : 'No reminder on record'}.${touchWords(x.touch, today, day, lastDay)}`,
+    why: `${l.dated ? `Due ${due}, ${agoWords(l.days)}` : signedOn ? `They signed ${signedOn}, with no due date on this` : `Sent ${sent}, with no due date`}. ${lastDay ? `Last reminder ${dayWords(lastDay, today)}` : 'No reminder on record'}.${touchWords(x.touch, today, day, lastDay)}`,
     subject: `A gentle reminder: ${plain ? `your ${what}` : title} (${amount})`,
     body: signed([hello(p.name), line,
       'The button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.'], business),
@@ -220,7 +232,7 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
 export interface ProposalFacts { id: string; deal_id?: string | null; title?: unknown; status?: unknown; deleted_at?: unknown; sent_at?: unknown; expires_at?: unknown; first_viewed_at?: unknown }
 export interface ProposalContext {
   replaced: boolean;             // a newer version, a newer one or an accepted one took its place (documents_list.ts replacedBy)
-  deal: 'open' | 'lost' | 'gone';
+  deal: 'open' | 'lost' | 'won' | 'gone';   // won: marked Won with none of its proposals accepted, so they may have said yes some other way
   reminded: { count: number; at: string | null; next_at: string | null; may: boolean };   // Remind by hand: twice at most, a week apart
   touch: Touch | null;
   auto_note: { spent: boolean; at: string | null };   // the automatic "Still there for you": its one go is used, and when it reached them
@@ -234,6 +246,7 @@ export function proposalState(d: ProposalFacts, x: Pick<ProposalContext, 'replac
   if (s !== 'sent') return { why: 'withdrawn' };
   if (x.replaced) return { why: 'replaced' };
   if (x.deal === 'lost') return { why: 'closed' };
+  if (x.deal === 'won') return { why: 'won' };
   const until = msOf(d.expires_at);
   if (until === null) return { why: 'not_soon' };
   if (until <= day.nowMs) return { why: 'expired' };
@@ -373,6 +386,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'settling': return 'Their payment is on its way.';
     case 'voided': return 'This invoice was voided.';
     case 'unsent': return 'This invoice hasn’t gone to them yet. Open it and press Send.';
+    case 'unsigned': return 'They haven’t signed the agreement it goes with yet.';
     case 'no_link': return 'This invoice has no pay link right now. Open it and press Send.';
     case 'not_due': return 'This invoice isn’t late any more.';
     case 'accepted': return 'They’ve accepted this proposal.';
@@ -382,6 +396,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'expired': return 'This proposal has run out. Revise it to send them a fresh one.';
     case 'not_soon': return 'This proposal isn’t about to run out any more.';
     case 'closed': return 'This deal is closed as Not a fit.';
+    case 'won': return 'The deal is marked Won, so they may have said yes already. Look at it before you write.';
     case 'answered': return s.at ? `You replied to them${on}.` : 'This enquiry is marked Replied.';
     case 'in_touch': return `You were in touch with them${on}, so it isn’t waiting.`;
     case 'wrote_back': return 'They’ve been in touch again, so look in your Inbox first.';
