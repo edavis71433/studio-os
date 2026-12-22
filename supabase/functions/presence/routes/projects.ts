@@ -42,8 +42,11 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as 
 const dateOrNull = (v: unknown): { ok: true; v: string | null } | { ok: false } => {
   if (v === undefined || v === null || v === '') return { ok: true, v: null };
   const s = clean(v, 10);
-  return DATE_RE.test(s) ? { ok: true, v: s } : { ok: false };
+  // builder 954: a real day, not only the shape of one (2027-02-31 went to the database, which refused it with no words)
+  const day = DATE_RE.test(s) ? new Date(`${s}T00:00:00Z`) : null;
+  return day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === s ? { ok: true, v: s } : { ok: false };
 };
+const BAD_DATE = 'That date isn’t on the calendar. Pick another.';
 
 /** The studio side MANAGES delivery; the client side READS only client_visible.
  *  "Studio" = anyone who reaches the workspace and isn't a client_reviewer — the
@@ -67,6 +70,10 @@ export async function loadProject(siteId: string, id: string) {
   const r = await svc(`presence_projects?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=*&limit=1`);
   return rows(r)[0] || null;
 }
+/** Builder 954: something for the client on a project hidden from them would go nowhere, so it is refused in words.
+ *  Null when it is shown to them, or has no client to hide it from. */
+export const hiddenFromClient = (project: any, cors: Record<string, string>) => (project.client_visible || !project.client_id ? null
+  : json({ error: 'hidden', message: 'This project is hidden from them, so they wouldn’t see it. Show it to them first.' }, 409, cors));
 
 /** A4: seed a fresh project's milestones + tasks from a starter template. Inserts
  *  directly (no per-item activity events — this is the initial scaffold, not a
@@ -184,7 +191,7 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     const name = clean(b.name, 200);
     if (!name) return json({ error: 'validation', message: 'A project needs a name.' }, 422, cors);
     const sd = dateOrNull(b.start_date), td = dateOrNull(b.target_date);
-    if (!sd.ok || !td.ok) return json({ error: 'validation', message: 'Dates must be YYYY-MM-DD.' }, 422, cors);
+    if (!sd.ok || !td.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors);
 
     // W6: attach to an existing customer THIS agency converted → the project becomes
     // client-visible in their own workspace via the Agency–Client Bridge. A customer
@@ -224,7 +231,7 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     if (customerClientId) {
       const bridged = await ensureBridge(site.id, project.id, customerClientId, customerSiteId, null);
       if (!bridged) { // another studio claimed them in between: the project just made goes, rather than staying empty
-        await svc(`presence_projects?id=eq.${project.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ client_id: null, client_visible: false, deleted_at: new Date().toISOString() }) }).catch(() => {});
+        await svc(`presence_projects?id=eq.${project.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ client_id: null, client_visible: false, deleted_at: new Date().toISOString(), name: '' }) }).catch(() => {});   // nameless: Recently deleted never offers it (954)
         return json({ error: 'bridge_denied', message: 'That customer is managed by another studio.' }, 409, cors);
       }
     }
@@ -340,7 +347,7 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     if (b.client_visible !== undefined) patch.client_visible = !!b.client_visible;
     if (b.owner_user_id !== undefined) patch.owner_user_id = UUID_RE.test(b.owner_user_id || '') ? b.owner_user_id : null;
     for (const k of ['start_date', 'target_date'] as const) {
-      if (b[k] !== undefined) { const d = dateOrNull(b[k]); if (!d.ok) return json({ error: 'validation', message: 'Dates must be YYYY-MM-DD.' }, 422, cors); patch[k] = d.v; }
+      if (b[k] !== undefined) { const d = dateOrNull(b[k]); if (!d.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors); patch[k] = d.v; }
     }
     if (!Object.keys(patch).length) return json({ error: 'empty_update' }, 400, cors);
     const up = await svc(`presence_projects?id=eq.${id}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
@@ -417,6 +424,7 @@ export async function handleProjectsProgress(req: Request, jwt: string, site: Si
       // out until something is; the Table view and the customer's profile still reach it.
       nothing_yet: nothingYet({ tasks: myTasks, milestones: myMilestones, approvals: myApprovals, deal_id: p.deal_id }),
       ...boardFacts({ tasks: myTasks, milestones: myMilestones, approvals: myApprovals }, now, checklistStageOf),
+      ...(p.client_visible ? {} : { waiting: null }),   // builder 954: hidden from them, so nothing on it waits on them
     };
   }
   return json({ data: out }, 200, cors);
@@ -463,7 +471,7 @@ export async function handleTasksCreate(req: Request, jwt: string, site: SiteRow
   let milestoneId: string | null = UUID_RE.test(b.milestone_id || '') ? b.milestone_id : null;
   if (milestoneId) { const m = rows(await svc(`presence_milestones?id=eq.${milestoneId}&project_id=eq.${projectId}&site_id=eq.${site.id}&select=id&limit=1`))[0]; if (!m) milestoneId = null; }
   const dd = dateOrNull(b.due_date);
-  if (!dd.ok) return json({ error: 'validation', message: 'Due date must be YYYY-MM-DD.' }, 422, cors);
+  if (!dd.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors);
   // ONE door for the ten standard steps. `source` is otherwise free text, so this
   // route could mint a second `checklist:<key>` row for a project — the exact
   // duplicate the auto-tick's single-row PATCH and the partial unique index both
@@ -505,7 +513,7 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
       const patch: Record<string, unknown> = { status: to, completed_at: to === 'done' ? nowIso() : null };
       const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&status=eq.${task.status}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
       if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That task just changed — refresh and try again.' }, 409, cors);
-      await projectEvent(site.id, projectId, 'task_status_change', principal, task.client_visible, { task_id: taskId, from: task.status, to });
+      await projectEvent(site.id, projectId, 'task_status_change', principal, task.client_visible, { task_id: taskId, title: task.title, from: task.status, to });   // title: the client's bell and timeline say which (builder 895)
       if (to === 'done') await followPhase(site.id, projectId, task.milestone_id, principal);   // builder item 810: the last step done completes its phase
       return json({ data: rows(up)[0] }, 200, cors);
     }
@@ -519,7 +527,7 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
   if (b.client_action_required !== undefined) { patch.client_action_required = !!b.client_action_required; if (b.client_action_required === true) patch.client_visible = true; }
   if (b.assigned_to !== undefined) patch.assigned_to = UUID_RE.test(b.assigned_to || '') ? b.assigned_to : null;
   if (b.milestone_id !== undefined) { const mid = UUID_RE.test(b.milestone_id || '') ? b.milestone_id : null; if (mid) { const m = rows(await svc(`presence_milestones?id=eq.${mid}&project_id=eq.${projectId}&site_id=eq.${site.id}&select=id&limit=1`))[0]; patch.milestone_id = m ? mid : null; } else patch.milestone_id = null; }
-  if (b.due_date !== undefined) { const dd = dateOrNull(b.due_date); if (!dd.ok) return json({ error: 'validation', message: 'Due date must be YYYY-MM-DD.' }, 422, cors); patch.due_date = dd.v; }
+  if (b.due_date !== undefined) { const dd = dateOrNull(b.due_date); if (!dd.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors); patch.due_date = dd.v; }
   if (!Object.keys(patch).length) return json({ error: 'empty_update' }, 400, cors);
   const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
@@ -669,7 +677,7 @@ export async function handleMilestonesCreate(req: Request, jwt: string, site: Si
   const title = clean(b.title, 200);
   if (!title) return json({ error: 'validation', message: 'A milestone needs a title.' }, 422, cors);
   const dd = dateOrNull(b.due_date);
-  if (!dd.ok) return json({ error: 'validation', message: 'Due date must be YYYY-MM-DD.' }, 422, cors);
+  if (!dd.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors);
   const existing = rows(await svc(`presence_milestones?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=sort_order&order=sort_order.desc&limit=1`)); // D2: only the current max
   const ins = await svc('presence_milestones', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, project_id: projectId, title, status: 'open', due_date: dd.v,
@@ -689,7 +697,7 @@ export async function handleMilestone(req: Request, jwt: string, site: SiteRow, 
   const patch: Record<string, unknown> = {};
   if (b.title !== undefined) { const t = clean(b.title, 200); if (!t) return json({ error: 'validation', message: 'A milestone needs a title.' }, 422, cors); patch.title = t; }
   if (b.client_visible !== undefined) patch.client_visible = !!b.client_visible;
-  if (b.due_date !== undefined) { const dd = dateOrNull(b.due_date); if (!dd.ok) return json({ error: 'validation', message: 'Due date must be YYYY-MM-DD.' }, 422, cors); patch.due_date = dd.v; }
+  if (b.due_date !== undefined) { const dd = dateOrNull(b.due_date); if (!dd.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors); patch.due_date = dd.v; }
   let completed = false;
   if (b.status !== undefined) {
     if (b.status !== 'open' && b.status !== 'complete') return json({ error: 'bad_status' }, 422, cors);

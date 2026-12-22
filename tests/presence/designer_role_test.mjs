@@ -311,6 +311,7 @@ globalThis.fetch = async (url, init = {}) => {
       { id: uuid('c'), site_id: SITE, entity_type: 'contact', action: 'create', summary: 'Asked jo@customer.example to connect with you', actor_kind: 'client', created_at: '2026-11-09T11:00:00Z' },
     ],
     presence_service_links: [{ customer_client_id: CLIENT, status: 'active', project_id: PROJECT, agency_site_id: AGENCY }],
+    presence_projects: [{ id: PROJECT, site_id: AGENCY, name: 'Website', client_visible: true, deleted_at: null }],   // builder 954: a link is always to a real project, shown to its client
     presence_project_events: [{ id: uuid('f'), site_id: AGENCY, project_id: PROJECT, client_visible: true, kind: 'message', actor_kind: 'staff', detail: { title: 'Your invoice for October is attached' }, created_at: '2026-11-11T10:00:00Z' }],
   });
   const BUSINESS_WORDS = ['Jo Customer', 'jo@customer.example', 'kitchen', 'Three enquiries', 'invoice for October', 'Your first website enquiry'];

@@ -177,6 +177,7 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
     presence_deal_tasks: [{ id: U(5, 'a'), site_id: STUDIO, deal_id: DEAL, title: 'Call Wren', due_date: '2026-12-22', status: 'open', created_at: NOTE, deleted_at: null }],
     presence_support_requests: [{ id: U(6, 'a'), site_id: STUDIO, subject: 'Wren asked', body: 'x', created_at: NOTE, deleted_at: null }],
     presence_support_messages: [{ id: U(7, 'a'), site_id: STUDIO, request_id: U(6, 'a'), body: 'To Wren, it is done', created_at: NOTE, deleted_at: null }],
+    presence_projects: [{ id: PROJECT, site_id: STUDIO, name: 'Website', client_visible: true, deleted_at: null }],   // builder item 954: a message on a deleted project isn't found
     presence_project_messages: [{ id: U(8, 'a'), site_id: STUDIO, project_id: PROJECT, body: 'Wren sent photos', created_at: NOTE, deleted_at: null }],
     presence_deal_events: [{ id: U(9, 'a'), site_id: STUDIO, deal_id: DEAL, kind: 'note', detail: { activity_kind: 'call', body: 'Rang Wren', occurred_at: NOTE }, created_at: NOTE }],
     presence_person_events: [{ id: U(10, 'a'), site_id: STUDIO, contact_id: U(11, 'a'), client_id: null, kind: 'note', body: 'Wren likes texts', subject: null, via: null, occurred_at: NOTE, created_at: NOTE, deleted_at: null }],

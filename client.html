@@ -90,6 +90,7 @@
   .chip{flex:0 0 auto;font-size:13px;font-weight:600;padding:7px 15px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
   .chip:hover{border-color:var(--p);color:var(--p)}
   section[id^="sec-"],#sec-overview{scroll-margin-top:64px}
+  [id^="approval-"]{scroll-margin-top:80px}   /* builder item 895: one card opened from the bell stops under the bar too, its name showing */
   .welcome{border-left:3px solid var(--p);position:relative;background:linear-gradient(135deg,var(--p-soft),var(--card) 60%)}
   .welcome .x{position:absolute;top:12px;right:14px;width:30px;height:30px;padding:0;border-radius:999px;font-size:16px;line-height:1;color:var(--soft);border-color:transparent}
   .welcome h3{padding-right:34px}
@@ -97,8 +98,8 @@
   .skel .l{height:13px;border-radius:7px;background:var(--line);margin:9px 0;background-image:linear-gradient(90deg,var(--line) 0%,var(--p-soft) 50%,var(--line) 100%);background-size:200% 100%;animation:sh 1.3s ease-in-out infinite}
   .skel .l.w60{width:60%}.skel .l.w40{width:40%}.skel .l.w80{width:80%}
   @keyframes sh{to{background-position:-200% 0}}
-  @media (prefers-reduced-motion:reduce){.spin,.skel .l{animation:none}html{scroll-behavior:auto}}
-  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){.spin,.skel .l{animation:none}}
+  @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}   /* builder item 953: the plain rule came after the one for less motion, and won over it */
   /* ── persistent portal nav: bottom tab bar (mobile) → Salesforce context bar (wider) ── */
   .tabnav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -2px 12px rgba(27,21,37,.07);padding-bottom:env(safe-area-inset-bottom)}
   .tabnav[hidden]{display:none}
@@ -202,7 +203,7 @@
   .studcard .sbtns{display:flex;flex-direction:column;gap:8px}.studcard .sbtns button{width:100%;min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
   .launchcard{background:var(--chrome);color:var(--on-chrome);border-color:transparent}
   .launchcard .lk{font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--chrome-accent);margin:0 0 4px}
-  .launchcard .lv{font-family:var(--serif);font-size:28px;line-height:1.1;margin:0}
+  #main .launchcard .lv{font-family:var(--serif);font-size:28px;line-height:1.1;margin:0;color:var(--on-chrome)}   /* builder item 953: `#main .card p` is stronger than a class alone, so the date was 15px and grey on dark */
   .launchcard p.ls{color:var(--on-chrome-soft);font-size:14px;margin:6px 0 0}
   /* the project page as a tracker: dates, what is done, who has the next move */
   .track{list-style:none;padding:0;margin:0}
@@ -261,6 +262,7 @@
     .navpanel[hidden]{display:none}
     .chipbar{top:52px}
     section[id^="sec-"],#sec-overview{scroll-margin-top:118px}
+    [id^="approval-"]{scroll-margin-top:132px}
   }
   /* ── slice 12: the share card (dashed, on a project page) + the file rows the
      project page and the papers shelf draw. All class names are f-prefixed (the
@@ -334,7 +336,9 @@
   .rethead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
   .rethead .fname{margin:0 0 2px}
   .retcharges{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
-  .retcharges li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .retcharges li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .retcharges a{color:var(--p);font-weight:600;text-decoration:none}   /* it was the browser's own blue, 1.8 to 1 on a dark card */
+  .retcharges a:hover{text-decoration:underline}
   .retcard a.fbtn,.retact{margin-top:14px}
   .retcard a.fbtn.pay{background:var(--p);border-color:var(--p);color:#fff}
   .retact .fbtn{min-height:40px}
@@ -426,8 +430,8 @@
   .phead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
   .phead h1{margin:0}
   .statuschip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:700;letter-spacing:.03em;text-transform:uppercase;border-radius:999px;padding:4px 11px;background:var(--p-soft);color:var(--p);flex:0 0 auto}
-  .hl-panel{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:18px;box-shadow:var(--shadow)}
-  .hl{background:var(--card);padding:10px 14px;min-width:0}
+  .hl-panel{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:18px;box-shadow:var(--shadow)}
+  .hl{flex:1 1 126px;background:var(--card);padding:10px 14px;min-width:0}   /* builder item 953: the last row's tiles share its width; a grid left an empty box after the fifth */
   .hl-k{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);font-weight:600}
   .hl-v{font-family:var(--serif);font-size:17.5px;margin-top:2px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* ── two-region record body: actions (left) · activity timeline rail (right) ── */
@@ -521,6 +525,7 @@
     .mpane{flex:1}
   }
   @media (max-width:719px){
+    body.msgsview .wrap{padding-top:48px}   /* the card starts below the bell, which floats over its corner */
     .mconsole{display:block}
     .mpane{display:none}
     .mconsole.pane-open .mlist{display:none}
@@ -557,9 +562,9 @@
   .wn-door .wn-new{margin-left:auto;padding:2px 9px;border-radius:999px;background:var(--p);color:var(--on-p);font-size:11.5px;font-weight:700}
   details.faq-item{background:var(--card);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);margin-bottom:10px;overflow:hidden}
   details.faq-item[hidden]{display:none}
-  details.faq-item>summary{cursor:pointer;list-style:none;padding:14px 18px;font-weight:600;font-size:15.5px;color:var(--ink)}
+  details.faq-item>summary{position:relative;cursor:pointer;list-style:none;padding:14px 44px 14px 18px;font-weight:600;font-size:15.5px;color:var(--ink)}
   details.faq-item>summary::-webkit-details-marker{display:none}
-  details.faq-item>summary::after{content:"+";float:right;color:var(--p);font-weight:700}
+  details.faq-item>summary::after{content:"+";position:absolute;top:14px;right:18px;color:var(--p);font-weight:700}   /* builder item 953: a long question pushed it to a row of its own */
   details.faq-item[open]>summary::after{content:"–"}
   .faq-answer{padding:0 18px 15px;color:var(--soft);font-size:14.5px}
   .faq-answer a{color:var(--p)}
@@ -915,6 +920,20 @@
     body.has-pnotice .phero{margin-top:0;border-radius:22px}
   }
   .pnotice b{font-weight:600}
+  /* ── builder item 953: a finger's room, 44px, the app's own rule (items 98 and 354). Pay, Save, Open and the filters in
+     Documents took 32 to 36, the project page's Approve and Send 38, and a link on a line of its own 20. Only where the
+     screen is touched: a mouse keeps the compact sizes. Kept after the rules it wins over. ── */
+  @media (pointer:coarse){
+    button,a.approve,.fbtn,.chip,.mnew,.mback,.shelfsend,.asklink,.askpast summary,.ppage .pfile,.qlinks .qlink,.kit a.kb,.pvbar .pvback,.retrow>.fbtn,.retact .fbtn,.mpcomposer textarea{min-height:44px}
+    a.btn,a.link,.fparts a,.retcharges a,.wsbar .wsdomain,.kit .kfacts a,.kit ul.kl a,.ppage ul.kl a{display:inline-flex;align-items:center;min-height:44px}
+    a.btn,a.link{justify-content:center;min-width:44px}
+    #projBack{margin-bottom:6px}   /* the big name under it reaches a little over its line */
+    #toMessages{display:flex;justify-content:flex-start}   /* on a line of its own: inside the sentence it pulled the lines apart */
+    .bk-cal{column-gap:0}   /* seven days across a phone: each one as wide as there is room for, no gap to miss into */
+    .cb-bell,.cb-acct,.msendbtn,.mattach{width:44px;height:44px}
+    .welcome .x{width:44px;height:44px;top:5px;right:7px}
+    .chipbar{padding-top:6px;padding-bottom:6px}   /* so the bar stays no taller than the room a jump leaves for it (scroll-margin-top) */
+  }
   /* ── builder item 486: the type floor. Direction A lifted the cards' words and the headings, but
      rows, notes, dates, footers, Help and the small labels kept the old 12.5px and 13px. Here the
      words people read are 14px at least (dates and notes beside a row 13px), the small capital
@@ -1298,7 +1317,7 @@ function studioInitial(){return studioNamed()?studioBrand().charAt(0).toUpperCas
 // item 353: what the studio promised about replying (Settings › Client portal), in words; '' when it never said
 function replyWords(){const r=(PORTAL.ctx&&PORTAL.ctx.portal&&PORTAL.ctx.portal.reply)||{};const w=String(r.within||'').trim(),h=String(r.hours||'').trim();if(!w&&!h)return'';return (w?`${studioBrand()} replies ${w}`:studioBrand())+(h?` · ${h}`:'');}
 // "they usually reply within a day" was a promise no studio set: now the studio's own words, or nothing
-function replyLine(lead){const w=replyWords();return w?`${lead} ${w}.`:`${lead}.`;}
+function replyLine(lead){const w=replyWords(),stop=(t)=>/[.!?]$/.test(t)?t:t+'.';return stop(lead)+(w?' '+stop(w):'');}   // builder item 953: two sentences, each with its own full stop
 function studioLogo(){const s=PORTAL.ctx&&PORTAL.ctx.studio;return (s&&typeof s.logo_url==='string'&&/^https:\/\//.test(s.logo_url))?s.logo_url:'';}
 // the sign-in page shows the same name and logo next time (portal.html reads this)
 function rememberStudio(){if(PREVIEW)return;try{const s=PORTAL.ctx&&PORTAL.ctx.studio;if(studioNamed()){const si=PORTAL.ctx.portal&&PORTAL.ctx.portal.signin;const sid=/^[0-9a-f-]{36}$/i.test(String(s.site_id||''))?String(s.site_id).toLowerCase():'';localStorage.setItem('dds-studio-brand',JSON.stringify(Object.assign({name:s.name,logo_url:studioLogo()||null,accent:s.accent||''},sid?{site_id:sid}:{},si?{signin:si}:{})));}}catch(_){}}   // item 230: and how its clients sign in, when the context says
@@ -1497,7 +1516,7 @@ async function snapsRead(){
     try{const r=await api('/client/projects/'+p.id);
       if(!r.ok)throw 0;   // an error response is a FAILED read, not an empty project
       const d=(r&&r.body&&r.body.data)||{};const prog=d.progress||{};
-      return {id:p.id,name:p.name,pct:prog.pct,total:prog.total,
+      return {id:p.id,name:projName(p),pct:prog.pct,total:prog.total,
         milestones:(d.milestones||[]),
         approvals:(d.approvals||[]).filter(a=>a&&a.status==='pending'),
         // "Review the design draft" asks for nothing until the studio shares the draft, and then
@@ -1507,7 +1526,7 @@ async function snapsRead(){
         website:(d.approvals||[]).find(a=>a&&a.subject_type==='website')||null};
     // failed:true so the queue can tell "couldn't read" from "genuinely
     // empty" — its empty arrays keep every other consumer degrading as before
-    }catch(_){return {id:p.id,name:p.name,failed:true,milestones:[],approvals:[],todos:[],surveys:[],deliverables:[]};}
+    }catch(_){return {id:p.id,name:projName(p),failed:true,milestones:[],approvals:[],todos:[],surveys:[],deliverables:[]};}
   };
   // failed entries are never pinned for the session (A4's billing rule, per
   // project): each call REFETCHES just the failed ids and keeps the warm rest,
@@ -1587,12 +1606,18 @@ function milestonePathHtml(ms){
 async function decideFeed(path,decision,btn){btn.disabled=true;const r=await api(path,'POST',{decision});if(r.ok){if(decision==='approve')celebrate('Approved. Thank you.');else toast('Noted — your studio has been told. Nothing changed.');return load();}toast('That didn’t go through — please try again.');btn.disabled=false;}
 
 // ── HOME — aggregates ACROSS all projects (needs-you · projects · updates) ──
-// item 351: a project named after its web address reads as "Your new website" to the client
-function projectTitle(p){const n=String((p&&p.name)||'').trim();return !n||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(n)?'Your new website':n;}
+// item 351: a project named after its web address reads as "Your new website" to the client. Builder item 898:
+// wherever the client reads it; when two of theirs (`all`) are named that way, each says which it is.
+function projectTitle(p,all){
+  const nm=(x)=>String((x&&x.name)||'').trim(),site=(n)=>!n||/^(https?:\/\/)?(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+\/?$/i.test(n),n=nm(p);
+  if(!site(n))return n;
+  return'Your new website'+(n&&(all||[]).filter(x=>x&&site(nm(x))).length>1?' ('+n.replace(/^(https?:\/\/)?(www\.)?|\/$/gi,'')+')':'');
+}
+const projName=(p)=>projectTitle(p,PORTAL.projects);
 function projectCardsHtml(projects){
   if(!projects.length)return emptyCard('When your studio starts a project, it’ll appear here with your tasks, files, and approvals.','🚀');
   let h='';
-  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p))}</h3><p>Status: <span class="pstatus" data-pstatus="${esc(p.id)}">${esc(projectWord(p.status))}</span>${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
+  for(const p of projects){h+=`<div class="card" role="button" tabindex="0" data-proj="${esc(p.id)}"><h3>${esc(projectTitle(p,projects))}</h3><p>Status: <span class="pstatus" data-pstatus="${esc(p.id)}">${esc(projectWord(p.status))}</span>${p.target_date?` · target ${esc(niceDay(p.target_date))}`:''}</p><div id="mp-${esc(p.id)}"></div><p class="muted" id="glance-${esc(p.id)}" style="margin-top:4px"></p></div>`;}
   return h;
 }
 // Builder item 486: once the website is live, its project no longer says "In progress" beside "Live
@@ -1688,7 +1713,7 @@ function renderHome(){
   // in the page itself, so a phone, a screen reader and the keyboard meet them in the order they are drawn; a
   // computer still shows it beside them, in the right column (placed there, whatever its order)
   if(cardOn('website'))html+=P.persona==='client'?`<section id="home-website"><div class="card wscard" aria-hidden="true"><div class="wspic"></div><div class="wsin"><div class="skel" style="margin:0"><div class="l w40"></div><div class="l w80"></div></div></div></div></section>`:`<section id="home-website" hidden></section>`;
-  if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio">${launchCardHtml()}${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
+  if(P.persona==='client')html+=`<section id="home-studio" aria-label="Your studio"><div id="home-launch">${launchCardHtml()}</div>${studioCardHtml()}</section>`;   // direction A: the studio as a card with real reply hours
   html+=`</div>`;   // #home-cols
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
   $('main').innerHTML=html;
@@ -1701,7 +1726,7 @@ function renderHome(){
   if(location.hash==='#connections'){try{history.replaceState(null,'','/client.html');}catch(_){}const hc=$('home-connect');if(hc)setTimeout(()=>hc.scrollIntoView({block:'start'}),0);}
   // item 228: once what needs them and the website card are in, this Home is the one kept for next time
   const view=VIEW_SEQ;
-  Promise.allSettled([buildNeedsYou(),cardOn('website')?loadWebsiteCard():null,cardOn('website')?loadHeroSite():null]).then(()=>{if(view===VIEW_SEQ)saveHomeCache();});
+  Promise.allSettled([buildNeedsYou(),cardOn('website')?loadWebsiteCard():null,cardOn('website')?loadHeroSite():null,loadLaunchCard()]).then(()=>{if(view===VIEW_SEQ)saveHomeCache();});
   wireStudioCard();
   loadDomainCard();
   loadHomePage();
@@ -1855,12 +1880,19 @@ function studioCardHtml(){
     `<div class="sbtns">${partOn('messages')?`<button type="button" class="approve" id="stud-write">${si('message')}Message ${esc(studioBrand())}</button>`:''}${partOn('book')?`<button type="button" id="stud-book">${si('calendar')}<span class="bdl">${esc(bookDoor().t)}</span></button>`:''}</div></div>`;
 }
 function wireStudioCard(){const w=$('stud-write');if(w)w.addEventListener('click',openMessagesCompose);const b=$('stud-book');if(b){b.addEventListener('click',()=>pressBookDoor(null));bookOpenCheck();}}   // item 450
+// Builder item 953: only once the website's numbers say it isn't live yet. It was drawn before they came in and never
+// taken off, so a site live since November had "35 days to go" beside it. A read that failed can't tell: no countdown.
 function launchCardHtml(){
+  const st=PORTAL.wstats;if(!st||st.published!==false||st.elsewhere===true)return'';
   const p=heroProject();if(!p||!p.target_date)return'';
   const days=daysUntilYmd(p.target_date);if(days==null||days<0)return'';
-  if(PORTAL.wstats&&PORTAL.wstats.published===true)return'';
   const d=new Date(p.target_date.slice(0,4),+p.target_date.slice(5,7)-1,+p.target_date.slice(8,10));
   return `<div class="card launchcard"><p class="lk">Launch day</p><p class="lv">${esc(d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}))}</p><p class="ls">${days===0?'Today.':days===1?'Tomorrow.':days+' days to go.'}</p></div>`;
+}
+async function loadLaunchCard(){
+  const p=heroProject();if(!$('home-launch')||!p||!p.target_date)return;   // no day to say: nothing to read for
+  if(PORTAL.wstats===undefined){wsStatsStart();const st=await PORTAL.wstatsFetch;PORTAL.wstatsFetch=null;PORTAL.wstats=st===false?undefined:st;}   // the one read the website's card shares
+  const host=$('home-launch');if(host)host.innerHTML=launchCardHtml();
 }
 // a moment of celebration: Approve, Paid, and the day the site goes live
 function celebrate(message){
@@ -2153,14 +2185,14 @@ async function loadWebsiteThumb(){
 // Only a fetched-and-empty thread may claim "No messages yet"; unfetched rows
 // get a neutral preview and sort after fetched ones — they can claim nothing.
 function convRows(projects,support,latest,studio){
-  const names={};for(const p of (projects||[]))if(p&&p.id)names[p.id]=p.name;
+  const names={};for(const p of (projects||[]))if(p&&p.id)names[p.id]=projectTitle(p,projects);
   const who=String(studio||'').trim()||'Your studio';
   const rows=[];
   for(const p of (projects||[])){
     if(!p||!p.id)continue;
     const fetched=Object.prototype.hasOwnProperty.call(latest||{},p.id);
     const lm=fetched?(latest||{})[p.id]:null;
-    rows.push({id:'proj:'+p.id,kind:'project',pid:p.id,title:projectTitle(p),when:(lm&&lm.created_at)||'',
+    rows.push({id:'proj:'+p.id,kind:'project',pid:p.id,title:projectTitle(p,projects),when:(lm&&lm.created_at)||'',
       preview:lm?(lm.body||''):(fetched?'No messages yet — say hello any time.':'Open this conversation'),
       unfetched:!fetched,chip:'',chipCls:'',unreadKey:'msgs-'+p.id});
   }
@@ -2769,7 +2801,7 @@ async function shareComposeMany(files){
   host.innerHTML=`<p class="fsel">${good.length} files</p><ul class="fmany">${good.map(f=>`<li>${esc(f.name)}</li>`).join('')}</ul>`+
     (bad.length?`<p class="fshare-d fbad">${bad.length===1?`${esc(bad[0].f.name)} can’t go: ${esc(bad[0].m)}`:`${bad.length} can’t go: ${esc(bad.map(x=>x.f.name).join(', '))}. ${esc(SHARE_WORDS)}`}</p>`:'')+
     (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} They land in your project’s files right away.</p>`:'')+
-    (multi?`<label class="fld" for="fproj">Which project are these for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
+    (multi?`<label class="fld" for="fproj">Which project are these for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(projectTitle(p,list))}</option>`).join('')}</select>`:'')+
     `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+
     `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send ${good.length} files to your studio</button><button type="button" id="fno">Cancel</button></div>`;
   host.onsubmit=(e)=>{e.preventDefault();shareSendMany(good);};
@@ -2823,7 +2855,7 @@ async function shareCompose(file){
   host.innerHTML=`<p class="fsel">${esc(file.name)}</p>`+
     // the shelf's send button has no card around it to name the limits, so its form does
     (host.classList.contains('shelfform')?`<p class="fshare-d">${SHARE_WORDS} It lands in your project’s files right away.</p>`:'')+
-    (multi?`<label class="fld" for="fproj">Which project is this for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`:'')+
+    (multi?`<label class="fld" for="fproj">Which project is this for?</label><select id="fproj" class="fin">${list.map(p=>`<option value="${esc(p.id)}"${p.id===SHARE_CTX.pid?' selected':''}>${esc(projectTitle(p,list))}</option>`).join('')}</select>`:'')+
     `<label class="fld" for="ftitle">Title <span class="muted" style="font-weight:400">(optional)</span></label><input id="ftitle" class="fin" type="text" value="${esc(file.name)}">`+
     `<progress id="fprogress" class="fprogress" max="100" value="0" hidden aria-label="How much has been sent"></progress>`+   // item 485
     `<div class="row" style="margin-top:14px"><button type="submit" class="approve" id="fgo">Send to your studio</button><button type="button" id="fno">Cancel</button></div>`;
@@ -4062,7 +4094,8 @@ function notifPanelHtml(notifs,failed){
   for(const g of groups){
     h+=`<div class="ngroup">${esc(g.bucket)}</div>`;
     for(const it of g.items){
-      h+=`<button class="nitem${it.read?'':' unread'}" data-nav="${esc(it.href||'')}"><span class="nt">${esc(it.label||'Activity')}</span><span class="nw">${esc(rel(it.created_at))}</span></button>`;
+      const w=it.detail&&projEventItem(it);   // builder item 895: the project's own timeline has the words, and what it is about (an older server sends no detail)
+      h+=`<button class="nitem${it.read?'':' unread'}" data-nav="${esc(it.href||'')}"><span class="nt">${esc((w&&w.title)||it.label||'Activity')}</span><span class="nw">${esc(rel(it.created_at))}</span></button>`;
     }
   }
   return h;
@@ -4099,6 +4132,8 @@ function wireBellAt(bellId,panelId){
     // "N updates since you last looked" (the server cursor, not the queue).
     const since=(!PORTAL.notifsFailed&&PORTAL.notifs.length)?`<div class="nsince">${esc(bellSinceLabel(PORTAL.unread))}</div>`:'';
     panel.innerHTML=since+notifPanelHtml(PORTAL.notifs,PORTAL.notifsFailed);
+    // builder item 895: with more than one project, each line says whose it is
+    if(PORTAL.projects.length>1)panel.querySelectorAll('[data-nav^="/projects/"] .nw').forEach(w=>{const p=PORTAL.projects.find(x=>x&&w.parentNode.getAttribute('data-nav').startsWith('/projects/'+x.id));if(p)w.append(' · '+projName(p));});
     panel.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>{close();navFromHref(b.getAttribute('data-nav'));}));
     // a FAILED notifications read: the honest panel above, and NOTHING seen to
     // mark — persisting the last_seen_at cursor for a read we never got would
@@ -4144,10 +4179,15 @@ function wireBellAt(bellId,panelId){
 // ticks them, with nothing to press. Each now points at where it's done on the
 // record page — the file box, the questionnaire, the draft waiting for an OK — or
 // says plainly that the studio hasn't sent it yet. The tick stays the studio's.
+// builder item 898: the draft that waits for their OK: the website's own, or a file whose name says it is one. Never
+// whatever else waits, which "Review the design draft" used to open
+function draftAsk(aps){const w=(aps||[]).filter(a=>a&&a.status==='pending');return w.find(a=>a.subject_type==='website')||w.find(a=>a.subject_type==='deliverable'&&/\b(draft|design|mock-?ups?)\b/i.test(a.title||''));}
+// what that to-do says while no draft waits
+function draftNote(aps){const a=(aps||[]).find(x=>x&&x.subject_type==='website'),s=a&&a.status;
+  return s==='approved'?'You approved the draft. Your studio marks this one off.':s==='changes_requested'||s==='rejected'?'You asked for a change. The new draft will show up here.':'Your studio will share the draft here for your OK. Nothing to do until then.';}
 function todoAskHtml(t,data,aps){
   const key=String((t&&t.source)||'').replace(/^checklist:/,'');
   const tick='<p class="muted tdnote">Your studio marks this one off once it arrives.</p>';
-  const go=(to,label)=>`<div class="row"><button data-todo-go="${to}">${label}</button></div>`;
   // item 179 part two: each ask opens its own page, with the thing to do right there
   const open=(label)=>`<div class="row"><button data-todo-open="${esc(t.id)}">${label}</button></div>`;
   if(key==='content_received')return open('Send')+tick;   // the same verb Home's row says
@@ -4157,9 +4197,9 @@ function todoAskHtml(t,data,aps){
       :`<p class="muted tdnote">Your studio sends the questionnaire by email. Filled it in already? Send it here, and your studio marks this one off.</p>${open('Send')}`;
   }
   if(key==='client_review'){
-    const wa=(aps||[]).find(a=>a&&a.subject_type==='website');
-    if(wa)return `<div class="row"><button data-apr-open="${esc(wa.id)}">See the draft</button></div>`+tick;
-    return (aps||[]).length?go('review','Review it')+tick:'<p class="muted tdnote">Your studio will share the draft here for your OK. Nothing to do until then.</p>';
+    const wa=draftAsk(aps);
+    if(wa)return `<div class="row"><button data-apr-open="${esc(wa.id)}">See the draft</button></div>`+tick.replace('it arrives','you approve it');
+    return `<p class="muted tdnote">${draftNote(data&&data.approvals)}</p>`;
   }
   return tick;
 }
@@ -4301,7 +4341,7 @@ async function openApproval(pid,aid,from){
   const f=a.subject_type==='deliverable'?((data.deliverables||[]).find(d=>d&&d.id===a.subject_id)||null):null;
   if(draft&&DRAFT.aid!==aid)Object.assign(DRAFT,{aid,page:'',pages:[],sections:{},notes:[],notesRead:false,cache:new Map()});
   const ttl=a.title||(draft?'Your website draft':'A change is ready');
-  const chips=`<span class="tag">${esc(AP_KIND[a.subject_type]||'Approval')}</span><span class="sm">${draft?'Not live yet · ':''}${esc(proj.name||'')}</span>`;
+  const chips=`<span class="tag">${esc(AP_KIND[a.subject_type]||'Approval')}</span><span class="sm">${draft?'Not live yet · ':''}${esc(projName(proj))}</span>`;
   let ask=sheetHead(chips,ttl,'');
   if(a.summary)ask+=`<div class="askcard"><span class="askav" aria-hidden="true">${esc(studioInitial())}</span><span><span class="askwho">${esc(studioBrand())} asked</span><span class="askq">“${esc(a.summary)}”</span></span></div>`;
   let thing='';
@@ -4392,10 +4432,10 @@ async function openTodo(pid,tid,from){
   if(!t){toast('That to-do isn’t here any more.');return back.go();}
   const k=todoKind(t);
   // the draft and the questionnaire are the things themselves
-  if(k==='review'){const wa=(data.approvals||[]).find(a=>a&&a.status==='pending'&&a.subject_type==='website');if(wa)return openApproval(pid,wa.id,from);}
+  if(k==='review'){const wa=draftAsk(data.approvals);if(wa)return openApproval(pid,wa.id,from);}
   if(k==='questionnaire'){const sv=questionnaireOf(data.surveys);if(sv)return openSurvey(sv.id,pid,null,from||'home');}
   const done=t.status==='done';
-  const chips=`<span class="tag todo">To-do</span><span class="sm">For ${esc(proj.name||'your project')}</span>`;
+  const chips=`<span class="tag todo">To-do</span><span class="sm">For ${esc(projName(proj))}</span>`;
   const subs={content:'Your studio ticks this off once everything has arrived.',questionnaire:'Your studio sends the questionnaire by email. Filled it in already? Send it here, and your studio ticks this off.'};
   if(k==='content'||k==='questionnaire'){
     const mine=(data.deliverables||[]).filter(isClientUpload);
@@ -4438,15 +4478,13 @@ async function openTodo(pid,tid,from){
   const due=t.due_date?`<p class="apdue${t.derived&&t.derived.overdue?' late':''}" style="margin-top:14px">${t.derived&&t.derived.overdue?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
   let body='';
   if(k==='review'){
-    const other=(data.approvals||[]).some(a=>a&&a.status==='pending');
-    body=`<div class="card" style="margin-top:16px"><p>${other?'Something is waiting for your OK on this project.':'Your studio will share the draft here for your OK. Nothing to do until then.'}</p>${other?`<div class="row"><button class="approve" id="tseeaps">See what’s waiting</button></div>`:''}</div>`;
+    body=`<div class="card" style="margin-top:16px"><p>${draftNote(data.approvals)}</p></div>`;
   }else{
     body=`<div class="card" style="margin-top:16px">${t.detail?`<p style="white-space:pre-wrap">${esc(t.detail)}</p>`:`<p>${esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>`}`+
       (done?`<p class="histline"><span aria-hidden="true">✓</span>Done</p>`:clientMayTick(t)?`<div class="row"><button class="approve" id="tmark">Mark done</button></div>`:`<p class="muted tdnote" style="margin-top:10px">Your studio marks this one off once it’s done.</p>`)+`</div>`;
   }
   $('main').innerHTML=sheetBackHtml(back)+`<div class="sheetcols solo"><div class="s-ask">${sheetHead(chips,t.title||'A to-do','')}</div><div class="s-answer">${due}${body}</div></div>`;
   wireSheet(back);
-  const sa=$('tseeaps');if(sa)sa.addEventListener('click',()=>openProject(pid,'sec-approvals'));
   const tm=$('tmark');
   if(tm)tm.addEventListener('click',async()=>{
     tm.disabled=true;
@@ -4519,7 +4557,7 @@ async function openProject(id,focusSection){
   const hasOverview=!!(s&&s.progress&&s.milestones);
   const aps=(data.approvals||[]).filter(a=>a.status==='pending');
   const acts=(data.tasks||[]).filter(t=>t.client_action_required);
-  let html=`<p><a class="link" href="/client.html" id="projBack">← Back to home</a></p><header><div class="phead"><h1>${esc(p.name)}</h1><span class="statuschip">${esc(projectWord(p.status))}</span></div></header>`;
+  let html=`<p><a class="link" href="/client.html" id="projBack">← Back to home</a></p><header><div class="phead"><h1>${esc(projName(p))}</h1><span class="statuschip">${esc(projectWord(p.status))}</span></div></header>`;
   // slim sticky chip bar — anchors within this one screen (no new pages); only
   // sections that actually have content get a chip.
   // item 229: no Files chip with Files off, and the rail is Activity with Messages off
@@ -4616,12 +4654,10 @@ async function openProject(id,focusSection){
   wireShareCard({pid:id,ondone:()=>openProject(id,'sec-files')});
   wireDownloads(document);
   // item 179 part two: a to-do, the draft and the questionnaire open their own pages, with the way back to this record
-  const fromHere={pid:id,name:p.name};
+  const fromHere={pid:id,name:projName(p)};
   document.querySelectorAll('[data-survey]').forEach(a=>a.addEventListener('click',(e)=>{e.preventDefault();openSurvey(a.getAttribute('data-survey'),id,a,fromHere);}));
   document.querySelectorAll('[data-todo-open]').forEach(b=>b.addEventListener('click',()=>openTodo(id,b.getAttribute('data-todo-open'),fromHere)));
   document.querySelectorAll('[data-apr-open]').forEach(b=>b.addEventListener('click',()=>openApproval(id,b.getAttribute('data-apr-open'),fromHere)));
-  // a to-do's "Share a file" / "Review it" jump to the place on this page where it's done
-  document.querySelectorAll('[data-todo-go]').forEach(b=>b.addEventListener('click',()=>{const share=b.getAttribute('data-todo-go')==='share';scrollToSection(share?'sec-files':'sec-approvals');const t=share?$('fchoose'):document.querySelector('#sec-approvals [data-adec]');if(t)t.focus({preventScroll:true});}));
   const pb=$('projBack');if(pb)pb.addEventListener('click',(e)=>{e.preventDefault();backHome(id);});
   const tm=$('toMessages');if(tm)tm.addEventListener('click',(e)=>{e.preventDefault();showTab('messages');});
   if($('send'))$('send').addEventListener('click',async()=>{const b=$('send');const v=$('msg').value.trim();if(!v)return;b.disabled=true;const r=await api('/client/projects/'+id+'/messages','POST',{body:v});if(r.ok){$('msg').value='';PROJ_MSGS=[sentMessage(r,v)].concat(PROJ_MSGS);renderProjTimeline();loadThread(id);}else toast('That didn’t send.');b.disabled=false;});   // the sent message shows at once; loadThread confirms it (experience review #44)
@@ -4641,31 +4677,32 @@ async function loadThread(id){
 const PTL_ICON={message:si('message'),task:si('check'),file:si('paperclip'),approve:si('thumbsup'),note:si('pencil'),system:si('cog')};
 function projEventItem(e){
   if(!e||!e.created_at||e.kind==='message')return null;
-  const dd=e.detail||{};const mine=dd.from==='client';const t=dd.title?' — '+String(dd.title):'';
+  const dd=e.detail||{};const mine=dd.from==='client';const t=dd.title||dd.subject?': '+String(dd.title||dd.subject):'';
   if(e.kind==='approval_decided'){
     const word=dd.decision==='approved'?'approved a change':dd.decision==='changes_requested'?'requested changes':dd.decision==='rejected'?'declined a change':'decided an approval';
     return{type:'approve',title:(mine?'You ':'Someone ')+word,body:null,at:e.created_at};
   }
   const M={
     project_created:['system','Your project began'],
-    status_change:['system','Project status changed'],
+    status_change:['system',e.kind==='status_change'&&dd.to?'Your project is now '+projectWord(dd.to).toLowerCase():'Project status changed'],
+    client_action:['task','A to-do for you'+t],
     task_created:['task','A to-do was added'+t],
-    task_status_change:['task','A to-do moved along'+t],
+    task_status_change:['task',(dd.to==='done'?'A to-do is done':'A to-do moved along')+t],
     task_done:['task',(mine?'You':'Your studio')+' marked a to-do done'+t],
     milestone_created:['system','A milestone was set'+t],
     milestone_completed:['approve','Milestone complete'+t],
     deliverable_added:['file','Your studio shared a file'+t],
     client_upload:['file','You sent a file'+t],
     approval_requested:['approve','Your OK was requested'+t],
-    survey_requested:['task','A survey is ready for you'],
+    survey_requested:['task','A survey is ready for you'+t],
     survey_submitted:['task',(mine?'You':'Someone')+' answered a survey'],
-    support_opened:['message',(mine?'You':'Your studio')+' opened a support request'],
+    support_opened:['message',(mine?'You':'Your studio')+' opened a support request'+t],
     support_message:['message','New reply on a support request'],
     support_resolved:['message','A support request was resolved'],
     note:['note','A note was shared with you'],
   };
   // sales item 261: the studio's monthly care note shows its words ("This month we …")
-  if(e.kind==='note'&&e.detail&&e.detail.care_month&&e.detail.text){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text),at:e.created_at};}
+  if(e.kind==='note'&&e.detail&&e.detail.care_month){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text||''),at:e.created_at};}
   const m=M[e.kind]||['system',String(e.kind||'activity').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())];
   return{type:m[0],title:m[1],body:null,at:e.created_at};
 }
@@ -4894,14 +4931,14 @@ function saveHomeCache(){
     if(!k||CURRENT_TAB!=='home'||!main||!nav||nav.hidden||!main.querySelector('#home-hero')||main.querySelector('#needs-body .skel'))return;
     const m=main.cloneNode(true);m.querySelectorAll('iframe,#welcome').forEach(e=>e.remove());
     const n=nav.cloneNode(true);n.querySelectorAll('.navpanel').forEach(e=>{e.innerHTML='';e.setAttribute('hidden','');});
-    localStorage.setItem(k,JSON.stringify({v:3,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
+    localStorage.setItem(k,JSON.stringify({v:4,at:Date.now(),main:m.innerHTML,nav:n.innerHTML,first:clientName(),title:document.title}));
   }catch(_){}
 }
 function paintHomeCache(){
   try{
     const k=homeCacheKey();if(!k)return false;
     const rec=JSON.parse(localStorage.getItem(k)||'null');
-    if(!rec||rec.v!==3||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
+    if(!rec||rec.v!==4||typeof rec.main!=='string'||typeof rec.nav!=='string'||!(Date.now()-(+rec.at||0)<HOME_CACHE_DAYS*864e5)){if(rec)localStorage.removeItem(k);return false;}
     const main=$('main'),nav=$('tabnav');if(!main||!nav)return false;
     nav.innerHTML=rec.nav;nav.hidden=false;main.innerHTML=rec.main;
     try{document.body.classList.add('homeview');}catch(_){}

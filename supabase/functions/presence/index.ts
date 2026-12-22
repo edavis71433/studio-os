@@ -1245,7 +1245,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/projects/progress' && method === 'GET') return handleProjectsProgress(req, jwt, site, principal, cors);   // item 86: one read for many
   {
     let m = route.match(/^\/projects\/([0-9a-f-]{36})$/);
+    if (m && method === 'DELETE') return (await import('./routes/project_delete.ts')).handleProjectDelete(jwt, site, principal, m[1], cors);   // builder item 954
     if (m) return handleProject(req, jwt, site, principal, m[1], cors);
+    // builder item 954: what is on it, asked before Delete, and Undo (the same as Recently deleted's Restore)
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/contents$/);
+    if (m && method === 'GET') return (await import('./routes/project_delete.ts')).handleProjectContents(jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/restore$/);
+    if (m && method === 'POST') return (await import('./routes/project_delete.ts')).handleProjectRestore(jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/report$/);
     if (m && method === 'GET') return handleProjectReport(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/status$/);

@@ -62,7 +62,7 @@ test.describe('Help (ask in your own words)', () => {
   // builder item 597: every answer carries the full Help's door, and the ? box has its own at its
   // foot, so it said "Open full Help" twice; on the full Help page the door led to itself
   const ANSWER = { data: { matched: true, id: 'deleted', question: 'How do I bring back a customer I deleted?',
-    answer: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore.',
+    answer: 'Undo, in the message that follows a delete, brings it straight back. After that, Recently deleted keeps customers, enquiries, deals, projects, contacts and to-dos for 30 days, each with Restore.',
     links: [{ href: '/recently-deleted.html', label: 'Open Recently deleted' }, { href: '/help.html', label: 'Open full Help' }, { href: 'mailto:support@davisdigitalstudio.com', label: 'Email a person' }] } };
   test('the ? opens Ask for help: an answer leads to Recently deleted, never to Help itself', async ({ page }) => {
     await installApp(page);
@@ -75,7 +75,7 @@ test.describe('Help (ask in your own words)', () => {
     const box = page.getByRole('dialog', { name: 'Ask for help' });
     await page.locator('#dds-ask-q').fill('bring back a deleted customer');
     await page.locator('#dds-ask-go').click();
-    await expect(box).toContainText('Recently deleted keeps customers, enquiries, deals, contacts and to-dos for 30 days');
+    await expect(box).toContainText('Recently deleted keeps customers, enquiries, deals, projects, contacts and to-dos for 30 days');
     await expect(box.getByRole('link', { name: 'Open Recently deleted' })).toHaveAttribute('href', '/recently-deleted.html');
     await expect(box.getByRole('link', { name: /Open full Help/ })).toHaveCount(0);
     await expect(box.getByRole('link', { name: 'Send my question' })).toBeVisible();
@@ -90,7 +90,7 @@ test.describe('Help (ask in your own words)', () => {
     await expect(page.locator('.answer .dds-ask-more a')).toHaveText(['Open Recently deleted']);
     await expect(page.locator('.answer a[href^="/help"]')).toHaveCount(0);
     await expect(page.locator('.answer #sendQ')).toHaveText('Send my question');
-    await expect(page.locator('body')).toContainText('keeps customers, enquiries, deals, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website');
+    await expect(page.locator('body')).toContainText('keeps customers, enquiries, deals, projects, contacts and to-dos for 30 days, each with Restore. A customer comes back with their website');
   });
 
   test('a helper that can’t answer says so — it never guesses', async ({ page }) => {

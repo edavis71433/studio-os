@@ -67,6 +67,20 @@ export function notifLabel(kind: string): string {
   return m[kind] || 'Activity';
 }
 
+/** Builder item 895: what a client's own side did (a file they sent, a to-do they ticked, an answer) is not news to them.
+ *  Every event from the client's door says so (routes/client_delivery.ts clientEvent, routes/inbound_email.ts). Pure. */
+export const newsToClient = (e: unknown): boolean => ((e as { detail?: { from?: unknown } } | null)?.detail || {}).from !== 'client';
+/** The same, for a whole read: what's left is what the studio did. */
+export const newsOnly = <T extends { json?: unknown }>(r: T): T => ({ ...r, json: (Array.isArray(r.json) ? r.json : []).filter(newsToClient) });
+
+/** What a line on the client's bell is about: the name of the thing, or what its status is now. Nothing else an event
+ *  keeps goes with it ("to" is an address on some). Pure. */
+export function notifAbout(kind: string, detail: Record<string, unknown> | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of ['title', 'subject', 'decision', 'care_month', ...(/status_change$/.test(kind) ? ['to'] : [])]) if (typeof detail?.[k] === 'string' && detail[k]) out[k] = String(detail[k]).slice(0, 200);
+  return out;
+}
+
 /** Read = created strictly at or before the last-seen mark. Pure. */
 export function isRead(createdAtIso: string, lastSeenIso: string | null): boolean {
   if (!lastSeenIso) return false;

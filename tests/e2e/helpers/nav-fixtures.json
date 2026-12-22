@@ -360,7 +360,7 @@
      "key": "deleted",
      "label": "Recently deleted",
      "href": "/recently-deleted.html",
-     "desc": "Deals, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).",
+     "desc": "Deals, projects, contacts and to-dos deleted in the last 30 days, each with Restore (trash, undo).",
      "hidden": true
     },
     {
