@@ -112,7 +112,7 @@ const seen = [];
 let dbHook = null;
 const siteKey = (table, row) => (table === 'presence_sites' ? row.id : row.site_id);
 const DEFAULTS = {
-  presence_scheduled_publishes: () => ({ status: 'pending', fired_at: null, last_error: null }),
+  presence_scheduled_publishes: () => ({ status: 'pending', fired_at: null, last_error: '' }),
   presence_snapshots: () => ({ created_at: new Date().toISOString() }),
 };
 globalThis.fetch = async (url, init = {}) => {

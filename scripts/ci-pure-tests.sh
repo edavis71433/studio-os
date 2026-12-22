@@ -38,8 +38,15 @@ fi
 # library, so it runs first, alone, with the whole machine.
 JOBS="${PURE_JOBS:-4}"; case "$JOBS" in ''|*[!0-9]*|0) JOBS=1 ;; esac
 work=$(mktemp -d "${TMPDIR%/}/pure-sweep.XXXXXX") || exit 1
-export DENO pre work
-one='"$DENO" run $pre --allow-read --allow-env --allow-net "$1" > "$work/$0.out" 2>&1; echo $? > "$work/$0.part"; mv "$work/$0.part" "$work/$0.rc"'
+# Builder item 885 (Dec 21): the nightly strict run (e2e.yml) also holds the suites whose stand-in database is their own.
+via=""; [ "${FAKE_PGRST_NOT_NULL:-}" = all ] && [ -f tests/presence/strict_run.mjs ] && via=tests/presence/strict_run.mjs
+export DENO pre via work
+# The suites' stand-in database (tests/presence/fake_pgrst.mjs) holds them to the migrations. They are read once here for
+# all of them; a suite run on its own reads them itself.
+if [ -f tests/presence/schema_from_migrations.mjs ] && "$DENO" run --allow-read tests/presence/schema_from_migrations.mjs > "$work/schema.json"; then
+  export FAKE_PGRST_SCHEMA="$work/schema.json"
+fi
+one='"$DENO" run $pre --allow-read --allow-env --allow-net $via "$1" > "$work/$0.out" 2>&1; echo $? > "$work/$0.part"; mv "$work/$0.part" "$work/$0.rc"'
 names=(); alone=""
 for i in "${!suites[@]}"; do
   [ -f "${suites[$i]}" ] || continue
