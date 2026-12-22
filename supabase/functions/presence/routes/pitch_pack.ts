@@ -284,7 +284,7 @@ export async function handlePackPublic(tokenRaw: string, cors: Record<string, st
   if (!r || !(r as any).ok) return json({ error: 'unavailable', message: 'The report couldn’t load just now. Try again in a moment.' }, 503, cors);
   const pack = rows(r)[0];
   if (!pack) return json({ error: 'not_found' }, 404, cors);
-  const p = rows(await svc(`presence_prospects?id=eq.${pack.prospect_id}&select=business_name,address,industry,site_health&limit=1`).catch(() => null) || { json: [] })[0];
+  const p = rows(await svc(`presence_prospects?id=eq.${pack.prospect_id}&select=business_name,address,industry,site_health,search_query&limit=1`).catch(() => null) || { json: [] })[0];
   const brand = await studioBrandOf(pack.site_id).catch(() => null);
   // item 119: only what the prospect should read — no reasons, no notes, no rivals' addresses
   const pub = publicPieces(pack.pieces);
