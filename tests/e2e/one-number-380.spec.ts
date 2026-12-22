@@ -93,3 +93,83 @@ test('the deal: a deposit’s total has them too', async ({ page }) => {
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].expect_cents).toBe(11800);
 });
+
+// ── The second read's A, B, D, E, G and H (Dec 21): the number on the form is the server's, and stays the one sent ──
+const paidDep = { ...open, id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaa02', title: 'Deposit', purpose: 'deposit', amount_cents: 51800, status: 'paid', paid_at: '2026-11-05T12:00:00Z', cost_cents: 1800 };
+const thousand = { ...accepted, total_cents: 100000, subtotal_cents: 100000, line_items: [{ label: 'Website', qty: 1, unit_cents: 100000 }] };
+const usd = (n: string) => new RegExp('^\\$' + n + '(\\.00)?$');
+/** The costs route, held back until the test lets it answer. */
+async function costs(page: Page, now: () => Record<string, unknown>) {
+  const held: Array<() => Promise<void>> = [];
+  const hold = { on: false, async let() { hold.on = false; for (const s of held.splice(0)) await s(); } };
+  await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/costs`, (r) => {
+    const send = () => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: now() }) });
+    if (!hold.on) return send();
+    held.push(send); return undefined;
+  });
+  return hold;
+}
+const domain = (on: string | null, bill = true) => ({ id: 'co-1', label: 'Domain', amount_cents: 1800, spent_on: '2026-11-04', bill, invoice_id: on, note: '' });
+for (const how of ['an accepted proposal', 'the deal’s own value']) {
+  test(`the record, on ${how}: what an invoice carried in costs is never taken off the price, before the costs card has loaded`, async ({ page }) => {
+    const prop = how === 'an accepted proposal';
+    await installApp(page, { api: waiting({ deal: { ...row, stage: 'won', expected_value_cents: 100000 }, proposals: prop ? [thousand] : [], invoices: [paidDep], costs_waiting_cents: 0, left_to_bill_cents: prop ? 50000 : null }) });
+    const hold = await costs(page, () => ({ items: [domain(paidDep.id)], unbilled_cents: 0 })); hold.on = true;
+    const posted = await route(page, { error: 'amount_changed', message: 'x' });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await expect(page.locator('#mpUnbilled .mp-v')).toHaveText(usd('500'));
+    await page.locator('#moneyNext').click();
+    await expect(page.locator('#bf-total')).toHaveText(usd('500'));
+    await hold.let();
+    await expect(page.locator('#bCosts')).toBeVisible();
+    await expect(page.locator('#bf-total')).toHaveText(usd('500'));
+    await page.locator('#bf-go').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0].expect_cents).toBe(50000);
+  });
+}
+test('the record: a cost billed next while the form is open changes the total, and until it does the number shown is the one sent', async ({ page }) => {
+  let on = false;
+  await installApp(page, { api: waiting({ proposals: [thousand], invoices: [], costs_waiting_cents: 0, left_to_bill_cents: 100000 }) });
+  const hold = await costs(page, () => ({ items: [domain(null, on)], unbilled_cents: on ? 1800 : 0 }));
+  await page.route('**/functions/v1/presence/sales/costs/co-1', (r) => { on = true; hold.on = true; return r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{"ok":true}}' }); });
+  const posted = await route(page, { error: 'x', message: 'Not now.' });
+  await page.goto(FORMS[0].url); await FORMS[0].open(page);
+  await expect(page.locator('#bf-total')).toHaveText(usd('1,000'));
+  await page.locator('[data-cost-bill]').click();
+  await expect.poll(() => hold.on).toBe(true);
+  await page.locator('#bf-go').click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].expect_cents).toBe(100000);   // still $1,000 on the screen, so the server stops it
+  await hold.let();
+  await expect(page.locator('#bf-total')).toHaveText(usd('1,018'));
+  await page.locator('#bf-go').click();
+  await expect.poll(() => posted.length).toBe(2);
+  expect(posted[1].expect_cents).toBe(101800);
+});
+for (const f of FORMS) {
+  test(`${f.name}: an invoice saved without its pay link is finished at its own amount, and the form says so`, async ({ page }) => {
+    const saved = { ...open, title: 'Invoice', amount_cents: 51800, cost_cents: 1800, stripe_url: null, not_sent: true };
+    await installApp(page, { api: waiting({ proposals: [], invoices: [saved], costs_waiting_cents: 0, left_to_bill_cents: null }) });
+    const posted = await route(page, { error: 'x', message: 'Not now.' });
+    await page.goto(f.url); await f.open(page); await f.type(page, '500');
+    await expect(page.locator(f.total)).toHaveText(usd('518'));
+    await expect(page.locator(f.words)).toContainText(/finishes the \$518(\.00)? invoice already saved, with its \$18(\.00)? in costs/);
+    await f.send(page);
+    await expect.poll(() => posted.length).toBe(1);
+    expect([posted[0].amount_cents, posted[0].expect_cents]).toEqual([50000, 51800]);
+  });
+}
+test('the deal: left blank when the costs couldn’t be read, nothing is sent and the buttons work again', async ({ page }) => {
+  await installApp(page, { api: waiting({ costs_waiting_cents: null, left_to_bill_cents: null }) });
+  const posted = await route(page, { error: 'x', message: 'Try again.' });
+  await page.goto(PAGES[1].url); await page.locator('#sendInvoice').click();
+  const send = page.locator('#invForm').getByRole('button', { name: 'Send invoice' }), save = page.locator('#invForm').getByRole('button', { name: 'Save without sending' });
+  await send.click();
+  await expect(page.locator('.dds-toast').filter({ hasText: 'so nothing was sent' })).toBeVisible();
+  expect(posted.length).toBe(0);
+  await expect(send).toBeEnabled(); await expect(save).toBeEnabled();
+  await page.locator('#mf-amount').fill('300'); await send.click();   // a press the server refuses: both buttons come back
+  await expect.poll(() => posted.length).toBe(1);
+  await expect(send).toBeEnabled(); await expect(save).toBeEnabled();
+});

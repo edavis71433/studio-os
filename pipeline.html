@@ -3678,7 +3678,7 @@ async function openDeal(id,opts){
         // send route, which never makes a new one) or send another (force).
         const why=e.status===409&&e.body&&e.body.error;
         // sales item 343: money went back on this deal (a refund, a lost dispute): said, then billed only on a yes
-        if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:e.body.amount_cents});return;}
+        if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:e.body.amount_cents});formAgain();return;}
         if(why==='amount_mismatch'||why==='already_open'){
           const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
           $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>
@@ -3692,19 +3692,25 @@ async function openDeal(id,opts){
           return;
         }
         toast(nice(e),true); if(why==='amount_changed'){openDeal(id);return;}   // the form's number is old: open it again on today's
-        ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
+        formAgain();
       }
     }
     // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay
     // link and no email, sent later with its own Send. Enter saves the draft, the safe one.
     // Sales item 386: the total under the amount has the costs waiting in it, and that total is what is billed, or
     // nothing. Left blank, it is what's left of what they accepted (the server's own sum).
+    // An invoice whose pay link failed was saved with its costs on it: typing its amount again finishes that one, so the total is its own.
+    const finishing=(purpose,job,w)=>{const o=(data.invoices||[]).filter(v=>v&&v.status==='open'&&(v.purpose||'service')===purpose).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))[0],c=Number((o||{}).cost_cents)||0;
+      return o&&!o.stripe_url&&c&&w===0&&job>0&&Number(o.amount_cents)===job+c?{all:job+c,say:`This finishes the ${money(job+c)} ${purpose==='deposit'?'deposit request':'invoice'} already saved, with its ${money(c)} in costs on it.`}:null;};
     const invShown=(dep)=>{const a=$('mf-amount'),t=a&&a.value?Math.round(parseFloat(a.value)*100)||0:0,w=data.costs_waiting_cents,job=t>0?t:dep?0:Number(data.left_to_bill_cents)||0;
-      return {all:job>=50?job+(Number(w)||0):0,say:w==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':w>0?`With the ${money(w)} in costs waiting on this deal, as its own lines.`:''};};
+      return finishing(dep?'deposit':'service',job,w)||{all:job>=50?job+(Number(w)||0):0,say:w==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':w>0?`With the ${money(w)} in costs waiting on this deal, as its own lines.`:''};};
     const invTotal=(dep)=>{const a=$('mf-amount');if(!a)return;a.insertAdjacentHTML('afterend','<p class="mut" id="inv-total" style="margin:6px 0 0"></p>');
       const say=()=>{const s=invShown(dep);$('inv-total').innerHTML=(s.all?'Amount due <b>'+esc(money(s.all))+'</b>. ':'')+esc(s.say);};a.addEventListener('input',say);say();};
+    // left blank when what's left or the costs couldn't be read, there is no number to say yes to: nothing goes
+    const invBlind=(v)=>{if(v.amount||data.left_to_bill_cents!==null||!(data.proposals||[]).some(p=>p.status==='accepted'))return false;toast('We couldn’t read everything this deal has to bill, so nothing was sent. Reload the page and try again, or enter an amount.',true);formAgain();return true;};
+    const formAgain=()=>{const h=$('invForm');if(h)h.querySelectorAll('button').forEach(b=>{b.disabled=false;});};
     const invBody=(v)=>{const body={purpose:'service'},s=invShown();if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);if(s.all)body.expect_cents=s.all;return body;};
-    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});invTotal();};
+    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{if(invBlind(v))return;await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{if(invBlind(v))return;await sendMoney(invBody(v));}}});invTotal();};
     // Retainer: ONE calm toggle — amount + monthly/annual, then the client
     // authorizes via Stripe (nothing charges until they do). NOT a plan-builder.
     // sales item 370 (money-r10): the plan they accepted fills it in, as the customer record's does; it opened empty with a 500 placeholder
