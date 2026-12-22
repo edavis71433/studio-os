@@ -7523,7 +7523,7 @@ function dcLiveSpans(b, n) {
 async function dcSetColumns(bi, n) {
   const b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
   n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [];
-  if (n < cur.length && cur.slice(n).some((c) => c && (c.body || c.image_id || c.button)) &&
+  if (n < cur.length && cur.slice(n).some((c) => c && (c.body || c.image_id || c.button || c.block)) &&   // builder item 674: a table or a video in it, too
     !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column’s content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
   if (BLOCKS_WORK.indexOf(b) < 0) return;   // gone while the question was up
   b.columns = dcResizeColumns(Array.isArray(b.columns) ? b.columns : [], n);
