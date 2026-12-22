@@ -25,8 +25,9 @@ export const NIGHTLY_RUNS_URL = `${RUNS}e2e.yml/runs?event=schedule&per_page=5`;
 export const COPY_PAGE = 'https://github.com/edavis71433/studio-os/actions/workflows/database-copy.yml';
 export const NIGHTLY_PAGE = 'https://github.com/edavis71433/studio-os/actions/workflows/e2e.yml?query=event%3Aschedule';
 const HOUR = 3_600_000;
-/** A copy older than this is late. It runs daily, and GitHub starts it up to half a day late. */
-export const COPY_LATE_HOURS = 36;
+/** A copy older than this is late. One is made daily, but GitHub starts it when it can: among the first 22, all good,
+ *  the longest gap was 35.4 hours. A limit of 36 would soon go off with nothing wrong. */
+export const COPY_LATE_HOURS = 48;
 /** Ask once an hour. The hourly job can start a few minutes earlier in its hour than the last one did. */
 export const GITHUB_EVERY_MS = HOUR - 10 * 60_000;
 /** With no good read for this long, Health says it can't tell. */

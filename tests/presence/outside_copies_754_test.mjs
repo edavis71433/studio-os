@@ -2,7 +2,7 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/outside_copies_754_test.mjs
 // Health said "The database is backed up every day" whatever had happened, and nobody was told when a day's outside
 // copy was missed or the nightly test run was red. The hourly job asks GitHub's public list of runs now. A copy over
-// 36 hours old is one row in Needs you and one email, and the next good copy clears it. A red nightly run, and
+// 48 hours old is one row in Needs you and one email, and the next good copy clears it. A red nightly run, and
 // GitHub not answering, show on the Health page only. None of it turns /system/health or /status red.
 // GitHub, the mail and the database are stand-ins; the job, Health and Home are the real code.
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -46,20 +46,22 @@ ok('two reads, with no key, and nothing but reads', gh.calls.length === 2 && gh.
 ok('a copy nine hours old: kept, no alarm, no email, and the host’s own answer is still beside it', kept().copy_at === iso(9) && kept().alarm === null && !mails.length && db.tables.presence_ops_state[0].outside_reads.host.plan === 'pro' && r.github_read === 2, JSON.stringify([r, kept()]));
 r = await hourly(); ok('asked again within the hour: no call goes out', r.skipped_github_not_due === true && gh.calls.length === 2);
 later(1); await hourly(); ok('…an hour later it asks again', gh.calls.length === 4);
-later(27); gh.copy = listed([run(37), run(61)]); r = await hourly();
-ok('37 hours since the newest good copy: one email to the platform, naming the day', mails.length === 1 && mails[0].to === 'ops@studio.test' && /^No outside copy of the database since Dec 21, 1:00 AM Pacific$/.test(mails[0].subject) && r.github_told === 1, JSON.stringify([mails[0]?.subject, r]));
+later(37); gh.copy = listed([run(47), run(71)]); await hourly();
+ok('47 hours: GitHub runs late (35.4 hours between two good copies so far), so this is no alarm yet', !mails.length && kept().alarm === null && C.githubHealth(kept(), new Date(NOW).toISOString()).copy.state === 'ok', JSON.stringify(kept()));
+later(2); gh.copy = listed([run(49), run(73)]); r = await hourly();
+ok('49 hours since the newest good copy: one email to the platform, naming the day', mails.length === 1 && mails[0].to === 'ops@studio.test' && /^No outside copy of the database since Dec 21, 1:00 AM Pacific$/.test(mails[0].subject) && r.github_told === 1, JSON.stringify([mails[0]?.subject, r]));
 later(1); r = await hourly(); ok('still late an hour later: not emailed again', mails.length === 1 && !!kept().alarm);
 later(1); gh.copy = gh.nightly = null; r = await hourly();
 ok('GitHub refuses: the alarm stays, nothing is emailed, and the job calls it no failure', mails.length === 1 && !!kept().alarm && r.github_refused === 2 && SYS.sweepIssues({ outside_reads: r }).length === 0, JSON.stringify(r));
 later(5); ok('…and after hours of refusals the row still stands: only a good copy clears it', C.lateCopyRow(kept())?.what === 'no outside copy of its database since Dec 21, 1:00 AM Pacific', JSON.stringify(C.lateCopyRow(kept())));
 gh.copy = listed([run(0.5), run(45)]); gh.nightly = listed([run(7)]); await hourly();
 ok('a good copy lands: the alarm goes off by itself, with no email', kept().alarm === null && C.lateCopyRow(kept()) === null && mails.length === 1);
-later(40); gh.copy = listed([run(40.5), run(85)]); await hourly(); ok('the copies stop again: that is a new alarm, and one more email', mails.length === 2 && kept().alarm !== null);
+later(50); gh.copy = listed([run(50.5), run(95)]); await hourly(); ok('the copies stop again: that is a new alarm, and one more email', mails.length === 2 && kept().alarm !== null);
 reset(); mailDown = true; gh.copy = listed([run(50)]); await hourly(); const missed = kept().emailed; mailDown = false; later(1); gh.copy = listed([run(51)]); await hourly();
 ok('an email that didn’t go is tried again the next hour, once', missed === false && mails.length === 1 && kept().emailed === true, JSON.stringify([missed, mails.length]));
 reset(); gh.copy = listed([30, 54, 78, 102, 126].map((h) => run(h, 'failure'))); await hourly();
 ok('every run listed failed, over days: late, though no good copy is known', !!kept().alarm && mails.length === 1 && /has worked lately/.test(mails[0].subject));
-reset(); gh.copy = listed([run(37)]); gh.nightly = listed([run(7, 'failure')]); db.fail.add('presence_ops_state'); await hourly(); db.fail.delete('presence_ops_state');
+reset(); gh.copy = listed([run(50)]); gh.nightly = listed([run(7, 'failure')]); db.fail.add('presence_ops_state'); await hourly(); db.fail.delete('presence_ops_state');
 ok('the ops row can’t be read: nothing is asked or emailed', !gh.calls.length && !mails.length);
 reset(); gh.copy = listed([run(9)]); gh.nightly = listed([run(7, 'failure')]); await hourly();
 ok('a red nightly run: no email and no row, Health only', !mails.length && C.lateCopyRow(kept()) === null && kept().nightly.ok === false);
@@ -87,7 +89,7 @@ const good = { tried_at: iso(0), copy_read_at: iso(0), copy_at: iso(9), nightly_
 { const w = words(good); ok('up to date: both are fine, and each says when', w.copy.state === 'ok' && /is from Dec \d+, .* Pacific\.$/.test(w.copy.words) && w.nightly.state === 'ok' && /passed\.$/.test(w.nightly.words), JSON.stringify(w)); }
 { const w = words({ ...good, copy_read_at: iso(4), nightly_read_at: iso(4) }); ok('no good read for over three hours: it can’t tell, and never says all is well', w.copy.state === 'unknown' && w.nightly.state === 'unknown' && /^Can’t tell/.test(w.copy.words) && /^Can’t tell/.test(w.nightly.words) && /newest one known is from/.test(w.copy.words), JSON.stringify(w)); }
 { const w = words({}); ok('never answered: it can’t tell', w.copy.state === 'unknown' && w.nightly.state === 'unknown' && /hasn’t answered yet/.test(w.copy.words)); }
-{ const w = words({ ...good, copy_at: iso(41), nightly: { at: iso(7), ok: false } }); ok('late and red: both need a look, in plain words', w.copy.state === 'attention' && /41 hours ago/.test(w.copy.words) && w.nightly.state === 'attention' && /failed\.$/.test(w.nightly.words), JSON.stringify(w)); }
+{ const w = words({ ...good, copy_at: iso(50), nightly: { at: iso(7), ok: false } }); ok('late and red: both need a look, in plain words', w.copy.state === 'attention' && /, 2 days ago\. One is due every day\.$/.test(w.copy.words) && w.nightly.state === 'attention' && /failed\.$/.test(w.nightly.words), JSON.stringify(w)); }
 { const w = words({ ...good, nightly: { at: iso(60), ok: true } }); ok('a nightly run that passed, two days ago and none since: not fine', w.nightly.state === 'attention' && /last finished on/.test(w.nightly.words)); }
 
 // ═══ the real routes stay green ═══
