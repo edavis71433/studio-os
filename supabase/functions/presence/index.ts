@@ -20,7 +20,7 @@
 // Every route group loads on first use (lib/lazy.ts; builder item 761): a wake reads this file and the small
 // helpers every call uses, so /status, the 5-minute alarm check and a visitor's call never wait for the studio's
 // routes. The gates of steps 6 and 7 load together, for the first call that passes them (lib/gates.ts).
-// Add a route file with lazyRoutes, never `import { … } from './routes/…'`: tests/presence/cold_start_size_505_test.mjs.
+// Add a route file with lazyRoutes, never a plain import up here: tests/presence/cold_start_size_505_test.mjs.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { noteCall } from './lib/usage_meters.ts';   // builder item 551
 import { corsFor, visitorCors } from '../_shared/cors.ts';
