@@ -164,37 +164,49 @@
   }
 
   const quote = (s) => '“' + s + '”';
-  /** One row of the fix list, in the words the owner reads. */
+  /** One row of the fix list, in the words the owner reads. page: { slug, title, own?, path?, of?, on? }: `own` is its
+   *  own title when the menu calls it something else, `of` an update ('post') or a page the editor has no canvas for,
+   *  `on` how a line says several pages at once. */
   function rowFor(page, f) {
-    const where = [page.title, f.label].filter(Boolean).join(' · ');
-    const base = { kind: f.kind, slug: page.slug, page: page.title, src: f.src == null ? null : f.src, core: f.core || '', where, n: f.n || 1 };
-    if (f.kind === 'photo') return { ...base, title: f.n === 1 ? 'A photo has no description' : f.n + ' photos have no description', why: 'Screen readers say “image” and nothing more; search engines lose the words too.', fix: f.src == null ? 'Open the page' : f.n === 1 ? 'Describe it' : 'Describe them', worst: (f.n === 1 ? 'A photo' : f.n + ' photos') + ' on ' + page.title + (f.n === 1 ? ' has' : ' have') + ' no description.' };
-    if (f.kind === 'faint') return { ...base, ratio: f.ratio, min: f.min, fg: f.fg, bg: f.bg, title: 'Words too faint for their background', why: f.ratio.toFixed(1) + ' to 1 now. ' + (f.min === 3 ? 'Big headings need 3 to 1.' : 'Easy reading needs 4.5 to 1.'), fix: 'Pick colours', worst: 'Words on ' + page.title + ' are too faint for their background.' };
-    if (f.kind === 'name') return { ...base, where: page.title, title: 'A page is still called ' + quote(page.title), why: 'It’s the name in the browser tab and in Google.', fix: 'Rename', worst: 'A page is still called ' + quote(page.title) + '.' };
+    const where = [page.title, f.label].filter(Boolean).join(' · '), own = page.own || page.title;
+    const base = { kind: f.kind, slug: page.slug, page: page.title, src: f.src == null ? null : f.src, core: f.core || '', where, n: f.n || 1, ...(page.of ? { path: page.path, of: page.of } : {}) };
+    const open = page.of === 'post' ? 'Open the update' : 'Open the page';
+    if (f.kind === 'photo') return { ...base, title: f.n === 1 ? 'A photo has no description' : f.n + ' photos have no description', why: 'Screen readers say “image” and nothing more; search engines lose the words too.', fix: f.src == null ? open : f.n === 1 ? 'Describe it' : 'Describe them', worst: (f.n === 1 ? 'A photo' : f.n + ' photos') + ' on ' + (page.on || page.title) + (f.n === 1 ? ' has' : ' have') + ' no description.' };
+    if (f.kind === 'faint') return { ...base, ratio: f.ratio, min: f.min, fg: f.fg, bg: f.bg, title: 'Words too faint for their background', why: f.ratio.toFixed(1) + ' to 1 now. ' + (f.min === 3 ? 'Big headings need 3 to 1.' : 'Easy reading needs 4.5 to 1.'), fix: 'Pick colours', worst: 'Words on ' + (page.on || page.title) + ' are too faint for their background.' };
+    if (f.kind === 'name') return { ...base, where: page.title, title: 'A page is still called ' + quote(own), why: 'It’s the name in the browser tab and in Google.', fix: 'Rename', worst: 'A page is still called ' + quote(own) + '.' };
     if (f.kind === 'link') {
       const w = clean(f.words);
-      return { ...base, title: w ? 'A button only says ' + quote(w) : 'A button has no words', why: w ? 'Say where it goes: “See the menu”.' : 'Screen readers can’t say where it goes.', fix: f.src == null ? 'Open the page' : 'Change words', worst: (w ? 'A button on ' + page.title + ' only says ' + quote(w) : 'A button on ' + page.title + ' has no words') + '.' };
+      return { ...base, title: w ? 'A button only says ' + quote(w) : 'A button has no words', why: w ? 'Say where it goes: “See the menu”.' : 'Screen readers can’t say where it goes.', fix: f.src == null ? open : 'Change words', worst: (w ? 'A button on ' + (page.on || page.title) + ' only says ' + quote(w) : 'A button on ' + (page.on || page.title) + ' has no words') + '.' };
     }
-    if (f.kind === 'heading') return { ...base, where: page.title, title: 'A page has no main heading', why: 'Screen readers and Google use it to say what the page is about.', fix: 'Open the page', worst: page.title + ' has no main heading.' };
-    return { ...base, title: f.n === 1 ? 'A form box has no name' : f.n + ' form boxes have no name', why: 'Screen readers can’t say what to type there.', fix: 'Open the page', worst: 'A form box on ' + page.title + ' has no name.' };
+    if (f.kind === 'heading') return { ...base, where: page.title, title: 'A page has no main heading', why: 'Screen readers and Google use it to say what the page is about.', fix: open, worst: page.title + ' has no main heading.' };
+    return { ...base, title: f.n === 1 ? 'A form box has no name' : f.n + ' form boxes have no name', why: 'Screen readers can’t say what to type there.', fix: open, worst: 'A form box on ' + (page.on || page.title) + ' has no name.' };
   }
 
   /** Every page's findings as one list, worst first, with what passed and the line Site health shows.
-   *  pages: [{ slug, title, findings }], findings from checkDocument (null when a page couldn't be read). */
+   *  pages: [{ slug, title, own?, path?, of?, findings }], findings from checkDocument (null when a page couldn't be
+   *  read; builder item 864: those are named in `missed`, and `read` of `pages` says how many were).
+   *  The top and the foot are the same on every page, so what's found there is one row, not one for each page. */
   function summarize(pages) {
-    const rows = []; let passed = 0, unread = 0;
+    const rows = [], missed = [], shared = new Map(); let passed = 0, read = 0;
     (pages || []).forEach((p) => {
-      const page = { slug: p.slug || '', title: clean(p.title) || 'Home' };
-      const found = Array.isArray(p.findings) ? p.findings.slice() : null;
-      const newName = !!p.slug && NEW_PAGE.test(page.title);
+      const page = { slug: p.slug || '', title: clean(p.title) || 'Home', own: clean(p.own), path: p.path, of: p.of };
+      const found = Array.isArray(p.findings) ? p.findings : null;
+      const newName = !!p.slug && NEW_PAGE.test(page.own || page.title);
       if (newName) rows.push(rowFor(page, { kind: 'name' })); else passed++;
-      if (!found) { unread++; return; }
-      found.forEach((f) => rows.push(rowFor(page, f)));
+      if (!found) { missed.push(page.title); return; }
+      read++;
+      found.forEach((f) => {
+        if (f.core !== 'header' && f.core !== 'footer') { rows.push(rowFor(page, f)); return; }
+        const k = f.kind + f.core, s = shared.get(k) || { page, f, on: 0 };
+        s.on++; s.f = f.kind === 'faint' ? (f.ratio < s.f.ratio ? f : s.f) : f.n > s.f.n ? f : s.f;
+        shared.set(k, s);
+      });
       DOC_KINDS.forEach((k) => { if (!found.some((f) => f.kind === k)) passed++; });
     });
+    shared.forEach(({ page, f, on }) => rows.push(rowFor(on === 1 ? page : on === read ? { ...page, title: 'Every page', on: 'every page' } : { ...page, title: on + ' pages' }, f)));
     const order = (r) => KINDS.indexOf(r.kind);
     rows.sort((a, b) => order(a) - order(b) || (a.kind === 'faint' ? a.ratio - b.ratio : b.n - a.n));
-    return { rows, fix: rows.length, passed, unread, worst: rows.length ? rows[0].worst : '' };
+    return { rows, fix: rows.length, passed, read, pages: read + missed.length, missed, worst: rows.length ? rows[0].worst : '' };
   }
 
   /** What only a person can judge: three ticks, kept with the site. */
@@ -203,9 +215,9 @@
     ['zoom', 'The site still reads well zoomed to 200%'],
     ['captions', 'Videos have captions'],
   ];
-  /** The Publish card's line under "Usable by everyone". */
-  function publishLine(fix, toCheck) {
-    const a = fix ? fix + (fix === 1 ? ' thing to fix' : ' things to fix') : 'Nothing to fix';
+  /** The Publish card's line under "Usable by everyone"; with some pages not read, it says how many were. */
+  function publishLine(fix, toCheck, read, pages) {
+    const a = (fix ? fix + (fix === 1 ? ' thing to fix' : ' things to fix') : 'Nothing to fix') + (read < pages ? ' on ' + read + ' of ' + pages + ' pages' : '');
     return toCheck ? a + ' · ' + toCheck + ' to check yourself' : a;
   }
 

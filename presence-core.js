@@ -6915,7 +6915,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=3";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });
@@ -6943,24 +6943,34 @@ function ueReadPage(html) {
   });
 }
 const ueHash = () => S.draftHash || REVIEWED || "";
+// Builder item 864: every page a visitor can open, as the draft draws it. Home and the owner's own pages were read and
+// no others, so Services, FAQ and Updates could hold anything while this said "Nothing to fix on any page". The server
+// names the pages and sends them together, a big site in parts; when a part doesn't come, its pages stay unread.
+async function ueDraftPages() {
+  const html = new Map(); let pages = [];
+  for (let at = 0; at != null;) {
+    let d;
+    try { d = (await api("GET", "/preview?version=draft&list=1&read=" + at)).data; } catch (err) { if (!html.size) throw err; break; }
+    const css = "<style>" + d.css + "</style>"; pages = d.pages;
+    d.html.forEach((h, i) => html.set(pages[at + i].path, h.replace(/<link rel="stylesheet"[^>]*>/, () => css)));
+    at = d.next;
+  }
+  return pages.map((p) => ({ ...p, html: html.get(p.path) }));
+}
 function ueRun(force) {
   if (!force && UE.result && UE.hash && UE.hash === ueHash()) return Promise.resolve(UE.result);
   if (UE.busy) return UE.busy;
   UE.busy = (async () => {
     await ueLoadScript();
     try { await dcSavePendingEdits(); } catch (_) { /* the draft as last saved is read */ }
-    const pages = [];
-    for (const pg of dcPageList().slice(0, 40)) {
-      let findings = null;
-      // builder item 825: a page of sections serving About or Contact is drawn on that page; its own address answers
-      // "not found", so the page visitors see is read, /about/ or /contact/
-      const ck = pg.slug ? dcCompanionKey(pg.slug) : null, path = ck ? "/" + ck + "/" : pg.slug ? "/" + pg.slug + "/" : "/";
-      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path))); } catch (_) { /* counted as a page that couldn't be read */ }
-      pages.push({ slug: pg.slug, title: pg.title, findings });
-    }
+    // builder item 825: About's and Contact's own sections are drawn on those pages, so dcBuiltinForPath gives the page that holds them
+    const pages = (await ueDraftPages()).map((p) => ({ ...p, title: p.name, own: p.title, of: p.kind === "page" ? "" : p.kind,
+      slug: p.kind !== "page" || p.path === "/" ? "" : dcBuiltinForPath(p.path) || p.path.slice(1, -1) }));
+    const next = pages.values();
+    await Promise.all([1, 2, 3].map(async () => { for (const p of next) if (p.html) p.findings = await ueReadPage(p.html); }));   // three pages at a time
     const r = window.DDSA11Y.summarize(pages);
     UE.result = r; UE.hash = ueHash(); UE.at = new Date();
-    if (r.unread < pages.length) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
+    if (r.read) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst, read: r.read, pages: r.pages } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
     return r;
   })().finally(() => { UE.busy = null; });
   return UE.busy;
@@ -6997,7 +7007,7 @@ function ueRender(r) {
   const A = window.DDSA11Y;
   body.textContent = "";
   const at = (UE.at || new Date()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
-  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ". Your live site changes when you publish."));
+  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ": " + (r.missed.length ? r.read + " of " + r.pages : "all " + r.pages) + " pages. Your live site changes when you publish."));
   const chips = el("div", "ue-chips"); chips.id = "ueChips";
   const paintChips = () => {
     chips.textContent = "";
@@ -7021,11 +7031,14 @@ function ueRender(r) {
       li.appendChild(t); ul.appendChild(li);
     });
     body.appendChild(ul);
-  } else if (!r.unread) {
+  } else if (r.read) {
     body.appendChild(el("h3", "ue-h", "To fix"));
-    body.appendChild(el("div", "ue-none", "Nothing to fix on any page of your draft."));
+    body.appendChild(el("div", "ue-none", !r.missed.length ? "Nothing to fix on any page of your draft." : "Nothing to fix on the " + (r.read === 1 ? "one page that was" : r.read + " pages that were") + " read."));
   }
-  if (r.unread) body.appendChild(el("p", "ue-when", r.unread === 1 ? "One page couldn’t be read just now. Check again in a moment." : r.unread + " pages couldn’t be read just now. Check again in a moment."));
+  if (r.missed.length) {
+    const n = r.missed.length, names = n > 5 ? r.missed.slice(0, 4).concat(n - 4 + " more") : r.missed;
+    body.appendChild(el("p", "ue-when", (n > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1] + " couldn’t be read just now. Check again in a moment."));
+  }
   body.appendChild(el("h3", "ue-h", "Only you can check"));
   const ticks = (UE.stored && UE.stored.ticks) || {};
   A.TICKS.forEach(([key, words]) => {
@@ -7047,8 +7060,15 @@ function ueRender(r) {
 // A row's button: the page it's on, then the card that fixes it.
 async function ueFix(row) {
   ueClose();
+  // builder item 864: an update opens in its writing screen, and a page the editor has no canvas for (Privacy, Search) in
+  // Preview. Faint words anywhere are the site's colours, which Styles holds.
+  if (row.of && row.kind !== "faint") {
+    const p = row.of === "post" && (S.posts || []).find((x) => "/updates/" + x.slug + "/" === row.path);
+    if (p) { go("updates"); openPost(p); } else { PV.page = row.path; openPreview("draft"); }
+    return;
+  }
   go("design");
-  if (!(await dcSwitchPage(row.slug))) return;
+  if (!row.of && !(await dcSwitchPage(row.slug))) return;
   if (row.kind === "name") { pgOpenSettings({ href: "/" + row.slug + "/" }); return; }
   if (row.src == null) { if (row.kind === "faint") { openSettingsPanel("styles"); stylesTab("colours"); } return; }
   if (!BLOCKS_WORK || !BLOCKS_WORK[row.src]) { toast("That section has moved since the check. Check again to find it.", true); return; }
@@ -7067,7 +7087,7 @@ function ueRitualRow() {
   ul.appendChild(li);
   Promise.all([ueRun(), ueStored()]).then(([r]) => {
     if (!li.isConnected) return;
-    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck());
+    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck(), r.read, r.pages);
     mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
@@ -7076,11 +7096,15 @@ function ueHealthBlock() {
   const st = UE.stored; if (!st) return null;
   const box = el("div", "ue-health"); box.id = "ueHealth";
   const h = el("div", "ue-health-h"); h.appendChild(el("h3", null, "Usable by everyone"));
-  const last = st.last;
-  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : "good"), last.fix ? last.fix + " to fix" : "Nothing to fix"));
+  // builder item 864: a check from before every page was read has no count of pages, and one can miss some
+  const last = st.last, part = last && !(last.read >= last.pages);
+  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : part ? "" : "good"), last.fix ? last.fix + " to fix" : part ? "Some pages not read" : "Nothing to fix"));
   box.appendChild(h);
-  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst : "Nothing to fix when the draft was last checked."));
-  const b = el("button", "pillbtn sm", last ? "Open the check in the editor" : "Check now"); b.type = "button"; b.addEventListener("click", () => openUsable(!last)); box.appendChild(b);
+  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst
+    : !part ? "Nothing to fix on any page when the draft was last checked."
+    : last.pages ? "Nothing to fix on the " + last.read + " of " + last.pages + " pages read at the last check."
+    : "Nothing to fix on Home and the pages you added at the last check. It reads every page now."));
+  const b = el("button", "pillbtn sm", !last ? "Check now" : part && !last.fix ? "Check every page" : "Open the check in the editor"); b.type = "button"; b.addEventListener("click", () => openUsable(!last || part)); box.appendChild(b);
   return box;
 }
 function renderActivity() {
