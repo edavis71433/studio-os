@@ -36,8 +36,9 @@ const DOWN = 'The email didn’t go out. That’s on our side, not yours. Try ag
 const BUSY = 'Too many tries just now, so no email went out. Wait a few minutes, then try again.';
 
 /** A door with the real sign-in library on it. Answers how many times each thing was asked for. The clock is held, as in
- *  every test that writes a date down; `timers` lets a test run the page's minutes on by hand. */
-async function door(page: Page, path: string, first: Said, { timers = false } = {}) {
+ *  every test that writes a date down; `timers` lets a test run the page's minutes on by hand; `without` is a file that
+ *  doesn't load. */
+async function door(page: Page, path: string, first: Said, { timers = false, without = '' } = {}) {
   const state = { answer: first, asked: { otp: 0, recover: 0, verify: 0, token: 0 } };
   await pinClock(page, PINNED_NOW, { ticking: timers });
   await installApp(page, { session: null, api: {} });
@@ -46,6 +47,7 @@ async function door(page: Page, path: string, first: Said, { timers = false } = 
     state.asked[/\/v1\/(\w+)/.exec(new URL(r.request().url()).pathname)![1] as 'otp']++;
     return SERVICE[state.answer](r);
   });
+  if (without) await page.route(`**/${without}*`, (r) => r.abort());
   await page.goto(path);
   return state;
 }
@@ -91,6 +93,18 @@ for (const d of DOORS) test.describe(`Builder 677 (F252): the ${d.name} says a c
     await expect(page.locator(d.trouble)).toHaveText('We didn’t hear back, so we can’t tell if the email went out. Check your inbox, or try again.');
     await expect(page.locator(d.ask)).toBeEnabled();
     await expect(page.locator('#codePanel')).toBeHidden();
+  });
+
+  test('the file that reads the answer doesn’t load: the door still asks, and still never takes no answer for a yes', async ({ page }) => {
+    const service = await door(page, d.path, 'offline', { without: 'sign-in-said.js' });
+    await page.locator('#em').fill(EMAIL);
+    await page.locator(d.ask).click();
+    await expect(page.locator(d.trouble)).toHaveText(OFFLINE);
+    await expect(page.locator('#codePanel')).toBeHidden();
+    service.answer = 'sent';
+    await page.locator(d.ask).click();
+    await expect(page.locator('#codeSub')).toContainText(`If ${EMAIL} can sign in here, a code is on its way.`);
+    expect(service.asked.otp).toBe(2);
   });
 
   test('an address with an account and one without read the same, and so does one asked for twice in a minute', async ({ page }) => {

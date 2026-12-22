@@ -1,8 +1,9 @@
 // ── Builder list item 677, finding F252: a code is on its way only when the sign-in service took the request ──
 //   deno run --allow-read tests/presence/code_on_its_way_677_test.mjs
 // The sign-in doors, the handover page and Change password all read the sign-in service's answer through
-// fresh-code.js. This drives its two readers, codeAsked and unjudged, with every answer that service gives:
-// what went, what didn't and why, and that an address without an account reads exactly like one with it.
+// sign-in-said.js. This drives its two readers, codeAsked and unjudged, with every answer that service gives:
+// what went, what didn't and why, and that an address without an account reads exactly like one with it. Then the
+// four pages' own lines with that file missing, and that only they carry it.
 // The pages themselves are in tests/e2e/code-not-sent-677.spec.ts.
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
@@ -11,8 +12,9 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 let late = [];
 const page = { setTimeout: (f, ms) => { late.push({ f, ms }); return late.length; } };
 const win = {};
-new Function('window', 'document', 'setTimeout', Deno.readTextFileSync(new URL('../../fresh-code.js', import.meta.url)))(win, {}, page.setTimeout);
-const { codeAsked, unjudged } = win.ddsFresh;
+const ROOT = new URL('../../', import.meta.url), file = (name) => Deno.readTextFileSync(new URL(name, ROOT));
+new Function('window', 'document', 'setTimeout', file('sign-in-said.js'))(win, {}, page.setTimeout);
+const { codeAsked, unjudged } = win.ddsSaid;
 
 const api = (status, code, message) => ({ name: 'AuthApiError', status, code, message });
 const NET = 'That didn’t go through. Check your connection and try again.';
@@ -63,6 +65,36 @@ const WENT = { went: true, wait: 60 };
   ok('one it never judged is not wrong: no connection, too many tries, or the service out', unjudged({ name: 'AuthRetryableFetchError', status: 0 }) === NET &&
     unjudged(api(429, 'over_request_rate_limit', 'Request rate limit reached')) === 'Too many tries just now. Wait a few minutes, then try again.' &&
     [{ name: 'AuthRetryableFetchError', status: 503 }, api(500, 'unexpected_failure', 'Database error'), { name: 'AuthUnknownError' }].every((e) => unjudged(e) === 'We couldn’t check that just now. ' + OURS));
+}
+{ // the four pages, run as they are: with the file, and when it doesn't load
+  const cut = (name, from, to) => { const text = file(name), at = text.indexOf(from), end = text.indexOf(to, at); return at < 0 || end < 0 ? '' : text.slice(at, end + to.length); };
+  /** How a page asks for an email and what it says of a code that came back with `e`, for a service that answers `r`. */
+  const door = (name) => (win, send) => new Function('window', 'send', `${cut(name, 'function unheard(', '\n')}${cut(name, 'function askCode(', '\n}\n')}${cut(name, 'function notJudged(', '\n')} return { asked: () => askCode(send), judged: notJudged };`)(win, send);
+  const inline = (name) => (win, send) => ({ asked: new Function('window', 'send', `return (async () => { ${cut(name, 'const read=(', '\n')} ${cut(name, 'const asked=', '\n')} return asked; })();`).bind(null, win, send) });
+  const PAGES = { 'portal.html': door('portal.html'), 'studio.html': door('studio.html'), 'client.html': inline('client.html'), 'transfer.html': inline('transfer.html') };
+  const no = (error) => async () => ({ data: {}, error }), LOST = { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' };
+  const threw = async () => { throw new TypeError('Load failed'); };
+  for (const [name, at] of Object.entries(PAGES)) {
+    let sends = 0; const sent = async () => { sends++; return { data: {}, error: null }; };
+    const has = [await at(win, sent).asked(), await at(win, no(LOST)).asked(), await at(win, no(SOON)).asked()];
+    ok(`${name}: asks through the file, and says what it said`, sends === 1 && same(has, [WENT, { went: false, message: NET }, WENT]), JSON.stringify([sends, has]));
+    sends = 0;
+    const none = [await at({}, sent).asked(), await at({}, no(LOST)).asked(), await at({}, threw).asked(), await at({}, no(api(500, 'unexpected_failure', 'Error sending magic link email'))).asked(), await at({}, no(NO_ACCOUNT)).asked()];
+    ok(`${name}: when that file didn’t load it still asks, and no answer is still not a code on its way`, sends === 1 && same(none.map((r) => r.went), [true, false, false, false, true]) && none.every((r) => r.went || r.message === NET), JSON.stringify([sends, none]));
+  }
+  for (const name of ['portal.html', 'studio.html']) {
+    const { judged } = PAGES[name]({}, no(null));
+    ok(`${name}: …nor is a code called wrong when nobody checked it`, judged(LOST) === NET && judged(new TypeError('Load failed')) === NET && judged(api(503, '', 'out')) === NET && judged(api(403, 'otp_expired', 'Token has expired or is invalid')) === '' && judged(api(400, 'invalid_credentials', 'Invalid login credentials')) === '' && judged(null) === '');
+  }
+}
+{ // who carries what
+  const pages = [...Deno.readDirSync(ROOT)].map((f) => f.name).filter((n) => n.endsWith('.html')).map((name) => ({ name, text: file(name) }));
+  const loads = (script) => pages.filter((p) => p.text.includes(`src="/${script}`)).map((p) => p.name).sort(), uses = pages.filter((p) => p.text.includes('ddsSaid')).map((p) => p.name).sort();
+  ok('only the pages that ask for an email load it, and each that does', same(loads('sign-in-said.js'), uses) && same(uses, ['client.html', 'portal.html', 'studio.html', 'transfer.html']), JSON.stringify([loads('sign-in-said.js'), uses]));
+  const other = {}; new Function('window', 'document', 'setTimeout', file('fresh-code.js'))(other, {}, page.setTimeout);
+  ok('…and the pages that never ask don’t carry it inside fresh-code.js', !('codeAsked' in other.ddsFresh) && !('unjudged' in other.ddsFresh) && loads('fresh-code.js').length > uses.length, Object.keys(other.ddsFresh).join(', '));
+  // a page left open since before this release has its own lines and may only now load fresh-code.js: all it asks of it is there
+  ok('fresh-code.js still hands out all that a page opened before this takes from it', ['run', 'boxes', 'stepDue', 'verifyApp', 'status', 'turnOn', 'turnOff'].every((k) => typeof other.ddsFresh[k] === 'function'), Object.keys(other.ddsFresh).join(', '));
 }
 
 const passed = results.filter(Boolean).length;

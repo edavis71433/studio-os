@@ -944,6 +944,7 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/fresh-code.js?v=677"></script>
+<script src="/sign-in-said.js?v=1"></script>
 <script src="/backup-codes.js?v=694"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -3620,9 +3621,11 @@ function wireAccountSection(){
   }
   const email=(USER&&USER.email)?USER.email:'';
   const ap=$('appearance');if(ap)ap.addEventListener('click',()=>{cycleClientTheme();ap.textContent=themeLabel();});
-  const cp=$('chgpw');if(cp)cp.addEventListener('click',async()=>{   // builder item 677 (F252): it says a code is coming only when the service took the request (fresh-code.js reads its answer)
+  const cp=$('chgpw');if(cp)cp.addEventListener('click',async()=>{   // builder item 677 (F252): it says a code is coming only when the service took the request (sign-in-said.js reads its answer)
     cp.disabled=true;
-    const asked=window.ddsFresh&&window.ddsFresh.codeAsked?await window.ddsFresh.codeAsked(()=>sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/set-password.html?next=/portal.html'})):{went:false,message:'Couldn’t send that just now.'};
+    const send=()=>sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+'/set-password.html?next=/portal.html'});
+    const read=(x)=>x&&!(x.status>=400&&x.status<500)?{went:false,message:'That didn’t go through. Check your connection and try again.'}:{went:true};   // that file didn't load: it asks all the same
+    const asked=window.ddsSaid?await window.ddsSaid.codeAsked(send):await send().then(r=>read(r&&r.error),read);
     toast(asked.went?'Check your email for a code to set a new password.':asked.message);cp.disabled=asked.went;
   });
   const so=$('signout2');if(so)so.addEventListener('click',doSignOut);

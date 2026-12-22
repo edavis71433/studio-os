@@ -258,6 +258,7 @@
 </div>
 
 <script src="/fresh-code.js?v=677"></script>
+<script src="/sign-in-said.js?v=1"></script>
 <script src="/backup-codes.js?v=694"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -502,12 +503,13 @@ function startResendCooldown(secs){
 }
 
 // send the sign-in code: never says whether the address has an account, never makes one.
-// Builder item 677 (F252): the page says a code is on its way only when the service took the request. fresh-code.js
+// Builder item 677 (F252): the page says a code is on its way only when the service took the request. sign-in-said.js
 // reads its answer: { went, wait } or { went: false, message }, the same for an address with an account and one without.
+// If that file didn't load, nothing back from the service is still not a code on its way, nor a verdict on one.
+function unheard(e){ return e && !(e.status >= 400 && e.status < 500) ? 'That didn’t go through. Check your connection and try again.' : ''; }
 function askCode(send){
-  if (window.ddsFresh && window.ddsFresh.codeAsked) return window.ddsFresh.codeAsked(send);
-  // that file didn't load: nothing back from the service is still not a code on its way
-  var read = function(e){ return e && !(e.status >= 400 && e.status < 500) ? { went: false, message: 'That didn’t go through. Check your connection and try again.' } : { went: true, wait: 60 }; };
+  if (window.ddsSaid) return window.ddsSaid.codeAsked(send);
+  var read = function(e){ return unheard(e) ? { went: false, message: unheard(e) } : { went: true, wait: 60 }; };
   return Promise.resolve().then(send).then(function(r){ return read(r && r.error); }, read);
 }
 function sendCode(email){
@@ -516,7 +518,7 @@ function sendCode(email){
   return askCode(function(){ return sb.auth.signInWithOtp({ email: email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + '/studio.html' } }); });
 }
 // why the service never checked a code or a password ('' when it did)
-function notJudged(e){ return window.ddsFresh && window.ddsFresh.unjudged ? window.ddsFresh.unjudged(e) : ''; }
+function notJudged(e){ return window.ddsSaid ? window.ddsSaid.unjudged(e) : unheard(e); }
 // a button greyed out while something was asked comes back in reach of the keyboard
 function buttonBack(b, words){ b.disabled = false; b.textContent = words; if (document.activeElement === document.body) b.focus(); }
 function freshCodeButton(){ var b = $('codeGo'); if (b) { b.disabled = false; b.textContent = 'Check the code'; } }

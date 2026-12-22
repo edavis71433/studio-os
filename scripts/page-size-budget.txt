@@ -30,8 +30,9 @@ sales-pipeline    104816  pipeline.html deal-path.js agreement-kit.js
 sales-record       72256  crm.html sales-ai.js
 sales-lists        96803  customers.html contacts.html prospects.html todos.html invoices.html documents.html
 
-# The client portal: a client's updates, and the client sign-in.
-portal             98326  client.html portal.html backup-codes.js
+# The client portal: a client's updates, and the client sign-in. What the sign-in service said (sign-in-said.js) counts
+# here: the two sign-in doors, the handover page and Change password read it, and no studio page (builder item 677).
+portal             98326  client.html portal.html backup-codes.js sign-in-said.js
 
 # The shared scripts and styles: the frame every studio page names; the scripts more than one area
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
