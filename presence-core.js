@@ -2757,7 +2757,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=4";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);

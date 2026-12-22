@@ -28,7 +28,7 @@ import { writeChangeEvent, draftChangesOnly } from '../lib/provenance.ts';
 import { versionName } from '../lib/change_log.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import { PUBLISH_BLOCKED_STATES, publishRefusal } from '../lib/lifecycle.ts';
-import { parseIdempotencyKey, cooldownRemainingMs, replayData } from '../lib/publish_guard.ts';
+import { parseIdempotencyKey, cooldownRemainingMs, postKeyKind, replayData } from '../lib/publish_guard.ts';
 import { deployCeiling, deployCeilingExceeded, reconcileSitePublishes } from '../lib/deploy_reconcile.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { raiseNotice, clearNotice } from '../lib/notice.ts';
@@ -211,7 +211,8 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
     // P2-F G3 — surface the failure as a website-attention notice on the ONE
     // notice model, so an async/scheduled publish the owner wasn't watching still
     // reaches the card + bell. Idempotent per publish id (no storm on retry).
-    if (site.client_id) await raiseNotice({
+    // Builder item 701: a post whose time came, or one taken off, has its own line, once however many tries fail.
+    if (site.client_id && (postKeyKind(idempotencyKey) ?? 'now') === 'now') await raiseNotice({
       siteId: site.id, clientId: site.client_id, kind: 'publish_failed', period: `pub:${pubId}`,
       headline: 'A publish didn’t go through',
       body: 'Your latest changes couldn’t be published (nothing on your live site changed). Open your website and try publishing again — your work is safe in the draft.',
