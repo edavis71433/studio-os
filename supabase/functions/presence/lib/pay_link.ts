@@ -23,8 +23,17 @@ export async function mintPayLink(inv: PayLinkRow): Promise<string | null> {
     // only onto the row it was made for: still open, still without a link, still this amount
     const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&stripe_url=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&deleted_at=is.null&select=id`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-    return up.ok && Array.isArray(up.json) && up.json[0] ? link.url : null;
+    if (up.ok && Array.isArray(up.json) && up.json[0]) return link.url;
+    if (up.ok) await dropUnheldLink(inv, link.id);
+    return null;
   } catch { return null; }
+}
+
+/** A link Stripe made (or handed back and we switched on again) that the save then found no place for: switched off, unless
+ *  the invoice holds that very link (two runs at once are given the same one). When that can't be read it is left alone. */
+export async function dropUnheldLink(inv: { id: unknown; site_id: unknown }, linkId: string): Promise<void> {
+  const held = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&stripe_payment_link_id=eq.${encodeURIComponent(linkId)}&select=id&limit=1`).catch(() => null);
+  if (held?.ok && Array.isArray(held.json) && !held.json.length) await deactivatePaymentLink(linkId).catch(() => false);
 }
 
 /** Sales item 389: Send's own save of the link it just made. Kept only while the invoice is still open for the amount the

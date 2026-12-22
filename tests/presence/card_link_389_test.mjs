@@ -107,6 +107,22 @@ for (const [what, press, over, more] of [
   ok(`${what} while Send saves a link: no link is left asking for the old amount, and it says why`, done && wrong.length === 0 && (r.status < 300 || r.status === 409 && /again|another look/i.test(r.body.message || '')), [r, row().amount_cents, live.map((x) => x.answer), off]);
 }
 
+// Stripe hands back the link it made before, and asking switches it on again. The reminder run that read the invoice before all
+// this, and a plan's part going by itself, save only onto the row they read; a link nobody holds is switched off again
+const LINK = await import(`${P}/lib/pay_link.ts`), LC = await import(`${P}/commerce/lifecycle.ts`);
+const liveLinks = () => Object.values(byKey).filter((x) => x.answer.url && !off.includes(x.answer.id)).map((x) => x.answer);
+const onlyTheirs = () => same2(liveLinks().map((x) => [x.id, x.cents]), row().stripe_payment_link_id ? [[row().stripe_payment_link_id, row().amount_cents]] : []);
+const same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+seed(); { const before = { ...row() }; await send(); await edit(800); const made = await LINK.mintPayLink(before);
+  ok('sent, then changed to $800.00, while the reminder run asked for the first link: that link is off again and the new one works', made === null && works() && onlyTheirs(), [made, liveLinks(), off, row().stripe_payment_link_id]); }
+seed(); { const before = { ...row() }; await send(); const made = await LINK.mintPayLink(before);
+  ok('…one the invoice holds stays on', made === null && works() && onlyTheirs(), [made, off]); }
+const byItself = async (press) => { seed(); Object.assign(row(), { send_on_due: true, due_date: '2026-12-22', first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null }); meanwhile = press; await LC.runPlanPartsByThemselves(Date.now()); };
+await byItself(() => edit(800));
+ok('a plan’s part changed to $800.00 as it was going by itself: the $1,000.00 link is off, and nothing went', Object.keys(byKey).length > 0 && mails === 0 && onlyTheirs(), [mails, liveLinks(), off, row()]);
+await byItself(async () => { await send(); });
+ok('…sent by hand in that moment: its link stays on, and it goes once', mails === 1 && works() && onlyTheirs(), [mails, off, row().stripe_payment_link_id]);
+
 // sales 394: Send emailed the amount it read when it was pressed. A change or a payment that lands before the email goes stops it
 for (const [what, press] of [['changed to $800.00', () => edit(800)], ['part paid', () => record(400)], ['paid in full', () => record(1000)], ['voided', () => voidIt()]]) for (const sent of [false, true]) {
   seed(); if (sent) { await send(); mails = 0; row().updated_at = '2026-12-01T10:00:00Z'; }

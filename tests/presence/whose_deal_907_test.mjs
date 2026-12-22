@@ -3,7 +3,8 @@
 // A customer can have several people, and one of them signs in. A deal nobody has started counted for the customer of
 // whoever its person is linked to, so one client saw, could pay and could cancel another person's work, and End our work
 // together stopped the wrong plan. It counts now only when its person's email is the one that customer signs in with; the
-// rest wait for Start building. And a site handed to a new owner takes the old one's person off that customer. All made up.
+// rest wait for Start building. While nobody signs in to a customer (not
+// invited yet), the one person they have counts. And a site handed to a new owner takes the old one's person off that customer. All made up.
 Deno.env.set('PRESENCE_LINK_SECRET', 'test-secret-907'); Deno.env.set('STRIPE_SECRET', 'rk_test_907'); Deno.env.set('SITE_URL', 'https://app.example');
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -86,6 +87,31 @@ ok('…and no email matches no email never', (await RULE.dealsOfCustomer(ME)).le
 seed(); db.fail.add('clients');
 ok('…a sign-in that can’t be read is said, never "none"', await RULE.dealsOfCustomer(ME) === null && await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 2) }) === null); db.fail.clear();
 
+// ═══ a customer nobody has invited yet: no sign-in, one person, and their next job isn't started ═══
+const QUIET = [{ id: ME, name: 'Oak Bakery', email: null, contact_email: null, contact_id: null, deleted_at: null }, { id: STUDIO_CLIENT, name: 'Studio', email: 'owner@studio.test' }];
+const uninvited = (people = [contact(1, { name: 'Rosa', client_id: ME, email: 'rosa@example.com' })], clients = QUIET) => seed({ clients, contacts: [], presence_contacts: people,
+  presence_deals: [deal(1, 1, { title: 'Website', converted_client_id: ME, converted_site_id: WS, created_project_id: id('5', 1) }), deal(3, 1, { title: 'Next job', retainer: RETAINER(3) })],
+  presence_invoices: [inv(1, 1, { customer_client_id: ME, amount_cents: 30000 }), inv(3, 3, { title: 'Next deposit', amount_cents: 50000, due_date: '2026-12-10' })], presence_proposals: [], presence_recurring_invoices: [recur(1, 3)] });
+uninvited(); r = await statement(3);
+ok('nobody invited: the statement from the next job says $800.00', r.data?.owed_now_cents === 80000, r.data || r);
+r = await S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res);
+ok('…Customers and Home count both invoices as Oak Bakery’s', same((r.data?.items || []).map((i) => i.client_id), [ME, ME]), (r.data?.items || []).map((i) => [i.title, i.client_id]));
+r = await ending();
+ok('…End our work together lists the $150 plan and the $99 monthly invoice', stepOf(r, 'retainer').done === false && /Next job/.test(stepOf(r, 'retainer').words) && stepOf(r, 'recurring').done === false && /Website care/.test(stepOf(r, 'recurring').words), [stepOf(r, 'retainer'), stepOf(r, 'recurring')]);
+await ending('POST', '/retainer', {}); await ending('POST', '/recurring', {});
+ok('…and its steps stop both', stripe.some((x) => x.includes('sub_3')) && db.tables.presence_recurring_invoices[0].status !== 'active', [stripe, db.tables.presence_recurring_invoices[0].status]);
+const counted = async () => [(await RULE.dealsOfCustomer(ME)).length, await RULE.customerOfDeal(STUDIO, { contact_id: id('d', 1) })];
+uninvited([contact(1, { name: 'Rosa', client_id: ME, email: '' })]);
+ok('…a person with no email on file counts too', same(await counted(), [2, ME]), await counted());
+uninvited([contact(1, { name: 'Rosa', client_id: ME }), contact(2, { name: 'Sam', client_id: ME })]);
+ok('two people linked and nobody invited: it waits for Start building, as before', same(await counted(), [1, '']), await counted());
+uninvited([contact(1, { name: 'Rosa', client_id: ME }), contact(2, { name: 'Sam', client_id: ME, deleted_at: '2026-12-01T00:00:00Z' })]);
+ok('…one of the two deleted: the one left counts', same(await counted(), [2, ME]), await counted());
+uninvited(undefined, [{ ...QUIET[0], contact_email: 'boss@oak.example' }, QUIET[1]]);
+ok('somebody else is the one who signs in: the person linked doesn’t count', same(await counted(), [1, '']), await counted());
+uninvited(undefined, [{ ...QUIET[0], contact_id: id('2', 1) }, QUIET[1]]);
+ok('…nor when who signs in is on file without an email', same(await counted(), [1, '']), await counted());
+
 // ═══ a site handed over: Olga owned Oak Bakery, Nina does now ═══
 for (const keep of [false, true]) {
   const how = keep ? 'Olga kept as Co-owner' : 'Olga gone';
@@ -103,6 +129,24 @@ for (const keep of [false, true]) {
   const made = db.tables.presence_deals[2].converted_client_id;
   ok('…Start building on Olga’s new deal makes a customer of her own, never Oak Bakery', r.status === 200 && !!made && made !== ME, [r, made]);
 }
+
+// the old owner signs in at the office address and her person has her own: she comes off by the deal that made her a customer
+const handed = async (over = {}, before = () => {}) => {
+  seed({ clients: [{ id: ME, name: 'Oak Bakery', email: 'office@oak.example', contact_email: 'office@oak.example', contact_id: id('2', 1), deleted_at: null }, { id: STUDIO_CLIENT, name: 'Studio', email: 'owner@studio.test' }], contacts: [{ id: id('2', 1), name: 'Olga', email: 'office@oak.example', auth_user_id: id('9', 4) }],
+    presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com' }), contact(2, { name: 'Nina', client_id: ME, email: 'theo@oak.example' }), contact(3, { name: 'Ann', client_id: ME, email: 'ann@oak.example' })],
+    presence_identity: [{ site_id: WS, business_name: 'Oak Bakery' }], presence_site_transfers: [{ id: id('1', 1), site_id: WS, client_id: ME, from_email: 'office@oak.example', to_email: 'theo@oak.example', status: 'asked_new', keep_old: false, created_at: '2026-12-10T00:00:00Z' }], ...over });
+  before(); const said = console.error; console.error = () => {};
+  const got = await T.handOver({ ...db.tables.presence_site_transfers[0] }, { userId: id('9', 3), email: 'theo@oak.example', name: 'Nina' }, '2026-12-11T00:00:00Z'); console.error = said;
+  return { got, on: db.tables.presence_contacts.filter((c) => c.client_id === ME).map((c) => c.name), notes: db.tables.presence_plan_notices };
+};
+r = await handed();
+ok('Olga signed in as the office: her own person still comes off, nobody else’s, and there’s nothing to say', r.got.ok && same(r.on, ['Nina', 'Ann']) && !r.notes.length, r);
+r = await handed({ presence_deals: [deal(1, 2, { converted_client_id: ME, converted_at: '2026-11-01T00:00:00Z' }), deal(2, 3, { converted_client_id: ME, converted_at: '2026-12-01T00:00:00Z' })] });
+ok('…the new owner’s own person is never taken off, nor somebody on a later job', r.got.ok && same(r.on, ['Olga', 'Nina', 'Ann']), r);
+r = await handed({}, () => db.failMethod.set('presence_contacts', 'PATCH'));
+ok('taking her off fails twice: the site is still Nina’s, and the studio is told in its notices', r.got.ok && r.on.includes('Olga') && r.notes.length === 1 && r.notes[0].client_id === STUDIO_CLIENT && r.notes[0].site_id === STUDIO && /^Olga is still listed with Oak Bakery$/.test(r.notes[0].headline) && /Start building/.test(r.notes[0].body), r);
+r = await handed({}, () => db.fail.add('presence_deals'));
+ok('…so is it when who that was can’t be read, and the address that matches still comes off', r.got.ok && r.notes.length === 1, r);
 
 console.log(`\n════ WHOSE DEAL IS IT (builder 907): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

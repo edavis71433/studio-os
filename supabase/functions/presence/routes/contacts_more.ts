@@ -17,7 +17,7 @@ import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { importChanges, undoPatch, mergeValues, mergeShow, MERGE_PICKS, type MergePick } from '../lib/contact_merge.ts';
+import { importChanges, undoPatch, mergeValues, mergeShow, MERGE_NOTES_MAX, MERGE_PICKS, type MergePick } from '../lib/contact_merge.ts';
 import { normEmail, emailMatch, emailsMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { CONTACT_MORE_COLS } from '../lib/contact_fields.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
@@ -91,10 +91,11 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
   const ir = await svc('presence_contact_imports', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, file_name: String(b.file_name ?? '').replace(/[\u0000-\u001F]/g, '').trim().slice(0, 160), started_by: who(principal), on_existing: onExisting }) });
   if (!ir.ok && !tableMissing(ir)) return json({ error: 'write_failed', message: 'The import couldn’t start — please try again.' }, 502, cors);
   const importId: string | null = ir.ok && rows(ir)[0] ? String(rows(ir)[0].id) : null;
-  const counts = { added: 0, updated: 0, existed: 0, failed: 0 };
+  const counts = { added: 0, updated: 0, existed: 0, failed: 0, notes_cut: 0 };   // notes_cut: people whose note from the file isn't all there
   const notes: Array<{ contact_id: string; action: 'added' | 'updated'; changes: Record<string, unknown> }> = [];
   const defs = asked.some((x: any) => x && typeof x.custom === 'object' && x.custom) ? await loadContactFieldDefs(site.id) : [];
   const people = asked.map((x) => contactIn(x, defs));
+  const longNote = new Set(people.filter((c, i) => c && String((asked[i] as any)?.notes ?? '').trim().length > MERGE_NOTES_MAX));   // cut as it was read
   counts.failed += people.filter((c) => !c).length;   // neither a name nor an email: nothing to keep
   // who is already here, a hundred emails a read, whatever their capitals
   const emails = [...new Set(people.filter((c): c is ContactIn => !!c && !!c.email).map((c) => c.email))];
@@ -121,10 +122,10 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
   for (let i = 0; i < toAdd.length; i += 100) {
     const chunk = toAdd.slice(i, i + 100);
     const made = await insertMany(site.id, chunk);
-    if (made) { counts.added += made.length; for (const c of made) notes.push({ contact_id: String(c.id), action: 'added', changes: {} }); continue; }
+    if (made) { counts.added += made.length; counts.notes_cut += chunk.filter((c) => longNote.has(c)).length; for (const c of made) notes.push({ contact_id: String(c.id), action: 'added', changes: {} }); continue; }
     await inBatches(chunk, 8, async (c) => {
       const one = await insertMany(site.id, [c]);
-      if (one && one[0]) { counts.added++; notes.push({ contact_id: String(one[0].id), action: 'added', changes: {} }); return; }
+      if (one && one[0]) { counts.added++; if (longNote.has(c)) counts.notes_cut++; notes.push({ contact_id: String(one[0].id), action: 'added', changes: {} }); return; }
       // two rows for one new email in one file can't reach here (the plan above); someone added meanwhile can
       const again = c.email ? rows(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(c.email)}&deleted_at=is.null&select=id&limit=1`))[0] : null;
       if (again) counts.existed++; else counts.failed++;
@@ -134,6 +135,7 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
   await inBatches(toUpdate, 8, async ({ full, c }) => {
     const u = await applyImportUpdate(site.id, full, importIncoming(c));
     if (!u) { counts.failed++; return; }
+    if (u.noteCut || longNote.has(c)) counts.notes_cut++;
     if (!u.updated) { counts.existed++; return; }
     counts.updated++; notes.push({ contact_id: String(full.id), action: 'updated', changes: u.changes });
   });
@@ -190,20 +192,20 @@ export async function importUpdate(siteId: string, importId: string, existing: R
 
 /** The update itself, for someone read in full already: the fields the file fills in (never
  *  blanking one), the before and after for Undo. Nothing written when nothing changes. */
-export async function applyImportUpdate(siteId: string, full: Record<string, any>, incoming: Record<string, any>): Promise<{ row: any; updated: boolean; changes: Record<string, unknown> } | null> {
-  const { patch, changes } = importChanges(full, incoming);
-  if (!Object.keys(patch).length) return { row: full, updated: false, changes: {} };
+export async function applyImportUpdate(siteId: string, full: Record<string, any>, incoming: Record<string, any>): Promise<{ row: any; updated: boolean; changes: Record<string, unknown>; noteCut: boolean } | null> {
+  const { patch, changes, noteCut } = importChanges(full, incoming);
+  if (!Object.keys(patch).length) return { row: full, updated: false, changes: {}, noteCut };
   let up = await svc(`presence_contacts?id=eq.${full.id}&site_id=eq.${siteId}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   const named = up.ok ? [] : missingInsertColumns(up.json, up.text, Object.keys(patch));
   // the four newer fields arrive together (APPLY-0166): one missing means all four are
   const missing = named.some((c) => (CONTACT_MORE_COLS as readonly string[]).includes(c)) ? [...new Set([...named, ...CONTACT_MORE_COLS])].filter((c) => c in patch) : named;
   if (missing.length) {   // before APPLY-0166: the newer fields wait, the rest goes in
     for (const k of missing) { delete patch[k]; delete changes[k]; }
-    if (!Object.keys(patch).length) return { row: full, updated: false, changes: {} };
+    if (!Object.keys(patch).length) return { row: full, updated: false, changes: {}, noteCut };
     up = await svc(`presence_contacts?id=eq.${full.id}&site_id=eq.${siteId}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   }
   if (!up.ok || !rows(up)[0]) return null;
-  return { row: rows(up)[0], updated: true, changes };
+  return { row: rows(up)[0], updated: true, changes, noteCut };
 }
 
 export async function handleContactImportUndo(_req: Request, site: SiteRow, principal: Principal, importId: string, cors: Record<string, string>): Promise<Response> {

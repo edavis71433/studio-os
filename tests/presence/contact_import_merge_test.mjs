@@ -141,6 +141,21 @@ const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), sit
   ok('item 122: an empty file is refused plainly', none.status === 422);
 }
 {
+  // a note holds 2,000 characters: how many people's note from the file isn't all there
+  const long = (n) => 'Likes tea. '.repeat(400).slice(0, n).trim(), nobody = { presence_contact_imports: [], presence_contact_import_rows: [], presence_sales_templates: [] };
+  const go = (rows, on_existing = 'update') => M.handleContactImports(req('POST', '/sales/contacts/imports', { on_existing, rows }), site, owner, cors).then(res).then((r) => r.body?.data?.counts || {});
+  const here = [contact(C1, { name: 'Ana', email: 'ana@example.com', notes: 'x '.repeat(750).trim() }), contact(C2, { name: 'Bo', email: 'bo@example.com', notes: 'y'.repeat(1990) })];
+  db.reset({ presence_contacts: here, ...nobody });
+  const file = [{ name: 'Ana', email: 'ana@example.com', notes: long(800) }, { name: 'Bo', email: 'bo@example.com', notes: 'Call after five' }, { name: 'Cy', email: 'cy@example.com', notes: long(2500) }, { name: 'Di', email: 'di@example.com', notes: long(1900) }];
+  const c = await go(file);
+  ok('a note cut to fit, one with no room, and a new person’s that is too long are counted; one that fits isn’t', c.notes_cut === 3 && c.updated === 1 && c.existed === 1 && c.added === 2 && live(C1).notes.length <= 2000, JSON.stringify(c));
+  const again = await go(file.slice(0, 2));
+  ok('…the same file again still says so, since they still aren’t all there', again.notes_cut === 2 && again.updated === 0, JSON.stringify(again));
+  db.reset({ presence_contacts: here, ...nobody });
+  const skip = await go(file.slice(0, 2), 'skip');
+  ok('…and people left as they were are not counted', skip.notes_cut === 0 && skip.existed === 2, JSON.stringify(skip));
+}
+{
   // someone with one of the file's emails is added between the read and the write: that hundred goes again one by one
   db.reset({ presence_contacts: [], presence_contact_imports: [], presence_contact_import_rows: [], presence_sales_templates: [] });
   const real = globalThis.fetch; let raced = false;

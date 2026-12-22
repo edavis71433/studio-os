@@ -21,7 +21,8 @@ import { TENANT_ID } from '../../_shared/auth.ts';
 import { validEmail, findClientByEmail, pgrstQuoted, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from './email_brand.ts';
 import { mintSignInLink } from './workspace.ts';
-import { emailsMatch } from './contact_email.ts';
+import { normEmail } from './contact_email.ts';
+import { raiseNotice } from './notice.ts';
 
 export type TransferStatus = 'asked_owner' | 'asked_new' | 'done' | 'cancelled' | 'declined' | 'expired';
 export type TransferSide = 'owner' | 'studio';
@@ -263,10 +264,38 @@ export async function handOver(t: TransferRow, caller: { userId: string; email: 
   await svc(`presence_agency_clients?site_id=eq.${t.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ owner_email: me }) }).catch(() => null);
   // Builder item 907: the old owner is no longer this customer's person, kept as Co-owner or not. Start building on their
   // next deal joined it to the business they had handed over, and the new owner saw it. What the customer already has stays.
-  const old = [t.from_email, c.email, c.contact_email, facts.contact?.email].map(lower).filter((e) => e && e !== me);
-  const off = () => svc(`presence_contacts?client_id=eq.${c.id}&${emailsMatch(old)}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: null }) }).then((r) => r.ok, () => false);
-  if (old.length && !(await off()) && !(await off())) console.error(`[site transfer] the old owner is still on customer ${c.id}`);
+  const old = [t.from_email, c.email, c.contact_email, facts.contact?.email].map(normEmail).filter((e) => e && e !== me);
+  const left = await takeOff(c.id, old, me).catch(() => null) ?? await takeOff(c.id, old, me).catch(() => null);
+  if (!left) await sayStillListed(t, c.id);
   return { ok: true };
+}
+
+/** Takes the old owner's people off the customer: whoever has an address they signed in with, and whoever was on the deal
+ *  that made them a customer (someone who signs in as office@ has a person under their own address). Never the new owner.
+ *  True when they are off; null when a read or the save failed. */
+async function takeOff(clientId: string, old: string[], me: string): Promise<true | null> {
+  const [people, deals] = await Promise.all([
+    svc(`presence_contacts?client_id=eq.${clientId}&select=id,email&limit=200`),
+    svc(`presence_deals?converted_client_id=eq.${clientId}&contact_id=not.is.null&select=contact_id&order=converted_at.asc&limit=1`),
+  ]);
+  if (!people.ok) return null;
+  const first = String(rowsOf<{ contact_id: string }>(deals)[0]?.contact_id || '');
+  const ids = rowsOf<{ id: string; email?: string }>(people).filter((p) => { const e = normEmail(p.email); return e !== me && (old.includes(e) || String(p.id) === first); }).map((p) => p.id);
+  const off = !ids.length || (await svc(`presence_contacts?client_id=eq.${clientId}&id=in.(${ids.join(',')})`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: null }) })).ok;
+  return off && deals.ok ? true : null;
+}
+/** Taking them off failed twice. The hand-over stands, and the studio is told, since their next job would join this customer. */
+async function sayStillListed(t: TransferRow, clientId: string): Promise<void> {
+  console.error(`[site transfer] the old owner is still on customer ${clientId}`);
+  const studio = rowsOf<{ agency_site_id: string }>(await svc(`presence_service_links?customer_client_id=eq.${clientId}&status=eq.active&select=agency_site_id&order=created_at.asc&limit=1`).catch(() => null))[0]?.agency_site_id;
+  const own = studio ? rowsOf<{ client_id: string }>(await svc(`presence_sites?id=eq.${studio}&select=client_id&limit=1`).catch(() => null))[0]?.client_id : null;
+  if (!studio || !own) return;
+  const deal = rowsOf<{ contact_id: string }>(await svc(`presence_deals?converted_client_id=eq.${clientId}&contact_id=not.is.null&select=contact_id&order=converted_at.asc&limit=1`).catch(() => null))[0];
+  const name = deal ? String(rowsOf<{ name?: string }>(await svc(`presence_contacts?id=eq.${deal.contact_id}&client_id=eq.${clientId}&select=name&limit=1`).catch(() => null))[0]?.name || '').trim() : '';
+  const who = name || 'The old owner', business = await businessName(t.site_id);
+  await raiseNotice({ siteId: studio, clientId: own, kind: 'deal_followup', period: `oldowner:${t.id}`,
+    headline: `${who} is still listed with ${business}`,
+    body: `${business} has a new owner, but we couldn’t take ${name || 'the old one'} off it. If you press Start building on new work for ${name || 'them'}, it goes to ${business} and the new owner sees it. Use Ask for help before you do, and we’ll take them off.` });
 }
 
 /* ── the emails ── */
