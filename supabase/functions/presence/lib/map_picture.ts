@@ -217,7 +217,8 @@ const CODES = new Set(Object.values(STATES));
 const wordsOf = (x: unknown) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f.'’]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ')
   .replace(/\b(?:DR )?(?:MARTIN LUTHER KING|M ?L ?K|M ?L KING)(?: JR)?\b/g, 'MLK').split(' ').filter(Boolean).map((w) => SHORT[w] || w);
 const digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
-const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
+/** The ZIP code an address ends with, or ''. Pure. */
+export const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
 
 /** The two letters of the state a line ends with, as they were typed: Rocky Mount isn't in Montana. */
 const codeAt = (line: string) => { const end = (line.split(/\s+/).pop() || '').replace(/\./g, '').toUpperCase(); return CODES.has(end) ? end : ''; };

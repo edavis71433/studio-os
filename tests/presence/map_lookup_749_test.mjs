@@ -263,6 +263,9 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   reset({ address: ADDRESS, media_id: MAP }, LOC, [{ id: MAP, site_id: SITE, alt: 'Map', collection: 'map', storage_path: 'x/map.png', mime: 'image/png', width: 768, height: 432, variants: {}, content_hash: 'abc', deleted_at: null, created_at: '2026-12-21T20:00:00Z' }]);
   const drawn = await page();
   ok('with its map drawn the draft shows it, and says nothing', /class="[^"]*block-map/.test(drawn) && drawn.includes('OpenStreetMap</a> contributors') && said(drawn) === null, drawn.slice(0, 300));
+  const fits = (address) => K.placeMapWhy({ address, failed_at: 'x', reason: 'several' }, address).line;
+  ok('an address that fits two places, typed with no ZIP code, is asked for that too', fits('100 Main St, Springfield, IL') === 'Your address fits more than one place, so no map shows. Add its ZIP code, or North, South, East or West to the street, in Business details.', fits('100 Main St, Springfield, IL'));
+  ok('…and one that has its ZIP code is not', fits(ADDRESS) === 'Your address fits more than one place, so no map shows. Add North, South, East or West to the street in Business details.', fits(ADDRESS));
   ok('every line is short and plain: one or two sentences, no number or code in it', ['not_found', 'several', 'lookup_403', 'tiles_403', 'files'].every((reason) => { const l = K.placeMapWhy({ address: ADDRESS, failed_at: 'x', reason }, ADDRESS).line; return l.length <= 150 && !/[\d_]/.test(l) && (l.match(/\./g) || []).length <= 2; }));
 }
 
@@ -305,26 +308,28 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   // The map goes up with the next publish and nobody saved it, so it was in no list. Said only when a page shows it, which is
   // held here against the drawn pages themselves.
   const { fixture } = await import('./full_fixture.mjs'), { renderSnapshot } = await import(`${P}/lib/render.ts`), { describeChanges } = await import(`${P}/lib/diff.ts`), { placeMapAddress } = await import(`${P}/lib/place_map_core.ts`), { liveContent } = await import(`${P}/lib/page_access.ts`);
-  const GETS = 'Your site gets a map of your address.', AGAIN = 'The map of your address is drawn again.', OFF = 'The map of your address comes off your site.';
+  const GETS = 'Your Contact page gets a map of your address.', SITE_GETS = 'Your site gets a map of your address.', AGAIN = 'The map of your address is drawn again.', OFF = 'The map of your address comes off your site.';
   const pic = (name) => ({ alt: name, variants: { w400: `/img/${name}-400.webp`, w800: `/img/${name}-800.webp` }, width: 768, height: 432 });
   const said = (draft, live) => describeChanges(draft.content, live.content, { template: draft.template_slug }).changes.map((c) => c.sentence).filter((x) => /map of your address/.test(x));
-  const drawnOn = async (snap) => Object.values(await renderSnapshot({ ...snap, content: liveContent(snap.content, new Set()).content }, { baseUrl: 'https://bakery.example' })).some((f) => typeof f === 'string' && /\/img\/themap/.test(f));
+  const drawnOn = async (snap) => Object.entries(await renderSnapshot({ ...snap, content: liveContent(snap.content, new Set()).content }, { baseUrl: 'https://bakery.example' })).flatMap(([at, f]) => (typeof f === 'string' && /\/img\/themap/.test(f) ? [at] : []));
   const of = (slug, settings, map = 'themap') => { const s = fixture(slug); s.content.settings = { ...s.content.settings, ...settings, ...(map ? { place_map: { address: placeMapAddress(s.content.locations[0]), image: pic(map) } } : {}) }; return s; };
   const contact = (blocks) => ({ slug: 'more-contact', title: 'Contact', serves: 'contact', blocks }), OWN = { type: 'map', title: 'Find us', image: pic('own') }, BARE = { type: 'map', title: 'Find us', image: null };
   const CASES = [
-    ['Contact, on every site with an address', {}, true],
-    ['Contact has a map of the owner’s own', { pages: [contact([OWN])] }, false],
-    ['…and a Map section elsewhere has no picture', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [BARE] }] }, true],
-    ['…or it is for another address', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [{ ...BARE, address: '9 Elm St, Townsville' }] }] }, false],
-    ['Contact’s own Map section has no picture', { pages: [contact([BARE])] }, true],
-    ['the only place for it is a page kept private', { pages: [contact([OWN]), { slug: 'staff', title: 'Staff', access: 'private', blocks: [BARE] }] }, false],
+    ['Contact, on every site with an address', {}, GETS],
+    ['Contact, and a Map section elsewhere', { blocks: [BARE] }, GETS],
+    ['Contact has a map of the owner’s own', { pages: [contact([OWN])] }, ''],
+    ['…and a Map section elsewhere has no picture', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [BARE] }] }, SITE_GETS],
+    ['…or it is for another address', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [{ ...BARE, address: '9 Elm St, Townsville' }] }] }, ''],
+    ['Contact’s own Map section has no picture', { pages: [contact([BARE])] }, GETS],
+    ['Contact’s own Map section is for another address', { pages: [contact([{ ...BARE, address: '9 Elm St, Townsville' }])] }, ''],
+    ['the only place for it is a page kept private', { pages: [contact([OWN]), { slug: 'staff', title: 'Staff', access: 'private', blocks: [BARE] }] }, ''],
   ];
   const no = [];
-  for (const slug of ['harbor', 'business-classic', 'restaurant-classic']) for (const [what, settings, shows] of CASES) {
-    const live = of(slug, settings, ''), draft = of(slug, settings), up = said(draft, live).join(), off = said(live, draft).join();
-    if (up !== (shows ? GETS : '') || off !== (shows ? OFF : '') || (await drawnOn(draft)) !== shows) no.push(`${slug}, ${what}: ${up || 'nothing'} / ${off || 'nothing'}`);
+  for (const slug of ['harbor', 'business-classic', 'restaurant-classic']) for (const [what, settings, says] of CASES) {
+    const live = of(slug, settings, ''), draft = of(slug, settings), up = said(draft, live).join(), off = said(live, draft).join(), on = await drawnOn(draft);
+    if (up !== says || off !== (says && OFF) || !!on.length !== !!says || on.some((at) => /contact/.test(at)) !== (says === GETS)) no.push(`${slug}, ${what}: ${up || 'nothing'} / ${off || 'nothing'} / drawn on ${on.join() || 'no page'}`);
   }
-  ok('a map the next publish puts up, or takes off, is in the list, and only when a page shows it', !no.length, no.join(' | '));
+  ok('a map the next publish puts up, or takes off, is in the list, only when a page shows it, and by name when that is Contact', !no.length, no.join(' | '));
   ok('…drawn for a new address, it says so; the same map says nothing', said(of('harbor', {}, 'themap2'), of('harbor', {})).join() === AGAIN && !said(of('harbor', {}), of('harbor', {})).length);
 }
 

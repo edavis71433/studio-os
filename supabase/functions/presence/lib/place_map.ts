@@ -15,7 +15,7 @@ import { attr } from './markdown.ts';
 /** PR 703 review S3: OpenStreetMap allows only light use, for everyone; maps are drawn at most this
  *  many an hour across every site (each is one lookup and up to 12 tiles). */
 export const MAP_DRAWS_PER_HOUR = 20;
-import { drawPlaceMap, mapKey, MAP_W, MAP_H } from './map_picture.ts';
+import { drawPlaceMap, mapKey, zipOf, MAP_W, MAP_H } from './map_picture.ts';
 
 // a lookup or a tile turned away, or with no answer, says nothing about the address: asked again after an hour (builder item 749)
 export const PLACE_MAP_RETRY_MS = 24 * 3600 * 1000, PLACE_MAP_ASK_AGAIN_MS = 3600 * 1000, PLACE_MAP_CLAIM_MS = 3 * 60 * 1000;
@@ -46,7 +46,7 @@ export function placeMapWhy(note: PlaceMapNote | null | undefined, address: stri
     drawing: 'The map of your address is being drawn. It shows the next time this page opens.',
     deleted: 'The map of your address was deleted in Files, so no map shows. Put it back from the Trash there to show it.',
     not_found: 'We couldn’t find your address on the map, so no map shows. Check it in Business details, or add your own picture to a Map section.',
-    several: 'Your address fits more than one place, so no map shows. Add North, South, East or West to the street in Business details.',
+    several: `Your address fits more than one place, so no map shows. Add ${zipOf(address) ? '' : 'its ZIP code, or '}North, South, East or West to the street${zipOf(address) ? '' : ','} in Business details.`,
   } as Record<string, string>)[state] || 'We couldn’t draw the map of your address just now. It tries again by itself.';
   return { state, line };
 }

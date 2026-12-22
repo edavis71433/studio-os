@@ -31,11 +31,12 @@ export function placeMapFor(note: unknown, loc: PlaceMapLoc): { media_id: string
   return { media_id: String(n.media_id), address };
 }
 
-/** The map drawn of the address, when a page shows it (lib/template_kit.ts): Contact does, unless its own sections
- *  hold a map, and so does a Map section with no picture of its own. For the list of changes. Pure. */
-export function placeMapShown(s: SnapshotContent['settings']): MediaRef | null {
+/** The map drawn of the address, when a page shows it (lib/template_kit.ts), and whether Contact is one: it is, unless
+ *  its own sections hold a map; so is any page with a Map section of no picture. For the list of changes. Pure. */
+export function placeMapShown(s: SnapshotContent['settings']): { image: MediaRef | null; contact: boolean } {
   const map = s?.place_map, pages = (s?.pages || []).filter((p) => p.access !== 'private');
-  const maps = (blocks: typeof pages[number]['blocks'] | undefined) => (blocks || []).flatMap((b) => (b?.type === 'map' ? [b] : []));
-  const its = [s, ...pages].flatMap((p) => maps(p?.blocks)).some((b) => !b.image && (!b.address || mapKey(b.address) === mapKey(map?.address || '')));
-  return map && (its || !pages.some((p) => companionKind(p) === 'contact' && maps(p.blocks).length)) ? map.image : null;
+  const maps = (p: { blocks?: typeof pages[number]['blocks'] } | undefined) => (p?.blocks || []).flatMap((b) => (b?.type === 'map' ? [b] : []));
+  const its = (p: Parameters<typeof maps>[0]) => maps(p).some((b) => !b.image && (!b.address || mapKey(b.address) === mapKey(map?.address || '')));
+  const contact = pages.every((p) => companionKind(p) !== 'contact' || !maps(p).length || its(p));
+  return { image: map && (contact || [s, ...pages].some(its)) ? map.image : null, contact };
 }
