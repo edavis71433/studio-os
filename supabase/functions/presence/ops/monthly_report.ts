@@ -599,7 +599,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
     safe(svc(`presence_ai_checks?site_id=eq.${site.id}&month=lte.${win.month}&select=month,asked,named,engines,results&order=month.desc&limit=2`)),
     opts.historic ? Promise.resolve(null) : safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data,fetched_at&limit=1`)),
     safe(svcCount(`presence_reviews?site_id=eq.${site.id}&status=eq.approved&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
-    safe(svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${new Date(Date.parse(win.endIso) - 40 * 86_400_000).toISOString().slice(0, 10)}&day=lt.${win.endIso.slice(0, 10)}&select=day,critical,warning,fingerprints&order=day.desc&limit=45`)),
+    safe(svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${new Date(Date.parse(win.endIso) - 40 * 86_400_000).toISOString().slice(0, 10)}&day=lt.${monthNow(win.endIso, zone)}-01&select=day,critical,warning,fingerprints&order=day.desc&limit=45`)),   // a kept day is the client's own (builder item 735)
     // builder item 380: Google's speed test runs in and just before the month (before 0530 the read fails: none)
     safe(svc(`presence_speed_scores?site_id=eq.${site.id}&measured_at=gte.${encodeURIComponent(new Date(Date.parse(win.startIso) - 31 * 86_400_000).toISOString())}&measured_at=lt.${encodeURIComponent(win.endIso)}&or=(phones.not.is.null,computers.not.is.null)&select=phones,computers,measured_at&order=measured_at.desc&limit=60`)),
   ]);

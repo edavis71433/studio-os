@@ -530,5 +530,21 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   ok('N · its clock can’t be read: visitors still see the reviews', down.status === 200 && downSays.data?.reviews?.length === 1, downSays);
 }
 
+// ═══ O · a day kept on the business's clock isn't read by a window counted on London's (the shape of review F494) ═══
+{
+  const { loadReportData, monthWindow } = await import(`${P}/ops/monthly_report.ts`);
+  const kept = (day, critical) => ({ site_id: SITE, day, critical, warning: 0, fingerprints: [], score: 90, checked_at: `${day}T09:00:00Z` });
+  const report = async (zone, month, rows) => {
+    db.reset({ presence_health_days: rows });
+    return (await at('2027-01-05T18:00:00Z', () => loadReportData({ id: SITE, client_id: CLIENT }, monthWindow(month, zone), zone))).health?.n;
+  };
+  const december = [kept('2026-12-01', 7), kept('2026-12-30', 3), kept('2026-12-31', 1), kept('2027-01-01', 9)];
+  ok('O · December’s report takes Dec 31’s check, not the next day’s, in Burbank', await report(LA, '2026-12', december) === 1, await report(LA, '2026-12', december));
+  // December ends at 1 PM in London on the 31st for a client in Sydney: the window stopped at the 30th
+  ok('O · …and in Sydney, where the month is over while it is still Dec 31 in London', await report('Australia/Sydney', '2026-12', december) === 1, await report('Australia/Sydney', '2026-12', december));
+  const october = [kept('2026-10-30', 4), kept('2026-10-31', 2), kept('2026-11-01', 8)];
+  ok('O · …and for a month whose last night the clocks go back after, in Berlin and in Burbank', await report('Europe/Berlin', '2026-10', october) === 2 && await report(LA, '2026-10', october) === 2, [await report('Europe/Berlin', '2026-10', october), await report(LA, '2026-10', october)]);
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
