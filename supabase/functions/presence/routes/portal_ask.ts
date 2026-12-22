@@ -216,9 +216,9 @@ export async function handleClientAskSend(req: Request, site: SiteRow, principal
   if (!claim || !claim.ok) return say(502, 'send_failed', 'That didn’t go through. Try again in a moment.', cors);
   if (!rows(claim).length) return json({ data: { sent: true, already: true } }, 200, cors);
   const { handleClientSupport } = await import('./client_delivery.ts');
-  const res = await handleClientSupport(new Request('https://presence.local/functions/v1/presence/client/support', { method: 'POST', body: JSON.stringify(A.sendWords(row, page)) }), site, principal, {});
-  const d = await dataOf(res);
-  if (!res.ok || !UUID_RE.test(String(d?.id || ''))) {
+  const res = await handleClientSupport(new Request('https://presence.local/functions/v1/presence/client/support', { method: 'POST', body: JSON.stringify(A.sendWords(row, page)) }), site, principal, {}).catch(() => null);   // a read that stopped it is "not sent" too: the mark comes off below
+  const d = res && await dataOf(res);
+  if (!res || !res.ok || !UUID_RE.test(String(d?.id || ''))) {
     await svc(mine, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ sent_at: null }) }).catch(() => null);   // not sent: it can be pressed again
     return say(502, 'send_failed', 'That didn’t go through. Try again, or write to your studio in Messages.', cors);
   }

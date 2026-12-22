@@ -104,7 +104,7 @@ ok('sales item 346: the connections unreadable builds nothing (who-owns-what sai
 // sales item 383: a sent invoice still waiting on a job that isn't theirs in name yet is in the pack too, and nobody else's is
 {
   const w = world(), P1 = '44444444-4444-4444-8444-444444444441', P2 = '44444444-4444-4444-8444-444444444442', J1 = '55555555-5555-4555-8555-555555555551', J2 = '55555555-5555-4555-8555-555555555552';
-  w.presence_contacts = [{ id: P1, site_id: STUDIO, client_id: CLIENT, deleted_at: null }, { id: P2, site_id: STUDIO, client_id: null, deleted_at: null }];
+  w.presence_contacts = [{ id: P1, site_id: STUDIO, client_id: CLIENT, email: 'ivy@juniper.example', deleted_at: null }, { id: P2, site_id: STUDIO, client_id: null, deleted_at: null }];
   w.presence_deals = [{ id: J1, site_id: STUDIO, contact_id: P1, converted_client_id: null, deleted_at: null }, { id: J2, site_id: STUDIO, contact_id: P2, converted_client_id: null, deleted_at: null }];
   const more = (n, deal, title) => ({ id: `iiiiiiii-0000-4000-8000-00000000000${n}`, site_id: STUDIO, customer_client_id: null, deal_id: deal, title, amount_cents: 8000, status: 'open', number: 20 + n, stripe_url: 'https://pay.example/x', first_sent_at: '2026-10-25T00:00:00Z', link_gen: 1, created_at: '2026-10-25', deleted_at: null });
   w.presence_invoices.push(more(2, J1, 'Next deposit'), more(3, J2, 'A stranger’s'));

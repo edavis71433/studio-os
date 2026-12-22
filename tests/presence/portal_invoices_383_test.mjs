@@ -23,12 +23,15 @@ const contact = (n, o) => ({ id: id('d', n), site_id: STUDIO, name: 'Person ' + 
 const deal = (n, person, o) => ({ id: id('e', n), site_id: STUDIO, title: 'Job ' + n, contact_id: person ? id('d', person) : null, converted_client_id: null, deleted_at: null, ...o });
 const inv = (n, job, o) => ({ id: id('f', n), site_id: STUDIO, deal_id: job ? id('e', job) : null, customer_client_id: null, title: 'Invoice ' + n, description: '', amount_cents: 8000, status: 'open', due_date: '2026-12-21', number: n,
   stripe_url: 'https://pay.example/' + n, first_sent_at: '2026-12-14T00:00:00Z', link_gen: 1, created_at: `2026-12-${String(10 + n).padStart(2, '0')}T00:00:00Z`, deleted_at: null, ...o });
+// who signs in: person 1 as ME, person 2 as THEM (the rule reads the email a customer signs in with)
+const signIns = [{ id: ME, name: 'Me', email: 'p1@example.com', contact_email: 'family@example.com' }, { id: THEM, name: 'Them', email: 'family2@example.com', contact_email: null }];
 const billing = async (client) => { const r = await D.handleClientBilling(new Request('https://fn.test/client/billing'), portal(client), { kind: 'client', userId: 'u', email: 'p1@example.com' }, cors); return { status: r.status, ...(await r.json()) }; };
 const names = (b) => (b.data?.invoices || []).map((i) => i.name);
 
 // ═══ the customer's own waiting invoices ═══
 {
   db.reset({
+    clients: signIns,
     presence_contacts: [contact(1, { client_id: ME })],
     presence_deals: [deal(1, 1, { converted_client_id: ME }), deal(2, 1)],
     presence_invoices: [inv(1, 1, { customer_client_id: ME, status: 'paid', paid_at: '2026-12-01T00:00:00Z' }), inv(2, 2), inv(3, 2, { due_date: '2026-12-18', amount_cents: 100 }), inv(4, 2, { first_sent_at: null, link_gen: 0, stripe_url: null })],
@@ -39,7 +42,7 @@ const names = (b) => (b.data?.invoices || []).map((i) => i.name);
   ok('3: an invoice nobody sent still isn’t the client’s to see', !names(b).includes('Invoice 4'));
 }
 {
-  db.reset({ presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)],
+  db.reset({ clients: signIns, presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)],
     presence_invoices: [inv(2, 2), inv(5, 2, { status: 'paid', paid_at: '2026-12-15T00:00:00Z', payment_for: id('f', 2), amount_cents: 2000, paid_method: 'check' })] });
   const b = await billing(ME);
   eq('4: a part payment sits under its invoice, as after Start building', [names(b), b.data.invoices[0]?.paid_so_far], [['Invoice 2'], 20]);
@@ -48,6 +51,7 @@ const names = (b) => (b.data?.invoices || []).map((i) => i.name);
 // ═══ nobody else's ═══
 {
   db.reset({
+    clients: signIns,
     presence_contacts: [
       contact(1, { client_id: ME, email: 'family@example.com', phone: '555-0100' }),
       contact(2, { client_id: THEM, email: 'family2@example.com', phone: '555-0100' }),
@@ -63,20 +67,20 @@ const names = (b) => (b.data?.invoices || []).map((i) => i.name);
 }
 {
   // an invoice in one studio pointing at a job in another never crosses over
-  db.reset({ presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(1, 1), deal(2, 1, { site_id: OTHER_STUDIO })], presence_invoices: [inv(1, 1, { site_id: OTHER_STUDIO }), inv(2, 2, { site_id: OTHER_STUDIO })] });
+  db.reset({ clients: signIns, presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(1, 1), deal(2, 1, { site_id: OTHER_STUDIO })], presence_invoices: [inv(1, 1, { site_id: OTHER_STUDIO }), inv(2, 2, { site_id: OTHER_STUDIO })] });
   eq('7: the person, the job and the invoice must be the same business’s', names(await billing(ME)), []);
 }
 
 // ═══ a read that fails is never "nothing to pay" ═══
 for (const t of ['presence_contacts', 'presence_deals']) {
-  db.reset({ presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)], presence_invoices: [inv(2, 2)] });
+  db.reset({ clients: signIns, presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)], presence_invoices: [inv(2, 2)] });
   db.fail.add(t);
   const b = await billing(ME);
   ok(`8: ${t} can’t be read: the portal is told, not shown an empty list`, b.status === 502 && b.error === 'read_failed', JSON.stringify(b).slice(0, 160));
   db.fail.clear();
 }
 {
-  db.reset({ presence_contacts: [], presence_deals: [], presence_invoices: [inv(1, null, { customer_client_id: ME })] });
+  db.reset({ clients: signIns, presence_contacts: [], presence_deals: [], presence_invoices: [inv(1, null, { customer_client_id: ME })] });
   eq('9: a customer with no person on file: as before', names(await billing(ME)), ['Invoice 1']);
 }
 
@@ -84,7 +88,7 @@ for (const t of ['presence_contacts', 'presence_deals']) {
 {
   const C = await import(`${P}/routes/commerce.ts`);
   const has = async (client) => {
-    db.reset({ presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)], presence_invoices: [inv(2, 2)], presence_sites: [{ id: id('b', 1), client_id: client, status: 'live', deleted_at: null }],
+    db.reset({ clients: signIns, presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1)], presence_invoices: [inv(2, 2)], presence_sites: [{ id: id('b', 1), client_id: client, status: 'live', deleted_at: null }],
       presence_entitlements: [{ client_id: client, product: 'presence', plan: 'presence', status: 'active', term: 'monthly' }] });
     const r = await C.handleCommerce(new Request('https://fn.test/commerce/subscription'), '/commerce/subscription', 'GET', { kind: 'client', userId: 'u', email: 'x@example.com', jwt: 'jwt-383' }, cors);
     return (await r.json()).data?.has_service_billing;

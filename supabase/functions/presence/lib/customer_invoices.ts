@@ -1,20 +1,23 @@
 // A customer's invoices that don't carry their name yet (sales item 383).
 import { svc } from './db.ts';
 import { UUID_LOWER_RE as UUID_RE } from './uuid.ts';
+import { normEmail } from './contact_email.ts';
 
 const list = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : null);
 
 /** The one rule for "this customer's deals" (sales items 383, 388): their portal, their record, the statement and End our
  *  work together all ask here, so they can't disagree. A deal is theirs when it was made into them (Start building), or, not
- *  made into anyone yet, when its person is linked to them, the way agency/overdue_sites.ts finds them. Never an email or a
- *  phone: those can be shared. The person and the deal must be the same business's, and neither removed. Newest change
- *  first, `select` beside the columns the rule reads. Null when it couldn't be read, so "none" is never a failed read. */
+ *  made into anyone yet, when its person is linked to them and has the email they sign in with. A customer can have several
+ *  people, and one signs in: another person's own work waits for Start building to say whose it is (it showed, could be paid
+ *  and could be cancelled in the wrong portal). Never an email or a phone alone: those can be shared. The person and the deal
+ *  must be the same business's, and neither removed. Newest change first, `select` beside the columns the rule reads. Null
+ *  when it couldn't be read, so "none" is never a failed read. */
 export async function dealsOfCustomer(clientId: string, o: { siteId?: string; select?: string; filter?: string } = {}): Promise<any[] | null> {
   if (!UUID_RE.test(clientId)) return [];
   const site = o.siteId ? `&site_id=eq.${o.siteId}` : '';
-  const people = list(await svc(`presence_contacts?client_id=eq.${clientId}${site}&deleted_at=is.null&select=id,site_id&limit=200`).catch(() => null));
-  if (!people) return null;
-  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id))).map((p) => [String(p.id), String(p.site_id)]));
+  const [people, signIn] = await Promise.all([svc(`presence_contacts?client_id=eq.${clientId}${site}&deleted_at=is.null&select=id,site_id,email&limit=200`).catch(() => null).then(list), signInEmails([clientId])]);
+  if (!people || !signIn) return null;
+  const siteOf = new Map(people.filter((p) => UUID_RE.test(String(p.id)) && signIn.get(clientId)?.has(normEmail(p.email))).map((p) => [String(p.id), String(p.site_id)]));
   const theirs = `converted_client_id.eq.${clientId}`;
   const who = siteOf.size ? `or=(${theirs},contact_id.in.(${[...siteOf.keys()].join(',')}))` : `converted_client_id=eq.${clientId}`;
   const cols = [...new Set(['id', 'site_id', 'contact_id', 'converted_client_id', ...(o.select || '').split(',').filter(Boolean)])].join(',');
@@ -32,9 +35,28 @@ export async function dealOfCustomer(clientId: string, dealId: string, select: s
 /** The customer a deal belongs to by the same rule: '' for nobody's, null when it couldn't be read. */
 export async function customerOfDeal(siteId: string, deal: { converted_client_id?: unknown; contact_id?: unknown }): Promise<string | null> {
   if (deal.converted_client_id) return String(deal.converted_client_id);
-  if (!UUID_RE.test(String(deal.contact_id || ''))) return '';
-  const p = list(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=client_id&limit=1`).catch(() => null));
-  return p && String(p[0]?.client_id || '');
+  const id = String(deal.contact_id || ''), whose = await customersOfPeople(siteId, [id]);
+  return whose && (whose.get(id) || '');
+}
+
+/** The same rule for many people at once: each contact's customer, one that isn't whoever signs in left out. */
+export async function customersOfPeople(siteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
+  const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
+  for (let k = 0; k < ids.length; k += 100) {
+    const people = list(await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,client_id,email&limit=100`).catch(() => null));
+    const signIn = people && await signInEmails(people.map((p) => String(p.client_id)));
+    if (!people || !signIn) return null;
+    for (const p of people) if (signIn.get(String(p.client_id))?.has(normEmail(p.email))) out.set(String(p.id), String(p.client_id));
+  }
+  return out;
+}
+
+/** The emails each customer signs in with. Null when they couldn't be read. */
+async function signInEmails(clientIds: string[]): Promise<Map<string, Set<string>> | null> {
+  const ids = [...new Set(clientIds)].filter((x) => UUID_RE.test(x));
+  if (!ids.length) return new Map();
+  const got = list(await svc(`clients?id=in.(${ids.join(',')})&select=id,email,contact_email&limit=${ids.length}`).catch(() => null));
+  return got && new Map(got.map((c) => [String(c.id), new Set([c.email, c.contact_email].map(normEmail).filter(Boolean))]));
 }
 
 /** The rows of those invoices, `select` as the caller reads its own. Null when anything couldn't be read. */

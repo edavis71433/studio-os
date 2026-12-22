@@ -219,9 +219,9 @@ const tableOf = (url) => url.replace(/^\/rest\/v1\//, '').split('?')[0];
   const reads = readsOf();
   const bReads = reads.filter((u) => [CB, SB, PB, DEAL_B, INV_B].some((x) => u.includes(x)));
   ok('walls: no database read the ask made named anything of B’s', bReads.length === 0, bReads.join(' | '));
-  // sales item 383: which of the studio's people A is, by the link alone (their ids, nothing they wrote), to find A's waiting invoices
+  // sales item 383: which of the studio's people A is (their ids, and the email A signs in with: nothing they wrote), to find A's waiting invoices
   const whoReads = reads.filter((u) => tableOf(u) === 'presence_contacts');
-  ok('walls: the studio’s contacts are asked only for the ids linked to A', whoReads.length > 0 && whoReads.every((u) => u.includes(`client_id=eq.${CA}`) && u.includes('select=id,site_id&')), whoReads.join(' | '));
+  ok('walls: the studio’s contacts are asked only for the ids linked to A', whoReads.length > 0 && whoReads.every((u) => u.includes(`client_id=eq.${CA}`) && u.includes('select=id,site_id,email&')), whoReads.join(' | '));
   const strange = [...new Set(reads.map(tableOf))].filter((t) => t !== 'presence_contacts' && !PORTAL_TABLES.has(t) && !t.startsWith('rpc/'));
   ok('walls: it read only the portal’s own tables, never messages, notes or conversations', strange.length === 0 && !reads.some((u) => /presence_(project_messages|support_messages|support_requests|crm_notes)/.test(tableOf(u))), strange.join(', '));
   ok('walls: every invoice read was A’s own', reads.filter((u) => tableOf(u) === 'presence_invoices').every((u) => u.includes(`customer_client_id=eq.${CA}`) || u.includes(`customer_client_id=is.null&deal_id=in.(${DEAL_A})`)));

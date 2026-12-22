@@ -106,6 +106,15 @@ seed(); fails('presence_service_links', 1);
 let said; try { said = await portalOffFor(mine); } catch (e) { said = isReadFailed(e) ? 'stopped' : e; }
 ok('a part the studio turned off isn’t shown because the studio couldn’t be read, nor remembered that way', said === 'stopped' && Array.isArray(await portalOffFor(mine)), said);
 
+// Sent on to the studio: the links read again after the question is marked sent, and that read fails the once
+const QA = id('4', 9);
+seed({ presence_portal_asks: [{ id: QA, client_site_id: WS, studio_site_id: STUDIO, asked_by: CUID, question: 'When does the next phase start?', answer: '', outcome: 'unknown', sent_at: null, sent_request_id: null }] }); fails('presence_service_links', 1, 1);
+const sendOn = () => run(() => ASK.handleClientAskSend(rq(`/client/ask/${QA}/send`, 'POST', {}), mine, client, QA, {}));
+r = await sendOn();
+ok('a question that didn’t go is never marked sent: it says so', again(r) && r.error === 'send_failed' && T('presence_portal_asks')[0].sent_at === null && !T('presence_support_requests').length, [r, T('presence_portal_asks')]);
+r = await sendOn();
+ok('…and the next press sends it to the studio, once', r.status === 200 && !r.data?.already && T('presence_support_requests').length === 1 && !!T('presence_portal_asks')[0].sent_at, [r, T('presence_support_requests').length]);
+
 // ═══ the studio's record of them ═══
 seed(); fails('presence_service_links', 9, 0);
 r = await run(() => CRM.handleCrmActivity(rq(`/crm/activity?client_id=${ROSA}`), 'jwt-o', site, owner, {}));
