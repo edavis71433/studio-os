@@ -93,7 +93,7 @@ table.hours td{padding:7px 0}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
 :root{--field-radius:8px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}
-form.card input:focus,form.card textarea:focus{outline:2px solid var(--steel-dark);outline-offset:1px}
+form.card input:focus,form.card textarea:focus{outline:2px solid var(--dds-ring);outline-offset:1px}
 form.card p{margin-bottom:14px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .post-list article{padding:24px 0;border-bottom:1px solid var(--line)}
@@ -113,8 +113,9 @@ footer.site h2{font-size:1.08rem;color:#fff}
 footer.site table.hours th{color:#d0d9ea}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:30px}
 .credit{margin-top:30px;padding-top:18px;border-top:1px solid rgba(255,255,255,.16);font-size:.88rem;color:#a7b6d1;display:flex;gap:14px;flex-wrap:wrap}
-:focus-visible{outline:2px solid var(--steel-dark);outline-offset:2px}
-footer.site :focus-visible,.strip :focus-visible,.annbar :focus-visible{outline-color:#b9cdea}
+:root{--dds-ring:var(--steel-dark)}
+:focus-visible{outline:2px solid var(--dds-ring);outline-offset:2px}
+footer.site,.strip,.annbar{--dds-ring:#b9cdea}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (prefers-reduced-motion:reduce){.btn,.svc{transition:none}.svc:hover{transform:none}}
 @media (max-width:860px){.hero-grid{grid-template-columns:1fr;gap:28px}}

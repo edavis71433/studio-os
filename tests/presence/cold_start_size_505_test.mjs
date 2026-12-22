@@ -96,6 +96,7 @@ console.log(`loaded at every wake: ${closure.size} files, ${(total / 1e6).toFixe
 ok('the walk reads the function (guard against an empty walk)', closure.size > 200 && closure.has(ENTRY.href) && total > 2_000_000, `${closure.size} files`);
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
 // builder item 852 (Dec 21): the store of a site's own fonts too; a site that has some needs it, or someone managing them
+LOADED_WHEN_NEEDED.push('lib/site_motion.ts', 'lib/site_ring.ts');   // builder items 940 and 981: read only for a site that has a motion, or colours of its own
 for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts']) {
   const href = new URL(`presence/${m}`, FN).href;
   ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href));

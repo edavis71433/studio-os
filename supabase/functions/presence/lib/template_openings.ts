@@ -226,7 +226,7 @@ export const OPENING_CSS: Record<OpeningKind, string> = {
 .op.op-type:not(.op-page) .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.75)}
 .op.op-type:not(.op-page) .btn.ghost:hover{background:rgba(255,255,255,.12);color:#fff;border-color:#fff}
 .op-type:not(.op-page) a{color:#fff}
-.op-type:not(.op-page) :focus-visible{outline-color:#fff}
+.op-type:not(.op-page){--dds-ring:#fff}
 .op-type:not(.op-page) .op-facts{border-top-color:rgba(255,255,255,.24)}
 .op-type:not(.op-page) .op-fact .op-lb{color:rgba(255,255,255,.85)}
 @media (max-width:860px){.op-facts{grid-template-columns:repeat(2,minmax(0,1fr))}}

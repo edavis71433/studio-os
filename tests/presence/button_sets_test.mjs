@@ -51,7 +51,7 @@ ok('nothing chosen: every file is exactly as it was', applyButtonStyles(map, {})
   ok('a page ships only its own set', BUTTON_SETS.every((s) => BUTTON_SETS.filter((o) => o !== s).every((o) => buttonStyle(s, null, c) !== buttonStyle(o, null, c))) && !each.pill.includes('\\2192') && !each.pill.includes('input:not'));
   ok('a form style alone carries no button rules', !/\.btn\{/.test(buttonStyle(null, 'soft', c)) && buttonStyle(null, 'soft', c).includes('textarea'));
   ok('form styles leave tick boxes, choices, files and buttons alone', /input:not\(\[type=checkbox\],\[type=radio\],\[type=file\],\[type=submit\],\[type=button\]/.test(buttonStyle(null, 'line', c)));
-  ok('every form style keeps a visible ring when a box has the cursor', FORM_STYLES.every((f) => buttonStyle(null, f, c).includes(':focus-visible{outline:2px solid var(--dds-bl)')));
+  ok('every form style keeps a visible ring when a box has the cursor', FORM_STYLES.every((f) => buttonStyle(null, f, c).includes(':focus-visible{outline:2px solid var(--dds-ring)')));
   const sizes = BUTTON_SETS.flatMap((s) => [null, ...FORM_STYLES].map((f) => buttonStyle(s, f, c).length));
   ok(`small: the largest set with a form style is ${Math.max(...sizes)} bytes, under 2.5 kB`, Math.max(...sizes) < 2500);
   ok('nothing chosen draws nothing', buttonStyle(null, null, c) === '');

@@ -585,7 +585,7 @@ const ctx = { esc, attr, safeHref };
   ok('zoom emits ZERO JavaScript (platform law: no <script>, no handlers)', !/<script|onclick=|onerror=/i.test(zr));
 
   // — CSS + catalog contract —
-  ok('zoom CSS shipped: :target reveal, 48px close, focus styles, reduced-motion guard', BLOCK_CSS.includes('.lb:target{display:flex}') && BLOCK_CSS.includes('.block-gallery.v-zoom .ga-zoom') && /\.lb-close\{[^}]*min-height:48px/.test(BLOCK_CSS) && BLOCK_CSS.includes('.lb a:focus-visible{outline:3px solid var(--accent)') && /@media\(prefers-reduced-motion:no-preference\)\{\.lb:target \.lb-frame\{animation/.test(BLOCK_CSS));
+  ok('zoom CSS shipped: :target reveal, 48px close, focus styles, reduced-motion guard', BLOCK_CSS.includes('.lb:target{display:flex}') && BLOCK_CSS.includes('.block-gallery.v-zoom .ga-zoom') && /\.lb-close\{[^}]*min-height:48px/.test(BLOCK_CSS) && BLOCK_CSS.includes('.lb a:focus-visible{outline:3px solid var(--dds-ring') && /@media\(prefers-reduced-motion:no-preference\)\{\.lb:target \.lb-frame\{animation/.test(BLOCK_CSS));
   ok('catalog: gallery declares the caption (repeatable text) + zoom (boolean) fields', (() => {
     const g = COMPONENTS.find((c) => c.key === 'gallery');
     const cap = g.fields.find((f) => f.key === 'caption'), z = g.fields.find((f) => f.key === 'zoom');

@@ -96,8 +96,7 @@ for (const m of MOTIONS) {
   ok('D1: every motion adds less than 2 kB to a page', adds.every((n) => n > 0 && n < 2000), adds.join(', '));
   const map = { 'index.html': page };
   ok('D2: with no motion, or one there isn’t, the pages are the very same ones', applyMotion(map, undefined) === map && applyMotion(map, '') === map && applyMotion(map, 'bounce') === map);
-  const render = read('supabase/functions/presence/lib/render.ts');
-  ok('D3: this code is read only for a site that has a motion, never at a cold start', !/^import .*site_motion/m.test(render) && /!tokens\?\.motion \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion, \{ template: snapshot\.template_slug, speed: tokens\.motion_speed, cards: tokens\.motion_cards \}\)/.test(render));
+  // that this code is read only for a site that has a motion: cold_start_size_505_test.mjs
 }
 
 console.log(`\n════ BUILDER ITEM 940: MOTION, SCALE AND ZOOM: ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

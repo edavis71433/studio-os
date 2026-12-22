@@ -29,7 +29,7 @@ import { applyHeaderScroll } from './site_header.ts';
 import { applyPhoneBar } from './phone_bar.ts';
 import { specialAsOf } from './special_dates.ts';
 import { applySiteIcon } from './site_icon.ts';
-import { applyButtonStyles } from './site_buttons.ts';
+import { applyButtonStyles, OWN_COLOURS } from './site_buttons.ts';
 import { applyLookLayer, LOOK_COLOUR_TOKENS } from './site_looks.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
@@ -254,8 +254,10 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // item 333: a ready-made look's own rules (lib/site_looks.ts), after the set's so its button
   // corners win, before the developer layer
   const buttoned = applyLookLayer(applyButtonStyles(moved, tokens, fixedColours), tokens, { fixed: fixedColours, template: snapshot.template_slug });
+  // builder item 981: a colour the studio typed itself can hide the ring round the keyboard's place; one that shows is named then
+  const ringed = fixedColours || !Object.keys(tokens || {}).some((k) => OWN_COLOURS.test(k)) ? buttoned : (await import('./site_ring.ts')).applyRing(buttoned, tokens!, snapshot.template_slug);
   // List item 124: hidden from search, every page says noindex; the owner's llms.txt is written.
-  const searched = withSearchChoices(buttoned, (snapshot.content as SnapshotContent)?.settings);
+  const searched = withSearchChoices(ringed, (snapshot.content as SnapshotContent)?.settings);
   // item 122: Call, Directions, Hours and Email along the bottom of every page on a phone, when turned on
   // (after the page's own header and footer choice, so a page that hides its footer has no bar either)
   const barred = applyPhoneBar(searched, tokens?.phone_bar, snapshot.content as SnapshotContent, tokens?.accent);
