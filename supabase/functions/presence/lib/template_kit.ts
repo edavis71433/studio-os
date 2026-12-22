@@ -23,6 +23,7 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
+import { fitHeadline } from './head_fit.ts';
 import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
@@ -797,7 +798,8 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const maps = mapsHref(c);
   const tagline = (i.tagline || '').trim();
   const headline = tagline || i.business_name;
-  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}>${esc(headline)}</h1>`;
+  const head = fitHeadline(headline, esc(headline));   // a word wider than a phone shrinks to it (builder item 968)
+  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
   const short = (i.short_description || '').trim();
   // builder item 619: a second line under it, when the site has one
   const more = (i.opening_more || '').trim();
@@ -891,9 +893,10 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const maps = mapsHref(c);
   const book = linkHref(i.booking_url || '');
   const order = linkHref(i.ordering_url || '');
+  const head = fitHeadline(i.business_name, esc(i.business_name));   // builder item 968
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
-  <h1${pr('identity.business_name')}>${esc(i.business_name)}</h1>
+  <h1${pr('identity.business_name')}${head.on}>${head.words}</h1>
   ${i.tagline ? `<p class="tagline"${pr('identity.tagline')}>${esc(i.tagline)}</p>` : ''}${(i.opening_more || '').trim() ? `
   <p class="tagline tagline-more"${pr('identity.opening_more')}>${esc((i.opening_more || '').trim())}</p>` : ''}
   <div class="cta-row">
@@ -989,7 +992,8 @@ export function endAction(c: SnapshotContent, v: IndustryVocab): string {
 function aboutBody(c: SnapshotContent, words: Words): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  return `<section class="block wrap built"><h1>About ${esc(i.business_name)}</h1>
+  const head = fitHeadline(`About ${i.business_name}`, `About ${esc(i.business_name)}`);   // builder item 968
+  return `<section class="block wrap built"><h1${head.on}>${head.words}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
 ${aboutWhere(c, words)}</section>`;
