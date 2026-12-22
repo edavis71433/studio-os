@@ -128,6 +128,19 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('item 119: the prospect’s page is told only that no website was found', r.body.data.you.no_site === true && !/"why"|"note"|whole story/.test(JSON.stringify(r.body.data)), JSON.stringify(r.body.data.you));
 }
 
+// ═══ review of this branch, 4: a website our look couldn't open is still a website: the pack tries it, and never tells them there is none ═══
+{
+  world({ presence_prospects: [{ ...prospect(P_DINER), site_health: 'unreachable' }] });
+  db.tables.tool_reports = [];
+  const wasScan = PP.packDeps.scan; PP.packDeps.scan = { fetchImpl: async () => { throw new Error('refused'); } };
+  await res(await PP.handleProspectPack(req({}), site, owner, P_DINER, cors));
+  PP.packDeps.scan = wasScan;
+  const you = packs()[0].pieces.you;
+  packs()[0].status = 'ready'; packs()[0].pieces = { you, rivals: [], ai: null };
+  const r = await res(await PP.handlePackPublic(packs()[0].token, cors));
+  ok('review 4: a site that couldn’t be opened is “not checked” to them, never “no website”', you.why !== 'no_site' && r.body.data.you.no_site === false && r.body.data.you.summary === null, JSON.stringify(you));
+}
+
 // ═══ item 119: no rivals saved yet — the studio is told, the prospect never sees a note ═══
 {
   world({ presence_prospects: [prospect(P_DINER)] });
@@ -201,6 +214,58 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   const pk = packs()[0];
   const names = JSON.stringify(pk?.pieces?.rivals || null);
   ok('354: a dentist in town and a diner in another town are never a diner’s rivals (any saved prospect filled the gap)', pk && Array.isArray(pk.pieces?.rivals) && !/Shiny Dental|Brand New Bakery/.test(names), names.slice(0, 300));
+}
+
+// ═══ sales item 253: each pack counts its looks: a count and the last time, nothing about who ═══
+{
+  const PX = await import('../../supabase/functions/presence/routes/prospects.ts');
+  const { noticeHrefFor } = await import('../../supabase/functions/presence/routes/workspace.ts');
+  const { noticeTier } = await import('../../supabase/functions/presence/lib/inbox_feed.ts');
+  const T = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+  const look = async (ua = SAFARI, t = T) => { const r = await PP.handlePackSeen(new Request(`https://fn.test/functions/v1/presence/sales/pack/${t}/seen`, { method: 'POST', headers: ua ? { 'User-Agent': ua, 'X-Forwarded-For': '203.0.113.9' } : {} }), t, cors); return r.status; };
+  const notices = () => (db.tables.presence_plan_notices || []).filter((n) => n.kind === 'pack_looked' && n.status === 'active');
+  const pack = (over = {}) => ({ id: 'p1111111-1111-4111-8111-111111111111', site_id: SITE, prospect_id: P_DINER, token: T, status: 'ready', pieces: {}, views: 0, last_viewed_at: null, ...over });
+  const list = async () => (await res(await PX.handleProspects(new Request('https://fn.test/functions/v1/presence/sales/prospects'), site, owner, cors))).body.data.find((p) => p.id === P_DINER);
+  let clock = NOW; PP.packDeps.now = () => clock;
+
+  world({ presence_pitch_packs: [pack()], presence_plan_notices: [], presence_deal_tasks: [] });
+  await look();
+  ok('253: the first look is counted, with the time', packs()[0].views === 1 && Date.parse(packs()[0].last_viewed_at) === NOW, JSON.stringify(packs()[0]));
+  ok('253: and adds one Needs you row, naming the business', notices().length === 1 && notices()[0].headline === 'Someone opened Old Diner’s preview' && !/they|prospect/i.test(notices()[0].headline) && notices()[0].client_id === OWNER && noticeTier('pack_looked') === 'needs_you', JSON.stringify(notices()));
+  ok('253: that row opens the prospect', noticeHrefFor(notices()[0]) === `/prospects.html?prospect=${P_DINER}`, noticeHrefFor(notices()[0] || { kind: 'pack_looked' }));
+  await look();
+  ok('253: a reload a moment later is the same look', packs()[0].views === 1);
+  clock += 3 * 3600_000; await look();
+  ok('253: a look later in the day is the second, and adds no second row', packs()[0].views === 2 && notices().length === 1);
+  const row = await list();
+  ok('253: the list carries the count and the last time', row.pack_views === 2 && Date.parse(row.pack_last_viewed_at) === clock, JSON.stringify(row));
+  ok('253: nothing about the visitor is kept anywhere', !/203\.0\.113|iPhone|Safari/.test(JSON.stringify(db.tables)));
+  notices()[0].status = 'dismissed'; clock += 86400_000; await look();
+  ok('253: once set aside, another look counts but doesn’t bring the row back', packs()[0].views === 3 && notices().length === 0);
+
+  for (const bot of ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Slackbot-LinkExpanding 1.0', 'Mozilla/5.0 HeadlessChrome/131.0', '']) { clock += 86400_000; await look(bot); }
+  ok('253: robots, and anything that won’t say what it is, are left out', packs()[0].views === 3);
+  world({ presence_pitch_packs: [pack({ status: 'building' })], presence_plan_notices: [] }); await look();
+  ok('253: a pack still being built counts nothing', packs()[0].views === 0);
+  ok('253: a link that isn’t one answers the same, and does nothing', (await look(SAFARI, 'f'.repeat(32))) === 200 && notices().length === 0);
+  world({ presence_pitch_packs: [pack()], presence_plan_notices: [] }); db.tables.presence_prospects[0].deleted_at = '2026-11-01T00:00:00Z'; await look();
+  ok('253: a prospect taken off the list raises nothing', notices().length === 0);
+
+  // two phones at the same moment
+  world({ presence_pitch_packs: [pack()], presence_plan_notices: [] }); await Promise.all([look(), look()]);
+  ok('253: two at the same moment are one look and one row', packs()[0].views === 1 && notices().length === 1);
+  await res(await PX.handleProspect(new Request('https://fn.test/x', { method: 'DELETE' }), site, owner, P_DINER, cors));
+  ok('253: taking the prospect off the list takes its row away', notices().length === 0);
+
+  // before APPLY-0655 there is nowhere to count
+  world({ presence_pitch_packs: [pack()], presence_plan_notices: [], presence_deal_tasks: [] });
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => /presence_pitch_packs/.test(String(url)) && /views|last_viewed_at/.test(decodeURIComponent(String(url)) + String(init.body || ''))
+    ? new Response(JSON.stringify({ code: '42703', message: 'column presence_pitch_packs.views does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } }) : real(url, init);
+  const s = await look(); const before = await list(); const pub = await PP.handlePackPublic(T, cors);
+  globalThis.fetch = real; PP.packDeps.now = () => NOW;
+  ok('253: before the database update the page and the list work, and nothing is counted', s === 200 && pub.status === 200 && !!before.pack_url && before.pack_views === 0 && notices().length === 0, JSON.stringify(before));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

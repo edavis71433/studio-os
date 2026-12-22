@@ -7,6 +7,7 @@
 // Pure, apart from reading the server's key for the fingerprints.
 import { toCsv, zipStore } from './zip_csv.ts';
 import { filesOf } from './form_files.ts';
+import { healthWord } from './first_email.ts';
 import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
 import { linkKey, linkRoots, deriveLinkKey, hmacSha256 } from '../../_shared/link_keys.ts';
 
@@ -57,6 +58,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
   ['survey_answers', 'project survey answer', 'project survey answers'],   // builder item 863
+  ['prospects', 'business on your Prospects list', 'businesses on your Prospects list'],   // builder item 871
   ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
@@ -85,6 +87,8 @@ export interface PersonCopy {
   timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; timeNotes?: any[]; invoices: any[]; agreements: any[]; signing: any[];
   /** builder item 863: their answers to "How did it go?", and each project's name */
   surveys: Array<SurveyAnswer & { project: string }>;
+  /** builder item 871: the businesses on the Prospects list that are theirs, each with its pitch pack, and the call-backs about them */
+  prospects?: any[];
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -138,6 +142,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...c.signing.map((g) => ['Signing record', s(g.doc_kind), '', 'Signed', when(g.created_at), [s(g.signer_name), g.ip ? `from ${s(g.ip)}` : ''].filter(Boolean).join(' ')]),
   ];
   const surveys = c.surveys.map((a) => { const w = surveyCells(a.message); return [when(a.at), a.project, w.rating, w.words]; });
+  const prospects = (c.prospects || []).map((p) => [s(p.business_name), s(p.phone), s(p.website), s(p.address), s(p.industry), healthWord(p.site_health, p.site_reason), day(p.site_checked_at), s(p.status), s(p.notes), p.pitch_pack ? `Made ${day(p.pitch_pack.built_at || p.pitch_pack.created_at)}` : '', day(p.created_at), p.deleted_at ? 'Taken off the list' : '']);
   const counted = (k: number, one: string, many: string) => (k ? [`  ${n(k, one, many)}`] : []);
   const who = c.name && c.name !== c.email ? `${c.name}${c.email ? ` (${c.email})` : ''}` : c.email || c.name || 'this person';
   const readme = [
@@ -152,6 +157,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(emails.length, 'email to or from them', 'emails to or from them'),
     ...counted(history.length, 'call, note or to-do about them', 'calls, notes and to-dos about them'),
     ...counted(surveys.length, 'answer to your project survey', 'answers to your project survey'),
+    ...counted(prospects.length, 'business of theirs on the Prospects list', 'businesses of theirs on the Prospects list'),
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
@@ -159,6 +165,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     '',
     'The files:',
     '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv, survey-answers.csv and records.csv open in Excel, Numbers or Google Sheets.',
+    ...(prospects.length ? ['  prospects.csv opens the same way: what you kept about their business before you worked together.'] : []),
     '  everything.json holds all of it in one file, for a computer to read.',
     '  Files they sent with a message are named in messages.csv. They are kept with the message in your Inbox.',
     '',
@@ -172,7 +179,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     if (Array.isArray(row)) return row.map(strip);
     if (!row || typeof row !== 'object') return row ?? null;
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(row)) if (!/^(site_id|ip_hash|.*_token|.*secret.*|payload|path)$/.test(k)) out[k] = strip(v);
+    for (const [k, v] of Object.entries(row)) if (!/^(site_id|ip_hash|.*_token|.*secret.*|payload|path|token)$/.test(k)) out[k] = strip(v);
     return out;
   };
   const everything = {
@@ -185,6 +192,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip), notes_on_time_logged: (c.timeNotes || []).map(strip),
     invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
     project_survey_answers: c.surveys.map(strip),
+    prospects: (c.prospects || []).map(strip),
     do_not_email: c.doNotEmail,
   };
   return [
@@ -195,6 +203,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     { name: 'emails.csv', data: enc.encode(toCsv(['When', 'Which way', 'Subject', 'Words', 'Status'], emails)) },
     { name: 'history.csv', data: enc.encode(toCsv(['When', 'What', 'Subject', 'Words'], history)) },
     { name: 'survey-answers.csv', data: enc.encode(toCsv(['Answered', 'Project', 'Rating', 'What they wrote'], surveys)) },
+    ...(prospects.length ? [{ name: 'prospects.csv', data: enc.encode(toCsv(['Business', 'Phone', 'Website', 'Address', 'Kind', 'What a look at their website found', 'Checked on', 'Status', 'Your notes', 'Pitch pack', 'Added', 'On the list'], prospects)) }] : []),   // only a studio with a Prospects list has one
     { name: 'records.csv', data: enc.encode(toCsv(['Kind', 'Title', 'Amount', 'Status', 'Date', 'Signed by'], records)) },
     { name: 'everything.json', data: enc.encode(JSON.stringify(everything, null, 2)) },
   ];

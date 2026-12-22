@@ -1481,7 +1481,8 @@ export async function loadMyTasks(siteId: string, userId: string | null, team: T
   const [dealsRead, dealTasksRead, projectTasksRead] = await Promise.all([
     read(`presence_deals?site_id=eq.${siteId}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&select=id,title,stage,next_step,next_step_at,assigned_to&order=updated_at.desc&limit=201`),
     // item 37: each to-do's owner (APPLY-0199), then the item 85 select, then the oldest
-    svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status,assigned_to'))
+    svc(tasksPath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,status,assigned_to'))   // sales item 255: the prospect (APPLY-0655)
+      .then((r) => r.ok ? r : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status,assigned_to')))
       .then((r) => r.ok ? rows(r) : svc(tasksPath('id,deal_id,contact_id,client_id,title,due_date,status')).then((r2) => r2.ok ? rows(r2) : read(tasksPath('id,deal_id,title,due_date,status'))))
       .catch(() => read(tasksPath('id,deal_id,title,due_date,status'))),
     read(`presence_tasks?site_id=eq.${siteId}&status=in.(todo,in_progress,blocked)&client_action_required=eq.false&deleted_at=is.null&select=id,project_id,title,status,due_date,assigned_to,client_action_required,sort_order&order=due_date.asc.nullslast,created_at.asc&limit=301`),   // batch B: ordered, so the cap keeps the soonest
@@ -1489,16 +1490,17 @@ export async function loadMyTasks(siteId: string, userId: string | null, team: T
   const deals = keep(dealsRead, 200), dealTasks = keep(dealTasksRead as any[], 200), projectTasks = keep(projectTasksRead, 300);
   const ids = (list: any[], k: string) => [...new Set(list.map((x) => String(x?.[k] || '')).filter((x) => UUID_RE.test(x)))];
   const dealIds = ids(dealTasks, 'deal_id'), projIds = ids(projectTasks, 'project_id');
-  const personIds = ids(dealTasks, 'contact_id'), customerIds = ids(dealTasks, 'client_id');
-  const [taskDeals, projects, people, customers] = await Promise.all([
+  const personIds = ids(dealTasks, 'contact_id'), customerIds = ids(dealTasks, 'client_id'), prospectIds = ids(dealTasks, 'prospect_id');
+  const [taskDeals, projects, people, customers, prospects] = await Promise.all([
     dealIds.length ? read(`presence_deals?id=in.(${dealIds.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,title,stage`) : Promise.resolve([]),
     projIds.length ? read(`presence_projects?id=in.(${projIds.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,status`) : Promise.resolve([]),
     personIds.length ? read(`presence_contacts?id=in.(${personIds.join(',')})&site_id=eq.${siteId}&select=id,name,email,deleted_at`) : Promise.resolve([]),
     customerIds.length ? read(`clients?id=in.(${customerIds.join(',')})&select=id,name,email`) : Promise.resolve([]),
+    prospectIds.length ? read(`presence_prospects?id=in.(${prospectIds.join(',')})&site_id=eq.${siteId}&select=id,business_name,deleted_at`) : Promise.resolve([]),
   ]);
   // item 37: with a second person on the team, My tasks is yours (a deal or to-do with no owner is the business owner's)
   const mine = team && team.ids.length > 1 ? (o: unknown) => isMine(team, o) : undefined;
-  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, mine }), partial, cut };
+  return { all: buildMyTasks({ deals, dealTasks, taskDeals, projectTasks, projects, userId, people, customers, prospects, mine }), partial, cut };
 }
 export async function handleSalesMyTasks(_req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const { all, partial, cut } = await loadMyTasks(site.id, principal.userId || null, await teamOf(principal));

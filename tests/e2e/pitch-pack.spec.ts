@@ -11,7 +11,7 @@ const saved = (over: Record<string, unknown> = {}) => ({
   id: P1, business_name: 'Old Diner', phone: '(818) 555-0101', website: 'https://old-diner.example',
   address: '2 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65,
   status: 'New', search_query: 'diners in Burbank', source: 'Google Maps', notes: null, deal_id: null,
-  created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z', health_word: 'Dated site',
+  created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z', health_word: 'Not made for phones',
   pack_status: null, pack_url: null, ...over,
 });
 
@@ -131,7 +131,7 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('.col.you')).toContainText('No website found');
     await expect(page.locator('.col').nth(1)).toContainText('Not checked this time');
     await expect(page.getByRole('heading', { name: 'About your website' })).toBeVisible();
-    await expect(page.locator('body')).toContainText('We couldn’t find a working website for Old Diner');
+    await expect(page.locator('body')).toContainText('We couldn’t find a website for Old Diner');
     await expect(page.getByRole('heading', { name: 'When people ask AI for a recommendation' })).toHaveCount(0);
     await expect(page.locator('.sub').first()).toContainText('your score beside a nearby business');
     const text = await page.locator('body').innerText();
@@ -160,6 +160,74 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     const plain = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'How fast it shows on a phone' }) });
     await expect(plain).toContainText('A page we build weighs about 30 kB');
     await expect(plain).not.toContainText('seconds to show');
+  });
+
+  // sales item 253: a look is counted after a few seconds in front of a person who scrolls or touches it, never the studio's own
+  const looks = async (page: Page, before?: () => void) => {
+    const seen: string[] = [];
+    await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
+    if (before) await page.addInitScript(before);
+    await page.clock.install();
+    await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}**`, (r) => {
+      if (r.request().method() === 'POST') { seen.push(new URL(r.request().url()).pathname.replace(/^.*\/presence/, '') + '|' + (r.request().postData() || '')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' }); }
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: PACK }) });
+    });
+    await page.goto(`/pitch.html?t=${TOKEN}`);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Old Diner');
+    return seen;
+  };
+  test('sales item 253: a real look tells the studio once, and sends nothing about the visitor', async ({ page }) => {
+    const seen = await looks(page);
+    await page.clock.runFor(60_000);
+    expect(seen).toEqual([]);   // review of this branch, 8: a mail scanner in an ordinary browser opens it and never touches it
+    await page.evaluate(() => window.scrollTo(0, 200));
+    await page.clock.runFor(5000);
+    expect(seen).toEqual([]);   // …or scrolls it by script
+    await page.dispatchEvent('body', 'touchstart');
+    await page.clock.runFor(5000);
+    expect(seen).toEqual([]);   // …or makes a touch up
+    await page.keyboard.press('PageDown');
+    await expect.poll(() => seen).toEqual([`/sales/pack/${TOKEN}/seen|`]);
+    await page.clock.runFor(60_000);
+    await page.keyboard.press('PageDown');
+    expect(seen.length).toBe(1);
+  });
+  test('sales item 253: a touch straight away waits until the page has been in front of them a few seconds', async ({ page }, testInfo) => {
+    const seen = await looks(page);
+    if (testInfo.project.use.hasTouch) await page.touchscreen.tap(20, 300); else await page.mouse.wheel(0, 200);
+    await page.clock.runFor(1500);
+    expect(seen).toEqual([]);   // closed straight away is not a look
+    await page.clock.runFor(2500);
+    await expect.poll(() => seen).toEqual([`/sales/pack/${TOKEN}/seen|`]);
+  });
+  test('sales item 253: the studio’s own look isn’t counted, signed in or on a browser it has used', async ({ page }) => {
+    const seen = await looks(page, () => localStorage.setItem('dds-studio-here', '1'));
+    await page.keyboard.press('PageDown');
+    await page.clock.runFor(10_000);
+    await page.evaluate(() => { localStorage.removeItem('dds-studio-here'); });
+    expect(seen).toEqual([]);
+  });
+  test('sales item 253: the prospect’s row says how often they looked, and marks this browser as the studio’s', async ({ page }) => {
+    await installApp(page, { api: { '/sales/prospects': { data: [
+      saved({ pack_status: 'ready', pack_url: `/pitch.html?t=${TOKEN}`, pack_views: 2, pack_last_viewed_at: '2026-12-18T20:00:00Z' }),
+      saved({ id: P2, business_name: 'Fresh Fades', pack_status: 'ready', pack_url: `/pitch.html?t=${TOKEN}`, pack_views: 0, pack_last_viewed_at: null }),
+    ] } } });
+    await page.goto('/prospects.html');
+    await expect(page.locator(`.saved-row[data-id="${P1}"]`)).toContainText('Preview opened twice');
+    await expect(page.locator(`.saved-row[data-id="${P1}"]`)).toContainText('Dec 18');
+    await expect(page.locator(`.saved-row[data-id="${P2}"]`)).not.toContainText('Preview opened');
+    expect(await page.evaluate(() => localStorage.getItem('dds-studio-here'))).toBe('1');
+  });
+
+  test('review of 255, 9: packs that couldn’t be read say so, and a row doesn’t offer to make a new one', async ({ page }) => {
+    await installApp(page, { api: { '/sales/prospects': { packs_unread: true, data: [saved({ pack_status: 'unread', pack_url: null })] } } });
+    await page.goto('/prospects.html');
+    await expect(page.getByText('We couldn’t read your pitch packs just now.')).toBeVisible();
+    const row = page.locator(`.saved-row[data-id="${P1}"]`);
+    await expect(row).toBeVisible();
+    await expect(row.locator('[data-pack]')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Read them again' }).click();
+    await expect(page.getByText('We couldn’t read your pitch packs just now.')).toBeVisible();
   });
 
   test('a dead or rebuilt link says so kindly, and what to do', async ({ page }) => {

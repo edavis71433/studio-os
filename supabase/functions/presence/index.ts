@@ -401,10 +401,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/retainer-card' && method === 'POST') return (await import('./routes/retainer_card.ts')).handleRetainerCardOpen(req, cors);
 
   // ── Pitch pack (sales item 113): PUBLIC, pre-auth, authorized by the pack's own
-  //    unguessable token (routes/pitch_pack.ts). Read-only; pitch.html renders it. ──
+  //    unguessable token (routes/pitch_pack.ts). pitch.html renders it; item 253 counts a look. ──
   {
-    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})$/);
-    if (m && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})(\/seen)?$/);
+    if (m && !m[2] && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    if (m && m[2] && method === 'POST') return (await import('./routes/pitch_pack.ts')).handlePackSeen(req, m[1], cors);
   }
 
   // ── Builder list item 176: the content form a studio sends a client — PUBLIC,
@@ -1020,7 +1021,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/convert$/);
     if (pm && method === 'POST') return px.handleProspectConvert(req, site, principal, pm[1], cors);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/draft$/);
-    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors);
+    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors, jwt);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/pack$/);   // item 113: build the next piece of the pitch pack
     if (pm && method === 'POST') return (await import('./routes/pitch_pack.ts')).handleProspectPack(req, site, principal, pm[1], cors);
   }

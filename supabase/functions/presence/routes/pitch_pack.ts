@@ -10,6 +10,7 @@
 //
 //   POST /sales/prospects/:id/pack — build the next piece (gate: edit)
 //   GET  /sales/pack/:token        — the finished pack, PUBLIC by token alone
+//   POST /sales/pack/:token/seen   — someone looked at it: a count and the time, nothing else (sales item 253)
 //
 // Rivals come from the saved prospects first (same town, has a website); with
 // a PLACES_KEY they are topped up from a Places search. A piece that can't be
@@ -38,6 +39,8 @@ import { PAGE_WEIGHT_LIMIT_KB, TYPICAL_PAGE_KB } from '../lib/page_weight.ts';
 import { townOf } from '../lib/town.ts';
 import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';
 import { packNotes } from '../lib/pitch_notes.ts';
+import { parseUA } from '../lib/visits.ts';
+import { raiseNotice } from '../lib/notice.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -223,7 +226,7 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
 
   // ONE expensive thing per request, in a fixed order
   if (!pieces.you) {
-    if (!p.website || p.site_health === 'no_website' || p.site_health === 'unreachable') {
+    if (!p.website || p.site_health === 'no_website') {   // one our look couldn't open is tried here, and is "not checked" if it won't open
       pieces.you = { name: p.business_name, domain: host(p.website) || null, summary: null, why: 'no_site' };
     } else {
       const got = await reviewFor(String(p.website), String(p.industry || ''), town, 'pitch pack: the prospect');
@@ -301,3 +304,32 @@ export async function handlePackPublic(tokenRaw: string, cors: Record<string, st
     ours: { typical_kb: TYPICAL_PAGE_KB, limit_kb: PAGE_WEIGHT_LIMIT_KB },   // builder list item 211: what a page we build weighs (a test keeps it true)
   } }, 200, cors);
 }
+
+// ── sales item 253: someone looked at it ─────────────────────────────────────
+// pitch.html calls this once the page has been in front of someone for a few seconds and they have scrolled or touched
+// it, and never from a browser the studio uses: a mail scanner opens a link in an ordinary browser too. Kept: how many times, and when last. Nothing about the visitor is read into a row, and
+// the answer is the same whether or not it counted. The first look tells the studio, as one Needs you row, which says someone opened it: who can't be known.
+const SAME_LOOK_MS = 30 * 60_000;   // a reload, or the same person coming straight back
+export async function handlePackSeen(req: Request, tokenRaw: string, cors: Record<string, string>): Promise<Response> {
+  const done = () => json({ data: {} }, 200, cors);
+  const t = clean(tokenRaw, 64), ua = req.headers.get('user-agent') || '';
+  if (!/^[0-9a-f]{24,64}$/.test(t) || !ua || parseUA(ua).bot) return done();
+  const pack = rows(await svc(`presence_pitch_packs?token=eq.${t}&status=eq.ready&select=id,site_id,prospect_id,views,last_viewed_at&limit=1`).catch(() => null) || { json: [] })[0];
+  if (!pack || !Number.isInteger(pack.views)) return done();   // not a link, or before APPLY-0655
+  if (now() - (Date.parse(String(pack.last_viewed_at || '')) || 0) < SAME_LOOK_MS) return done();
+  const [p, s] = (await Promise.all([
+    svc(`presence_prospects?id=eq.${pack.prospect_id}&site_id=eq.${pack.site_id}&deleted_at=is.null&select=id,business_name&limit=1`).catch(() => null),
+    svc(`presence_sites?id=eq.${pack.site_id}&select=client_id&limit=1`).catch(() => null),
+  ])).map((r) => rows(r || {})[0]);
+  if (!p) return done();
+  // guarded on the count as it was read: two at the same moment are one look
+  const up = await svc(`presence_pitch_packs?id=eq.${pack.id}&views=eq.${pack.views}&select=id`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ views: pack.views + 1, last_viewed_at: new Date(now()).toISOString() }) }).catch(() => null);
+  if (!up || !(up as any).ok || !rows(up)[0]) return done();
+  // one row per prospect for good: raising it again when it is there, or was set aside, does nothing
+  if (s?.client_id) await raiseNotice({ siteId: String(pack.site_id), clientId: String(s.client_id), kind: 'pack_looked', period: packLookedPeriod(String(p.id)), push: false,
+    headline: `Someone opened ${possessive(clean(p.business_name, 120) || 'a prospect')} preview`, body: 'The pitch pack you made for them was open for a few seconds, and someone scrolled or touched it. If it wasn’t you, it’s a good time to call.' });
+  return done();
+}
+const possessive = (n: string) => `${n}${/s$/i.test(n) ? '’' : '’s'}`;
+/** The notice's own key: one per prospect (routes/workspace.ts reads the prospect back out of it). */
+export const packLookedPeriod = (prospectId: string) => `pack:${prospectId}`;

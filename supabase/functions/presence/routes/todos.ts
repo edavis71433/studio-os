@@ -13,7 +13,7 @@ import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { loadMyTasks } from './sales.ts';
+import { loadMyTasks, clearDealReminders } from './sales.ts';
 import { customerOfThisStudio } from './crm.ts';
 import { isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt, type DealActivityKind } from '../crm/deal_activity.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
@@ -50,18 +50,36 @@ export async function resolveTarget(siteId: string, b: any): Promise<{ deal_id: 
 
 /** One to-do, for whoever resolveTarget found. A missing column (before APPLY-0173) is the
  *  update message, never a to-do filed against nobody. */
-export async function insertTodo(siteId: string, t: { deal_id: string | null; contact_id: string | null; client_id: string | null }, title: string, due: string | null, owner: string | null = null): Promise<{ row?: any; status?: number; message?: string }> {
+export async function insertTodo(siteId: string, t: { deal_id: string | null; contact_id: string | null; client_id: string | null }, title: string, due: string | null, owner: string | null = null, prospect: string | null = null): Promise<{ row?: any; status?: number; message?: string }> {
   const row: Record<string, unknown> = { site_id: siteId, title, due_date: due, status: 'open', deal_id: t.deal_id };
   if (t.contact_id) row.contact_id = t.contact_id;
   if (t.client_id) row.client_id = t.client_id;
   if (owner && UUID_RE.test(owner)) row.assigned_to = owner;   // item 37: whoever adds it owns it
+  if (prospect) row.prospect_id = prospect;   // sales item 255
   let ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
+  // before APPLY-0655 it saves without its prospect, as it did
+  if (!ins.ok && 'prospect_id' in row && missingInsertColumns(ins.json, ins.text, ['prospect_id']).length) { delete row.prospect_id; ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }
   // before APPLY-0199 the to-do saves without its owner
   if (!ins.ok && 'assigned_to' in row && missingInsertColumns(ins.json, ins.text, ['assigned_to']).length) { delete row.assigned_to; ins = await svc('presence_deal_tasks', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) }); }
   if (ins.ok && rows(ins)[0]) return { row: rows(ins)[0] };
   // before APPLY-0173: no contact_id or client_id column, and deal_id may not be empty
   if (!t.deal_id && (missingInsertColumns(ins.json, ins.text, ['contact_id', 'client_id']).length || /deal_id|not-null|null value/i.test(String(ins.text || JSON.stringify(ins.json || ''))))) return { status: 409, message: NEEDS_UPDATE };
   return { status: 502, message: 'That to-do didn’t save — please try again.' };
+}
+
+/** Sales item 255: the open call-back about this prospect, moved to its new day (and onto the deal, once there is
+ *  one). null when there is none to move, or before APPLY-0655; 'failed' when it couldn't be read or moved, so a
+ *  second one is never added beside it. */
+async function moveCallBack(site: SiteRow, prospectId: string, title: string, due: string | null, dealId: string | null): Promise<any | null | 'failed'> {
+  const r = await svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=eq.${prospectId}&status=eq.open&deleted_at=is.null&select=id&order=created_at.desc&limit=1`).catch(() => null);
+  if (!r || !r.ok) return r && /prospect_id/.test(String(r.text || JSON.stringify(r.json || ''))) ? null : 'failed';
+  const was = rows(r)[0];
+  if (!was) return null;
+  const up = await svc(`presence_deal_tasks?id=eq.${was.id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title, due_date: due, ...(dealId ? { deal_id: dealId } : {}) }) }).catch(() => null);
+  if (!up || !up.ok) return 'failed';
+  if (!rows(up)[0]) return null;   // ticked or deleted just now: a new one is right
+  await clearDealReminders(site.client_id, { taskIds: [String(was.id)] });   // sales item 222: its "Overdue" reminder goes
+  return rows(up)[0];
 }
 
 export async function handleSalesTasks(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -75,7 +93,8 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
     const [mine, doneR] = await Promise.all([
       loadMyTasks(site.id, principal.userId || null, team),
       // each done one's owner (0199) rides along, then the reads from before it
-      svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at,assigned_to')).then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at')))
+      svc(donePath('id,deal_id,contact_id,client_id,prospect_id,title,due_date,completed_at,assigned_to')).then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at,assigned_to')))   // sales item 255: APPLY-0655
+        .then((r) => r.ok ? r : svc(donePath('id,deal_id,contact_id,client_id,title,due_date,completed_at')))
         .then((r) => r.ok ? r : svc(donePath('id,deal_id,title,due_date,completed_at'))).catch(() => null),
     ]);
     const doneAll = doneR && doneR.ok ? rows(doneR) : [];
@@ -83,13 +102,16 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
     const done = doneAll.slice(0, 100).filter((t: any) => !team || team.ids.length < 2 || isMine(team, t.assigned_to));
     // what each done one was for, the way the open list says it
     const ids = (k: string) => [...new Set(done.map((t: any) => String(t[k] || '')).filter((x: string) => UUID_RE.test(x)))].slice(0, 100);
-    const [deals, people, customers] = await Promise.all([
+    const [deals, people, customers, prospects] = await Promise.all([
       ids('deal_id').length ? svc(`presence_deals?id=in.(${ids('deal_id').join(',')})&site_id=eq.${site.id}&select=id,title`).then(rows).catch(() => []) : Promise.resolve([]),
       ids('contact_id').length ? svc(`presence_contacts?id=in.(${ids('contact_id').join(',')})&site_id=eq.${site.id}&select=id,name,email`).then(rows).catch(() => []) : Promise.resolve([]),
       ids('client_id').length ? svc(`clients?id=in.(${ids('client_id').join(',')})&select=id,name,email`).then(rows).catch(() => []) : Promise.resolve([]),
+      ids('prospect_id').length ? svc(`presence_prospects?id=in.(${ids('prospect_id').join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,business_name`).then(rows).catch(() => []) : Promise.resolve([]),
     ]);
     const nameOf = (list: any[], id: unknown, k = 'name') => { const x = list.find((r: any) => String(r.id) === String(id)); return x ? String(x[k] || x.email || '') : ''; };
     const doneItems = done.map((t: any) => {
+      const about = !t.deal_id && !t.contact_id && !t.client_id && t.prospect_id ? nameOf(prospects, t.prospect_id, 'business_name') : '';   // sales item 255
+      if (about) return { id: t.id, title: String(t.title || 'To-do'), context: about, href: `/prospects.html?prospect=${t.prospect_id}`, completed_at: t.completed_at, due: t.due_date || null, for: 'prospect', owner: t.assigned_to ? String(t.assigned_to) : null };
       const ctx = t.deal_id ? (nameOf(deals, t.deal_id, 'title') || 'A deal') : t.contact_id ? (nameOf(people, t.contact_id) || 'A contact') : t.client_id ? (nameOf(customers, t.client_id) || 'A customer') : 'Your own to-do';
       const href = t.deal_id ? `/pipeline.html?deal=${t.deal_id}` : t.contact_id ? `/crm.html?contact=${t.contact_id}` : t.client_id ? `/crm.html?client_id=${t.client_id}` : '/todos.html';
       return { id: t.id, title: String(t.title || 'To-do'), context: ctx, href, completed_at: t.completed_at, due: t.due_date || null, for: t.deal_id ? 'deal' : t.contact_id ? 'person' : t.client_id ? 'customer' : 'me', owner: t.assigned_to ? String(t.assigned_to) : null };
@@ -103,10 +125,20 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
     const due = typeof b.due_date === 'string' && DAY_RE.test(b.due_date) ? b.due_date : null;
     const t = await resolveTarget(site.id, b);
     if ('error' in t) return json({ error: 'bad_target', message: t.error }, 422, cors);
+    // sales item 255: a call-back is about one prospect, and there is one open at a time: a new day moves it
+    let prospect: string | null = null;
+    if (b.prospect_id !== undefined) {
+      const p = UUID_RE.test(String(b.prospect_id)) ? rows(await svc(`presence_prospects?id=eq.${b.prospect_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`))[0] : null;
+      if (!p) return json({ error: 'bad_target', message: 'That prospect isn’t on your list.' }, 422, cors);
+      prospect = String(p.id);
+      const moved = await moveCallBack(site, prospect, title, due, t.deal_id);
+      if (moved === 'failed') return json({ error: 'write_failed', message: 'That to-do didn’t save. Try again in a moment.' }, 502, cors);
+      if (moved) return json({ data: { ...moved, moved: true } }, 200, cors);
+    }
     // item 37: whoever adds a to-do owns it, unless it names someone on the team
     let owner: string | null = principal.userId || null;
     if (b.assigned_to !== undefined) { const o = ownerToSet(await teamOf(principal), b.assigned_to); if (!o.ok) return json({ error: 'validation', message: 'That person isn’t on your team.' }, 422, cors); owner = o.value || principal.userId || null; }
-    const out = await insertTodo(site.id, t, title, due, owner);
+    const out = await insertTodo(site.id, t, title, due, owner, prospect);
     if (!out.row) return json({ error: out.status === 409 ? 'needs_update' : 'write_failed', message: out.message }, out.status || 502, cors);
     return json({ data: { ...out.row, for: t.deal_id ? 'deal' : t.contact_id ? 'person' : t.client_id ? 'customer' : 'me', context: t.name || 'Your own to-do' } }, 201, cors);
   }
