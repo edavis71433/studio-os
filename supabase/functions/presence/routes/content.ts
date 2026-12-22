@@ -20,7 +20,7 @@ import { REALIZED_BLOCK_TYPES, validateBlocksWithMap, type SectionMapEntry } fro
 import { componentsForIndustry } from '../lib/site_components.ts';
 import { listStarterLayouts, starterKeyFor } from '../lib/starter_layouts.ts';
 import { normalizeTags } from '../lib/search_index.ts';
-import { normalizeAuthors, normalizeCategories, scheduleProblem } from '../lib/blog.ts';
+import { normalizeAuthors, normalizeCategories, scheduleProblem, slugId } from '../lib/blog.ts';
 import { normalizeSecondLocation } from '../lib/second_location.ts';
 import { cleanSpecialDates, todayIn } from '../lib/special_dates.ts';
 import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, type PageRename } from '../lib/page_ops.ts';
@@ -332,8 +332,7 @@ async function mediaBelongs(siteId: string, mediaId: unknown): Promise<boolean> 
   return Array.isArray(r.json) && r.json.length > 0;
 }
 
-const slugify = (s: string): string =>
-  clean(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update';
+const slugify = (s: string): string => slugId(clean(s), 80) || 'update';
 
 /** Builder item 527: the words for each list the site holds a number of, and how the row counts.
  *  Updates aren't here: a new one is a draft, and the site shows the newest ones. */

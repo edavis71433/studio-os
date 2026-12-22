@@ -10,6 +10,7 @@
 // scrubbed before it can reach a field the owner sees. The model call is injected
 // (VisionFn) so the whole flow is testable with no network.
 import type { VisionFn } from '../writer/vision.ts';
+import { tidyTag } from './search_index.ts';
 
 export const SUGGEST_MAX_ALT = 120;      // alt text is short by law of good a11y
 export const SUGGEST_MAX_CAPTION = 160;  // one calm line
@@ -55,15 +56,13 @@ function cleanAlt(v: unknown): string {
   return s;
 }
 
-/** Tags: lowercase, keep letters/digits/space/hyphen, dedupe, cap the count. */
+/** Tags: tidied as a post's are (every letter stays, builder item 970), deduped, the count capped. */
 function cleanTags(v: unknown): string[] {
   const raw = Array.isArray(v) ? v : (typeof v === 'string' ? String(v).split(/[,;]/) : []);
   const seen = new Set<string>();
   const out: string[] = [];
   for (const t of raw) {
-    let tag = String(t ?? '').toLowerCase();
-    tag = tag.replace(/<[^>]*>/g, ' ').replace(/[^a-z0-9 -]+/g, ' ').replace(/\s+/g, ' ').trim();
-    tag = tag.replace(/^-+|-+$/g, '').slice(0, 30).trim();
+    const tag = tidyTag(String(t ?? '').replace(/<[^>]*>/g, ' ')).replace(/^-+|-+$/g, '').trim();
     if (tag.length < 2 || seen.has(tag)) continue;
     seen.add(tag); out.push(tag);
     if (out.length >= SUGGEST_MAX_TAGS) break;

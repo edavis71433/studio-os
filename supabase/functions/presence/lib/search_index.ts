@@ -19,6 +19,7 @@
 // search index + the RSS feed's <category> entries.
 import type { SnapshotContent } from './render_types.ts';
 import { unmarkWords } from './markdown.ts';   // builder item 477
+import { plainLetters } from '../../_shared/letters.ts';
 
 // ── The index entry: title · snippet · in-site URL · kind. Kept short (t/s/u/k)
 //    because it ships to every visitor; no PII (never phone/email/address text). ──
@@ -135,9 +136,18 @@ export function matchDocs(docs: SearchDoc[], query: string, limit = 40): SearchD
 
 // ── Tags — the single normalization gate ─────────────────────────────────────
 // Accepts an array OR a comma/newline string (the author types "events, summer").
-// lowercase · trimmed · single-spaced · [a-z0-9 & + -] only · de-duped · bounded.
+// lowercase · trimmed · single-spaced · every letter and number of any alphabet, & + - and an
+// apostrophe, anything else a space (builder item 970) · de-duped · bounded. presence-core.js
+// splitTags is the editor's copy, held to this by tests/presence/letters_970_test.mjs.
 const MAX_TAGS = 12;
 const MAX_TAG_LEN = 30;
+/** One tag as it is kept. The same letters typed two ways come out the same (NFC), every key's apostrophe is
+ *  one, and the marks Armenian puts inside a word (՛ ՜ ՞) and a picture's hidden ones leave no gap. Pure. */
+export function tidyTag(s: string): string {
+  const t = s.normalize('NFC').toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, '').replace(/['‘ʼ`´]/g, '’')
+    .replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, ' ').replace(/(^| )’+(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...t].slice(0, MAX_TAG_LEN).join('').trim();
+}
 export function normalizeTags(raw: unknown): string[] {
   let parts: string[];
   if (Array.isArray(raw)) parts = raw.map((x) => String(x ?? ''));
@@ -145,7 +155,7 @@ export function normalizeTags(raw: unknown): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LEN);
+    const t = tidyTag(p);
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= MAX_TAGS) break;
@@ -153,11 +163,11 @@ export function normalizeTags(raw: unknown): string[] {
   return out;
 }
 
-/** The distinct tags across a set of posts, sorted — the chip bar's source. */
+/** The distinct tags across a set of posts, sorted by their plain letters ("éclairs" among the e's) — the chip bar's source. */
 export function uniquePostTags(posts: Array<{ tags?: unknown }>): string[] {
-  const set = new Set<string>();
-  for (const p of posts || []) for (const t of normalizeTags(p.tags)) set.add(t);
-  return [...set].sort();
+  const at = new Map<string, string>();
+  for (const p of posts || []) for (const t of normalizeTags(p.tags)) at.set(t, plainLetters(t) + '\n' + t);
+  return [...at.keys()].sort((a, b) => (at.get(a)! < at.get(b)! ? -1 : 1));
 }
 
 // ═════════ Rendered UI (shared across every template) ═════════

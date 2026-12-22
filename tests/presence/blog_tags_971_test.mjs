@@ -3,7 +3,7 @@
 // A post's tags were written into the page with spaces between them and read back split at every
 // space, so "live music" was looked for among "live" and "music": every post went, without a word.
 // Every design's Updates page is drawn by the real renderer and its own script is run over the tag
-// row and the posts (tests/e2e/blog-tags-971.spec.ts presses the same in a real browser). Pure.
+// row and the posts (tests/e2e/visitor-words-971.spec.ts presses the same in a real browser). Pure.
 import { fullFixture, TEMPLATES } from './full_fixture.mjs';
 const { renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
 const { normalizeTags } = await import('../../supabase/functions/presence/lib/search_index.ts');

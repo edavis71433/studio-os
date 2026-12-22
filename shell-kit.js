@@ -654,6 +654,25 @@
     });
   }
   window.ddsVoidAsk = voidAsk;
+  // ── Letters without their accents (builder item 970) ─────────────────────────
+  //   ddsPlain('Nguyễn, Łukasz') → 'Nguyen, Lukasz'      ddsAddress('Niños y piñatas') → 'ninos-y-pinatas'
+  // The pages' copy of supabase/functions/_shared/letters.ts, where the rules are told;
+  // tests/presence/letters_970_test.mjs holds the two together, letter by letter.
+  var PLAIN = { 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'þ': 'th' };
+  'đdðdłløoħhŧtŋnıiəeɛeɔoɓbɗdɖdƙkƴyƶzɣgɩiʋvɠgɲnɨiʉu'.replace(/(.)(.)/g, function (_m, a, b) { PLAIN[a] = b; });
+  function plain(s) {
+    return String(s == null ? '' : s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x00-\x7f]/g, function (c) {
+      var low = c.toLowerCase(), p = PLAIN[low];
+      return !p ? c : c === low ? p : p.charAt(0).toUpperCase() + p.slice(1);
+    }).normalize('NFC');
+  }
+  function address(name, max) {
+    var words = String(name == null ? '' : name).replace(/['‘’ʼ`´]/g, '');
+    var a = plain(words).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
+    return /[a-z]/.test(a) || !/\p{L}/u.test(words) ? a.slice(0, max || 40).replace(/-$/, '') : '';
+  }
+  window.ddsPlain = plain;
+  window.ddsAddress = address;
   window.ddsConfirm = confirmBox;
   window.ddsAsk = askBox;
   window.ddsSendAsk = sendAsk;

@@ -6,6 +6,7 @@
 // forwards to portal.html?studio=<name> (_redirects). The sign-in page asks the public
 // route /public/studio/by-slug/<name>/brand, which answers the same brand as the id
 // route plus the site id, so an old link with the id keeps working as it always did.
+import { addressOf } from '../../_shared/letters.ts';
 export const SLUG_MIN = 3, SLUG_MAX = 40;
 /** Names that belong to pages, routes or the product itself, never to a studio. */
 export const SLUG_RESERVED: ReadonlySet<string> = new Set(['portal', 'studio', 'app', 'admin', 'api', 'www', 'default', 'public', 'client', 'clients', 'settings', 'help', 'login', 'signin', 'sign-in', 'studio-os', 'studioos', 'test', 'demo', 'mail', 'support', 'by-slug']);
@@ -14,8 +15,7 @@ export const SLUG_RESERVED: ReadonlySet<string> = new Set(['portal', 'studio', '
  *  starting or ending with a hyphen, never a reserved word; '' when nothing usable is left.
  *  Spaces and other marks become hyphens, so "Marlow & Co" reads as "marlow-co". Pure. */
 export function cleanSlug(v: unknown): string {
-  const s = String(v ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').slice(0, SLUG_MAX).replace(/-$/, '');
+  const s = addressOf(v, SLUG_MAX);
   if (s.length < SLUG_MIN || SLUG_RESERVED.has(s)) return '';
   return s;
 }
@@ -25,8 +25,8 @@ export const isSiteIdLike = (v: unknown): boolean => /^[0-9a-f]{8}-[0-9a-f]{4}-[
 export function slugRefusal(v: unknown): string {
   const raw = String(v ?? '').trim();
   if (!raw) return 'Type a short name, like your studio’s name.';
-  const s = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-  if (s.length < SLUG_MIN) return `A short name needs at least ${SLUG_MIN} letters or numbers.`;
+  const s = addressOf(raw, SLUG_MAX);   // read as cleanSlug reads it (item 970: "Démo" was refused without a word)
+  if (s.length < SLUG_MIN) return `A short name needs at least ${SLUG_MIN} letters from a to z, or numbers.`;
   if (SLUG_RESERVED.has(s)) return 'That name is kept for the portal itself. Choose another.';
   return '';
 }

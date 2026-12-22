@@ -154,6 +154,7 @@ jobs:
               supabase/functions/presence/lib/post_render.ts) run=true ;;
               supabase/functions/presence/lib/search_index.ts) run=true ;;
               supabase/functions/presence/lib/blog.ts) run=true ;;
+              supabase/functions/_shared/letters.ts) run=true ;;
               # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
               supabase/functions/presence/lib/forms.ts) run=true ;;
               supabase/functions/presence/lib/markdown.ts) run=true ;;

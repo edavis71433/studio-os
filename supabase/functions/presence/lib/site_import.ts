@@ -19,6 +19,7 @@
 // holds (read from its HTML with a small tag reader, no outside package); and how those words and
 // photos become this site's own sections, or a post's text. routes/site_import.ts fetches and saves.
 import { RESERVED_PAGE_SLUGS, PAGE_SLUG_RE } from './page_ops.ts';
+import { addressOf } from '../../_shared/letters.ts';
 
 export const IMPORT_BATCH = 3;          // old pages read in one press, so a request stays short
 export const PHOTOS_PER_PAGE = 6;       // photos brought in from one old page at most
@@ -241,12 +242,17 @@ export function cutWords(s: string, max: number): string {
 }
 
 // ── turning them into this site's own ─────────────────────────────────────────────────────
-const slugify = (s: string, max: number) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/g, '');
+const slugify = (s: string, max: number) => addressOf(String(s || '').replace(/&/g, ' and '), max);
+/** An old address's last part as it reads: "/ni%C3%B1os.html" is "niños", not "ni-c3-b1os" (builder item 970). */
+const lastPart = (path: string): string => {
+  const last = String(path || '').split('?')[0].split('/').filter(Boolean).pop() || '';
+  let words = last; try { words = decodeURIComponent(last); } catch { /* a % of its own: as it is */ }
+  return words.replace(/\.[a-z0-9]{1,5}$/i, '');
+};
 /** A page's address here: the old address's last part, so a link to it keeps working; one of the
  *  built-in pages' names (about, contact…) or one already taken gets "-old-site" or a number. Pure. */
 export function importedPageSlug(oldPath: string, title: string, taken: ReadonlySet<string>): string {
-  const last = String(oldPath || '').split('?')[0].split('/').filter(Boolean).pop() || '';
-  let base = slugify(last.replace(/\.[a-z0-9]{1,5}$/i, ''), SLUG_MAX) || slugify(title, SLUG_MAX) || 'page';
+  let base = slugify(lastPart(oldPath), SLUG_MAX) || slugify(title, SLUG_MAX) || 'page';
   if (RESERVED_PAGE_SLUGS.has(base)) base = `${base}-old-site`.slice(0, SLUG_MAX).replace(/-+$/, '');
   // builder item 731 (review Dec 13, L09 #4): the base cut for a number could end in a hyphen, so
   // every try ("…fee--2") broke the page-name rule and the loop never ended. The cut drops its
@@ -259,8 +265,7 @@ export function importedPageSlug(oldPath: string, title: string, taken: Readonly
 }
 /** A post's address here (/updates/<slug>/): the old address's last part, else its title. Pure. */
 export function importedPostSlug(oldPath: string, title: string, taken: ReadonlySet<string>): string {
-  const last = String(oldPath || '').split('?')[0].split('/').filter(Boolean).pop() || '';
-  const base = slugify(last.replace(/\.[a-z0-9]{1,5}$/i, ''), POST_SLUG_MAX) || slugify(title, POST_SLUG_MAX) || 'post';
+  const base = slugify(lastPart(oldPath), POST_SLUG_MAX) || slugify(title, POST_SLUG_MAX) || 'post';
   if (!taken.has(base)) return base;
   const stem = base.slice(0, POST_SLUG_MAX - 5).replace(/-+$/, '') || 'post';   // item 731: no "--2"
   for (let n = 2; n < 1000; n++) { const slug = `${stem}-${n}`; if (!taken.has(slug)) return slug; }

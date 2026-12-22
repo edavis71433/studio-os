@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=9"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -278,13 +278,13 @@ function askYes(message, opts) {
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Phase SEARCH: client-side tag parse — mirrors lib/search_index.ts normalizeTags
-// (lowercase · charset-limited · de-duped · ≤12 tags · ≤30 chars). The server
-// re-normalizes on save, so this is just a friendly local preview of the result.
+// (lowercase · every letter kept, builder item 970 · de-duped · ≤12 tags · ≤30 letters). The server
+// tidies again on save; tests/presence/letters_970_test.mjs holds the two together.
 function splitTags(raw) {
   const parts = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(/[,\n]/);
   const out = [], seen = new Set();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+    const t = [...p.normalize("NFC").toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, "").replace(/['‘ʼ`´]/g, "’").replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, " ").replace(/(^| )’+(?= |$)/g, " ").replace(/\s+/g, " ").trim()].slice(0, 30).join("").trim();
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= 12) break;
@@ -2889,7 +2889,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=3";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3733,7 +3733,7 @@ function renderFoundations(f, plans, dom) {
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
     const checkName = async () => {
-      const raw = String(ninp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");
+      const raw = window.ddsPlain(ninp.value).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");   // "Café Niños" is cafeninos.com, not cafnios.com
       const clean = (raw.includes(".") ? raw.split(".")[0] : raw).replace(/[^a-z0-9-]+/g, "").replace(/^-+|-+$/g, "");
       if (clean.length < 2) { nout.textContent = "Type a name first, like yourbusiness."; return; }
       const names = [...new Set([/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(raw) ? raw : clean + ".com", clean + ".com", clean + ".co", "get" + clean + ".com"])].slice(0, 3);

@@ -19,6 +19,7 @@ import { WRITER_SYSTEM_BASE } from './model.ts';
 import { CONTRACT_KINDS, DOCUMENT_KINDS } from './contract.ts';
 import { dropNotes, noteIn } from '../lib/owner_notes_check.ts';
 import { siteVocab, tradeWords, vocabFor } from '../lib/industry_vocab.ts';
+import { addressOf } from '../../_shared/letters.ts';
 import type { WriterRequest, WriterKind, WriterOption, WriterPayload } from './contract.ts';
 import type { ModelFn } from './model.ts';
 import type { FactSheet } from './facts.ts';
@@ -204,9 +205,9 @@ export const plainName = (n: unknown) => String(n || '').normalize('NFKD').toLow
 /** Builder item 758: a post's address from its title, numbered past any address the site has used (deleted
  *  and draft posts too: the database holds one address per post for a site, migration 0015). Pure. */
 export function freePostSlug(title: string, taken: ReadonlySet<string>): string {
-  const base = String(title || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update';
+  const base = addressOf(title, 80) || 'update';
   if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) { const s = `${base.slice(0, 80 - String(n).length - 1)}-${n}`; if (!taken.has(s)) return s; }
+  for (let n = 2; ; n++) { const s = `${addressOf(base, 79 - String(n).length)}-${n}`; if (!taken.has(s)) return s; }
 }
 
 export function composeMerged(current: SnapshotContent, payload: WriterPayload, edits: WriterPayload | null, opts: { takenSlugs?: ReadonlySet<string> } = {}): SnapshotContent {

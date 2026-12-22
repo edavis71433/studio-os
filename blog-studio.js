@@ -212,7 +212,7 @@
   function utcToZoned(iso, tz) { const p = PART(new Date(iso), tz); return { day: `${p.year}-${p.month}-${p.day}`, time: `${String(+p.hour % 24).padStart(2, "0")}:${p.minute}` }; }
   const whenWords = (iso, tz) => new Date(iso).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(",", "").replace(/ (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => ` at ${t} ${ap.toLowerCase()}`);
   const clockName = (tz) => { try { const n = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "long" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName"); return n ? n.value.replace(/ (Standard|Daylight) Time$/, " time") : tz; } catch (_) { return tz; } };
-  const slugify = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+  const slugify = (s) => window.ddsAddress(s, 80);   // shell-kit.js; "" for a title with no letters from a to z
   const initials = (name) => String(name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
 
   /* ── the screen ── */
@@ -292,7 +292,9 @@
     const queue = (patch, now) => { again = { ...(again || {}), ...patch }; label(); clearTimeout(timer); timer = setTimeout(flush, now ? 0 : 700); };
     const settle = async () => { clearTimeout(timer); await flush(); while (saving) await new Promise((r) => setTimeout(r, 60)); if (again && !failed) await flush(); };
     const grow = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
-    title.addEventListener("input", () => { grow(); queue({ title: title.value.trim() || "Untitled post" }); if (!p.published_at && !p._slugTouched) { const s = slugify(title.value); if (s) { p._slugDraft = s; const a = card.querySelector("#bsSlug"); if (a) a.value = s; } } });
+    title.addEventListener("input", () => { grow(); queue({ title: title.value.trim() || "Untitled post" }); if (!p.published_at && !p._slugTouched) { p._slugDraft = slugify(title.value); const a = card.querySelector("#bsSlug"); if (a) { a.value = p._slugDraft || p.slug || ""; card.querySelector("#bsSlugWhy").textContent = slugHint(); } } });
+    // builder item 970: a title in Armenian or Korean makes no address, so the box says to type one
+    const slugHint = () => p.published_at ? "Change it and the old address forwards to the new one, so links keep working." : title.value.trim() && !slugify(title.value) ? "The title has no letters from a to z, so type a short address here." : "Set from the title when it first goes live. You can change it here.";
     title.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); body.focus(); } });
     body.addEventListener("input", () => queue({ body_md: htmlToMd(body) }));
     body.addEventListener("paste", (e) => {
@@ -389,8 +391,8 @@ ${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p 
 <div class="bs-two"><div><label for="bsCat">Category</label><select id="bsCat"><option value="">None</option>${cats}</select><button type="button" class="bs-add" data-k="newcat">+ New category</button></div>
 <div><label for="bsAu">Written by</label><select id="bsAu"><option value="">Nobody named</option>${aus}</select><button type="button" class="bs-add" data-k="newau">+ Add an author</button></div></div>
 <div><label for="bsSum">Summary</label><textarea id="bsSum" maxlength="300" placeholder="One or two sentences about the post">${escH(sum)}</textarea><div class="bs-count" id="bsSumN"></div><p class="bs-hint">Shows on your Updates page, in Google results, and at the top of the email when you send it to your list.</p></div>
-<div><label for="bsTags">Tags</label><input type="text" id="bsTags" value="${escH((p.tags || []).join(", "))}" placeholder="events, seasonal"><p class="bs-hint">Separate with commas. Visitors can filter your Updates page by them.</p></div>
-<div><label for="bsSlug">Web address</label><input type="text" id="bsSlug" value="${escH(p._slugDraft || p.slug || "")}" spellcheck="false"><p class="bs-hint">${escH((host.origin || "") + "/updates/")}… ${p.published_at ? "Change it and the old address forwards to the new one, so links keep working." : "Set from the title when it first goes live. You can change it here."}</p></div>
+<div><label for="bsTags">Tags</label><input type="text" id="bsTags" value="${escH((p.tags || []).join(", "))}" placeholder="live music, seasonal"><p class="bs-hint">Separate with commas. Visitors can filter your Updates page by them.</p></div>
+<div><label for="bsSlug">Web address</label><input type="text" id="bsSlug" value="${escH(p._slugDraft || p.slug || "")}" spellcheck="false"><p class="bs-hint">${escH((host.origin || "") + "/updates/")}… <span id="bsSlugWhy">${slugHint()}</span></p></div>
 <label class="bs-switch"><input type="checkbox" id="bsGoogle"${p.noindex ? "" : " checked"}> Show this post on Google</label>
 ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-danger" data-k="remove">Remove post</button>`}`;
       const $c = (sel) => card.querySelector(sel);
@@ -405,7 +407,11 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       $c("#bsGoogle").addEventListener("change", (e) => queue({ noindex: !e.target.checked }, true));
       const slug = $c("#bsSlug");
       // item 300: the address is the owner's to change, before or after it went live (the server adds a forward from the old one)
-      slug.addEventListener("change", () => { const s = slugify(slug.value); slug.value = s; p._slugTouched = true; if (s && s !== p.slug) queue({ slug: s }, true); });
+      slug.addEventListener("change", () => {
+        const s = slugify(slug.value);
+        if (!s) { if (slug.value.trim()) host.toast("A web address needs letters from a to z, or numbers. This post keeps the one it has.", true); slug.value = p._slugDraft || p.slug || ""; return; }
+        slug.value = s; p._slugTouched = true; if (s !== p.slug) queue({ slug: s }, true);
+      });
       $c('[data-k="newcat"]').addEventListener("click", async () => {
         const name = await host.askText("A new category", { hint: "Like News, Recipes or Events. Each category gets its own page on your site.", ok: "Add it" });
         if (!name || !name.trim()) return;
