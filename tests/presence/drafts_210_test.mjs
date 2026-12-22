@@ -335,6 +335,18 @@ start();
   db.failMethod.clear();
   ok('B21 a proposal whose own reminder count can’t be written sends nothing, and gives the mark back', s.status === 502 && mail.out.length === 0 && !db.tables.presence_plan_notices.some((n) => n.period === `expiry:${PB}`) && !!of(await list(), 'proposal'), JSON.stringify([s.status, mail.out.length]));
 }
+// the email service said no, and then the database won't take the marks back off
+for (const [kind, table, method, nth] of [['invoice', 'presence_plan_notices', 'DELETE', 1], ['proposal', 'presence_plan_notices', 'DELETE', 1], ['proposal', 'presence_proposals', 'PATCH', 2], ['enquiry', 'presence_plan_notices', 'DELETE', 1]]) for (const lasting of [false, true]) {
+  start();
+  const d = of(await list(), kind), before = JSON.stringify([db.tables.presence_plan_notices.map((n) => n.period), rowIn('presence_proposals', PB).remind_count, rowIn('presence_proposals', PB).reminded_at]); let n = 0;
+  mail.mode = 'refused';
+  gate.before = (m, t) => { if (m === method && t === table) { n++; if (n === nth) db.failMethod.set(table, method); else if (n > nth && !lasting) db.failMethod.delete(table); } };
+  const s = await send(d?.key, d?.body);
+  gate.before = null; db.failMethod.clear();
+  const now = JSON.stringify([db.tables.presence_plan_notices.map((x) => x.period), rowIn('presence_proposals', PB).remind_count, rowIn('presence_proposals', PB).reminded_at]);
+  if (!lasting) ok(`B23 ${kind}: refused by the email service, and one hiccup taking back ${table === 'presence_proposals' ? 'the count' : 'the mark'}: it’s tried again, and really nothing changed`, n > nth && s.error === 'not_sent' && now === before, JSON.stringify([n, s.error, before, now]));
+  else ok(`B24 ${kind}: …and when ${table === 'presence_proposals' ? 'the count' : 'the mark'} won’t come off, it says so and never that nothing changed`, s.error === 'stopped' && /didn’t go out/.test(s.message || '') && /off this list now/.test(s.message || '') && !/nothing changed/i.test(s.message || ''), JSON.stringify([s.error, s.message]));
+}
 
 start();
 {

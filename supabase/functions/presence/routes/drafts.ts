@@ -317,6 +317,9 @@ async function sendDraft(req: Request, jwt: string, site: SiteRow, member: Agenc
   return asked.kind === 'enquiry' ? await sendEnquiry(c, now, body, jwt, principal, cors) : await sendDocument(c, now, body, today, principal, cors);
 }
 
+/** A write that has to land if it can: tried twice. False when it didn't. */
+const twice = async (write: () => Promise<{ ok: boolean }>): Promise<boolean> => { const go = () => write().then((r) => r.ok, () => false); return (await go()) || (await go()); };
+
 // ── the send-once marks ───────────────────────────────────────────────────────────────
 /** Marks on the ledger the automatic reminders ask, written before the email. They hold no name, address or words. */
 function marker(c: Ctx, kind: 'deal_followup' | 'lead_followup') {
@@ -328,13 +331,16 @@ function marker(c: Ctx, kind: 'deal_followup' | 'lead_followup') {
       if (r === 'created') made.push(period);
       return r;
     },
-    giveBack: async () => { if (made.length) await svc(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.${kind}&period=in.(${made.map(quoted).join(',')})`, { method: 'DELETE' }).catch(() => null); },
+    /** False when one may still be there. */
+    giveBack: async (): Promise<boolean> => !made.length || await twice(() => svc(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.${kind}&period=in.(${made.map(quoted).join(',')})`, { method: 'DELETE' })),
   };
 }
 const already = (cors: Record<string, string>) => json({ error: 'already_sent', message: 'This one just went, from another window, someone else here or an automatic reminder. Nothing was sent twice.' }, 409, cors);
 const unmarked = (cors: Record<string, string>) => json({ error: 'write_failed', message: 'We couldn’t note that this is being sent, so nothing went out. Try again in a moment.' }, 502, cors);
 const notSent = (cors: Record<string, string>) => json({ error: 'not_sent', message: 'That didn’t go out, and nothing changed. Try again in a moment.' }, 502, cors);
-const mayHaveGone = (cors: Record<string, string>) => json({ error: 'may_have_gone', message: 'The email service didn’t answer, so this may have gone. We won’t offer it again. Look for a reply before you write to them.' }, 502, cors);
+const mayHaveGone = (cors: Record<string, string>) => json({ error: 'may_have_gone', message: 'The email service didn’t answer, so this may have gone. To be safe, it’s off this list now. Look for a reply before you write to them.' }, 502, cors);
+/** It surely didn't go, but its marks wouldn't come off: every list now counts it as sent. */
+const stuck = (cors: Record<string, string>) => json({ error: 'stopped', message: 'That didn’t go out, and we couldn’t clear our own note that it did, so it’s off this list now. Write to them yourself this time.' }, 502, cors);
 const refused = (cors: Record<string, string>) => json({ error: 'stopped', message: 'Their address can’t be emailed. Nothing was sent.' }, 409, cors);
 
 /** An invoice's reminder, or a proposal's note: the words, then its own button, built from the record as it is now. */
@@ -355,31 +361,31 @@ async function sendDocument(c: Ctx, f: Case, body: string, today: string, princi
     // and the automatic reminder's own leg, so switching the recipe on later doesn't send the same thing again.
     // Taken since the record was read: that reminder just went by itself, so this one doesn't
     const had = f.claimed || [], leg = had.some((l) => l === 'after' || l === '') ? 'again' : 'after', took = await marks.take(`invremind:${id}:${leg}`);
-    if (took === 'failed' || (took === 'exists' && !had.includes(leg))) { await undo(); return took === 'failed' ? unmarked(cors) : already(cors); }
+    if (took === 'failed') return (await undo()) ? unmarked(cors) : stuck(cors);
+    if (took === 'exists' && !had.includes(leg)) { await undo(); return already(cors); }
   } else {
     // the Documents page's own count, moved on only by the press that finds it as it was (as Remind there does)
     const n = remindCount(f.row), was = Math.trunc(Number(f.row.remind_count) || 0), P = `presence_proposals?id=eq.${id}&site_id=eq.${c.site.id}`;
     const stamp = await svc(`${P}&status=eq.sent&remind_count=lt.${n + 1}${n === 0 ? '&reminded_at=is.null' : ''}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ reminded_at: new Date().toISOString(), remind_count: n + 1 }) }).catch(() => null);
-    if (!stamp || !stamp.ok || !Array.isArray(stamp.json)) { await undo(); return unmarked(cors); }
+    if (!stamp || !stamp.ok || !Array.isArray(stamp.json)) return (await undo()) ? unmarked(cors) : stuck(cors);
     if (!stamp.json.length) { await undo(); return already(cors); }
-    undo = async () => { await marks.giveBack(); await svc(`${P}&remind_count=eq.${n + 1}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: f.row.reminded_at || null, remind_count: was }) }).catch(() => null); };
+    undo = async () => { const off = await marks.giveBack(); return (await twice(() => svc(`${P}&remind_count=eq.${n + 1}`, { method: 'PATCH', body: JSON.stringify({ reminded_at: f.row.reminded_at || null, remind_count: was }) }))) && off; };
   }
 
   // an invoice reminder is about money they owe, so it goes as today's do; a proposal's note can be unsubscribed from, like its recipe's
   const result: SendResult = {};
   const sent = await sendEmail(d.to.email, d.subject, html, brand, { critical: invoice, asBusiness: true, siteId: c.site.id, result }).catch(() => false);
-  if (!sent && result.why !== 'no_answer') { await undo(); return result.why === 'suppressed' ? refused(cors) : notSent(cors); }
+  if (!sent && result.why !== 'no_answer') { const back = await undo(); return result.why === 'suppressed' ? refused(cors) : back ? notSent(cors) : stuck(cors); }
 
   // on the deal, as an email written from their record is (routes/record_email.ts)
   const at = new Date().toISOString(), said = sent ? body : `${body}\n\n(The email service didn’t answer, so this one may not have arrived.)`;
   const saved = !!dealId && await keepOnDeal(c.site.id, dealId, principal, { activity_kind: 'email', body: loggedEmailBody(d.subject, said), occurred_at: at, via: 'app', subject: d.subject });
   return sent ? went(d.to.email, saved, cors) : mayHaveGone(cors);
 }
-/** Tried twice: the email has gone, so the record must say so if it can. */
+/** The email has gone, so the record must say so if it can. */
 async function keepOnDeal(siteId: string, dealId: string, principal: Principal, detail: Record<string, unknown>): Promise<boolean> {
   const row = { deal_id: dealId, site_id: siteId, kind: 'note', actor: principal.email || principal.userId || 'system', actor_kind: principal.kind, detail };
-  const write = () => svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) }).then((r) => r.ok, () => false);
-  return (await write()) || (await write());
+  return await twice(() => svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(row) }));
 }
 const went = (to: string, saved: boolean, cors: Record<string, string>) => json({ data: { sent: true, saved, to }, message: saved ? 'Sent, and it’s on their record.' : `It went to ${to}, but we couldn’t keep a copy on their record.` }, 200, cors);
 
@@ -393,6 +399,6 @@ async function sendEnquiry(c: Ctx, f: Case, body: string, jwt: string, principal
   const r = await handleFormReply(new Request('https://studio.os/forms/reply', { method: 'POST', body: JSON.stringify({ body }) }), jwt, c.site, principal, f.id, cors, result).catch(() => null);
   if (r && r.ok) return went(f.draft!.to.email, ((await r.json().catch(() => null)) as { data?: { saved?: boolean } } | null)?.data?.saved !== false, cors);
   if (result.why === 'no_answer') return mayHaveGone(cors);
-  await marks.giveBack();
-  return result.why === 'suppressed' ? refused(cors) : notSent(cors);
+  const back = await marks.giveBack();
+  return result.why === 'suppressed' ? refused(cors) : back ? notSent(cors) : stuck(cors);
 }

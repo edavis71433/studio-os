@@ -173,7 +173,7 @@
   "status": 502,
   "body": {
    "error": "may_have_gone",
-   "message": "The email service didn’t answer, so this may have gone. We won’t offer it again. Look for a reply before you write to them."
+   "message": "The email service didn’t answer, so this may have gone. To be safe, it’s off this list now. Look for a reply before you write to them."
   }
  },
  "not_sent": {
