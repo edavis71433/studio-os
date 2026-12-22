@@ -180,3 +180,22 @@ test.describe('builder 967: every town’s pill can be seen', { tag: '@layout' }
     expect(seen.filter((s) => s.words < 4.5), 'a pill whose words don’t read').toEqual([]);
   });
 });
+
+// Safari's engine gives a box that scrolls no tab stop of its own; Chrome's does. Both must have a name.
+test.describe('builder 959: a strip that scrolls sideways can be moved with the keyboard', { tag: '@layout' }, () => {
+  test('photos as a film strip, and reviews as a strip', async ({ page }) => {
+    await designPage(page, 'atelier', [
+      { type: 'gallery', title: 'Recent work', variant: 'filmstrip', image_ids: [1, 2, 3, 4, 5, 6, 7, 8].map(photo) },
+      { type: 'reviews_wall', title: 'What customers say', variant: 'strip', max: 8 }]);
+    for (const [name, box] of [['Recent work', '.gallery'], ['What customers say', '.rw-strip']]) {
+      const strip = page.locator(box);
+      expect(await strip.evaluate((e) => e.scrollWidth - e.clientWidth), `${name} is wider than the page`).toBeGreaterThan(100);
+      for (let i = 0; i < 40 && !(await strip.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
+      await expect(strip).toBeFocused();
+      expect(await strip.evaluate((e) => getComputedStyle(e).outlineStyle), `${name} shows where the keyboard is`).not.toBe('none');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+      await expect.poll(() => strip.evaluate((e) => e.scrollLeft), `${name} moves`).toBeGreaterThan(20);
+      await expect(page.getByRole('group', { name, exact: true })).toHaveCount(1);
+    }
+  });
+});

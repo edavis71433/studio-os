@@ -60,6 +60,7 @@ nav.primary a[aria-current="page"]{color:var(--ink);border-bottom:1px solid var(
 .strip{border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:var(--soft)}
 .strip .wrap{display:flex;gap:28px;flex-wrap:wrap;justify-content:center;padding:14px 24px}
 .strip a{color:var(--accent-ink);text-decoration:none}
+.strip .em-line a{text-decoration:underline;text-underline-offset:3px}
 .open-now{font-weight:700}.open-now.yes{color:#2e6b45}.open-now.no{color:#9b3a26}
 .strip a:hover{text-decoration:underline}
 .block{padding-top:calc(64px * var(--spacing-scale,1));padding-bottom:calc(64px * var(--spacing-scale,1))}

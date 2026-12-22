@@ -90,6 +90,26 @@ for (const slug of TEMPLATES) {
   ok(`[${slug}] and are a size to read`, !small.length, small.map((l) => `${l.words}: ${l.css.computedRaw(l.e, 'font-size')}`).join(' / '));
 }
 
+// ═══ 959: a strip that scrolls sideways takes the keyboard and has a name (Safari gives neither by itself) ═══
+const PHOTOS = [1, 2, 3, 4, 5, 6].map((n) => `10000000-0000-4000-8000-00000000000${n}`);
+for (const [what, block, cls, name] of [
+  ['photos as a film strip', { type: 'gallery', title: 'Recent work', variant: 'filmstrip', image_ids: PHOTOS }, 'gallery', 'Recent work'],
+  ['a film strip with no title', { type: 'gallery', variant: 'filmstrip', image_ids: PHOTOS }, 'gallery', 'Gallery'],
+  ['a film strip whose photos open larger', { type: 'gallery', title: 'Recent work', variant: 'filmstrip', zoom: true, image_ids: PHOTOS }, 'gallery', 'Recent work'],
+  ['reviews as a strip', { type: 'reviews_wall', title: 'What customers say', variant: 'strip', max: 6 }, 'rw-strip', 'What customers say'],
+  ['photos in a grid', { type: 'gallery', title: 'Recent work', image_ids: PHOTOS }, 'gallery', null],
+  ['photos as masonry', { type: 'gallery', title: 'Recent work', variant: 'masonry', image_ids: PHOTOS }, 'gallery', null],
+  ['reviews in a grid', { type: 'reviews_wall', title: 'What customers say', max: 6 }, 'rw-grid', null]]) {
+  const a = (await draw('atelier', [block])).all.find((e) => e.classes.has(cls)).attrs;
+  ok(name ? `${what}: a tab stop named “${name}”` : `${what}: nothing scrolls, so no tab stop`, name ? a.tabindex === '0' && a.role === 'group' && a['aria-label'] === name : !('tabindex' in a) && !('role' in a), JSON.stringify(a));
+}
+// The number in a trade's same-day sentence is a link in the middle of other words.
+for (const slug of TEMPLATES) {
+  const page = await drawn(slug, [], undefined, { width: 1280, height: 900 }, { emergency_line: 'Burst pipe? Call (818) 555-0199, day or night' });
+  const link = page.all.find((e) => e.tag === 'a' && inside(e, 'em-line')), line = ['text-decoration', 'text-decoration-line'].map((p) => page.css.computedRaw(link, p)).find(Boolean) ?? 'underline';
+  ok(`[${slug}] the number in the same-day sentence is underlined, not told by its colour alone`, textOf(link) === '(818) 555-0199' && /underline/.test(line), line);
+}
+
 const bad = results.filter((r) => !r).length;
 console.log(`\n${results.length - bad}/${results.length} passed`);
 if (bad) Deno.exit(1);

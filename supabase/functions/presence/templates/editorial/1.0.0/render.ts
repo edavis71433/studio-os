@@ -54,6 +54,7 @@ nav.primary a[aria-current="page"]{color:var(--accent)}
 .strip{border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:var(--soft)}
 .strip .wrap{display:flex;gap:26px;flex-wrap:wrap;justify-content:center;padding:14px 26px}
 .strip a{color:var(--accent);text-decoration:none}
+.strip .em-line a{text-decoration:underline;text-underline-offset:3px}
 .open-now{font-weight:700}.open-now.yes{color:#2e6b45}.open-now.no{color:#9b3a26}
 .block{padding-top:calc(62px * var(--spacing-scale,1));padding-bottom:calc(62px * var(--spacing-scale,1))}
 .block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:56px;border-top:2px solid var(--accent);margin:0 0 18px}

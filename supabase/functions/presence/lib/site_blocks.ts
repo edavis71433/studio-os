@@ -1427,6 +1427,9 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
   const m = /^\s*([$£€]?)\s?(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*$/.exec(String(p ?? ''));
   return m ? { price: m[2].replace(/,/g, '') + (m[3] || ''), priceCurrency: PRICE_CURRENCY[m[1]] || 'USD' } : undefined;
 }
+/** Builder item 959: what a strip that scrolls sideways needs to be moved with the keyboard: a tab stop, as Safari gives
+ *  a box that scrolls none of its own, and a name to be read out when the keyboard lands on it (the slideshow has both). */
+const stripKeys = (name: string, attr: (s: string) => string): string => ` tabindex="0" role="group" aria-label="${attr(name)}"`;
 /** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
  *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
 const figureEms = (v: string): number => {
@@ -1935,6 +1938,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         // only the section's .v-<variant> class changes (rules in BLOCK_CSS);
         // the default ('grid') emits no class → byte-identical markup.
         const vg = b.variant === 'masonry' ? ' v-masonry' : b.variant === 'filmstrip' ? ' v-filmstrip' : '';
+        const keys = b.variant === 'filmstrip' ? stripKeys(b.title || 'Gallery', attr) : '';
         // Wave-2 G18 (DM-11): per-image captions + the opt-in ZERO-JS tap-to-zoom
         // lightbox. `zoom` is a FIELD, not a variant, so it composes with every
         // layout (grid/masonry/filmstrip). Absent (every existing site) → the
@@ -1972,9 +1976,9 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
               (n > 1 ? `<span class="lb-count">${i + 1} / ${n}</span><a class="lb-prev" href="#${gid}-${prev}" aria-label="Previous image">‹</a><a class="lb-next" href="#${gid}-${next}" aria-label="Next image">›</a>` : '') +
               `</figure>`;
           }).join('');
-          html = `<section class="block wrap block-gallery${vg} v-zoom">${h2(b.title, 'Gallery', 'title')}<div class="gallery" id="${gid}">${thumbs}</div>${overlays}</section>`;
+          html = `<section class="block wrap block-gallery${vg} v-zoom">${h2(b.title, 'Gallery', 'title')}<div class="gallery" id="${gid}"${keys}>${thumbs}</div>${overlays}</section>`;
         } else {
-          html = `<section class="block wrap block-gallery${vg}">${h2(b.title, 'Gallery', 'title')}<div class="gallery">${b.images.map((m, i) =>
+          html = `<section class="block wrap block-gallery${vg}">${h2(b.title, 'Gallery', 'title')}<div class="gallery"${keys}>${b.images.map((m, i) =>
             `<figure class="ga">${blockImg(m, esc, attr, '(max-width:640px) 50vw, 320px')}${capOf(m, i) ? `<figcaption${dds(`captions.${i}`)}>${esc(capOf(m, i))}</figcaption>` : ''}</figure>`).join('')}</div></section>`;
         }
         // item 554: a Follow button under the photos, to the business's own profile, when the gallery has one
@@ -2271,7 +2275,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           }).join('');
           html = `<section class="block alt block-reviews-wall v-quotes"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-quotes">${quotes}</div></div></section>`;
         } else if (b.variant === 'strip') {
-          html = `<section class="block alt block-reviews-wall v-strip"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-strip">${cards}</div></div></section>`;
+          html = `<section class="block alt block-reviews-wall v-strip"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-strip"${stripKeys(b.title || 'Reviews', attr)}>${cards}</div></div></section>`;
         } else {
           html = `<section class="block alt block-reviews-wall"><div class="wrap"><div class="rw-head">${h2(b.title, 'Reviews', 'title')}${summary}</div><div class="rw-grid">${cards}</div></div></section>`;
         }
