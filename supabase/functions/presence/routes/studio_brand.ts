@@ -29,7 +29,8 @@ async function namedBrandOf(siteId: string) {
   // item 179: a studio that never filled in Business details still has a name, the one
   // on its account. Its clients see that, never the platform's.
   const named = b.name !== EMAIL_BRAND_DEFAULT.name;
-  return { b, name: named ? b.name : (await accountNameOf(siteId)) || b.name };
+  const name = named ? b.name : (await accountNameOf(siteId)) || b.name;
+  return { b, name };
 }
 
 /** Builder item 774: whose page this is, for a page opened from an email (join, review, intake,
