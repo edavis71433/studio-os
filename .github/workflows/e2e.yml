@@ -158,6 +158,11 @@ jobs:
               supabase/functions/presence/lib/popup.ts) run=true ;;
               supabase/functions/presence/lib/industry_vocab.ts) run=true ;;
               supabase/functions/presence/lib/own_fonts.ts) run=true ;;
+              # editor-slips-dec-21.spec.ts answers the editor with the real publish list, the first of these, which reaches the rest (builder item 889).
+              supabase/functions/presence/lib/diff.ts) run=true ;;
+              supabase/functions/presence/lib/section_changes.ts) run=true ;;
+              supabase/functions/presence/lib/section_words.ts) run=true ;;
+              supabase/functions/presence/lib/page_access.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;
