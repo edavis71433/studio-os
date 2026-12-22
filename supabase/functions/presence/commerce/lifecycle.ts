@@ -2374,7 +2374,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       if (!fresh) continue;
       if (!email) continue;
       let sent = false;
-      const sendResult: { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service' } = {};
+      const sendResult: SendResult = {};
       try {
         // The deal's ONE link (a `flow` token, benchmark 2026-10 item 5): the same
         // page the send email pointed at — proposal, agreement and deposit in order.
@@ -2391,12 +2391,15 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
         // Sales item 350 (review L03 #3b): the email is waited for, and counts only once it left. It was started
         // and counted at once, so a bounce or an outage still read "we sent the client one gentle reminder" and
         // spent the one reminder the document ever gets (invoice reminders were fixed for this in sales item 118)
-        sent = await sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true, result: sendResult }).catch(() => false);
+        sent = await sendEmail(email, `Still there for you — ${doc.title || `your ${what}`}`, `<p>${line}</p><p class="cta">${btn}</p>${REPLY_LINE}`, brand, { siteId: doc.site_id, asBusiness: true, result: sendResult, key: `remind-${doc.id}` }).catch(() => false);
       } catch { sent = false; }
-      if (sent) { reminded++; continue; }
+      // sales item 422: every try goes under one key, so a second one is refused as "sent before" when the first got there after all
+      const came = (await import('../lib/goes_by_itself.ts')).becameOf(sent, sendResult);
+      if (came === 'sent') { reminded++; continue; }
       // PR 712 review M3: tried again only when the mail service surely refused it. One whose answer never came may have
       // gone (a second could reach the client), so its mark stays; an address that refuses our email gives up at once
-      if (sendResult.why === 'service') await docReminderMissed(clientId, doc, what);
+      if (sendResult.why === 'no_answer') await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(`remind:${doc.id}`)}`, { method: 'PATCH', body: JSON.stringify({ headline: `Reminder may have gone — ${doc.title || `the ${what}`}`, body: 'The email service gave no clear answer, so it may have reached them. It isn’t tried again, so they never get it twice.' }) }).catch(() => null);
+      else if (sendResult.why === 'service') await docReminderMissed(clientId, doc, what);
       else if (sendResult.why === 'suppressed') await docReminderMissed(clientId, doc, what, true);
     }
   }

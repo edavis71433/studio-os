@@ -125,6 +125,13 @@ try {
   at('2026-12-26T18:00:00Z'); r = await agreement();
   ok('…and the second, a week later, is another email', r.status === 200 && got.length === 2 && got[0].key !== got[1].key, [r, got.map((g) => g.key)]);
 
+  // ═══ the hourly job's one reminder about a document: a failed one is tried again an hour later, with a fresh link in it ═══
+  for (const [what, m, later] of [...LOST, ...NEVER.filter(([, n]) => !n.silent)].map(([w, n]) => [w, n, n]).concat([['the service took it, answered 500, and was well an hour later', { status: 500 }, {}]])) {
+    seed(); const papers = async (hour) => { at(`2026-12-18T${17 + hour}:00:00Z`); await quiet(() => LC.runSalesDocReminders(20)); stamp(); };
+    mode = m; await papers(0); mode = later; await papers(1); await papers(2); mode = {}; await papers(3);
+    const line = T('presence_plan_notices').find((n) => n.period === `remind:${DOC}`)?.headline || '', told = T('presence_plan_notices').find((n) => n.period === `remindfail:${DOC}`)?.headline || '';
+    ok(`the hourly reminder about a document, ${what}: one email at most, and it isn’t called unsent when it went`, m.took === false ? got.length === 0 && /didn’t send/.test(told) : got.length === 1 && line === `Reminder ${m.silent || [502, 504].includes(m.status) ? 'may have gone' : 'sent'} — Service agreement` && !told, [got.length, line, told]);
+  }
   // ═══ a reply from the Inbox ═══
   for (const [what, m] of [...LOST, ...NEVER]) {
     seed(); mode = m; const first = await reply(); mode = {}; const kept = replies(), status = T('presence_form_submissions')[0].status, then = await reply(), all = replies();

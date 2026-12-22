@@ -254,7 +254,7 @@ async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): 
     const f = proposalCase(d as never, {
       replaced: !!replaced, deal: !deal || deal.deleted_at ? 'gone' : deal.stage === 'lost' ? 'lost' : deal.stage === 'won' && !yes ? 'won' : 'open',
       reminded: { count: remindCount(d), at: d.reminded_at || null, next_at: nextRemindAt(d), may: canRemind('proposal', d, nowIso, deal?.stage, replaced) },
-      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder sent/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), ...(ours(expiry) ? { unsure: unsure(expiry) } : { unsure: true, auto: true, says: claimSays(expiry.headline) }) } : null,
+      touch: who.touch(d.deal_id), auto_note: { spent: !!note, at: note && /^Reminder (sent|may have gone)/.test(String(note.headline || '')) ? String(note.created_at) : null }, expiry: expiry ? { at: String(expiry.created_at), ...(ours(expiry) ? { unsure: unsure(expiry) } : { unsure: true, auto: true, says: claimSays(expiry.headline) }) } : null,
       last_day: lastDays.get(who.customer(deal)) || null,
     }, who.person(deal), c.business, c.auto.quote_expiry_reminders, day);
     return { ...f, row: d, deal };
