@@ -64,7 +64,8 @@ async function saidBeside(page: Page, box: Locator, words: string) {
   expect(await box.getAttribute('aria-describedby')).toContain((await note.getAttribute('id'))!);
   const [b, n] = [(await box.boundingBox())!, (await note.boundingBox())!];
   expect(n.y, 'under the box').toBeGreaterThanOrEqual(b.y + b.height - 1);
-  expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(64);
+  expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(24);
+  if (await box.evaluate((e) => e === document.activeElement)) expect(await note.evaluate((e) => { const r = e.getBoundingClientRect(), at = document.elementFromPoint(r.left + 4, r.bottom - 4); return !!at && e.contains(at); }), 'all of it on the screen').toBe(true);
   return note;
 }
 /** Each of `wrong` is said beside the box with the keyboard there and nothing sent; then `right` goes as it was typed. */
@@ -176,6 +177,12 @@ test.describe('a proposal on its page', () => {
 });
 
 test.describe('the pipeline', () => {
+  test('a value changed in the table: what isn’t one amount is said right under the box, above Save, on a phone too', async ({ page }) => {
+    const sent = await sales(page, '/pipeline.html');
+    await page.locator('#viewTable').click();
+    await page.locator('#table [data-cedit="value"]').first().click();
+    await saidThenSent(page, sent, page.locator('#table form.ced input').first(), page.locator('#table .ced-save'), 'PATCH /sales/deals/:id', { expected_value_cents: 120000 }, { words: NONE });
+  });
   test('New deal: “5k” is $5,000, and what isn’t one amount is said before anybody is saved', async ({ page }) => {
     const sent = await sales(page, '/pipeline.html');
     await page.locator('#newDeal').click();
@@ -212,7 +219,7 @@ test.describe('the pipeline', () => {
     await page.locator('#csvZone').getByRole('button', { name: 'Import 4' }).click();
     await expect.poll(() => sent.length).toBe(4);
     expect(Object.fromEntries(sent.map((s) => [s.body.title, s.body.expected_value_cents || 0]))).toEqual({ 'Website rebuild': 0, 'Logo refresh': 240000, 'Big one': 0, Menu: 120050 });
-    await expect(page.locator('.dds-toast', { hasText: '2 came in without a value, because the file’s cell wasn’t one amount up to $1,000,000' })).toBeVisible();
+    await expect(page.locator('.dds-toast.has-act')).toContainText('2 came in without a value, because the file’s cell wasn’t one amount up to $1,000,000. Wrong file? Undo takes');   // the note on top
   });
 
   test('a deal’s own value', async ({ page }) => {
@@ -436,6 +443,7 @@ test.describe('+ Create', () => {
     await page.locator((page.viewportSize()?.width || 0) < 761 ? '#dds-mbar-create' : '#dds-create').click();
     await dlg(page).locator('.cr-item', { hasText: label }).click();
     await expect(dlg(page).locator('#dds-cr-title')).toHaveText(label);
+    await expect(dlg(page).locator('#cr-title, #cr-who').first()).toBeFocused();   // the form puts the keyboard there as it opens
     return sent;
   }
   test('a new deal’s value', async ({ page }) => {
