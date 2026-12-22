@@ -2467,6 +2467,14 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // on the deal, a deposit included, comes off first. It used to bill the whole
   // total again, or quietly re-send an older open invoice instead.
   let fromProposal: { total_cents: number; billed_cents: number; left_cents: number; back_cents?: number; at_stake_cents?: number } | null = null;
+  // sales item 176: costs paid for this customer that are waiting for the next invoice ride on it as lines. Sales item
+  // 380: every amount this route offers has them in it already, and a yes to an offer sends the same form again with the
+  // number it showed (expect_cents), never as an amount: that added the costs a second time ($518.00 offered, $536.00 billed)
+  const { unbilledCosts, costLines } = await import('./costs.ts');
+  const costs = b.add_costs === false ? [] : await unbilledCosts(site.id, dealId);
+  const costCents = costs.reduce((n, c) => n + c.amount_cents, 0);
+  const seen = Number.isFinite(Number(b.expect_cents)) && Number(b.expect_cents) > 0 ? Math.trunc(Number(b.expect_cents)) : null;
+  if (b.force === true && costCents && seen === null) return json({ error: 'reload', message: `This page is from before an update, so nothing was sent: ${usd2(costCents)} in costs is waiting and would be billed twice. Reload the page, then press + Invoice again.` }, 409, cors);
   let lines: Array<{ label: string; qty: number; amount_cents: number }> | null = null;   // sales item 81
   if (amountCents === null && !typed) {
     // sales item 371: what was agreed is every accepted proposal on the deal (lib/sales_lifecycle.ts agreedProposals,
@@ -2490,7 +2498,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       // is sometimes a discount); a page that didn't name it is told here, before anything is saved
       if ((fromProposal.back_cents || 0) > 0 && b.money_back_seen !== true) {
         const words = moneyBackWords(rows(ir), rows(back), await studioZone(site.id).catch(() => ''));
-        return json({ error: 'money_went_back', amount_cents: amountCents, back_cents: fromProposal.back_cents, message: words.join(' ') }, 409, cors);
+        return json({ error: 'money_went_back', amount_cents: amountCents + costCents, back_cents: fromProposal.back_cents, message: words.join(' ') + (costCents ? ` The ${usd2(costCents)} in costs waiting goes with it.` : '') }, 409, cors);
       }
       // sales item 81: the invoice carries the proposal's lines, and what was billed before
       // comes off by name ("Less deposit #0012"); a part payment counts with its invoice, and
@@ -2517,14 +2525,13 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     lines = c.lines;
   }
   if (!amountCents || amountCents < 50) return json({ error: 'validation', message: 'Enter an amount to invoice (or accept a proposal first).' }, 422, cors);
-  // sales item 176: costs paid for this customer that are waiting for the next invoice ride on it as lines
-  const { unbilledCosts, costLines } = await import('./costs.ts');
-  const costs = b.add_costs === false ? [] : await unbilledCosts(site.id, dealId);
   if (costs.length) {
     const base = lines && lines.length ? lines : [{ label: clean(b.title, 200) || (b.purpose === 'deposit' ? 'Deposit' : 'Invoice'), qty: 1, amount_cents: amountCents }];
     lines = [...base, ...costLines(costs)];
-    amountCents += costs.reduce((n, c) => n + c.amount_cents, 0);
+    amountCents += costCents;
   }
+  // sales item 380: the number they said yes to, or nothing
+  if (seen !== null && seen !== amountCents) return json({ error: 'amount_changed', amount_cents: amountCents, message: `This would bill ${usd2(amountCents)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
   if (amountCents > 100000000) return json({ error: 'validation', message: 'That amount is over $1,000,000 — double-check it and try again.' }, 422, cors);
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // what's left after a deposit reads as the balance it is
@@ -2560,8 +2567,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       if (rode > 0 && Math.round(Number(inv.amount_cents) || 0) === amountCents + rode) { decision = 'repair'; amountCents = Math.round(Number(inv.amount_cents) || 0); }
     }
     if (decision === 'mismatch') {
-      const wanted = fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents)}.` : '';
-      return json({ error: 'amount_mismatch', open_invoice: inv, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal ? usd2(amountCents) : 'the new amount'}.` }, 409, cors);
+      const wanted = (fromProposal ? ` What’s left of the accepted proposal is ${usd2(amountCents - costCents)}.` : '') + (costCents ? ` The ${usd2(costCents)} in costs waiting goes with it.` : '');
+      return json({ error: 'amount_mismatch', open_invoice: inv, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal.${wanted} Resend that one, or send another for ${fromProposal || costCents ? usd2(amountCents) : 'the new amount'}.` }, 409, cors);
     }
     if (decision === 'ask') return json({ error: 'already_open', open_invoice: inv, amount_cents: amountCents, message: `There's already an open ${what} for ${usd2(inv.amount_cents)} on this deal, and it was sent. Resend that one, or send another.` }, 409, cors);
   }

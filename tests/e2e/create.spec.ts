@@ -521,7 +521,7 @@ test.describe('+ Create', () => {
   test('an open invoice for a different amount: it says so, and offers to send a second one beside it', async ({ page }) => {
     await installApp(page, { api: FIXTURES });
     const calls = await salesServer(page, { invoice: (body, n) => n === 1
-      ? { status: 409, json: { error: 'amount_mismatch', message: 'There’s an open $2,500 invoice on this deal.' } }
+      ? { status: 409, json: { error: 'amount_mismatch', amount_cents: 51800, message: 'There’s an open $2,500 invoice on this deal.' } }
       : { status: 201, json: { data: { id: 'inv-3' }, url: 'https://pay.example/inv-3', emailed: true, reused: false, amount_cents: body.amount_cents } } });
     await page.goto('/agency.html');
     await openForm(page, 'Send an invoice');
@@ -535,6 +535,7 @@ test.describe('+ Create', () => {
     const sent = calls.filter((c) => c.path.endsWith('/invoice')).map((c) => c.body || {});
     expect(sent.map((b) => b.force)).toEqual([undefined, true]);                           // only the yes sends one beside it
     expect(sent.map((b) => b.amount_cents)).toEqual([50000, 50000]);
+    expect(sent.map((b) => b.expect_cents)).toEqual([undefined, 51800]);   // sales item 380: an $18 cost waiting is in the number it says yes to
   });
 
   test('Pipeline catches up after a create, quietly', async ({ page }) => {
