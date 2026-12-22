@@ -7,6 +7,7 @@
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { buildBusinessMemory, type BusinessMemory } from '../lib/business_memory.ts';
+import { standingNotes } from '../lib/unfinished.ts';
 
 export interface Grounding {
   businessName: string;
@@ -56,7 +57,7 @@ export async function buildGrounding(site: SiteRow): Promise<Grounding> {
   const businessMemory = await loadBusinessMemory(site).catch(() => undefined);
 
   const momentsQ = await svc(`presence_moments?site_id=eq.${site.id}&status=eq.active&select=id,moment_key,moment_type,headline,summary,tone,supporting_recommendation_ids&order=importance.desc&limit=3`);
-  const moments = (momentsQ.json ?? []).map((m: Record<string, unknown>) => ({
+  const moments = (await standingNotes(site, (momentsQ.json ?? []) as Array<Record<string, unknown>>)).map((m) => ({   // builder item 914: it told a site nobody could publish yet to publish
     id: m.id, key: m.moment_key, moment_type: m.moment_type, headline: m.headline,
     summary: m.summary, tone: m.tone,
     supporting_recommendation_ids: Array.isArray(m.supporting_recommendation_ids) ? m.supporting_recommendation_ids : [],

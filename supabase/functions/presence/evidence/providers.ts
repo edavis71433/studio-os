@@ -172,7 +172,7 @@ export const PROVIDERS: Provider[] = [
       const d = daysBetween(i.now, i.lastLiveAt);
       if (d >= 90) emit('freshness.publish_stale', 'ledger', '', { days: d, last: i.lastLiveAt.slice(0, 10), threshold: 90 });
     }
-    if (i.unpublishedChangeEvents > 0 && i.oldestUnpublishedChangeAt) {
+    if (i.everPublished && i.unpublishedChangeEvents > 0 && i.oldestUnpublishedChangeAt) {   // builder item 914: a site never published has a draft, not changes waiting
       const d = daysBetween(i.now, i.oldestUnpublishedChangeAt);
       if (d >= 14) emit('freshness.draft_idle', 'ledger', '', { count: i.unpublishedChangeEvents, days: d, oldest: i.oldestUnpublishedChangeAt.slice(0, 10) });
     }
