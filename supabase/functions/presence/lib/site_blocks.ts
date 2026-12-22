@@ -1019,12 +1019,14 @@ export function wordsCut(raw: unknown, clean: unknown, depth = 0): boolean {
 }
 
 /** Item 290: a video's cover: the picture the owner chose, else the video's own (thumb), while it is still
- *  this link's. `thumb` stays beside the picture, naming the video, for the way back. */
-function videoCover(v: { url: string; poster_id?: string; thumb?: VideoThumb }, ref: MediaRefFn): { poster: MediaRef | null; thumb?: string } {
+ *  this link's. The video's own says which video it is of (`video`), for the way back: on the picture, not
+ *  beside it, so what lists a section's changes sees a new photo and nothing else. */
+type VideoCover = MediaRef & { video?: string };
+function videoCover(v: { url: string; poster_id?: string; thumb?: VideoThumb }, ref: MediaRefFn): VideoCover | null {
   const chosen = v.poster_id ? ref(v.poster_id) : null;
-  if (chosen || !v.thumb || v.thumb.of !== playableVideo(v.url)?.key) return { poster: chosen };
+  if (chosen || !v.thumb || v.thumb.of !== playableVideo(v.url)?.key) return chosen;
   const own = ref(v.thumb.id);
-  return own ? { poster: own, thumb: v.thumb.of } : { poster: null };
+  return own ? { ...own, video: v.thumb.of } : null;
 }
 /** The publish's photo resolver: `original` asks for the uploaded file too (a Download section's). */
 export type MediaRefFn = (id: string, opts?: { original?: boolean }) => MediaRef | null;
@@ -1059,13 +1061,14 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
         break;
       }
       case 'video':
-        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, ...videoCover(b, ref), ...lk(b) });
+        out.push({ type: 'video', title: b.title, url: b.url, caption: b.caption, poster: videoCover(b, ref), ...lk(b) });
         break;
       case 'tool': {   // item 554: a tool the studio no longer names for this site draws nothing
         const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
         const named = extras?.tools?.some((t) => origin(t.url) === origin(b.url)), short = named ? null : shortListTool(b.url);
-        // item 290: one on the short list needs no naming; it goes by its maker's name, with what a press opens
-        if (short) out.push({ ...b, name: short.name, open: short.open, link: short.link } as SiteBlock);
+        // item 290: one on the short list needs no naming; it goes by its maker's name (`short`: what a press opens
+        // is read off its link when it is drawn)
+        if (short) out.push({ ...b, name: short.name, short: true } as SiteBlock);
         else if (named || !extras?.tools) out.push(b);
         break;
       }
@@ -1157,7 +1160,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
         // description folds into it, the free-form way, and stays on the block for the way back.
         out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => {
           if (it.kind === 'image') { const { image_id, ...rest } = it; const m = image_id ? ref(image_id) : null; return { ...rest, image: m && it.alt ? { ...m, alt: it.alt } : m }; }
-          if (it.kind === 'video') { const { poster_id: _p, thumb: _t, ...rest } = it; return { ...rest, ...videoCover(it, ref) }; }
+          if (it.kind === 'video') { const { poster_id: _p, thumb: _t, ...rest } = it; return { ...rest, poster: videoCover(it, ref) }; }
           if (it.kind === 'map') { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
           return it;
         }), ...(b.column ? { column: b.column } : {}), ...(b.gap ? { gap: b.gap } : {}), ...lk(b) });
@@ -1200,7 +1203,7 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
   const id = (m: MediaRef | null | undefined): string | null => (m && typeof m === 'object' ? idOf(m) : null);
   const put = (key: string, m: MediaRef | null | undefined): Record<string, string> => { const v = id(m); return v ? { [key]: v } : {}; };
   // item 290: a video's own picture goes back as that, never as one the owner chose
-  const cover = (v: { poster?: MediaRef | null; thumb?: unknown }) => { const m = id(v.poster); return !m ? {} : typeof v.thumb === 'string' ? { thumb: { of: v.thumb, id: m } } : { poster_id: m }; };
+  const cover = (v: { poster?: VideoCover | null }) => { const m = id(v.poster), of = v.poster?.video; return !m ? {} : of ? { thumb: { of, id: m } } : { poster_id: m }; };
   const out: StoredBlock[] = [];
   for (const raw of arr(blocks)) {
     if (!raw || typeof raw !== 'object') continue;
@@ -1281,7 +1284,7 @@ export function unresolveBlockMedia(blocks: unknown, idOf: (m: MediaRef) => stri
       case 'stack':   // a block's photo goes back to its id; one that's gone leaves the block empty, in its place
         out.push({ type: 'stack', items: arr(b.items).filter((it) => it && typeof it === 'object').map((it) => {
           if (it.kind === 'image') { const { image, ...rest } = it; return { ...rest, ...put('image_id', image) }; }
-          if (it.kind === 'video') { const { poster: _p, thumb: _t, ...rest } = it; return { ...rest, ...cover(it) }; }
+          if (it.kind === 'video') { const { poster: _p, ...rest } = it; return { ...rest, ...cover(it) }; }
           if (it.kind === 'map') { const { image, ...rest } = it; return { ...rest, ...put('image_id', image) }; }
           return { ...it };
         }), ...(b.column ? { column: b.column } : {}), ...(b.gap ? { gap: b.gap } : {}), ...lk(b) } as StoredBlock);
@@ -2348,12 +2351,12 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
       }
       case 'tool': {   // item 554: the button first; the tool itself only once the visitor presses (PRESS_JS, lib/outside_tools.ts)
-        // item 290: one on the short list carries what a press opens (`open`; null when its link can only open on the
-        // tool's own site) and the link for scripts off (`link`). One the studio named has its one address for both.
-        const { open, link } = b as { open?: string | null; link?: string };
-        const href = safeHref(link || b.url), show = open === undefined ? href : open;
+        // item 290: one on the short list has an address of its own for the page (`open`; null when its link can only open
+        // on the tool's own site) and one for scripts off (`link`). One the studio named has its one address for both.
+        const short = (b as { short?: true }).short ? shortListTool(b.url) : null;
+        const href = safeHref(short?.link || b.url), show = short ? short.open : href;
         if (!href) break;
-        const words = link ? SHORT_LIST_WORDS[b.name] : undefined;
+        const words = short ? SHORT_LIST_WORDS[b.name] : undefined;
         const size = b.height ? ` tool-${b.height}` : words && show && b.name === 'OpenTable' ? ' tool-t' : '';
         html = `<section class="block wrap block-tool">${h2(b.title, words?.heading || b.name, 'title')}${b.intro ? `<p class="tool-intro"${dds('intro')}>${esc(b.intro)}</p>` : ''}`
           + `<div class="tool-box${size}"><p class="tool-go"><a class="btn" href="${attr(href)}" rel="noopener" target="_blank"${show ? ` data-open="${attr(show)}" data-from="${attr(b.name)}"` : ''}${dds('button')}>${esc(b.button || words?.button || openWords(b.name))}</a></p>`

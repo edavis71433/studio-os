@@ -18,7 +18,7 @@
 // owner-approved terms). Both templates render these bodies through their own
 // shell, so look-and-feel stays per-template while the words stay one source.
 import { esc } from './markdown.ts';
-import { playableVideo } from './outside_tools.ts';   // builder item 290
+import { playableVideo, shortListTool } from './outside_tools.ts';   // builder item 290
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
@@ -59,7 +59,7 @@ function outsideOn(c: SnapshotContent): { tools: string[]; videos: string[] } {
   const tools: string[] = [], videos: string[] = [];
   const once = (to: string[], name: unknown) => { if (typeof name === 'string' && name && !to.includes(name)) to.push(name); };
   const add = (b: any) => {
-    if (b?.type === 'tool' && b.open !== null) once(tools, b.name);
+    if (b?.type === 'tool' && (!b.short || shortListTool(b.url)?.open)) once(tools, b.name);
     if (b?.type === 'video') once(videos, playableVideo(b.url)?.name);
     if (b?.type === 'stack') for (const it of b.items || []) if (it?.kind === 'video') once(videos, playableVideo(it.url)?.name);
   };

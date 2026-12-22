@@ -304,7 +304,9 @@ const draft = () => { db.reset({
   const backAgain = unresolveBlockMedia(snapshot.content.settings.blocks, idOf)[0];
   ok('J4. an earlier version put back keeps the picture, and which video it is of', backAgain.thumb?.of === `youtube:${a}` && backAgain.thumb.id === own && !backAgain.poster_id, JSON.stringify(backAgain));
   kept().blocks[0].thumb = { of: `youtube:${b}`, id: own };
-  ok('J5. a picture of another video is never shown as this one’s', covers((await publish()).out['index.html'])[0].img === '');
+  const other = await publish(), [bare, dressed] = [other, { snapshot }].map((x) => x.snapshot.content.settings.blocks[0]);
+  ok('J5. a picture of another video is never shown as this one’s', covers(other.out['index.html'])[0].img === '');
+  ok('J7. a version notes which video it is of on the picture itself, so a list of what changed says “the photo” and nothing more', bare.poster === null && dressed.poster.video === `youtube:${a}` && Object.keys(bare).join() === Object.keys(dressed).join(), JSON.stringify([bare, dressed]));
   const chosen = ids.find((x) => x !== own);
   kept().blocks[0] = { type: 'video', title: 'See us', url: link(a), poster_id: chosen, thumb: { of: `youtube:${a}`, id: own } };
   const now = await publish(), mine = covers(now.out['index.html'])[0].img;
