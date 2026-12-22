@@ -228,6 +228,30 @@ r = await put(LATER, { slug: 'spring-2026' });
 await publish();
 ok('…so does the one from the address of an update that was live there, when another was written there and moved on before it was sent', r.status === 200 && visit('/updates/spring/') === 'on to /updates/spring-2025/' && shows('/updates/spring-2026/', 'the second year'), `${short('/updates/spring/')} ; ${forwards()}`);
 
+// an update that isn't out yet leaves the forward at the address it is given in force, until it is out
+const GOES_ON = ['/updates/spring/', '/updates/spring-2025/', '2026-10-20T00:00:00Z'];
+start({ posts: [post(SPRING, 'spring-2025', 'Spring hours, the first year'), post(LATER, 'march', 'Spring hours, the second year', { status: 'scheduled', published_at: '2027-03-01T17:00:00+00:00', created_at: '2026-10-28T17:00:00+00:00' })], forwards: [GOES_ON] });
+await publish();
+r = await put(LATER, { slug: 'spring' });
+await publish();
+ok('an update that waits for its day is given an address that forwards: the forward leads on until that day', r.status === 200 && visit('/updates/spring/') === 'on to /updates/spring-2025/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')} ; ${forwards()}`);
+Object.assign(db.tables.presence_posts.find((p) => p.id === LATER), { status: 'published' });   // its day has come (ops/scheduled_posts.ts)
+await publish();
+ok('…and on that day the update is there', shows('/updates/spring/', 'the second year') && shows('/updates/spring-2025/', 'the first year'), short('/updates/spring/'));
+
+start({ posts: [post(SPRING, 'spring-2025', 'Spring hours, the first year'), post(LATER, 'may', 'May hours', { status: 'draft' })], forwards: [GOES_ON] });
+await publish();
+r = await put(LATER, { slug: 'spring' });
+await publish();
+ok('one that was taken off the site is given that address: the forward leads on', r.status === 200 && visit('/updates/spring/') === 'on to /updates/spring-2025/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')} ; ${forwards()}`);
+r = await put(LATER, { status: 'published' });
+await publish();
+ok('…and once it is put on the site again, with the date it had, the update is there', r.status === 200 && shows('/updates/spring/', 'May hours'), `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')} ; ${forwards()}`);
+start({ posts: [post(SPRING, 'spring', 'Spring hours')], forwards: [['/updates/spring/', '/contact/', '2026-10-20T00:00:00Z']] });
+r = await put(SPRING, { status: 'published', title: 'Spring hours, once more' });
+await publish();
+ok('an update that is out and saved again leaves a forward somebody added from it', r.status === 200 && visit('/updates/spring/') === 'on to /contact/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')} ; ${forwards()}`);
+
 // ═══ a site with many forwards ═══
 start({ pages: [FIRST], forwards: Array.from({ length: 60 }, (_, i) => [`/old-${i}/`, '/contact/']) });
 await publish();

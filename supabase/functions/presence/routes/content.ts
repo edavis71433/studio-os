@@ -433,7 +433,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if ('media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     if ('hero_media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.hero_media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     // Item 300: a published update whose address changes keeps the old one working: a forward is added after the save
-    let oldSlug = '';
+    let oldSlug = '', comesOut = false;
     if (entity === 'posts' && typeof v.cleanBody.slug === 'string' && v.cleanBody.slug) {
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=slug,published_at&limit=1`);
       const row = cur.json?.[0];
@@ -443,6 +443,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=status,published_at&limit=1`);
       const row = cur.json?.[0];
       if (v.cleanBody.status === 'published' && !row?.published_at && !v.cleanBody.published_at) { v.cleanBody.published_at = new Date().toISOString(); v.fields.push('published_at'); }
+      comesOut = v.cleanBody.status === 'published' && !!row && row.status !== 'published';
       if (v.cleanBody.status === 'scheduled') {   // item 40: the time it goes out, as sent or as kept, must be ahead
         const problem = scheduleProblem('published_at' in v.cleanBody ? v.cleanBody.published_at : row?.published_at, new Date().toISOString());
         if (problem) return json({ error: 'bad_time', message: problem, fields: [{ field: 'published_at', message: problem }] }, 422, cors);
@@ -458,7 +459,10 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     const action = v.fields.length === 1 && v.fields[0] === 'is_visible' ? (v.cleanBody.is_visible ? 'show' : 'hide')
       : v.fields.length === 1 && v.fields[0] === 'sort_order' ? 'reorder' : 'update';
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action, summary: `Updated ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
-    if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug));
+    if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug), w.json[0].status === 'published');
+    // builder item 963: put on the site with the date it had, an update is what its address shows. An older forward from there
+    // steps aside by itself (lib/forwards.ts); a newer one would hide it, so that one goes
+    else if (comesOut && w.json[0].published_at) await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(`/updates/${w.json[0].slug}/`)}&created_at=gte.${encodeURIComponent(w.json[0].published_at)}`, { method: 'DELETE' }).catch(() => null);
     return json({ data: w.json[0] }, 200, cors);
   }
 
@@ -619,11 +623,12 @@ const SETTINGS_CFG = {
 
 // Item 300: an update's address changed after it went live: the old address forwards to the new
 // one, through the same redirects manager a page rename uses (below). Best-effort after the save.
-// Builder item 963: the update is at the new address now, so a forward from there goes, wherever it led.
-async function forwardPostRename(site: SiteRow, principal: Principal, fromSlug: string, toSlug: string): Promise<void> {
+// Builder item 963: an update that is `out` is what its new address shows, so a forward from there goes, wherever it led. One
+// that waits for its day, or was taken off the site, leaves that forward in force until it is out; only its own way back goes.
+async function forwardPostRename(site: SiteRow, principal: Principal, fromSlug: string, toSlug: string, out: boolean): Promise<void> {
   try {
     const from = `/updates/${fromSlug}/`, to = `/updates/${toSlug}/`;
-    await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(to)}`, { method: 'DELETE' });
+    await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(to)}${out ? '' : `&to_path=eq.${encodeURIComponent(from)}`}`, { method: 'DELETE' });
     await svc(`presence_redirects?site_id=eq.${site.id}&to_path=eq.${encodeURIComponent(from)}`, { method: 'PATCH', body: JSON.stringify({ to_path: to }) });
     const w = await forwardFrom(site, from, to, async () => {
       const post = (await svc(`presence_posts?site_id=eq.${site.id}&slug=eq.${encodeURIComponent(toSlug)}&deleted_at=is.null&select=id,created_at,published_at&limit=1`)).json?.[0];
