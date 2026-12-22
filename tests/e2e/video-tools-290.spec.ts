@@ -68,6 +68,7 @@ test.describe('a video on a published page', () => {
     const first = cover(page, 'Two minutes in the workshop');
     await first.scrollIntoViewIfNeeded();
     const before = await box(first), at = await page.evaluate(() => window.scrollY);
+    const point = await first.locator('img').evaluate((i) => getComputedStyle(i).objectPosition);
     await press(first);
     const frame = page.locator('iframe');
     await expect(frame).toHaveCount(1);
@@ -81,6 +82,9 @@ test.describe('a video on a published page', () => {
     for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(after[k] - before[k]), k).toBeLessThanOrEqual(1);
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - at)).toBeLessThanOrEqual(1);
     await expect(first).toHaveCount(0);
+    // the cover stays behind the player while that loads, cut at the point the owner marked, so the picture doesn't jump
+    expect(point).toBe('50% 20%');
+    expect(await frame.evaluate((f) => { const c = getComputedStyle(f); return [c.backgroundPosition, c.backgroundSize, /url\(.+\)/.test(c.backgroundImage)]; })).toEqual([point, 'cover', true]);
     expect(page.url()).toBe(`${SITE}/watch/`);
     expect(outside.map((u) => new URL(u).host)).toEqual(['www.youtube-nocookie.com']);
     // the caption still shows once, and the video's own site is one press away

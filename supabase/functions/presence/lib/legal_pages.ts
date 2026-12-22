@@ -18,10 +18,10 @@
 // owner-approved terms). Both templates render these bodies through their own
 // shell, so look-and-feel stays per-template while the words stay one source.
 import { esc } from './markdown.ts';
+import { playableVideo } from './outside_tools.ts';   // builder item 290
 import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
-import { playableVideo } from './outside_tools.ts';   // builder item 290
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {

@@ -29,7 +29,7 @@ const viPlayer = (code = '', at = '') => `https://player.vimeo.com/video/7697987
 const PB = '!1m18!1m12!1m3!1d3300!2d-118.3089!3d34.1808!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x0!2sOlive!5e0!3m2!1sen!2sus!4v1';
 const MAP = `https://www.google.com/maps/embed?pb=${PB}`;
 const id = (n) => `29000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const pic = (x) => ({ alt: 'A sample photo', variants: { w400: `/img/s${x.slice(-4)}-400.webp`, w800: `/img/s${x.slice(-4)}-800.webp` }, width: 800, height: 600 });
+const pic = (x) => ({ alt: 'A sample photo', variants: { w400: `/img/s${x.slice(-4)}-400.webp`, w800: `/img/s${x.slice(-4)}-800.webp` }, width: 800, height: 600, ...(x === id(1) ? { focal: { x: 50, y: 20 } } : {}) });
 const drawBlocks = (raw, tools) => renderSiteBlocks(resolveBlockMedia(validateBlocks(raw), pic, tools ? { tools } : { tools: [] }), { esc, attr, safeHref, offerings: [], formEndpoint: 'https://db.test/f' }).map((b) => b.html).join('\n');
 const count = (text, part) => text.split(part).length - 1;
 
@@ -79,6 +79,8 @@ const count = (text, part) => text.split(part).length - 1;
   ok('…one without a number only opens on OpenTable’s own site, and says so', plain?.open === null && plain.link === 'https://www.opentable.com/r/example-bistro-burbank');
   const map = S(MAP);
   ok('Google’s “Embed a map” code shows its map; the way out is the same spot on Google Maps', map?.name === 'Google Maps' && map.open === `https://www.google.com/maps/embed?pb=${encodeURIComponent(PB)}` && map.link === 'https://www.google.com/maps/search/?api=1&query=34.1808,-118.3089');
+  const stops = `${PB}${'!4m2!2sStop on the way!3m1!1i5'.repeat(48)}`, far = `https://www.google.com/maps/embed?pb=${stops.replace(/ /g, '%20')}`;
+  ok('…a long one, a route with many stops, is read whole', far.length > 1500 && far.length < 2000 && T.pastedAddress(far) === far && S(far)?.open === `https://www.google.com/maps/embed?pb=${encodeURIComponent(stops)}`, String(far.length));
   ok('…any other Google page is not a map', ['https://www.google.com/maps/place/Burbank', 'https://www.google.com/maps/embed?pb=hello', 'https://www.google.com/search?q=x', 'https://forms.google.com/x', 'https://www.google.com.example.org/maps/embed?pb=!1m18!2d1.0!3d1.0!'].every((u) => S(u) === null));
   // stored, drawn and put back
   const raw = [{ type: 'tool', url: 'https://calendly.com/example-studio/30min' }, { type: 'tool', url: 'https://www.opentable.com/r/example-bistro-burbank', title: 'Dinner' }, { type: 'tool', url: `<iframe src="${MAP}"></iframe>` }, { type: 'tool', name: 'Not On The List', url: 'https://tool.example.org/x' }];
@@ -126,6 +128,7 @@ const OUTSIDE = /youtube\.com|youtube-nocookie|youtu\.be|ytimg|vimeo\.com|vimeoc
   ok('nothing of another company is in a page but the links to press: no frame, no script, no picture, no early connection', !leaks.length && pages.every(([, v]) => !/<iframe|preconnect|dns-prefetch/i.test(v)), leaks.join(', '));
   ok('…nor in the stylesheet', !OUTSIDE.test(Object.entries(files).filter(([k]) => k.endsWith('.css')).map(([, v]) => v).join('')));
   ok('the picture the owner chose is the cover, with a play mark that is drawn, not a letter an iPhone turns into a sticker', watch.includes('/img/s0001-800.webp') && watch.includes('<span class="v-play" aria-hidden="true"><svg') && !watch.includes('▶'));
+  ok('…cut to the player’s shape around the point the owner marked on it', count(watch, 'style="object-position:50% 20%"') === 1);
   ok('with scripts off each cover still opens the video on its own site', [YT, VIMEO, `https://www.youtube.com/shorts/${BUNNY}`, `https://youtu.be/${BUNNY}?t=90`, 'https://videos.example.org/watch/9'].every((u) => watch.includes(`href="${u}"`)));
   ok('…and the address its press opens rides beside it', [ytPlayer(), viPlayer(), ytPlayer('&start=90')].every((u) => watch.includes(`data-open="${u.replace(/&/g, '&amp;')}"`)));
   ok('a video held anywhere else stays a link out: no press', count(watch, 'class="v-link"') === 1 && count(watch, ' data-open="') === 4 && !/videos\.example\.org[^>]*data-open/.test(watch));

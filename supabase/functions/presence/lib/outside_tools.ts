@@ -79,9 +79,11 @@ export interface PlayableVideo {
   tall?: true;
 }
 
-const webUrl = (raw: unknown, max = 500): URL | null => {
-  const v = s(raw, max + 1);
-  if (v.length > max) return null;
+/** The longest link read here: as long as browsers and other sites take (a map with several stops is a long one). */
+const LONGEST = 2000;
+const webUrl = (raw: unknown): URL | null => {
+  const v = s(raw, LONGEST + 1);
+  if (v.length > LONGEST) return null;
   try { const u = new URL(v); return /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch { return null; }
 };
 /** "90", "90s" or "1m30s" in seconds; 0 for anything else, or past a day. */
@@ -147,14 +149,14 @@ const OPENTABLE = /^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie
  *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script). */
 export function pastedAddress(raw: unknown): string {
   const text = String(raw ?? '').slice(0, 4000).trim();
-  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, 1500);
+  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, LONGEST);
   const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text);
-  return m ? s(m[1].replace(/&amp;/g, '&').replace(/^\/\//, 'https://'), 1500) : '';
+  return m ? s(m[1].replace(/&amp;/g, '&').replace(/^\/\//, 'https://'), LONGEST) : '';
 }
 
 /** The tool on the short list a link belongs to, or null. */
 export function shortListTool(raw: unknown): ShortListTool | null {
-  const u = webUrl(raw, 1500);
+  const u = webUrl(raw);
   if (!u) return null;
   const host = u.hostname.toLowerCase(), path = u.pathname.split('/').filter(Boolean), q = u.searchParams;
   if (host === 'calendly.com' || host === 'www.calendly.com') {
@@ -200,12 +202,13 @@ export function frameSource(address: string, named: readonly string[]): string |
  *  script rule can name this by its hash. A press meant for a new tab (Ctrl, Command, Shift) is left
  *  alone. The link stays under the frame, as the way out when the frame can't load.
  *  A tool's frame may run its own scripts and forms and open its own windows, but never move the
- *  page. A video keeps its cover behind the player while that loads, and one video plays at a time:
+ *  page. A video keeps its cover behind the player while that loads, cropped at the same spot (the
+ *  photo's marked point), so the picture doesn't jump. One video plays at a time:
  *  a second press puts the first video's cover back (YouTube's own rule, and two would talk over each other). */
 export const PRESS_JS = "(function(){var back;document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[data-open]');if(!a||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();"
   + "var n=a.getAttribute('data-from'),u=a.getAttribute('data-open'),w=(a.getAttribute('aria-label')||'').replace(/^Watch[^:]*:? ?/,''),b=a.closest('.tool-box'),i=a.querySelector('img'),p=a.parentNode,h=a.cloneNode(true),f=document.createElement('iframe'),s=function(k,v){f.setAttribute(k,v)};s('referrerpolicy','strict-origin-when-cross-origin');f.src=u;"
   + "if(b){f.className='tool-frame';s('title',n);s('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox');s('allow','payment');b.insertBefore(f,b.firstChild);b.classList.add('tool-on');a.textContent='Not showing? Open '+n+' in a new tab'}"
-  + "else{if(back)back();f.className=a.className.replace('v-link','vid-frame');s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") center/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
+  + "else{if(back)back();f.className=a.className.replace('v-link','vid-frame');s('title',n+' video'+(w?': '+w:''));s('allow','autoplay; encrypted-media; picture-in-picture');s('allowfullscreen','');if(i&&i.currentSrc)f.style.background='#000 url(\"'+i.currentSrc+'\") '+getComputedStyle(i).objectPosition+'/cover';p.replaceChild(f,a);p.appendChild(a);a.textContent='Not playing? Watch it on '+n;back=function(){p.replaceChild(h,f);p.removeChild(a)}}"
   + "a.className='way-out';a.removeAttribute('data-open');a.removeAttribute('aria-label');f.focus({preventScroll:true})})})();";
 
 /** The press's script on every page that has a video or a tool to open in place, once. */
