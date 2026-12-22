@@ -66,7 +66,7 @@ test('the customer record: tick one of two lines, the tax and the total show, an
   await form.getByRole('button', { name: 'Save without sending' }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].body).toMatchObject({ amount_cents: 15000, tax_pct: 9.5, send: false, lines: [{ label: 'Sign', amount_cents: 10000, taxed: true }, { label: 'Hours', amount_cents: 5000 }] });
-  expect((sent[0].body.lines as Body[])[1]).not.toHaveProperty('taxed');
+  expect((sent[0].body.lines as Body[])[1].taxed).toBe(false);   // each line says which it is: a page from before says nothing, and the server can tell
 });
 
 test('the customer record: with no rate set, the form is as it was; a deposit has no tick either way', async ({ page }) => {
@@ -78,6 +78,21 @@ test('the customer record: with no rate set, the form is as it was; a deposit ha
   await page.locator('#bform').getByRole('button', { name: 'Save without sending' }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body).not.toHaveProperty('lines'); expect(sent[0].body.amount_cents).toBe(10000);
+});
+
+test('one proposal taxed and one not, and a hand invoice with tax: the form says what can’t be told and asks for the amount', async ({ page }) => {
+  const words = 'One accepted proposal has tax and another doesn’t, and invoice #0012 had tax added by hand. We can’t tell which proposal it was for, so type the amount to bill.';
+  const prop = (n: number, total: number) => ({ id: `bbbbbbbb-8390-4111-8111-bbbbbbbbbbb${n}`, title: 'P' + n, status: 'accepted', version: 1, total_cents: total, subtotal_cents: 100000, line_items: [], decided_at: '2026-12-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z' });
+  await installApp(page, { api: api({ proposals: [prop(1, 109500), prop(2, 100000)], invoices: [invoice({ status: 'paid', paid_at: '2026-12-11T10:00:00Z', amount_cents: 109500, lines: null })], tax_unclear: words }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await expect(page.locator('#tabbody')).toContainText(words); await expect(page.locator('#mpUnbilled')).toHaveCount(0);
+  await expect(page.locator('#hlpanel')).toContainText('Check what’s left to bill'); await expect(page.locator('#hlpanel')).not.toContainText('All paid up');
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  await expect(page.locator('#bf-hint')).toHaveText(words);
+  await page.locator('#bf-go').click();
+  await expect(page.locator('.dds-toast').filter({ hasText: 'Enter the amount to bill.' })).toBeVisible(); expect(sent).toHaveLength(0);
+  await page.goto(`/pipeline.html?deal=${CLIENT_DEAL}&dtab=billing`); await page.locator('#sendInvoice').click();
+  await expect(page.locator('#invForm label').first()).toHaveText('Amount (USD). ' + words);
 });
 
 test('Change on the record: the tax line isn’t a line to edit, and its own rate is used, not the new one', async ({ page }) => {
@@ -110,7 +125,7 @@ test('Change on Invoices: a taxed one does its sum again, and a plain one opens 
   await expect(dlg.locator('#editAmt')).toHaveValue('150.00'); await expect(dlg.locator('#editTax')).toBeHidden();
   await dlg.locator('#editGo').click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0].body.amount_cents).toBe(15000); expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body.lines).toHaveLength(2);
+  expect(sent[0].body.amount_cents).toBe(15000); expect(sent[0].body).not.toHaveProperty('tax_pct'); expect((sent[0].body.lines as Body[]).map((l) => l.taxed)).toEqual([false, false]);
   dlg = await change(page, '#0013');
   await dlg.getByRole('checkbox', { name: 'Tax this line (11%)' }).check();
   await expect(dlg.locator('#editAmt')).toHaveValue('111.00');

@@ -326,6 +326,8 @@ export async function handleRecurringAction(_req: Request, site: SiteRow, princi
     if (!stripeConfigured()) return json({ error: 'unavailable', message: 'Connect Stripe first — then resume it.' }, 503, cors);
     const deal = await loadDeal(site.id, s.deal_id);
     if (!(await contactOf(site.id, deal)).email) return json({ error: 'no_email', message: 'Add the client’s email to this deal first — then resume it.' }, 422, cors);
+    // Dec 21 review: taxed, with the rate since taken out of Settings, it would pause on the day and nothing would go out
+    if (s.taxed === true) { const no = await taxRefusal(site.id, cors); if (no) return no; }
     const local = localClock(await zoneOf(site.id), Date.now());
     const row = await write('status=eq.paused', { status: 'active', paused_reason: '', resumed_at: nowIso(), next_on: resumeOn(s.next_on, local.ymd) });
     if (!row) return conflict();

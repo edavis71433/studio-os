@@ -689,7 +689,7 @@ function editLines(){return [...document.querySelectorAll('#editLines .eline')].
   const qty=Number(r.querySelector('.el-qty').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.el-amt').value).replace(/[^0-9.\-]/g,'')||'0')*100);
   const amount=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
   const t=r.querySelector('.el-tax');
-  return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount,...(t&&t.checked?{taxed:true}:{})};
+  return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount,...(t?{taxed:t.checked}:{})};
 });}
 function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const ls=editLines(),x=ddsTax.on(ls,EDITING&&EDITING.tax),sum=ls.reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),x)+feeKept();a.value=(sum/100).toFixed(2);editTaxSay(x);}}
 function editTaxSay(x){const p=$('editTax');p.hidden=!x;p.textContent=x?`Tax (${EDITING.tax}%): ${money(x)}, in the amount above.`:'';}

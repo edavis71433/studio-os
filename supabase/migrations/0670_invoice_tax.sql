@@ -21,7 +21,9 @@ alter table public.presence_recurring_invoices
 comment on column public.presence_recurring_invoices.taxed is
   'Builder item 839: each invoice adds tax at the rate in Settings on the day it goes out. amount_cents is before tax.';
 
--- rollback: alter table public.presence_recurring_invoices drop column if exists taxed;
+-- rollback (the server from before builder item 839 goes back FIRST: without these columns the
+--   new one stops sending recurring invoices, with no alert):
+--           alter table public.presence_recurring_invoices drop column if exists taxed;
 --           alter table public.presence_settings drop column if exists invoice_tax_rate;
 --   Invoices already made keep their tax line.
 

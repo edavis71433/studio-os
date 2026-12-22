@@ -12,7 +12,10 @@
 --
 --  Who can read it: the same as the rest of both tables.
 --
---  Rollback (only if ever needed):
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from
+--  the release before builder item 839, check it is live, and only then run this. The
+--  new server asks for these columns by name, so with them gone and the new server still
+--  up, recurring invoices stop going out, with no alert.
 --    alter table public.presence_recurring_invoices drop column if exists taxed;
 --    alter table public.presence_settings drop column if exists invoice_tax_rate;
 --

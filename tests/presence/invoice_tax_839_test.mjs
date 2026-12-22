@@ -76,12 +76,63 @@ ok('a rate that can’t be read bills nothing', r.status === 502 && !invs().leng
 const job = (o) => ({ id: 'a', status: 'paid', amount_cents: 54750, ...o });
 ok('tax on top of a proposal without any doesn’t eat into what is left', B.leftToBill(100000, [job({ tax_extra_cents: 4750 })]).left_cents === 50000 && B.leftToBill(100000, [job({})]).left_cents === 45250);
 
+// Dec 21 review: what came back is shared between the price and the tax, as each is of the invoice
+const crmSrc = Deno.readTextFileSync(new URL('../../crm.html', import.meta.url));
+const fnOf = (name) => { const i = crmSrc.indexOf(`\nfunction ${name}(`); let d = 0; for (let k = crmSrc.indexOf('{', i); k < crmSrc.length; k++) { if (crmSrc[k] === '{') d++; else if (crmSrc[k] === '}' && --d === 0) return crmSrc.slice(i + 1, k + 1); } return ''; };
+const pageLeft = new Function('DEAL', 'COSTS', ['billedGroupsOnDeal', 'billedOnDeal', 'moneyBackWords'].map(fnOf).join('\n') + '\nreturn { billed: billedOnDeal(), words: moneyBackWords() };');
+for (const [n, o, left] of [
+  ['$500 plus $47.50 tax, $100 given back: $591.32 is left of $1,000 (was $552.50)', { refunded_cents: 10000 }, 59132],
+  ['…all of it given back: the whole $1,000', { refunded_cents: 54750 }, 100000],
+  ['…nothing given back: $500', {}, 50000],
+  ['…with a $25 late fee, $100 back: the fee first, then the rest is shared', { amount_cents: 57250, late_fee_cents: 2500, refunded_cents: 10000 }, 50000 + 6849],
+  ['…a dispute lost for all of it: the whole $1,000', { dispute_status: 'lost' }, 100000],
+]) {
+  const i = job({ number: 12, tax_extra_cents: 4750, ...o }), l = B.leftToBill(100000, [i]), pg = pageLeft({ invoices: [i], returns: [], studio_tz: 'America/Los_Angeles' }, { items: [] });
+  ok(n, l.left_cents === left, l);
+  ok('…and the page says the same, in the same words', pg.billed === l.billed_cents && same(pg.words, B.moneyBackWords([i], [], 'America/Los_Angeles')), [pg, l]);
+}
+ok('…and the words say it is the price that is left to bill, not all that went back', /^\$91\.32 of the price on invoice #0012 was refunded, so it is left to bill again\./.test(B.moneyBackWords([job({ number: 12, tax_extra_cents: 4750, refunded_cents: 10000 })], []).join(' ')), B.moneyBackWords([job({ number: 12, tax_extra_cents: 4750, refunded_cents: 10000 })], []));
+ok('…an open dispute puts the price at stake, not the tax', B.leftToBill(100000, [job({ tax_extra_cents: 4750, dispute_status: 'open' })]).at_stake_cents === 50000);
+
+// Dec 21 review: one proposal with tax and one without, and an invoice by hand with tax: which one it was for can't be told
+const prop = (n, items, over) => ({ id: 'eeeeeeee-0000-4000-8000-00000000004' + n, site_id: SITE, deal_id: DEAL, status: 'accepted', title: 'P' + n, line_items: items, subtotal_cents: 100000, deleted_at: null, created_at: `2026-12-0${n}T00:00:00Z`, decided_at: `2026-12-0${n}T12:00:00Z`, ...over });
+const withRate = [{ label: 'Website', qty: 1, unit_cents: 100000 }, { __meta__: { tax_pct: 9.5 } }], plain = [{ label: 'Logo', qty: 1, unit_cents: 100000 }];
+const byHand = { id: 'eeeeeeee-0000-4000-8000-000000000051', site_id: SITE, deal_id: DEAL, number: 12, status: 'paid', title: 'Logo', amount_cents: 109500, currency: 'usd', purpose: 'service', lines: T.withTax([L(100000, true, 'Logo')], 9.5), late_fee_cents: 0, refunded_cents: 0, deleted_at: null, created_at: '2026-12-10T00:00:00Z' };
+const dealNow = async () => (await (await S.handleSalesDeal(new Request('https://fn.test/sales/deals/' + DEAL), site, me, DEAL, {})).json()).data;
+seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [byHand] });
+r = await make({}); let dl = await dealNow();
+ok('A is $1,095.00 with tax, B $1,000.00 without and billed by hand with tax: a blank amount bills nothing, it asks (it billed $1,000.00, $95.00 too little)', r.status === 422 && r.body.error === 'tax_unclear' && /#0012/.test(r.body.message) && /type the amount/i.test(r.body.message) && invs().length === 1, r);
+ok('…and the deal says so, so the form can', /#0012/.test(dl.tax_unclear || '') && !dl.invoices[0].tax_extra_cents, dl.tax_unclear);
+r = await make({ amount_cents: 109500, title: 'Website' });
+ok('…an amount typed bills', r.status < 300 && invs().at(-1).amount_cents === 109500, r);
+seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [{ ...byHand, amount_cents: 100000, lines: null }] });
+r = await make({}); dl = await dealNow();
+ok('…with no tax on the invoice there is nothing to ask: $1,095.00', r.status < 300 && invs().at(-1).amount_cents === 109500 && !dl.tax_unclear, r);
+seed(9.5, { presence_proposals: [prop(1, withRate), prop(2, plain)], presence_invoices: [{ ...byHand, status: 'void' }] });
+r = await make({});
+ok('…nor when that invoice was voided: $2,095.00', r.status < 300 && invs().at(-1).amount_cents === 209500, r);
+seed(9.5, { presence_proposals: [prop(1, [withRate[0], { __meta__: { tax_pct: 9.5, superseded_by: 'eeeeeeee-0000-4000-8000-000000000042' } }]), prop(2, plain)], presence_invoices: [{ ...byHand, amount_cents: 54750, lines: T.withTax([L(50000, true, 'Logo')], 9.5) }] });
+dl = await dealNow(); r = await make({});
+ok('…a taxed version that was replaced by an untaxed one is not one of the two: $500.00 is left, on the deal and billed', !dl.tax_unclear && dl.invoices[0].tax_extra_cents === 4750 && r.status < 300 && invs().at(-1).amount_cents === 50000, [dl.tax_unclear, dl.invoices, r]);
+
 // ═══ changing one ═══
 const stored = { status: 'open', title: 'Shop sign', amount_cents: 15950, lines: T.withTax(two, 9.5) };
 let v = V.validateInvoiceEdit({ lines: [{ ...two[0], amount_cents: 20000 }, two[1]] }, stored, 0, '2026-12-13', 11);
 ok('a change does the sum again at the invoice’s own rate, not the new one', v.ok && v.patch.amount_cents === 26900 && v.patch.lines.at(-1).label === 'Tax (9.5%)', v);
-v = V.validateInvoiceEdit({ lines: two.map(({ taxed: _t, ...l }) => l) }, stored, 0, '2026-12-13', 9.5);
-ok('unticking takes the tax off', v.ok && v.patch.amount_cents === 15000 && v.patch.lines.length === 2, v);
+v = V.validateInvoiceEdit({ lines: two.map((l) => ({ ...l, taxed: false })) }, stored, 0, '2026-12-13', 9.5);
+ok('unticking takes the tax off', v.ok && v.patch.amount_cents === 15000 && v.patch.lines.length === 2 && v.patch.lines.every((l) => !('taxed' in l)), v);
+// Dec 21 review: a tab open since before the update knows nothing of tax: it sends the tax line back as a line like any other
+const one$ = { status: 'open', title: 'Sign', amount_cents: 10950, lines: T.withTax([L(10000, true, 'Sign')], 9.5) };
+v = V.validateInvoiceEdit({ lines: [L(20000, false, 'Sign'), { label: 'Tax (9.5%)', qty: 1, amount_cents: 950 }], amount_cents: 20950 }, one$, 0, '2026-12-13', 9.5);
+ok('an old tab changing $100 to $200 saves nothing and says to reload (it billed $209.50, not $219.00)', !v.ok && v.error === 'reload' && /[Rr]eload/.test(v.message), v);
+v = V.validateInvoiceEdit({ lines: null, amount_cents: 20000 }, one$, 0, '2026-12-13', 9.5);
+ok('…nor does one that sends no lines at all', !v.ok && v.error === 'reload', v);
+v = V.validateInvoiceEdit({ lines: [L(20000, true, 'Sign')], amount_cents: 21900, tax_pct: 9.5 }, one$, 0, '2026-12-13', 9.5);
+ok('…reloaded, it is $219.00', v.ok && v.patch.amount_cents === 21900, v);
+v = V.validateInvoiceEdit({ lines: [{ label: 'Sign', qty: 1, amount_cents: 20000, taxed: false }], amount_cents: 20000 }, one$, 0, '2026-12-13', 9.5);
+ok('…and unticked, one line is a plain amount again', v.ok && v.patch.amount_cents === 20000 && v.patch.lines === null, v);
+v = V.validateInvoiceEdit({ title: 'New name', due_date: '2026-12-30' }, one$, 0, '2026-12-13', 9.5);
+ok('…its title and date still change from any tab', v.ok && v.patch.title === 'New name', v);
 v = V.validateInvoiceEdit({ lines: [{ label: 'A', qty: 1, amount_cents: 1000, taxed: true }, { label: 'Tax (8.5%)', qty: 1, amount_cents: 85 }] }, { status: 'open', amount_cents: 1085 }, 0, '2026-12-13', 9.5);
 ok('never tax on top of a proposal’s own tax line', !v.ok && /already has a tax line/.test(v.message), v);
 v = V.validateInvoiceEdit({ title: 'Shop sign' }, stored, 0, '2026-12-13', 11);
@@ -102,6 +153,18 @@ const sched = { id: 'eeeeeeee-0000-4000-8000-000000000071', site_id: SITE, deal_
 seed(0, { presence_recurring_invoices: [sched] });
 r = await R.sendRecurringNow(sched, { localYmd: '2026-12-13', clientId: site.client_id });
 ok('the rate was taken off later: it pauses and says why, and bills nothing', r.result === 'paused' && r.reason === 'no_tax_rate' && !invs().length && /no tax rate/.test(JSON.stringify(db.tables.presence_plan_notices)), r);
+
+// Dec 21 review: Start and Resume said yes with no rate in Settings, and on the day it paused and nothing went out
+for (const [word, over] of [['Start', { paused_reason: 'not_started', sent_count: 0 }], ['Resume', { paused_reason: 'manual' }]]) {
+  const act = async () => { const x = await R.handleRecurringAction(new Request('https://fn.test/x', { method: 'POST' }), site, me, sched.id, 'resume', {}); return { status: x.status, body: await x.json() }; };
+  seed(0, { presence_recurring_invoices: [{ ...sched, status: 'paused', next_on: '2027-01-13', ...over }] });
+  r = await act();
+  ok(`${word}, taxed, with no rate in Settings: refused, says to set the rate, and stays as it was`, r.status === 422 && /Set your tax rate in Settings/.test(r.body.message) && db.tables.presence_recurring_invoices[0].status === 'paused', r);
+  seed(9.5, { presence_recurring_invoices: [{ ...sched, status: 'paused', next_on: '2027-01-13', ...over }] });
+  ok('…with a rate it goes on', (await act()).status === 200 && db.tables.presence_recurring_invoices[0].status === 'active');
+  seed(0, { presence_recurring_invoices: [{ ...sched, taxed: false, status: 'paused', next_on: '2027-01-13', ...over }] });
+  ok('…and one without tax needs none', (await act()).status === 200);
+}
 
 // ═══ what the pages show before saving is the same sum (shell-kit.js ddsTax, run as the page runs it) ═══
 const kit = Deno.readTextFileSync(new URL('../../shell-kit.js', import.meta.url)), at = kit.indexOf('window.ddsTax = {');

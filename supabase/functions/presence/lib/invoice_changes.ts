@@ -89,7 +89,11 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (b.lines === null) lines = null;
     else { const c = cleanLines(b.lines); if (!c.ok) return { ok: false, error: 'validation', message: c.message }; lines = c.lines; }
   }
-  // builder item 839: the tax is worked out here from the ticked lines, never taken from the page
+  // builder item 839: the tax is worked out here from the ticked lines, never taken from the page. The pages say of every
+  // line whether it is taxed; a tab open since before that update says nothing and sends the old tax back as a plain line,
+  // so $100 changed to $200 kept the $9.50 (Dec 21 review): nothing is saved
+  const hadTax = taxRateOf(inv.lines) !== null;
+  if (hadTax && lines !== undefined && !(Array.isArray(b.lines) && b.lines.some((l: any) => typeof l?.taxed === 'boolean'))) return { ok: false, error: 'reload', message: 'This invoice has tax, and this page is from before an update. Nothing was saved. Reload the page and change it again.' };
   if (lines && lines.some((l) => l.taxed)) {
     if (lines.some((l) => isTaxLine(l.label))) return { ok: false, error: 'validation', message: 'This invoice already has a tax line. Take that line off first, then tick the lines to tax.' };
     const pct = taxRateOf(inv.lines) ?? rate;
@@ -112,6 +116,7 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (amount < MIN_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'An invoice is at least $0.50.' };
     if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
   }
+  if (hadTax && lines && lines.length === 1) lines = null;   // unticked, one line is a plain amount again
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
