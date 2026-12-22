@@ -304,6 +304,15 @@ const lift = (file, name, ctx = {}) => {
   ok('859: its own service’s change still reaches it, and a card neither of them says is still named', same(own2.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]) && stray.said === LOOK, stray.said);
   const twin = { ...short, id: 'twin' }, alike = await follow(cards(shorts), [[short, null, { ...short, price_cents: 2500 }, null, [short, twin]]]);
   ok('859: two that say the very same: the card follows the one that changed', same(alike.blocks[0].cards, [{ heading: 'Haircut', text: '30 minutes · $25' }]));
+  // builder item 979: each has a card of its own, in their order in Bookings, and only the changed one's follows (was: both)
+  const [ONE] = shorts, each = async (was, now, all = [short, twin]) => (await follow(cards([{ ...ONE }, { ...ONE }]), [[was, null, { ...was, ...now }, null, all]])).blocks[0].cards;
+  ok('979: of two that say the very same, each with a card, a new name reaches one: the first', same(await each(short, { name: 'Fringe trim' }), [{ ...ONE, heading: 'Fringe trim' }, ONE]), JSON.stringify(await each(short, { name: 'Fringe trim' })));
+  ok('979: or the second', same(await each(twin, { name: 'Fringe trim' }), [ONE, { ...ONE, heading: 'Fringe trim' }]), JSON.stringify(await each(twin, { name: 'Fringe trim' })));
+  ok('979: a new price too', same(await each(twin, { price_cents: 2500 }), [ONE, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  ok('979: one of them no longer booked has no card of its own', same(await each(twin, { price_cents: 2500 }, [{ ...short, active: false }, twin]), [{ heading: 'Haircut', text: '30 minutes · $25' }, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  ok('979: one service shown twice on a page is one service: both cards follow, as before', same(await each(short, { price_cents: 2500 }, [short]), [{ heading: 'Haircut', text: '30 minutes · $25' }, { heading: 'Haircut', text: '30 minutes · $25' }]));
+  const offered = [{ ...short, offering_id: 'o1' }, { ...twin, offering_id: 'o2' }], S2 = line('Haircut', '$20');
+  ok('979: and from the services list', same((await follow(cards([{ ...ONE }, { ...ONE }]), [[{ ...S2, name: 'Fringe trim' }, S2]], { list: true, types: offered })).blocks[0].cards, [{ ...ONE, heading: 'Fringe trim' }, ONE]));
   const byList = await follow(cards(shorts), [[line('Haircut', '$45'), line('Haircut', '$40')]], { list: true, types: [short, { ...long, offering_id: 'o1' }] });
   ok('859: the services list says nothing of it either', !byList.toasts.length && !byList.writes, JSON.stringify(byList.toasts));
 
