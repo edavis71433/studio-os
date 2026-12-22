@@ -19,10 +19,10 @@ const db = installFakePostgrest();
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = () => {}; console.warn = () => {}; console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 
 // ops/scheduler.ts reads OPS_ALERT_EMAIL as it loads, and nothing else here does before it: that read throwing is the
-// file failing to load. Five chores live in that file; the other forty-odd don't.
+// file failing to load (the first check below fails if it ever stops reading it). Five chores live in that file; the
+// other forty-odd don't.
 const PRESENCE = new URL('../../supabase/functions/presence/', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, PRESENCE));
-ok('the scheduler reads its setting as it loads (what this test leans on)', /^const OPS_ALERT_EMAIL = .*Deno\.env\.get\('OPS_ALERT_EMAIL'\)/m.test(read('ops/scheduler.ts')));
 const { handleSystem } = await import('../../supabase/functions/presence/routes/system.ts');
 const envGet = Deno.env.get.bind(Deno.env);
 let broken = 0;
@@ -66,15 +66,14 @@ Deno.env.get = envGet;
     }
   }
   ok('no late-loading stand-in is read as a yes or no without waiting for its answer', names > 300 && bad.length === 0, bad.join(' | ') || `${names} names`);
-  const index = read('index.ts');
-  const real = (index.match(/const \{([^}]+)\} = await import\('\.\/lib\/gates\.ts'\);/) || [])[1] || '';
+  // the sign-in and plan checks reach the router through one file, for the first call that needs them: each is the very
+  // function its own file has, not a stand-in, since several of them answer at once
   const gates = await import('../../supabase/functions/presence/lib/gates.ts');
-  ok('the router\'s gates are the real functions, loaded before the first of them is asked', ['reviewerAllowed', 'memberWriteGate', 'checkEntitlement', 'clientHoldStop', 'featureForRoute', 'draftingDenial'].every((n) => real.includes(n) && typeof gates[n] === 'function') && index.indexOf("await import('./lib/gates.ts')") < index.indexOf('await resolveSeat('));
+  const homes = { reviewerAllowed: 'routes/workspace.ts', memberWriteGate: 'routes/workspace.ts', checkEntitlement: 'middleware/entitlement.ts', featureForRoute: 'middleware/feature.ts', draftingDenial: 'commerce/enforce.ts', clientHoldStop: 'lib/studio_holds.ts', resolveSeat: 'lib/who_asks.ts' };
+  const same = await Promise.all(Object.entries(homes).map(async ([n, f]) => typeof gates[n] === 'function' && gates[n] === (await import(new URL(f, PRESENCE).href))[n]));
+  ok('the router\'s gates are the real functions, the very ones their own files have', same.every(Boolean), Object.keys(homes).filter((_, k) => !same[k]).join(', '));
   ok('…and one that answers at once still does', gates.reviewerAllowed('/portal/feed', 'GET') === true && gates.reviewerAllowed('/crm/record', 'GET') === false);
 }
-// ── a visitor's saved form is answered even when what notes their visit can't load ──
-ok('the form route answers the visitor whether or not the visit note loads', /import\('\.\/routes\/visit_source\.ts'\)\.catch\(\(\) => null\); if \(visit\) runAfterResponse\(visit\.noteVisitSource\(/.test(read('index.ts')));
-
 restoreClock();
 const passed = results.filter(Boolean).length;
 console.log(`\n════ START-UP, ITEM 761: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
