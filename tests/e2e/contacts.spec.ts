@@ -383,9 +383,10 @@ test.describe('Contacts — reachable at 390px', { tag: '@touch' }, () => {
 // A card opens the contact's record on Enter or Space — and it did that for
 // Enter on the email or phone link inside it too, so the link went to crm.html
 // instead of starting an email or a call. Links and buttons in a card act for
-// themselves now, as the table rows' always have. Keys only.
+// themselves now, as the table rows' always have. Keys only. Since sales item 366
+// the name is the card's own button, and the card itself is no longer one.
 test.describe('Contacts — keyboard on a card', () => {
-  test('Enter on the card’s email or phone link follows the link; only the card itself opens the record', async ({ page }) => {
+  test('Enter on the card’s email or phone link follows the link; only their name opens the record', async ({ page }) => {
     await page.addInitScript(() => { try { localStorage.setItem('dds-display:contacts', 'cards'); } catch { /* denied */ } });
     await installApp(page);
     await mockContacts(page);
@@ -420,8 +421,8 @@ test.describe('Contacts — keyboard on a card', () => {
       .toEqual(['mailto:marigold@example.com', 'tel:3105550134']);
     expect(records).toEqual([]);
     await expect(page).toHaveURL(/\/contacts\.html$/);
-    // the card itself still opens the record
-    await card.focus();
+    // their name opens the record
+    await card.getByRole('button', { name: 'Open Marigold Smith' }).focus();
     await page.keyboard.press('Enter');
     await page.waitForURL(/\/crm\.html\?contact=ct-marigold&tab=details/);
   });

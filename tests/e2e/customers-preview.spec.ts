@@ -313,7 +313,7 @@ test.describe('People — the second tab (bold redesign, part 2)', () => {
     await expect(pv.getByRole('link', { name: 'Open customer details' })).toHaveAttribute('href', `/crm.html?contact=${PRIYA}&tab=details`);
     await pv.getByRole('button', { name: 'Close preview' }).click();
     await page.locator('[data-pchip="all"]').click();
-    await page.locator(`tr[data-person="${ADA}"]`).press('Enter');
+    await page.locator(`tr[data-person="${ADA}"]`).getByRole('button', { name: 'Preview Ada Park' }).press('Enter');   // sales item 366: the row's own button
     await expect(pv.getByRole('heading', { level: 2 })).toHaveText('Acme Bakery');      // Ada belongs to Acme
   });
 });

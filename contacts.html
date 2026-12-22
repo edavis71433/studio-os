@@ -68,7 +68,6 @@
   thead th .arrow{font-size:10px;color:var(--p)}
   tbody tr{cursor:pointer}
   tbody tr:hover{background:var(--p-soft)}
-  tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   tbody tr:last-child td{border-bottom:none}
   tbody td .nm{font-weight:600}
@@ -122,7 +121,7 @@
   .c .co{font-size:13px;color:var(--faint)}
   .c .contact{font-size:13.5px;color:var(--soft);margin-top:var(--dds-s1,4px)}
   .c .contact a{color:var(--p);text-decoration:none}
-  @media (pointer:coarse){.c .contact a{display:inline-flex;align-items:center;min-height:44px}.c .acts button,.c .acts a{min-height:44px}}   /* builder item 98 */
+  @media (pointer:coarse){.c .contact{margin-top:11px}.c .contact a{display:inline-flex;align-items:center;min-height:44px}.c .acts button,.c .acts a{min-height:44px}}   /* builder item 98 */
   .c .acts{display:flex;gap:var(--dds-s2,8px);margin-top:var(--dds-s3,12px);flex-wrap:wrap}
   .c .acts button,.c .acts a{font-family:inherit;font-size:12.5px;font-weight:500;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:var(--dds-r,8px);padding:var(--dds-s3,12px) var(--dds-s4,16px);cursor:pointer;text-decoration:none}
   .c .acts a.reply{color:var(--p);border-color:var(--p)}   /* outlined — the toolbar's + Add a contact is the page's one filled button (experience review #25) */
@@ -202,8 +201,8 @@
   @keyframes sp{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spin{animation:none}}
   /* ── contact open + custom fields ── */
-  .c[role=button]{cursor:pointer}
-  .c[role=button]:hover{border-color:var(--p)}
+  .c[data-open]{cursor:pointer}
+  .c[data-open]:hover{border-color:var(--p)}
   .dbody textarea{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) var(--dds-s3,12px);outline:none;resize:vertical;min-height:60px}
   .dbody textarea:focus{border-color:var(--p)}
   .field-row{display:flex;gap:6px;align-items:center;margin-bottom:var(--dds-s2,8px)}
@@ -657,13 +656,13 @@ function tableHtml(list){
   const trs=list.map(c=>{
     const who=esc(c.name||c.email||c.phone||'Contact');
     const tel=c.phone?c.phone.replace(/[^0-9+]/g,''):'';
-    const CELL={name:()=>`<td><span class="nm">${who}</span>${dupFlag(c)}${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}</td>`,
+    const CELL={name:()=>`<td><button type="button" class="dds-rowgo" data-see="${esc(c.id)}" aria-label="Open ${who}"><span class="nm">${who}</span></button>${dupFlag(c)}${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}</td>`,
       tags:()=>`<td>${tagsHtml(c)}</td>`,
       company:()=>`<td>${c.client_id?`<a href="/crm.html?client_id=${esc(c.client_id)}" data-noscope="1" title="This person belongs to a customer — open their record">${esc(c.company||'Customer')} ↗</a>`:esc(c.company||'—')}</td>`,
       email:()=>`<td class="c-email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td>`,
       phone:()=>`<td>${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:'—'}</td>`,
       updated_at:()=>`<td>${esc(relWhen(c.updated_at)||'—')}</td>`};
-    return `<tr data-open="${esc(c.id)}" tabindex="0" aria-label="Open ${who}">
+    return `<tr data-open="${esc(c.id)}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.id)}" aria-label="Select ${who}"${PICKED.has(String(c.id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
       <td class="acts"><div class="rowacts">
@@ -686,8 +685,8 @@ function cardsHtml(list){
   for(const c of list){
     const who=esc(c.name||c.email||c.phone||'Contact');
     const tel=c.phone?c.phone.replace(/[^0-9+]/g,''):'';
-    h+=`<div class="c" role="button" tabindex="0" data-open="${esc(c.id)}" aria-label="Open ${who}">
-      <div class="top"><span class="who">${who}${dupFlag(c)}</span>${c.company?`<span class="co">${esc(c.company)}</span>`:''}</div>
+    h+=`<div class="c" data-open="${esc(c.id)}">
+      <div class="top"><span class="who"><button type="button" class="dds-rowgo" data-see="${esc(c.id)}" aria-label="Open ${who}">${who}</button>${dupFlag(c)}</span>${c.company?`<span class="co">${esc(c.company)}</span>`:''}</div>
       ${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}
       <div class="contact">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c.email&&c.phone?' · ':''}${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:''}</div>
       ${Array.isArray(c.tags)&&c.tags.length?`<div class="tagrow">${tagsHtml(c)}</div>`:''}
@@ -759,7 +758,7 @@ async function showMore(){
   if(!r.ok){renderListZone();toast('We couldn’t load more contacts just now.','err');return;}
   if(!takePage(r,s)){renderListZone();return;}
   renderListZone();
-  const nb=$('moreBtn');if(nb)nb.focus();else{const z=$('listZone');const last=z&&z.querySelectorAll('[data-open]');if(last&&last.length)last[last.length-1].focus();}
+  const nb=$('moreBtn');if(nb)nb.focus();else{const z=$('listZone');const last=z&&z.querySelectorAll('[data-see]');if(last&&last.length)last[last.length-1].focus();}
 }
 // a search typed while some people are not loaded asks the server (debounced by the input)
 async function searchServer(){
@@ -867,16 +866,10 @@ function wireList(){
   document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();askDelete(b.getAttribute('data-del'));}));
   document.querySelectorAll('[data-merge]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();openMerge(b.getAttribute('data-merge'),b.getAttribute('data-merge-with'),b);}));
   // Tap a contact card / table row → the unified Client Record (Details tab).
-  // Links and buttons inside do their own thing and don't open it — the card's
-  // email and phone links too, by click or by Enter (the rows' rule).
-  document.querySelectorAll('.c[data-open]').forEach(card=>{
-    card.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,.acts'))return;openDetail(card.getAttribute('data-open'));});
-    card.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('a,button,input')){e.preventDefault();openDetail(card.getAttribute('data-open'));}});
-  });
-  document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    tr.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,td.pick'))return;openDetail(tr.getAttribute('data-open'));});
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('a,button,input')){e.preventDefault();openDetail(tr.getAttribute('data-open'));}});
-  });
+  // Links and buttons inside do their own thing and don't open it. The name is a button of
+  // its own, for a keyboard and a screen reader (sales item 366).
+  document.querySelectorAll('.c[data-open],tr[data-open]').forEach(el=>el.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,div.acts,td.pick'))return;openDetail(el.getAttribute('data-open'));}));
+  document.querySelectorAll('[data-see]').forEach(b=>b.addEventListener('click',()=>openDetail(b.getAttribute('data-see'))));
   // item 31: pick people, then send them an update together
   const refocus=(sel)=>{const n=document.querySelector(sel);if(n)n.focus();};
   document.querySelectorAll('[data-pick]').forEach(cb=>cb.addEventListener('change',()=>{const id=cb.getAttribute('data-pick');if(cb.checked)PICKED.add(id);else PICKED.delete(id);renderListZone();refocus('[data-pick="'+id+'"]');}));
@@ -1388,10 +1381,11 @@ async function askDelete(id){
   };
 }
 // ── CUSTOM FIELD DEFINITIONS editor (≤5 labeled fields, site-wide) ──
-function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type">'+o+'</select>';}
-function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
+function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type" aria-label="Field type">'+o+'</select>';}
+function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" role="group" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" aria-label="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" aria-label="Choices, separated by commas" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove '+esc(f.label||'this field')+'">✕</button></div>';}
 function wireFieldRows(){document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const type=row.querySelector('.fr-type'),ch=row.querySelector('.fr-choices'),del=row.querySelector('.fr-del');type.onchange=()=>{ch.style.display=type.value==='select'?'':'none';};del.onclick=()=>{row.remove();syncFieldsAdd();};});syncFieldsAdd();}
-function syncFieldsAdd(){const n=document.querySelectorAll('#fieldsRows .field-row').length;const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
+// sales item 366: each row says which field it is, and the count follows a row that goes
+function syncFieldsAdd(){const rows=document.querySelectorAll('#fieldsRows .field-row'),n=rows.length;rows.forEach((r,i)=>r.setAttribute('aria-label','Field '+(i+1)));const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
 async function openFields(){await loadFieldDefs(true);const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();}
 $('fieldsAdd').onclick=()=>{if(document.querySelectorAll('#fieldsRows .field-row').length>=5)return;$('fieldsRows').insertAdjacentHTML('beforeend',fieldRow());wireFieldRows();};
 $('fields-cancel').onclick=()=>$('fieldsDlg').close();

@@ -88,7 +88,6 @@
   thead th .arrow{font-size:10px;color:var(--p)}
   tbody tr{cursor:pointer}
   tbody tr:hover{background:var(--p-soft)}
-  tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   tbody tr:last-child td{border-bottom:none}
   td .n{font-weight:600}
@@ -577,9 +576,9 @@ function tableHtml(list){
     const att=Number(c.open_support||0);
     const st=String(c.status||'active');
     const why=VIEWNAME==='attention'?needWhy(c):'';
-    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
+    const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><button type="button" class="dds-rowgo" data-prev="${esc(c.client_id)}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span></button>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
       open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
-    return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
+    return `<tr data-open="${esc(c.client_id)}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
       <td class="acts"><button class="rowact" data-rec="${esc(c.client_id)}">Customer details</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${esc(c.client_id)}">Their website</button>`:''}</td>
@@ -672,7 +671,7 @@ async function showMorePeople(){
   if(s){if(PSRCH!==s){repaintPeople();return;}const have=new Set(s.rows.map(c=>String(c.id)));s.rows=s.rows.concat(page.filter(c=>!have.has(String(c.id))));s.total=tot;s.more=tot!=null?s.rows.length<tot:page.length>=PPAGE;}
   else{const have=new Set(PEOPLE.map(c=>String(c.id)));PEOPLE=PEOPLE.concat(page.filter(c=>!have.has(String(c.id))));PNEXT+=page.length;PTOTAL=tot;PFULL=page.length>=PPAGE;}
   repaintPeople();
-  const nb=$('pMoreBtn');if(nb)nb.focus();else{const rows=document.querySelectorAll('tr[data-person]');if(rows.length)rows[rows.length-1].focus();}
+  const nb=$('pMoreBtn');if(nb)nb.focus();else{const rows=document.querySelectorAll('tr[data-person] [data-prev]');if(rows.length)rows[rows.length-1].focus();}
 }
 async function pSearchServer(){
   const q=Q.trim();
@@ -726,7 +725,7 @@ function peopleHtml(){
     const cust=custOf(c),cid=cust&&'customer_site_id' in cust?cust.client_id:'';
     const rec=cid?(cust.customer_site_id?`/crm.html?client=${esc(cust.customer_site_id)}`:`/crm.html?client_id=${esc(cid)}`):`/crm.html?contact=${esc(c.id)}&tab=details`;
     const nm=c.name||c.email||'Someone';
-    return `<tr data-person="${esc(c.id)}" tabindex="0" aria-label="Preview ${esc(nm)}"><td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(nm))}</span><span><a href="${rec}" data-noscope="1">${esc(nm)}</a>${c.company?`<span class="pn">${esc(c.company)}</span>`:''}</span></span></td><td data-col="email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td><td data-col="phone">${c.phone&&telOf(c.phone)?`<a href="${esc(telOf(c.phone))}">${esc(phoneWords(c.phone))}</a>`:esc(c.phone||'—')}</td><td data-col="customer">${cid?`<a href="${rec}" data-noscope="1">${esc((cust&&cust.name)||c.company||'Customer')} ↗</a>`:'<span class="pill lead">Not yet</span>'}</td><td class="acts"><a class="rowact" href="${rec}" data-noscope="1">${cid?'Customer details':'Details'}</a></td></tr>`;
+    return `<tr data-person="${esc(c.id)}"><td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(nm))}</span><span><a href="${rec}" data-noscope="1">${esc(nm)}</a><button type="button" class="dds-rowgo quiet" data-prev="${esc(c.id)}" aria-label="Preview ${esc(nm)}"></button>${c.company?`<span class="pn">${esc(c.company)}</span>`:''}</span></span></td><td data-col="email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td><td data-col="phone">${c.phone&&telOf(c.phone)?`<a href="${esc(telOf(c.phone))}">${esc(phoneWords(c.phone))}</a>`:esc(c.phone||'—')}</td><td data-col="customer">${cid?`<a href="${rec}" data-noscope="1">${esc((cust&&cust.name)||c.company||'Customer')} ↗</a>`:'<span class="pill lead">Not yet</span>'}</td><td class="acts"><a class="rowact" href="${rec}" data-noscope="1">${cid?'Customer details':'Details'}</a></td></tr>`;
   }).join('');
   return `<div class="tscroll people"><table aria-label="People"><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Customer</th><th scope="col" class="acts"><span class="sr-only">Actions</span></th></tr></thead><tbody>${trs}</tbody></table></div>`+pMoreHtml();
 }
@@ -742,9 +741,9 @@ function wirePeople(){
   const byId={}; for(const p of (PEOPLE||[]).concat((PSRCH&&PSRCH.rows)||[]))byId[String(p.id)]=p;
   const mb=$('pMoreBtn');if(mb)mb.addEventListener('click',showMorePeople);   // item 66
   document.querySelectorAll('tr[data-person]').forEach(tr=>{
-    const open=()=>openPreview(byId[tr.getAttribute('data-person')],tr,'person');
+    const go=tr.querySelector('[data-prev]'),open=()=>openPreview(byId[tr.getAttribute('data-person')],go,'person');
     tr.addEventListener('click',(e)=>{if(e.target.closest('a,button,input'))return;open();});
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('a,button,input')){e.preventDefault();open();}});
+    go.addEventListener('click',open);   // sales item 366: the keyboard's and a screen reader's way in
   });
   pvMark();
 }
@@ -831,15 +830,12 @@ function wireList(){
     const nb=document.querySelector('[data-sort="'+k+'"]'); if(nb)nb.focus();
   }));
   const byId={}; CUSTOMERS.forEach(c=>byId[c.client_id]=c);
-  // cards: explicit Open button; table: the row itself opens (Enter AND Space,
-  // like pipeline's rows — preventDefault keeps Space from scrolling the page)
+  // cards: explicit Open button; table: a press anywhere on the row, or its name's button ([data-prev], sales item 366)
   document.querySelectorAll('button[data-open]').forEach(b=>b.addEventListener('click',()=>openCustomer(byId[b.getAttribute('data-open')])));
   // Bold redesign, part 2: a row opens the preview beside the list (Open record
   // still goes straight to the record)
   document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    const open=(e)=>{if(e.target.closest('button,input,td.pick,a'))return;openPreview(byId[tr.getAttribute('data-open')],tr);};
-    tr.addEventListener('click',open);
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button,input,a')){e.preventDefault();openPreview(byId[tr.getAttribute('data-open')],tr);}});
+    tr.addEventListener('click',(e)=>{if(e.target.closest('button,input,td.pick,a'))return;openPreview(byId[tr.getAttribute('data-open')],tr.querySelector('[data-prev]'));});
   });
   document.querySelectorAll('.cust[data-row]').forEach(card=>card.addEventListener('click',(e)=>{if(e.target.closest('button,a,input'))return;openPreview(byId[card.getAttribute('data-row')],card.querySelector('[data-prev]'));}));
   document.querySelectorAll('[data-prev]').forEach(b=>b.addEventListener('click',()=>openPreview(byId[b.getAttribute('data-prev')],b)));
@@ -1038,7 +1034,7 @@ function closePreview(){
   pvMark();
   // back to the row it came from (or the same row, drawn again since)
   let b=PV_BACK;PV_BACK=null;
-  if(!b||!b.isConnected)b=document.querySelector(`tr[data-open="${CSS.escape(key)}"],tr[data-person="${CSS.escape(key)}"],[data-prev="${CSS.escape(key)}"]`);
+  if(!b||!b.isConnected)b=document.querySelector(`[data-prev="${CSS.escape(key)}"]`);
   if(b)b.focus({preventScroll:true});
 }
 // Escape closes it — after whatever sits on top (+ Create's form, the add dialog, search)
