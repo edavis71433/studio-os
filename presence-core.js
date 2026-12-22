@@ -4547,7 +4547,7 @@ let HOWTOS_JS = null;
 function loadHowtos() {
   if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
   if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/howtos.js?v=3bc83860";
+    const s = document.createElement("script"); s.src = "/howtos.js?v=2fa47326";
     s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
