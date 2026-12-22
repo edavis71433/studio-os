@@ -626,12 +626,12 @@ const WRITE_HANDLERS = [
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
+  'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)
   'handleStripeConnect', 'handleStripeRefresh', 'handleStripeDisconnect',   // builder item 312: POST /bookings/stripe/(connect|refresh|disconnect) (open: the route keeps connect and disconnect to the owner)
   'handleProjectAsks', 'handleProjectWrapReview',   // builder item 810: POST /projects/:id/asks and /wrap/review (edit, like the project writes beside them)
-  'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)
 ];
 {
   const idx = read('supabase/functions/presence/index.ts');
