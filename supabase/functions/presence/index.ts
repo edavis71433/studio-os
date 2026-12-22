@@ -1703,7 +1703,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && m[2] === '/accept' && method === 'POST') return handleWriterAccept(req, site, m[1], principal, cors);
     if (m && m[2] === '/discard' && method === 'POST') return handleWriterDiscard(site, m[1], cors);
   }
-  if (route === '/media' && method === 'GET') return handleMediaList(site, cors);
+  if (route === '/media' && method === 'GET') return handleMediaList(site, cors, req.url);
   if (route === '/location' && (method === 'GET' || method === 'PUT')) { const r = await handleLocation(req, db, site, principal, cors); if (r) return r; }
   if (route === '/settings' && (method === 'GET' || method === 'PUT')) { const r = await handleSettings(req, db, site, principal, cors); if (r) return r; }
   // ── Wave-1 G7: page operations on the settings.pages model (duplicate = a

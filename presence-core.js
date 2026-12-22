@@ -4132,11 +4132,27 @@ document.addEventListener("keydown", (e) => {
 
 /* ── photographs → the Files library (#180). GET /media still feeds S.media (block
  *    pickers + thumbnails, unchanged); the VIEW's grid renders via FL_load below. ── */
+// builder item 679: the list has pictures for the photos at work on the site and the newest sixty; later-photos.js
+// (loaded with the first older one) asks for the others as their tiles are seen.
+const PHOTO_LIST = "/media?thumbs=first";
+let LATER_PHOTOS = null;
+function laterPhotos(use) {
+  if (!LATER_PHOTOS) LATER_PHOTOS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/later-photos.js?v=1";
+    s.onload = () => res(window.DDSLaterPhotos); s.onerror = () => { LATER_PHOTOS = null; s.remove(); rej(new Error("load")); };
+    document.head.appendChild(s);
+  });
+  LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
+}
+function takePhotos(list) {
+  S.media = list || [];
+  if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
+}
 async function loadMedia() {
   // FL_load is NOT awaited: callers like importStockToBlock await loadMedia only
   // for S.media (the block thumbnail); the library grid refresh rides behind it
   // and never rejects (FL_load handles its own failures).
-  try { const r = await api("GET", "/media"); S.media = r.data || []; PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
+  try { const r = await api("GET", PHOTO_LIST); takePhotos(r.data); PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
   catch (err) { toast(nice(err), true); }
 }
 
@@ -4314,7 +4330,7 @@ async function FL_addStock(im, cell) {
     await api("POST", "/stock/import", { stock_id: im.id, alt_text: im.alt, credit: im.credit || "" });
     cell.style.opacity = ""; badge.textContent = "Added ✓";
     toast("Added to your Files");
-    api("GET", "/media").then((r) => { S.media = r.data || []; }).catch(() => {});   // keep the pickers fresh
+    api("GET", PHOTO_LIST).then((r) => takePhotos(r.data)).catch(() => {});   // keep the pickers fresh
   } catch (err) {
     cell.style.opacity = ""; badge.remove(); delete cell.dataset.busy;
     if (err && err.status === 503) { FL_S.stock.state = "off"; FL_render(); }
@@ -5171,6 +5187,7 @@ function mediaCell(grid, m, manage, onPick) {
   if (m.used_by && m.used_by.length) alt.appendChild(el("i", "usedline", "at work: " + m.used_by.join(", ")));
   cell.appendChild(alt);
   if (onPick) cell.addEventListener("click", () => onPick(m.id));
+  if (m.thumb_later) laterPhotos((l) => l.tile(cell, m, api));
   if (manage) {
     // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it
     const row = el("div"); row.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap";
@@ -9553,7 +9570,7 @@ const OPEN_PARTS = ["offerings", "faqs", "testimonials", "posts", "media", "sett
 let OPENED_LOCK;
 async function openReads(soft, tagged) {
   OPENED_LOCK = undefined;
-  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",")).catch(() => null);
+  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",") + "&thumbs=first").catch(() => null);
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
@@ -9566,7 +9583,7 @@ async function openReads(soft, tagged) {
   return Promise.all([
     parts ? Promise.resolve(one) : tagged("site", api("GET", "/site")),
     part("offerings", "/offerings"), part("faqs", "/faqs"), part("testimonials", "/testimonials"), part("posts", "/posts"),
-    part("media", "/media"), part("settings", "/settings"),
+    part("media", PHOTO_LIST), part("settings", "/settings"),
   ]);
 }
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
@@ -9596,7 +9613,7 @@ async function refreshAll() {
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
-  S.media = med.data || []; S.settings = set.data || {};
+  S.settings = set.data || {}; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
@@ -9664,7 +9681,7 @@ function seoFieldsBox(key, label, showLabel) {
   const sim = el("select");
   sim.setAttribute("aria-label", "Share picture for " + label);
   const noneOpt = el("option", null, "Your site’s usual picture"); noneOpt.value = ""; sim.appendChild(noneOpt);
-  (S.media || []).filter((m) => m.thumb).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
+  (S.media || []).filter((m) => m.thumb || m.thumb_later).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
   sim.value = cur.share_image || "";
   if (sim.value !== (cur.share_image || "")) sim.value = "";   // the stored photo is gone → fall back
   ti.setAttribute("aria-label", "Search headline for " + label); di.setAttribute("aria-label", "Search description for " + label);
