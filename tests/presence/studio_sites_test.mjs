@@ -312,6 +312,19 @@ async function call(member, method, route, body, { jwt = 'jwt-studio', principal
   ok('pin: the reserved name stays out of the templates list (it is in RESERVED_NAMES)', Object.values(RESERVED_NAMES).includes('__site_pins__'));
 }
 
+// ── builder item 909: a client whose work with the studio has ended says so on their card ──
+{
+  reset();
+  const cid = T.presence_sites.find((s) => s.id === S1).client_id;
+  const card = async () => (await call(asMember(), 'GET', '/agency/sites')).body.data.find((x) => x.site_id === S1).leaving || null;
+  ok('909: nobody leaving, nothing on the card', (await card()) === null);
+  T.presence_customer_endings = [{ id: 'e1', studio_site_id: OWN, client_id: cid, last_day: '2020-12-21', stopped_at: null, done_at: null, started_at: NOW }];
+  const e = await card();
+  ok('909: their list has a last day Sites was never told: the card says Ended and the day', e?.words === 'Ended Dec 21' && e?.tone === 'due', JSON.stringify(e));
+  T.presence_agency_clients.find((c) => c.site_id === S1).leaving_until = '2020-12-21';
+  ok('909: Sites’ own words about their website stay when it knows the day', /^Leaving: Dec 21 has come/.test((await card())?.words || ''), JSON.stringify(await card()));
+}
+
 // ── GET /agency/sites/:id/thumb ──
 {
   reset();

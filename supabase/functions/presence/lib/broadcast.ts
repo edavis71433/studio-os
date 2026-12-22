@@ -38,7 +38,7 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as 
 // deliberately excluded — they are studio/platform-global (no per-site key), so
 // including them could leak another tenant's audience. Everything here is scoped
 // by site_id, so a broadcast can only ever reach the sender's own people.
-export type SegmentKey = 'customers' | 'subscribers' | 'contacts' | 'enquiries' | 'enquiries_30d';
+export type SegmentKey = 'customers' | 'customers_all' | 'subscribers' | 'contacts' | 'enquiries' | 'enquiries_30d';
 
 export interface SegmentDef { key: SegmentKey; label: string; description: string }
 
@@ -46,7 +46,7 @@ export const SEGMENTS: SegmentDef[] = [
   // Second walk (Nov 8, item 56): a studio writing to the people it works for had
   // to pick them on Customers first. Only a studio has customers; the route hides
   // this list when it would reach no one.
-  { key: 'customers',     label: 'Your customers',            description: 'Everyone you work for — each customer on your Customers page.' },
+  { key: 'customers',     label: 'Your customers',            description: 'Everyone you work for now, from your Customers page.' },
   // Builder list item 146: the people who joined with the "Join our list" box on the website.
   { key: 'subscribers',   label: 'People who joined your list', description: 'Everyone who signed up with the “Join our list” box on your website.' },
   { key: 'contacts',      label: 'All contacts',              description: 'Everyone saved in your contacts.' },
@@ -54,10 +54,13 @@ export const SEGMENTS: SegmentDef[] = [
   { key: 'enquiries_30d', label: 'Recent enquiries (30 days)', description: 'People who enquired through your website in the last month.' },
 ];
 
+/** Builder item 909: "Your customers" with its box ticked, so past customers get it too. No card of its own in the picker. */
+export const WITH_PAST_CUSTOMERS = 'customers_all' as const;
 export function isSegmentKey(k: unknown): k is SegmentKey {
-  return typeof k === 'string' && SEGMENTS.some((s) => s.key === k);
+  return typeof k === 'string' && (k === WITH_PAST_CUSTOMERS || SEGMENTS.some((s) => s.key === k));
 }
 export function segmentLabel(k: string): string {
+  if (k === WITH_PAST_CUSTOMERS) return 'Your customers, past ones too';
   return SEGMENTS.find((s) => s.key === k)?.label || 'your audience';
 }
 // Sales review items 31 + 39: an audience is a fixed segment OR a list of people
@@ -251,10 +254,20 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
     // Strict: if they can't be read, this throws, so nothing goes to strangers.
     return keepKnown(l.people, await knownEmails(siteId)).kept.slice(0, RECIPIENT_CAP);
   }
-  if (key === 'customers') {
+  if (key === 'customers' || key === WITH_PAST_CUSTOMERS) {
     // the studio's active service links prove who is a customer of THIS site
     const links = await need(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id`);
-    const ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+    let ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+    if (key === 'customers' && ids.length) {
+      // builder item 909: a customer whose last day has passed gets it only when ticked. When who has left can't be
+      // read, this throws, strict or not, so nothing goes to somebody who has left.
+      const { studioToday } = await import('./client_leaving.ts');
+      const today = await studioToday(new Date().toISOString(), siteId);
+      const gone = await audienceRead(`presence_customer_endings?studio_site_id=eq.${siteId}&stopped_at=is.null&last_day=lt.${today}&select=client_id`, 'started_at,id');
+      if (!gone) throw new ReadFailed('who has left');
+      const left = new Set(gone.map((g: any) => String(g.client_id)));
+      ids = ids.filter((x) => !left.has(x));
+    }
     if (!ids.length) return [];
     const out: Array<{ email?: string; name?: string }> = [];
     for (let i = 0; i < ids.length; i += 100) {   // a hundred to a read: thousands of ids don't fit in one address
@@ -281,7 +294,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
 export async function knownEmails(siteId: string): Promise<Set<string>> {
   // sales item 353: every contact, not the first 1,000 (past them, real people on a picked list were dropped as strangers)
   const contacts = audienceRead(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name`).then((r) => { if (!r) throw new Error('audience_read_failed'); return r; });
-  const all = await Promise.all([contacts, ...(['enquiries', 'customers'] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
+  const all = await Promise.all([contacts, ...(['enquiries', WITH_PAST_CUSTOMERS] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
   return new Set(normalizeRecipients(all.flat()).map((r) => r.email));
 }
 

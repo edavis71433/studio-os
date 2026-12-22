@@ -4923,9 +4923,9 @@ function toSignIn(params){keepReturn(params||new URLSearchParams(location.search
 // builder 729 (Eric, Dec 13): after "End our work together" the portal stays open 30 days, read-only, then closes;
 // a deleted customer's closes at once. The closed page is one plain page with the studio's email and a way out.
 function portalClosed(ph){
-  dropHomeCacheView();clearHomeCaches();
+  if(!PREVIEW){dropHomeCacheView();clearHomeCaches();}
   const studio=String(ph.studio_name||'your studio'),em=typeof ph.studio_email==='string'&&/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(ph.studio_email)?ph.studio_email:'';
-  $('main').innerHTML=`<div class="center"><h1 style="margin-top:14px">This portal has closed.</h1><p class="muted">Ask ${esc(studio)} for copies of anything you need.</p>${em?`<p style="margin-top:12px"><a class="link" href="mailto:${esc(em)}">${esc(em)}</a></p>`:''}<p style="margin-top:20px"><button type="button" id="closedOut">Sign out</button></p></div>`;
+  $('main').innerHTML=`<div class="center"><h1 style="margin-top:14px">This portal has closed.</h1><p class="muted">Ask ${esc(studio)} for copies of anything you need.</p>${em?`<p style="margin-top:12px"><a class="link" href="mailto:${esc(em)}">${esc(em)}</a></p>`:''}${PREVIEW?'':'<p style="margin-top:20px"><button type="button" id="closedOut">Sign out</button></p>'}</div>`;
   const b=$('closedOut');if(b)b.addEventListener('click',doSignOut);
 }
 function paintEnded(ph){
@@ -4997,8 +4997,9 @@ async function load(){
   if(!ctx.ok){if(ctx.status===401&&!PREVIEW){toSignIn(params);return;}dropHomeCacheView();hideNav();if(PREVIEW){if(ctx.status===401)signedOut();else previewTrouble(ctx);return;}trouble();return;}
   const c=ctx.body.data||{};
   // builder 729: a past client's portal. Closed is one plain page (no workspace, no editor); read-only says so at the top
-  if(!PREVIEW&&c.portal_phase&&c.portal_phase.state==='closed'){hideNav();portalClosed(c.portal_phase);return;}
-  if(!PREVIEW&&c.portal_phase&&c.portal_phase.state==='read_only')paintEnded(c.portal_phase);
+  // builder item 909: the studio's preview shows the same words
+  if(c.portal_phase&&c.portal_phase.state==='closed'){hideNav();if(PREVIEW)showPreviewBar(c.preview||{});portalClosed(c.portal_phase);return;}
+  if(c.portal_phase&&c.portal_phase.state==='read_only')paintEnded(c.portal_phase);
   // …unless the answer says they are more than a reviewer now: then the read happens after all
   const proj=(skipProj&&(c.is_managed_client||c.site_role!=='client_reviewer'))?await api('/client/projects').catch(()=>null):proj0;
   const projects=(proj&&proj.ok&&proj.body.data)||[];

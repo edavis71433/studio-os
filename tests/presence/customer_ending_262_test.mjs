@@ -215,7 +215,8 @@ let r0;
   ok('Customers: after the day, with every step done, Past client', (list2.body?.data || []).find((c) => c.client_id === C1)?.ending?.words === 'Past client');
   row.done_at = null;
   const list3 = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
-  ok('Customers: after the day with steps left, Ended and steps left', /^Ended .*steps left$/.test((list3.body?.data || []).find((c) => c.client_id === C1)?.ending?.words || ''));
+  // builder item 909: one way to say it everywhere, "Ended Dec 4"; the next step names what is left
+  ok('Customers: after the day with steps left, Ended and the day', (list3.body?.data || []).find((c) => c.client_id === C1)?.ending?.words === 'Ended Dec 4', JSON.stringify((list3.body?.data || []).find((c) => c.client_id === C1)?.ending));
   ok('Customers: someone not ending reads nothing new', !(list3.body?.data || []).find((c) => c.client_id === C2)?.ending);
   row.last_day = LAST; row.done_at = '2026-12-06T00:00:00Z';
 }
@@ -308,7 +309,7 @@ let r0;
   ok('pure: a last day from today, within a year', E.lastDayProblem(TODAY, TODAY) === null && E.lastDayProblem(day(365), TODAY) === null && E.lastDayProblem(day(366), TODAY) !== null && E.lastDayProblem('', TODAY) === 'Pick their last day.');
   const row = { id: 'x', last_day: '2026-12-31', started_at: '2026-12-06T00:00:00Z', steps: {}, done_at: null };
   ok('pure: Leaving until the day, on the day too', E.endingStatus(row, 3, '2026-12-31').key === 'leaving' && E.endingStatus(row, 3, '2026-12-31').words === 'Leaving Dec 31');
-  ok('pure: after the day with steps left, Ended with how many', E.endingStatus(row, 2, '2027-01-01').words === 'Ended Dec 31, 2 steps left' && E.endingStatus(row, 1, '2027-01-01').words === 'Ended Dec 31, 1 step left');
+  ok('pure: after the day with steps left, Ended and the day, however many are left', E.endingStatus(row, 2, '2027-01-01').words === 'Ended Dec 31' && E.endingStatus(row, null, '2027-01-01').words === 'Ended Dec 31' && E.endingStatus(row, 0, '2027-01-01').words === 'Past client');
   ok('pure: after the day with every step done, Past client; the row alone reads its done_at', E.endingStatus(row, 0, '2027-01-01').words === 'Past client' && E.endingStatus({ ...row, done_at: '2027-01-01T00:00:00Z' }, null, '2027-01-02').key === 'past' && E.endingStatus(row, null, '2027-01-02').key === 'ended');
   ok('pure: no list, a customer', E.endingStatus(null, null, '2027-01-01').key === 'customer');
   const facts = { invoices: [], bill_deal: null, retainers: [], recurring: [], workspace: { id: 'w', hosted: false }, on_list: { status: 'active', leaving_until: null }, report_on: false, reminders_on: false, pack: { sent_at: null, can_email: false } };
@@ -355,6 +356,76 @@ let r0;
   const p = await route('POST', `/sales/customers/${C3}/ending/retainer`, {});
   refuseSub.delete('sub_pine');
   ok('review: its own subscription refused reads "may still charge", not "a second approval", and it stays on record, not cancelled', p.status === 502 && /didn’t stop the subscription of Pine retainer just now, so it may still charge/.test(p.body?.message || '') && !/second approval/.test(p.body?.message || '') && pine().stripe_subscription_id === 'sub_pine' && pine().status !== 'canceled', JSON.stringify({ body: p.body, ret: pine() }));
+}
+
+// ═══ Builder item 909: a customer whose last day has passed is no longer treated as one ═══
+{
+  db.reset(base());
+  const read = async (id = C1) => (await route('GET', `/sales/customers/${id}`)).body?.data?.next_job;
+  const was = await read();
+  ok('909: before anything, their next step is the usual one', !!was && !/^leaving:|:leaving/.test(was.key), JSON.stringify(was));
+  T().presence_sites.find((s) => s.id === WS1).last_published_at = null;   // the website was never finished
+  await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST, today: TODAY });
+  const row = T().presence_customer_endings.find((x) => x.client_id === C1 && !x.stopped_at);
+  const n1 = await read();
+  ok('909: leaving: the next step is the first chore on their list, never "Finish their website and publish it."', n1?.title === 'Send their final invoice.' && n1?.state === 'todo' && n1?.button?.act === 'open_leaving' && /#0042/.test(n1?.words || ''), JSON.stringify(n1));
+  row.last_day = day(-2);
+  await route('POST', `/sales/customers/${C1}/ending/invoice`, { how: 'nothing' });
+  const n2 = await read();
+  ok('909: ended with steps left: the next chore not done yet', n2?.title === 'Cancel their retainer.' && n2?.button?.label === 'See their leaving list', JSON.stringify(n2));
+  const { dealNextJob } = await import('../../supabase/functions/presence/routes/sales.ts');
+  const dj = await dealNextJob(site, owner, T().presence_deals.find((d) => d.id === D1), { proposals: [], contracts: [], invoices: [], recurring: [], last_contacted_at: null });
+  ok('909: their deal says the same', dj?.title === n2?.title && dj?.button?.act === 'open_leaving', JSON.stringify(dj));
+  // every step done
+  await route('POST', `/sales/customers/${C1}/ending/retainer`, {});
+  await route('POST', `/sales/customers/${C1}/ending/recurring`, {});
+  await route('POST', `/sales/customers/${C1}/ending/report`, {});
+  await route('POST', `/sales/customers/${C1}/ending/pack`, { how: 'by_hand' });
+  T().presence_agency_clients[0].leaving_until = row.last_day;
+  row.portal_until = E.addDays(row.last_day, 30);
+  const n3 = await read();
+  ok('909: past, with nothing left: it says the work has ended and asks for nothing', n3?.state === 'done' && /ended/i.test(n3?.title || '') && !n3?.button, JSON.stringify(n3));
+  db.fail.add('presence_customer_endings');
+  ok('909: a leaving list that can’t be read is not "not leaving": no next step is said', (await read()) === null);
+  db.fail.delete('presence_customer_endings');
+
+  // the preview shows what they see
+  const W = await import('../../supabase/functions/presence/routes/workspace.ts');
+  const { forgetPortalPhases } = await import('../../supabase/functions/presence/lib/portal_closing.ts');
+  const ws = T().presence_sites.find((s) => s.id === WS1);
+  const preview = async () => { forgetPortalPhases(); return (await res(await W.handlePortalPreviewContext(ws, { site_id: WS1, name: 'Oak Street Bakery' }, owner, cors))).body?.data?.portal_phase; };
+  const ph = await preview();
+  ok('909: the portal preview carries the closing words they see', ph?.state === 'read_only' && ph?.until === row.portal_until && !!ph?.studio_name, JSON.stringify(ph));
+  row.portal_until = row.last_day;
+  ok('909: …and the closed page once it has closed', (await preview())?.state === 'closed');
+  row.last_day = day(5); row.portal_until = null;
+  ok('909: …and nothing while they are still a customer', (await preview()) === null);
+
+  // an update to Your customers
+  const B = await import('../../supabase/functions/presence/lib/broadcast.ts');
+  T().clients.find((c) => c.id === C2).email = 'lone@tutor.example';
+  const to = async (key) => (await B.resolveSendable(STUDIO, key)).recipients.map((r) => r.email).sort();
+  const all3 = ['lone@tutor.example', 'pine@florist.example', 'rosa@oak.example'];
+  ok('909: an update to Your customers still goes to one who is leaving', JSON.stringify(await to('customers')) === JSON.stringify(all3), JSON.stringify(await to('customers')));
+  row.last_day = day(-2);
+  ok('909: …and not to one whose last day has passed', JSON.stringify(await to('customers')) === JSON.stringify(all3.slice(0, 2)), JSON.stringify(await to('customers')));
+  ok('909: …unless ticked', B.isAudienceKey('customers_all') && JSON.stringify(await to('customers_all')) === JSON.stringify(all3), JSON.stringify(await to('customers_all')));
+  ok('909: a list the studio picked by name still reaches them', (await B.knownEmails(STUDIO)).has('rosa@oak.example'));
+  db.fail.add('presence_customer_endings');
+  let threw = false; try { await to('customers'); } catch { threw = true; }
+  ok('909: when who has left can’t be read, nothing goes', threw);
+  db.fail.delete('presence_customer_endings');
+  const { handleBroadcastSegments } = await import('../../supabase/functions/presence/routes/broadcasts.ts');
+  const seg = (await res(await handleBroadcastSegments(site, cors))).body?.data?.segments || [];
+  const cu = seg.find((s) => s.key === 'customers');
+  ok('909: the picker counts them apart: 2 customers, 1 past one to tick', cu?.count === 2 && cu?.past === 1 && cu?.past_key === 'customers_all' && !seg.some((s) => s.key === 'customers_all'), JSON.stringify(cu));
+
+  // the day is the studio's own: 6 pm in Burbank on the last day is still that day
+  const back = pinClock('2026-12-10T02:00:00Z', { ticking: true });
+  row.last_day = '2026-12-09';
+  const listed = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
+  ok('909: on the evening of their last day they still read Leaving on Customers', (listed.body?.data || []).find((c) => c.client_id === C1)?.ending?.key === 'leaving', JSON.stringify((listed.body?.data || []).find((c) => c.client_id === C1)?.ending));
+  back();
 }
 
 restoreClock();

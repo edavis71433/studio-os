@@ -196,7 +196,7 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const am = await studioMember(principal).catch(() => null);
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   // round ten (builder item 807): their one next job, for a record with no deal on it (a deal's comes with the deal read)
-  const next_job = await customerNextJob(site, clientId, links, { state: website, live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' }).catch(() => null);
+  const next_job = await customerNextJob(site, principal, clientId, links, { state: website, live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' }).catch(() => null);
   return json({ data: {
     client_id: clientId,
     next_job,
@@ -224,7 +224,7 @@ export async function customerProject(siteId: string, clientId: string, known?: 
 
 /** Round ten: a customer's next job from lib/next_step.ts, with their project and any monthly
  *  plan on their deals. */
-async function customerNextJob(site: SiteRow, clientId: string, links: Link[], website: { state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }) {
+async function customerNextJob(site: SiteRow, principal: Principal, clientId: string, links: Link[], website: { state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }) {
   const { nextStep } = await import('../lib/next_step.ts');
   const { todayIn } = await import('../lib/special_dates.ts');
   const { studioZone } = await import('../lib/studio_clock.ts');
@@ -238,7 +238,9 @@ async function customerNextJob(site: SiteRow, clientId: string, links: Link[], w
   // review S9: the plan accepted on their deals, so a customer's own page names it as the deal's does
   const ids = (deals || []).map((d: any) => String(d?.id || '')).filter((x: string) => UUID_RE.test(x));
   const proposals = ids.length ? await svc(`presence_proposals?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&status=eq.accepted&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`).then(rows).catch(() => [] as any[]) : [];
-  return nextStep({ customer: { client_id: clientId, website }, project, proposals, by_hand: deals !== null && !deals.length, care_active: care, today: todayIn(nowIso(), tz || null) });
+  const today = todayIn(nowIso(), tz || null);
+  const leaving = await import('./customer_ending.ts').then((m) => m.leavingFacts(site.id, clientId, principal, today));   // builder item 909
+  return nextStep({ customer: { client_id: clientId, website }, project, proposals, by_hand: deals !== null && !deals.length, care_active: care, leaving, today });
 }
 
 // ═══ Create website: the site for THEIR record ════════════════════════════════════

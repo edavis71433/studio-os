@@ -1977,11 +1977,14 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     ]);
     // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
     const going = converted && String(project?.status || '') === 'archived' ? (await import('./customers.ts').then((m) => m.customerProject(site.id, String(deal.converted_client_id))).catch(() => null)) || project : project;
+    const today = todayIn(nowIso(), parts.tz || null);
+    // builder item 909: somebody leaving has their leaving list as the next step (a read that fails is no card, not a guess)
+    const leaving = converted ? await import('./customer_ending.ts').then((m) => m.leavingFacts(site.id, String(deal.converted_client_id), principal, today)) : null;
     const facts: NextFacts = {
-      deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
+      leaving, deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
       awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
       invoice_reminders: settings ? settings.on : null,
-      today: todayIn(nowIso(), parts.tz || null),
+      today,
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project: going } : {}),
     };
     return nextStep(facts);

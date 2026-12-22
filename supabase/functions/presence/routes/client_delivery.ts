@@ -1128,7 +1128,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client
   // (routes/customer_ending.ts; before 0395, nobody is ending)
   const { endingStatuses } = await import('./customer_ending.ts');
-  const endings = await endingStatuses(site.id, [...byCustomer.keys()], new Date().toISOString().slice(0, 10)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
+  // builder item 909: the studio's own day (London's said Ended from 4 pm on their last day)
+  const { studioToday } = await import('../lib/client_leaving.ts');
+  const endings = await studioToday(new Date().toISOString(), site.id).then((today) => endingStatuses(site.id, [...byCustomer.keys()], today)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
   for (const [cid, e] of Object.entries(endings)) { const row = byCustomer.get(cid); if (row) row.ending = e; }
   // sales item 299: each website's own word, by Home's one rule (lib/site_live.ts): a client hosted elsewhere
   // read "Complete" here, their project's status, and "Hosted elsewhere" on Home. Best-effort: no word, no line.

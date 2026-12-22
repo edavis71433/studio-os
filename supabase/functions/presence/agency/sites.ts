@@ -790,6 +790,16 @@ export async function handleAgencySites(req: Request, route: string, method: str
       const until = String(l.leaving_until).slice(0, 10);
       r.leaving = { until, ...leavingChip({ until, today: studioDay, held: null, hasDomain: !!r.domain, told: l.leaving_told }) };
     }
+    // builder item 909: their work with the studio is ending, and Sites was never told a last day: the card says it as Customers does
+    const ownId = (await deps.ownSite().catch(() => null))?.id;
+    if (ownId && clientIds.length) {
+      const said = await import('../routes/customer_ending.ts').then((m) => m.endingStatuses(ownId, clientIds, studioDay)).catch(() => ({} as Record<string, { key: string; words: string; last_day: string }>));
+      const clientOf = new Map((input.sites as Array<{ id: string; client_id?: string }>).map((s) => [s.id, String(s.client_id || '')]));
+      for (const r of rows as Array<(typeof rows)[number] & { leaving?: unknown }>) {
+        const e = said[clientOf.get(r.site_id) || ''];
+        if (e && !r.leaving) r.leaving = { until: e.last_day, words: e.words, tone: e.key === 'ended' ? 'due' : 'calm' };
+      }
+    }
     // builder item 492: a client who owes the studio says so on their card: an invoice the studio sent
     // them that is past its due date. The card only says it; nothing is ever taken down by itself.
     // privacy-r10 (E): what a client owes is the studio's book, for the roles that reach all of it (plan 2.4)

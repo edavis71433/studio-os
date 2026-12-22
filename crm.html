@@ -1490,6 +1490,7 @@ async function doNext(act,id,btn){
   if(act==='change_retainer'){if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // sales item 374: the retainer's amount is changed on the deal
   if(act==='open_project'){if(id)location.assign(agHref('projects.html','project='+encodeURIComponent(id)));else if(availTabs().includes('delivery'))showTab('delivery');return;}
   if(act==='open_trash'){location.assign('/sites.html#trash');return;}
+  if(act==='open_leaving'){const h=$('endT');if(h){h.scrollIntoView({block:'start'});h.focus({preventScroll:true});}return;}   // builder item 909: the leaving list is on this page
   if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)));   // a job this page doesn't know yet: the deal has it
 }
 // the Invoices tab, open on one row, which is lit for a moment
@@ -3563,6 +3564,14 @@ function renderEnding(){
   $('endDay').addEventListener('click',()=>openEndDialog(e.last_day));
   $('endStay').addEventListener('click',()=>endStay());
 }
+// Builder item 909: the next step names the next chore on the leaving list, so it is read again when the list changes
+async function nextAfterEnding(){
+  const d=idParams().deal,c=CUST&&CUST.client_id;
+  const r=d?await apiAg('/sales/deals/'+encodeURIComponent(d)):c?await apiAg('/sales/customers/'+encodeURIComponent(c)):null;
+  const n=r&&r.ok&&r.body&&r.body.data;if(!n)return;
+  if(d){if(DEAL&&!DEAL.error)DEAL.next_job=n.next_job||null;}else if(CUST&&CUST.client_id===c)CUST.next_job=n.next_job||null;
+  renderPath();
+}
 async function pressEndStep(b){
   const key=b.getAttribute('data-end-step'),how=b.getAttribute('data-how'),q=b.getAttribute('data-confirm');
   const li=b.closest('.end-step'),err=li&&li.querySelector('.end-err');
@@ -3580,6 +3589,7 @@ async function pressEndStep(b){
   const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
   if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
   if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
+  else nextAfterEnding();
 }
 // Sales item 375: someone else at this customer (a new contact tied to them, or one already in Contacts). Nobody is emailed.
 function openAddPerson(){
@@ -3629,7 +3639,7 @@ function openEndDialog(current){
     const r=await apiAg(endPath(),'POST',{last_day:v,today:recTodayYmd()});
     go.disabled=false;
     if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save. Try again.');
-    ENDING=r.body.data;renderEnding();renderActions();paintEndChip();
+    ENDING=r.body.data;renderEnding();renderActions();paintEndChip();nextAfterEnding();
     after=$('endT');d.close();
     toast(current?'Their last day moved to '+(ENDING.ending&&ENDING.ending.last_day_words||v)+'.':'The list is ready. Nothing was sent or cancelled.','ok');
   });
@@ -3641,7 +3651,7 @@ async function endStay(){
   const r=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id)+'/ending','DELETE');
   if(!r.ok){if(b)b.disabled=false;toast((r.body&&r.body.message)||'That didn’t save. Try again.','err');return;}
   ENDING={ending:null,steps:[],status:(r.body.data&&r.body.data.status)||null};
-  renderEnding();renderActions();paintEndChip();
+  renderEnding();renderActions();paintEndChip();nextAfterEnding();
   toast(['Called off. They read as a customer again.'].concat((r.body.data&&r.body.data.notes)||[]).join(' '),'ok');
   const h=$('pagehead');if(h)h.focus();
 }
