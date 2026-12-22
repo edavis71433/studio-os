@@ -379,11 +379,20 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(screen(page).locator('.phw-count')).toContainText('4 of the 6 photos on this site need a description.');
     await press(page, 'Write descriptions');
     await expect(foot(page)).toHaveText('4 are ready to check. Change any that are off, then press Save.');
+    // a Save the server stumbled on, and one with no connection: said here, and nothing written is lost.
+    // The editor's own words for no connection promise to send it later, and nothing sends these again.
+    s.onSave = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [] } } } : null);
+    await press(page, 'Save 4 descriptions');
+    await expect(foot(page)).toHaveText('Those descriptions didn’t save. Nothing was changed. Press Save again.');
+    await page.context().setOffline(true);
+    await press(page, 'Save 4 descriptions');
+    await expect(foot(page)).toHaveText('That didn’t reach Studio OS. Check your connection and try again.');
+    await page.context().setOffline(false);
     const before = { ...read };
     await press(page, 'Save 4 descriptions');
     await expect(foot(page)).toHaveText('Saved 4 descriptions. They go live the next time this site is published.');
-    expect(s.named, 'it names the version of the draft the editor holds').toEqual(['before']);
-    expect(await page.evaluate('S.draftHash'), 'and the editor holds the new one').toBe('saved-1');
+    expect(s.named, 'it names the version of the draft the editor holds').toEqual(['before', 'before']);
+    expect(await page.evaluate('S.draftHash'), 'and the editor holds the new one').toBe('saved-2');
     await expect.poll(() => read.visibility > before.visibility && read.media > before.media).toBe(true);
     await expect(page.locator(`[data-task="${task.key}"]`)).toHaveCount(0);
     await close(page);
