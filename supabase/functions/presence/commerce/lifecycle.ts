@@ -2171,7 +2171,7 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
       const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
       const clientId = siteQ.json?.[0]?.client_id;
       if (!clientId) continue;
-      const n = approvalOverdueCopy(a.title || '', a.due_date);
+      const n = approvalOverdueCopy(a.title || '', a.due_date, once.came, nowIso, zones.get(String(a.site_id)) || '');
       const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(a.project_id, a.id), headline: n.headline, body: n.body });
       if (fresh) overdue_notices++;
     }

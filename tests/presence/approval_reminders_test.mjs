@@ -67,8 +67,9 @@ const { approvalReminderDue, approvalReminderCopy, cleanDueDate, dueDateText, da
   ok('A22: an empty title still reads as a sentence', /something your studio shared/.test(approvalReminderCopy('', '2026-10-19', 'overdue').html));
   const P = '11111111-1111-4111-8111-111111111111', A = '22222222-2222-4222-8222-222222222222';
   ok('A23: the overdue notice period names project AND approval; the bell can read the project back', approvalOverduePeriod(P, A) === `approval:${P}:${A}` && projectIdOfApprovalPeriod(approvalOverduePeriod(P, A)) === P && projectIdOfApprovalPeriod('lead:x') === null && projectIdOfApprovalPeriod(null) === null);
-  const n = approvalOverdueCopy('Homepage mockup', '2026-10-19');
-  ok('A24: the studio notice says who is late, the date, and that the client is being reminded', /Still waiting on the client — Homepage mockup/.test(n.headline) && /October 19, 2026/.test(n.body) && /reminded/.test(n.body));
+  const n = approvalOverdueCopy('Homepage mockup', '2026-10-19', 'sent', '2026-10-20T18:00:00Z', 'America/Los_Angeles');
+  // item 697: it said "reminded by email and will be again each day" whatever happened (tests/presence/overdue_line_697_test.mjs drives it)
+  ok('A24: the studio notice says who is late, the date, when the client was reminded and when they will be again', n.headline === 'Still waiting on the client: Homepage mockup' && n.body === 'Their answer was due October 19, 2026. They were reminded by email on October 20, and will be again on October 22 and October 26 if they still haven’t answered. A personal note usually works best.', JSON.stringify(n));
 }
 
 // ═══ PART B — the route + the reads ═══
