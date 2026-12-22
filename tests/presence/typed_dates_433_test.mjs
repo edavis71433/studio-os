@@ -5,7 +5,7 @@
 // saves. This holds:
 //   A  the question itself: which boxes it stops at, what it says, and where the keyboard goes
 //   B  the date rule every page has (shell-kit.js): a year left half typed is remembered on its box, a whole one isn't
-//   C  each save on the three pages asks before it sends, and a date box nobody listed fails until its form asks too
+//   C  every date box of the three pages has a browser test that types half a date into its form and sees nothing saved
 // What a person sees, typed with real keys on every one of these forms: tests/e2e/typed-dates-433.spec.ts.
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + String(note).slice(0, 700) : ''}`); };
@@ -56,49 +56,25 @@ ok('A: the three pages ask it in the same words', !!ask && Object.values(PAGES).
   ok('B: a whole year: nothing to remember', same(typing('', '0002-01-15', '0020-01-15', '0202-01-15', '2027-01-15'), { value: '2027-01-15' }));
 }
 
-// ═══ C. every save asks ═══
-// where a save begins, and what it does once the date is right
-const SAVES = [
-  ['crm.html', 'a payment', "go.addEventListener('click',async()=>{\n    const a=ddsAmount.read(amt,", "/payment?today='+today,'POST'"],
-  ['crm.html', 'Change', "const go=$('ef-go'); const title=", 'go.disabled=true'],
-  ['crm.html', 'money given back', "const a=ddsAmount.read($('gb-amt')", "/money-back?today='+today,'POST'"],
-  ['crm.html', 'an invoice or a deposit', "if(!linesRight($('bf-lines'))", 'await sendMoney(body,host)'],
-  ['crm.html', 'a statement’s days', 'const range=()=>{', 'return{f,t};'],
-  ['crm.html', 'a cost', "$('co-go').addEventListener('click'", "/costs?today='+today,'POST'"],
-  ['crm.html', 'a contact’s own fields', "$('ec-save').onclick=async()=>{", "'PATCH',body"],
-  ['crm.html', 'a call, an email or a note logged', 'async function logActivity(){', "/activity','POST'"],
-  ['crm.html', 'a to-do', 'async function addTask(){', "/tasks','POST'"],
-  ['pipeline.html', 'a payment', "const a=ddsAmount.read(amt,{need:'Enter the amount you received.'", "/payment"],
-  ['pipeline.html', 'a cell in the table', "const ins=form.querySelectorAll('input');let patch,was;", "'PATCH'"],
-  ['pipeline.html', 'New deal', "const cents=ddsAmount.read($('f-value')", "api('/sales/deals','POST'"],
-  ['pipeline.html', 'a small form', 'const values=()=>{const out={};', '?out:null;'],
-  ['pipeline.html', 'Save details', 'eds.onclick=async()=>{', "'PATCH',{expected_value_cents"],
-  ['pipeline.html', 'a to-do', 'dta.onclick=async()=>{', "/tasks','POST'"],
-  ['pipeline.html', 'a call, an email or a note logged', 'qlSave.onclick=async()=>{', "/activity','POST'"],
-  ['pipeline.html', 'a recurring invoice', 'const recCheck=(v)=>{', 'return true;};'],
-  ['pipeline.html', 'a recurring invoice changed', 'const v=recValues(host);if(!recAmt(v)', "api('/sales/recurring/'+s.id,'PATCH'"],
-  ['pipeline.html', 'a retainer’s new amount', "$('ret-new-go').onclick=async()=>{", "/retainer/amount','POST'"],
-  ['pipeline.html', 'a renewal date', "querySelectorAll('[data-set-term]')", "/term','POST'"],
-  ['pipeline.html', 'a payment plan', "$('pl-create').onclick=async()=>{", "/schedule','POST'"],
-  ['pipeline.html', 'a proposal’s dated parts', 'const amountsRight=()=>', '\n'],
-  ['invoices.html', 'Change', "$('editForm').addEventListener('submit'", "'PATCH'"],
-  ['invoices.html', 'money given back', "$('backForm').addEventListener('submit'", "/money-back?today='"],
-  ['invoices.html', 'a payment', "$('payForm').addEventListener('submit'", "/payment?today='"],
-  ['invoices.html', 'the bookkeeper’s days', "$('expForm').addEventListener('submit'", '/sales/export/accounting?'],
-];
-for (const [f, name, from, to] of SAVES) {
-  const s = PAGES[f], i = s.indexOf(from), j = i < 0 ? -1 : s.indexOf(to, i + from.length), body = j < 0 ? '' : s.slice(i, j + to.length);
-  ok(`C: ${f}, ${name}: asks before it saves`, !!body && body.includes('wholeDates('), !body ? 'this save has moved: say here where it begins and what it sends' : body.slice(0, 260));
-}
-ok('C: both of a statement’s buttons go through its days', (PAGES['crm.html'].match(/const r=range\(\);if\(!r\)return;/g) || []).length === 2);
-
-// each date box by its id, name or class, and the save above that asks for it. A new one fails here: ask
-// wholeDates(form) before its form saves, add the save to the list above, and then its box here
+// ═══ C. every date box ═══
+// Each one by its id, name or class, with the browser test that types into that very form. A new box fails here: its form
+// asks wholeDates(form) before it saves, a browser test types a date without its year into it, and then it is listed.
 const BOXES = {
-  'crm.html': ['bf-due', 'co-on', 'ec-*', 'ef-due', 'endDate', 'gb-on', 'logDate', 'logFollow', 'pf-on', 'st-from', 'st-to', 'taskDue'],   // endDate: a customer's last day, in a <form> that asks for one
-  'pipeline.html': ['ced', 'con-term-*', 'dt-due', 'ed-close', 'ed-nextat', 'f-close', 'mf-due', 'on', 'pl-baldue', 'pl-firstdue', 'pp-date', 'qlDate', 'qlFollow', 'rec-on-*', 'ret-new-day'],
-  'invoices.html': ['backOn', 'editDue', 'expFrom', 'expTo', 'payOn'],
+  'crm.html': {
+    'bf-due': 'the record: a new invoice’s Due', 'co-on': 'the record: the day of a cost', 'ec-*': 'the record: a date field of the studio’s own', 'ef-due': 'the record: the year taken out of a sent invoice’s Due',
+    endDate: 'a new last day typed with a short year is said beside its box, and nothing is saved', 'gb-on': 'the record: the day money was given back', logDate: 'the record: the day of a call', logFollow: 'the record: the day to follow up',
+    'pf-on': 'the record: the day a payment came', 'st-from': 'the record: a statement’s first day', 'st-to': 'the record: a statement’s last day', taskDue: 'the record: a to-do’s Due',
+  },
+  'pipeline.html': {
+    ced: 'Pipeline: an Expected close changed in the table', 'con-term-*': 'Pipeline: an agreement’s Renewal date', 'dt-due': 'Pipeline: a to-do’s Due', 'ed-close': 'Pipeline: a deal’s Expected close', 'ed-nextat': 'Pipeline: the day of its next step',
+    'f-close': 'Pipeline: a new deal’s Expected close', 'mf-due': 'Pipeline: a sent invoice’s Due', on: 'Pipeline: the day a payment came', 'pl-baldue': 'Pipeline: a payment plan’s first payment', 'pl-firstdue': 'Pipeline: a payment plan’s first payment',
+    'pp-date': 'Pipeline: a proposal’s dated part', qlDate: 'Pipeline: the day to follow up', qlFollow: 'Pipeline: the day to follow up', 'rec-on-*': 'Pipeline: the next day of a recurring invoice', 'ret-new-day': 'Pipeline: the day a retainer’s new amount starts',
+  },
+  'invoices.html': {
+    backOn: 'Invoices: the day money was given back', editDue: 'Invoices: a sent invoice’s Due', expFrom: 'Invoices: the bookkeeper’s own days', expTo: 'Invoices: the bookkeeper’s own days', payOn: 'Invoices: the day a payment came',
+  },
 };
+const typedInto = (await Promise.all(['typed-dates-433', 'customer-ending-262'].map((f) => read(`tests/e2e/${f}.spec.ts`)))).join('\n');
 const boxesOf = (s) => {
   const out = [];
   for (const m of s.matchAll(/(?<!\[)\btype(?:=(["']?)date\b\1|:'date'|==='date'\?'date')/g)) {   // [type=date] in a style or a query is no box
@@ -109,8 +85,8 @@ const boxesOf = (s) => {
   return [...new Set(out)].sort();
 };
 for (const [f, listed] of Object.entries(BOXES)) {
-  const there = boxesOf(PAGES[f]), added = there.filter((x) => !listed.includes(x)), gone = listed.filter((x) => !there.includes(x));
-  ok(`C: ${f}: its ${listed.length} date boxes are the ones listed here`, !added.length && !gone.length, `${added.length ? 'new: ' + added.join(', ') + ' (ask wholeDates(form) before the form saves, then list it)' : ''}${gone.length ? ' gone: ' + gone.join(', ') : ''}`);
+  const there = boxesOf(PAGES[f]), names = Object.keys(listed), added = there.filter((x) => !names.includes(x)), gone = names.filter((x) => !there.includes(x)), untyped = names.filter((x) => !typedInto.includes(`'${listed[x]}'`));
+  ok(`C: ${f}: a browser test types into each of its ${names.length} date boxes`, !added.length && !gone.length && !untyped.length, [added.length && `new here: ${added.join(', ')}`, gone.length && `not on the page any more: ${gone.join(', ')}`, untyped.length && `no browser test by that name: ${untyped.join(', ')}`].filter(Boolean).join('; '));
 }
 
 const failed = results.filter((r) => !r).length;

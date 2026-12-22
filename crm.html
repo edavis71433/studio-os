@@ -3672,7 +3672,7 @@ function openEndDialog(current){
   d.addEventListener('close',()=>{const t=after||$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
   $('endNo').addEventListener('click',()=>d.close());
   $('endForm').addEventListener('submit',async(ev)=>{
-    ev.preventDefault();
+    ev.preventDefault();if(!wholeDates(ev.target))return;
     const v=($('endDate').value||'').trim();
     if(!v)return err('Pick their last day.');
     const go=$('endGo');go.disabled=true;$('endErr').hidden=true;

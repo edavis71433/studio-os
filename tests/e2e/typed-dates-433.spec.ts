@@ -5,7 +5,7 @@ import { pinClock } from './helpers/clock';
 // Sales item 433, Dec 22 2026: a new invoice with Due typed as 01/15 went out with no due date, and the form said nothing.
 // A date box answers "no date" until its year is whole, so every form that takes one now asks before it saves: the words
 // come beside the box, the keyboard goes back there and nothing is sent. Every date is typed with real keys, on every form
-// of the three pages. That each save asks is counted in tests/presence/typed_dates_433_test.mjs. Every name is made up.
+// of the three pages; tests/presence/typed_dates_433_test.mjs fails when a date box has no test here. Every name is made up.
 
 type Body = Record<string, any>;
 const WHOLE = 'Type the whole date, with the year.';
@@ -26,13 +26,13 @@ const READS = (over: Body = {}) => ({
   '/identity': { data: { business_name: 'Example Studio' } }, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
   '/crm/record': { data: { identity: { contact_id: CT, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null }, header: { name: 'Corner Café', person: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '', status: 'customer' }, highlights: {}, sections: { overview: true, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'client', value: CLIENT } } },
 });
-/** A page of the studio's sales. What it saves under /sales, and the export's download, is kept in `sent`. */
+/** A page of the studio's sales. What it saves under /sales, and the two downloads made for chosen days, is kept in `sent`. */
 async function sales(page: Page, where: string, over: Body = {}) {
   const sent: Array<{ how: string; body: Body }> = [];
   await installApp(page, { api: READS(over) as never });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
   await page.route(/\/functions\/v1\/presence\/sales\//, (route) => {
-    const r = route.request(), u = new URL(r.url()), path = u.pathname.split('/presence')[1].replace(/[0-9a-f-]{36}/g, ':id'), download = path === '/sales/export/accounting';
+    const r = route.request(), u = new URL(r.url()), path = u.pathname.split('/presence')[1].replace(/[0-9a-f-]{36}/g, ':id'), download = ['/sales/export/accounting', '/sales/statement'].includes(path);
     if (r.method() === 'GET' && !download) return route.fallback();
     sent.push({ how: `${r.method()} ${path}`, body: download ? Object.fromEntries(u.searchParams) : (r.postDataJSON() || {}) });
     return route.fulfill(json({ data: { ...DEAL_ROW, id: '43300000-0000-4000-8000-000000000099' }, url: 'https://pay.example/n', emailed: false }));
@@ -82,6 +82,8 @@ const CASES: Case[] = [
     open: async (page) => { await more(page, 'cost'); await page.locator('#co-label').fill('Domain renewal'); await page.locator('#co-amt').fill('18'); return { box: page.locator('#co-on'), go: page.locator('#co-go') }; } },
   { name: 'the record: a statement’s first day', where: `${RECORD}&tab=billing`, date: '02012026', how: 'POST /sales/statement/email', want: { from: '2026-02-01', to: '2026-11-22' },
     open: async (page) => { await more(page, 'statement'); return { box: page.locator('#st-from'), go: page.locator('#st-email') }; } },
+  { name: 'the record: a statement’s last day', where: `${RECORD}&tab=billing`, date: '11202026', how: 'GET /sales/statement', want: { from: '2026-01-01', to: '2026-11-20' },
+    open: async (page) => { await more(page, 'statement'); return { box: page.locator('#st-to'), go: page.locator('#st-dl') }; } },
   { name: 'the record: the day of a call', where: `${RECORD}&tab=activity`, date: '11202026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', occurred_at: expect.stringContaining('2026-11-20') },
     open: async (page) => { await page.locator('#composer [data-ct="logcall"]').click(); return { box: page.locator('#logDate'), go: page.locator('#logGo') }; } },
   { name: 'the record: the day to follow up', where: `${RECORD}&tab=activity`, date: '12012026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', follow_up: '2026-12-01' },
@@ -102,6 +104,9 @@ const CASES: Case[] = [
     open: async (page) => ({ box: page.locator('#qlFollow'), go: page.locator('#qlSave') }) },
   { name: 'Pipeline: the first recurring invoice', where: BILLING, date: '12152026', how: 'POST /sales/deals/:id/recurring', want: { title: 'Website care', amount_cents: 20000, first_on: '2026-12-15' },
     open: async (page) => { const sec = page.locator('#recSec'); await sec.getByRole('button', { name: 'Set up a recurring invoice' }).click(); await sec.getByLabel('What it’s for').fill('Website care'); await sec.getByLabel('Amount (USD)').fill('200'); return { box: sec.getByLabel('First invoice goes out on'), go: sec.getByRole('button', { name: 'Start', exact: true }) }; } },
+  { name: 'Pipeline: the next day of a recurring invoice', where: BILLING, date: '01152027', how: 'PATCH /sales/recurring/:id', want: { next_on: '2027-01-15' },
+    over: { recurring: [{ id: SIGNED, title: 'Website care', amount_cents: 20000, currency: 'usd', every: 'month', anchor_day: 1, next_on: '2026-12-01', due_days: 14, times: null, sent_count: 2, status: 'active', paused_reason: '', created_at: at, updated_at: at }] },
+    open: async (page) => { const sec = page.locator('#recSec'); await sec.locator('[data-rec-change]').click(); return { box: sec.getByLabel('Next invoice goes out on'), go: sec.getByRole('button', { name: 'Save changes' }) }; } },
   { name: 'Pipeline: the day a retainer’s new amount starts', where: BILLING, date: '01312027', how: 'POST /sales/deals/:id/retainer/amount', want: { amount_cents: 35000, starts_on: '2027-01-31' },
     over: { deal: { ...DEAL_ROW, stage: 'won', retainer: { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', created_at: '2026-01-01T00:00:00Z' } } },
     open: async (page) => { await page.locator('#retAmount').click(); await page.locator('#ret-new-amt').fill('350'); return { box: page.locator('#ret-new-day'), go: page.locator('#ret-new-go') }; } },
