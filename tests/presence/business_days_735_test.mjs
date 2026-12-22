@@ -312,5 +312,108 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   db.fail.clear();
 }
 
+// ═══ H · Stripe's deadline, in the proof for a disputed payment (review F71) ═══
+{
+  const { handleDisputeProof } = await import(`${P}/routes/dispute_proof.ts`);
+  const proof = async (due, zone, broken = false) => {
+    db.reset({
+      presence_money_returns: [{ id: U(1, 'b'), site_id: STUDIO, invoice_id: null, deal_id: null, kind: 'dispute', applies_to: 'retainer', stripe_id: 'du_made_up', amount_cents: 15000, due_by: due, status: 'open' }],
+      presence_locations: [{ id: U(1, '9'), site_id: STUDIO, timezone: zone, created_at: '2026-01-01T00:00:00Z' }], presence_sites: [{ id: STUDIO, client_id: OWNER }],
+    });
+    if (broken) db.fail.add('presence_locations');
+    const r = await at(DEC21, () => handleDisputeProof(new Request('https://x'), { id: STUDIO, client_id: OWNER }, { kind: 'client', userId: OWNER }, U(1, 'b'), {}));
+    db.fail.clear();
+    return { status: r.status, line: (/Answer in Stripe by[^\r\n]*/.exec(await r.text()) || [''])[0] };
+  };
+  let d = await proof('2026-12-30T23:59:59Z', LA);
+  ok('H · Stripe’s day ends at 3:59 PM in Burbank, and the READ-ME says so: it named the day alone', d.line === 'Answer in Stripe by Dec 30, 3:59 PM.', d);
+  d = await proof('2027-01-01T07:59:59Z', LA);
+  ok('H · …a deadline that is January in London is Dec 31 there', d.line === 'Answer in Stripe by Dec 31, 11:59 PM.', d);
+  ok('H · …and it says the hour in New York', (await proof('2026-12-30T23:59:59Z', NY)).line === 'Answer in Stripe by Dec 30, 6:59 PM.');
+  d = await proof('2026-12-30T23:59:59Z', LA, true);
+  ok('H · its clock can’t be read: nothing is downloaded, and it says to try again, never a guessed hour', d.status === 502 && d.line === '', d);
+}
+
+// ═══ I · The announcement bar stays up through its last day ═══
+{
+  const { renderSnapshot } = await import(`${P}/lib/render.ts`);
+  const fixture = JSON.parse(await Deno.readTextFile(new URL(`${P}/templates/business-classic/1.0.0/fixture.json`, import.meta.url)));
+  const bar = async (published, zone, until) => {
+    const s = structuredClone(fixture);
+    Object.assign(s, { template_slug: 'business-classic', template_version: '1.0.0', created_at: published });
+    s.content.locations[0].timezone = zone;
+    s.content.settings = { ...(s.content.settings || {}), announcement: { text: 'Closed this week', expires_at: until } };
+    return (await renderSnapshot(s, { baseUrl: 'https://example.com', formEndpoint: 'https://fn.example.com/f' }))['index.html'].includes('Closed this week');
+  };
+  const LAST = '2026-12-24T23:59:59+00:00';   // "Until" Dec 24, as the editor saves it and the database gives it back
+  ok('I · published at 4:30 PM on its last day in Burbank, the bar is still up', await bar('2026-12-25T00:30:00.000Z', LA, LAST));
+  ok('I · …to the last minute of that day, and not after it', await bar('2026-12-25T07:59:00.000Z', LA, LAST) && !(await bar('2026-12-25T08:00:00.000Z', LA, LAST)));
+  ok('I · …in New York too', await bar('2026-12-25T04:59:00.000Z', NY, LAST) && !(await bar('2026-12-25T05:00:00.000Z', NY, LAST)));
+  ok('I · …and on the day the clocks go back', await bar('2026-11-02T07:59:00.000Z', LA, '2026-11-01T23:59:59+00:00') && !(await bar('2026-11-02T08:00:00.000Z', LA, '2026-11-01T23:59:59+00:00')));
+  ok('I · with no last day it stays up', await bar('2027-06-01T00:00:00.000Z', LA, null));
+}
+
+// ═══ J · Ask a question: what this month's questions cost ═══
+{
+  const { handlePortalAskAgency } = await import(`${P}/agency/portal_ask.ts`);
+  const asked = (n, iso) => ({ id: U(n, 'c'), studio_site_id: STUDIO, created_at: iso, cost_cents: 2, outcome: 'answered', sent_at: null });
+  const month = async (iso, broken = false) => {
+    db.reset({
+      presence_locations: [{ id: U(1, '9'), site_id: STUDIO, timezone: LA, created_at: '2026-01-01T00:00:00Z' }], presence_sales_templates: [],
+      presence_portal_asks: [asked(1, '2026-12-01T02:00:00Z'), asked(2, '2026-12-05T18:00:00Z'), asked(3, '2027-01-01T00:15:00Z')],   // 6 PM on Nov 30, Dec 5, and 4:15 PM on Dec 31
+    });
+    if (broken) db.fail.add('presence_locations');
+    const r = await at(iso, () => handlePortalAskAgency(new Request('https://x/agency/portal/ask'), '/agency/portal/ask', 'GET', { role: 'owner' }, {}, new Date(iso).toISOString(), { ownSite: async () => ({ id: STUDIO }), clients: async () => [] }));
+    db.fail.clear();
+    return (await r.json()).data?.month ?? null;
+  };
+  let m = await month(DEC31);
+  ok('J · at 4:30 PM on Dec 31 this month is still December: its two questions, 4 cents', m?.asked === 2 && m.cents === 4, m);
+  m = await month('2027-01-01T08:05:00Z');
+  ok('J · …and five minutes into January there are none', m?.asked === 0, m);
+  ok('J · its clock can’t be read: no count is shown, never a zero', (await month(DEC31, true)) === null, await month(DEC31, true));
+}
+
+// ═══ K · A proposal that has run out is no longer “with them” ═══
+{
+  const N = await import(`${P}/lib/next_step.ts`), R = await import(`${P}/agency/routes.ts`), S = await import(`${P}/routes/sales.ts`);
+  const prop = (ends) => ({ id: U(1, 'd'), deal_id: DEAL, site_id: STUDIO, status: 'sent', title: 'New website', line_items: [{ title: 'Website', qty: 1, unit_cents: 200000, amount_cents: 200000 }], expires_at: ends, first_viewed_at: null, decided_at: null, page: null, created_at: '2026-11-22T00:10:00Z', deleted_at: null });
+  const GONE = '2026-12-22T00:10:00Z', LEFT = '2026-12-22T02:00:00Z';   // its thirty days ended at 4:10 PM on Dec 21; at 6 PM they end tonight
+  const home = async (iso, today, ends) => {
+    db.reset({
+      presence_deals: [{ id: DEAL, site_id: STUDIO, title: 'Bakery site', stage: 'proposal', expected_value_cents: 200000, converted_client_id: null, created_project_id: null, contact_id: null, retainer: null, updated_at: '2026-11-22T00:10:00Z', created_at: '2026-11-01T00:00:00Z', deleted_at: null }],
+      presence_proposals: [prop(ends)], presence_contracts: [], presence_invoices: [], presence_locations: [{ id: U(1, '9'), site_id: STUDIO, timezone: LA, created_at: '2026-01-01T00:00:00Z' }], presence_settings: [],
+    });
+    const jobs = await at(iso, () => R.readNextJobs(STUDIO, today, new Date(iso).toISOString()));
+    const card = await at(iso, () => S.dealNextJob({ id: STUDIO }, { kind: 'client', userId: OWNER }, { id: DEAL, stage: 'proposal' }, { proposals: [prop(ends)], contracts: [], invoices: [], recurring: [], last_contacted_at: null, tz: LA }));
+    return `Home: ${(jobs || []).map((j) => j.key).join(',') || 'nothing'} · deal: ${card?.key}`;
+  };
+  ok('K · its link stopped at 4:10 PM: at 4:30 Home and the deal both say it ran out', (await home(DEC21, '2026-12-21', GONE)) === 'Home: proposal:expired · deal: proposal:expired', await home(DEC21, '2026-12-21', GONE));
+  ok('K · …and all the next day', (await home('2026-12-22T18:00:00Z', '2026-12-22', GONE)) === 'Home: proposal:expired · deal: proposal:expired', await home('2026-12-22T18:00:00Z', '2026-12-22', GONE));
+  ok('K · one good until 6 PM is still with them', /^Home: nothing · deal: proposal:out/.test(await home(DEC21, '2026-12-21', LEFT)), await home(DEC21, '2026-12-21', LEFT));
+  ok('K · with only a day to go by, one that ended before that day has run out', N.nextStep({ deal: { id: DEAL, stage: 'proposal' }, proposals: [prop('2026-12-20T18:00:00Z')], contracts: [], invoices: [], today: '2026-12-21' }).key === 'proposal:expired');
+}
+
+// ═══ L · Plan my week: the day an estimate runs out ═══
+{
+  const { handleClientTools } = await import(`${P}/agency/client_tools.ts`);
+  const { estimateExpiresAt } = await import(`${P}/lib/estimates.ts`);
+  // sent at 10 AM on Nov 20, 21, 23, 27 and 28 in Burbank, so good through Dec 20, 21, 23, 27 and 28
+  const est = (n, day, zone = LA) => ({ id: U(n, 'e'), site_id: STUDIO, deal_id: DEAL, title: '', subtotal_cents: n * 10000, status: 'sent', deleted_at: null, created_at: `${day}T18:00:00Z`, expires_at: estimateExpiresAt(Date.parse(`${day}T18:00:00Z`), zone) });
+  const week = async (iso, today, list, zone = LA) => {
+    db.reset({ presence_estimates: list, presence_recurring_invoices: [], presence_locations: [{ id: U(1, '9'), site_id: STUDIO, timezone: zone, created_at: '2026-01-01T00:00:00Z' }],
+      presence_deals: [{ id: DEAL, site_id: STUDIO, title: 'Bakery site', converted_client_id: null, converted_site_id: null, deleted_at: null, stage: 'proposal' }], presence_invoices: [], presence_tasks: [], presence_deal_tasks: [], presence_projects: [], presence_contacts: [] });
+    const r = await at(iso, () => handleClientTools(new Request(`https://x/agency/week?today=${today}`), '/agency/week', 'GET', { agency_id: U(1, 'f'), member_id: U(2, 'f'), role: 'owner', email: 'owner@studio.example' }, { kind: 'client', userId: OWNER, email: 'owner@studio.example' }, {}, { ownSite: async () => ({ id: STUDIO, client_id: null }), needs: async () => ({ rows: [], rest: [], snoozed: [] }), gather: async () => ({ links: [], clientNames: {} }) }));
+    const d = (await r.json()).data;
+    return (d?.clients || []).flatMap((c) => c.items).filter((i) => i.key.startsWith('estimate:')).map((i) => `${/\$\d+/.exec(i.what)[0]} ${i.day}`).sort().join(' | ');
+  };
+  const five = [est(1, '2026-11-20'), est(2, '2026-11-21'), est(3, '2026-11-23'), est(4, '2026-11-27'), est(5, '2026-11-28')];
+  const said = await week(DEC21, '2026-12-21', five);
+  ok('L · each estimate is on its own last day, as its page says it: it was always the day after', said === '$200 2026-12-21 | $300 2026-12-23 | $400 2026-12-27', said);
+  ok('L · …the same in the morning: the one that ran out last night is gone, and the week’s last day is in', (await week('2026-12-21T17:00:00Z', '2026-12-21', five)) === '$200 2026-12-21 | $300 2026-12-23 | $400 2026-12-27', await week('2026-12-21T17:00:00Z', '2026-12-21', five));
+  const ny = await week('2026-12-21T17:00:00Z', '2026-12-21', [est(3, '2026-11-23', NY)], NY);
+  ok('L · …and for a studio in New York', ny === '$300 2026-12-23', ny);
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);

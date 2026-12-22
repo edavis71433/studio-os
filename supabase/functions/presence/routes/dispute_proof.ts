@@ -15,6 +15,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { zipStore } from '../lib/zip_csv.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 import { siteCan, isSiteRole } from '../lib/site_roles.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -96,8 +97,11 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
     return true;
   };
 
-  let what = 'Retainer charge', signed = false, accepted = false, title = '';
+  let what = 'Retainer charge', signed = false, accepted = false, title = '', due = '';
   try {
+    // builder item 735 (review F71): Stripe closes a dispute at an hour, 3:59 PM in Burbank, so the hour is said with the day,
+    // on the studio's own clock, as in the email. The day alone was London's, and left an evening that wasn't there
+    if (dsp.due_by) due = (await import('../commerce/charge_returns.ts')).dueDay(String(dsp.due_by), undefined, (await studioZone(site.id)) || STUDIO_DEFAULT_TZ);
     if (dsp.invoice_id && UUID_RE.test(String(dsp.invoice_id))) {
       const inv = await docRow('invoice', String(dsp.invoice_id), site.id);
       if (inv) what = String(inv.title || 'Invoice');
@@ -129,7 +133,6 @@ export async function handleDisputeProof(_req: Request, site: SiteRow, principal
   } catch {
     return json({ error: 'read_failed', message: 'The proof couldn’t be gathered just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   }
-  const due = dsp.due_by ? new Date(Date.parse(String(dsp.due_by))).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '';
   files.unshift({ name: 'READ-ME.txt', data: enc.encode(proofReadMe({ what, amount: Number(dsp.amount_cents) || 0, due, files: files.map((f) => f.name), signed, accepted })) });
   const zip = zipStore(files);
   const slug = (title || what).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'payment';
