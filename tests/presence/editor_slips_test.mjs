@@ -359,5 +359,24 @@ const lift = (file, name, ctx = {}) => {
   ok('857: a section with no id pastes as it always did', ...same(paste(TEXT, { work: [ASK], at: 0 }), ['richtext', 'contact']));
 }
 
+// ── 858: a new Smart rule takes the cursor, on a slow phone too ──
+// Safari won't focus a field in a fold drawn open this instant. It was asked once more, straight away, and on a busy phone
+// that was still too early (one browser check in twenty, Dec 22): the rule was there, and the cursor was nowhere.
+{
+  const rule = (takesAt, o = {}) => {
+    const frames = [], timers = [], doc = { body: { name: 'body' }, tries: 0 };
+    doc.activeElement = doc.body;
+    const field = { name: 'field', isConnected: true, focus() { doc.tries++; if (now >= takesAt) doc.activeElement = field; } }; let now = 0;
+    doc.querySelectorAll = () => [{ querySelector: () => field, querySelectorAll: () => [{ querySelector: () => field }] }];
+    lift('edit', 'ffRuleFocus', { document: doc, setTimeout: (f) => timers.push(f), requestAnimationFrame: (f) => frames.push(f) })(0, 0, 'select');
+    for (now = 1; now <= 60; now++) { if (o.at === now) doc.activeElement = o.taken; timers.splice(0).forEach((f) => { if (now === 1) f(); }); frames.splice(0).forEach((f) => f()); }
+    return { at: doc.activeElement.name, tries: doc.tries, left: frames.length };
+  };
+  ok('858: a field that can take the cursor at once is asked once', JSON.stringify(rule(0)) === '{"at":"field","tries":1,"left":0}', JSON.stringify(rule(0)));
+  ok('858: one that can’t yet is asked again until it does', rule(2).at === 'field' && rule(12).at === 'field' && rule(12).left === 0, JSON.stringify([rule(2), rule(12)]));
+  ok('858: it isn’t asked for ever', (({ at, tries, left }) => at === 'body' && tries <= 30 && left === 0)(rule(1e9)), JSON.stringify(rule(1e9)));
+  ok('858: and never takes the cursor from something pressed meanwhile', rule(12, { at: 5, taken: { name: 'other' } }).at === 'other');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

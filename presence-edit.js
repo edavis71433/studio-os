@@ -4139,7 +4139,14 @@ let FF_HELP_OPEN = false;   // item 571
 // folds stay as they were left, and the focus stays with the rule being worked on.
 const FF_OPEN = new Set();
 function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
-function ffRuleFocus(fi, ri, sel) { const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel); if (!n) return; n.focus(); if (document.activeElement !== n) setTimeout(() => n.focus(), 0); }   // Safari won't focus inside a fold drawn open this instant
+// Safari won't focus inside a fold drawn open this instant, and on a busy phone not a moment later either: it's asked again at
+// each drawing until it does, a third of a second at most, and never over something pressed meanwhile.
+function ffRuleFocus(fi, ri, sel, left = 20) {
+  const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel), ae = document.activeElement;
+  if (!n || (left < 20 && ae && ae !== document.body)) return;
+  n.focus();
+  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1));
+}
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
