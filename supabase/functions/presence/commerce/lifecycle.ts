@@ -50,7 +50,7 @@ import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { raiseNotice, clearNotice, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
@@ -1611,7 +1611,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         const tap = { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' };
         (owner ? pushToPerson(owner, tap) : pushToSite(siteId, tap)).catch(() => {});
       } catch { /* a tap is best-effort */ }
-      if (ok) { emails++; continue; }
+      if (ok) { emails++; await clearNoticePrefix(clientId, 'reminder_email_failed', todoMailPeriodPrefix(siteId, owner)); continue; }   // builder item 905: theirs get through again, so that line goes
       // Sales item 359 (review Dec 13, 03 #13; PR 707 review M2): the email didn't go. What this run marked
       // "reminded" is set aside as a numbered try (hidden), so the next run raises it again and tries the
       // email again; after REMIND_EMAIL_TRIES the marks stay, and Needs you says the reminders couldn't be
@@ -1630,9 +1630,13 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         if (n + 1 >= REMIND_EMAIL_TRIES) { gaveUp = true; continue; }
         await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_task_due&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ period: `retry:${n + 1}:${period}`, status: 'dismissed' }) }).catch(() => null);
       }
-      if (gaveUp) await raiseNotice({ siteId, clientId, kind: 'reminder_email_failed', period: `remind_fail:${local.ymd}`, push: false,
-        headline: 'Your to-do reminders couldn’t be emailed',
-        body: 'They’re here in Needs you. Check the email address your alerts go to in Settings, Notifications.' }).catch(() => false);
+      // builder item 905: a line for each person, a teammate's by name, saying which address and where it is changed
+      if (gaveUp) {
+        const whose = owner ? `${(await teammateAddress(siteId, owner).catch(() => null))?.name.slice(0, 60) || 'A teammate'}’s` : 'Your';
+        await raiseNotice({ siteId, clientId, kind: 'reminder_email_failed', period: todoMailPeriod(siteId, owner, local.ymd), push: false,
+          headline: `${whose} to-do reminders couldn’t be emailed`,
+          body: owner ? 'Check their email address in Settings, Team. The to-dos themselves are on the To-dos page.' : 'Check the email address in Settings. The to-dos themselves are on your To-dos page.' }).catch(() => false);
+      }
     }
   }
   return { nudged, emails };
@@ -2044,10 +2048,10 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
 export async function runRenewalReminders(limit = 50): Promise<{ reminded: number }> {
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
-  const base = appBase();
-  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,current_period_end&limit=${limit}`);
+  // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told
+  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&limit=${limit}`);
   let reminded = 0;
-  for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; current_period_end: string }>) {
+  for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; term: string; cancel_at_period_end: boolean; current_period_end: string }>) {
     const win = renewalReminderWindow(e, nowIso);
     if (!win) continue;
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
@@ -2060,7 +2064,7 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
     const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind: 'renewal_reminder', period: renewalNoticePeriod(e.current_period_end, win), headline: copy.headline, body: copy.body });
     if (fresh) {
       reminded++;
-      emailOperator(siteId, copy.subject, `<p>${copy.body}</p><p><a href="${base}/portal.html">Review or manage your plan →</a></p>`, 'renewal_reminder').catch(() => {});
+      emailOperator(siteId, copy.subject, `<p>${copy.body}</p><p><a href="${PLAN_URL}">Review or manage your plan →</a></p>`, 'renewal_reminder').catch(() => {});
     }
   }
   return { reminded };
