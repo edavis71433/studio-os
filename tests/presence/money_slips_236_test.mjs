@@ -171,6 +171,19 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: whole })] });
   await quiet(() => LC.runInvoiceReminders(20, NOW));
   ok('236: an invoice with no parts still lists its fee, and its lines add up', inv().late_fee_cents === 2500 && (inv().lines || []).reduce((n, l) => n + l.amount_cents, 0) === 102500 && inv().lines.some((l) => /^Late fee/.test(l.label)));
+  // Sales item 406: the hourly run landing inside the save of a part payment. The payment's own row is written first,
+  // then the invoice drops by it, and that write is refused because the fee moved the amount, so the payment is taken back
+  const saving = invoice({ id: INV2, number: null, title: 'Part payment — Balance at launch', amount_cents: 40000, status: 'paid', paid_at: '2026-11-18T20:00:00Z', paid_method: 'check', payment_for: INV, created_at: '2026-11-18T19:59:59Z' });
+  const total = () => (inv().lines || []).reduce((n, l) => n + l.amount_cents, 0);
+  seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: whole }), saving] });
+  await quiet(() => LC.runInvoiceReminders(20, NOW));
+  ok('406: the fee goes on the lines as they are stored, never counting a payment that is still being saved', inv().late_fee_cents === 2500 && inv().amount_cents === 102500 && total() === 102500 && inv().lines.length === 3 && inv().lines[0].label === 'Website design', JSON.stringify(inv().lines));
+  seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: null }), saving] });
+  await quiet(() => LC.runInvoiceReminders(20, NOW));
+  ok('406: one plain amount has no lines to say what it was, so the fee waits for the next run', inv().late_fee_cents === 0 && inv().amount_cents === 100000 && !inv().lines, JSON.stringify(inv().lines));
+  db.tables.presence_invoices.find((x) => x.id === INV2).deleted_at = '2026-11-18T20:00:01Z';
+  await quiet(() => LC.runInvoiceReminders(20, NOW + 3_600_000));
+  ok('406: …an hour later it goes on, and the lines add up', inv().late_fee_cents === 2500 && total() === 102500 && inv().lines.length === 2, JSON.stringify(inv().lines));
   // waived: the fee's line goes and the rest still add up to the whole invoice
   seed({ settings, invoices: [
     sent({ amount_cents: 62500, late_fee_cents: 2500, due_date: '2026-11-01', lines: [...whole, { label: 'Late fee (added 2026-11-08)', qty: 1, amount_cents: 2500 }] }),

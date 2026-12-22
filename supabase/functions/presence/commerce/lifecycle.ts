@@ -1172,8 +1172,8 @@ export async function refreshUnpaidLine(clientId: string, inv: { id: string; tit
 /** Add the fee to one invoice: the amount and lines up by it, the old link off, a fresh link under
  *  the next number, a line on the deal. Guarded on the amount it had, so it is added once. Then the
  *  client is emailed the new amount and link, whatever the reminder switch says, and the studio is
- *  told (sales item 224). True when a fee was added. */
-async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; purpose?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; late_fee_waived_at?: string | null; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown; number?: number | null }, localYmd: string, cache: Map<string, unknown>): Promise<boolean> {
+ *  told (sales item 224). True when a fee was added, or waits for the next run. */
+async function addLateFee(inv: { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; purpose?: string; amount_cents: number; stripe_url: string | null; stripe_payment_link_id?: string | null; link_gen?: number; lines?: unknown; late_fee_cents?: number; late_fee_waived_at?: string | null; due_date?: string | null; status?: string; processing_since?: string | null; client_says_paid?: unknown; number?: number | null }, localYmd: string, cache: Map<string, unknown>, nowMs: number): Promise<boolean> {
   const s = await lateFeeSettingFor(inv.site_id, cache);
   const fee = lateFeeDue(inv, s, localYmd);
   if (!fee) return false;
@@ -1183,10 +1183,16 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
   // part-paid invoice the fee's lines were built against what was left, so they never added up and
   // the page fell back to one line: the "Late fee" line was lost, though the total was right.
-  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents`);
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents,created_at`);
   if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
   const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
-  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
+  // Sales item 406: a part payment being saved right now has its own row before the invoice drops by it, and once the fee
+  // moves the amount that payment is refused and taken back: counting it wrote lines that add up to too much. The stored
+  // lines say what the whole was; one plain amount has none, so with a payment that new its fee waits for the next run
+  const stored = (Array.isArray(inv.lines) ? inv.lines as Array<{ amount_cents?: unknown }> : []).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
+  const known = stored >= was && stored <= was + parts;
+  if (!known && (partsRead.json as Array<{ created_at?: unknown }>).some((p) => nowMs - Date.parse(String(p.created_at || '')) < 120_000)) return true;   // true: no reminder this run either, so the fee's email is still the day's one
+  const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, known ? stored : was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const { mintPayLink, sameLink } = await import('../lib/pay_link.ts');
   const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=id,site_id,amount_cents,currency,description,title,link_gen`,
@@ -1780,7 +1786,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       if (!morningYet(local)) continue;   // sales item 152: not before 9 in the studio's morning
       // sales items 167, 224: the late fee, once, N days after the due date, as a line with a fresh pay
       // link, and the client is told. Only from the read that can see a waived fee (APPLY-0297).
-      if (read === 0 && await addLateFee(inv, local.ymd, settingsCache).catch(() => false)) feeToldToday.add(String(inv.id));
+      if (read === 0 && await addLateFee(inv, local.ymd, settingsCache, nowMs).catch(() => false)) feeToldToday.add(String(inv.id));
       // Dec 13 2026 review, L03 #11 (sales item 341): the hold above lived in memory for one run, so the next run, an
       // hour later, sent the overdue reminder the same morning as the fee's email. The fee's own line says the day it
       // was added (the studio's day), and that day's reminder waits for the next
