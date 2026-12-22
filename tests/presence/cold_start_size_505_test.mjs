@@ -70,7 +70,8 @@ LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
 // Dec 22, builder item 761: the seven engines of the studio's bulk actions loaded with every studio page, though none needs one.
 // They load when their action is asked for (bulk_engines_761_test.mjs takes each away in turn): the everyday routes are 4.96 MB
 // in 357 files, 5.28 in 381 before. The figure stays 5.33 MB, for the branches waiting to merge.
-LOADED_WHEN_NEEDED.push(...['evidence', 'judgment', 'recommendation', 'moments', 'coach', 'reviewer', 'guardian'].map((e) => `${e}/engine.ts`));
+const ENGINES = ['evidence', 'judgment', 'recommendation', 'moments', 'coach', 'reviewer', 'guardian'].map((e) => `${e}/engine.ts`);
+LOADED_WHEN_NEEDED.push(...ENGINES);
 
 const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);
@@ -165,6 +166,10 @@ call('the 15-minute job, with only what runs every time and nothing to do', due(
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+// Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
+// above and could grow unseen. What they load over the everyday routes has a figure of its own: 0.51 MB in 42 files today,
+// 0.52 with the branches waiting to merge.
+call('the seven engines and the AI scan, over the everyday routes', new Map([...staticClosure(...ENGINES.map(presence), SCAN)].filter(([h]) => !everyday.has(h))), 530_000);
 ok('the job with nothing to do doesn\'t load all a deal\'s activity for its four kinds (crm/deal_kinds.ts)', exists(presence('crm/deal_activity.ts').href) && !due(['tick']).has(presence('crm/deal_activity.ts').href));
 ok('…nor, with every chore due, all a template\'s set-up for the words of what waits (lib/setup_waiting.ts)', exists(presence('lib/kit_setup.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/kit_setup.ts').href));
 

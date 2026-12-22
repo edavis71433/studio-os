@@ -55,7 +55,7 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { partLost } from '../lib/part_lost.ts';
+import { partLost, partNeeded } from '../lib/part_lost.ts';
 import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
@@ -649,7 +649,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── builder list item 184: one Do next list per client, with Done and Not relevant; loaded only when asked for ──
   if (/^\/agency\/sites\/[^/]+\/do-next(\/decide)?$/.test(route)) {
-    const { handleDoNext } = await import('./do_next.ts');
+    const { handleDoNext } = await import('./do_next.ts').catch(partNeeded('Do next'));   // builder item 984: a list that can't load rings the alarm
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
     const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
@@ -1247,12 +1247,16 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'bulk_publish')) return forbid(cors);
     const due = await svc(`presence_agency_jobs?agency_id=eq.${member.agency_id}&status=eq.queued&run_after=lte.${now}&select=id,action,site_ids&limit=5`);
     const out: Array<{ job_id: string; results: unknown }> = [];
+    let ran = 0;
     for (const j of (due.json ?? []) as Array<{ id: string; action: string; site_ids: string[] }>) {
       const results = await runBulk(j.action, j.site_ids, principal);
-      await svc(`presence_agency_jobs?id=eq.${j.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done', results }) });
+      // builder item 984: a job whose engine couldn't load did nothing, so it stays queued for the next run and says why
+      const waits = results.some((r) => r.note === NOT_LOADED);
+      await svc(`presence_agency_jobs?id=eq.${j.id}`, { method: 'PATCH', body: JSON.stringify(waits ? { results } : { status: 'done', results }) });
+      if (!waits) ran++;
       out.push({ job_id: j.id, results });
     }
-    return json({ data: { ran: out.length, jobs: out } }, 200, cors);
+    return json({ data: { ran, jobs: out } }, 200, cors);
   }
 
   // ══ L5.7 — orchestrate the full platform (Enterprise/Marketplace/Connected/
@@ -1724,6 +1728,9 @@ async function ownSiteOf(jwt: string, principal: Principal, member?: AgencyMembe
 /** privacy-r10 (D): the Needs you rows a website-only or no-reach role's list carries: its clients' websites. */
 const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);   // F: bookings name the clients' customers
 
+/** What a bulk action says for each site when its engine couldn't load. A job set for later that got it stays queued. */
+const NOT_LOADED = 'This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.';
+
 /** Dispatch one existing engine per site, sequentially, each outcome recorded.
  *  Reversibility is inherited: observation/proposal engines change nothing;
  *  publish runs the frozen pipeline whose history restores in one step. */
@@ -1733,7 +1740,7 @@ async function runBulk(action: string, ids: string[], principal: Principal): Pro
   // load costs this action alone: each site says so in plain words, and it is written once, where a crash is.
   let lost: Promise<null> | null = null;
   const engine = async <M>(load: Promise<M>): Promise<M> => {
-    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error('This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.'); }
+    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error(NOT_LOADED); }
   };
   // the client names the scope carries (one batched read; the publish path
   // only needs site_id to attribute, the name is for the record)

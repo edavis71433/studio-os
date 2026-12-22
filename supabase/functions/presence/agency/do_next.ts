@@ -15,9 +15,12 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { composeDoNext, normalizeDecisions, applyDecision, type DoNextFacts } from '../lib/do_next.ts';
 import { siteLeftFor } from '../routes/room.ts';   // builder item 809: the site's one list of what's left
 import { leftForDoNext } from '../lib/site_left.ts';
-import { decideOpportunity } from '../coach/engine.ts';
+import { lazyRoutes } from '../lib/lazy.ts';
+import { partNeeded } from '../lib/part_lost.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { normalizeFromTemplate, stillWaiting, SETUP_SWITCHES } from '../lib/kit_setup.ts';   // builder item 512
+// builder item 984: the coach is asked for when one of its ideas is marked here, so losing its file never takes the list
+const { decideOpportunity } = lazyRoutes(() => import('../coach/engine.ts').catch(partNeeded('Do next, an idea for the coach')));
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
