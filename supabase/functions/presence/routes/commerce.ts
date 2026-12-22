@@ -472,7 +472,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
       `<p>${isDeposit ? 'The deposit is in — the work can start.' : 'Nothing else to do; the invoice is marked paid.'}</p>` +
       // Item 115: the offer, as a link — nothing sends unless the operator presses the button there.
       (isDeposit ? '' : `<p style="color:#555">A customer who just paid is the best person to ask for a review — <a href="${base}/presence.html#reviews">open Reviews to send the ask</a>${who ? ` to ${esc(who)}` : ''}.</p>`),
-      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link });
+      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link }, { deal: inv.deal_id });
     // it didn't go: the claim comes off, so the next echo for this payment (a retry, the daily check) sends it
     if (!emailed) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(mailPeriod)}`, { method: 'DELETE' }).catch(() => {});
   }

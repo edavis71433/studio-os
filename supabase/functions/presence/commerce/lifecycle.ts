@@ -2102,7 +2102,7 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
     if (fresh) {
       reminded++;
       const link = c.deal_id ? `${base}/pipeline.html?deal=${c.deal_id}` : `${base}/pipeline.html`;
-      await emailOperator(c.site_id, copy.subject, `<p>${copy.body}</p><p><a href="${link}">Open the deal →</a></p>`, 'agreement_renewal').catch(() => false);   // waited for (L03 #3's rule)
+      await emailOperator(c.site_id, copy.subject, `<p>${copy.body}</p><p><a href="${link}">Open the deal →</a></p>`, 'agreement_renewal', undefined, { deal: c.deal_id }).catch(() => false);   // waited for (L03 #3's rule)
     }
   }
   return { reminded };

@@ -823,16 +823,18 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
  *  — a caller building its own button has to hardcode an accent colour, and a
  *  hardcoded accent is wrong for every studio but one. Never throws; returns
  *  whether a send was actually accepted. */
-export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown }): Promise<boolean> {
+export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown }): Promise<boolean> {
   try {
     if (!agencySiteId) return false;
+    // sales item 335: an alert about a deal can name the deal, and its owner is read here
+    const ownerId = opts?.owner || (opts?.deal ? (await svc(`presence_deals?id=eq.${encodeURIComponent(String(opts.deal))}&site_id=eq.${encodeURIComponent(agencySiteId)}&select=assigned_to&limit=1`).catch(() => ({ json: null as any }))).json?.[0]?.assigned_to : null);
     // sales item 214: an alert about a teammate's own deal, to-do or request goes to them, not to the
     // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before)
     const [{ to: business }, { sendEmail }, { loadEmailBrand }, mate] = await Promise.all([
       studioRecipient(agencySiteId),
       import('../commerce/account.ts'),
       import('./email_brand.ts'),
-      opts?.owner ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, opts.owner)).catch(() => null) : Promise.resolve(null),
+      ownerId ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, ownerId)).catch(() => null) : Promise.resolve(null),
     ]);
     const to = mate?.email || business;
     if (!to) {

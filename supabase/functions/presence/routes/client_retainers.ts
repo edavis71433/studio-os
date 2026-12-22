@@ -110,7 +110,7 @@ export async function handleClientRetainerCancel(_req: Request, site: SiteRow, p
       if (fresh) {
         const { emailOperator } = await import('../lib/service_bridge.ts');
         const base = appBase();
-        await emailOperator(String(deal.site_id), headline, `<p>${body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }).catch(() => false);
+        await emailOperator(String(deal.site_id), headline, `<p>${body.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string))}</p>`, 'retainer_status', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { deal: dealId }).catch(() => false);
       }
     }
   } catch { /* it is cancelled either way */ }

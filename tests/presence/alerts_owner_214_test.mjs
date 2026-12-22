@@ -108,6 +108,33 @@ db.reset(world());
   ok('…and one tap, on the owner’s phone only', JSON.stringify(taps()) === JSON.stringify({ 'owner phone': 1, 'teammate phone': 0 }), JSON.stringify(taps()));
 }
 
+// ═══ 2c. sales item 335: an alert that names its deal goes to that deal's owner; the renewal reminder and the money alerts do ═══
+{
+  db.reset(world());
+  mails.length = 0;
+  await B.emailOperator(SITE, 'Payment received', '<p>x</p>', 'invoice_paid', undefined, { deal: DEAL });
+  await B.emailOperator('22222222-2222-4222-8222-222222222222', 'Payment received', '<p>x</p>', 'invoice_paid', undefined, { deal: DEAL });   // another studio's deal: its owner isn't read
+  db.tables.presence_deals[0].assigned_to = OWNER;
+  await B.emailOperator(SITE, 'Payment received', '<p>x</p>', 'invoice_paid', undefined, { deal: DEAL });
+  await B.emailOperator(SITE, 'Payment received', '<p>x</p>', 'invoice_paid', undefined, { deal: null });
+  ok('a deal’s alert goes to its owner; the business owner’s, and one on no deal, to the business', JSON.stringify(mails.map((m) => m.to)) === JSON.stringify(['info@studio.test', 'hello@studio.test', 'hello@studio.test']), JSON.stringify(mails));
+  db.reset(world());
+  const soon = new Date(Date.now() + 6 * 86400_000).toISOString().slice(0, 10);
+  db.tables.presence_contracts = [{ id: 'eeeeeeee-0000-4000-8000-000000000021', site_id: SITE, deal_id: DEAL, title: 'Care agreement', status: 'signed', terms_snapshot: { term_end: soon }, deleted_at: null, created_at: '2026-01-01T00:00:00Z' }];
+  mails.length = 0;
+  const r = await L.runAgreementRenewalReminders(20);
+  ok('the agreement-renewal reminder goes to the deal’s owner', r.reminded === 1 && mails.length === 1 && mails[0].to === 'info@studio.test', JSON.stringify({ r, mails }));
+  const inv = { id: 'eeeeeeee-0000-4000-8000-000000000031', site_id: SITE, deal_id: DEAL, title: 'Website', description: '', amount_cents: 50000, currency: 'usd', purpose: 'invoice', stripe_url: null, processing_since: null, payment_for: null, link_gen: 1, deleted_at: null, created_at: '2026-12-01T00:00:00Z' };
+  db.reset({ ...world(), presence_invoices: [{ ...inv, status: 'paid', paid_at: new Date().toISOString(), paid_ref: 'manual' }], presence_contracts: [] });
+  mails.length = 0;
+  await (await import('../../supabase/functions/presence/routes/commerce.ts')).invoicePaidEcho(inv.id);
+  ok('“Payment received” goes to the deal’s owner', mails.some((m) => /received/.test(m.subject) && m.to === 'info@studio.test') && !mails.some((m) => m.to === 'hello@studio.test'), JSON.stringify(mails));
+  db.reset({ ...world(), presence_invoices: [{ ...inv, status: 'open' }], presence_contracts: [] });
+  mails.length = 0;
+  await (await import('../../supabase/functions/presence/routes/invoice_bounced.ts')).tellBounced(inv.id);
+  ok('…and so does a bank payment that didn’t go through', mails.length === 1 && mails[0].to === 'info@studio.test', JSON.stringify(mails));
+}
+
 // ═══ 3. "Follow up on" from a deal's call log: the caller owns the to-do ═══
 {
   db.reset(world());
@@ -131,6 +158,8 @@ db.reset(world());
   const theirs = await patch(M1, { display_name: 'Boss' });
   ok('…but not someone else, without managing the team', theirs.status === 403 && db.tables.presence_agency_members.find((m) => m.id === M1).display_name === null);
   const role = await patch(M2, { role: 'owner' });
+  const own = await patch(M2, { display_name: 'Maya Ortiz' }, { ...mateMember, member_id: M1, email: 'eric@studio.test', role: 'owner' });
+  ok('an owner may set a teammate’s name (sales item 335)', own.status === 200 && db.tables.presence_agency_members.find((m) => m.id === M2).display_name === 'Maya Ortiz');
   ok('naming yourself doesn’t open your own role to change', role.status === 403);
 }
 
