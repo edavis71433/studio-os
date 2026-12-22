@@ -1,0 +1,206 @@
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
+
+// Sales item 433, Dec 22 2026: a new invoice with Due typed as 01/15 went out with no due date, and the form said nothing.
+// A date box answers "no date" until its year is whole, so every form that takes one now asks before it saves: the words
+// come beside the box, the keyboard goes back there and nothing is sent. Every date is typed with real keys, on every form
+// of the three pages. That each save asks is counted in tests/presence/typed_dates_433_test.mjs. Every name is made up.
+
+type Body = Record<string, any>;
+const WHOLE = 'Type the whole date, with the year.';
+const DEAL = '43300000-0000-4000-8000-000000000001', CT = '43300000-0000-4000-8000-000000000002', CLIENT = '43300000-0000-4000-8000-000000000003';
+const OPEN = '43300000-0000-4000-8000-000000000004', PAID = '43300000-0000-4000-8000-000000000005', SIGNED = '43300000-0000-4000-8000-000000000006';
+const at = '2026-11-18T18:00:00Z', json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
+const PERSON = { id: CT, name: 'Sam Lee', email: 'sam@example.com', phone: '', company: 'Corner Café', notes: '', updated_at: at };
+const DEAL_ROW = { id: DEAL, title: 'Corner Café site', stage: 'qualified', contact_id: CT, expected_value_cents: 600000, expected_close: null, source: 'manual', converted_client_id: null, next_step: null, next_step_at: null, notes: '', retainer: null, last_contacted_at: at, created_at: at, updated_at: at };
+const inv = (id: string, number: number, over: Body = {}): Body => ({ id, number, number_label: '#' + String(number).padStart(4, '0'), title: 'Balance at launch', description: '', note: '', amount_cents: 200000, purpose: 'service', status: 'open', state: 'upcoming', stripe_url: 'https://pay.example/b', has_link: true, went_out: true, due_date: '2027-01-15', issued_at: at, sent_at: at, created_at: at, paid_at: null, paid_method: '', paid_note: '', payment_for: null, deal_id: DEAL, business: 'Corner Café', person: 'Sam Lee', first: 'Sam', has_email: true, ...over });
+const INVOICES = [inv(OPEN, 13), inv(PAID, 12, { status: 'paid', state: 'paid', paid_at: at, paid_method: 'check' })];
+const deal = (over: Body = {}) => ({ data: { deal: DEAL_ROW, contact: PERSON, proposals: [], contracts: [], events: [], timeline: [], invoices: [], estimates: [], recurring: [], last_contacted_at: null, retainer_paid: { cents: 0, count: 0, last_at: null }, ...over } });
+const READS = (over: Body = {}) => ({
+  '/sales/deals': { data: [DEAL_ROW] }, [`/sales/deals/${DEAL}`]: deal(over), [`/sales/deals/${DEAL}/tasks`]: { data: [] }, [`/sales/deals/${DEAL}/costs`]: { data: { items: [], unbilled_cents: 0 } },
+  '/sales/contacts': { data: [PERSON] }, [`/sales/contacts/${CT}`]: { data: { contact: { ...PERSON, custom: { care: '2027-03-01' } }, custom_fields: [{ key: 'care', label: 'Care plan ends', type: 'date' }], deals: [] } },
+  '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 600000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], expected: { value_cents: 0 }, ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
+  '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: { lead: 10, qualified: 25, proposal: 50, contract: 75 } } },
+  '/sales/services': { data: [{ name: 'Logo refresh', price_cents: 45000 }] }, '/sales/templates': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/sales/invoices': { data: { today: '2026-11-22', partial: false, items: INVOICES } },
+  '/identity': { data: { business_name: 'Example Studio' } }, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
+  '/crm/record': { data: { identity: { contact_id: CT, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null }, header: { name: 'Corner Café', person: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '', status: 'customer' }, highlights: {}, sections: { overview: true, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'client', value: CLIENT } } },
+});
+/** A page of the studio's sales. What it saves under /sales, and the export's download, is kept in `sent`. */
+async function sales(page: Page, where: string, over: Body = {}) {
+  const sent: Array<{ how: string; body: Body }> = [];
+  await installApp(page, { api: READS(over) as never });
+  await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
+  await page.route(/\/functions\/v1\/presence\/sales\//, (route) => {
+    const r = route.request(), u = new URL(r.url()), path = u.pathname.split('/presence')[1].replace(/[0-9a-f-]{36}/g, ':id'), download = path === '/sales/export/accounting';
+    if (r.method() === 'GET' && !download) return route.fallback();
+    sent.push({ how: `${r.method()} ${path}`, body: download ? Object.fromEntries(u.searchParams) : (r.postDataJSON() || {}) });
+    return route.fulfill(json({ data: { ...DEAL_ROW, id: '43300000-0000-4000-8000-000000000099' }, url: 'https://pay.example/n', emailed: false }));
+  });
+  await page.goto(where);
+  return sent;
+}
+const press = async (page: Page, b: Locator) => { await b.focus(); await page.keyboard.press('Enter'); };
+const typed = async (page: Page, digits: string) => { await page.keyboard.type(digits, { delay: 40 }); };
+/** Said close under its box, tied to it for a screen reader, and the box marked. */
+async function saidBeside(box: Locator) {
+  await expect(box).toHaveAttribute('aria-invalid', 'true');
+  const note = box.page().locator(`#${(await box.getAttribute('data-why'))!}`);
+  await expect(note).toHaveText(WHOLE);
+  await expect(note).toBeVisible();
+  expect(await box.getAttribute('aria-describedby')).toContain((await note.getAttribute('id'))!);
+  const [b, n] = await box.evaluate((e) => [e, document.getElementById(e.getAttribute('data-why')!)!].map((x) => { const r = x.getBoundingClientRect(); return { y: r.y, height: r.height }; }));
+  expect(n.y, 'under the box').toBeGreaterThanOrEqual(b.y + b.height - 1);
+  expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(24);
+}
+
+const BILLING = `/pipeline.html?deal=${DEAL}&dtab=billing`, RECORD = `/crm.html?client=${CLIENT}`;
+type Form = { box: Locator; go: Locator };
+type Case = {
+  name: string; where: string; over?: Body; open: (page: Page) => Promise<Form>;
+  date: string;   // the whole date, in the order it is typed: 01152027
+  how: string; want: Body;
+  own?: true;     // a <form> with a submit button: the browser stops a date without its year, with its own words
+};
+const more = async (page: Page, what: string) => { await page.locator('#sendMore').click(); await page.locator(`#sendMoreMenu [data-bform="${what}"]`).click(); };
+const onRecord = (page: Page, id: string) => page.locator(`#tabbody tr[data-inv-row="${id}"]`);
+const invoiceMenu = async (page: Page, n: string, item: string) => { await page.getByRole('button', { name: `More for invoice ${n}` }).locator('visible=true').click(); await page.getByRole('menuitem', { name: item }).click(); };
+
+const CASES: Case[] = [
+  // ── a customer's record ──
+  { name: 'the record: a new invoice’s Due', where: `${RECORD}&tab=billing`, date: '01152027', how: 'POST /sales/deals/:id/invoice', want: { purpose: 'service', amount_cents: 120000, due_date: '2027-01-15' },
+    open: async (page) => { await page.locator('#act-invoice').click(); await page.locator('#bf-amt').fill('1,200'); return { box: page.locator('#bf-due'), go: page.locator('#bf-go') }; } },
+  { name: 'the record: a deposit’s Due', where: `${RECORD}&tab=billing`, date: '01152027', how: 'POST /sales/deals/:id/invoice', want: { purpose: 'deposit', amount_cents: 50000, due_date: '2027-01-15' },
+    open: async (page) => { await more(page, 'deposit'); await page.locator('#bf-amt').fill('500'); return { box: page.locator('#bf-due'), go: page.locator('#bf-go') }; } },
+  { name: 'the record: the year taken out of a sent invoice’s Due', where: `${RECORD}&tab=billing`, over: { invoices: [INVOICES[0]] }, date: '02012027', how: 'PATCH /sales/invoices/:id', want: { due_date: '2027-02-01' },
+    open: async (page) => { await onRecord(page, OPEN).locator('[data-edit-inv]').click(); return { box: page.locator('#ef-due'), go: page.locator('#ef-go') }; } },
+  { name: 'the record: the day a payment came', where: `${RECORD}&tab=billing`, over: { invoices: [INVOICES[0]] }, date: '11202026', how: 'POST /sales/invoices/:id/payment', want: { amount_cents: 200000, paid_on: '2026-11-20' },
+    open: async (page) => { await onRecord(page, OPEN).getByRole('button', { name: 'Record payment' }).click(); return { box: page.locator('#pf-on'), go: page.locator('#pf-go') }; } },
+  { name: 'the record: the day money was given back', where: `${RECORD}&tab=billing`, over: { invoices: [INVOICES[1]] }, date: '11202026', how: 'POST /sales/invoices/:id/money-back', want: { amount_cents: 10000, on: '2026-11-20' },
+    open: async (page) => { await onRecord(page, PAID).getByRole('button', { name: 'Give money back' }).click(); await page.locator('#gb-amt').fill('100'); return { box: page.locator('#gb-on'), go: page.locator('#gb-go') }; } },
+  { name: 'the record: the day of a cost', where: `${RECORD}&tab=billing`, date: '11202026', how: 'POST /sales/deals/:id/costs', want: { label: 'Domain renewal', amount_cents: 1800, spent_on: '2026-11-20' },
+    open: async (page) => { await more(page, 'cost'); await page.locator('#co-label').fill('Domain renewal'); await page.locator('#co-amt').fill('18'); return { box: page.locator('#co-on'), go: page.locator('#co-go') }; } },
+  { name: 'the record: a statement’s first day', where: `${RECORD}&tab=billing`, date: '02012026', how: 'POST /sales/statement/email', want: { from: '2026-02-01', to: '2026-11-22' },
+    open: async (page) => { await more(page, 'statement'); return { box: page.locator('#st-from'), go: page.locator('#st-email') }; } },
+  { name: 'the record: the day of a call', where: `${RECORD}&tab=activity`, date: '11202026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', occurred_at: expect.stringContaining('2026-11-20') },
+    open: async (page) => { await page.locator('#composer [data-ct="logcall"]').click(); return { box: page.locator('#logDate'), go: page.locator('#logGo') }; } },
+  { name: 'the record: the day to follow up', where: `${RECORD}&tab=activity`, date: '12012026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', follow_up: '2026-12-01' },
+    open: async (page) => { await page.locator('#composer [data-ct="logcall"]').click(); return { box: page.locator('#logFollow'), go: page.locator('#logGo') }; } },
+  { name: 'the record: a to-do’s Due', where: `${RECORD}&tab=activity`, date: '12012026', how: 'POST /sales/deals/:id/tasks', want: { title: 'Call Sam', due_date: '2026-12-01' },
+    open: async (page) => { await page.locator('#composer [data-ct="task"]').click(); await page.locator('#taskTitle').fill('Call Sam'); return { box: page.locator('#taskDue'), go: page.locator('#taskGo') }; } },
+  { name: 'the record: a date field of the studio’s own', where: `${RECORD}&tab=details`, date: '04012027', how: 'PATCH /sales/contacts/:id', want: { custom: { care: '2027-04-01' } },
+    open: async (page) => { await page.locator('#editContact').click(); return { box: page.locator('[data-cf="care"]'), go: page.locator('#ec-save') }; } },
+
+  // ── a deal in Pipeline ──
+  { name: 'Pipeline: a deal’s Expected close', where: `/pipeline.html?deal=${DEAL}`, date: '01152027', how: 'PATCH /sales/deals/:id', want: { expected_close: '2027-01-15' },
+    open: async (page) => ({ box: page.locator('#ed-close'), go: page.locator('#ed-save') }) },
+  { name: 'Pipeline: the day of its next step', where: `/pipeline.html?deal=${DEAL}`, date: '12012026', how: 'PATCH /sales/deals/:id', want: { next_step_at: '2026-12-01' },
+    open: async (page) => ({ box: page.locator('#ed-nextat'), go: page.locator('#ed-save') }) },
+  { name: 'Pipeline: a to-do’s Due', where: `/pipeline.html?deal=${DEAL}`, date: '12012026', how: 'POST /sales/deals/:id/tasks', want: { title: 'Call Sam', due_date: '2026-12-01' },
+    open: async (page) => { await page.locator('#dt-title').fill('Call Sam'); return { box: page.locator('#dt-due'), go: page.locator('#dt-add') }; } },
+  { name: 'Pipeline: the day to follow up', where: `/pipeline.html?deal=${DEAL}&dtab=activity`, date: '12012026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', follow_up: '2026-12-01' },
+    open: async (page) => ({ box: page.locator('#qlFollow'), go: page.locator('#qlSave') }) },
+  { name: 'Pipeline: the first recurring invoice', where: BILLING, date: '12152026', how: 'POST /sales/deals/:id/recurring', want: { title: 'Website care', amount_cents: 20000, first_on: '2026-12-15' },
+    open: async (page) => { const sec = page.locator('#recSec'); await sec.getByRole('button', { name: 'Set up a recurring invoice' }).click(); await sec.getByLabel('What it’s for').fill('Website care'); await sec.getByLabel('Amount (USD)').fill('200'); return { box: sec.getByLabel('First invoice goes out on'), go: sec.getByRole('button', { name: 'Start', exact: true }) }; } },
+  { name: 'Pipeline: the day a retainer’s new amount starts', where: BILLING, date: '01312027', how: 'POST /sales/deals/:id/retainer/amount', want: { amount_cents: 35000, starts_on: '2027-01-31' },
+    over: { deal: { ...DEAL_ROW, stage: 'won', retainer: { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1', created_at: '2026-01-01T00:00:00Z' } } },
+    open: async (page) => { await page.locator('#retAmount').click(); await page.locator('#ret-new-amt').fill('350'); return { box: page.locator('#ret-new-day'), go: page.locator('#ret-new-go') }; } },
+  { name: 'Pipeline: an agreement’s Renewal date', where: BILLING, date: '02012027', how: 'POST /sales/contracts/:id/term', want: { term_end: '2027-02-01' },
+    over: { contracts: [{ id: SIGNED, title: 'Service agreement', status: 'signed', signer_name: 'Sam Lee', signed_at: '2026-07-15T12:00:00Z', version: 1, terms_snapshot: { term_end: '2027-01-01' }, body: 'A 50% deposit is due.' }] },
+    open: async (page) => ({ box: page.locator(`#con-term-${SIGNED}`), go: page.locator(`[data-set-term="${SIGNED}"]`) }) },
+  { name: 'Pipeline: a payment plan’s first payment', where: BILLING, date: '01152027', how: 'POST /sales/deals/:id/schedule', want: { total_cents: 600000, stages: [{ due_date: '2027-01-15' }, {}, {}] },
+    open: async (page) => { await page.locator('#setupPlan').click(); await page.locator('input[name=plkind][value=inst]').check(); return { box: page.locator('#pl-firstdue'), go: page.locator('#pl-create') }; } },
+  { name: 'Pipeline: a proposal’s dated part', where: BILLING, date: '01152027', how: 'POST /sales/deals/:id/proposals', want: { schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'date', date: '2027-01-15' }] },
+    open: async (page) => {
+      await page.locator('#addProp').click(); await page.locator('#ppPlain').click(); await page.locator('#propForm [data-svc="0"]').click(); await page.locator('#plPay').selectOption('custom');
+      const rows = page.locator('#plParts .pp-row');
+      await rows.nth(0).locator('.pp-pct').fill('50'); await rows.nth(1).locator('.pp-when').selectOption('date'); await rows.nth(1).locator('.pp-pct').fill('50');
+      return { box: rows.nth(1).locator('.pp-date'), go: page.locator('#plSave') };
+    } },
+  { name: 'Pipeline: an Expected close changed in the table', where: '/pipeline.html', date: '01152027', how: 'PATCH /sales/deals/:id', want: { expected_close: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#viewTable').click(); await page.locator('#table [data-cedit="close"]').first().click(); return { box: page.locator('#table form.ced input').first(), go: page.locator('#table .ced-save') }; } },
+  { name: 'Pipeline: a new deal’s Expected close', where: '/pipeline.html', date: '01152027', how: 'POST /sales/deals', want: { title: 'Sunrise Yoga', expected_close: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#newDeal').click(); await page.locator('#f-title').fill('Sunrise Yoga'); return { box: page.locator('#f-close'), go: page.locator('#formDlg').getByRole('button', { name: 'Save & New' }) }; } },
+  { name: 'Pipeline: a sent invoice’s Due', where: BILLING, over: { invoices: [INVOICES[0]] }, date: '02012027', how: 'PATCH /sales/invoices/:id', want: { due_date: '2027-02-01' }, own: true,
+    open: async (page) => { await page.locator('#detailInner [data-edit-inv]').first().click(); const f = page.locator('#invEdit'); return { box: f.getByLabel('Due (blank = on receipt)'), go: f.locator('button[type=submit]') }; } },
+  { name: 'Pipeline: the day a payment came', where: BILLING, over: { invoices: [INVOICES[0]] }, date: '11202026', how: 'POST /sales/invoices/:id/payment', want: { amount_cents: 200000, paid_on: '2026-11-20' }, own: true,
+    open: async (page) => { await page.locator('#detailInner').getByRole('button', { name: 'Record payment' }).click(); const f = page.locator('form.payform'); return { box: f.getByLabel('Paid on'), go: f.locator('button[type=submit]') }; } },
+
+  // ── the Invoices page: each of its forms is a <form> ──
+  { name: 'Invoices: a sent invoice’s Due', where: '/invoices.html', date: '02012027', how: 'PATCH /sales/invoices/:id', want: { due_date: '2027-02-01' }, own: true,
+    open: async (page) => { await invoiceMenu(page, '#0013', 'Change it'); return { box: page.locator('#editDue'), go: page.locator('#editGo') }; } },
+  { name: 'Invoices: the day a payment came', where: '/invoices.html', date: '11202026', how: 'POST /sales/invoices/:id/payment', want: { amount_cents: 200000, paid_on: '2026-11-20' }, own: true,
+    open: async (page) => { await invoiceMenu(page, '#0013', 'Record a payment'); await page.locator('#payHow').selectOption('check'); return { box: page.locator('#payOn'), go: page.locator('#payGo') }; } },
+  { name: 'Invoices: the day money was given back', where: '/invoices.html', date: '11202026', how: 'POST /sales/invoices/:id/money-back', want: { amount_cents: 10000, on: '2026-11-20' }, own: true,
+    open: async (page) => { await invoiceMenu(page, '#0012', 'Give money back'); await page.locator('#backHow').selectOption('check'); await page.locator('#backAmt').fill('100'); return { box: page.locator('#backOn'), go: page.locator('#backGo') }; } },
+  { name: 'Invoices: the bookkeeper’s own days', where: '/invoices.html', date: '02012026', how: 'GET /sales/export/accounting', want: { from: '2026-02-01', to: '2026-11-22' }, own: true,
+    open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="custom"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
+];
+
+test.describe('a date without its whole year is said, and nothing is saved (sales item 433)', () => {
+  test.beforeEach(async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
+    await pinClock(page);
+  });
+  for (const c of CASES) test(c.name, async ({ page }) => {
+    const sent = await sales(page, c.where, c.over), { box, go } = await c.open(page);
+    // no year at all: the box answers "no date"
+    await expect(box).toBeVisible();
+    await box.focus();
+    if (await box.inputValue()) for (const key of ['ArrowRight', 'ArrowRight', 'Backspace']) await page.keyboard.press(key);
+    else await typed(page, c.date.slice(0, 4));
+    expect(await box.evaluate((e: HTMLInputElement) => [e.value, e.validity.badInput]), 'half a date is no date to the page').toEqual(['', true]);
+    await press(page, go);
+    if (!c.own) await saidBeside(box);
+    await expect(box).toBeFocused();
+    expect(sent, 'without its year').toEqual([]);
+    // a year of three digits: the box puts itself back as it is left
+    await typed(page, c.date.slice(0, 7));
+    await press(page, go);
+    await saidBeside(box);
+    await expect(box).toBeFocused();
+    expect(sent, 'with 202 for its year').toEqual([]);
+    // the whole date goes, and the words with it
+    await typed(page, c.date);
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.how)).toContain(c.how);
+    expect(sent.find((s) => s.how === c.how)!.body).toMatchObject(c.want);
+  });
+
+  test('a Due left empty is no date on purpose: the invoice goes as before', async ({ page }) => {
+    const sent = await sales(page, `${RECORD}&tab=billing`);
+    await page.locator('#act-invoice').click();
+    await page.locator('#bf-amt').fill('1,200');
+    const box = page.locator('#bf-due'), go = page.locator('#bf-go');
+    await box.focus();
+    await typed(page, '0115');
+    await press(page, go);
+    await saidBeside(box);
+    for (const key of ['Backspace', 'ArrowRight', 'Backspace']) await page.keyboard.press(key);   // the month and the day taken out again
+    await press(page, go);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].body).toMatchObject({ purpose: 'service', amount_cents: 120000 });
+    expect(sent[0].body.due_date).toBeUndefined();
+  });
+});
+
+// On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as
+// the date rule leaves the box (shell-kit.js), to see that they fit on every device.
+test.describe('the words fit', () => {
+  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Invoices: a sent invoice’s Due']) test(name, async ({ page }) => {
+    await pinClock(page);
+    const c = CASES.find((x) => x.name === name)!, sent = await sales(page, c.where, c.over), { box, go } = await c.open(page);
+    await expect(box).toBeVisible();
+    await box.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.ddsHalf = e.value; });
+    await press(page, go);
+    await saidBeside(box);
+    expect(sent).toEqual([]);
+    const wider = await page.evaluate(() => {
+      const whys = [...document.querySelectorAll<HTMLElement>('.dds-why')], over = () => document.documentElement.scrollWidth - document.documentElement.clientWidth, withThem = over();
+      whys.forEach((w) => { w.style.display = 'none'; });
+      return withThem - over();
+    });
+    expect(wider, 'the words push nothing off the side').toBe(0);
+  });
+});

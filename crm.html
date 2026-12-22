@@ -663,6 +663,9 @@ const atLabel=(ts)=>{const s=String(ts||''),t=/T\d/.test(s)?Date.parse(s):NaN;re
 // a picked day sent as local noon, so the server never files it under a neighbouring day
 // sales item 375: today means now (noon put a note under this afternoon's "Deal created"); an earlier day is its noon
 function recDayAtNoon(ymd){if(ymd===recTodayYmd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
+// sales item 433: is every date box in `form` whole, or empty? One typed without its whole year reads as no date, and an invoice
+// went out "due on receipt". Now that is said beside the box, the keyboard goes back there, and whoever asked saves nothing.
+const wholeDates=(form)=>{const half=[...form.querySelectorAll('[type=date]')].filter(x=>{const h=x.offsetWidth&&(x.validity.badInput||x.ddsHalf===x.value);x.ddsHalf=null;ddsAmount.beside(x,h?'Type the whole date, with the year.':'','.brow2,.composer-row,.pf-grid,.pp-row,.row2,.qrow,.ced');return h;});if(half[0])half[0].focus();return !half[0];};
 const invState=(v)=>moneyState(v,recTodayYmd());
 // still WAITING on the client (upcoming + overdue) — a processing payment is on its way, not owed
 const invWaiting=(list)=>(list||[]).filter(v=>{const s=invState(v);return s==='upcoming'||s==='overdue';});
@@ -1858,6 +1861,7 @@ function editContact(host){
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);
   $('ec-save').onclick=async()=>{
+    if(!wholeDates(host))return;
     const body={name:$('ec-name').value.trim(),company:$('ec-company').value.trim(),email:$('ec-email').value.trim(),phone:$('ec-phone').value.trim(),found_via:$('ec-found').value,   // item 69
       job_title:$('ec-title').value.trim(),phone2:$('ec-phone2').value.trim(),   // item 89
       address:{street:$('ec-address').value.trim(),city:$('ec-city').value.trim(),state:$('ec-state').value.trim(),zip:$('ec-zip').value.trim()},tags:ecTags?ecTags.get():undefined};
@@ -2466,6 +2470,7 @@ function payForm(row,v){
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   go.addEventListener('click',async()=>{
     const a=ddsAmount.read(amt,{need:'Enter the amount you received.',least:1});if(a===undefined)return;   // builder item 996
+    if(!wholeDates(box))return;
     const on=$('pf-on').value; const how=(box.querySelector('input[name="pf-how"]:checked')||{}).value||'';
     if(a>due){toast('That’s more than the '+fmtC(due)+' due. Record what’s due here.');amt.focus();return;}
     if(!on){toast('Enter the day you were paid.','err');$('pf-on').focus();return;}
@@ -2526,7 +2531,7 @@ function editForm(row,v){
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   $('ef-title').focus({preventScroll:true});
   $('ef-go').addEventListener('click',async()=>{
-    const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
+    const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}if(!wholeDates(box))return;
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked),opened};
     if(parts===0){if(!linesRight(ls,feeLine))return;const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||!off&&its.length||l[0].qty!==1?l:null;   // sales items 392, 427: one line left is kept as it is typed: it may be a cost's
       if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}
@@ -2566,7 +2571,7 @@ function backForm(row,v){
   $('gb-go').addEventListener('click',async()=>{
     const a=ddsAmount.read($('gb-amt'),{need:'Enter the amount you gave back.',least:1});if(a===undefined)return;
     const how=(box.querySelector('input[name="gb-how"]:checked')||{}).value||'';
-    if(a>kept){toast('That’s more than the '+fmtC(kept)+' kept from this invoice.','err');return;}
+    if(a>kept){toast('That’s more than the '+fmtC(kept)+' kept from this invoice.','err');return;}if(!wholeDates(box))return;
     const go=$('gb-go'); go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/money-back?today='+today,'POST',{amount_cents:a,on:$('gb-on').value||today,method:how,note:($('gb-note').value||'').trim()});
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.','err');go.disabled=false;return;}
@@ -2667,7 +2672,7 @@ function billingForm(kind){
       return;
     }
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
-    if(!linesRight($('bf-lines'))){go.disabled=false;return;}
+    if(!linesRight($('bf-lines'))||!wholeDates(host)){go.disabled=false;return;}
     const ls=docLines($('bf-lines'));
     // one line may go without words (the invoice's title, or the server's own, names it); every extra line needs them
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
@@ -2708,7 +2713,7 @@ function statementForm(host,d){
     <div class="bacts"><button type="button" id="st-cancel">Cancel</button><button type="button" id="st-email">Email it to them</button><button type="button" class="primary" id="st-dl">Download the PDF</button></div></div>`;
   host.scrollIntoView({block:'center',behavior:'smooth'});
   const err=(m)=>{const e=$('st-err');e.textContent=m;e.hidden=!m;};
-  const range=()=>{const f=$('st-from').value,t=$('st-to').value;if(!f||!t){err('Pick the first and last day.');return null;}return{f,t};};
+  const range=()=>{if(!wholeDates(host))return null;const f=$('st-from').value,t=$('st-to').value;if(!f||!t){err('Pick the first and last day.');return null;}return{f,t};};
   $('st-cancel').addEventListener('click',()=>{host.innerHTML='';});
   $('st-dl').addEventListener('click',async()=>{const r=range();if(!r)return;const b=$('st-dl');b.disabled=true;err('');
     try{const res=await ddsApi.raw('/sales/statement?deal='+encodeURIComponent(d.id)+'&from='+r.f+'&to='+r.t+'&tzo='+new Date().getTimezoneOffset()+'&today='+recTodayYmd(),{scope:ownBusiness()});
@@ -2804,7 +2809,7 @@ function costForm(host,d){
     if(got.error){toast(got.error,'err');showRcpt();return;}
     rcpt=got;showRcpt();toast('Receipt uploaded to your Files');});
   $('co-go').addEventListener('click',async()=>{const go=$('co-go');const label=$('co-label').value.trim();
-    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}const amt=ddsAmount.read($('co-amt'),{need:'Enter what it cost.',least:1});if(amt===undefined)return;
+    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}const amt=ddsAmount.read($('co-amt'),{need:'Enter what it cost.',least:1});if(amt===undefined||!wholeDates(host))return;
     go.disabled=true;const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/costs?today='+today,'POST',{label,amount_cents:amt,spent_on:$('co-on').value||today,bill:$('co-bill').checked,note:$('co-note').value.trim(),...(rcpt?{receipt_media_id:rcpt.id}:{})});
     if(!r.ok){toast((r.body&&r.body.message)||'That cost didn’t save.','err');go.disabled=false;return;}
     toast('Cost saved'+($('co-bill').checked?'. It goes on the next invoice.':'.'));host.innerHTML='';loadCosts(d.id);});
@@ -3326,6 +3331,7 @@ async function logActivity(){
   const deal=idParams().deal; if(!deal&&!hasPerson())return;
   const body=($('logBody')&&$('logBody').value||'').trim();
   if(LOGKIND==='note'&&!body){toast('Write a short note.','err');return;}
+  if(!wholeDates($('composer')))return;
   const btn=$('logGo'); btn.disabled=true;
   // item 85: on the deal when there is one, else on the person (or the customer) themselves; "Follow up on" adds a to-do for them
   const fu=($('logFollow')&&$('logFollow').value)||'',who=(REC&&REC.header&&(REC.header.person||REC.header.name))||'';
@@ -3343,7 +3349,7 @@ async function logActivity(){
 async function addTask(){
   const deal=idParams().deal; if(!deal&&!hasPerson())return;
   const title=($('taskTitle')&&$('taskTitle').value||'').trim();
-  if(!title){toast('Give the to-do a title.','err');return;}
+  if(!title){toast('Give the to-do a title.','err');return;}if(!wholeDates($('composer')))return;
   const btn=$('taskGo'); btn.disabled=true;
   const due=($('taskDue')&&$('taskDue').value)||'';
   // item 85: on the deal when there is one, else a to-do for the person (or the customer) themselves
