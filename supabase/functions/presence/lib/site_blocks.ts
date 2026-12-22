@@ -2557,7 +2557,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .partners{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:26px;align-items:center}
 .partners li{margin:0}
 .partners img{height:44px;width:auto;max-width:150px;object-fit:contain;display:block}
-.block-reviews .rev-inner{text-align:center}
+.block-reviews .rev-inner{text-align:center;--mark-l:auto;--mark-r:auto}
 .rev-stars{font-size:1.6rem;letter-spacing:4px;color:var(--accent);margin:6px 0 2px}
 .rev-text{color:var(--soft);margin:0;font-size:1.02rem}
 .block-reviews-wall .rw-head{text-align:center;margin-bottom:8px}
@@ -2575,7 +2575,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .rw-reply{margin-top:10px;padding:10px 12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 8px 8px 0}
 .rw-reply-lbl{margin:0 0 3px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-dark,var(--accent))}
 .rw-reply-body{margin:0;font-size:.9rem;color:var(--soft)}
-.block-appt{text-align:center}
+.block-appt{text-align:center;--mark-l:auto;--mark-r:auto}
 .appt-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
@@ -2597,7 +2597,7 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px}
 .v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
 .v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
-.block-newsletter{text-align:center}
+.block-newsletter{text-align:center;--mark-l:auto;--mark-r:auto}
 .nl-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
 .nl-cta{margin-top:14px}
 .nl-form{max-width:480px;margin:16px auto 0;text-align:left}
@@ -2852,8 +2852,10 @@ ${onBands('.pgb-track')}{background:rgba(255,255,255,.22)}
 @media(max-width:620px){.block--hide-mobile{display:none!important}}
 @media(min-width:621px){.block--hide-desktop{display:none!important}}
 /* align: center the section's heading + short text; structured content (grids,
-   lists, tables, prose bodies) stays left-aligned so it never turns ragged. */
-.block--align-center{text-align:center}
+   lists, tables, prose bodies) stays left-aligned so it never turns ragged.
+   Builder item 867: --mark-l and --mark-r go with every rule that turns a section's
+   words: the line or dots four looks draw by a heading take their sides from them. */
+.block--align-center{text-align:center;--mark-l:auto;--mark-r:auto}
 .block--align-center .svc-grid,.block--align-center .cards,.block--align-center .card-grid,.block--align-center .cols,.block--align-center .accordion,.block--align-center .prose,.block--align-center ul,.block--align-center ol,.block--align-center table,.block--align-center .it-row{text-align:left}
 .block--align-center .btn-row,.block--align-center .cta-inner{justify-content:center}
 /* item 225: a shaped bottom edge (EDGE_CSS above) */
@@ -2989,9 +2991,9 @@ table.site-table tbody tr:last-child td{border-bottom:none}
    ((0,2,0) after .block--align-center's (0,1,0)); the SAME guarded child-reset keeps
    structured content (grids, lists, tables, prose bodies) left-aligned so it never
    turns ragged; button rows follow the chosen edge. */
-.block.ov-align-left{text-align:left}
-.block.ov-align-center{text-align:center}
-.block.ov-align-right{text-align:right}
+.block.ov-align-left{text-align:left;--mark-l:0;--mark-r:0}
+.block.ov-align-center{text-align:center;--mark-l:auto;--mark-r:auto}
+.block.ov-align-right{text-align:right;--mark-l:auto;--mark-r:0}
 .block.ov-align-center .svc-grid,.block.ov-align-center .cards,.block.ov-align-center .card-grid,.block.ov-align-center .cols,.block.ov-align-center .accordion,.block.ov-align-center .prose,.block.ov-align-center ul,.block.ov-align-center ol,.block.ov-align-center table,.block.ov-align-center .it-row,.block.ov-align-right .svc-grid,.block.ov-align-right .cards,.block.ov-align-right .card-grid,.block.ov-align-right .cols,.block.ov-align-right .accordion,.block.ov-align-right .prose,.block.ov-align-right ul,.block.ov-align-right ol,.block.ov-align-right table,.block.ov-align-right .it-row{text-align:left}
 .block.ov-align-center .btn-row,.block.ov-align-center .cta-inner{justify-content:center}
 .block.ov-align-left .btn-row,.block.ov-align-left .cta-inner{justify-content:flex-start}
@@ -3123,8 +3125,7 @@ export const DESIGN_CSS = `/* IW-A 'overlap': the photo runs off the page's edge
 .block.block-features.v-tiles.block--bg-accent .ft-tile{background:var(--band-box,rgba(0,0,0,.08));border-color:rgba(255,255,255,.22)}
 .block.block-features.v-tiles.block--bg-accent .ft-ic{background:rgba(255,255,255,.14);color:inherit}
 /* PR-A 'menu' and PR-B 'plans' centre their heading, and the little rule some templates draw by it */
-.block-pricing:is(.v-menu,.v-plans) h2{text-align:center}
-.block-pricing:is(.v-menu,.v-plans) h2::before,.block-pricing:is(.v-menu,.v-plans) h2::after{margin-left:auto;margin-right:auto}
+.block-pricing:is(.v-menu,.v-plans) h2{text-align:center;--mark-l:auto;--mark-r:auto}
 /* PR-A 'menu': a printed price list, dotted lines between each name and its price */
 .block-pricing.v-menu .pm-cols{display:grid;gap:0 64px;max-width:560px;margin:14px auto 0}
 .block-pricing.v-menu .pm-cols.pm-two{max-width:none}
