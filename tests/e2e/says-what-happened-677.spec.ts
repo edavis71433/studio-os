@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installApp, STUDIO_NAV, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, STUDIO_NAV, STUDIO_LEVEL_NAV, ALL_FEATURES, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // ── Builder 677 (review Dec 13): four places that said something was done without looking ──
@@ -82,7 +82,7 @@ test.describe('Builder 677 (F250): the sign-in page’s picture', () => {
     await page.locator('#portalCoverPick').click();
     await page.locator('[data-cover]').click();
     await expect.poll(() => heard(page)).toContain('That didn’t save. It’s as it was.');
-    await page.waitForTimeout(300);   // the untrue one came right after it, over it
+    await settled(page);   // the untrue one came right after it, over it
     expect(await heard(page)).toEqual(['That didn’t save. It’s as it was.']);
     save.ok = true;
     await page.locator('#portalCoverPick').click();

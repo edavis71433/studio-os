@@ -2043,7 +2043,7 @@ test.describe('the welcome list', () => {
     refuse = false;
     await page.getByRole('button', { name: 'Hide this list' }).click();
     await expect(page.locator('#setupCard')).toBeHidden();
-    await page.waitForTimeout(300);
+    await settled(page);   // saved this time, so it stays away
     await expect(page.locator('#setupCard')).toBeHidden();
   });
 

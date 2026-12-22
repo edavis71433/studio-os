@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, OWNER_SESSION } from './helpers/app';
+import { pinClock, PINNED_NOW } from './helpers/clock';
 
 // Builder item 677, finding F252 (Dec 22 2026): the sign-in doors said "we've sent it a sign-in code"
 // whatever became of the request, so somebody with no connection, or on a day the mail service said no,
@@ -34,9 +35,11 @@ const OFFLINE = 'That didn’t go through. Check your connection and try again.'
 const DOWN = 'The email didn’t go out. That’s on our side, not yours. Try again in a minute.';
 const BUSY = 'Too many tries just now, so no email went out. Wait a few minutes, then try again.';
 
-/** A door with the real sign-in library on it. Answers how many times each thing was asked for. */
-async function door(page: Page, path: string, first: Said) {
+/** A door with the real sign-in library on it. Answers how many times each thing was asked for. The clock is held, as in
+ *  every test that writes a date down; `timers` lets a test run the page's minutes on by hand. */
+async function door(page: Page, path: string, first: Said, { timers = false } = {}) {
   const state = { answer: first, asked: { otp: 0, recover: 0, verify: 0, token: 0 } };
+  await pinClock(page, PINNED_NOW, { ticking: timers });
   await installApp(page, { session: null, api: {} });
   await page.route(/\/vendor\/supabase-js/, (r) => r.continue());   // the library itself
   await page.route(/\/auth\/v1\/(otp|recover|verify|token)(\?|$)/, (r) => {
@@ -80,8 +83,7 @@ for (const d of DOORS) test.describe(`Builder 677 (F252): the ${d.name} says a c
   }
 
   test('no answer at all: after a while it says so, and never "on its way"', async ({ page }) => {
-    await page.clock.install();
-    await door(page, d.path, 'silent');
+    await door(page, d.path, 'silent', { timers: true });
     await page.locator('#em').fill(EMAIL);
     await page.locator(d.ask).click();
     await expect(page.locator(d.ask)).toHaveText('Sending…');
@@ -111,8 +113,7 @@ for (const d of DOORS) test.describe(`Builder 677 (F252): the ${d.name} says a c
   });
 
   test('"Send a new code" that didn’t go says so, keeps what was typed, and can be pressed again at once', async ({ page }) => {
-    await page.clock.install();
-    const service = await door(page, d.path, 'sent');
+    const service = await door(page, d.path, 'sent', { timers: true });
     await page.locator('#em').fill(EMAIL);
     await page.locator(d.ask).click();
     await expect(page.locator('#codePanel')).toBeVisible();

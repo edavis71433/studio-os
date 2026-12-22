@@ -1,17 +1,21 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { mountCanvas, SETTINGS } from './helpers/editor';
+import { settled } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 677, finding F389 (review of Dec 13 2026): in the editor, saved sections that couldn't be read
 // were "No saved sections yet", and a section linked to one said the saved section "was removed", with the
 // advice to remove it here too. Not read is said as not read, and asked again.
 const REF = '7b000000-0000-4000-8000-000000000101';
-const SAVED = [{ id: REF, name: 'Opening offer', kind: 'block', block: { type: 'cta', text: 'Ready to begin?', button: 'Book now', url: 'https://x.example' }, created_at: '2026-12-01T10:00:00Z', used_on: [{ slug: '', title: 'Home' }] }];
+const SAVED = [{ id: REF, name: 'Opening offer', kind: 'block', block: { type: 'cta', text: 'Ready to begin?', button: 'Book now', url: 'https://x.example' }, created_at: '2026-11-01T10:00:00Z', used_on: [{ slug: '', title: 'Home' }] }];
 async function open(page: Page, linked: boolean) {
-  const world = { down: true };
+  const world = { down: true, asked: 0 };
+  await pinClock(page);
   const settings = linked ? { ...SETTINGS, blocks: [...SETTINGS.blocks, { type: 'linked', ref: REF }] } : SETTINGS;
-  await mountCanvas(page, { settings, beforeGoto: (p) => p.route('**/functions/v1/presence/content-library', (r: Route) => world.down
-    ? r.fulfill({ status: 502, json: { error: 'read_failed', message: 'Your saved sections couldn’t load just now. Try again in a moment.' } })
-    : r.fulfill({ json: { data: SAVED } })) });
+  await mountCanvas(page, { settings, beforeGoto: (p) => p.route('**/functions/v1/presence/content-library', (r: Route) => {
+    world.asked++;
+    return r.fulfill(world.down ? { status: 502, json: { error: 'read_failed', message: 'Your saved sections couldn’t load just now. Try again in a moment.' } } : { json: { data: SAVED } });
+  }) });
   await page.evaluate(() => (window as any).openSettingsPanel('sections'));
   await expect(page.locator('#blocksCard')).toBeVisible();
   return world;
@@ -47,8 +51,8 @@ test.describe('saved sections that couldn’t be read', () => {
     await page.evaluate(() => (window as any).openTrayPanel('add'));
     const row = page.locator('#designTray .tray-saved');
     await expect(row).toBeVisible();
-    await page.waitForTimeout(400);   // its read has failed by now, and been drawn
+    await expect.poll(() => world.asked).toBeGreaterThan(0);
+    await settled(page);   // its read has failed, and that has been drawn
     await expect(row).toHaveText('Saved sections');
-    world.down = false;
   });
 });
