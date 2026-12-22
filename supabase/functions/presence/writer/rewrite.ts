@@ -18,6 +18,11 @@ import type { SiteRow } from '../lib/site.ts';
 
 export type RewriteAction = 'improve' | 'shorten' | 'lengthen' | 'tone' | 'write';
 
+/** The longest text the AI rewrites. Its draft takes the place of the whole box, so a longer one is refused in a sentence:
+ *  cut to fit, it lost its end when the draft was used (builder item 1017). */
+export const REWRITE_READ = 8000;
+export const tooLongForAi = (n: number): string | null => (n > REWRITE_READ ? 'That’s too long for the AI to rewrite: it reads 8,000 characters, about 1,300 words. Nothing was changed. Split it into two sections and try one.' : null);
+
 /** The verbs the builder's "Write with AI" offers — each one a plain instruction. */
 export const REWRITE_ACTIONS: Record<RewriteAction, string> = {
   improve: 'Rewrite it clearer and tighter, keeping every fact and the same core message.',
@@ -85,7 +90,7 @@ export function buildRewritePrompt(
 ): { ok: true; system: string; user: string } | { ok: false; error: string } {
   const instruction = REWRITE_ACTIONS[req.action];
   if (!instruction) return { ok: false, error: 'bad_action' };
-  const text = String(req.text || '').trim().slice(0, 8000);
+  const text = String(req.text || '').trim().slice(0, REWRITE_READ);
   const prompt = String(req.prompt || '').trim().slice(0, 400);
   if (req.action === 'write') {
     if (!prompt) return { ok: false, error: 'no_prompt' };

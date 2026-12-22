@@ -100,7 +100,7 @@ globalThis.fetch = async (url, init = {}) => {
   p = await bring('/blog/one-block');
   ok('C3: one written as a single block of words comes in whole, not as its title', p.state === 'in' && p.body.endsWith(LAST), `${p.body.length} characters: ${p.body.slice(0, 40)}`);
   p = await bring('/blog/longest');
-  ok('C4: one past the most a post holds says so, with the number and what to do', p.cut === true && p.body.length <= LIMIT && p.body.length > LIMIT - 1_000 && String(p.message).includes(commas(LIMIT)) && /second post/.test(p.message), `${p.body.length}: ${p.message}`);
+  ok('C4: one past the most a post holds says so, with the number and what to do', p.cut === true && p.body.length <= LIMIT && p.body.length > LIMIT - 1_000 && String(p.message).includes(commas(p.body.length)) && /second post/.test(p.message), `${p.body.length}: ${p.message}`);
   const huge = L.oldPostText([{ kind: 'p', text: 'We bake before the sun is up. '.repeat(Math.ceil(LIMIT / 30) + 100).trim() }], 'x');
   ok('C5: a single block past it brings in as much as fits, and says so', huge.cut === true && huge.body.length <= LIMIT && huge.body.length > LIMIT - 100, `${huge.body.length}`);
   // a page (not a post) that long says what stayed out; it used to stop at the 400th line without a word

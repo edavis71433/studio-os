@@ -66,6 +66,33 @@ function unesc(s: string): string {
   return s.replace(/&(amp|lt|gt|quot|#39);/g, (_m, e: string) => ESCAPED[e]);
 }
 
+/** A short text (a summary, a search result, words for Google) is made from the first part of a long one, as long as a
+ *  whole post could be until builder item 1017: reading on for 150 characters takes time and changes nothing. */
+export const SHORT_FROM = 20_000;
+
+/** The text with each `[words](address)` put through `fn`. The words run to the next "]"; the address holds no space and
+ *  runs to the ")" that closes it, its own brackets in pairs, and one that doesn't pair taken as it is. Found in one pass:
+ *  a pattern began again at every "[", and a long line of brackets held the server up for minutes (item 1017). Pure. */
+export function eachLink(s: string, fn: (words: string, address: string) => string): string {
+  let out = '', done = 0, barren = 0;   // barren: no ")" from here back to the last look
+  for (let at = s.indexOf('['); at >= 0;) {
+    const end = s.indexOf(']', at + 1), from = end + 2;
+    if (end < 0) break;
+    let close = -1;
+    if (end > at + 1 && s[end + 1] === '(' && from >= barren) {
+      let open = false, i = from;
+      for (; i < s.length && !/\s/.test(s[i]); i++) {
+        if (s[i] === '(') open = true;
+        else if (s[i] === ')') { if (i > from) close = i; if (!open) break; open = false; }
+      }
+      if (close < 0) barren = i;
+    }
+    if (close >= 0) { out += s.slice(done, at) + fn(s.slice(at + 1, end), s.slice(from, close)); done = close + 1; }
+    at = s.indexOf('[', close >= 0 ? done : end + 1);
+  }
+  return out + s.slice(done);
+}
+
 // inline rules applied to an ALREADY-ESCAPED line
 function inline(escaped: string, ownPages: boolean): string {
   let s = escaped;
@@ -79,7 +106,7 @@ function inline(escaped: string, ownPages: boolean): string {
   // was cut at its first ")", and an http address was dropped; one pair of brackets is kept, and
   // http is asked for over https, as a link box does
   // (PR 703 review M4: and a lone "(", which the editor's own links carry when it writes a ")" as %29)
-  s = s.replace(/\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\)|\()+)\)/g, (_m, text, url) => {
+  s = eachLink(s, (text, url) => {
     const to = unesc(url).replace(/^http:\/\//i, () => 'https://'), href = safeHref(to) ?? (ownPages ? ownPath(to) : null);
     return href ? `<a href="${attr(href)}" rel="noopener">${text}</a>` : text;
   });

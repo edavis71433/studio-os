@@ -20,7 +20,7 @@ import { REALIZED_BLOCK_TYPES, validateBlocksWithMap, type SectionMapEntry } fro
 import { componentsForIndustry } from '../lib/site_components.ts';
 import { listStarterLayouts, starterKeyFor } from '../lib/starter_layouts.ts';
 import { normalizeTags } from '../lib/search_index.ts';
-import { normalizeAuthors, normalizeCategories, scheduleProblem } from '../lib/blog.ts';
+import { normalizeAuthors, normalizeCategories, POST_BODY_MAX, postTooLong, scheduleProblem } from '../lib/blog.ts';
 import { normalizeSecondLocation } from '../lib/second_location.ts';
 import { cleanSpecialDates, todayIn } from '../lib/special_dates.ts';
 import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, type PageRename } from '../lib/page_ops.ts';
@@ -79,7 +79,7 @@ function clean(s: string): string {
   return out.trim();
 }
 
-type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
+type FieldRule = { max?: number; /** the sentence for a text over `max` */ long?: (n: number) => string; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true };
 // Item 72: a JSON field's limits. Without them a 40 MB pages list was stored and then re-read
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
@@ -141,7 +141,7 @@ export const SPECS: Record<string, EntitySpec> = {
     table: 'presence_posts', entityType: 'post', noun: 'post',   // builder item 583: "Updated a update"
     fields: {
       title: { max: 160, required: true }, slug: { kind: 'slug', max: 80 },
-      body_md: { max: 20000 }, excerpt: { max: 300 },
+      body_md: { max: POST_BODY_MAX, long: postTooLong }, excerpt: { max: 300 },   // builder item 1017
       hero_media_id: { kind: 'uuid' }, status: { kind: 'post_status' }, published_at: { kind: 'date' },
       noindex: { kind: 'bool' },   // Phase SD: 'Show this update on Google?'
       tags: { kind: 'tags' },      // Phase SEARCH: flat, normalized update tags
@@ -316,7 +316,7 @@ function validateFields(payload: Record<string, unknown>, spec: Record<string, F
     if (rule.kind === 'date') { if (v === null || v === '') { cleanBody[key] = null; fields.push(key); continue; } cleanBody[key] = String(v); fields.push(key); continue; }
     if (rule.kind === 'slug') { const s = clean(String(v ?? '')).toLowerCase(); if (s && !SLUG_RE.test(s)) { errors.push({ field: key, message: 'Links use lowercase letters, numbers, and dashes.' }); continue; } cleanBody[key] = s; fields.push(key); continue; }
     const s = clean(String(v ?? ''));
-    if (rule.max && s.length > rule.max) { errors.push({ field: key, message: `${key} is too long (max ${rule.max} characters).` }); continue; }
+    if (rule.max && s.length > rule.max) { errors.push(rule.long ? { field: key, message: rule.long(s.length), plain: true } : { field: key, message: `${key} is too long (max ${rule.max} characters).` }); continue; }
     cleanBody[key] = s; fields.push(key);
   }
   if (requireRequired) {

@@ -11,7 +11,7 @@ import { json } from '../../_shared/http.ts';
 import type { SiteDb } from '../lib/db.ts';
 import { generateDraft, acceptDraft, discardDraft } from '../writer/engine.ts';
 import { draftAsFound } from '../lib/optimistic_lock.ts';
-import { rewriteSnippet, REWRITE_ACTIONS } from '../writer/rewrite.ts';
+import { rewriteSnippet, REWRITE_ACTIONS, tooLongForAi } from '../writer/rewrite.ts';
 import type { RewriteAction } from '../writer/rewrite.ts';
 import { anthropicModel } from '../writer/model.ts';
 import type { WriterRequest, WriterKind } from '../writer/contract.ts';
@@ -84,10 +84,12 @@ export async function handleWriterRewrite(req: Request, site: SiteRow, cors: Rec
   const action = typeof body.action === 'string' && (body.action in REWRITE_ACTIONS) ? body.action as RewriteAction : null;
   if (!action) return json({ error: 'bad_action', message: 'Choose what you’d like to do first.' }, 400, cors);
   const count = Math.max(1, Math.min(3, Number(body.count) || 1));   // bounded; 1 = the original shape
+  const text = typeof body.text === 'string' && action !== 'write' ? body.text.trim() : '', long = tooLongForAi(text.length);
+  if (long) return json({ error: 'text_too_long', message: long }, 422, cors);
 
   const res = await rewriteSnippet(site, {
     action,
-    text: typeof body.text === 'string' ? body.text.slice(0, 8000) : undefined,
+    text: text || undefined,
     tone: typeof body.tone === 'string' ? body.tone.slice(0, 40) : undefined,
     prompt: typeof body.prompt === 'string' ? body.prompt.slice(0, 400) : undefined,
     field: typeof body.field === 'string' ? body.field.slice(0, 40) : undefined,

@@ -16,7 +16,7 @@
 import { siteZone, dayEndIn } from './content_window.ts';   // builder items 851, 735
 import { todayIn } from './special_dates.ts';
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
-import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
+import { esc, attr, safeHref, renderMarkdown, SHORT_FROM } from './markdown.ts';
 import { siteLink } from './section_links.ts';
 // review Dec 13 (report 11 #6): the booking and ordering buttons may go to a page of this site ("/book-a-visit/"), as a
 // section's buttons may (item 225); everything else is still safeHref's call
@@ -447,7 +447,7 @@ const ldSite = (c: SnapshotContent, site: SiteConfig) => ({ '@context': 'https:/
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ' };
 /** Plain words from the owner's text (written with formatting or not), cut at a word near 155 characters. */
 export function plainWords(md: string | undefined, max = 155): string {
-  const text = renderMarkdown(String(md || '')).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
+  const text = renderMarkdown(String(md || '').slice(0, SHORT_FROM)).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
     .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.;:!?])/g, '$1').trim();   // builder item 475: "**rumbles**," was "rumbles ,"; plain words carry no markup, even decoded
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1), sp = cut.lastIndexOf(' ');

@@ -16,7 +16,7 @@ import { buildFactSheet } from './facts.ts';
 import { factGuard, selfCheck, withoutUncheckable } from './guard.ts';
 import { packFor } from './pack.ts';
 import { WRITER_SYSTEM_BASE } from './model.ts';
-import { CONTRACT_KINDS, DOCUMENT_KINDS } from './contract.ts';
+import { CONTRACT_KINDS, DOCUMENT_KINDS, FIELD_CAPS } from './contract.ts';
 import { dropNotes, noteIn } from '../lib/owner_notes_check.ts';
 import { siteVocab, tradeWords, vocabFor } from '../lib/industry_vocab.ts';
 import type { WriterRequest, WriterKind, WriterOption, WriterPayload } from './contract.ts';
@@ -94,7 +94,7 @@ export function sanitizePayload(raw: WriterPayload | undefined, kind: WriterKind
     // builder item 739: a site's first draft wasn't told what a post's parts are called, and one whose words came as
     // "body" was dropped without a word: six drafts in a row landed with no post
     const said = raw.post as Record<string, unknown>;
-    const post = { title: noteIn(raw.post.title) ? '' : s(raw.post.title, 160), body_md: s(said.body_md ?? said.body ?? said.content ?? said.text, 20000), excerpt: s(raw.post.excerpt, 300) || undefined };
+    const post = { title: noteIn(raw.post.title) ? '' : s(raw.post.title, 160), body_md: s(said.body_md ?? said.body ?? said.content ?? said.text, FIELD_CAPS.post_body), excerpt: s(raw.post.excerpt, 300) || undefined };
     if (post.title && post.body_md) p.post = post;
   }
   if (Array.isArray(raw.offerings_new) && kind === 'starter_site') {
