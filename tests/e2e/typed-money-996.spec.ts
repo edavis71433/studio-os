@@ -15,6 +15,7 @@ type Body = Record<string, any>;
 const SAY = 'Write one amount, like 60 or 1,200.', NONE = 'Write one amount, like 60 or 1,200, or leave it empty for none.';
 const REST = 'Write one amount, like 60 or 1,200, or leave it empty to bill what’s left.';
 const PERCENT = 'Write one percent from 0 to 100, like 10 or 7.25, or leave it empty for none.';
+const PRICE = 'Write this line’s price, or 0 if it has none.';
 const DEAL = '99600000-0000-4000-8000-000000000001', CT = '99600000-0000-4000-8000-000000000002', CLIENT = '99600000-0000-4000-8000-000000000003';
 const OPEN = '99600000-0000-4000-8000-000000000004', LINED = '99600000-0000-4000-8000-000000000005', PAID = '99600000-0000-4000-8000-000000000006';
 const at = '2026-11-18T18:00:00Z', json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -148,6 +149,36 @@ test.describe('a proposal on its page', () => {
     await page.locator('#edTax').press('Tab');
     await saidBeside(page, page.locator('#edTax'), PERCENT);
     await saidBeside(page, box, NONE);
+  });
+
+  test('an add-on taken away: a wrong text in another box stays, still said, and Send still waits', async ({ page }) => {
+    const saves = await open(page), disc = page.locator('#edDisc'), price = page.locator('input[data-path="price.packages.1.cents"]'), addon = (n: number) => page.locator(`input[data-path="price.addons.${n}.cents"]`);
+    await page.locator('#edDiscMode').selectOption('fixed');
+    for (const [box, typed, words] of [[price, '4100 or 4500', SAY], [disc, '60 to 80', NONE], [addon(2), 'free', SAY]] as const) {
+      await box.fill(typed);
+      await box.press('Tab');
+      await saidBeside(page, box, words);
+    }
+    await press(page, page.locator('[data-act="remove-add"]').first());
+    await expect(addon(2)).toHaveCount(0);
+    await expect(price).toHaveValue('4100 or 4500');   // it said 3900, "Saved just now", and Send opened
+    await expect(disc).toHaveValue('60 to 80');
+    await saidBeside(page, price, SAY);
+    await saidBeside(page, disc, NONE);
+    await expect(addon(1)).toHaveValue(/^450/);   // the add-ons moved up: a text wrong in that list is gone with its place, and each says its own price
+    await expect(addon(1)).not.toHaveAttribute('aria-invalid', 'true');
+    await expect.poll(() => last(saves).page?.price.addons.length).toBe(2);
+    await expect(page.locator('#stateWords')).toHaveText('One amount isn’t saved');
+    await press(page, page.locator('#send'));
+    await expect(price).toBeFocused();
+    await expect(page.getByRole('dialog').locator('visible=true')).toHaveCount(0);
+    // a package taken away takes the texts of the packages' boxes, and leaves Discount's
+    await press(page, page.locator('[data-act="remove-pkg"]').first());
+    await expect(page.locator('input[data-path="price.packages.2.cents"]')).toHaveCount(0);
+    await expect(page.locator('input[data-path="price.packages.0.cents"]')).toHaveValue(/^3,?900/);
+    await expect(disc).toHaveValue('60 to 80');
+    await press(page, page.locator('#send'));
+    await expect(disc).toBeFocused();
   });
 
   test('Tax and a package’s price are read the same way', async ({ page }) => {
@@ -370,6 +401,38 @@ test.describe('a customer’s record', () => {
     const box = page.locator('#bf-amt');
     await saidThenSent(page, sent, box, page.locator('#bf-go'), 'POST /sales/deals/:id/invoice', { purpose: 'service', amount_cents: 120000 });
   });
+  test('an invoice with more than one line: a price left empty is asked for on its line, and a 0 goes through', async ({ page }) => {
+    const sent = await sales(page, RECORD);
+    await page.locator('#act-invoice').click();
+    const line = page.locator('#bf-lines .dl'), go = page.locator('#bf-go');
+    await line.first().locator('.dl-l').fill('Website');
+    await page.locator('#bf-add').click();
+    await line.nth(1).locator('.dl-l').fill('Hosting for a year');
+    await line.nth(1).locator('.dl-a').fill('1,200');
+    // the first line's too: it went out as $0.00
+    await press(page, go);
+    await saidBeside(page, line.first().locator('.dl-a'), PRICE);
+    await line.first().locator('.dl-a').fill('6,000');
+    await line.nth(1).locator('.dl-a').fill('');
+    await press(page, go);
+    await saidBeside(page, line.nth(1).locator('.dl-a'), PRICE);
+    await expect(line.nth(1).locator('.dl-a')).toBeFocused();
+    expect(sent).toEqual([]);
+    await line.nth(1).locator('.dl-a').fill('0');
+    await press(page, go);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ how: 'POST /sales/deals/:id/invoice', body: { amount_cents: 600000, lines: [{ label: 'Website', amount_cents: 600000 }, { label: 'Hosting for a year', amount_cents: 0 }] } });
+  });
+  test('Change on the record: a line that is $0 on purpose says 0.00 and is saved without a question', async ({ page }) => {
+    const sent = await sales(page, RECORD, { invoices: [inv(LINED, 14, { title: 'Website and hosting', amount_cents: 150000, lines: [TWO[0], { label: 'Hosting', qty: 1, amount_cents: 0 }] })] });
+    await page.locator(`#tabbody tr[data-inv-row="${LINED}"] [data-edit-inv]`).click();
+    await expect(page.locator('#ef-lines .dl-a')).toHaveCount(2);
+    await expect(page.locator('#ef-lines .dl-a').nth(1)).toHaveValue('0.00');
+    await page.locator('#ef-lines .dl-a').first().fill('1,600');
+    await press(page, page.locator('#ef-go'));
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ how: 'PATCH /sales/invoices/:id', body: { amount_cents: 160000, lines: [{ label: 'Website', amount_cents: 160000 }, { label: 'Hosting', amount_cents: 0 }] } });
+  });
   test('an amount left empty bills what’s left of the accepted proposal; “free” or a 0 doesn’t', async ({ page }) => {
     const accepted = { id: PAGE_ID, deal_id: DEAL, status: 'accepted', title: 'Corner Café site', total_cents: 600000, subtotal_cents: 600000, line_items: [{ label: 'Website', qty: 1, unit_cents: 600000 }], decided_at: at, deleted_at: null, created_at: at, updated_at: at };
     const sent = await sales(page, RECORD, { proposals: [accepted] });
@@ -436,6 +499,22 @@ test.describe('the Invoices page', () => {
     await expect(page.locator('#editAmt')).toHaveValue('2000.00');   // it was $7,580
     await saidThenSent(page, sent, price, page.locator('#editGo'), 'PATCH /sales/invoices/:id', { amount_cents: 100000, lines: [{ label: 'Website', amount_cents: 150000 }, { label: 'Hosting', amount_cents: -50000 }] }, { right: '-500' });
   });
+  test('a line added on Change: its price is asked for, not taken as $0, and a 0 goes through', async ({ page }) => {
+    const sent = await sales(page, '/invoices.html');
+    await menu(page, '#0014', 'Change it');
+    await page.locator('#editAddLine').click();
+    const line = page.locator('#editLines .eline').nth(2), price = line.locator('.el-amt');
+    await expect(price).toHaveValue('');   // it was drawn with 0.00 already in it
+    await line.locator('.el-label').fill('Logo files');
+    await press(page, page.locator('#editGo'));
+    await saidBeside(page, price, PRICE);
+    await expect(price).toBeFocused();
+    expect(sent).toEqual([]);   // "Send the corrected copy" is ticked: it went to the customer as $0.00
+    await price.fill('0');
+    await press(page, page.locator('#editGo'));
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ how: 'PATCH /sales/invoices/:id', body: { amount_cents: 200000, lines: [{ label: 'Website', amount_cents: 150000 }, { label: 'Hosting', amount_cents: 50000 }, { label: 'Logo files', amount_cents: 0 }] } });
+  });
 });
 
 test.describe('+ Create', () => {
@@ -478,6 +557,27 @@ test.describe('+ Create', () => {
     await press(page, dlg(page).locator('.cr-go'));
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ how: 'POST /sales/deals/:id/invoice', body: { amount_cents: 190000, lines: [{ amount_cents: 70000 }, { label: 'Logo refresh', amount_cents: 120000 }] } });
+  });
+  test('an invoice with an extra line: a price left empty is asked for on its line, and a 0 goes through', async ({ page }) => {
+    const sent = await open(page, 'Send an invoice'), go = dlg(page).locator('.cr-go');
+    await dlg(page).locator('#cr-who-list [role=option]', { hasText: 'Sam Lee' }).first().click();
+    await dlg(page).locator('#cr-amt').fill('700');
+    await dlg(page).locator('#cr-addline').click();
+    await dlg(page).locator('.cr-ll').first().fill('Logo refresh');
+    const extra = dlg(page).locator('.cr-la').first(), first = dlg(page).locator('#cr-first');
+    await press(page, go);
+    await saidBeside(page, extra, PRICE);
+    await expect(extra).toBeFocused();
+    await first.fill('');
+    await extra.fill('250');
+    await press(page, go);
+    await saidBeside(page, first, PRICE);
+    expect(sent).toEqual([]);
+    await first.fill('700');
+    await extra.fill('0');
+    await press(page, go);
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ how: 'POST /sales/deals/:id/invoice', body: { amount_cents: 70000, lines: [{ amount_cents: 70000 }, { label: 'Logo refresh', amount_cents: 0 }] } });
   });
 });
 

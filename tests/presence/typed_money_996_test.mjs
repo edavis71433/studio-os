@@ -30,7 +30,6 @@ const FINE = [
   [/^parseFloat\(t\.font_scale\)/, /^developer\.html$/, 'a theme’s type size'],
   [/^parseFloat\(rt\.value\)/, /^presence-edit\.js$/, 'a star rating, 4.9'],
   [/^parseFloat\(m\[1\]/, /^inbox\.html$/, 'a notice’s headline, written by the server'],
-  [/^parseFloat\(nums\[0\]\)/, /^presence-core\.js$/, 'the words of the site’s price list ("From $95"): bkPriceCents'],
   [/^step="0\.25"/, /^(?:crm|invoices|pipeline)\.html$/, 'a quantity: quarters of an hour'],
   [/^\.step = "0\.1"/, /^presence-edit\.js$/, 'a star rating, 4.9'],
   [/^\[\^0-9\.,\]/, /^pipeline\.html$/, 'an imported file’s cell: sheetCents, which refuses two amounts in one'],
@@ -80,6 +79,16 @@ ok('B: an empty box: none, unless the box needs one', M.read(box(''), { quiet: t
   ok('B: where an empty box means something else ("leave blank to bill what’s left"), a 0 is not an empty box', M.read(box(''), rest) === null && M.read(box('0'), rest) === undefined && M.read(box('0.50'), rest) === 50); }
 { const b = box('1'); const seen = ['1', '1,', '1,2', '1,20', '1,200', '1,200 or', ''].map((v) => { b.value = v; return M.soFar(b); }); ok('B: a total that follows the typing keeps the last amount while "1,200" is half typed', same(seen, [100, 100, 100, 100, 120000, 120000, null]), JSON.stringify(seen)); }
 { const b = box('60 to 80'); b.defaultValue = '1500.00'; const seen = [M.soFar(b), (b.value = '', M.soFar(b)), (b.value = 'free', M.soFar(b))]; ok('B: a first text that isn’t one amount leaves the one the box was drawn with in the total; an emptied box takes it out', same(seen, [150000, null, null]), JSON.stringify(seen)); }
+
+{ // Bookings fills a service's price in from the site's own list, whose prices are words (presence-core.js bkPriceCents)
+  const core = await Deno.readTextFile(new URL('presence-core.js', ROOT)), a = core.indexOf('function bkPriceCents(');
+  const listed = new Function('ddsAmount', core.slice(a, core.indexOf('\n}', a) + 2) + '\nreturn bkPriceCents;')(M);
+  const slips = [
+    ['$5k', 500000], ['$.50', 50], ['$75', 7500], ['65', 6500], ['$1,200.50', 120050], ['$0', 0], ['', null], [null, null],   // one amount, the way every box is read
+    ['From $65', 6500], ['from $1,200, parts extra', 120000], ['$65/hour', 6500], ['Only $65.', 6500], ['From $5k', 500000], ['$ 65 each', 6500], ['$5k/mo', 500000],   // its one number, with a $
+    ['Free, 30 minutes', null], ['from 65', null], ['$60 to $80', null], ['$60-80', null], ['$65 for 30 minutes', null], ['$2M', null], ['$1.200', null], ['€65', null], ['100% yours', null], ['Call us', null], ['Free', null],
+  ].filter(([text, want]) => listed(text) !== want).map(([text, want]) => `${JSON.stringify(text)} is ${listed(text)}, not ${want}`);
+  ok('B: a price from the site’s own list is one amount, or the one number with a $ among its words; anything else is left for the owner', !slips.length, slips.join('; ')); }
 
 // ═══ C. the server ═══
 const uuid = (n) => `99600000-0000-4000-8000-${String(n).padStart(12, '0')}`;

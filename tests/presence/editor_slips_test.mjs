@@ -228,6 +228,7 @@ const lift = (file, name, ctx = {}) => {
 // ── 859: Book a visit's cards follow the service they were filled in from ──
 {
   const { bookingPageBlocks } = await import(`${P}/lib/new_site_answers.ts`);
+  globalThis.window ??= globalThis; await import('../../shell-kit.js'); const { ddsAmount } = globalThis;   // how a price is read
   const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
   const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
   const door = core.slice(core.indexOf('function settingsPut('), core.indexOf('\n}', core.indexOf('function settingsPut(')) + 2);   // the one every settings save goes through
@@ -235,7 +236,7 @@ const lift = (file, name, ctx = {}) => {
    *  `more.list`: the change is [the list's line now, as it was], read against `more.types`, what Bookings has. */
   const follow = async (blocks, moves, more = {}) => {
     const S = { settings: { blocks: more.home || [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }, toasts = []; let writes = 0;
-    const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents'), settingsTurn: (fn) => fn(),
+    const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents', { ddsAmount }), settingsTurn: (fn) => fn(),
       api: async (m, _r, sent) => { if (m === 'GET') return { data: { types: more.types } }; if (more.refused) throw Object.assign(new Error('No.'), more.refused); writes++; return { data: { ...S.settings, ...sent } }; },
       toast: (words, bad) => toasts.push([words, !!bad]), document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
     const { bkCardMove, bkCardsFollow, svcCardFollows } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow, svcCardFollows };`)(...Object.values(ctx));

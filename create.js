@@ -995,8 +995,9 @@
     // item 97: a value that isn't a number is said, never saved as no value (up to $1,000,000, the server's own limit: more was cut to it)
     if (k === 'deal' && ddsAmount.read(f.querySelector('#cr-value'), { none: true, most: 100000000 }) === undefined) return;
     if (k === 'invoice') {
-      var many = crLines().length > 0, boxes = many ? [[f.querySelector('#cr-first'), {}]] : [[f.querySelector('#cr-amt'), {}]];
-      if (many) [].slice.call(f.querySelectorAll('.cr-la')).forEach(function (x) { boxes.push([x, CR_LINE]); });
+      // with more than one line an empty price is asked for: the line went out as $0.00
+      var many = crLines().length > 0, price = { need: 'Write this line’s price, or 0 if it has none.' }, boxes = many ? [[f.querySelector('#cr-first'), price]] : [[f.querySelector('#cr-amt'), {}]];
+      if (many) [].slice.call(f.querySelectorAll('.cr-la')).forEach(function (x) { boxes.push([x, Object.assign({}, CR_LINE, price)]); });
       if (!ddsAmount.all(boxes)) return;
       if (!ddsAmount.cents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
     }

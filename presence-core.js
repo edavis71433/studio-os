@@ -4758,11 +4758,12 @@ function bkServiceForm(t, onCancel) {   // builder item 583: the name's example 
 // services and their prices, so each was typed again. Each one the site lists and Bookings doesn't
 // is offered here: Use this opens the form with its name, price and words filled in and 60 minutes
 // to check; Add them all adds every one at 60 minutes. The price comes over only when the service's
-// price is one amount ("$75", "From $65"); a range or words leave the box for the owner.
+// price is one amount ("$75", "$5k"), or has one number among its words and that has a $ ("From $65"): "$5k" was $5 and
+// "Free, 30 minutes" $30. Anything else leaves the box for the owner.
 const BK_DEFAULT_MIN = 60;
 function bkPriceCents(text) {
-  const nums = String(text || "").replace(/,(?=\d{3}\b)/g, "").match(/\d+(?:\.\d{1,2})?/g) || [];
-  return nums.length === 1 ? Math.round(parseFloat(nums[0]) * 100) : null;
+  const all = ddsAmount.cents(text), n = all === undefined ? String(text).match(/\$?\s*(?:\d[\d,]*)?\.?\d+\w*/g) || [] : [];
+  return all ?? (n.length === 1 && n[0][0] === "$" ? ddsAmount.cents(n[0]) ?? null : null);
 }
 function bkFromOffering(o) {
   const t = { name: String(o.name || "").trim().slice(0, 120), duration_min: BK_DEFAULT_MIN, description: String(o.description || "").replace(/\s+/g, " ").trim().slice(0, 200), offering_id: o.id };   // builder item 740: one services list

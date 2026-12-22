@@ -475,7 +475,9 @@ document.addEventListener('click',(e)=>{
   else if(act==='add-line'){if(P.lines.length>=MAX.lines)return;P.lines.push({label:'',qty:1,unit_cents:0});}
   else if(act==='remove-line'){P.lines.splice(+b.dataset.line,1);}
   else return;
-  if(/^remove-/.test(act))forget();   // the rows after it move up
+  // the rows after it move up, so what is wrong in a box of that list goes; Discount, Tax and the other lists keep theirs
+  const moved={'remove-pkg':'price.packages.','remove-add':'price.addons.','remove-line':'price.lines.'}[act];
+  if(moved)for(const x of Object.keys({...WAS,...WRONG}))if(x.startsWith(moved))forget(x);
   draw();snap();changed(false);
   // the cursor goes into what was just added, and only there (sales item 264: it once landed in the
   // last add-on's price box, so typing "8 pages" after Add a point turned a $400 add-on into $8)

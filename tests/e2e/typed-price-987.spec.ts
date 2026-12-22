@@ -189,6 +189,18 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     expect(sent.map((s) => [s.how, s.body.price_cents])).toEqual([['PUT /offerings/o1/booking', 40000], ['PUT /offerings/o2/booking', undefined], ['PUT /offerings/o3/booking', 6000]]);
   });
 
+  test('Add them all: a price is taken from the list only when it is one amount; words with another number are left for the owner', async ({ page }) => {
+    const list = [['Garden plan', '$5k', 500000], ['A first look', 'Free, 30 minutes', undefined], ['Seed packet', '$.50', 50], ['Leak repair', 'From $65', 6500], ['Pond', '$60 to $80', undefined]] as const;
+    const { sent } = await open(page, '#bookings', [service('t0', 'Site visit')], list.map(([name, price_text], i) => ({ id: `o${i + 1}`, name, category: 'Services', price_text, description: '', is_visible: true, sort_order: i })));
+    // one at a time: the box says the same price before it is saved
+    await page.getByRole('button', { name: 'Use Garden plan as a booking service' }).click();
+    await expect(form(page).locator('input[placeholder^="Price"]')).toHaveValue(/^5,?000/);
+    await press(page, form(page).getByRole('button', { name: 'Cancel' }));
+    await page.getByRole('button', { name: 'Add them all at 60 minutes' }).click();
+    await expect(page.getByText('5 services added at 60 minutes each').first()).toBeVisible();
+    expect(sent.map((s) => s.body.price_cents)).toEqual(list.map((x) => x[2]));   // they were $5, $30 and $50, and visitors read them on the booking form
+  });
+
   test('Services, “Price to book online”: read the same way, and Done keeps a wrong one on screen', async ({ page }) => {
     const OFF = [{ id: 'o2', name: 'Water heaters', category: 'Services', price_text: 'From $400', description: '', is_visible: true, sort_order: 0 }];
     const { sent, types } = await open(page, '#offerings', [service('t0', 'Leak repair')], OFF);
