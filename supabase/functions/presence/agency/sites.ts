@@ -704,9 +704,11 @@ async function domainAccessRoute(req: Request, method: string, siteId: string, o
   // from the studio, on its brand; a reply lands in the studio's Inbox (a known client: the siteId rule)
   const sent = await sendEmail(to, mail.subject.slice(0, 180), mail.html, own ? await loadEmailBrand(own.id) : undefined, { critical: true, asBusiness: true, ...(own ? { siteId: own.id } : {}) });
   if (!sent) return json({ error: 'send_failed', message: 'That email didn’t go out just now, so nothing changed. Try again in a moment.' }, 502, cors);
-  const next = await updateReservedJson(siteId, RESERVED_NAMES.domainAccess, (cur) => askedAccess(normalizeAccess(cur, domain), { domain, company: guide.company, invite, to, by, now }), by);
+  // builder 677 (F254): the email is out and can't be taken back, so the note gets a second try, and when it still doesn't save the answer says so
+  const keep = () => updateReservedJson(siteId, RESERVED_NAMES.domainAccess, (cur) => askedAccess(normalizeAccess(cur, domain), { domain, company: guide.company, invite, to, by, now }), by);
+  const next = await keep() ?? await keep();
   await writeChangeEvent({ siteId, entityType: 'domain', action: 'update', summary: guide.company === 'Another company' ? 'Asked the client for access to the records' : `Asked the client for access to the records at ${guide.company}`, principal: asStudio, provenance: 'human' }).catch(() => false);
-  return json({ data: { ...view, access: normalizeAccess(next, domain) } }, 200, cors);
+  return json({ data: { ...view, noted: !!next, ...(next ? { access: normalizeAccess(next, domain) } : {}) } }, 200, cors);
 }
 
 /** The Sites and Domains routes, or null when the route is someone else's. */

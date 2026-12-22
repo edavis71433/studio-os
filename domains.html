@@ -588,8 +588,10 @@ async function accSend(e){
   if(!ACC||ACC.site_id!==siteId)return;
   if(!r.ok||!r.body||!r.body.data){b.disabled=false;b.textContent='Send to '+to;$('accMsg').textContent=(r.body&&r.body.message)||'That email didn’t go out just now. Try again.';return;}
   ACC_OPENER=null;$('accDlg').close();
-  if(PANEL&&PANEL.site_id===siteId){PANEL={...PANEL,access:r.body.data.access};paintPanel();$('dpMsg').textContent='Sent to '+to+'. It waits here until you tick it off.';const f=document.querySelector('#dpBody [data-acc="arrived"]');if(f)f.focus();}
-  syncAccessRow(siteId,r.body.data.access);
+  // builder item 677 (F254): the email went, and the note that they were asked may not have saved. Then the panel stays as it was, and says so
+  const noted=r.body.data.noted!==false;
+  if(PANEL&&PANEL.site_id===siteId){if(noted)PANEL={...PANEL,access:r.body.data.access};paintPanel();$('dpMsg').textContent='Sent to '+to+(noted?'. It waits here until you tick it off.':'. The note of it didn’t save, so this page doesn’t show it. There’s no need to send it again.');const f=document.querySelector('#dpBody [data-acc]');if(f)f.focus();}
+  if(noted)syncAccessRow(siteId,r.body.data.access);
 }
 async function checkNow(){
   const d=PANEL;if(!d)return;const b=$('dpCheck');b.disabled=true;b.textContent='Checking…';
