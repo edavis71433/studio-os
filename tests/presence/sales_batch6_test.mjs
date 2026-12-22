@@ -65,7 +65,7 @@ ok('Customers: the import connects by email, never sets up an account', /api\('\
 ok('Customers: a row\'s checkbox never opens the preview (or the record)', /if\(e\.target\.closest\('button,input,td\.pick,a'\)\)return;openPreview/.test(cust));
 const pipe = read('pipeline.html');
 ok('Pipeline: Mark as not a fit only moves deals the board could move', /if\(!boardCanMove\(d\.stage,'lost'\)\)\{skip\+\+;continue;\}/.test(pipe));
-ok('Pipeline: won and lost rows are skipped on import', /if\(it\.stage==='won'\|\|it\.stage==='lost'\)return'skipped';/.test(pipe));
+ok('Pipeline: won and lost rows are skipped on import', /skip:\(it\)=>it\.stage==='won'\|\|it\.stage==='lost'\?'won or lost':'',/.test(pipe));
 ok('Pipeline: the tools stay at studio level', /if\(scope\(\)\)\{\['importDeals','pvBtn','chartsBtn','printBtn'\]/.test(pipe));
 const shell = read('shell.js');
 ok('one shared kit: views, a name prompt, columns, send-to, the CSV importer', /window\.ddsListKit = \(function \(\) \{/.test(shell) && /return \{ use: function \(fn\) \{ REQ = fn; \}, views: views, saveViews: saveViews, ask: ask, columnsMenu: columnsMenu, sendTo: sendTo, parseCsv: parseCsv, importPanel: importPanel, style: style, fit: fit, confirmIn: confirmIn, askIn: askIn, filterChips: filterChips, undoToast: undoToast, announce: announce, tagInput: tagInput, cleanTag: cleanTag, charts: charts, chartTips: chartTips, printList: printList, downloadList: downloadList, downloadTables: downloadTables, csvText: csvText \};/.test(shell));
