@@ -56,7 +56,7 @@ ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/s
   ok('the script parses, and has no inline handlers', parses === true && !/\bon[a-z]+=/.test(MOTION_JS), String(parses));
   ok('the style setting takes "gentle" and nothing else', validateThemeTokens({ motion: 'gentle' }).tokens.motion === 'gentle' && validateThemeTokens({ motion: 'wild' }).rejected.includes('motion'));
   const render = read('supabase/functions/presence/lib/render.ts');
-  ok('published pages get it; the builder’s canvas never moves', /const motioned = !tokens\?\.motion \|\| opts\.allSectionStyles \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion/.test(render) && /const moved = applySiteIcon\(motioned,/.test(render));
+  ok('published pages get it; the builder’s canvas never moves', /const motioned = !tokens\?\.motion \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion/.test(render) && /const moved = applySiteIcon\(motioned,/.test(render));
 }
 
 // ── the site's own small icon ──

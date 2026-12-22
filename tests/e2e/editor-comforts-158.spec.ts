@@ -146,7 +146,7 @@ test.describe('Styles › Looks: gentle motion and the site icon (builder item 1
     await tiles.filter({ hasText: 'Gentle' }).click();
     await expect.poll(() => lastTokens(m)).toEqual({ motion: 'gentle' });
     await expect(tiles.filter({ hasText: 'Gentle' })).toHaveAttribute('aria-pressed', 'true');
-    await expect(card).toContainText('Each section fades up a little as visitors scroll to it.');
+    await expect(card).toContainText('Each section fades up a little as visitors scroll to it. Preview shows it moving. The page you edit stays still. Anyone whose device asks for less motion sees the site still, and nothing waits to show.');
     await tiles.filter({ hasText: 'Zoom' }).click();
     await expect.poll(() => lastTokens(m)).toEqual({ motion: 'zoom' });
     await tiles.filter({ hasText: 'Still' }).click();

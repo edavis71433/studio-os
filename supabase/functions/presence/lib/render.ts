@@ -243,8 +243,9 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // List item 175: switched off, AI assistants are asked to stay out in robots.txt.
   const drawn = withAiCrawlerChoice(applyHeaderScroll(tintFavicon(applyPageChrome(await t.render(snapshot, t.manifest, site), pages), tokens?.accent, snapshot.template_slug), tokens?.header_scroll), (snapshot.content as SnapshotContent)?.settings);
   // item 158: sections fade up as they scroll into view, when switched on (never on the builder's
-  // canvas), and the tab shows the site's own icon when the owner picked one
-  const motioned = !tokens?.motion || opts.allSectionStyles ? drawn
+  // canvas, whose drawing goes through withoutMotion), and the tab shows the site's own icon when
+  // the owner picked one
+  const motioned = !tokens?.motion ? drawn
     : (await import('./site_motion.ts')).applyMotion(drawn, tokens.motion, { template: snapshot.template_slug });   // read only for a site that has one
   const moved = applySiteIcon(motioned, (snapshot.content as SnapshotContent)?.settings?.icon);
   // item 217: the button set and form style, when one is picked, in the canvas too; before the
@@ -271,6 +272,16 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // List item 152: the Google tag and the Meta Pixel, behind a cookie notice, on a site that has them.
   const tagged = injectAdTags(opts.allSectionStyles ? keepAllSectionStyles(dressed) : trimSectionStyles(dressed), (snapshot.content as SnapshotContent)?.settings);
   return injectCsp(injectAnalytics(tagged, counting ? site.siteId : undefined));
+}
+
+/** Builder item 941: the site as though no motion was picked: the canvas, the Overview and every picture
+ *  of a site stay still. Preview, a visitor's view, draws the snapshot as it is. With no motion it is the
+ *  same snapshot, so both share one kept drawing; with one, each has its own (the hash tells them apart). */
+export function withoutMotion(snapshot: Snapshot): Snapshot {
+  const dev = snapshot.dev_customization;
+  if (!dev?.theme_tokens?.motion) return snapshot;
+  const { motion: _motion, ...theme_tokens } = dev.theme_tokens;
+  return { ...snapshot, dev_customization: { ...dev, theme_tokens } };
 }
 
 /** What the builder's canvas and the studio's site cards draw (routes/preview.ts,

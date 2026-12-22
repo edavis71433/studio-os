@@ -649,17 +649,18 @@ function motionRow(host, T) {
     b.append(pic, document.createTextNode(name));
     const play = () => { pic.classList.remove("play"); void pic.offsetWidth; pic.classList.add("play"); };
     b.addEventListener("mouseenter", play); b.addEventListener("focus", play);
-    b.addEventListener("click", () => { if (v === String((DESIGN_TOKENS && DESIGN_TOKENS.motion) || "")) return; saveTokens({ motion: v }, v ? "Motion: " + name.toLowerCase() : "Motion: still"); row.querySelectorAll(".ins-motion").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); says.textContent = MOTIONS.find((m) => m[0] === v)[2] + MOTION_KIND; });
+    b.addEventListener("click", () => { if (v === String((DESIGN_TOKENS && DESIGN_TOKENS.motion) || "")) return; saveTokens({ motion: v }, v ? "Motion: " + name.toLowerCase() : "Motion: still"); row.querySelectorAll(".ins-motion").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); says.textContent = motionSays(v); });
     if (now === v && v) setTimeout(play, 300);
     row.appendChild(b);
   });
   wrap.appendChild(row);
-  says.textContent = (MOTIONS.find((m) => m[0] === now) || MOTIONS[0])[2] + MOTION_KIND;
+  says.textContent = motionSays(now);
   wrap.appendChild(says);
   host.appendChild(wrap);
   return wrap;
 }
-const MOTION_KIND = " Anyone whose device asks for less motion sees the site still, and nothing waits to show.";
+const motionSays = (v) => (MOTIONS.find((m) => m[0] === v) || MOTIONS[0])[2] + (v ? " Preview shows it moving. The page you edit stays still." : "")   // builder item 941
+  + " Anyone whose device asks for less motion sees the site still, and nothing waits to show.";
 // The header's two arrangements. Styles has the row, and so does the Pages card's Header and footer;
 // `after` lets the second redraw its own row once the pick has landed.
 function navStyleRow(host, after, label) {

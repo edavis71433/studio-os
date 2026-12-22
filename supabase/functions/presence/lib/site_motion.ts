@@ -53,6 +53,8 @@ export const MOTION_CSS: Record<Motion, string> = {
 // middle of the screen (a jump, a very quick scroll, scrolling back up). The last one still waiting is
 // watched to the screen's very edge and brings in all that is left, so a last section of one line can't
 // stay hidden inside that bottom tenth.
+// It watches the page itself (root:document): inside Preview's walled-off frame a browser would otherwise
+// leave out that bottom tenth, and sections would come in sooner there than on the live site.
 // Until that first look nothing is hidden, so a browser without IntersectionObserver, a visitor asking
 // for less motion, or a script that fails leaves every section showing.
 export const MOTION_JS = '(()=>{if(!window.IntersectionObserver||matchMedia("(prefers-reduced-motion: reduce)").matches)return;'
@@ -61,7 +63,7 @@ export const MOTION_JS = '(()=>{if(!window.IntersectionObserver||matchMedia("(pr
   + 'p=new IntersectionObserver(a=>a.some(e=>e.isIntersecting)&&q("."+r).forEach(n=>v(n))),'
   + 'o=new IntersectionObserver(a=>{a.forEach(e=>{let n=e.target,c=n.classList,y=e.boundingClientRect.top,t=n.matches(":target")||n.querySelector(":target,:focus");'
   + 'n.dds?c.contains(r)&&(t||e.isIntersecting)&&v(n,t||y<innerHeight/2):t||y<innerHeight||c.add(r);n.dds=1});'
-  + 'let w=q("."+r);w[0]&&p.observe(w.pop())},{rootMargin:"0px 0px -10% 0px"});'
+  + 'let w=q("."+r);w[0]&&p.observe(w.pop())},{root:document,rootMargin:"0px 0px -10% 0px"});'
   + 'q("main>section~section").forEach(n=>o.observe(n))})();';
 
 /** The setting as stored: one of the four choices, or null for none. Pure. */
