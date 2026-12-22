@@ -37,10 +37,11 @@ ok('ga4PropertyPath: non-numeric fails CLOSED (never a malformed URL)',
   ok('runReport body: a breakdown carries [{name}] dimensions', dim.dimensions.length === 1 && dim.dimensions[0].name === 'pagePath');
 }
 
-// ── the recent window (deterministic; ends yesterday — intraday numbers settle) ──
+// ── the recent window (ends yesterday — intraday numbers settle), in Google's own words, which it reads in the
+//    property's time zone (builder item 735; business_days_735_test.mjs reads them as Google does) ──
 {
-  const w = ga4RecentWindow(new Date('2026-08-10T12:00:00Z'), 30);
-  ok('ga4RecentWindow: 30 days ending yesterday', w.endDate === '2026-08-09' && w.startDate === '2026-07-11');
+  const w = ga4RecentWindow(30);
+  ok('ga4RecentWindow: 30 days ending yesterday', w.endDate === 'yesterday' && w.startDate === '30daysAgo');
 }
 
 // ── RunReportResponse parsing (fixture transcribed from the response schema:

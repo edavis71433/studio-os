@@ -136,7 +136,7 @@ export async function handleVisibilityCheck(site: SiteRow, cors: Record<string, 
       ? 'Add this website’s address first, then it can be checked.'
       : 'There’s nothing live to check yet. Publish the site, and the check can run.' }, 409, cors);
   }
-  if (!(await rateAllow(`visibility_check:${site.id}`, CHECKS_PER_DAY, 86_400))) {
+  if (!(await rateAllow(`visibility_check:${site.id}`, CHECKS_PER_DAY, 86_400, site.id))) {
     return json({ error: 'too_many', message: 'That’s plenty of checks for today, and your latest result is still here. Try again tomorrow.' }, 429, cors);
   }
   if (await spendCapReached()) return json({ error: 'resting', message: RESTING_MESSAGE }, 503, cors);

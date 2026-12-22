@@ -13,7 +13,8 @@
 // tag filter and the Open now line. Every interpolation is escaped, markdown goes
 // through the sanitizer, links through safeHref. The site's kind of business picks
 // the words, paths and schema.org types (lib/industry_vocab.ts).
-import { siteZone } from './content_window.ts';   // builder item 851
+import { siteZone, dayEndIn } from './content_window.ts';   // builder items 851, 735
+import { todayIn } from './special_dates.ts';
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
 import { siteLink } from './section_links.ts';
@@ -1171,7 +1172,9 @@ export function makeRender(look: TemplateLook): RenderFn {
     }
 
     // The announcement bar, with its expiry read against the snapshot's own time
-    const ann = c.settings?.announcement;
+    // …and up through the whole of its last day where the business is (builder item 735: it came off at 4 PM in Burbank)
+    const bar = c.settings?.announcement, last = /^\d{4}-\d\d-\d\d/.exec(String(bar?.expires_at || ''))?.[0];
+    const ann = bar && last ? { ...bar, expires_at: dayEndIn(last, siteZone(c.locations)) } : bar;
     const annLive = ann && ann.text && (!ann.expires_at || String(ann.expires_at) > snapshot.created_at);
     const annHref = annLive && ann!.url ? safeHref(ann!.url) : '';
     const announce = annLive
@@ -1265,7 +1268,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // Phase Q (FD-M3): the generated legal foundation — facts-true, the owner never writes legal HTML
     // builder item 529: not when the owner's own privacy page is on another website; /privacy/ forwards there (below)
     // and the owner's own words at the written page's end
-    if (!ownPrivacy) page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: withOwnWords(privacyBody(c, snapshot.created_at.slice(0, 10), site), c.settings?.privacy?.words, esc) });
+    if (!ownPrivacy) page('/privacy/', { title: `Privacy — ${i.business_name}`, description: `How ${i.business_name} handles your information.`, ld: [], active: '', body: withOwnWords(privacyBody(c, todayIn(snapshot.created_at, siteZone(c.locations)) || snapshot.created_at.slice(0, 10), site), c.settings?.privacy?.words, esc) });
     page('/accessibility/', { title: `Accessibility — ${i.business_name}`, description: `Accessibility at ${i.business_name}.`,   /* builder item 475: "Golden Hour Events’s" */ ld: [], active: '', body: accessibilityBody(c) });
     // Item 300: the list pages at 20 (/updates/page/2/ …), every list page names the feed, and a
     // post shares as an article. Item 297: no Updates pages at all until there is a post.

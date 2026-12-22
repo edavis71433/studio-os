@@ -120,7 +120,7 @@ test('278: Load the latest keeps the unsaved section on the clipboard', async ({
   await load.click();
   await expect(page.locator('.dds-toast').last()).toContainText('Your unsaved section is on the clipboard — paste it back from the Add button.');
   const clip = await page.evaluate(() => JSON.parse(sessionStorage.getItem('dds-section-clip') || 'null'));
-  expect(clip).toEqual({ ...BLOCKS[0], subtitle: 'Words someone else beat' });
+  expect(clip).toEqual({ ...BLOCKS[0], subtitle: 'Words someone else beat', _site: 's1' });   // builder item 983: with the site it is from
   expect(puts.length).toBe(0);
   await expect(homeLine(frame)).toHaveText(BLOCKS[0].subtitle);   // the page shows the latest
 });
