@@ -52,7 +52,7 @@ const customerWorld = (withWorkspace = true) => ({
   ],
   presence_service_links: [{ id: 'l1', agency_site_id: OWN, customer_client_id: CU, status: 'active', project_id: 'p1', customer_site_id: withWorkspace ? WS : null, created_at: NOW }],
   presence_agency_clients: withWorkspace ? [{ agency_id: AG, site_id: WS, status: 'active', portal_only: true }] : [],
-  presence_entitlements: withWorkspace ? [{ client_id: CU, product: 'presence', plan: 'monitor', status: 'active' }] : [],
+  presence_entitlements: withWorkspace ? [{ client_id: CU, product: 'presence', plan: 'presence_monitor', status: 'active' }] : [],
   presence_monitor_connections: [], clients: [{ id: CU, name: 'Customer With A Portal' }], ops_errors: [],
 });
 const createWebsite = () => quiet(() => websiteForCustomer(CU, 'Customer With A Portal', member, { id: OWN }));
@@ -67,14 +67,14 @@ for (const [label, fail] of [
   db.reset(customerWorld(true)); failOnce = [fail]; refuse = []; hostCalls = 0;
   const r = await createWebsite();
   ok(`create website, the read of ${label} fails: it stops and says try again (was: went on as if there were none)`, r.ok === false && r.status === 502 && /try again/i.test(String(r.message || '')), JSON.stringify(r).slice(0, 200));
-  ok(`…nothing was made, changed or deleted (was: the existing workspace deleted, with its log, versions and files)`, deletes().length === 0 && hostCalls === 0 && workspace()?.edition === 'monitor' && plan()?.plan === 'monitor', `deletes ${JSON.stringify(deletes())}, host calls ${hostCalls}, ${JSON.stringify(workspace())} ${JSON.stringify(plan())}`);
+  ok(`…nothing was made, changed or deleted (was: the existing workspace deleted, with its log, versions and files)`, deletes().length === 0 && hostCalls === 0 && workspace()?.edition === 'monitor' && plan()?.plan === 'presence_monitor', `deletes ${JSON.stringify(deletes())}, host calls ${hostCalls}, ${JSON.stringify(workspace())} ${JSON.stringify(plan())}`);
 }
 {
   db.reset(customerWorld(true)); failOnce = []; refuse = []; hostCalls = 0;
   const r = await createWebsite();
   ok('create website, the host refuses (a customer with a workspace): it says so', r.ok === false && hostCalls > 0, JSON.stringify(r).slice(0, 160));
   ok('…their workspace stays, and goes back to the kind it was (a site on their own host)', !!workspace() && workspace().edition === 'monitor' && !deletes().includes('presence_sites'), `${JSON.stringify(workspace())} ${JSON.stringify(deletes())}`);
-  ok('…and their plan is put back as it was', plan()?.plan === 'monitor' && plan()?.status === 'active', JSON.stringify(plan()));
+  ok('…and their plan is put back as it was', plan()?.plan === 'presence_monitor' && plan()?.status === 'active', JSON.stringify(plan()));
 }
 {
   db.reset(customerWorld(false)); failOnce = []; refuse = []; hostCalls = 0;

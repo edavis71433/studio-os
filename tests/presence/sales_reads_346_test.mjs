@@ -52,6 +52,8 @@ const PROJECT = '77777777-7777-4777-8777-777777777771', LINK = '88888888-8888-48
 const studio = { id: STUDIO, client_id: '99999999-9999-4999-8999-999999999999', status: 'live', edition: 'presence' };
 const owner = { kind: 'staff', userId: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'owner@studio.test', jwt: 'jwt', requestId: 't' };
 const req = (method, body) => new Request('https://fn.test/functions/v1/presence/x', { method, headers: { 'Content-Type': 'application/json', 'x-commerce-secret': 'sync-secret-346' }, body: body === undefined ? undefined : JSON.stringify(body) });
+// a person's row with the columns a merge reads, blank as the database keeps them (never null)
+const person = (x) => ({ phone: '', phone2: '', company: '', job_title: '', address: {}, found_via: '', notes: '', custom: {}, tags: [], good_to_know: '', client_id: null, ...x });
 const reset = (extra = {}) => { refuse = null; mail.length = 0; db.reset({ presence_identity: [{ site_id: STUDIO, business_name: 'Bright Studio', email: 'hello@studio.test' }], presence_settings: [], ...extra }); };
 
 // ═══ 1. the client portal: a read that failed is never "no invoices" or an empty shelf ═══
@@ -132,8 +134,8 @@ const reset = (extra = {}) => { refuse = null; mail.length = 0; db.reset({ prese
   const record = { at: '2026-12-12T20:00:00Z', by: 'owner@studio.test', into: KEEP, moved: { deals: [DEAL], appointments: [], reviews: [], history: [], todos: [] }, keep_before: { name: 'Bob Shop', email: 'bob@shop.test', phone: '' }, keep_after: { name: 'Bob Shop', email: 'bob@shop.test', phone: '555 0100' } };
   const world = () => ({
     presence_contacts: [
-      { id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'bob@shop.test', phone: '555 0100', deleted_at: null },
-      { id: AWAY, site_id: STUDIO, name: 'Bobby', email: 'bobby@home.test', phone: '555 0100', deleted_at: '2026-12-12T20:00:00Z', merged_into: KEEP, merge_record: record },
+      person({ id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'bob@shop.test', phone: '555 0100', deleted_at: null }),
+      person({ id: AWAY, site_id: STUDIO, name: 'Bobby', email: 'bobby@home.test', phone: '555 0100', deleted_at: '2026-12-12T20:00:00Z', merged_into: KEEP, merge_record: record }),
     ],
     presence_deals: [{ id: DEAL, site_id: STUDIO, contact_id: KEEP, deleted_at: null }],
     presence_appointments: [], presence_reviews: [], presence_person_events: [], presence_deal_tasks: [], presence_person_emails: [],
@@ -158,8 +160,8 @@ const reset = (extra = {}) => { refuse = null; mail.length = 0; db.reset({ prese
 {
   reset({
     presence_contacts: [
-      { id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'bob@shop.test', phone: '', deleted_at: null, tags: [], custom: {}, notes: '' },
-      { id: AWAY, site_id: STUDIO, name: 'Bobby', email: 'bobby@home.test', phone: '', deleted_at: null, tags: [], custom: {}, notes: '' },
+      person({ id: KEEP, site_id: STUDIO, name: 'Bob Shop', email: 'bob@shop.test', deleted_at: null }),
+      person({ id: AWAY, site_id: STUDIO, name: 'Bobby', email: 'bobby@home.test', deleted_at: null }),
     ],
     presence_person_emails: [{ id: 'eeeeeeee-0000-4000-8000-000000000001', site_id: STUDIO, email: 'bob.work@else.test', contact_id: AWAY, client_id: null, added_by: 'owner@studio.test' }],
     presence_deals: [], presence_appointments: [], presence_reviews: [], presence_person_events: [], presence_deal_tasks: [],

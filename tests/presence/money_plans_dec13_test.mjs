@@ -61,7 +61,7 @@ const L = await import(`${P}/commerce/lifecycle.ts`);
 
 const STUDIO = { id: '11111111-1111-4111-8111-111111111111', client_id: '22222222-2222-4222-8222-222222222222' };
 const CLIENT = { id: '66666666-1111-4111-8111-666666666666', client_id: '66666666-2222-4222-8222-666666666666' };
-const plan = (over = {}) => ({ client_id: CLIENT.client_id, product: 'presence', status: 'active', note: '', plan: 'site', term: 'monthly', trial_ends_at: null, stripe_subscription_id: 'sub_plan', stripe_customer_id: 'cus_plan', current_period_end: '2027-01-01T00:00:00Z', cancel_at_period_end: false, grace_until: null, last_swept_at: null, last_synced_at: null, updated_at: '2026-12-01T18:00:00Z', ...over });
+const plan = (over = {}) => ({ client_id: CLIENT.client_id, product: 'presence', status: 'active', note: '', plan: 'presence', term: 'monthly', trial_ends_at: null, stripe_subscription_id: 'sub_plan', stripe_customer_id: 'cus_plan', current_period_end: '2027-01-01T00:00:00Z', cancel_at_period_end: false, grace_until: null, last_swept_at: null, last_synced_at: null, updated_at: '2026-12-01T18:00:00Z', ...over });
 function seed(o = {}) {
   db.reset({
     presence_sites: [{ id: STUDIO.id, client_id: STUDIO.client_id, status: 'live' }, { id: CLIENT.id, client_id: CLIENT.client_id, status: 'live', custom_domain: null, netlify_site_id: null, last_published_at: '2026-10-01T00:00:00Z' }],
@@ -136,7 +136,7 @@ const DAY = 86_400_000;
   // lapsed after the unpaid grace; Stripe still says past due
   seed({
     plan: { status: 'lapsed', lapsed_at: '2026-12-01T18:00:00Z', grace_until: '2026-11-30T18:00:00Z', stripe_subscription_id: 'sub_plan' },
-    subs: { sub_plan: { id: 'sub_plan', object: 'subscription', status: 'past_due', pause_collection: null, metadata: { plan: 'site', term: 'monthly' }, items: { data: [{ current_period_end: 1_798_761_600 }] } } },
+    subs: { sub_plan: { id: 'sub_plan', object: 'subscription', status: 'past_due', pause_collection: null, metadata: { plan: 'presence', term: 'monthly' }, items: { data: [{ current_period_end: 1_798_761_600 }] } } },
   });
   const restore = pinClock('2026-12-01T19:00:00Z');
   try {
@@ -154,7 +154,7 @@ const DAY = 86_400_000;
 {
   seed({ plan: { status: 'lapsed', lapsed_at: '2026-09-01T18:00:00Z', stripe_subscription_id: null } });
   const { provisionForSignup } = await import(`${P}/commerce/provision.ts`);
-  await quiet(() => provisionForSignup({ clientId: CLIENT.client_id, businessName: 'Juniper Bakery', plan: 'site', patch: { status: 'active', term: 'monthly', founder: false, trial_ends_at: null, stripe_customer_id: 'cus_r', stripe_subscription_id: 'sub_r', current_period_end: '2027-01-13T00:00:00Z', cancel_at_period_end: false, canceled_at: null, grace_until: null }, skipHosting: true }).catch(() => null));
+  await quiet(() => provisionForSignup({ clientId: CLIENT.client_id, businessName: 'Juniper Bakery', plan: 'presence', patch: { status: 'active', term: 'monthly', founder: false, trial_ends_at: null, stripe_customer_id: 'cus_r', stripe_subscription_id: 'sub_r', current_period_end: '2027-01-13T00:00:00Z', cancel_at_period_end: false, canceled_at: null, grace_until: null }, skipHosting: true }).catch(() => null));
   ok('review: a resubscribe clears the old lapse date (a later lapse counted from September and could take the hosting down at once)', ent().status === 'active' && ent().lapsed_at === null, JSON.stringify(ent()));
 }
 {
