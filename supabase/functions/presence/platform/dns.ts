@@ -165,7 +165,10 @@ export function templateRecords(goal: 'point_domain' | 'verify_ownership', p: { 
 }
 
 /* ── the zone read — DNS-over-HTTPS, read-only, fenced by the caller ── */
-export interface ZoneSnapshot { domain: string; records: DnsRecord[]; taken_at: string }
+/** `unread` names the look-ups nobody answered ("TXT bakery.example"): what they hold isn't known, so it is never "missing". */
+export interface ZoneSnapshot { domain: string; records: DnsRecord[]; taken_at: string; unread?: string[] }
+/** Is it not known whether this record is there? (builder item 677, F413) */
+export const notRead = (z: ZoneSnapshot, r: { type: string; name: string }): boolean => !!z.unread?.includes(`${r.type} ${String(r.name).toLowerCase().replace(/\.$/, '')}`);
 const DOH = 'https://cloudflare-dns.com/dns-query';
 const TYPES: Array<[RecordType, number]> = [['A', 1], ['AAAA', 28], ['CNAME', 5], ['MX', 15], ['TXT', 16], ['NS', 2], ['CAA', 257]];
 
@@ -210,14 +213,17 @@ export function recordsOfType(name: string, type: RecordType, answer: unknown): 
 }
 
 export async function readZone(domain: string, nowIso: string): Promise<ZoneSnapshot> {
-  const records: DnsRecord[] = [];
+  const records: DnsRecord[] = [], unread: string[] = [];
   const lookup = async (name: string, type: RecordType) => {
+    let answered = false;
     try {
       const r = await fetch(`${DOH}?name=${encodeURIComponent(name)}&type=${type}`, { headers: { accept: 'application/dns-json' }, signal: AbortSignal.timeout(4000) });
       if (!r.ok) return;
       const j = await r.json();
       records.push(...recordsOfType(name, type, j?.Answer));
-    } catch { /* fenced: an unreachable resolver reads as an empty section */ }
+      answered = j?.Status === 0 || j?.Status === 3;   // 3: there is no such name, an answer too
+    } catch { /* fenced: an unreachable resolver reads as an empty section, named in unread */ }
+    finally { if (!answered) unread.push(`${type} ${name}`); }
   };
   await Promise.all([
     ...TYPES.map(([t]) => lookup(domain, t)),
@@ -225,5 +231,5 @@ export async function readZone(domain: string, nowIso: string): Promise<ZoneSnap
     lookup(`_dmarc.${domain}`, 'TXT'),
   ]);
   records.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name) || a.value.localeCompare(b.value));
-  return { domain, records, taken_at: nowIso };
+  return { domain, records, taken_at: nowIso, ...(unread.length ? { unread } : {}) };
 }
