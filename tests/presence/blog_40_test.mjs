@@ -162,8 +162,8 @@ globalThis.fetch = async (input, init = {}) => {
   const LIVE_CONTENT = { identity: { business_name: 'Marlow’s Kitchen' }, settings: {}, posts: [{ id: 'old', title: 'Old', slug: 'old', published_at: '2026-01-01T00:00:00Z' }] };
   world = {
     'GET presence_posts': (q) => {
-      if (q.searchParams.get('status') === 'eq.scheduled') return res(DUE);
-      return res([{ id: P1, site_id: 's1', title: 'Wine dinner', slug: 'wine-dinner', body_md: `Five courses.\n![Table](media:${PHOTO})`, excerpt: '', hero_media_id: PHOTO2, status: 'published', published_at: '2026-11-18T17:00:00Z', noindex: false, tags: [], category: 'events', author: 'sam' }]);
+      if (q.searchParams.get('status') === 'eq.scheduled' && !q.searchParams.has('site_id')) return res(DUE);   // the run's question; below, the post as it goes out
+      return res([{ id: P1, site_id: 's1', title: 'Wine dinner', slug: 'wine-dinner', body_md: `Five courses.\n![Table](media:${PHOTO})`, excerpt: '', hero_media_id: PHOTO2, status: 'scheduled', published_at: '2026-11-18T17:00:00Z', noindex: false, tags: [], category: 'events', author: 'sam' }]);
     },
     'PATCH presence_posts': (q, body) => { const ids = q.searchParams.get('id').replace(/^in\.\(|\)$/g, '').split(','); claimed.push(...ids); return res(ids.map((id) => ({ id, title: DUE.find((d) => d.id === id)?.title, ...body }))); },
     'GET presence_sites': (q) => { const id = q.searchParams.get('id').replace('eq.', ''); const s = SITES[id]; if (q.searchParams.get('select') === 'offline_at') return res([{ offline_at: s.offline ? '2026-11-01T00:00:00Z' : null }]); return res([{ id, client_id: 'c', status: s.status, netlify_site_id: s.netlify_site_id, template_slug: 'aurora', template_version: '1.0.0', last_published_at: null }]); },
@@ -185,11 +185,11 @@ globalThis.fetch = async (input, init = {}) => {
   ok('D10: the summary names the post', /Scheduled blog post “Wine dinner” went live/.test(runs[0]?.summary || ''));
   ok('D11: the counts', out.ok && out.due === 4 && out.published === 3 && out.live_sites === 1 && out.waiting_sites === 1 && out.failures === 0, JSON.stringify(out));
   const claimCall = calls.find((c) => c.method === 'PATCH' && c.url.includes('/presence_posts?'));
-  ok('D12: the claim takes only rows still scheduled, so two ticks can’t both send one', !!claimCall && claimCall.url.includes('status=eq.scheduled') && claimCall.body.status === 'published');
-  // a failed deploy: counted, and the post stays published in the draft
+  ok('D12: only a row still scheduled is marked, so a second tick changes nothing', !!claimCall && claimCall.url.includes('status=eq.scheduled') && claimCall.body.status === 'published');
+  // a failed deploy: counted, and the post stays scheduled (builder item 701; more in marked_after_701_test.mjs)
   claimed = []; runs.length = 0;
   const failed = await runDuePosts(25, { run: async () => res({ error: 'publish_failed' }, 502) });
-  ok('D13: a deploy that fails is a failure the tick reports', !failed.ok && failed.failures === 1 && (failed.errors || [])[0].startsWith('s1:'));
+  ok('D13: a deploy that fails is a failure the tick reports, and its post isn’t marked', !failed.ok && failed.failures === 1 && (failed.errors || [])[0].startsWith('s1:') && !claimed.includes(P1));
   world['GET presence_posts'] = () => res([]);
   const quiet = await runDuePosts(25, { run });
   ok('D14: nothing due, nothing read beyond the one question', quiet.ok && quiet.due === 0);

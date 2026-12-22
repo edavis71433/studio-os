@@ -24,7 +24,8 @@ import { planEmailSetup, emailFacts } from '../platform/email_providers.ts';
 import { clearFoundPlans } from '../platform/plan_found.ts';
 import { diffZones, planDnsRepair } from '../platform/zone.ts';
 import { registrarFor, hostFor, dnsFor } from '../platform/contract.ts';
-import { applyRecords, applyableRecords, mergeDesired } from '../platform/managed_dns.ts';
+import { applyRecords, applyableRecords } from '../platform/managed_dns.ts';
+import { noteWanted } from '../platform/wanted_records.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';   // builder item 550
 import { findHostedZone } from '../lib/route53.ts';
 import type { DnsRecord } from '../platform/dns.ts';
@@ -325,18 +326,10 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
       s.done = true; notes.push(`verification scheduled through the observation run: ${s.what.slice(0, 60)}`);
     }
   }
-  // write-through: records the plan applied become part of the desired-zone
-  // document, so the existing drift machinery keeps observing them — unchanged.
-  if (appliedDns.length && planDomain) {
-    const zQ = await svc(`presence_dns_zones?site_id=eq.${site.id}&select=records&limit=1`);
-    const merged = mergeDesired(zQ.json?.[0]?.records ?? [], appliedDns, 'platform');
-    await svc(`presence_dns_zones?on_conflict=site_id`, {
-      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ site_id: site.id, domain: planDomain, records: merged }),
-    });
-    await svc('presence_dns_zone_history', { method: 'POST', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ site_id: site.id, records: merged, note: `plan applied: ${String(plan.title).slice(0, 160)}` }) });
-  }
+  // write-through: records the plan applied become part of the desired-zone document
+  // (platform/wanted_records.ts), so the existing drift machinery keeps observing them. A list that
+  // can't be read or saved is said (builder item 677, finding F22); the plan itself is done.
+  const noted = !(appliedDns.length && planDomain) || await noteWanted(site.id, planDomain, { applied: appliedDns, source: 'platform', note: `plan applied: ${String(plan.title).slice(0, 160)}` });
   await svc(`presence_infra_plans?id=eq.${planId}`, {
     method: 'PATCH', body: JSON.stringify({ status: 'applied', steps, applied_at: new Date().toISOString() }),
   }).then((r) => { saved = r.ok; }).catch(() => {});
@@ -346,5 +339,5 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
     return json({ error: 'save_failed', message: 'The steps are done, but that didn’t save, so the plan is still here. Mark it as done again in a moment.' }, 502, cors);
   }
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Applied the plan: ${plan.title}`, principal, provenance: 'human', fields: ['infra_plan'] });
-  return json({ data: { id: planId, status: 'applied', notes } }, 200, cors);
+  return json({ data: { id: planId, status: 'applied', notes, ...(noted ? {} : { noted, message: 'Done, and the records are live. But we couldn’t save them to our list of this domain’s records.' }) } }, 200, cors);
 }

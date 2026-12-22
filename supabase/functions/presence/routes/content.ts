@@ -12,7 +12,7 @@
 //   GET|PUT /location                                — the v1 singleton
 //   GET|PUT /settings                                — section order, cover
 import { json } from '../../_shared/http.ts';
-import { svc, type SiteDb } from '../lib/db.ts';
+import { mustRows, svc, type SiteDb } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { guardStaleDraft } from '../lib/optimistic_lock.ts';
 import { suggestedBlocksFor, suggestionNoteFor } from '../lib/vertical_presets.ts';
@@ -433,7 +433,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if ('media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     if ('hero_media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.hero_media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     // Item 300: a published update whose address changes keeps the old one working: a forward is added after the save
-    let oldSlug = '', comesOut = false;
+    let oldSlug = '', comesOut = false, wasDue = false;
     if (entity === 'posts' && typeof v.cleanBody.slug === 'string' && v.cleanBody.slug) {
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=slug,published_at&limit=1`);
       const row = cur.json?.[0];
@@ -442,6 +442,11 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if (entity === 'posts' && v.cleanBody.status) {
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=status,published_at&limit=1`);
       const row = cur.json?.[0];
+      // builder item 701: its time has come and it is on its way to the site: a cancel now would call it a draft as it goes live
+      wasDue = row?.status === 'scheduled' && Date.parse(row.published_at) <= Date.now();
+      if (wasDue && mustRows(await svc(`presence_publishes?site_id=eq.${site.id}&status=in.(queued,deploying)&idempotency_key=like.${encodeURIComponent('post-on/')}*&select=id&limit=1`), 'the publishes on their way')[0]) {
+        return json({ error: 'publish_in_progress', message: 'This post is going on your site right now. Try again in a minute.' }, 409, cors);
+      }
       if (v.cleanBody.status === 'published' && !row?.published_at && !v.cleanBody.published_at) { v.cleanBody.published_at = new Date().toISOString(); v.fields.push('published_at'); }
       comesOut = v.cleanBody.status === 'published' && !!row && row.status !== 'published';
       if (v.cleanBody.status === 'scheduled') {   // item 40: the time it goes out, as sent or as kept, must be ahead
@@ -463,6 +468,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     // builder item 963: put on the site with the date it had, an update is what its address shows. An older forward from there
     // steps aside by itself (lib/forwards.ts); a newer one would hide it, so that one goes
     else if (comesOut && w.json[0].published_at) await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(`/updates/${w.json[0].slug}/`)}&created_at=gte.${encodeURIComponent(w.json[0].published_at)}`, { method: 'DELETE' }).catch(() => null);
+    if (wasDue) await (await import('../lib/post_settle.ts')).notWaiting(site, id, 'post-on');   // "we try again" isn't so any more
     return json({ data: w.json[0] }, 200, cors);
   }
 
@@ -475,6 +481,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t work — nothing was changed.' }, 502, cors);
     if (!w.json?.[0]) return json({ error: 'not_found', message: `We couldn’t find that ${spec.noun}.` }, 404, cors);
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action: 'delete', summary: `Removed a ${spec.noun}`, principal, provenance: 'human' });
+    if (entity === 'posts') await (await import('../lib/post_settle.ts')).notWaiting(site, id, 'post-on');
     return json({ data: { ok: true } }, 200, cors);
   }
 

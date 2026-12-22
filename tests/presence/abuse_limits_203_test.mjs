@@ -123,6 +123,35 @@ const book = (slot, email) => handleBookingCreate(new Request(`${FN}/book/${SID}
   ok('…someone who unsubscribed gets no acknowledgement (the owner still hears)', sentTo('gone@customer.example').length === 0 && sentTo('owner@shop.example').length === 1, JSON.stringify(mail.map(to)));
 }
 
+// Builder item 934: whoever leaves an email in a real message becomes a contact, whatever the automatic reply does. The
+// contact was made on the reply's way out, so with the reply switched off, or the address on the do-not-send list, there
+// was none until somebody answered. One judged spam never makes one.
+{
+  const people = () => (db.tables.presence_contacts || []).map((c) => [c.name, c.email, c.phone]);
+  const ERIN = { name: 'Erin Test', email: 'Erin@Customer.example', phone: '(555) 010-4410', message: 'Do you fix gutters?' };
+  const kept = JSON.stringify([['Erin Test', 'erin@customer.example', '(555) 010-4410']]);
+  const FORM = { type: 'form', id: 'ask', title: 'Ask us', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text', required: true }, { key: 'email', label: 'Email', type: 'email', required: true }, { key: 'phone', label: 'Phone', type: 'phone' }, { key: 'message', label: 'Message', type: 'textarea' }] };
+  const off = { presence_settings: [{ site_id: SID, blocks: [RAW, FORM], pages: [], auto_ack_enquiries: false }] };
+  for (const [which, extra] of [['the contact page’s own form', {}], ['a form the owner made', { form_id: FORM.id }]]) {
+    seed(off);
+    const r = await enquire({ ...ERIN, ...extra });
+    await settle(1);
+    ok(`934: ${which}, automatic reply off: a contact with their name, email and phone, and no email to them`, r.status === 200 && JSON.stringify(people()) === kept && sentTo('Erin@Customer.example').length === 0 && sentTo('owner@shop.example').length === 1, JSON.stringify([r.status, people(), mail.map(to)]));
+  }
+  await enquire({ ...ERIN, email: 'erin@customer.example', message: 'And windows?' });
+  await settle(2);
+  ok('934: the same person writing again is still one contact', people().length === 1, JSON.stringify(people()));
+  seed({ suppressed_emails: [{ email: 'erin@customer.example', reason: 'opt_out' }] });
+  await enquire(ERIN);
+  await settle(1);
+  ok('934: on the do-not-send list: a contact, and still no email to them', JSON.stringify(people()) === kept && mail.length === 1, JSON.stringify([people(), mail.map(to)]));
+  seed(off);
+  const spam = await enquire({ ...ERIN, _hp: 'I am a robot' });
+  await enquire({ ...ERIN, form_id: FORM.id, _hp: 'I am a robot' });
+  await settle(1, 300);
+  ok('934: one judged spam makes no contact, by either form', spam.status === 200 && (db.tables.presence_form_submissions || []).length === 2 && db.tables.presence_form_submissions.every((m) => m.spam === true) && people().length === 0, JSON.stringify([people(), (db.tables.presence_form_submissions || []).map((m) => m.spam)]));
+}
+
 // a booking's confirmation
 {
   seed();

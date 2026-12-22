@@ -6,6 +6,7 @@
 // lazy path and the cron.
 import { svc } from './db.ts';
 import { deployState } from './netlify.ts';
+import { postKeyKind } from './publish_guard.ts';
 import { checkSoon } from './check_soon.ts';
 
 // ── tunables (configurable; sensible defaults) ──
@@ -38,7 +39,10 @@ export function ageMs(createdAt: string | null | undefined, nowMs: number): numb
 
 // ── I/O: resolve ONE in-flight publish against Netlify's authoritative state.
 //    Only reads state + finalizes the record — NEVER re-deploys. Idempotent. ──
-export interface InflightPublish { id: string; site_id: string; netlify_deploy_id: string | null; created_at: string | null }
+export interface InflightPublish { id: string; site_id: string; netlify_deploy_id: string | null; created_at: string | null; idempotency_key?: string | null; snapshot_id?: string | null; actor?: string | null }
+
+/** Builder item 701: a post's own publish ended here, after the request had answered: the post follows (lib/post_settle.ts). */
+const postsFollow = async (p: InflightPublish, ended: 'live' | 'failed') => !postKeyKind(p.idempotency_key) || (await import('./post_settle.ts')).finishPosts(p, ended);
 
 export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Promise<'live' | 'failed' | 'pending' | 'abandoned'> {
   const nowIso = new Date(nowMs).toISOString();
@@ -47,12 +51,15 @@ export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Pr
     // before deploying — fail it so it stops holding the per-site one-in-flight gate.
     if (ageMs(p.created_at, nowMs) >= ABANDON_MS) {
       await svc(`presence_publishes?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', error_text: 'interrupted before deploy (reconciled)', completed_at: nowIso }) });
+      await postsFollow(p, 'failed');
       return 'abandoned';
     }
     return 'pending';
   }
   const outcome = deployStateOutcome(await deployState(p.netlify_deploy_id));
   if (outcome === 'live') {
+    // the post first, so nothing can be published between the two; not saved, it waits for the next look, for an hour at most
+    if (!(await postsFollow(p, 'live')) && ageMs(p.created_at, nowMs) < HOST_GIVE_UP_MS) return 'pending';
     await svc(`presence_publishes?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', completed_at: nowIso }) });
     await svc(`presence_sites?id=eq.${p.site_id}`, { method: 'PATCH', body: JSON.stringify({ status: 'live', last_published_at: nowIso }) });
     // builder item 740 (review of PR 720, M1): the booking services follow the version that just went live, as routes/publish.ts does
@@ -77,9 +84,11 @@ export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Pr
     }).catch(() => false);
   } else if (outcome === 'failed') {
     await svc(`presence_publishes?id=eq.${p.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', error_text: 'deploy: netlify reported error (reconciled)', completed_at: nowIso }) });
+    await postsFollow(p, 'failed');
   } else if (ageMs(p.created_at, nowMs) >= HOST_GIVE_UP_MS) {
     // builder item 733: still "building" (or unreadable) an hour on; only a row still in flight is failed
     await svc(`presence_publishes?id=eq.${p.id}&status=in.(queued,deploying)`, { method: 'PATCH', body: JSON.stringify({ status: 'failed', error_text: 'deploy: the host never finished it within an hour (reconciled)', completed_at: nowIso }) });
+    await postsFollow(p, 'failed');
     return 'abandoned';
   }
   return outcome;
@@ -88,6 +97,6 @@ export async function reconcileOnePublish(p: InflightPublish, nowMs: number): Pr
 /** Per-site lazy reconcile — GET /publishes reuses this (ONE implementation). */
 export async function reconcileSitePublishes(siteId: string): Promise<void> {
   const now = Date.now();
-  const pend = await svc(`presence_publishes?site_id=eq.${siteId}&status=in.(queued,deploying)&select=id,site_id,netlify_deploy_id,created_at`);
+  const pend = await svc(`presence_publishes?site_id=eq.${siteId}&status=in.(queued,deploying)&select=id,site_id,netlify_deploy_id,created_at,idempotency_key,snapshot_id,actor`);
   for (const p of (Array.isArray(pend.json) ? pend.json : [])) await reconcileOnePublish(p as InflightPublish, now);
 }

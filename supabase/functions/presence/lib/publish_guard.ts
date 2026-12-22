@@ -51,3 +51,10 @@ export function replayData(row: { status?: string | null; change_summary?: strin
       : 'Your site is being updated — this usually takes under a minute.';
   return { status, message, summary: row.change_summary || 'Publishing your site', idempotent_replay: true };
 }
+
+/** Builder item 701: the key a post's own publish is kept under, and which kind it is: 'on', posts whose time has come;
+ *  'off', a post taken off the site; 'now', Publish now on a post. Only the server makes one: a page's own key can't hold
+ *  a "/" (parseIdempotencyKey above). The post follows the site by it (lib/post_settle.ts). Pure. */
+export function postKeyKind(key: string | null | undefined): 'on' | 'off' | 'now' | null {
+  return (/^post-(on|off|now)\//.exec(String(key || ''))?.[1] ?? null) as 'on' | 'off' | 'now' | null;
+}

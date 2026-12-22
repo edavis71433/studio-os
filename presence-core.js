@@ -2916,7 +2916,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=4";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3521,8 +3521,8 @@ async function recordsScreen(card) {
   async function send(body, btn) {
     btn.disabled = true; ask.hidden = true;
     try {
-      await api("POST", "/foundations/records", body);
-      toast(body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added.");
+      const did = (await api("POST", "/foundations/records", body)).data || {};   // builder item 677: noted false is live, but not saved to our own list
+      toast(did.message || (body.action === "remove" ? "Removed." : body.action === "change" ? "Changed." : "Added."), did.noted === false);
       openFoundationsDesk();
     } catch (err) {
       btn.disabled = false;
@@ -3947,7 +3947,7 @@ function renderFoundations(f, plans, dom) {
         const dn = el("button", "textact", "Mark as done"); dn.dataset.plan = "done";
         dn.addEventListener("click", async () => {
           dn.disabled = true;
-          try { await api("POST", `/foundations/plans/${p.id}/done`); toast("Marked done."); openFoundationsDesk(); }
+          try { const did = (await api("POST", `/foundations/plans/${p.id}/done`)).data || {}; toast(did.message || "Marked done.", did.noted === false); openFoundationsDesk(); }
           catch (err) { toast(nice(err), true); dn.disabled = false; }
         });
         acts.appendChild(dn); card.appendChild(acts);
