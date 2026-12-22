@@ -25,6 +25,7 @@ export interface Insight {
   detail?: string;
   href?: string;
   tone?: 'good' | 'neutral' | 'attention';
+  act?: string;
 }
 
 export type InsightCategory = 'Visitors' | 'Enquiries' | 'Content' | 'Search' | 'Engagement' | 'Growth';
