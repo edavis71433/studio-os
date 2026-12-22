@@ -1450,7 +1450,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
       // the plan a proposal set and its total, as the deal's own read gives them (routes/sales.ts)
       const props2 = p.map((x) => { const li = linesWithPlan(x); return { ...x, line_items: li, total_cents: proposalTotals(li).total_cents, plan: acceptedValueCents(li).plan }; });
       // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
-      const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
+      const step = nextStep({ deal: d, now: nowIso, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
         invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
       if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
       if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
