@@ -27,6 +27,9 @@ Deno.env.set('RESEND_KEY', 're_test_key');
 Deno.env.set('RESEND_API_URL', 'https://resend.test/emails');
 Deno.env.set('SITE_URL', 'https://app.example');
 Deno.env.set('APPROVAL_SECRET', 'approval-secret-drafts');
+Deno.env.set('RESEND_INBOUND_DOMAIN', 'in.example');   // where a customer's reply comes back in (routes/inbound_email.ts)
+const INBOUND_SECRET = 'whsec_' + btoa('inbound-secret-of-the-drafts-suite');
+Deno.env.set('RESEND_INBOUND_SECRET', INBOUND_SECRET);
 Deno.env.set('STRIPE_SECRET', 'sk_test_made_up');   // Resend asks whether Stripe is connected; nothing here ever reaches it
 
 const results = [];
@@ -49,7 +52,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (mail.hold) await mail.hold;
     if (mail.mode === 'refused') return jres(503, { name: 'internal_server_error' });
     const m = JSON.parse(String(init.body || '{}'));
-    mail.out.push({ to: m.to, subject: m.subject, html: String(m.html || ''), text: String(m.text || ''), headers: m.headers || {} });
+    mail.out.push({ to: m.to, subject: m.subject, html: String(m.html || ''), text: String(m.text || ''), headers: m.headers || {}, from: String(m.from || ''), reply_to: String(m.reply_to || '') });
     if (mail.mode === 'no_answer') throw new TypeError('connection reset');   // it may have gone: nobody can say
     return jres(200, { id: `em_${mail.out.length}` });
   }
@@ -110,6 +113,10 @@ const proposal = (id, dealId, more = {}) => ({ id, site_id: STUDIO, deal_id: dea
 const enquiry = (id, name, email, more = {}) => ({ id, site_id: STUDIO, form_kind: 'contact', name, email, phone: '', message: 'Do you redo dental sites? We would like online booking too.', source_page: '/contact', status: 'read', spam: false, fields: {}, created_at: day(-6), ...more });
 const agreement = (dealId, status, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, deal_id: dealId, title: 'Agreement', body: 'x', status, version: 1, sent_at: day(-19), signed_at: status === 'signed' ? day(-1) : null, created_at: day(-20), updated_at: day(-19), deleted_at: null, ...more });
 const CLIENT_L = '77777777-0000-4000-8000-0000000000c1';
+/** The studio's link to a customer (customers.ts studioLinks): active while they are one, ended when it deletes them. */
+const link = (customer, status = 'active', more = {}) => ({ id: crypto.randomUUID(), agency_site_id: STUDIO, project_id: crypto.randomUUID(), customer_client_id: customer, customer_site_id: null, deal_id: null, status, created_at: day(-100), updated_at: day(-100), ...more });
+/** A customer invited to their portal: the address they sign in with is on the customer record alone (invites write clients.email). */
+const signsInAs = (email, status = 'active', more = {}) => { db.tables.clients.push({ id: CLIENT_L, name: 'Ortiz Dental', email, contact_email: null, deleted_at: null, ...more }); db.tables.presence_service_links.push(link(CLIENT_L, status)); };
 const signedInNote = (signIn, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, project_id: null, client_id: null, requester: signIn, requester_kind: 'client', subject: 'x', body: 'x', status: 'open', created_at: day(-1), updated_at: day(-1), deleted_at: null, ...more });
 const held = (from, at) => ({ id: crypto.randomUUID(), site_id: STUDIO, from_email: from.toLowerCase(), from_name: '', subject: 'Re: your message', body: 'x', reason: 'sender_auth', status: 'held', created_at: at });
 // Lena's other address. The studio says whose it is by letting it in from Didn't land, or by merging two records (contacts_more.ts)
@@ -138,6 +145,7 @@ const world = (more = {}) => ({
   presence_agencies: [{ id: AG, name: 'Pine Studio', status: 'active', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO }],
   presence_agency_members: Object.entries(users).map(([k, role], i) => ({ id: uid(i + 1).replace('-0000-4000', '-1111-4000'), agency_id: AG, user_id: USERS[`jwt-${k}`].id, email: `${k}@studio.test`, role, status: 'active', created_at: day(-200), last_seen_at: NOW, agency: { id: AG, name: 'Pine Studio', status: 'active', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO } })),
   presence_agency_clients: [],
+  presence_service_links: [],
   presence_identity: [{ site_id: STUDIO, business_name: 'Pine Studio' }],
   presence_locations: [{ id: uuid('7'), site_id: STUDIO, timezone: 'America/Los_Angeles', address_line1: '1 Pine St', address_line2: '', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: day(-300) }],
   presence_settings: [{ site_id: STUDIO, invoice_reminders: false, invoice_remind_after_days: 2, invoice_overdue_repeat: false, quote_expiry_reminders: false, enquiry_followups: false, late_fee_mode: 'off', late_fee_value: 0, late_fee_days: 7 }],
@@ -178,6 +186,7 @@ const sweeps = async () => {
 const member = { agency_id: AG, member_id: uid(1), email: 'owner@studio.test', role: 'owner', agency_name: 'Pine Studio', seat_limit: 10, client_limit: 25, plan: 'studio', branding: {}, home_site_id: STUDIO };
 const agency = async (method, route, body, m = member, p = owner) => { const r = await quiet(() => AGENCY.handleAgency(new Request('https://x.test' + route, { method, headers: { 'x-dds-user-jwt': p.jwt }, ...(body ? { body: JSON.stringify(body) } : {}) }), route.split('?')[0], method, m, p, {})); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
 const home = async (role = 'owner', k = 'owner') => { const r = await agency('GET', `/agency/needs-you?today=${ymd(0)}&tzo=480`, null, { ...member, role }, who(k)); return { ...r, row: (r.data?.items || r.data?.rows || []).filter((x) => x.kind === 'drafts') }; };
+const homeRow = async () => (await home()).row[0] || null;
 
 ok('the route is there', !!D.handleDrafts, D.missing || '');
 
@@ -244,7 +253,7 @@ for (const kind of ['invoice', 'proposal', 'enquiry']) {
 for (const [kind, patch, words] of [
   ['invoice', { invoice_reminders: true }, /automatic reminders cover/],
   ['proposal', { quote_expiry_reminders: true }, /automatic reminder covers/],
-  ['enquiry', { enquiry_followups: true, enquiry_followup_1_days: 7, enquiry_followup_2_days: 14 }, /automatic follow-up goes by itself/],
+  ['enquiry', { enquiry_followups: true }, /automatic follow-up goes by itself/],
 ]) {
   start(); settings(patch);
   const r = await list();
@@ -635,6 +644,11 @@ for (const [what, change] of [
   ['a contact brought back from Recently deleted by itself, after their customer was deleted for good', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_L })); }],
   ['a record from when they were a customer, deleted for good since, and the deal they became one by', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_L }); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
   ['their record merged twice, and no word from any of the three', () => mergedTwice()],
+  // the address someone signs in with
+  ['the address another business’s customer signs in with', () => { db.tables.clients.push({ id: CLIENT_L, name: 'Ortiz Dental', email: 'lena@ortiz.example', contact_email: null, deleted_at: null }); db.tables.presence_service_links.push(link(CLIENT_L, 'active', { agency_site_id: OTHER })); }],
+  ['the address a customer deleted two months ago signed in with', () => { signsInAs('lena@ortiz.example', 'ended'); aside(CL, '', 60, { client_id: CLIENT_L }); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_L, '', 60)); }],
+  ['a contact brought back from Recently deleted by itself, while their customer stays there', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A })); db.tables.presence_service_links.push(link(CLIENT_A, 'ended')); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 20)); }],
+  ['a contact that only came in with an import, undone since', () => aside(CL, 'lena@ortiz.example', 1, { came_in: 'import', created_at: day(-1.5) })],
   ['someone else’s record merged into another person’s', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example'), contact(CL2, 'Ben', HOME, { deleted_at: day(-2), merged_into: CB })); wroteFrom(HOME); }],
 ]) {
   start(); change();
@@ -649,6 +663,9 @@ for (const [what, change] of [
 }
 // a message from someone the studio already works with isn't drafted. That is said, so it can't just vanish
 for (const [what, change] of [
+  ['is a customer known by the address they sign in with, with only a phone number on their card', () => { signsInAs('Lena@Ortiz.example'); db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', '', { phone: '818 555 0100', client_id: CLIENT_L })); }],
+  ['is a customer known by the other address on their customer record', () => { signsInAs('office@ortiz.example', 'active', { contact_email: 'lena@ortiz.example' }); db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'front@ortiz.example', { client_id: CLIENT_L })); }],
+  ['is a customer known by the address they sign in with, whose card is gone for good', () => signsInAs('lena@ortiz.example')],
   ['has an open deal, whose contact was taken off the list long before they wrote', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
   ['has an open deal, whose contact was taken off the list since they wrote', () => { aside(CL, 'lena@ortiz.example', 1); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
   ['is a customer through a deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); }],
@@ -672,10 +689,15 @@ for (const [what, change] of [
     ['someone the studio turned down since they wrote', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost', updated_at: day(-1) })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-1), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }],
     ['someone whose customer was deleted since they wrote, on file under another address of theirs', () => { merged({ client_id: CLIENT_A, deleted_at: day(-1) }, false); filed(); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, HOME, 1)); }],
     ['someone whose customer was deleted since they wrote, known only by the number on their record', () => { merged({ client_id: CLIENT_A, deleted_at: day(-1) }, false); filed(); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'office@juniper.example', 1)); }],
+    ['someone deleted since they wrote, known only by the address they signed in with', () => { signsInAs('lena@ortiz.example', 'ended'); aside(CL, '', 1, { client_id: CLIENT_L }); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_L, '', 1)); }],
+    ['someone from an old import, taken off the contact list since they wrote', () => aside(CL, 'lena@ortiz.example', 1, { came_in: 'import', created_at: day(-40) })],
     ['someone whose customer record was deleted since they wrote, with a deal still open', () => { aside(CL, 'lena@ortiz.example', 1, { client_id: CLIENT_A }); db.tables.presence_deals.push(deal(uuid('8'), CL)); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 1)); }]]) {
     start(); change(); const r = await list();
     ok(`C1d ${what}: no draft, and nothing on the list to look at`, r.status === 200 && !of(r, 'enquiry') && !left(r, 'enquiry'), JSON.stringify([!!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
   }
+  // Send, from a list opened before: what was deleted may be the customer, with the person on the contact list still
+  start(); { const d = of(await list(), 'enquiry'); signsInAs('lena@ortiz.example', 'ended'); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_L, '', 1)); const s = await send(d?.key, d?.body);
+    ok('C1l someone deleted since they wrote: Send says it was their customer record or their contact, never that a person was', s.status === 409 && s.message === 'Their customer record or their contact was deleted since they wrote. Nothing was sent.', JSON.stringify([s.status, s.message])); }
   // two messages from one person: which one waits, by who had the last word on it
   const A = EL, B = uuid('8'), replied = (n) => ({ status: 'replied', fields: { __studio_replies: [{ body: 'Yes', at: day(n) }] } }), one = (id, n, more = {}) => enquiry(id, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(n), ...more });
   for (const [what, a, b, want] of [['neither answered', {}, {}, [B]], ['the first answered after the second came', replied(-6), {}, [A]], ['the first answered before the second came', replied(-10), {}, [B]], ['the second answered', {}, replied(-6), [B]], ['the first answered yesterday', replied(-1), {}, []]]) {
@@ -687,6 +709,13 @@ for (const [what, change] of [
   start({ presence_form_submissions: [one(A, -12, replied(-6))], presence_support_requests: [signedInNote('lena@ortiz.example', { created_at: day(-9) })] });
   const quietAgain = await list(), said = of(quietAgain, 'enquiry')?.why || '';
   ok('C1f a message of theirs from before the studio’s reply is no answer to it', /^You replied November 14\. Nothing back in your Inbox since\.$/.test(said), said || JSON.stringify(left(quietAgain, 'enquiry')));
+  // nobody can email someone who left only a phone number, so that is said. And they are nobody else who has no address on file
+  start(); db.tables.presence_form_submissions.push(enquiry(B, 'Omar Haddad', '', { phone: '818 555 0147' })); letIn();
+  db.tables.presence_contacts.push(contact(CL2, 'L. Ortiz', '', { deleted_at: day(-20), merged_into: CL, client_id: CLIENT_A }), contact(CL3, 'Someone Else', '', { phone: '818 555 0147', client_id: CLIENT_A }));
+  { const r = await list(), his = (r.data?.left_out || []).find((x) => x.id === B);
+    ok('C1m an enquiry with only a phone number is on the list, and says so', his?.why === 'They left no email address.' && his.who === 'Omar Haddad' && !(r.data?.drafts || []).some((x) => x.id === B), JSON.stringify(his)); }
+  start({ presence_form_submissions: [enquiry(B, 'Omar Haddad', '', { phone: '818 555 0147' }), enquiry(CL3, 'Sam', '', { status: 'converted' })] }); db.tables.presence_deals.push(deal(uuid('9'), null, { source_submission_id: B, stage: 'lead' }));
+  ok('C1n …unless it was dealt with: made into a deal, or put away', (await list()).data?.left_out.filter((x) => x.kind === 'enquiry').length === 0, JSON.stringify((await list()).data?.left_out));
   // …but an email of theirs that waits in Didn't land may never have been seen, so it counts whenever it came
   start({ presence_form_submissions: [one(A, -12, replied(-6))], presence_inbound_held: [held('lena@ortiz.example', day(-9))] });
   ok('C1g …unless it still waits in Didn’t land, where nobody may have seen it', !of(await list(), 'enquiry'));
@@ -816,7 +845,7 @@ const people = [
   ['whose website is in the Trash', () => { Object.assign(rowIn('presence_deals', DA), { converted_client_id: CLIENT_A, converted_site_id: SITE_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); }, /website is in your Trash/],
   ['whose website is in the Trash, known by their customer record only', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); }, /website is in your Trash/],
   // deleted with the website, then added again: the person is a customer, and only the website is in the Trash
-  ['deleted, then added again while the old website is still in the Trash', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-20), restored_at: null, closed_at: null }); }, /website is in your Trash/],
+  ['deleted, then added again while the old website is still in the Trash', () => { Object.assign(rowIn('presence_contacts', CA), { client_id: CLIENT_A }); db.tables.presence_agency_clients.push({ site_id: SITE_A, agency_id: AG, status: 'trashed' }); db.tables.presence_deleted_customers.push({ id: uuid('8'), studio_site_id: STUDIO, client_id: CLIENT_A, name: 'Ana', email: 'ana@juniper.example', deleted_at: day(-20), restored_at: null, closed_at: null }); db.tables.presence_service_links.push(link(CLIENT_A, 'ended'), link(CLIENT_A)); }, /website is in your Trash/],
   // taking someone off the contact list leaves their invoices where they are (sales.ts), and the app says so
   ['whose contact was taken off the list', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1) }), /^The contact on this deal isn’t in your contacts any more\. Look at it before you write\./],
   ['whose contact was merged into another record while the deal was in Recently deleted', () => Object.assign(rowIn('presence_contacts', CA), { deleted_at: day(-1), merged_into: CB, merge_record: { into: CB } }), /isn’t in your contacts any more/],
@@ -917,6 +946,55 @@ start({ presence_invoices: [invoice(IA, DA), invoice(uuid('8'), uuid('9'), { sit
   ok('D15 …nor can one be sent by its id', s.status === 409 && /isn’t here any more/.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message]));
 }
 
+// ═══ D2. the days the studio chose, and the names it goes by ═══
+// quiet: Settings, "Follow up quiet enquiries after 3 and 7 days", whether or not the app sends them by itself
+// Counted in the studio's own days, as the date the Inbox gives for the automatic one is: either side of its midnight. And one day is a whole one
+const hoursAgo = (n) => new Date(Date.now() - n * 3_600_000).toISOString();
+for (const [first, when, wrote, want] of [[3, 'just after midnight two days ago', '2026-11-18T08:30:00Z', false], [3, 'just before midnight three days ago', '2026-11-18T07:30:00Z', true], [5, 'just after midnight four days ago', '2026-11-16T08:30:00Z', false], [5, 'just before midnight five days ago', '2026-11-16T07:30:00Z', true],
+  [14, 'just after midnight thirteen days ago', '2026-11-07T08:30:00Z', false], [14, 'just before midnight fourteen days ago', '2026-11-07T07:30:00Z', true], [1, '19 hours ago', 19, false], [1, '25 hours ago', 25, true]]) {
+  start({ presence_form_submissions: [] }); settings({ enquiry_followup_1_days: first, enquiry_followup_2_days: first + 4 });
+  db.tables.presence_form_submissions.push(enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { created_at: typeof wrote === 'number' ? hoursAgo(wrote) : wrote }));
+  const d = of(await list(), 'enquiry');
+  ok(`Q1 the first follow-up set to ${first} day${first > 1 ? 's' : ''}: an enquiry from ${when} is ${want ? '' : 'not '}quiet`, !!d === want && (!want || Date.parse(d.ready_at) <= Date.now()), JSON.stringify([d?.why, d?.ready_at]));
+}
+// the automatic one is on, and due later this same day: that one goes first
+start({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { created_at: '2026-11-17T22:00:00Z' })] });
+{ const d = of(await list(), 'enquiry'); settings({ enquiry_followups: true }); const r = await list();
+  ok('Q1a with the automatic follow-up on, and due today, that one goes first and the list says so', !!d && !of(r, 'enquiry') && /goes by itself from November 20\./.test(left(r, 'enquiry')?.why || ''), JSON.stringify([d?.why, left(r, 'enquiry')])); }
+for (const [first, ago, want] of [[3, 4, false], [3, 5, true], [9, 8, false], [9, 9, true]]) {
+  start({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', { created_at: day(-20), status: 'replied', fields: { __studio_replies: [{ body: 'Yes', at: day(-ago) }] } })] }); settings({ enquiry_followup_1_days: first, enquiry_followup_2_days: first + 4 });
+  ok(`Q2 …and after the studio’s own reply, ${ago} days on with the first set to ${first}: ${want ? 'quiet' : 'not yet'}`, !!of(await list(), 'enquiry') === want);
+}
+start(); { const d = of(await list(), 'enquiry'); settings({ enquiry_followup_1_days: 10, enquiry_followup_2_days: 14 }); const s = await send(d?.key, d?.body);
+  ok('Q3 the day moved on in Settings while the list was open: Send goes by the new one', !!d && s.status === 409 && /isn’t waiting for a follow-up any more/.test(s.message || '') && mail.out.length === 0, JSON.stringify([s.status, s.message])); }
+// overdue: Home and the deal's next step say it of a due day that has passed, and of nothing else (lib/next_step.ts)
+start({ presence_invoices: [invoice(IA, DA, { due_date: null })], presence_proposals: [], presence_form_submissions: [] });
+{ const d = of(await list(), 'invoice'), h = await homeRow();
+  ok('Q4 an invoice with no due date is unpaid, never overdue: on its card and in Home’s row', d?.undated === true && h?.when === '1 unpaid invoice', JSON.stringify([d?.undated, h?.when])); }
+start(); db.tables.presence_invoices.push(invoice(uuid('8'), DB, { due_date: null, number: 43 })); db.tables.presence_proposals = [];
+{ const h = await homeRow(); ok('Q5 …and with one of each, the row calls both what both are', h?.when === '2 unpaid invoices and 1 quiet enquiry', JSON.stringify(h?.when)); }
+start(); ok('Q6 one with a due day is overdue as before', of(await list(), 'invoice')?.undated === undefined && /1 overdue invoice/.test((await homeRow())?.when || ''));
+
+// the name it goes out under is on the list, and a reply comes back to the studio's Inbox, on that person
+const { handleInboundEmail } = await import(`${P}/routes/inbound_email.ts`);
+const comesBack = async (from, to, text) => {
+  const payload = JSON.stringify({ type: 'email.received', data: { from, to: [to], subject: 'Re: hello', text, message_id: `<${crypto.randomUUID()}@mail.example>`, dmarc: 'pass', headers: {} } }), id = 'msg_1', ts = String(Math.floor(Date.now() / 1000));
+  const key = await crypto.subtle.importKey('raw', Uint8Array.from(atob(INBOUND_SECRET.slice(6)), (c) => c.charCodeAt(0)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${id}.${ts}.${payload}`)))));
+  return await quiet(() => handleInboundEmail(new Request('https://x.test/email/inbound', { method: 'POST', body: payload, headers: { 'content-type': 'application/json', 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` } })));
+};
+for (const [kind, whose] of [['invoice', 'ana@juniper.example'], ['proposal', 'ben@cole.example'], ['enquiry', 'lena@ortiz.example']]) {
+  start();
+  const from = (await list()).data?.from, s = await press(kind), sent = mail.out.at(-1);
+  ok(`R1 ${kind}: it goes out under the business’s name, the one the list shows, and a reply is addressed to the studio’s Inbox`, s.status === 200 && from === 'Pine Studio' && /^"Pine Studio" </.test(sent?.from || '') && sent.reply_to === `${STUDIO}@in.example`, JSON.stringify([from, sent?.from, sent?.reply_to]));
+  const before = db.tables.presence_support_requests.length, r = await comesBack(whose, sent?.reply_to || '', 'Yes please, Tuesday works.');
+  const now = db.tables.presence_support_requests.slice(before), key = kind === 'enquiry' ? uid(8) : whose;   // Lena has a sign-in, so the Inbox keeps hers under that, as their portal reads it
+  ok(`R2 …and when they answer it, it lands in the Inbox as theirs, not in Didn’t land`, r.status === 200 && now.length === 1 && now[0].site_id === STUDIO && now[0].requester === key && /Tuesday works/.test(now[0].body || '') && db.tables.presence_inbound_held.length === 0, JSON.stringify([r.status, now.map((x) => [x.requester, x.body]), db.tables.presence_inbound_held.length]));
+}
+start({ presence_identity: [{ site_id: STUDIO, business_name: '' }] });
+{ const from = (await list()).data?.from || ''; await press('invoice'); const sent = /^"?([^"<]+?)"? </.exec(mail.out.at(-1)?.from || '')?.[1];
+  ok('R3 with no business name on file it goes out under the platform’s, and the list says so, and why', !!sent && from === `${sent}, because your business has no name in Settings yet`, JSON.stringify([from, mail.out.at(-1)?.from])); }
+
 // ═══ E. only what the record holds, and a failed read is said ═══
 const numbersIn = (t) => [...String(t || '').matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, ''));
 start();
@@ -996,8 +1074,10 @@ start({ presence_invoices: [invoice(IA, DA, { amount_cents: 1500, late_fee_cents
 start({ presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'won' })], presence_proposals: [proposal(PB, DB), proposal(uuid('f'), DB, { status: 'accepted', sent_at: day(-50), created_at: day(-51), decided_at: day(-48), expires_at: day(-20) })] });
 ok('E21 new work proposed on a deal already won, after they accepted the first, is still drafted', !!of(await list(), 'proposal'));
 // deleted, then added again: the old deletion stays on file, and the person is here
-start({ presence_deals: [deal(DA, CA, { converted_client_id: CLIENT_A }), deal(DB, CB)], presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example', { client_id: CLIENT_A }), contact(CB, 'Ben Cole', 'ben@cole.example')], presence_deleted_customers: [{ id: uuid('3'), studio_site_id: STUDIO, client_id: CLIENT_A, email: 'ana@juniper.example', name: 'Ana Ruiz', deleted_at: day(-30), restored_at: null, closed_at: null }] });
+start({ presence_deals: [deal(DA, CA, { converted_client_id: CLIENT_A }), deal(DB, CB)], presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example', { client_id: CLIENT_A }), contact(CB, 'Ben Cole', 'ben@cole.example')], presence_deleted_customers: [{ id: uuid('3'), studio_site_id: STUDIO, client_id: CLIENT_A, email: 'ana@juniper.example', name: 'Ana Ruiz', deleted_at: day(-30), restored_at: null, closed_at: null }], presence_service_links: [link(CLIENT_A, 'ended'), link(CLIENT_A)] });
 ok('E22 a customer deleted and later added again is a customer', !!of(await list(), 'invoice'), JSON.stringify(left(await list(), 'invoice')));
+db.tables.presence_service_links = [link(CLIENT_A, 'ended')];
+ok('E22a …and one whose contact alone came back is still deleted', !of(await list(), 'invoice'), JSON.stringify(left(await list(), 'invoice')));
 // a failed read, one at a time: said, and never an empty list that looks like "nothing to send"
 {
   start();
@@ -1225,6 +1305,8 @@ start();
   out.skip = asSent(await (async () => { const d = of(await full(), 'proposal'); return await agency('POST', '/agency/needs-you/snooze', { key: d.key, days: L.SKIP_DAYS }); })());
   await full(); db.fail.add('presence_proposals'); out.some_failed = asSent(await list());
   await full(); db.fail.add('presence_settings'); out.list_failed = asSent(await list());
+  // a studio whose business has no name yet, and an invoice with no due date
+  start({ presence_identity: [{ site_id: STUDIO, business_name: '' }], presence_invoices: [invoice(IA, DA, { due_date: null })] }); out.unnamed = asSent(await list());
   start({ presence_invoices: [], presence_proposals: [], presence_form_submissions: [] }); out.none = asSent(await list());
   start(); out.designer = asSent(await list(who('designer')));
   const text = JSON.stringify(out, null, 1) + '\n', file = new URL('../e2e/helpers/drafts-210.json', import.meta.url);

@@ -14,9 +14,11 @@
 //                by hand went to them in an email of its own, so no agreement holds it.
 //   a proposal   in its last 7 days, the same week the automatic note uses. Not on a deal marked Won,
 //                unless they accepted another one on it: then this one is new work.
-//   an enquiry   3 days with no reply on record, or 5 days after the studio's last reply, never
-//                more than 30 days after the last word or 60 after they wrote. One drafted follow-up
-//                each, ever. Not once the studio logged a call, an email or a meeting with them, or
+//   an enquiry   as many days with no reply on record as the studio chose for its first follow-up (Settings,
+//                Automations: 3 unless changed), whether or not the app sends those by itself. After the
+//                studio's own reply, 5 days, and never sooner than that. Never more than 30 days after the
+//                last word or 60 after they wrote. One drafted follow-up each, ever. Not once the studio
+//                logged a call, an email or a meeting with them, or
 //                answered them anywhere else, nor once they wrote or booked from any address the studio
 //                holds as theirs. Someone with a deal or a customer record is followed up from there;
 //                a customer deleted, or a deal lost, before they wrote says nothing of a new enquiry,
@@ -35,7 +37,7 @@ import { localClock, RECURRING_DEFAULT_TZ } from './recurring_invoices.ts';
 import { wallToUtc } from './zoned_time.ts';
 import { invoiceNo } from './invoice_no.ts';
 import { greetingName } from './customer_names.ts';
-import { followupPlan, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
+import { followupPlan, FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
 
 export const REMIND_GAP_DAYS = 7;          // between two reminders about one invoice
 export const JUST_SENT_DAYS = 2;           // an invoice that only just went out isn't chased, however late its date
@@ -43,7 +45,6 @@ export const FEE_SOON_DAYS = 2;            // the app's own late fee email this 
 export const UNDATED_DUE_DAYS = 7;         // an invoice with no due date: due a week after it went (commerce/lifecycle.ts)
 export const PROPOSAL_GAP_DAYS = 3;        // after the automatic "Still there for you" note about it
 export const PROPOSAL_AUTO_UNTIL_DAYS = 21;   // that note goes 3 to 21 days after the proposal went
-export const QUIET_DAYS = 3;
 export const QUIET_AFTER_REPLY_DAYS = 5;
 export const QUIET_UNTIL_DAYS = 30;
 export const QUIET_WROTE_DAYS = 60;
@@ -83,6 +84,7 @@ export interface Draft {
   quote: string | null;      // what they wrote, under the words
   href: string;              // their record
   ready_at: string;          // when it became ready, so Home's snoozed row wakes on a newer one
+  undated?: true;            // an invoice with no due date: unpaid, and never called overdue, as Home and a deal's next step have it
 }
 /** The newest email, call or meeting the studio logged on the deal. `unsure`: an email the email service never answered for. */
 export interface Touch { kind: 'email' | 'call' | 'meeting'; at: string; unsure?: boolean }
@@ -238,7 +240,7 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
     body: signed([hello(p.name), line,
       'The button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.'], business),
     button: `Pay ${amount} securely`, link: 'View the invoice', quote: null, href: base.href,
-    ready_at: startOf(ready, day),
+    ready_at: startOf(ready, day), ...(l.dated ? {} : { undated: true as const }),
   } };
 }
 
@@ -324,7 +326,9 @@ export function lastWord(e: EnquiryFacts): { at: number; ours: boolean } | null 
   const wrote = msOf(e.created_at);
   return wrote === null || String(e.status || '') === 'replied' ? null : { at: wrote, ours: false };
 }
-export function enquiryState(e: EnquiryFacts, day: Day): Stop | null {
+/** How long after the last word it is quiet: `first` is the day the studio chose for its first follow-up (follow_ups.ts). */
+const quietAfter = (w: { ours: boolean }, first: number): number => (w.ours ? Math.max(QUIET_AFTER_REPLY_DAYS, first) : first);
+export function enquiryState(e: EnquiryFacts, day: Day, first: number = FOLLOWUP_DEFAULT_DAYS[0]): Stop | null {
   if (e.spam === true || FOLLOWUP_STOP_STATUSES.has(String(e.status || 'new'))) return { why: 'marked' };
   const f = e.fields && typeof e.fields === 'object' ? e.fields as Record<string, unknown> : {};
   if (f.example === true) return { why: 'example' };
@@ -333,7 +337,8 @@ export function enquiryState(e: EnquiryFacts, day: Day): Stop | null {
   const today = todayOf(day), n = daysFrom(dayOf(iso(w.at), day.tz), today);
   const wrote = dayOf(e.created_at, day.tz);
   if (n > QUIET_UNTIL_DAYS || (wrote && daysFrom(wrote, today) > QUIET_WROTE_DAYS)) return { why: 'too_old' };
-  if (n < (w.ours ? QUIET_AFTER_REPLY_DAYS : QUIET_DAYS)) return { why: w.ours ? 'answered' : 'not_quiet', at: dayOf(iso(w.at), day.tz) };
+  // the studio's own days, and one day is a whole one, never last night to this morning
+  if (n < quietAfter(w, first) || day.nowMs - w.at < DAY_MS) return { why: w.ours ? 'answered' : 'not_quiet', at: dayOf(iso(w.at), day.tz) };
   return EMAIL_RE.test(String(e.email || '').trim()) ? null : { why: 'no_email' };
 }
 export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, business: string, auto: FollowupSettings, day: Day): Found {
@@ -344,9 +349,10 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
   const base = { kind: 'enquiry' as const, id: String(e.id), who: p.name || p.email || 'Someone', email: p.email, what: `their ${e.form_kind === 'quote' ? 'quote request' : e.form_kind === 'booking' ? 'booking request' : 'message'} of ${wroteOn}`,
     href: `/inbox.html#enquiries?sel=lead:${encodeURIComponent(String(e.id))}`, nudged: latest([x.hand, ran]) };
   const stop = (s: Stop): Found => ({ ...base, stop: s });
-  const own = enquiryState(e, day);
-  if (own) return stop(own);
+  const own = enquiryState(e, day, auto.days[0]);
+  if (own && own.why !== 'no_email') return stop(own);
   if (x.made_deal) return stop({ why: 'made_deal' });
+  if (own) return stop(own);   // with no address, nothing below can say whose it is
   if (x.wrote_back) return stop({ why: 'wrote_back' });
   if (x.booked) return stop({ why: 'booked' });
   const w = lastWord(e)!, touch = x.touched_at ? msOf(x.touched_at) : null;
@@ -375,7 +381,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
     body: signed([hello(p.name), `${opening} If you’d still like a hand, just reply to this email and we’ll pick it up from there.`,
       'If now isn’t the right time, that’s fine too.'], business),
     button: null, link: null, quote: String(e.message || '').trim() || null, href: base.href,
-    ready_at: startOf(plusDays(dayOf(iso(w.at), day.tz), w.ours ? QUIET_AFTER_REPLY_DAYS : QUIET_DAYS), day),
+    ready_at: [startOf(plusDays(dayOf(iso(w.at), day.tz), quietAfter(w, auto.days[0])), day), iso(w.at + DAY_MS)].sort().pop()!,
   } };
 }
 
@@ -433,7 +439,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'marked': return 'This enquiry has been put away.';
     case 'not_quiet': case 'too_old': return 'This enquiry isn’t waiting for a follow-up any more.';
     case 'example': return 'This is the example customer, so nobody gets an email.';
-    case 'deleted': return kind === 'enquiry' ? 'This person was deleted.' : 'This customer or their deal was deleted.';
+    case 'deleted': return kind === 'enquiry' ? 'Their customer record or their contact was deleted since they wrote.' : 'This customer or their deal was deleted.';
     case 'removed': return 'The contact on this deal isn’t in your contacts any more. Look at it before you write.';
     case 'archived': return 'You archived this customer’s site.';
     case 'trashed': return 'Their website is in your Trash.';
@@ -441,7 +447,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'paid_part': return `They paid part of it${on}.${from ? ` It can come back from ${from}.` : ''}`;
     case 'disputed': return 'There’s a payment dispute with them.';
     case 'returned': return 'Money was given back on this invoice, so look at it before asking again.';
-    case 'no_email': return 'There’s no email address for them.';
+    case 'no_email': return kind === 'enquiry' ? 'They left no email address.' : 'There’s no email address for them.';
     case 'opt_out': return 'They unsubscribed from your emails.';
     case 'bounce': return 'Email to their address bounced.';
     case 'complaint': return 'They marked an earlier email as spam.';
@@ -459,12 +465,13 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'skipped': return `You skipped this one.${from ? ` It comes back ${from}, or sooner if something changes.` : ''}`;
   }
 }
-const COUNT_WORDS: Record<DraftKind, [string, string]> = { proposal: ['proposal running out', 'proposals running out'], invoice: ['overdue invoice', 'overdue invoices'], enquiry: ['quiet enquiry', 'quiet enquiries'] };
-/** Home's one row: how many, and what they are. Null when there is nothing to OK. Pure. */
-export function homeLine(drafts: Array<{ kind: DraftKind; ready_at: string }>): { count: number; what: string; when: string; verb: string; since: string } | null {
+const COUNT_WORDS: Record<DraftKind | 'undated', [string, string]> = { proposal: ['proposal running out', 'proposals running out'], invoice: ['overdue invoice', 'overdue invoices'], undated: ['unpaid invoice', 'unpaid invoices'], enquiry: ['quiet enquiry', 'quiet enquiries'] };
+/** Home's one row: how many, and what they are. Null when there is nothing to OK. Invoices are overdue when each has a due
+ *  date behind it, else unpaid, which is true of them all. Pure. */
+export function homeLine(drafts: Array<{ kind: DraftKind; ready_at: string; undated?: true }>): { count: number; what: string; when: string; verb: string; since: string } | null {
   const n = drafts.length;
   if (!n) return null;
-  const parts = DRAFT_KINDS.map((k) => { const c = drafts.filter((d) => d.kind === k).length; return c ? `${c} ${COUNT_WORDS[k][c === 1 ? 0 : 1]}` : ''; }).filter(Boolean);
+  const parts = DRAFT_KINDS.map((k) => { const those = drafts.filter((d) => d.kind === k), c = those.length; return c ? `${c} ${COUNT_WORDS[those.some((d) => d.undated) ? 'undated' : k][c === 1 ? 0 : 1]}` : ''; }).filter(Boolean);
   return {
     count: n, what: n === 1 ? '1 message is written and ready to send' : `${n} messages are written and ready to send`,
     when: parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0],

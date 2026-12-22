@@ -18,8 +18,11 @@
     invoice: ['Overdue invoice', 'bad', 'See the invoice', 'overdue invoices'],
     enquiry: ['Quiet enquiry', 'violet', 'See the enquiry', 'quiet enquiries'],
   };
-  const EDITS = new Map();   // words changed and not sent yet, by draft and by who it is to: closing the list loses nothing while Home is open
-  const editKey = (v) => `${v.key} ${v.to.email}`;
+  // Words changed and not sent yet, by draft and by who it is to. Closing the list, or leaving Home, loses nothing in
+  // this tab (sessionStorage, as the Inbox keeps its boxes); with storage off they last while Home is open.
+  const EDITS = new Map(), KEPT = 'dds-draft-words:', editKey = (v) => `${v.key} ${v.to.email}`;
+  const keep = (v, text) => { const k = editKey(v), on = text !== v.body; if (on) EDITS.set(k, text); else EDITS.delete(k); try { if (on) sessionStorage.setItem(KEPT + k, text); else sessionStorage.removeItem(KEPT + k); } catch (_) { /* still in EDITS */ } };
+  const kept = (v) => { const k = editKey(v); if (EDITS.has(k)) return EDITS.get(k); try { const t = sessionStorage.getItem(KEPT + k); return t == null ? v.body : t; } catch (_) { return v.body; } };
   const X = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => (Array.from(w)[0] || '').toUpperCase()).join('') || '?';
@@ -44,7 +47,8 @@
 .dr-sub{font-size:13.5px;line-height:1.5;color:var(--dds-soft,#55526a);padding-top:4px}
 .dr-x{flex:0 0 auto;width:44px;height:44px;border:0;border-radius:999px;background:none;color:var(--dds-soft,#55526a);display:grid;place-items:center;cursor:pointer}
 .dr-x:hover{background:var(--dds-up,#f7f6fb)}
-.dr-in{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 24px 24px;display:grid;gap:16px;align-content:start}
+/* Safari puts its place in a list right late, at the next press, which then lands on something else: so it isn't asked to */
+.dr-in{flex:1 1 auto;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;padding:16px 24px 24px;display:grid;gap:16px;align-content:start}
 .dr-card{min-width:0;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:var(--dds-r-lg,16px);padding:16px 18px;display:grid;gap:12px;align-content:start;overflow-wrap:anywhere}
 .dr-who{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .dr-who>div{flex:1 1 180px;min-width:0}
@@ -55,6 +59,7 @@
 .dr-msg{background:var(--dds-up,#f7f6fb);border-radius:var(--dds-r,12px);padding:14px 16px;display:grid;gap:10px;font-size:14.5px;line-height:1.55}
 .dr-subj{font-weight:600;padding-bottom:10px;border-bottom:1px solid var(--dds-line,#e7e6ef)}
 .dr-subj span,.dr-edit label{font-weight:600;font-size:12.5px;color:var(--dds-soft,#55526a)}
+.dr-from{font-weight:400}
 .dr-body{white-space:pre-wrap}
 .dr-edit{display:grid;gap:8px}
 .dr-edit textarea{width:100%;box-sizing:border-box;min-height:180px;max-height:55vh;resize:vertical;font:inherit;font-size:16px;line-height:1.5;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:var(--dds-r,12px);padding:10px 12px;background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}
@@ -63,10 +68,13 @@
 .dr-msg blockquote{margin:6px 0 0;padding:0 0 0 12px;border-left:3px solid var(--dds-line-strong,#d6d4e2);white-space:pre-wrap;font-size:13.5px;color:var(--dds-soft,#55526a)}
 .dr-link{font:inherit;font-size:13.5px;font-weight:600;color:var(--dds-p,#6d3fd4);background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
 .dr-link:hover{text-decoration:underline}
-.dr-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.dr-acts .dr-rec{margin-left:auto;display:inline-flex;align-items:center;min-height:44px}
-.dr-err{font-size:14px;line-height:1.5;color:var(--dds-bad,#bf3535)}
-.dr-done{border-radius:var(--dds-r,12px);box-sizing:border-box;padding:11px 14px;font-size:14px;line-height:1.5;background:var(--dds-up,#f7f6fb);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.dr-one{display:flex;flex-wrap:wrap;align-items:center;gap:12px 8px}
+.dr-one>.dr-msg{flex:1 1 100%;min-width:0;box-sizing:border-box}
+.dr-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;box-sizing:border-box}
+.dr-one>.dr-acts{flex:1 1 auto}
+.dr-rec{display:inline-flex;align-items:center;min-height:44px}
+.dr-err{flex:1 1 100%;font-size:14px;line-height:1.5;color:var(--dds-bad,#bf3535)}
+.dr-done{flex:1 1 100%;align-self:stretch;border-radius:var(--dds-r,12px);box-sizing:border-box;padding:11px 14px;font-size:14px;line-height:1.5;background:var(--dds-up,#f7f6fb);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
 .dr-done.good{background:var(--dds-good-soft,#e2f4ea);color:var(--dds-good,#11744a);font-weight:600}
 .dr-done.warn,.dr-note{background:var(--dds-warn-soft,#fcefdb)}
 .dr-note{border-radius:var(--dds-r,12px);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:14px;line-height:1.5}
@@ -79,7 +87,20 @@
 .dr-left li .dr-acts{gap:0 18px}
 .dr-left li .dr-link{display:inline-flex;align-items:center;min-height:44px}
 .dr-foot{display:flex;justify-content:flex-end}
-@media (max-width:640px){#draftsDlg{width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:calc(100dvh - 20px)}.dr-top{padding:16px 8px 12px 16px}.dr-in{padding:14px 12px 24px}.dr-card{padding:14px}.dr-acts .dr-send{flex:1 1 100%}.dr-acts .btn.ghost{flex:1 1 0}.dr-acts .dr-rec{margin:0 auto}.dr-foot .btn{flex:1}}`;
+/* a phone, held up or on its side: the list fills it, and a message's own buttons stay at the foot of it while that
+   message is being read. They sit in .dr-one, under who it is to, so they are never over the name on the way down */
+@media (max-width:640px),(max-height:500px){
+#draftsDlg{box-sizing:border-box;width:100%;height:100dvh;max-height:none;margin:0;border-radius:0;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.dr-top{padding:12px 8px 10px 16px}
+.dr-in{padding:14px 12px 0}
+.dr-card{padding:14px}
+.dr-one>.dr-acts{flex:1 1 100%;position:sticky;bottom:0;z-index:1;padding:8px 0;background:var(--dds-card,#fff)}
+.dr-acts .dr-send{flex:1 1 auto}
+.dr-one .dr-rec{margin:0 auto}
+.dr-edit textarea{scroll-margin:12px 0 80px}
+.dr-foot{padding-bottom:16px}
+.dr-foot .btn{flex:1}
+}`;
     document.head.appendChild(st);
   }
 
@@ -103,7 +124,7 @@
     d.innerHTML = `<div class="dr-top"><div><h2 id="drH" tabindex="-1">Drafts for your OK</h2><p class="dr-sub" aria-live="polite"></p></div><button type="button" class="dr-x" aria-label="Close">${X}</button></div><div class="dr-in"></div>`;
     document.body.appendChild(d);
     const sub = d.querySelector('.dr-sub'), box = d.querySelector('.dr-in');
-    let cards = [], failed = [], limits = { days: 14, max: 4000 }, changed = false, going = 0, closed = false;
+    let cards = [], failed = [], limits = { days: 14, max: 4000, from: '' }, changed = false, going = 0, closed = false;
 
     // a call never throws here: no answer is { ok: false, status: 0 }
     const ask = (method, path, body) => Promise.resolve().then(() => o.req(method, path, body)).catch(() => null).then((r) => ({ ok: !!(r && r.ok), status: (r && r.status) || 0, body: (r && r.body) || {} }));
@@ -128,9 +149,9 @@
         box.innerHTML = `<div class="dr-note" role="alert"><p>${esc(said(r, 'Your drafts couldn’t be read just now. That doesn’t mean there are none.'))}</p>${r.status === 403 ? '' : '<button type="button" class="btn ghost" data-dr="again">Try again</button>'}</div>`;
         wire(); return;
       }
-      limits = { days: x.skip_days || 14, max: x.body_max || 4000 };
+      limits = { days: x.skip_days || 14, max: x.body_max || 4000, from: x.from || '' };
       failed = (x.failed || []).map((k) => (KIND[k] || [])[3] || 'others');
-      cards = x.drafts.map((v) => ({ d: v, text: EDITS.has(editKey(v)) ? EDITS.get(editKey(v)) : v.body }));
+      cards = x.drafts.map((v) => ({ d: v, text: kept(v) }));
       const left = x.left_out || [];
       box.innerHTML = (failed.length ? `<div class="dr-note" role="alert"><p>Your ${esc(and(failed))} couldn’t be read just now, so there may be more than you see here.</p><button type="button" class="btn ghost" data-dr="again">Try again</button></div>` : '')
         + (cards.length ? '' : `<p class="dr-none">${failed.length ? 'None of the ones we could read is waiting for your OK.' : 'Nothing is waiting for your OK.'}</p>`)
@@ -156,21 +177,20 @@
     // ── one message ──
     function paint(c) {
       c.el.style.minHeight = '';
-      const v = c.d, k = KIND[v.kind] || ['', '', 'See the record'], who = v.to.name || v.to.email, q = v.quote ? `<blockquote>${esc(v.quote)}</blockquote>` : '';
-      c.el.innerHTML = `<div class="dr-who"><span class="dr-av" aria-hidden="true">${esc(initials(who))}</span><div><h3 id="dr${c.i}h" tabindex="-1">${esc(who)}</h3>${who === v.to.email ? '' : `<p>${esc(v.to.email)}</p>`}</div><span class="kchip ${k[1]}">${esc(k[0])}</span></div>
+      const v = c.d, k = KIND[v.kind] || ['', '', 'See the record'], chip = v.undated ? ['Unpaid invoice', 'warn'] : k, who = v.to.name || v.to.email, q = v.quote ? `<blockquote>${esc(v.quote)}</blockquote>` : '';
+      c.el.innerHTML = `<div class="dr-who"><span class="dr-av" aria-hidden="true">${esc(initials(who))}</span><div><h3 id="dr${c.i}h" tabindex="-1">${esc(who)}</h3>${who === v.to.email ? '' : `<p>${esc(v.to.email)}</p>`}</div><span class="kchip ${chip[1]}">${esc(chip[0])}</span></div>
 <p class="dr-why">${esc(v.why)}</p>
-<div class="dr-msg"><p class="dr-subj"><span>Subject</span> ${esc(v.subject)}</p>
+<div class="dr-one"><div class="dr-msg"><div class="dr-subj">${limits.from ? `<p class="dr-from"><span>From</span> ${esc(limits.from)}</p>` : ''}<p><span>Subject</span> ${esc(v.subject)}</p></div>
 <div class="dr-body"></div>
 <div class="dr-edit" hidden><label for="dr${c.i}t">The words</label><textarea id="dr${c.i}t" maxlength="${limits.max}"></textarea><p class="dr-small dr-room" hidden></p><div class="dr-ai"></div></div>
 <p class="dr-small dr-mine" hidden>You changed the words. <button type="button" class="dr-link">Put the first draft back</button></p>
 ${v.button ? `<p class="dr-small">With it goes a “${esc(v.button)}” button with their own link${v.link ? `, and “${esc(v.link)}” under it` : ''}.</p>` : ''}
 ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</summary>${q}</details>` : `<div class="dr-small">What they wrote goes under it:${q}</div>`) : ''}</div>
-<p class="dr-err" role="alert" tabindex="-1" hidden></p>
-<div class="dr-acts"><button type="button" class="btn dr-send" aria-label="${esc('Send this message to ' + who)}">Send</button><button type="button" class="btn ghost dr-ed" aria-label="${esc('Edit the message to ' + who)}">Edit</button><button type="button" class="btn ghost dr-skip" aria-label="${esc('Skip the message to ' + who)}">Skip</button><a class="dr-link dr-rec" href="${esc(v.href)}" data-noscope="1" aria-label="${esc(k[2] + ': ' + who)}">${esc(k[2])}</a></div>`;
+<div class="dr-acts"><p class="dr-err" role="alert" tabindex="-1" hidden></p><button type="button" class="btn dr-send" aria-label="${esc('Send this message to ' + who)}">Send</button><button type="button" class="btn ghost dr-ed" aria-label="${esc('Edit the message to ' + who)}">Edit</button><button type="button" class="btn ghost dr-skip" aria-label="${esc('Skip the message to ' + who)}">Skip</button></div><a class="dr-link dr-rec" href="${esc(v.href)}" data-noscope="1" aria-label="${esc(k[2] + ': ' + who)}">${esc(k[2])}</a></div>`;
       const $ = (s) => c.el.querySelector(s), ta = $('textarea');
       c.$ = $; c.send = $('.dr-send'); c.ed = $('.dr-ed'); c.skip = $('.dr-skip'); c.who = who; c.ai = false;
       ta.value = c.text;
-      ta.oninput = () => { c.text = ta.value; if (c.text === c.d.body) EDITS.delete(editKey(c.d)); else EDITS.set(editKey(c.d), c.text); err(c, ''); words(c); };
+      ta.oninput = () => { c.text = ta.value; keep(c.d, c.text); err(c, ''); words(c); };
       $('.dr-mine button').onclick = () => { ta.value = c.d.body; ta.oninput(); (c.editing ? ta : c.ed).focus(); };
       c.send.onclick = () => send(c); c.skip.onclick = () => skip(c); c.ed.onclick = () => edit(c, !c.editing);
       if (c.editing) edit(c, true, true); else words(c);
@@ -186,7 +206,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       if (!on) { if (!still) c.ed.focus(); return; }
       const ta = c.$('textarea');
       ta.style.height = Math.min(ta.scrollHeight + 4, Math.round(window.innerHeight * .55)) + 'px';
-      if (!still) ta.focus({ preventScroll: true });
+      if (!still) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ block: 'nearest' }); }   // from the middle of a long message, the box comes to them
       if (!c.ai) warmer(c);
     }
     function warmer(c) {
@@ -209,11 +229,11 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
     function busy(c, on, label) { [c.send, c.ed, c.skip, c.$('textarea')].forEach((b) => { b.disabled = on; }); c.busy = on; if (label) c.send.textContent = on ? label : 'Send'; }
     /** It's dealt with: what happened takes the buttons' place, and the words stay as they were. */
     function over(c, tone, text, undo) {
-      const here = mine(c), room = c.$('.dr-acts').offsetHeight;
-      c.el.style.minHeight = c.el.offsetHeight + 'px';   // the card keeps its height, whatever leaves it
-      c.over = true; if (c.editing) edit(c, false, true); words(c); err(c, '');
-      c.$('.dr-acts').outerHTML = `<div class="dr-done dr-acts ${tone}" tabindex="-1"><span>${esc(text)}</span>${undo ? '<button type="button" class="dr-link">Undo</button>' : ''}</div>`;
-      const now = c.$('.dr-done'); now.style.minHeight = room + 'px';
+      const here = mine(c), row = c.$('.dr-acts');
+      c.el.style.minHeight = c.el.offsetHeight + 'px'; row.style.minHeight = row.offsetHeight + 'px';   // the card keeps its height, whatever leaves it
+      c.over = true; if (c.editing) edit(c, false, true); words(c);
+      row.innerHTML = `<div class="dr-done ${tone}" tabindex="-1"><span>${esc(text)}</span>${undo ? '<button type="button" class="dr-link">Undo</button>' : ''}</div>`; c.$('.dr-rec').remove();
+      const now = c.$('.dr-done');
       if (undo) now.querySelector('button').onclick = (e) => undo(e.currentTarget);
       if (here) now.focus({ preventScroll: true });   // read out, and never the next one's Send
       count(true);
@@ -227,7 +247,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       const r = await ask('POST', '/sales/drafts/send', { key, body, to: c.d.to.email }), b = r.body, code = String(b.error || '');
       going--;
       const settled = r.ok || code === 'stopped' || code === 'already_sent' || code === 'may_have_gone';
-      if (settled) { changed = true; EDITS.delete(editKey(c.d)); }
+      if (settled) { changed = true; keep(c.d, c.d.body); }
       const text = r.ok ? (b.data && b.data.saved ? `Sent to ${b.data.to}. It’s on their record.` : said(r, 'Sent.')) : r.status === 0 ? 'We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.' : said(r, 'That didn’t go out. Try again in a moment.');
       if (closed) { o.toast(`${c.who}: ${text}`, !r.ok); if (settled) o.done(true); return; }   // they closed the list while it went
       busy(c, false, 'Sending…');
@@ -238,7 +258,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
     /** The record moved on: the new words, and theirs kept beside them, since theirs may hold the old amount. */
     function fresh(c, now, text) {
       const theirs = c.text === c.d.body ? '' : c.text;
-      EDITS.delete(editKey(c.d)); c.d = now; c.text = now.body; c.editing = false; paint(c); err(c, text);
+      keep(c.d, c.d.body); c.d = now; c.text = now.body; c.editing = false; paint(c); err(c, text);
       if (theirs) { const p = document.createElement('div'); p.className = 'dr-small'; p.innerHTML = `What you had written, to copy from:<blockquote>${esc(theirs)}</blockquote>`; c.$('.dr-msg').appendChild(p); }
       c.$('h3').focus({ preventScroll: true });
     }

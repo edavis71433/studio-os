@@ -68,6 +68,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
       const c = card(d.to.name);
       await expect(c).toContainText(d.to.email); await expect(c).toContainText(d.why); await expect(c).toContainText(d.subject);
       expect(words(await c.locator('.dr-body').innerText())).toBe(words(d.body));
+      expect(words(await c.locator('.dr-subj').innerText())).toBe(`From Pine Studio Subject ${words(d.subject)}`);
       for (const name of ['Send', 'Edit', 'Skip']) await expect(btn(c, name)).toBeVisible();
     }
     await expect(card('Ana Ruiz')).toContainText('With it goes a “Pay $650.00 securely” button with their own link, and “View the invoice” under it.');
@@ -80,6 +81,13 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await noOverflow(page);
     expect(new URL(page.url()).hash).toBe('');   // so Back or a reload never opens it again
     expect(posts).toEqual([]);
+  });
+
+  test('a business with no name yet is told whose name its messages go out under, and an invoice with no due date is unpaid, never overdue', async ({ page }) => {
+    const { card } = await open(page, { lists: [FX.unnamed] });
+    for (const d of FX.unnamed.body.data.drafts) await expect(card(d.to.name)).toContainText('From Davis Digital Studio, because your business has no name in Settings yet');
+    await expect(card('Ana Ruiz')).toContainText('Unpaid invoice'); await expect(card('Ana Ruiz')).not.toContainText(/overdue/i);
+    await noOverflow(page);
   });
 
   test('Send sends that one message once, a second click lands on nothing, and Home’s list is read again after', async ({ page }) => {
@@ -122,6 +130,11 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(c).toContainText('You changed the words.');
     await page.keyboard.press('Escape');
     await expect(dlg).toBeHidden();
+    await pressButton(row.getByRole('link', { name: 'Read them' }));
+    c = card('Lena Ortiz');
+    await expect(c.locator('.dr-body')).toContainText('Is Tuesday any good for a call?');
+    // a tap on “See the enquiry” and back, or a phone that dropped the page, loses nothing either
+    await page.reload();
     await pressButton(row.getByRole('link', { name: 'Read them' }));
     c = card('Lena Ortiz');
     await expect(c.locator('.dr-body')).toContainText('Is Tuesday any good for a call?');
@@ -328,6 +341,56 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await page.locator('#focusDlg a.fgo').click();
     await expect(dlg.getByRole('article')).toHaveCount(3);
     await expect(page.locator('#focusDlg')).toBeHidden();
+  });
+
+  // held up or on its side. The words are long enough that the card is taller than the screen
+  test('on a phone the list fills the screen, and Send stays at the foot of it however long the message is', { tag: '@layout' }, async ({ page }) => {
+    test.skip((page.viewportSize()?.width || 0) > 640, 'a phone');
+    const { dlg, card, posts } = await open(page, { sends: [FX.not_sent, FX.sent.enquiry] });
+    const c = card('Lena Ortiz'), long = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of what we could do for you.`).join('\n');
+    await btn(c, 'Edit').click();
+    await c.getByRole('textbox', { name: 'The words' }).fill(long);
+    await btn(c, 'Done editing').click();
+    const inView = (l: Locator) => l.evaluate((e) => { const b = e.getBoundingClientRect(), on = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.top >= 0 && b.bottom <= window.innerHeight + 1 && !!on && e.contains(on); });
+    const to = (where: 'who' | 'start' | 'middle') => c.evaluate((e, at) => {
+      const box = e.closest('.dr-in')!, r = e.getBoundingClientRect(), b = box.getBoundingClientRect(), who = e.querySelector('.dr-who')!.getBoundingClientRect();
+      box.scrollTop += at === 'who' ? who.bottom - b.bottom : at === 'start' ? r.top - b.top : r.top - b.top + 500;
+    }, where);
+    for (const size of [page.viewportSize()!, { width: 844, height: 390 }]) {
+      await page.setViewportSize(size);
+      expect(await dlg.evaluate((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, Math.round(b.width - window.innerWidth), Math.round(b.height - window.innerHeight)]; })).toEqual([0, 0, 0, 0]);
+      for (const where of ['start', 'middle'] as const) {
+        await to(where);
+        for (const name of ['Send', 'Done editing', 'Edit', 'Skip']) if (await btn(c, name).count()) expect(await inView(btn(c, name)), `${name}, ${where}, ${size.width} wide`).toBe(true);
+        expect((await btn(c, 'Send').boundingBox())!.y, `Send is by the thumb, ${where}, ${size.width} wide`).toBeGreaterThan(size.height - 90);
+      }
+      // coming up from below, the message says who it is to before there is a Send to press
+      await to('who');
+      expect(await inView(c.locator('.dr-who'))).toBe(true);
+      expect(await inView(btn(c, 'Send'))).toBe(false);
+      await noOverflow(page);
+    }
+    // what went wrong, and then that it went, are said where they are looking
+    await to('middle');
+    await btn(c, 'Send').click();
+    await expect(c.getByRole('alert')).not.toBeEmpty();
+    expect(await inView(c.getByRole('alert'))).toBe(true);
+    await btn(c, 'Send').click();
+    await expect(c.locator('.dr-done')).toContainText('Sent to lena@ortiz.example.');
+    expect(await inView(c.locator('.dr-done'))).toBe(true);
+    expect(posts).toHaveLength(2);
+  });
+
+  // from the middle of a long message, the box comes to where they are looking
+  test('Edit from the middle of a long message brings the box into view', async ({ page }) => {
+    const { card } = await open(page);
+    const c = card('Lena Ortiz');
+    await btn(c, 'Edit').click();
+    await c.getByRole('textbox', { name: 'The words' }).fill(Array.from({ length: 90 }, (_, i) => `Line ${i + 1}`).join('\n'));
+    await btn(c, 'Done editing').click();
+    await btn(c, 'Edit').scrollIntoViewIfNeeded();
+    await btn(c, 'Edit').click();
+    await expect(c.getByRole('textbox', { name: 'The words' })).toBeInViewport({ ratio: .5 });
   });
 
   // the shared AI control is 44px where a finger presses it

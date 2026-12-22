@@ -39,12 +39,13 @@ import { loggedEmailBody } from '../lib/email_log.ts';
 import { wordsHtml, QUOTE_EXPIRY_LEAD_DAYS } from '../lib/follow_ups.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { dealOutcome, readCloseDates } from '../lib/deal_closes.ts';
-import { sendEmail, type SendResult } from '../commerce/account.ts';
+import { sendEmail, fromFor, platformSenderName, type SendResult } from '../commerce/account.ts';
 import { automationSettings, followupSettingsOf, lateFeeDue, saidPaidPauses, invoiceReminderPeriod, AUTOMATION_COLS_0451, type AutomationSettings, type LateFeeSetting } from '../commerce/lifecycle.ts';
 import { studioMember, homeReach, type AgencyMember } from '../agency/auth.ts';
 import { studioOwnSite } from '../lib/studio_home.ts';
 import { replacedBy, canRemind, remindCount, nextRemindAt } from './documents_list.ts';
 import { flowLink, docLinkFor } from './sales.ts';
+import { IMPORT_UNDO_HOURS } from './contacts_more.ts';
 import {
   DRAFT_KINDS, LISTED, TOUCH_DAYS, SKIP_DAYS, PERSON_GAP_DAYS, FEE_SOON_DAYS, QUIET_WROTE_DAYS, invoiceState, invoiceCase, proposalState, proposalCase, enquiryState, enquiryCase, lastWord, settle, stopWords, homeLine, readKey, dayOf,
   type Day, type DraftKind, type Found, type InvoiceContext, type Person, type Stop, type Touch,
@@ -119,11 +120,12 @@ async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<
       const sites = new Map(links.rows.map((l) => [String(l.site_id), l.status === 'archived' ? 'archived' : 'trashed'] as [string, Away]));
       const [theirs, back] = await Promise.all([
         byIds('presence_sites?select=id,client_id', 'id', ids([...sites.keys()]), 'id.asc'),
-        byIds(`presence_contacts?site_id=eq.${site.id}&deleted_at=is.null&select=id,client_id`, 'client_id', ids(deleted.rows.map((d) => d.client_id))),
+        byIds(`presence_service_links?agency_site_id=eq.${site.id}&status=eq.active&select=id,customer_client_id`, 'customer_client_id', ids(deleted.rows.map((d) => d.client_id))),
       ]);
       const clients = new Map(theirs.filter((s) => s.client_id).map((s) => [String(s.client_id), sites.get(String(s.id))!]));
-      // deleted, then added again: the old deletion stays on file, and a person of theirs is back in the contacts
-      const again = new Set(back.map((p) => String(p.client_id))), since = new Map<string, string>();
+      // deleted, then added again under the same number: the old deletion stays on file, and the studio's link with them is there
+      // once more. A contact says nothing of it, since Recently deleted can bring one back by itself
+      const again = new Set(back.map((l) => String(l.customer_client_id))), since = new Map<string, string>();
       for (const d of deleted.rows.filter((d) => !again.has(String(d.client_id)))) {
         if (d.client_id) clients.set(String(d.client_id), 'deleted');
         for (const k of [String(d.client_id || ''), normEmail(d.email)]) if (k) since.set(k, String(d.deleted_at || ''));   // the newest last, as they were read
@@ -349,11 +351,11 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   const site = `site_id=eq.${siteId}`, S = `presence_form_submissions?${site}`;
   // days either side: the rule counts the studio's own days, the read counts hours, and one followed up on its last day is read on
   const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + JUST_OVER_DAYS))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
-  const { day } = c, answered = (e: Row) => { const w = lastWord(e as never); return !!w?.ours && w.at > nowMs - JUST_OVER_DAYS * DAY_MS; };
-  const quiet = lately.rows.filter((e) => !enquiryState(e as never, day) || answered(e));
+  const { day } = c, plan = followupSettingsOf(c.auto), answered = (e: Row) => { const w = lastWord(e as never); return !!w?.ours && w.at > nowMs - JUST_OVER_DAYS * DAY_MS; };
+  const quiet = lately.rows.filter((e) => { const s = enquiryState(e as never, day, plan.days[0]); return !s || s.why === 'no_email' || answered(e); });
   if (!quiet.length) return [];
-  const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at));
-  const PEOPLE = `presence_contacts?${site}&select=id,name,email,client_id,created_at,deleted_at,merged_into,merge_record`;
+  const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))].filter(Boolean), since = encodeURIComponent(String(quiet[0].created_at));
+  const PEOPLE = `presence_contacts?${site}&select=id,name,email,client_id,came_in,created_at,deleted_at,merged_into,merge_record`;
   // what came from these addresses: every enquiry, with what the studio answered. And since, a booking, or an email that waits in Didn't land
   const from = (list: string[]) => Promise.all([
     byEmails(`${S}&spam=is.false&select=id,email,status,created_at,fields`, 'email', list),
@@ -362,26 +364,31 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   ]);
   const saidP = saidSince(site, since);
   saidP.catch(() => null);   // awaited below
-  const [people, filed, own, bySource, marks, gone, disputes, stopped] = await Promise.all([
+  const [people, filed, own, bySource, marks, gone, disputes, stopped, accounts] = await Promise.all([
     byEmails(PEOPLE, 'email', emails),
     byEmails(`presence_person_emails?${site}&select=id,email,contact_id,client_id`, 'email', emails),
     from(emails),
     byIds(`presence_deals?${site}&deleted_at=is.null&select=id,source_submission_id`, 'source_submission_id', mine),
     Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.lead_followup&period=in.(${part.flatMap((id) => ['1', '2', 'hand'].map((n) => quoted(`enqfollow:${id}:${n}`))).join(',')})&select=id,period,body,created_at`, { order: 'created_at.asc', what: 'the follow-ups that went' }))).then((x) => x.flatMap((r) => r.rows)),
     c.gone(), c.disputes(), stoppedOf(c, emails),
+    // whoever signs in with one of these addresses, as the Inbox knows a customer (inbound_email.ts matchSiteIdentity): their card may hold only a phone number
+    Promise.all(['email', 'contact_email'].map((col) => byEmails('clients?deleted_at=is.null&select=id,email,contact_email', col, emails, 'id.asc'))).then((x) => x.flat()),
   ]);
   // who they are, and every other address of theirs: an answer from any of them is an answer
   const book = await bookOf(site, PEOPLE, people, filed, since);
   // a customer deleted for good leaves its number behind on their contact, so those are looked up
   const numbers = ids([...book.contacts.values()].map((p) => p.client_id));
-  const [rest, notes, closes, said, kept] = await Promise.all([
+  const [rest, notes, closes, said, kept, links] = await Promise.all([
     from([...new Set([...book.contacts.values(), ...book.mails].map((x) => normEmail(x.email)))].filter((x) => x && !emails.includes(x))),
     byIds(`presence_deal_events?${site}&kind=eq.note&created_at=gt.${since}&select=id,deal_id,detail,created_at`, 'deal_id', ids(book.deals.map((d) => d.id))),
     readCloseDates(book.deals.filter((d) => dealOutcome(d) === 'lost'), site),
     saidP, byIds('clients?select=id', 'id', numbers, 'id.asc'),
+    byIds(`presence_service_links?agency_site_id=eq.${siteId}&select=id,customer_client_id`, 'customer_client_id', ids(accounts.map((a) => a.id))),   // this studio's customers, or that were: never another's
   ]);
   if (closes.partial) throw new ReadFailed('when their deals closed');
   const [asked, booked, held] = own.map((rows, i) => [...rows, ...rest[i]]), onDeals = touchesIn(notes);
+  /** Taken off as the import they came in with was undone, which it can be for a day (contacts_more.ts): nobody was let go. */
+  const undone = (p: Row) => p.came_in === 'import' && ms(p.deleted_at) - ms(p.created_at) <= IMPORT_UNDO_HOURS * 3_600_000;
   /** A customer the studio still has. */
   const there = (k: unknown) => !!k && gone.clients.get(String(k)) !== 'deleted' && (!numbers.includes(String(k)) || kept.some((r) => String(r.id) === String(k)));
   return quiet.map((e) => {
@@ -389,11 +396,12 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const filing = filed.find((f) => normEmail(f.email) === email), them = whose(book, email, filing), theirs = [...them.values()], live = theirs.filter((p) => !p.deleted_at);
     const all = new Set([email, ...[...theirs, ...book.mails.filter((m) => them.has(String(m.contact_id)))].map((x) => normEmail(x.email)).filter(Boolean)]), hers = (list: string[] | null) => !!list?.some((a) => all.has(a));
     const others = asked.filter((r) => String(r.id) !== id && hers([normEmail(r.email)])), deals = book.deals.filter((d) => them.has(String(d.contact_id)));
-    // every customer they are or were: on file for their address, on a record of theirs, or made by a deal. And when the studio last deleted
-    // one of those, or one with this address. Someone added again since is here
-    const customers = [filing?.client_id, ...theirs.map((p) => p.client_id), ...deals.map((d) => d.converted_client_id)].map((k) => String(k || ''));
+    // every customer they are or were: on file for their address, signing in with it, on a record of theirs, or made by a deal. And when
+    // the studio last deleted one of those, or one with this address. Someone added again since is here
+    const signsIn = accounts.filter((a) => [a.email, a.contact_email].some((x) => normEmail(x) === email) && links.some((l) => String(l.customer_client_id) === String(a.id)));
+    const customers = [filing?.client_id, ...signsIn.map((a) => a.id), ...theirs.map((p) => p.client_id), ...deals.map((d) => d.converted_client_id)].map((k) => String(k || ''));
     const left = Math.max(0, ...[...customers, email].map((k) => ms(gone.since.get(k))));
-    const cut = left > at && !live.some((p) => ms(p.created_at) > left), let_go = cut || (!live.length && theirs.some((p) => ms(p.deleted_at) > at));
+    const cut = left > at && !live.some((p) => ms(p.created_at) > left), let_go = cut || (!live.length && theirs.some((p) => ms(p.deleted_at) > at && !undone(p)));
     // The app files an empty contact for whoever writes in (lib/lead_contact.ts), so one with this address doesn't say who they are: all
     // their records do. Merging someone, or taking them off the contact list, leaves their customer and their deals where they were
     // (sales.ts). A deal lost before they wrote is over, and a won one is once the customer it made was deleted and their contact with it
@@ -413,7 +421,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
       auto: marks.filter((m) => !ours(m)).map((m) => ({ n: [1, 2].find((n) => m.period === `enqfollow:${id}:${n}`) || 0, at: String(m.created_at) })).filter((m) => m.n),
       hand: hand ? { at: String(hand.created_at), unsure: unsure(hand) } : null,
       touched_at: touched ? new Date(touched).toISOString() : null,
-    }, { name: [e, ...live].map((p) => String(p.name || '').trim()).find(Boolean) || '', email: String(e.email || '').trim(), gone: let_go ? 'deleted' : null, stopped: stopped.get(email) || null, disputed: theirs.some((p) => disputes.contacts.has(String(p.id))) }, c.business, followupSettingsOf(c.auto), day);
+    }, { name: [e, ...live].map((p) => String(p.name || '').trim()).find(Boolean) || '', email: String(e.email || '').trim(), gone: let_go ? 'deleted' : null, stopped: stopped.get(email) || null, disputed: theirs.some((p) => disputes.contacts.has(String(p.id))) }, c.business, plan, day);
     return { ...f, row: e };
   });
 }
@@ -463,12 +471,14 @@ export async function handleDrafts(req: Request, route: string, jwt: string, sit
   }
 }
 
+/** Who their mail app says it is from: the business, as the one send point writes it, or the platform when it has no name to go by. */
+const senderOf = (business: string): string => /^"([^"]+)" </.exec(fromFor('a@b.co', business))?.[1] || `${platformSenderName()}, because your business has no name in Settings yet`;
 async function listDrafts(site: SiteRow, member: AgencyMember, cors: Record<string, string>): Promise<Response> {
   const { c, cases, unread } = await loadDrafts(site, member.agency_id), today = localClock(c.day.tz, c.day.nowMs).ymd;
   return json({ data: {
     drafts: cases.flatMap((f) => (f.draft ? [f.draft] : [])),
     left_out: cases.filter((f) => f.stop && LISTED.has(f.stop.why)).map((f) => ({ kind: f.kind, id: f.id, who: f.who, what: f.what, why: stopWords(f.kind, f.stop!, today), href: f.href, ...(f.stop!.why === 'skipped' ? { key: f.key } : {}) })),
-    failed: unread, skip_days: SKIP_DAYS, body_max: DRAFT_BODY_MAX,
+    failed: unread, from: senderOf(c.business), skip_days: SKIP_DAYS, body_max: DRAFT_BODY_MAX,
   } }, 200, cors);
 }
 
@@ -476,7 +486,7 @@ async function listDrafts(site: SiteRow, member: AgencyMember, cors: Record<stri
 async function whatHappened(c: Ctx, kind: DraftKind, id: string): Promise<Stop> {
   const one = async (table: string, cols: string) => mustRows<Row>(await svc(`${table}?id=eq.${id}&site_id=eq.${c.site.id}&select=${cols}&limit=1`), 'that record')[0] as never;
   if (kind === 'invoice') { const v = await one('presence_invoices', INVOICE_COLS); return (v && invoiceState(v, c.day, c.auto.invoice_remind_after_days)) || { why: 'gone' }; }
-  if (kind === 'enquiry') { const e = await one('presence_form_submissions', ENQUIRY_COLS); return (e && enquiryState(e, c.day)) || { why: 'gone' }; }
+  if (kind === 'enquiry') { const e = await one('presence_form_submissions', ENQUIRY_COLS); return (e && enquiryState(e, c.day, followupSettingsOf(c.auto).days[0])) || { why: 'gone' }; }
   const d = await one('presence_proposals', PROPOSAL_COLS);
   return (d && proposalState(d, { replaced: false, deal: 'open' }, c.day)) || { why: 'gone' };
 }

@@ -77,6 +77,7 @@
      }
     ],
     "failed": [],
+    "from": "Pine Studio",
     "skip_days": 14,
     "body_max": 4000
    }
@@ -270,6 +271,7 @@
      }
     ],
     "failed": [],
+    "from": "Pine Studio",
     "skip_days": 14,
     "body_max": 4000
    }
@@ -360,6 +362,7 @@
     "failed": [
      "proposal"
     ],
+    "from": "Pine Studio",
     "skip_days": 14,
     "body_max": 4000
    }
@@ -372,6 +375,72 @@
    "message": "Your drafts couldn’t be read just now. That doesn’t mean there are none. Try again in a moment."
   }
  },
+ "unnamed": {
+  "status": 200,
+  "body": {
+   "data": {
+    "drafts": [
+     {
+      "key": "draft:proposal:11111111-2222-4333-8444-555555555503:2026-11-25",
+      "kind": "proposal",
+      "id": "11111111-2222-4333-8444-555555555503",
+      "to": {
+       "name": "Ben Cole",
+       "email": "ben@cole.example"
+      },
+      "why": "Runs out November 25, in 5 days. They’ve opened it.",
+      "subject": "Your proposal runs out on November 25: Website refresh",
+      "body": "Hi Ben,\n\nWe sent you our proposal, “Website refresh”, on October 26. It’s good until November 25, so we wanted to check in before it runs out.\n\nThe button below opens it. If you have a question, would like something changed or need more time, just reply to this email.\n\nThank you,",
+      "button": "Review the proposal",
+      "link": null,
+      "quote": null,
+      "href": "/crm.html?deal=11111111-2222-4333-8444-555555555501",
+      "ready_at": "2026-11-18T18:00:00.000Z"
+     },
+     {
+      "key": "draft:invoice:dddddddd-dddd-4ddd-8ddd-dddddddddddd:2026-11-08:65000",
+      "kind": "invoice",
+      "id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "to": {
+       "name": "Ana Ruiz",
+       "email": "ana@juniper.example"
+      },
+      "why": "Sent November 1, with no due date. No reminder on record.",
+      "subject": "A gentle reminder: Homepage design ($650.00)",
+      "body": "Hi Ana,\n\nWe sent your invoice #0042 for $650.00 (Homepage design) on November 1, and it’s still open on our side.\n\nThe button below opens a secure page where you can pay it. If you’ve already paid another way, or something is holding it up, just reply to this email and we’ll sort it out.\n\nThank you,",
+      "button": "Pay $650.00 securely",
+      "link": "View the invoice",
+      "quote": null,
+      "href": "/crm.html?deal=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb&tab=billing",
+      "ready_at": "2026-11-10T08:00:00.000Z",
+      "undated": true
+     },
+     {
+      "key": "draft:enquiry:11111111-2222-4333-8444-555555555504:1794679200",
+      "kind": "enquiry",
+      "id": "11111111-2222-4333-8444-555555555504",
+      "to": {
+       "name": "Lena Ortiz",
+       "email": "lena@ortiz.example"
+      },
+      "why": "They wrote November 14. There’s no reply on record.",
+      "subject": "Re: your message",
+      "body": "Hi Lena,\n\nOn November 14 you sent us a message, and we wanted to check in. If you’d still like a hand, just reply to this email and we’ll pick it up from there.\n\nIf now isn’t the right time, that’s fine too.\n\nThank you,",
+      "button": null,
+      "link": null,
+      "quote": "Do you redo dental sites? We would like online booking too.",
+      "href": "/inbox.html#enquiries?sel=lead:11111111-2222-4333-8444-555555555504",
+      "ready_at": "2026-11-17T08:00:00.000Z"
+     }
+    ],
+    "left_out": [],
+    "failed": [],
+    "from": "Davis Digital Studio, because your business has no name in Settings yet",
+    "skip_days": 14,
+    "body_max": 4000
+   }
+  }
+ },
  "none": {
   "status": 200,
   "body": {
@@ -379,6 +448,7 @@
     "drafts": [],
     "left_out": [],
     "failed": [],
+    "from": "Pine Studio",
     "skip_days": 14,
     "body_max": 4000
    }
