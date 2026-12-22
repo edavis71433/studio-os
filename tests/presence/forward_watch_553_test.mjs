@@ -98,6 +98,7 @@ globalThis.fetch = async (url, init = {}) => {
       if (recs === 'fail') return reply({ Status: 2 });
       return reply({ Status: 0, Answer: (recs || []).map((data) => ({ name: name + '.', type: 257, data })) });
     }
+    if ((w.dnsFails || []).includes(name)) return reply({ Status: 2 });
     const d = w.dns[name] || {};
     if (type === 'CNAME') return reply({ Status: 0, Answer: d.cname ? [{ name: name + '.', type: 5, data: d.cname }] : [] });
     if (type === 'A') return reply({ Status: 0, Answer: (d.a || []).map((ip) => ({ name: name + '.', type: 1, data: ip })) });
@@ -206,6 +207,14 @@ try {
   reset({ siteFails: true });
   await quiet(() => checkOneDomain(SITE, NOW));
   ok('when the host can’t list the names, the saved forwards aren’t touched', w.patches.length === 1 && !('forward_checks' in w.patches[0]) && w.rdapAsked.length === 1);
+
+  // ── where a name points can't be looked up: yesterday's look stays (builder item 677, F260) ──
+  const yesterday = { domain: 'old.example', names: ['old.example', 'www.old.example'], lookup: 'ok', expires_at: '2027-06-01T00:00:00Z', registrar: 'GoDaddy', padlock: 'waiting', pending_since: '2026-11-10T06:00:00.000Z', blocked_by: BLOCKED_OLD, checked_at: '2026-11-10T06:00:00.000Z' };
+  reset({ dnsFails: ['old.example', 'www.old.example', 'www.bistro.example'] });
+  await quiet(() => checkOneDomain({ ...SITE, forward_checks: [yesterday] }, NOW));
+  const un = w.patches[0] || {}, uf = (un.forward_checks || [])[0] || {};
+  ok('a forward whose look-up failed isn’t said to have stopped pointing here', uf.padlock === 'waiting' && uf.pending_since === yesterday.pending_since && uf.blocked_by === BLOCKED_OLD && uf.checked_at === NOW, JSON.stringify(uf));
+  ok('…nor is www: the main domain’s list from the last look stays, and the page is still compared', !('domain_checks' in un) && 'domain_serving' in un, JSON.stringify(un.domain_checks));
 
   // ── a site on its own host: none of ours ──
   reset();

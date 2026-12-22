@@ -589,7 +589,8 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
     ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
-    ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
+    // builder item 677 (F260): where a name points couldn't be looked up, so the list from the last look stays
+    ...(truth ? { domain_serving: truth.serving, ...(truth.names.some((n) => n.unsure && !n.points) ? {} : { domain_checks: truth.checklist }), domain_serving_checked_at: nowIso } : {}),
     ...(forwards ? { forward_checks: forwards.checks } : {}),   // builder item 553 (0355)
   }) });
   // Nov 12 review, finding 13: an approved plan whose records now answer is finished (it reads the
@@ -670,8 +671,10 @@ async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl
     if (look.status === 'ok') registered.set(g.domain, look.name);
     const pointing = g.names.filter((n, i) => nameCheckFrom(n, target, seen[i].cnames, seen[i].aRecords, ours).points);
     const prev = before.get(g.domain) || null;
-    const pad = forwardPadlock({ pointing, certOn, certNames, prevSince: prev ? prev.pending_since : null, nowIso });
-    let blocked: string | null = null;
+    // builder item 677 (F260): a look-up that failed can't say it stopped pointing here, so yesterday's look stays, as its dates do
+    const kept = !pointing.length && (ours.short || seen.some((s) => s.failed)) ? prev : null;
+    const pad = kept || forwardPadlock({ pointing, certOn, certNames, prevSince: prev ? prev.pending_since : null, nowIso });
+    let blocked: string | null = kept ? kept.blocked_by : null;
     if (pad.padlock === 'waiting') for (const n of pointing) { const b = await caaBlock(n, caa); if (b) { blocked = caaWords(b, recordsCompany(look)); break; } }
     checks.push({
       domain: g.domain, names: g.names, lookup: look.status,
