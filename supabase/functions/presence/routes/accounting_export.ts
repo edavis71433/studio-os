@@ -21,6 +21,8 @@ import { indexPayments, attachPayouts, stripeSide, payoutExportRows, PAYOUT_HEAD
 import { stripeConfigured, listPaymentBalanceTransactions, listPayouts, listPayoutTransactions, paymentIntentForInvoice } from '../commerce/stripe.ts';
 import { fewAtATime } from '../lib/few_at_a_time.ts';
 import { readInvoiceBook } from './invoices_list.ts';
+import { studioDayOf } from './sales_export.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -71,10 +73,13 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
   }
   const u = new URL(req.url);
   const today = callerToday(u.searchParams.get('today'), new Date().toISOString());
-  const tzo = Math.max(-840, Math.min(840, Math.trunc(Number(u.searchParams.get('tzo')) || 0)));
   const p = exportPeriod(u.searchParams.get('from'), u.searchParams.get('to'), today);
   if ('error' in p) return json({ error: 'validation', message: p.error }, 422, cors);
-  const book = await readInvoiceBook(site, today, true);
+  // sales item 345: each moment on the studio's own day, as Download my data has it. The page's one offset
+  // (?tzo=, still sent) was wrong on the other side of a clock change, and followed whoever pressed it
+  const [book, tz] = await Promise.all([readInvoiceBook(site, today, true), studioZone(site.id).catch(() => null)]);
+  if (tz === null) return json({ error: 'read_failed', message: 'Your studio’s time zone couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
+  const day = studioDayOf(tz);
   if (!book) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   // retainer charges: a day either side of the stretch, then each kept by the studio's own day
   const fromIso = new Date(Date.parse(p.from + 'T00:00:00Z') - 86400_000).toISOString();
@@ -139,8 +144,8 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
   if (!costQ || costQ.truncated) return json({ error: 'read_failed', message: 'Your costs couldn’t load just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   const costRows: CostOut[] = costQ.rows.map((c: any) => { const i = c.invoice_id ? bookById.get(String(c.invoice_id)) : null; const d = deals.get(String(c.deal_id || '')); return { spent_on: String(c.spent_on || ''), customer: String(i?.business || i?.person || (c.customer_client_id && clientOf.get(String(c.customer_client_id))) || (d && (clientOf.get(whose(d)) || personOf.get(String(d.contact_id || '')))) || ''), label: String(c.label || ''), amount_cents: Math.round(Number(c.amount_cents) || 0), invoice_no: i ? exportNo(i.number) : '', note: String(c.note || '') }; });
   const costs = costExportRows(costRows, p);
-  const inv = invoiceExportRows(book.items, p, tzo);
-  const pay = paymentExportRows(book.items, charges, p, tzo, back, books ? books.lookup : null);
+  const inv = invoiceExportRows(book.items, p, day);
+  const pay = paymentExportRows(book.items, charges, p, day, back, books ? books.lookup : null);
   const outs = books ? payoutExportRows(books.payouts, books.carried, p) : null;
   const enc = new TextEncoder();
   const zip = zipStore([
@@ -148,7 +153,7 @@ export async function handleAccountingExport(req: Request, site: SiteRow, princi
     { name: 'payments.csv', data: enc.encode(toCsv(PAYMENT_HEAD, pay.rows)) },
     ...(outs ? [{ name: 'payouts.csv', data: enc.encode(toCsv(PAYOUT_HEAD, outs.rows)) }] : []),
     ...(costs.costs ? [{ name: 'costs.csv', data: enc.encode(toCsv(COST_HEAD, costs.rows)) }] : []),
-    { name: 'READ-ME.txt', data: enc.encode(exportReadMe(p, inv, pay, book.partial, books && outs ? { payouts: outs.payouts, cents: outs.cents, capped: books.capped } : null, costs)) },
+    { name: 'READ-ME.txt', data: enc.encode(exportReadMe(p, inv, pay, book.partial, books && outs ? { payouts: outs.payouts, cents: outs.cents, capped: books.capped } : null, costs, tz || STUDIO_DEFAULT_TZ)) },
   ]);
   return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="for-your-bookkeeper-${p.from}-to-${p.to}.zip"`, 'Cache-Control': 'no-store' } });
 }
