@@ -143,6 +143,8 @@ export interface SnapshotContent {
     blocks_src?: number[];
     /** Builder item 667: the stored sections whose words were longer than a section holds (cut when drawn). */
     blocks_cut?: number[];
+    /** Builder item 857: the stored sections that draw nothing as the site stands, by kind and heading. */
+    blocks_off?: Array<{ type: string; title?: string }>;
     /** Multi-page: owner-created pages, each with its own validated blocks. Rendered
      *  as /{slug}/index.html by the template, sharing its header/nav/footer. Absent
      *  or empty = single-page (byte-identical to before). Slugs are safe + unique and
@@ -152,7 +154,7 @@ export interface SnapshotContent {
      *  password page is sealed with, and noHeader / noFooter leave out the site's header or
      *  footer on that page. Item 121: `notFound` makes the page the one a broken link shows,
      *  and lockTitle / lockNote are the heading and message on its password box. */
-    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; blocks_cut?: number[]; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' | 'about' | 'contact' }>;
+    pages?: Array<{ slug: string; title: string; blocks: SiteBlock[]; blocks_src?: number[]; blocks_cut?: number[]; blocks_off?: Array<{ type: string; title?: string }>; hideNav?: boolean; access?: 'password' | 'private'; lock?: string; noHeader?: true; noFooter?: true; notFound?: true; lockTitle?: string; lockNote?: string; serves?: 'privacy' | 'accessibility' | 'about' | 'contact' }>;
     /** Editable GLOBAL top navigation. When present + non-empty the template renders
      *  THIS header nav on every page (the header/footer are global — one edit changes
      *  all pages) instead of its built-in default. Each item links to an internal path

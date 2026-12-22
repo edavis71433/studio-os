@@ -67,7 +67,12 @@ test.describe('The how-tos (builder item 325)', () => {
     const img = photo.locator('img.howto-pic');
     await expect(img).toHaveAttribute('src', '/thumbs/howtos/change-photo.jpg');
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
-    await expect(photo.locator('.howto-steps li')).toHaveText(HOWTOS.find((h) => h.id === 'change-photo')!.steps);
+    await expect(photo.locator('.howto-steps li')).toHaveText(['Double-click the photo. On a phone, tap its section, then the pencil.', ...HOWTOS.find((h) => h.id === 'change-photo')!.steps.slice(1)]);
+    // builder item 854: this window opens in Edit site, so no first step says to press it; each still says what to do
+    const first = Object.fromEntries(await dlg.locator('details[data-howto]').evaluateAll((d) => d.map((x) => [x.getAttribute('data-howto'), x.querySelector('.howto-steps li')!.textContent])));
+    expect(Object.values(first).filter((s) => /Press Edit site/.test(String(s)))).toEqual([]);
+    expect([first['add-page'], first['edit-words'], first['move-section'], first.logo]).toEqual(['Press Pages in the editor’s tools. The page’s name at the top opens it too.', 'Open the page with its name at the top.', 'Point at the section. On a phone, tap it.', 'Press Look, and open the Colours tab.']);
+    expect(first['schedule-post'], 'one done elsewhere reads as it did').toBe(HOWTOS.find((h) => h.id === 'schedule-post')!.steps[0]);
     // builder item 657: this window opens in Edit site, so a how-to done there doesn't end with a link to it; one done elsewhere keeps its link
     await expect(photo.getByRole('link')).toHaveCount(0);
     await expect(dlg.getByRole('link', { name: /Edit site|Open the editor/, includeHidden: true })).toHaveCount(0);
@@ -94,6 +99,7 @@ test.describe('The how-tos (builder item 325)', () => {
     await expect.poll(() => add.locator('img').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
     // builder item 657: outside the editor, the link to it still says Open the editor
     await expect(page.locator('details#how-change-photo').getByRole('link', { name: 'Open the editor →', includeHidden: true })).toHaveAttribute('href', '/presence.html#design');
+    await expect(page.locator('details#how-change-photo .howto-steps li').first()).toHaveText(/^Press Edit site, then double-click the photo\./);   // and its first step still says to
     // Ask: the how-to's own link opens it on this page; Help's own door isn't offered here
     await page.getByLabel('Ask a question').fill('how do I schedule a blog post');
     await page.getByRole('button', { name: 'Ask' }).click();

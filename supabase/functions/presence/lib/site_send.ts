@@ -41,10 +41,7 @@ interface SendSite { formEndpoint?: string; bookEndpoint?: string }
 const esc = (s: unknown): string => String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const attr = esc;
 
-/** The routes a client's site calls from its visitors' browsers: the form send,
- *  booking, and (item 140) the time ticket for either. index.ts answers them with
- *  visitorCors (the site has its own address). */
-export const VISITOR_ROUTE = /^\/(?:forms\/[0-9a-f-]{36}\/(?:submit|ticket)|book\/[0-9a-f-]{36}(?:\/types|\/slots|\/days|\/ticket)?)$/;
+export { VISITOR_ROUTE } from './visitor_route.ts';   // builder item 761: the router asks it of every call
 
 /** How long the page waits for an answer before it says the message didn't send. A form that
  *  carries photos waits this long with nothing moving: every bit of the upload starts it again
