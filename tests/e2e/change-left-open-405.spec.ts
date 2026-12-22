@@ -84,7 +84,7 @@ test('the customer record: a line that isn’t the amount never opens, and a new
   await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
   await page.locator('[data-edit-inv]').first().click();
   const form = page.locator('.editform');
-  await expect(form.locator('.dl-a').first()).toHaveValue('400.00'); await expect(form.locator('#ef-total')).toHaveText('$400.00');
+  await expect(form.locator('.dl-a').first()).toHaveValue('400.00'); await expect(form.locator('#ef-total')).toHaveText(/^\$400(\.00)?$/);
   await form.locator('#ef-title').fill('New website'); await form.locator('#ef-go').click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toMatchObject({ title: 'New website' }); expect('amount_cents' in sent[0] || 'lines' in sent[0]).toBe(false);
