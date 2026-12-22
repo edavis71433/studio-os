@@ -742,6 +742,9 @@ export async function hashIp(req: Request): Promise<string> {
  *  nothing to send; never blocks the submit. */
 async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: string; phone?: string; message?: string }): Promise<boolean> {
   if (!sub.email) return false;
+  // Builder item 934: whoever wrote in becomes a contact whatever the reply does. It was made just before the email, so a
+  // site with the reply switched off, or someone on the do-not-send list, had none until somebody answered them.
+  await ensureLeadContact(siteId, sub.email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const { automationSettingsFor } = await import('../commerce/lifecycle.ts');   // lazy: lifecycle pulls in the whole sweep
   const auto = await automationSettingsFor(siteId);
   if (!auto.auto_ack_enquiries) return false;
@@ -752,7 +755,6 @@ async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: st
   // Item 72 had sent answers to the owner's own mailbox because a first-time writer was a stranger
   // to the Inbox address; that put their answer where the follow-up series couldn't see it, so
   // "yes, call me" was followed by "One last note from us".
-  await ensureLeadContact(siteId, sub.email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const [ident, brand] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     loadEmailBrand(siteId),
