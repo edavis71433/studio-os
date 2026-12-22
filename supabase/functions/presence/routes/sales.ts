@@ -1943,7 +1943,7 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
       today: todayIn(nowIso(), parts.tz || null),
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project } : {}),
     };
-    return nextStep(facts);
+    return nextStep({ ...facts, now: nowIso() });
   } catch { return null; }   // the deal read stands without it; the page then shows no card
 }
 
