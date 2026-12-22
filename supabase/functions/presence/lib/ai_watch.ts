@@ -10,6 +10,7 @@
 // second assistant needs no change. Pure.
 import { buildPrompts, type Prompt } from '../../_shared/tools/ai_visibility/prompts.ts';
 import { nameTokens } from '../../_shared/tools/ai_visibility/extract.ts';
+import { localClock } from './recurring_invoices.ts';
 
 export const AI_QUESTIONS_MAX = 10;
 export const AI_QUESTION_MAX_CHARS = 200;
@@ -114,7 +115,8 @@ export function costWords(n: number): string {
 }
 
 /** Is this month's check due? The switch on and this month not handled yet: switched on
- *  mid-month, the first check comes on the next run, then on the 1st of each month. Pure. */
-export function aiDueNow(s: { ai_checks?: boolean; ai_month?: string | null }, nowIso: string): boolean {
-  return s.ai_checks === true && s.ai_month !== nowIso.slice(0, 7);
+ *  mid-month, the first check comes on the next run, then on the 1st of each month. The month
+ *  on the clock in `tz`, the client's (builder item 735), Pacific without one. Pure. */
+export function aiDueNow(s: { ai_checks?: boolean; ai_month?: string | null }, nowIso: string, tz?: string): boolean {
+  return s.ai_checks === true && s.ai_month !== localClock(tz, Date.parse(nowIso)).ymd.slice(0, 7);
 }
