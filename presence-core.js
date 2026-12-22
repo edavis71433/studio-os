@@ -2018,9 +2018,9 @@ function paintFpPreview() {
     .forEach((t, k) => { if (k) links.appendChild(document.createTextNode(" · ")); links.appendChild(el("span", "fp-foot-a", t)); });
   row.appendChild(links); foot.appendChild(row);
   const page = $("fpPrevPriv"); page.textContent = "";
-  const st = fpPrivState(), see = $("fpSeePriv");
-  if (st.url) { page.appendChild(el("p", "fp-page-own", "Your footer’s Privacy link opens your page at " + st.url + ". We don’t publish ours.")); see.textContent = "Open your page"; return; }
-  see.textContent = "See the whole page";
+  const st = fpPrivState(), see = $("fpSeePriv"), say = (t) => { if (see.textContent !== t) see.textContent = t; };   // the same words again, as a save lands, would lose the tap in Safari (item 823's fault)
+  if (st.url) { page.appendChild(el("p", "fp-page-own", "Your footer’s Privacy link opens your page at " + st.url + ". We don’t publish ours.")); say("Open your page"); return; }
+  say("See the whole page");
   if (st.slug) { page.appendChild(el("p", "fp-page-own", "Your page “" + st.title + "” shows at /privacy/, where your footer’s Privacy link goes. We don’t publish ours.")); return; }
   page.appendChild(el("p", "fp-page-h", "Your choices"));
   page.appendChild(el("p", "fp-page-p", "If you’ve sent us a message and would like to see, correct, or delete it, contact us using the details above and we’ll take care of it."));
@@ -3396,6 +3396,9 @@ async function recordsScreen(card) {
   box.append(list, form, ask);
   card.appendChild(box);
 }
+// Builder item 309: a domain connected, changed or taken off on this sheet. The Google tab is read again, now if it is under
+// the sheet and else when it next opens, so it never goes on asking for a domain that was just connected.
+function domainMoved() { HB_ASKED.health = false; if ($("view-search").classList.contains("on")) { loadSearch(); hbLoadBoardExtras("search"); } }
 async function openFoundationsDesk(opts) {
   DESK_DOMAIN_INTENT = !!(opts && opts.domain);
   if (window.ddsHint) setTimeout(() => window.ddsHint("foundations", "Any change to your domain, email or security comes as a plan you approve first. Nothing changes on its own."), 400);
@@ -3450,12 +3453,12 @@ function renderFoundations(f, plans, dom) {
     const r = window.ddsFresh ? await window.ddsFresh.run(send, { sb }) : await send({});
     if (r.cancelled) return;
     if (!r.ok) { toast((r.body && r.body.message) || "That didn’t go through. Nothing was removed.", true); return; }
-    toast("Domain removed."); openFoundationsDesk(); }); return rm; };
+    toast("Domain removed."); domainMoved(); openFoundationsDesk(); }); return rm; };
   // item 163 (finding 12): a new domain can keep the old one working, sending its visitors on
   const changeBtn = () => { const b = el("button", "textact", "Change to a different domain"); b.dataset.needs = "configure"; b.dataset.change = "domain"; b.addEventListener("click", async () => {
     const ans = await askDomainChange(dstat.custom_domain);
     if (!ans) return;
-    try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); openFoundationsDesk(); }
+    try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); domainMoved(); openFoundationsDesk(); }
     catch (err) { toast(nice(err), true); } }); return b; };
 
   if (dstat && dstat.health === "ok") {
@@ -3543,7 +3546,7 @@ function renderFoundations(f, plans, dom) {
       const domain = (inp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
       if (!domain) { toast("Type your domain first (e.g. yourbusiness.com).", true); return; }
       connectBtn.disabled = true;
-      try { await api("POST", "/foundations/domain", { domain }); toast("Connected. Here’s what to add."); openFoundationsDesk(); }
+      try { await api("POST", "/foundations/domain", { domain }); toast("Connected. Here’s what to add."); domainMoved(); openFoundationsDesk(); }
       catch (err) { toast(nice(err), true); connectBtn.disabled = false; }
     });
     row.appendChild(inp); row.appendChild(connectBtn); havePanel.appendChild(row);
@@ -6166,7 +6169,7 @@ function pgOpenSettings(startRef) {
     }
     box.appendChild(el("h4", "pg-h", "On Google"));
     if (pg.key === "home") {
-      box.appendChild(el("p", "dc-modal-sub", "Your home page uses the search headline and description on the Google tab. It always shows on Google."));
+      box.appendChild(el("p", "dc-modal-sub", "Your home page uses the search headline and description on the Google tab. " + (googleWaits() ? "It shows on Google once your own domain is connected." : "It always shows on Google.")));
       if (inCard) { const go2 = el("button", "dc-modal-cancel", "Open the Google tab"); go2.type = "button"; go2.addEventListener("click", () => pcLeaveTo("search")); const acts = el("div", "pc-acts"); acts.appendChild(go2); box.appendChild(acts); }
     } else {
       const key = custom ? "page:" + slug : PG_SEO_KEY[pg.key];
@@ -9508,7 +9511,7 @@ function seoFieldsBox(key, label, showLabel) {
     const w = seoHomeWords();
     const def = seoPageDefault(key, { name: w.name, siteDescription: w.description, offeringLabel: VOCAB.label, pageTitle: label });
     const path = key.indexOf("page:") === 0 ? "/" + key.slice(5) + "/" : ({ offerings: VOCAB.path, about: "/about/", faq: "/faq/", updates: "/updates/", contact: "/contact/" })[key] || "/";
-    srpFill(prev, { name: w.name, host: seoCrumb(seoHost(), path), hostMuted: !siteLiveUrl(), title: ti.value.trim() || def.title, description: di.value.trim() || def.description });
+    srpFill(prev, { name: w.name, host: seoCrumb(srpHost(), path), hostMuted: !srpHostKnown(), title: ti.value.trim() || def.title, description: di.value.trim() || def.description });
     seoCounterInto(cntT, "title", ti.value, "Empty — Google shows “" + seoCut(def.title, SEO_TITLE_MAX) + "”");
     seoCounterInto(cntD, "description", di.value, def.description ? "Empty — Google shows “" + seoCut(def.description, 70) + "”" : "Empty — and so is your description, so add one");
     // a count sits beside the field's name; with nothing typed, the line saying what Google shows instead goes under it
@@ -9630,7 +9633,17 @@ function seoCrumb(host, path) {
   return [host].concat(segs).join(" › ");
 }
 // ── the DOM half: preview nodes, the live home preview, the setup, the task list ──
+// Builder item 309: a site hosted here with no domain of its own is at its built-in address, and its pages there ask search
+// engines to leave them out. GET /visibility says so, fresh each time the Google tab opens; before it answers, the site as
+// it loaded. Not known: nothing is said, as nothing is held back on the site then either (lib/site.ts waitsForDomain).
+function googleWaits() {
+  if (SV && typeof SV.waits_for_domain === "boolean") return SV.waits_for_domain;
+  return !!S.site && S.site.edition !== "monitor" && S.site.custom_domain === null;
+}
 function seoHost() { const u = siteLiveUrl(); return u ? u.replace(/^https?:\/\//, "").replace(/\/$/, "") : "yourdomain.com"; }
+// a Google preview's address line: a stand-in while Google has none to show, the site not live yet or waiting for a domain
+const srpHostKnown = () => !!siteLiveUrl() && !googleWaits();
+const srpHost = () => (srpHostKnown() ? seoHost() : "yourdomain.com");
 function srpBuild(id) {
   const root = el("div", "srp"); if (id) root.id = id;
   const site = el("div", "srp-site"); const fav = el("span", "srp-fav", "?"); fav.setAttribute("aria-hidden", "true");
@@ -9667,7 +9680,8 @@ function renderSearchPreview() {
   if (!$("srp")) return;
   if (!SRP_HOME) SRP_HOME = { fav: $("srpFav"), name: $("srpName"), url: $("srpUrl"), title: $("srpTitle"), desc: $("srpDesc") };
   const w = seoHomeWords();
-  srpFill(SRP_HOME, { name: w.name, host: seoHost(), hostMuted: !siteLiveUrl(), title: w.title, description: w.description });
+  srpFill(SRP_HOME, { name: w.name, host: srpHost(), hostMuted: !srpHostKnown(), title: w.title, description: w.description });
+  if ($("srpHint")) $("srpHint").textContent = googleWaits() ? "What Google will show for your home page once your own domain is connected. It changes as you type below." : "What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.";
   seoCounterInto("cnt-seo_title", "title", $("f-seo_title").value, "Empty — Google shows your business name");
   seoCounterInto("cnt-seo_description", "description", $("f-seo_description").value, w.short ? "Empty — Google shows your short description" : w.description ? "Empty — Google shows your description" : "Empty — and so is your description, so add one here");
   if (!$("seoSetup").hidden) renderSeoSetupOut();
@@ -9702,7 +9716,7 @@ function renderSeoSetupOut() {
   const replace = $("swReplace").checked;
   const title = (val("f-seo_title") && !replace) ? val("f-seo_title") : s.title;
   const description = (val("f-seo_description") && !replace) ? val("f-seo_description") : s.description;
-  srpFill(SRP_SETUP, { name: val("sw-name") || s.title, host: seoHost(), hostMuted: !siteLiveUrl(), title, description });
+  srpFill(SRP_SETUP, { name: val("sw-name") || s.title, host: srpHost(), hostMuted: !srpHostKnown(), title, description });
   const area = val("f-service_area");
   $("swArea").textContent = area ? "Where you work stays “" + area + "”." : s.service_area ? "Where you work becomes “" + s.service_area + "”." : "Add a place and your “Where you work” line is written too.";
 }
@@ -9766,6 +9780,7 @@ function seoTaskRows() {
   rows.push({ done: !draft && !n, label: draft ? "Publish your website" : "Publish your changes", href: "#publish" });
   return rows;
 }
+const allDoneWords = () => "Everything here is done. " + (googleWaits() ? "Google starts once your own domain is connected." : "Google has what it needs.");   // builder item 309
 function renderSeoTasks() {
   if (SV && Array.isArray(SV.tasks)) { renderSvTodo(); return; }   // item 124: the server's ranked list
   const host = $("seoTasks"); if (!host) return;
@@ -9773,7 +9788,7 @@ function renderSeoTasks() {
   const rows = seoTaskRows().filter((r) => !(leftRows() || LEFT_FAILED) || (r.href !== "#domain" && r.href !== "#publish"));   // builder item 809: those two are on Set up your site
   const left = rows.filter((r) => !r.done).length;
   const ptr = leftPointer(["publish", "domain"]); if (ptr) host.appendChild(ptr);
-  host.appendChild(el("p", "hint", left ? `${rows.length - left} of ${rows.length} done` : "Everything here is done. Google has what it needs."));
+  host.appendChild(el("p", "hint", left ? `${rows.length - left} of ${rows.length} done` : allDoneWords()));
   const ul = el("ul", "sv-check");
   rows.forEach((r) => {
     const li = el("li", r.done ? "done" : "");
@@ -10012,13 +10027,23 @@ function renderSvAi() {
   if (a && a.report_url) { const r = el("a", null, "See the result"); r.href = a.report_url; r.target = "_blank"; r.rel = "noopener"; actions.appendChild(r); }
   host.appendChild(actions);
 }
+// Builder item 309: said first on the Google tab while the site waits for a domain of its own, with the way to connect one
+function renderSvWait() {
+  const card = $("svWaitCard"), host = $("svWait"); if (!card || !host) return;
+  card.hidden = !googleWaits();
+  if (card.hidden || host.firstChild) return;
+  host.appendChild(el("p", null, "This site is on its built-in address for now, so search engines are asked to leave it out. Anyone with the link can still open it."));
+  const b = el("button", "pillbtn inked", "Connect your domain"); b.type = "button"; b.dataset.needs = "configure"; b.addEventListener("click", () => openFoundationsDesk({ domain: true }));
+  host.append(b, askOwner("hint", "Ask the account owner to connect it."));
+}
 async function loadSearch() {
-  renderSeoTasks();
+  renderSvWait(); renderSeoTasks();
   try {
     SV = (await api("GET", "/visibility")).data;
     SEO_CONN = SV.console.status; SV_LISTING = SV.listing.status;
   } catch (_) { SV = null; }
   if (!$("view-search").classList.contains("on")) return;
+  renderSvWait(); renderSearchPreview();   // builder item 309: the server's word on it, read just now
   loadMoveCard();   // builder items 522 and 524
   renderSvScore(); renderSvFix(); renderSvConsole(); renderSvListing(); renderSvAi(); renderSeoTasks();
   renderSvTools(); renderSvNums(); renderSvMovers();   // item 124
@@ -10053,7 +10078,8 @@ async function mountSearchCard() {
     p.appendChild(el("span", null, ok2 ? good : fix));
     card.appendChild(p);
   };
-  line(true, "Google can read your site: the sitemap, each page’s details and your business listing are built in.");   // item 95: no schema word
+  if (h.waits_for_domain === true) line(false, "", "Google starts once your own domain is connected. Until then, search engines are asked to leave this site out.");   // builder item 309
+  else line(true, "Google can read your site: the sitemap, each page’s details and your business listing are built in.");   // item 95: no schema word
   // the not-yet case is a task above (with the door); the sentence speaks when it is true
   if (h.seo_fields.title && h.seo_fields.description) line(true, "Your search headline and description are set.");
   // This reads presence_settings.google_site_verification (routes/search.ts:41) —
@@ -10492,7 +10518,7 @@ function renderSvTools() {
     verification: t.verification && t.verification.google ? (t.verification.bing ? "Google and Bing saved" : "Google code saved") : t.verification && t.verification.bing ? "Bing code saved" : "None added",
     sitemap: t.sitemap ? "Made for you" : "After you publish",
     llms: !ready ? "Coming soon" : t.llms && t.llms.set ? "Written for AI tools" : "Not written yet",
-    hide: !ready ? "Coming soon" : hidden ? "On: hidden from search" : "Off: Google can list it",
+    hide: !ready ? "Coming soon" : hidden ? "On: hidden from search" : googleWaits() ? "Off: no domain yet" : "Off: Google can list it",   // builder item 309
   };
   host.innerHTML = "";
   SV_TOOLS.forEach(([k, label, ic]) => {
@@ -10520,7 +10546,7 @@ function svOpenTool(k) {
     const d = svDialog("Sitemap", "A list of every page Google can show, made for you each time you publish.");
     if (t.sitemap) {
       const p = el("p"); const a = el("a", null, "Open the sitemap"); a.href = t.sitemap; a.target = "_blank"; a.rel = "noopener"; p.append(a, document.createTextNode(" · " + t.sitemap.replace(/^https?:\/\//, ""))); d.body.appendChild(p);
-      d.body.appendChild(el("p", "hint", "Pages you hide from Google (each page’s settings on the Pages tab) are left out of it. Google finds it on its own; Search Console shows when it last read it."));
+      d.body.appendChild(el("p", "hint", "Pages you hide from Google (each page’s settings on the Pages tab) are left out of it. " + (googleWaits() ? "Google is told about it once your own domain is connected." : "Google finds it on its own; Search Console shows when it last read it.")));
     } else d.body.appendChild(el("p", "hint", "Your sitemap is made when you publish. Publish the site and it will be here."));
     return;
   }
@@ -10556,7 +10582,7 @@ function svOpenTool(k) {
     d.body.appendChild(el("p", "hint", "It takes effect when you publish. To hide one page only, use that page’s settings on the Pages tab."));
     cb.addEventListener("change", async () => {
       const now = cb.checked;
-      try { await settingsPut({ search_hidden: now }); toast(now ? "Hidden from search when you publish." : "Search engines can list it again when you publish."); scheduleChangesRefresh(); loadSearch(); }
+      try { await settingsPut({ search_hidden: now }); toast(now ? "Hidden from search when you publish." : googleWaits() ? "No longer hidden. Google starts once your own domain is connected." : "Search engines can list it again when you publish."); scheduleChangesRefresh(); loadSearch(); }
       catch (err) { cb.checked = !now; toast(nice(err), true); }
     });
   }
@@ -10806,7 +10832,7 @@ function renderSvTodo() {
   }
   host.appendChild(top);
   const ptr = leftPointer(["publish", "domain"]); if (ptr) host.appendChild(ptr);
-  if (!open.length) host.appendChild(el("p", "hint", "Everything here is done. Google has what it needs."));
+  if (!open.length) host.appendChild(el("p", "hint", allDoneWords()));
   const ul = el("ul", "sv-todo");
   open.filter((t) => SV_TODO.show === "all" || t.priority === SV_TODO.show).concat(SV_TODO.done ? done : []).forEach((t) => {
     const li = el("li", t.done ? "done" : ""); li.dataset.task = t.key;

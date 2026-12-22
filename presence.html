@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/shell.css">
 <script src="/shell.js" defer></script>
 <script src="/fresh-code.js?v=191" defer></script>
-<link rel="stylesheet" href="/presence.css?v=3" data-inline>
+<link rel="stylesheet" href="/presence.css?v=4" data-inline>
 </head>
 <body>
 
@@ -261,6 +261,8 @@
       <section class="view" id="view-search">
         <h1 class="doc" role="heading" aria-level="2">Google</h1>
         <p class="docsub">How people find you on Google and in AI answers, and what would help. Checking and connecting never change your website.</p>
+        <!-- builder item 309: a site with no domain of its own is kept out of search until one is connected (renderSvWait) -->
+        <section class="sv-card sv-wide" aria-labelledby="svWaitH" id="svWaitCard" hidden><h3 id="svWaitH">Google starts once your own domain is connected</h3><div id="svWait"></div></section>
         <!-- builder items 522 and 524: a site moving here from its old website, the move's steps in order -->
         <section class="sv-card sv-wide mv-card" aria-labelledby="mvH" id="mvCard" hidden><div class="sv-head"><h3 id="mvH">Moving over</h3><span class="sv-headn" id="mvN"></span></div><div id="mvBody"></div></section>
         <section class="sv-card sv-phrases" aria-labelledby="svPhrasesH" id="svPhrasesCard" hidden><div class="sv-head"><h3 id="svPhrasesH">What people type to find you</h3><span class="sv-headn" id="svPhrasesN"></span></div><div id="svPhrases"></div></section>
@@ -296,7 +298,7 @@
             <p class="srp-title" id="srpTitle"></p>
             <p class="srp-desc" id="srpDesc"></p>
           </div>
-          <div class="hint">What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.</div>
+          <div class="hint" id="srpHint">What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.</div>
           <button type="button" class="quietact" id="btnSeoSetup" style="margin-top:8px;color:var(--plum);font-weight:600;background:none;border:0;padding:0;cursor:pointer;font:inherit;font-size:12.5px">Set it up in three questions</button>
         </div>
         <div class="seo-setup" id="seoSetup" hidden>
