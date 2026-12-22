@@ -453,7 +453,7 @@ const SAM = { form_id: 'contact', name: 'Sam', email: 'sam@visitor.example', det
   ok('…filled in, it is taken', (await post({ ...SAM, source_page: '/about-us/' })).status === 200 && kept().length === 2);
 
   // whose people are told, when the draft has moved on
-  const told = async (draft) => { await world({ versions: [two()], ...draft }); await post({ ...FROM_PARTY, guests: '12' }); await post({ ...SAM, room: 'Garden' }); await settled(); return to(); };
+  const told = async (draft) => { await world({ versions: [two()], ...draft }); await post({ ...FROM_PARTY, guests: '12' }); await settled(); await post({ ...SAM, room: 'Garden' }); await settled(); return to(); };   // one alert out before the next
   const say = (f, who) => ({ ...f, notify: [who] });
   ok('its alerts go where the owner says now, on each page', (await told({ blocks: [say(HOME, 'home.now@shop.example')], pages: [party([say(PARTY, 'party.now@shop.example')])] })) === JSON.stringify(['party.now@shop.example', 'home.now@shop.example']), to());
   ok('…on a page whose address changed in the draft, too', (await told({ blocks: [say(HOME, 'home.now@shop.example')], pages: [party([say(PARTY, 'party.now@shop.example')], 'events')] })) === JSON.stringify(['party.now@shop.example', 'home.now@shop.example']), to());
