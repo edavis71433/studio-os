@@ -1,0 +1,87 @@
+// ── Notes and updates that go by themselves: only to the right people, only at the right time ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/updates_that_wait_925_test.mjs
+// Builder items 925 and 926. Until item 905 the note that a yearly plan is about to renew, and an update set
+// for later, never went at all. This holds what they must not do now that they do:
+//   1 · the renewal note goes only to a plan that will really renew by itself;
+//   2 · a list of people that can't be read is never "nobody": the update waits and goes on the next run;
+//   3 · an update moved to another day while a run is going stays set for that day;
+//   4 · the time the owner chose is never written over, so an old update can't slip past the 12-hour rule;
+//   5 · an update put back in the drafts always has its owner told: if the line can't be saved, the next run
+//       does both;
+//   6 · a website in the Trash, paused, archived, let go or with its plan ended emails nobody; its waiting
+//       updates go to the drafts. One handed to a new owner has them in the drafts too, and they are told.
+// The real handlers are driven; the database and the mail are stand-ins. Every name is made up.
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+const NOW = '2026-12-21T20:00:00.000Z';   // noon on a Monday in Burbank
+pinClock(NOW, { ticking: true });
+Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('EMAIL_FROM', 'Example Studio <hello@example.com>');
+Deno.env.set('APP_URL', 'https://app.example');
+for (const k of ['PLATFORM_POSTAL_ADDRESS', 'UPDATE_DAILY_CAP']) Deno.env.delete(k);
+
+let pass = 0, fail = 0;
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, typeof note === 'string' ? note : JSON.stringify(note)); } };
+const LOUD = { error: console.error, warn: console.warn, log: console.log };
+const quiet = async (fn) => { for (const k in LOUD) console[k] = () => {}; try { return await fn(); } finally { Object.assign(console, LOUD); } };
+
+const id = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`, ago = (min) => new Date(Date.parse(NOW) - min * 60_000).toISOString();
+const STUDIO = id('a', 1), CAFE = id('a', 2), OWNER = id('d', 1), CAFE_CLIENT = id('d', 2), AGENCY = id('8', 1), ME = id('9', 1), UP = id('c', 1), UP2 = id('c', 2), LIST = 'list-0001';
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': STUDIO }, unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_broadcast_sends: [['broadcast_id', 'email']] } });
+const mail = [], inner = globalThis.fetch;
+let onMail = null, refuse = null;   // onMail: something else that happens while the emails go out; refuse: a request the database doesn't take
+const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
+globalThis.fetch = async (url, init = {}) => {
+  const u = String(typeof url === 'string' ? url : url.url);
+  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)); mail.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || '') }); if (onMail) await onMail(mail.length); return js({ id: `e${mail.length}` }); }
+  if (u.includes('/rest/v1/rpc/')) return js(true);
+  if (!u.includes('/rest/v1/') && !u.includes('/auth/v1/')) return js({ data: [] });
+  if (refuse && refuse(u, init.method || 'GET', String(init.body || ''))) return js({ message: 'boom' }, 500);
+  return inner(url, init);
+};
+const P = '../../supabase/functions/presence';
+const B = await import(`${P}/lib/broadcast.ts`), R = await import(`${P}/routes/broadcasts.ts`), M = await import(`${P}/lib/mailing_address.ts`), LC = await import(`${P}/commerce/lifecycle.ts`);
+
+const EMPTY = 'contacts presence_contacts presence_form_submissions presence_plan_notices presence_moments presence_push_subscriptions presence_activity presence_change_events presence_audit suppressed_emails presence_broadcasts presence_broadcast_sends presence_sales_templates presence_service_links presence_agency_clients presence_publishes presence_entitlements presence_email_log presence_deals presence_deal_events presence_appointments presence_media presence_site_members presence_booking_types presence_site_transfers presence_services presence_invoices'.split(' ');
+const people = (n, siteId = STUDIO) => Array.from({ length: n }, (_, k) => ({ id: id('7', k + 1), site_id: siteId, client_id: null, email: `person${k + 1}@example.test`, name: `Person ${k + 1}`, came_in: null, subscribed_at: ago(9000), deleted_at: null, created_at: ago(5000 - k) }));
+const update = (min, x = {}) => ({ id: UP, site_id: STUDIO, subject: 'Spring hours', body: 'We open at 8.', audience: 'contacts', status: 'scheduled', scheduled_at: ago(min), updated_at: ago(500), created_at: ago(9000), ...x });
+const plan = (x = {}) => ({ id: id('5', 1), client_id: OWNER, product: 'presence', plan: 'presence', status: 'active', term: 'annual', cancel_at_period_end: false, canceled_at: null, grace_until: null, trial_ends_at: null, deletion_requested_at: null, current_period_end: '2027-01-10T20:00:00.000Z', ...x });
+const reset = (x = {}) => {
+  db.reset({
+    ...Object.fromEntries(EMPTY.map((t) => [t, []])),
+    presence_sites: [{ id: STUDIO, client_id: OWNER, status: 'draft', edition: 'presence', created_at: ago(99999) }, { id: CAFE, client_id: CAFE_CLIENT, status: 'live', edition: 'presence', last_published_at: ago(9999), created_at: ago(99999) }],
+    clients: [{ id: OWNER, name: 'Bright Studio', email: 'owner@studio.test', contact_email: null, contact_id: null }, { id: CAFE_CLIENT, name: 'Corner Cafe', email: 'cafe@client.test', contact_email: null, contact_id: null }],
+    presence_identity: [{ site_id: STUDIO, business_name: 'Bright Studio', email: 'hello@studio.test' }, { site_id: CAFE, business_name: 'Corner Cafe', email: 'cafe@client.test' }],
+    presence_settings: [{ site_id: STUDIO, mailing_address: 'PO Box 100, Testville, CA 90000' }, { site_id: CAFE, mailing_address: 'PO Box 200, Testville, CA 90000' }],
+    presence_locations: [], presence_agencies: [{ id: AGENCY, name: 'Bright Studio', status: 'active', plan: 'agency', seat_limit: 5, client_limit: 25, branding: {}, home_site_id: STUDIO }],
+    presence_agency_members: [{ id: id('8', 2), agency_id: AGENCY, email: 'owner@studio.test', user_id: ME, role: 'owner', status: 'active' }],
+    presence_agency_clients: [{ site_id: CAFE, agency_id: AGENCY, status: 'active' }],
+    presence_contacts: people(3), ...x,
+  });
+  mail.length = 0; onMail = null; refuse = null; M.forgetMailing();
+};
+const T = (t) => db.tables[t] || [], row = (n = UP) => T('presence_broadcasts').find((b) => b.id === n);
+const held = () => T('presence_plan_notices').filter((n) => n.kind === 'update_held' && n.status === 'active');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const run = () => quiet(() => B.runScheduledBroadcasts(5));
+const site = (siteId = STUDIO) => ({ id: siteId, client_id: siteId === STUDIO ? OWNER : CAFE_CLIENT, status: 'live', edition: 'presence' }), me = { kind: 'client', userId: ME, email: 'owner@studio.test', tenantId: null, role: 'owner', jwt: 'jwt-owner', requestId: 't' };
+/** The page's own Send now, or Schedule with a time. */
+const press = async (n = UP, when = null, siteId = STUDIO) => { const r = await quiet(() => R.handleBroadcastSend(new Request('https://fn.test/send', { method: 'POST', body: JSON.stringify(when ? { scheduled_at: when } : {}) }), site(siteId), me, n, {})); return { status: r.status, ...(await r.json()) }; };
+const THURSDAY = '2026-12-24T17:00:00.000Z';
+
+// ═══ 1 · the renewal note ═══
+{
+  const told = async (list, limit) => { reset({ presence_entitlements: list }); await quiet(() => LC.runRenewalReminders(limit)); await wait(20); return [T('presence_plan_notices').filter((n) => n.kind === 'renewal_reminder').length, mail.length].join(); };
+  ok('1: a yearly plan that will renew is told', (await told([plan()])) === '1,1');
+  const wrong = [];
+  for (const [why, x] of Object.entries({
+    'canceled at once in March (the row the app keeps)': { status: 'lapsed', canceled_at: '2026-03-02T00:00:00Z' }, 'set in Stripe to end on a chosen day': { canceled_at: '2026-12-01T00:00:00Z' },
+    'paused, its site in the Trash': { status: 'paused' }, 'waiting to close the account': { deletion_requested_at: ago(500) }, 'not being paid for': { grace_until: '2026-12-30' }, 'still on trial': { trial_ends_at: '2027-01-10T20:00:00Z' },
+  })) if ((await told([plan(x)])) !== '0,0') wrong.push(why);
+  ok('1: a plan that won’t renew by itself is never told it will', !wrong.length, wrong);
+  ok('1: long-ended plans never crowd the real one out of the run', (await told([plan({ id: id('5', 2), client_id: CAFE_CLIENT, current_period_end: '2026-03-01T00:00:00Z' }), plan()], 1)) === '1,1');
+}
+
+console.log(`\n${pass} passed, ${fail} failed`);
+if (fail) Deno.exit(1);

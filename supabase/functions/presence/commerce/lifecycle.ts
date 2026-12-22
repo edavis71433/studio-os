@@ -2048,8 +2048,10 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
 export async function runRenewalReminders(limit = 50): Promise<{ reminded: number }> {
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
-  // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told
-  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&limit=${limit}`);
+  // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told.
+  // Builder item 926: only a plan that will renew by itself. One canceled at once, or set in Stripe to end on a chosen day,
+  // keeps its old end date and was told it renews; so was one paused, unpaid, on trial or waiting to close its account.
+  const q = await svc(`presence_entitlements?product=eq.presence&status=eq.active&term=eq.annual&cancel_at_period_end=eq.false&canceled_at=is.null&grace_until=is.null&trial_ends_at=is.null&deletion_requested_at=is.null&current_period_end=gte.${encodeURIComponent(nowIso)}&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&order=current_period_end.asc&limit=${limit}`);
   let reminded = 0;
   for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; term: string; cancel_at_period_end: boolean; current_period_end: string }>) {
     const win = renewalReminderWindow(e, nowIso);
