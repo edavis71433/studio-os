@@ -4174,7 +4174,7 @@ function laterPhotos(use) {
   LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
 }
 function takePhotos(list) {
-  S.media = list || [];
+  S.media = Array.isArray(list) ? list : [];
   if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
 }
 async function loadMedia() {
