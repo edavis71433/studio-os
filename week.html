@@ -161,7 +161,7 @@ function trouble(){
 }
 async function load(soft){
   const gen=++REQ_SEQ;
-  let r;try{r=await api('/agency/week?today='+localYmd());}catch(_){r={ok:false,status:0,body:{}};}
+  let r;try{r=await api('/agency/week?today='+localYmd()+'&tzo='+new Date().getTimezoneOffset());}catch(_){r={ok:false,status:0,body:{}};}
   if(gen!==REQ_SEQ)return;
   if(!r.ok){
     if(soft&&LOADED_AT){toast('Couldn’t refresh just now.',true);return;}

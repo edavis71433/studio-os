@@ -15,8 +15,14 @@
 //   • open-ended is allowed (only-from, or only-until, or neither = always show)
 //   • an incoherent window (from > until) is REJECTED → treated as hidden (fail
 //     safe: a fat-fingered schedule shows nothing rather than showing forever)
+//   • builder item 851: a whole day is the day in the BUSINESS'S OWN time zone. The editor saves whole
+//     days, kept as London's start or end of that day (below); read as they stood, a section "until"
+//     today came down at 4 PM in Burbank, and one "from" tomorrow went up then. Every caller that knows
+//     the site passes its zone (siteZone); an exact time is itself in any zone
 // Comparison is plain lexicographic string compare — safe because every bound is
 // normalized here to a canonical UTC ISO instant, and snapshot.created_at is too.
+
+import { wallToUtc } from './zoned_time.ts';
 
 export interface ContentWindow { show_from?: string; show_until?: string }
 
@@ -64,13 +70,30 @@ export function parseWindow(raw: unknown): ContentWindow | undefined {
   return (out.show_from || out.show_until) ? out : undefined;
 }
 
+/** The zone a site's days are in: its main location's, Pacific when it has none. Pure. */
+export function siteZone(locations: unknown): string {
+  const loc = Array.isArray(locations) ? locations[0] as { timezone?: unknown } | null : null;
+  return String(loc?.timezone || '').trim() || 'America/Los_Angeles';
+}
+const WHOLE_DAY = { from: /^(\d{4}-\d{2}-\d{2})T00:00:00\.000Z$/, until: /^(\d{4}-\d{2}-\d{2})T23:59:59\.999Z$/ };
+/** Builder item 851: the moment a stored bound means. A whole day, as normalizeWindowBound keeps one, starts or ends at
+ *  midnight in `tz`; anything else, or no zone, is the moment as it stands. Pure. */
+export function boundAt(bound: string | null | undefined, edge: 'from' | 'until', tz?: string): string | undefined {
+  if (!bound || !tz) return bound || undefined;
+  const day = WHOLE_DAY[edge].exec(bound)?.[1];
+  if (!day) return bound;
+  if (edge === 'until') return dayEndIn(day, tz);
+  const [y, m, d] = day.split('-').map(Number);
+  return dayEndIn(new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10), tz);   // the day before ends as this one starts
+}
+
 /** Is this item visible at instant `nowIso`?  from ≤ now < until (open-ended
  *  allowed; from > until rejected → hidden). `nowIso` and the item's bounds must
  *  be canonical ISO instants (parseWindow guarantees the bounds). Pure. */
-export function isVisibleNow(item: { show_from?: string | null; show_until?: string | null } | null | undefined, nowIso: string): boolean {
+export function isVisibleNow(item: { show_from?: string | null; show_until?: string | null } | null | undefined, nowIso: string, tz?: string): boolean {
   if (!item) return true;
-  const from = item.show_from || undefined;
-  const until = item.show_until || undefined;
+  const from = boundAt(item.show_from, 'from', tz);
+  const until = boundAt(item.show_until, 'until', tz);
   if (from && until && from > until) return false;   // incoherent → hidden (fail safe)
   if (from && nowIso < from) return false;            // not yet
   if (until && nowIso >= until) return false;          // expired (until is exclusive)
@@ -79,27 +102,27 @@ export function isVisibleNow(item: { show_from?: string | null; show_until?: str
 
 /** Does the item's visibility differ between two instants? (True only when a
  *  show_from/show_until boundary lies between them.) Pure. */
-export function visibilityChanged(item: { show_from?: string | null; show_until?: string | null }, aIso: string, bIso: string): boolean {
-  return isVisibleNow(item, aIso) !== isVisibleNow(item, bIso);
+export function visibilityChanged(item: { show_from?: string | null; show_until?: string | null }, aIso: string, bIso: string, tz?: string): boolean {
+  return isVisibleNow(item, aIso, tz) !== isVisibleNow(item, bIso, tz);
 }
 
 /** Does any windowed section in a live snapshot's block list flip visibility
  *  between the time the live bytes were rendered (`liveIso`) and now (`nowIso`)?
  *  When true, the live site is stale and the boundary-republish sweep re-emits it.
  *  Ignores sections without a window (they never flip). Pure. */
-export function blocksNeedRewindow(blocks: unknown, liveIso: string, nowIso: string): boolean {
+export function blocksNeedRewindow(blocks: unknown, liveIso: string, nowIso: string, tz?: string): boolean {
   if (!Array.isArray(blocks)) return false;
   return blocks.some((b) => b && typeof b === 'object'
-    && (((b as any).show_from || (b as any).show_until) && visibilityChanged(b as any, liveIso, nowIso)
-      || eventDays(b).some((until) => visibilityChanged({ show_until: until }, liveIso, nowIso))));
+    && (((b as any).show_from || (b as any).show_until) && visibilityChanged(b as any, liveIso, nowIso, tz)
+      || eventDays(b, tz).some((until) => visibilityChanged({ show_until: until }, liveIso, nowIso))));
 }
 
 /** Item 299: an Events section's days, each as the instant its event comes off the site (the end of
- *  that date, lib/site_blocks.ts eventPassed draws by the same instant). Pure. */
-export function eventDays(b: unknown): string[] {
+ *  that date in the business's zone, lib/site_blocks.ts eventPassed draws by the same instant). Pure. */
+export function eventDays(b: unknown, tz?: string): string[] {
   if (!b || typeof b !== 'object' || (b as any).type !== 'events') return [];
   const items = Array.isArray((b as any).items) ? (b as any).items : [];
-  return items.map((it: any) => String(it?.date || '')).filter((d: string) => DATE_RE.test(d)).map((d: string) => `${d}T23:59:59.999Z`);
+  return items.map((it: any) => String(it?.date || '')).filter((d: string) => DATE_RE.test(d)).map((d: string) => boundAt(`${d}T23:59:59.999Z`, 'until', tz)!);
 }
 
 /** Every section a snapshot's settings can put on the site: the home page's and each of
@@ -121,38 +144,28 @@ export function windowedBlocks(settings: unknown, locations?: unknown): unknown[
 export function specialDateEnds(locations: unknown): Array<{ show_until: string }> {
   const loc = Array.isArray(locations) ? locations[0] as { timezone?: string; holiday_exceptions?: unknown } : null;
   const list = loc && Array.isArray(loc.holiday_exceptions) ? loc.holiday_exceptions as Array<{ date?: string }> : [];
-  const tz = String(loc?.timezone || '').trim() || 'America/Los_Angeles';
+  const tz = siteZone(locations);
   return list.map((e) => String(e?.date || '')).filter((d) => DATE_RE.test(d)).map((d) => ({ show_until: dayEndIn(d, tz) }));
 }
 /** The instant a local date ends (its next midnight) in a time zone, as an ISO instant; a zone the clock
  *  doesn't know counts as UTC. Pure. */
 export function dayEndIn(ymd: string, tz: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
-  const wall = Date.UTC(y, m - 1, d + 1);
-  const offset = (t: number): number => {
-    try {
-      const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(t));
-      const g = (k: string) => Number(p.find((x) => x.type === k)?.value);
-      return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - t;
-    } catch { return 0; }
-  };
-  let t = wall - offset(wall);
-  t = wall - offset(t);   // once more, for a day the clocks change
-  return new Date(t).toISOString();
+  return new Date(wallToUtc(Date.UTC(y, m - 1, d + 1), tz)).toISOString();   // it keeps each zone's clock: a page asks for each event's day three times over
 }
 
 /** The next instant after `afterIso` at which any of these sections appears or comes down,
  *  or null when none ever will. A window that starts after it ends never shows, so it has
  *  no such instant. The sweep stores this at each site and reads the site again only once
  *  it has passed (item 90). Pure. */
-export function nextWindowBoundary(blocks: unknown, afterIso: string): string | null {
+export function nextWindowBoundary(blocks: unknown, afterIso: string, tz?: string): string | null {
   if (!Array.isArray(blocks)) return null;
   let next: string | null = null;
   for (const b of blocks) {
     if (!b || typeof b !== 'object') continue;
-    const from = (b as any).show_from || undefined, until = (b as any).show_until || undefined;
+    const from = boundAt((b as any).show_from, 'from', tz), until = boundAt((b as any).show_until, 'until', tz);
     if (from && until && from > until) continue;
-    for (const at of [from, until, ...eventDays(b)]) if (at && at > afterIso && (!next || at < next)) next = at;
+    for (const at of [from, until, ...eventDays(b, tz)]) if (at && at > afterIso && (!next || at < next)) next = at;
   }
   return next;
 }

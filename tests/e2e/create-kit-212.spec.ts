@@ -284,6 +284,10 @@ test.describe('+ Create: who gets it, and how it loads', () => {
     await page.goto('/agency.html#create:site');
     await expect(page).toHaveURL(/\/sites\.html/);
     await settled(page);
+    // Home opens first and finishes its reads (builder item 846). Opened fresh on this link, it moved itself on to Broadcasts
+    // with reads still going in 9 of 10 runs, and on Dec 21 one of them got past every answer here and turned main's run red
+    await page.goto('/agency.html');
+    await settled(page);
     await page.goto('/agency.html#create:update');
     await expect(page).toHaveURL(/\/broadcasts\.html/);
     await settled(page);
