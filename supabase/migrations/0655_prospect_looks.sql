@@ -1,4 +1,12 @@
--- rollback: alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views; alter table public.presence_deal_tasks drop column if exists prospect_id; alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason; (the kind 'pack_looked' may stay on the notices' list: it holds nothing on its own)
+-- ROLLBACK (only if ever needed). Put the old server back first: run deploy.yml from the release before sales
+-- items 253, 255 and 354, check it is live, and only then:
+--   alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views;
+--   alter table public.presence_deal_tasks drop column if exists prospect_id;
+--   alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason;
+-- (the kind 'pack_looked' may stay on the notices' list: it holds nothing on its own.) Take its number out of the
+-- ledger too, or a later release goes out thinking the columns are there:
+--   delete from public.presence_change_ledger where number = 655;
+--
 -- Sales items 255 and 253 (Dec 21 2026): the Prospects page.
 --   site_reason     why a prospect's website needs work, so the list says "Not made for phones"
 --                   and never a number;
