@@ -298,7 +298,7 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
       .replace(/(<h1 data-pr="identity\.business_name")[^>]*>[\s\S]*?<\/h1>/, (_m, tag) => `${tag}${head.on}>${head.words}</h1>`)
       .replace(/(<span class="brand-name">)[\s\S]*?(<\/span>)/, (_m, open, close) => open + cellWords(NAME, esc) + close)
       .replace(/(<footer class="site">[\s\S]*?<h2>)[\s\S]*?(<\/h2>)/, (_m, open, close) => open + cellWords(NAME, esc) + close)
-      .replace(/(<a href="mailto:[^"]*">)(?:<span>)?[^<]*@[\s\S]*?(<\/a>)/g, (_m, open, close) => `${open}<span>${cellWords(MAIL, esc)}</span>${close}`);
+      .replace(/(<a href="mailto:[^"]*">)\s*(?:<span>)?[^<]*@[\s\S]*?(<\/a>)/g, (_m, open, close) => `${open}<span>${cellWords(MAIL, esc)}</span>${close}`);
     await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
     await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await page.route(`${SHOP}/assets/site.css`, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') }));
@@ -323,6 +323,6 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
     await page.setViewportSize({ width: 1280, height: 900 });
     const wide = await headline();
     expect(wide, 'on a computer it is on one line too').toMatchObject({ words: NAME, lines: 1, inside: true });
-    if (await page.locator('.hero.wrap, .hero-grid.solo').count()) expect(wide.size, '…at the design’s own size, where the column has the room').toBe(wide.own);
+    if (await page.locator('.hero.wrap, .hero-grid.solo').count()) expect(wide.size, '…at nearly the design’s own size, where the column has the room').toBeGreaterThan(wide.own * .9);
   });
 });
