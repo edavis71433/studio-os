@@ -12,7 +12,7 @@
    anywhere, and nothing in the head holds up the first paint (page_speed_test):
        <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script><script>…the page…</script>
    shell.js (deferred in the head: the menu, the bell, search) runs after it and
-   uses it too. Nothing here
+   uses it too. Nothing here but the rule for a date typed by hand
    touches the page until it is called; the toast and the dialogs wait for
    <body> if a page asks before it exists. Styles live in shell.css. */
 (function () {
@@ -636,6 +636,49 @@
     }
     return t.replace(BIZ_RE, biz || 'your business');
   }
+
+  // ── A date typed by hand (builder items 854 and 872) ─────────────────────────
+  // A browser sends "change" at each digit, so 12242026 passes through the years 0002, 0020 and 0202, and typing
+  // over a day passes through other days: a box that acts by itself (the editor's Until, a call back on Prospects)
+  // saved the wrong one, or was drawn again under the digits still to come. On every page with this file a day
+  // being typed counts once: when the typing stops, or the box is left, or Enter is pressed. Two digits mean this
+  // century ("26" is 2026); any other unfinished year goes back to the year the box had. A day picked in the
+  // calendar counts at once, as before.
+  var typedIn = null, lastDay = '', typedNews = false, typedStop = 0;   // lastDay: the last whole day in the box
+  function wholeYear(day) { return !day || /^[1-9]\d{3}-/.test(day); }   // an emptied box has no year to wait for
+  function typing(t) { if (typedIn !== t) { if (typedIn) dayTyped(true); typedIn = t; lastDay = wholeYear(t.value) ? t.value : ''; typedNews = false; } }
+  function dayTyped(over) {
+    var t = typedIn, day = t.value;
+    clearTimeout(typedStop);
+    if (!wholeYear(day)) {
+      if (!over) return;
+      var two = /^00[1-9]\d-/.test(day);
+      t.value = two ? '20' + day.slice(2) : lastDay;
+      typedNews = typedNews || two;
+      t.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { yearDone: true }));   // the special dates form listens to this one
+    }
+    typedIn = null;
+    if (typedNews) t.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function dayLeft(e) { if (typedIn && (e.type === 'submit' ? typedIn.form : typedIn) === e.target) dayTyped(true); }
+  function watchDays(page) {
+    page.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (t.type !== 'date' || e.metaKey || e.ctrlKey || e.altKey || !/^(\d|Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key)) return;
+      typing(t);
+      clearTimeout(typedStop); typedStop = setTimeout(dayTyped, 700);
+    }, true);
+    page.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.type !== 'date' || (t !== typedIn && wholeYear(t.value))) return;
+      typing(t); e.stopImmediatePropagation();
+      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; }
+    }, true);
+    page.addEventListener('keydown', function (e) { if (e.key === 'Enter') dayLeft(e); });   // after the page's own keys, before its form is sent
+    page.addEventListener('focusout', dayLeft);
+    page.addEventListener('submit', dayLeft, true);
+  }
+  if (window.document) watchDays(window.document);   // the quick tests load this file with no page
 
   window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase };
   window.ddsFillIn = fillIn;   // sales item 203

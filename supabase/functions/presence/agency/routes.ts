@@ -4,6 +4,8 @@
 // per-site engines / read EXISTING rows. Nothing here has a power that a
 // single-site route lacks; nothing bypasses client ownership (drafts and
 // plans still wait on the client; publishing runs the one frozen pipeline).
+import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   // builder item 761: the router forgets them without loading this file
+export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages, svcCount } from '../lib/db.ts';
@@ -53,13 +55,8 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { runEvidence } from '../evidence/engine.ts';
-import { runJudgment } from '../judgment/engine.ts';
-import { runRecommendation } from '../recommendation/engine.ts';
-import { runMoments } from '../moments/engine.ts';
-import { runGrowthCoach } from '../coach/engine.ts';
-import { runReview } from '../reviewer/engine.ts';
-import { runBrandReview } from '../guardian/engine.ts';
+import { partLost } from '../lib/part_lost.ts';
+import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -205,7 +202,6 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
 // within GATHER_SHARE_MS share one gather. The result is only ever read, never
 // changed; any agency write forgets it, and a failed gather isn't kept.
 export const GATHER_SHARE_MS = 2_000;
-const gathers = new Map<string, { at: number; p: Promise<PortfolioInput> }>();
 export function sharedGather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
   const hit = gathers.get(agencyId);
   if (hit && Date.now() - hit.at < GATHER_SHARE_MS) return hit.p;
@@ -214,10 +210,6 @@ export function sharedGather(agencyId: string, nowIso: string): Promise<Portfoli
   p.catch(() => { if (gathers.get(agencyId)?.p === p) gathers.delete(agencyId); });
   return p;
 }
-/** The Nov 30 speed test: every kept Needs-you run and shared gather in this worker, forgotten
- *  after any write it answers (index.ts), whoever made it: the list reads many tables, and a
- *  visitor's enquiry or a client's publish changes it as surely as the studio's own writes do. */
-export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); needsTotals.clear(); }   // Dec 21: the kept count too, or the bell counted a site moved to the Trash for up to 30 minutes
 /** Forget what this agency's reads are sharing — after any write. */
 export function forgetAgencyReads(agencyId: string): void {
   gathers.delete(agencyId);
@@ -1380,25 +1372,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 // kept run (forgetKeptNeeds, from index.ts): a change made here shows at once, one made through
 // another worker or by the clock within the minute, and a page that just changed something asks
 // with ?fresh=1. What the list says is unchanged; only how often it is worked out.
-export const NEEDS_TOTAL_TTL_MS = 60_000;
-export const NEEDS_TOTAL_KEEP_MS = 30 * 60_000;
 export const NEEDS_SHARE_MS = 2_000;
 export const NEEDS_KEEP_MS = 60_000;
-const needsTotals = new Map<string, { at: number; total: number }>();
-const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
-/** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
- *  doesn't see (a Designer's Home has no money or deal rows). Builder 806 (round ten): and per reader, since the
- *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
-const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
-/** The kept total for a page boot — never computed here. Null when none is kept. */
-/** The count kept for the next page boot, as the route keeps it after each run (a seam for tests/presence/home_trash_nag_test.mjs). */
-export function keepNeedsTotal(agencyId: string, role: AgencyRole | string | null | undefined, reader: string, total: number): void { needsTotals.set(needsKey(agencyId, role, reader), { at: Date.now(), total: Number(total) || 0 }); }
-export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
-  const hit = needsTotals.get(needsKey(agencyId, role, reader));
-  if (!hit) return null;
-  const age = Date.now() - hit.at;
-  return age > NEEDS_TOTAL_KEEP_MS ? null : { total: hit.total, fresh: age < NEEDS_TOTAL_TTL_MS };
-}
 /** Builder 812 (round ten): the studio's open invoices that never went out: no pay link, no first-sent day, no
  *  earlier link (lib/money_state.ts invoiceNotSent decides; the filter only narrows the read). Oldest first, 200 at
  *  most: past that the list is long enough to say so another way. Null when it can't be read, so the list says it
@@ -1450,7 +1425,7 @@ export async function readNextJobs(siteId: string, today: string, nowIso: string
       // the plan a proposal set and its total, as the deal's own read gives them (routes/sales.ts)
       const props2 = p.map((x) => { const li = linesWithPlan(x); return { ...x, line_items: li, total_cents: proposalTotals(li).total_cents, plan: acceptedValueCents(li).plan }; });
       // care_active null: not read here, so the rule never says "set up monthly care" from it; a null job is no row
-      const step = nextStep({ deal: d, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
+      const step = nextStep({ deal: d, now: nowIso, proposals: props2, contracts: c.map((k) => (k.status === 'draft' ? { ...k, waits: agreementWaitsFor(p, k) } : k.status === 'signed' ? { ...k, body: '', ...bodyOf.get(String(k.id)) } : k)),
         invoices: (invs.get(id) || []).map((v) => ({ ...v, not_sent: notSent(v) })), care_active: null, today });
       if (!step || step.state !== 'todo' || !NEXT_JOB_KEYS.has(step.key)) continue;
       if (step.key === 'build:start' && !c.some((k) => k.status === 'signed') && String(d.updated_at || '') < monthAgo) continue;   // an old win never made a customer stays on Pipeline
@@ -1754,6 +1729,12 @@ const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);  
  *  publish runs the frozen pipeline whose history restores in one step. */
 async function runBulk(action: string, ids: string[], principal: Principal): Promise<Array<{ site_id: string; ok: boolean; note: string }>> {
   const sites = await loadSites(ids);
+  // Builder item 761: an engine loads when its action is asked for, since no page of the studio's needs one. One that can't
+  // load costs this action alone: each site says so in plain words, and it is written once, where a crash is.
+  let lost: Promise<null> | null = null;
+  const engine = async <M>(load: Promise<M>): Promise<M> => {
+    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error('This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.'); }
+  };
   // the client names the scope carries (one batched read; the publish path
   // only needs site_id to attribute, the name is for the record)
   const names = new Map<string, string>();
@@ -1766,13 +1747,13 @@ async function runBulk(action: string, ids: string[], principal: Principal): Pro
   const results: Array<{ site_id: string; ok: boolean; note: string }> = [];
   for (const site of sites) {
     try {
-      if (action === 'observe') { const r = await runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
-      else if (action === 'judge') { const r = await runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
-      else if (action === 'recommend') { const r = await runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
-      else if (action === 'moments') { const r = await runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
-      else if (action === 'coach') { const r = await runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
-      else if (action === 'review') { const r = await runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
-      else if (action === 'brand_review') { const r = await runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
+      if (action === 'observe') { const r = await (await engine(import('../evidence/engine.ts'))).runEvidence(site, 'operator'); results.push({ site_id: site.id, ok: r.ok, note: `${r.item_count} observations` }); }
+      else if (action === 'judge') { const r = await (await engine(import('../judgment/engine.ts'))).runJudgment(site); results.push({ site_id: site.id, ok: r.ok, note: 'judged' }); }
+      else if (action === 'recommend') { const r = await (await engine(import('../recommendation/engine.ts'))).runRecommendation(site); results.push({ site_id: site.id, ok: r.ok, note: 'recommendations refreshed' }); }
+      else if (action === 'moments') { const r = await (await engine(import('../moments/engine.ts'))).runMoments(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.active ?? 0} active moments` }); }
+      else if (action === 'coach') { const r = await (await engine(import('../coach/engine.ts'))).runGrowthCoach(site); results.push({ site_id: site.id, ok: r.ok, note: `${r.opportunities} opportunities` }); }
+      else if (action === 'review') { const r = await (await engine(import('../reviewer/engine.ts'))).runReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings ?? 0} findings` }); }
+      else if (action === 'brand_review') { const r = await (await engine(import('../guardian/engine.ts'))).runBrandReview(site, { kind: 'site' }); results.push({ site_id: site.id, ok: r.ok, note: `${r.findings} findings` }); }
       else if (action === 'readiness') { const r = await computeReadiness(site); results.push({ site_id: site.id, ok: !!r, note: r ? 'readiness refreshed' : 'no verified connection' }); }
       else if (action === 'publish') {
         if (site.edition === 'monitor') { results.push({ site_id: site.id, ok: false, note: 'monitor sites never publish' }); continue; }
