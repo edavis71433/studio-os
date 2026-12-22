@@ -157,7 +157,7 @@ export function reworded(body: string, id: string, was: string, now: string): st
 // ── 3. what the AI is asked for ──────────────────────────────────────────────
 export interface About { name: string; town: string; kind: string; health: boolean }
 export const NOBODY: About = { name: '', town: '', kind: '', health: false };
-const HEALTH_RULE = 'This is a health practice. Describe the place, the equipment and the people at work there. Never say or hint that anyone is a patient or is being cared for: leave such a person out of the description.';
+const HEALTH_RULE = 'This is a health practice. Describe the place, the equipment and the people plainly at work there, by their job. Never say or hint that anyone is a patient or is being cared for: leave everyone else out of the description.';
 /** The rules for the words, the same for one photo or eight. */
 export const wordsRules = (a: Pick<About, 'health'>): string => [
   `One plain sentence, at most ${PHOTO_WORDS_MAX} characters, saying what the photo shows: the main thing first, then one or two details that matter.`,
@@ -208,6 +208,7 @@ export type DraftCheck = { ok: true; words: string } | { ok: false; reason: 'no_
 const CLOSE_UP = /^(?:(?:this|the|an?)\s+)?(close-?up)\s+(?:image|photo(?:graph)?|picture|shot|view)\s+of\b/i;   // "A close-up photo of a cake": "Close-up of a cake"
 const OPENER = /^(?:in\s+(?:this|the)\s+(?:image|photo|photograph|picture),?\s+|(?:this|the|an?)?\s*(?:(?:beautiful|professional|high-quality|stock|colou?r|clear|bright|blurry|blurred),?\s+){0,2}(?:image|photo(?:graph)?|picture|pic|screenshot|snapshot)\s+(?:of|showing|shows|depicting|depicts|featuring|features|captures)\s+)/i;
 const ABBREVIATED = /\b(?:st|dr|mr|mrs|ms|no|ave|rd|blvd|inc|co|jr|sr|est|vs|[a-z])\.$/i;   // one letter: U.S., 9 a.m.
+const LABEL = /^(?:(?:photo|image|picture|description|caption|alt(?:\s+text)?)\s*\d*\s*:|\d[.)])\s+/i;   // "Photo 1: a red door"
 function firstSentence(s: string): string {
   let out = '';
   for (const part of s.split(/(?<=[.!?])\s+/)) { out = out ? `${out} ${part}` : part; if (!ABBREVIATED.test(part) && out.split(' ').length >= 3) break; }
@@ -216,12 +217,17 @@ function firstSentence(s: string): string {
 /** Quotation marks and stars around the whole of it go; the ones around a word on a sign stay. */
 const unquoted = (s: string): string => s.replace(/^[`*_\s]+|[`*_\s]+$/g, '').replace(/^(?:["“”]([^"“”]*)["“”]|['‘]([^'‘’]*)['’])[.\s]*$/, (_all, a, b) => a ?? b);
 
+/** What a sign says is the sign's: nobody's feelings, name or health. */
+const A_SIGN = /["“”][^"“”]*["“”]/g;
+
 // people, and the jobs they do: a job counts as a person only when what follows isn't a thing ("barber chair"),
 // and neither does a person whose name is lent to one ("visitor chairs", "young adult novels")
-const PEOPLE = 'man|woman|men|women|person|people|persons|boys?|girls?|child|children|kids?|baby|babies|infants?|toddlers?|teenagers?|teens?|adolescents?|seniors?|adults?|guys?|lady|ladies|gentleman|gentlemen|males?|females?|couples?|families|family|mothers?|fathers?|moms?|dads?|parents?|sons?|daughters?|brothers?|sisters?|husbands?|wife|wives|grand(?:mothers?|fathers?|parents?|child|children|sons?|daughters?|mas?|pas?)|friends?|groups?|teams?|crowds?|customers?|clients?|guests?|visitors?|shoppers?|diners?|workers?|employees?|owners?|brides?|grooms?|athletes?|runners?|cyclists?|swimmers?|dancers?|players?|musicians?|singers?|artists?|students?|volunteers?|neighbou?rs?';
-const THINGS = 'chairs?|seats?|seating|parking|areas?|rooms?|restrooms?|bathrooms?|bedrooms?|entrances?|lounges?|corners?|tables?|desks?|books?|novels?|fiction|toys?|games?|scales?|badges?|signs?|clothes|clothing|shoes?|hats?|shirts?|photos?|portraits?|pictures?|beds?|cribs?|carriers?|strollers?|showers?|menus?|sizes?|sections?|class(?:es)?|swings?|slides?|pools?|meals?|dinners?|food|recipes?|products?|names?|reviews?|dress(?:es)?|gifts?|homes?|cars?|vans?|trucks?|trees?|farms?|jerseys?|blankets?|uniforms?|business(?:es)?';
-const JOBS = 'barbers?|hairdressers?|stylists?|chefs?|cooks?|bakers?|waiters?|waitress(?:es)?|servers?|bartenders?|baristas?|dentists?|doctors?|nurses?|hygienists?|therapists?|assistants?|receptionists?|vets?|groomers?|trainers?|coach(?:es)?|instructors?|teachers?|lawyers?|attorneys?|agents?|contractors?|carpenters?|plumbers?|electricians?|roofers?|painters?|landscapers?|gardeners?|mechanics?|technicians?|drivers?|photographers?|builders?|florists?|tailors?|staff';
-const DOES = 'smiles?|works?|cuts?|trims?|holds?|stands?|sits?|pours?|serves?|cooks?|helps?|talks?|checks?|uses?|looks?|waits?|prepares?|shows?|plates?|sweeps?|wash(?:es)?|cleans?|paints?|builds?|writes?|reads?|drives?|walks?|greets?|measures?|mix(?:es)?|slices?|combs?|shaves?|sprays?|fix(?:es)?|repairs?|installs?|lifts?|leans?|laughs?|waves?|poses?|wears?|gives?|gets?|has|have|teach(?:es)?|leads?|explains?|points?|arranges?|ties?|appears?|seems?|feels?';
+const ANYBODY = 'man|woman|men|women|person|people|persons|boys?|girls?|child|children|kids?|baby|babies|newborns?|infants?|toddlers?|preschoolers?|tweens?|teenagers?|teens?|adolescents?|seniors?|adults?|guys?|lady|ladies|gentleman|gentlemen|males?|females?|couples?(?!\\s+of\\b)|families|family|mothers?|fathers?|moms?|dads?|parents?|sons?|daughters?|brothers?|sisters?|siblings?|twins?|husbands?|wife|wives|newlyweds?|grand(?:mothers?|fathers?|parents?|child|children|sons?|daughters?|mas?|pas?)|friends?|customers?|clients?|guests?|visitors?|shoppers?|diners?|patrons?|passengers?|pedestrians?|tourists?|residents?|homeowners?|graduates?|brides?|grooms?|athletes?|runners?|cyclists?|swimmers?|dancers?|players?|musicians?|singers?|artists?|students?|neighbou?rs?';
+const PEOPLE = `${ANYBODY}|couples?|groups?|teams?|crowds?|workers?|employees?|owners?|volunteers?|colleagues?|co-?workers?|teammates?|(?:business|sales|crafts|trades|fire|police|fisher|handy|repair)(?:m[ae]n|wom[ae]n|people|persons?)`;
+// a word for what someone does ("a woman signs", "a boy swings") is a thing only when there is one of it ("a visitor sign")
+const THINGS = 'chairs?|seats?|seating|parking|areas?|rooms?|restrooms?|bathrooms?|bedrooms?|entrances?|lounges?|corners?|tables?|desks?|books?|novels?|fiction|toys?|games?|scale|badges?|sign|clothes|clothing|shoes?|hats?|shirts?|photos?|portraits?|pictures?|beds?|cribs?|carriers?|strollers?|shower|menus?|sizes?|sections?|class(?:es)?|swing|slide|pools?|meals?|dinners?|food|recipes?|products?|names?|review|dress|gifts?|homes?|cars?|vans?|trucks?|trees?|farm|jerseys?|blankets?|uniforms?|business(?:es)?|restaurants?|markets?';
+const JOBS = 'barbers?|hairdressers?|stylists?|chefs?|cooks?|bakers?|butchers?|waiters?|waitress(?:es)?|servers?|hosts?|hostess(?:es)?|bartenders?|baristas?|cashiers?|clerks?|dentists?|doctors?|nurses?|surgeons?|pharmacists?|hygienists?|therapists?|assistants?|receptionists?|vets?|veterinarians?|groomers?|trainers?|coach(?:es)?|instructors?|teachers?|lawyers?|attorneys?|agents?|realtors?|managers?|professionals?|contractors?|carpenters?|plumbers?|electricians?|welders?|roofers?|painters?|landscapers?|gardeners?|farmers?|mechanics?|technicians?|engineers?|architects?|designers?|drivers?|riders?|officers?|firefighters?|pastors?|priests?|photographers?|builders?|florists?|tailors?|seamstress(?:es)?|performers?|models?|pianists?|guitarists?|hikers?|joggers?|climbers?|surfers?|golfers?|skat(?:er|eboarder)s?|staff';
+const DOES = 'smiles?|works?|cuts?|trims?|holds?|stands?|sits?|pours?|serves?|cooks?|helps?|talks?|checks?|uses?|looks?|waits?|prepares?|shows?|plates?|sweeps?|wash(?:es)?|cleans?|paints?|builds?|writes?|reads?|drives?|walks?|greets?|measures?|mix(?:es)?|slices?|combs?|shaves?|sprays?|fix(?:es)?|repairs?|installs?|lifts?|leans?|laughs?|waves?|poses?|wears?|gives?|gets?|has|have|teach(?:es)?|leads?|explains?|points?|arranges?|ties?|plays?|picks?|rides?|jumps?|carr(?:y|ies)|folds?|speaks?|hands?|signs?|reviews?|kneels?|appears?|seems?|feels?';
 const AFTER_A_PERSON = `(?=\\s*(?:$|[,.;:]|(?:in|at|on|of|with|by|beside|behind|near|next|and|or|who|that|is|are|from|under|over|inside|outside|aged?|about|around|likely|probably|possibly|perhaps|apparently|${DOES})\\b|[a-z]+ing\\b))`;
 const PERSON = `(?:(?:${PEOPLE}|${JOBS.replace(/\?(?=\||$)/g, '')})\\b(?!\\s+(?:${THINGS})\\b)|(?:${JOBS})\\b${AFTER_A_PERSON})`;   // more than one of a job is always people
 /** "A trainer spots a man": after "a", the word that ends in s is what they do. */
@@ -229,13 +235,14 @@ const ONE_AT_WORK = `(?:${JOBS})\\s+[a-z]*[^s\\W]s\\b`;
 const ANYONE = new RegExp(`\\b${PERSON}|\\ban?\\s+(?:[\\w-]+,?\\s+){0,3}${ONE_AT_WORK}`, 'i');
 
 // what nobody can see: how old someone is, where they are from, how they are, how they feel
-const FEELING = 'happy|happier|sad|angry|excited|proud|relaxed|calm|nervous|worried|anxious|content|contented|satisfied|cheerful|joyful|joyous|delighted|pleased|confident|friendly|bored|tired|thoughtful|focused|concentrated|surprised|stressed|peaceful|serene|upset|lonely|grateful|hopeful|caring|loving|passionate|enthusiastic|dedicated|welcoming|warm-hearted|pensive|amused|comfortable|carefree';
+const FEELING = 'happy(?!\\s+(?:hour|birthday|holidays|anniversary|new|thanksgiving|halloween|easter|(?:mother|father|valentine)\\W?s\\W?\\s+day)\\b)|happier|sad|angry|excited|proud|relaxed|calm|nervous|worried|anxious|content|contented|satisfied|cheerful|cheery|joyful|joyous|delighted|pleased|confident|friendly|bored|tired|thoughtful|focused|concentrated|determined|serious|curious|eager|surprised|shocked|amazed|scared|confused|frustrated|stressed|peaceful|serene|upset|lonely|grateful|hopeful|caring|loving|passionate|enthusiastic|dedicated|warm-hearted|pensive|amused|comfortable|carefree';
 const NUMBER = '(?:\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\\w+teen|\\w+ty(?:-\\w+)?)';
-const AGE = `${NUMBER}[- ]years?[- ]old|young|younger|old|older|elderly|aged|aging|middle-aged|senior|teen(?:aged?)?|adolescent|preteen|youthful`;
-const RACE = '(?:african|asian|mexican|latin|native|korean|chinese|japanese|arab|cuban)[- ]american|(?:east|south)[- ]asian|asian|caucasian|hispanic|latin[oax]|african|european|indian|arab|arabic|middle[- ]eastern|indigenous|biracial|multiracial|mixed[- ]race|ethnic|multi-?ethnic|multicultural|diverse|(?:dark|light|fair|pale|brown|black|white|tan|olive)[- ]skinned|chinese|japanese|korean|mexican|filipino|vietnamese|italian|irish|french|russian|jewish|muslim';
+const TENS = '(?:\\d\\d|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:-\\w+)?|\\w+teen)';
+const AGE = `${NUMBER}[- ](?:year|month|week|day)s?[- ]old|${TENS}-something|(?:pre-?school|school|college|kindergarten)[- ]aged?|young|younger|youngish|old|older|oldish|elderly|aged|aging|middle[- ]aged?|senior|retired|tween|teen(?:aged?)?|adolescent|preteen|youthful`;
+const RACE = '(?:african|asian|mexican|latin|native|korean|chinese|japanese|arab|cuban)[- ]american|(?:east|south)[- ]asian|asian|caucasian|hispanic|latin[oax]|african|american|european|indian|arab|arabic|middle[- ]eastern|indigenous|biracial|interracial|multiracial|mixed[- ]race|(?:racially|ethnically)\\s+mixed|ethnic|multi-?ethnic|multicultural|diverse|(?:dark|light|fair|pale|brown|black|white|tan|olive)[- ]skinned|(?:chinese|japanese|korean|mexican|filipino|vietnamese|thai|italian|irish|french|german|greek|spanish|portuguese|polish|russian|ukrainian|turkish|persian|iranian|israeli|pakistani|brazilian|colombian|cuban|dominican|jamaican|haitian|puerto\\s+rican|nigerian|ethiopian|egyptian|hawaiian|polynesian|pacific\\s+islander|british|english|dutch|swedish|australian|canadian|christian|catholic|jewish|muslim|hindu|sikh|buddhist)(?!\\s+(?:shepherd|bulldog|terrier|setter|spaniel|mastiff|retriever|greyhound|shorthair|pointer|poodle|cattle|water)\\b)';
 const HEALTH = 'sick|ill|unwell|injured|disabled|handicapped|overweight|obese|fat|pregnant|healthy|blind|deaf|autistic|frail';
-const GUESS = `(?:${AGE}|${RACE}|${HEALTH}|${FEELING})`;
-const VERY = '(?:(?:very|so|quite|rather|really|somewhat)\\s+)?';
+const GUESS = `(?:${AGE}|${RACE}|${HEALTH}|${FEELING}|plus-?sized?|chubby|skinny|homeless|drunk)`;
+const VERY = '(?:(?:very|so|quite|rather|really|somewhat|much|(?!(?:family|only|early)\\b)[a-z]+ly)\\s+)?';
 const GUESSES = `${VERY}${GUESS}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${VERY}${GUESS})*`;
 
 // 1. in front of a person: "a young, smiling man". Up to two words may stand between, but none that
@@ -245,23 +252,34 @@ const RUN_OF_GUESSES = `(?:${VERY}${GUESS}(?:-looking)?(?:\\s*,\\s*(?:and\\s+)?|
 const BEFORE_A_PERSON = new RegExp(`(\\ban?\\s+)?(?<![\\w-])${RUN_OF_GUESSES}(?=${BETWEEN}${PERSON})|(?:(\\ban?\\s+)|(?<=\\ban?\\s+(?:[a-z-]+,?\\s+){1,2}))${RUN_OF_GUESSES}(?=${BETWEEN}${ONE_AT_WORK})`, 'gi');
 // a colour is a guess only right before a person. "Black women's shoes" are shoes: a plural with an
 // apostrophe names what is sold, not who is there
-const SKIN = new RegExp(`(\\ban?\\s+)?\\b(?:black|white|brown)\\s+(?!\\w+(?:en|s|le)['’])(?=${PERSON})|(\\ban?\\s+)(?:black|white|brown)\\s+(?=${ONE_AT_WORK})`, 'gi');
-// 2. the person's own word: "seniors", "a teenager"
-const OF_AN_AGE = new RegExp(`(\\ban?\\s+)?\\b(senior\\s+citizens?|seniors?|pensioners?|retirees?|teenagers?|teens?|adolescents?|youths?)\\b${AFTER_A_PERSON}`, 'gi');
+const SKIN = new RegExp(`(\\ban?\\s+)?(?<!\\b(?:in|wearing|(?:black|white|brown|red|blue|gr[ae]y|green)\\s+(?:and|or))\\s+|[\\w]-)\\b(?:all-)?(?:black|white|brown)\\s+(?!\\w+(?:en|s|le)['’])(?=${PERSON})|(\\ban?\\s+)(?:black|white|brown)\\s+(?=${ONE_AT_WORK})`, 'gi');
+// what describes the person and stays, joined to a guess that goes: "a tall, older man", "a smiling and happy woman"
+const LOOKS = '(?:(?!(?:\\w*building|ceiling|painting|railing|clothing|dressing|wedding|awning|ring|king|swing|string|bed|shed|sled|seed|red)\\b)[a-z-]+(?:ing|ed)|tall|short|slim|slender|thin|blonde?|bald|barefoot|muscular|petite|burly|stocky)';
+const HANGING = new RegExp(`((?:^|\\b(?:an?|the|two|three|four|five|six|several|some)\\s+)(?:${LOOKS}\\s*,\\s*)*${LOOKS})(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)(?=(?:${RUN_OF_GUESSES}|(?:black|white|brown)\\s+)${BETWEEN}(?:${PERSON}|${ONE_AT_WORK}))`, 'gi');
+// 2. the person's own word: "seniors", "a teenager"; but a senior living community and a youth swimming class are places and things
+const FOR_AN_AGE = '(?:living|housing|dining|parking|[a-z]+ing\\s+(?:communit(?:y|ies)|centers?|apartments?|rooms?|halls?|complex|homes?|lessons?|class(?:es)?|match(?:es)?|sessions?|teams?|leagues?|camps?|programs?|tournaments?|practice|meets?|schools?|clubs?|nooks?|corners?|areas?|pools?|events?))';
+const OF_AN_AGE = new RegExp(`(\\ban?\\s+)?\\b(?:(high[- ]school|college)\\s+)?(senior\\s+citizens?|seniors?|pensioners?|retirees?|teenagers?|teens?|tweens?|adolescents?|youths?)\\b(?!\\s+${FOR_AN_AGE}\\b)${AFTER_A_PERSON}`, 'gi');
 // 3. after the person, as a clause of its own
 const DECADE = '(?:teens|twenties|thirties|forties|fifties|sixties|seventies|eighties|\\d0s)';
 const TONE = '(?:(?:very|dark|light|fair|pale|brown|black|white|tan|tanned|olive|deep|medium|smooth)[\\s,-]+){1,3}(?:skin(?:\\s+tones?)?|complexions?)';
+const BY_THEM = `(?<=\\b(?:${PEOPLE}|${JOBS})\\s*,?\\s*)`;   // right after the person
 const CLAUSES = [
-  `(?:(?:who|that)\\s+(?:is|are|looks?|appears?|seems?|feels?)|looking|appearing|seeming|feeling)(?:\\s+to\\s+be)?\\s+${GUESSES}|(?:both|all)\\s+${GUESSES}`,
-  `(?:(?:(?:who|that)\\s+(?:is|are|looks?|appears?|seems?)|looking|appearing|likely|probably|possibly|perhaps|apparently|seemingly|maybe)(?:\\s+to\\s+be)?\\s+)*(?:in\\s+(?:his|her|their)\\s+(?:(?:early|mid|late)(?:\\s+(?:to|or)\\s+(?:mid|late))?[\\s-]+)?${DECADE}(?:\\s+(?:to|or|and)\\s+${DECADE})?|aged?\\s+(?:(?:about|around|roughly|over|under)\\s+)?${NUMBER}(?:\\s*(?:-|–|to)\\s*${NUMBER})?|(?:(?:about|around|roughly)\\s+)?${NUMBER}\\s+years?\\s+(?:old|of\\s+age))`,
-  '(?:who\\s+(?:is|are)\\s+)?of\\s+(?:(?!of\\b)[\\w-]+\\s+){1,3}(?:descent|origin|heritage|ancestry|ethnicity)',
-  `with\\s+${TONE}`,
+  `(?:(?:who|that)\\s+(?:is|are|looks?|appears?|seems?|feels?)|looking|appearing|seeming|feeling)(?:\\s+to\\s+be)?\\s+${GUESSES}|(?:both|all)\\s+${GUESSES}|${BY_THEM}(?<=,\\s*)${GUESSES}(?=\\s*,)`,
+  `(?:(?:(?:who|that)\\s+(?:is|are|looks?|appears?|seems?)|looking|appearing|likely|probably|possibly|perhaps|apparently|seemingly|maybe)(?:\\s+to\\s+be)?\\s+)*(?:in\\s+(?:his|her|their)\\s+(?:(?:early|mid|late)(?:\\s+(?:to|or)\\s+(?:mid|late))?[\\s-]+)?${DECADE}(?:\\s+(?:to|or|and)\\s+(?:(?:early|mid|late)[\\s-]+)?${DECADE})?|(?:in|past)\\s+(?:middle|old)\\s+age|in\\s+(?:his|her|their)\\s+(?:golden|later|teenage|teen)\\s+years|aged?\\s+(?:(?:about|around|roughly|over|under)\\s+)?${NUMBER}(?:\\s*(?:-|–|to)\\s*${NUMBER})?(?!\\s+(?:year|month|week|day)s?\\b)|${BY_THEM}aged?\\s+${NUMBER}\\s+(?:year|month)s?|(?:(?:about|around|roughly|over|under|nearly|almost|at\\s+least)\\s+)?${NUMBER}\\s+(?:year|month|week)s?\\s+(?:old|of\\s+age))`,
+  `(?:who\\s+(?:is|are)\\s+)?of\\s+(?:(?!of\\b)[\\w-]+\\s+){1,3}(?:descent|origin|heritage|ancestry|ethnicity)|of\\s+mixed\\s+race|${BY_THEM}of\\s+colou?r`,
+  `with\\s+(?:an?\\s+)?${TONE}|(?:with|wearing)\\s+an?\\s+${GUESSES}\\s+(?:expression|look|face|gaze|mood)(?:\\s+on\\s+(?:his|her|their)\\s+faces?)?|(?:deep|lost)\\s+in\\s+thought|in\\s+deep\\s+thought`,
 ].map((core) => new RegExp(`(\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s+)(?:${core})(\\s*,(?:\\s*and\\b)?|\\s+and\\b)?(?=\\s|[.,;:]|$)`, 'gi'));
 const TONE_AND_MORE = new RegExp(`\\bwith\\s+${TONE}(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)(?![a-z]+ing\\b)`, 'gi'), AND_TONE = new RegExp(`(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${TONE}(?=\\s|[.,;:]|$)`, 'gi');
 const FEELING_AFTER = new RegExp(`\\b((?:${PEOPLE}|${JOBS}))\\s+${VERY}(?:${FEELING})(?=\\s+(?:with|about|at|after|by|in|on|to|as|while|beside|near)\\b|[.,;]|$)`, 'gi');
+const A_SMILE = new RegExp(`(?:(\\ban?\\s+)|(?<=\\b(?:with|his|her|their)\\s+))(?:${VERY}(?:${FEELING})(?:\\s*,\\s*|\\s+and\\s+|\\s+))+(?=(?:smiles?|grins?)\\b)`, 'gi');
+// "a man around 40 stands", "a boy of six"; never what is counted after it, as in "people around 40 tables"
+const ABOUT = '(?:\\s+(?:about|around|over|under|nearly|almost|roughly|past|perhaps|maybe|probably|possibly|likely))+', AND_THEN = `(?=\\s*(?:$|[,.;:])|\\s+(?:in|at|on|with|by|beside|and|who|(?!plates?\\b)(?:${DOES})|[a-z]+ing)\\b)`;
+const AGED_ABOUT = new RegExp(`(?<=\\b(?:${PEOPLE}|${JOBS}))(?:\\s*,(?:${ABOUT}\\s+${TENS}|\\s*(?:(?:early|mid|late)[\\s-]+)?\\d0s)\\s*,|(?:\\s+of)?${ABOUT}\\s+${TENS}${AND_THEN})|(?<=\\b(?:child|kid|boy|girl))\\s+of\\s+${NUMBER}${AND_THEN}`, 'gi');
 const GLADLY = /\b(?:happily|proudly|sadly|nervously|confidently|cheerfully|contentedly|joyfully|lovingly|angrily|excitedly|enthusiastically|thoughtfully)\s*/gi;
 // 4. what the sentence itself says: cut, it would have no verb
 const SAYS_A_GUESS = new RegExp(`\\b(?:is|are|was|were|looks?|appears?|seems?|feels?)(?:\\s+to\\s+be)?\\s+${VERY}${GUESS}(?![\\w-])`, 'i');
+// 5. and what is left of a guess no rule above could cut: no draft is better than half a guess
+const STILL = new RegExp(`\\b(?:elderly|middle\\s+age|ethnicit(?:y|ies)|(?:different|various|many|mixed)\\s+races|diverse|millennials?|mourning|grieving)\\b|\\b(?:${PEOPLE}|${JOBS})\\s*,\\s*${VERY}${GUESS}(?=\\s*(?:$|[,.;])|\\s+(?:and|or)\\b)`, 'i');
 
 const article = (next: string): string => (/^(?:[aeio]|u(?!ni|se|s[aei]|r)|hour|honest|heir)/i.test(next) && !/^(?:one\b|eu)/i.test(next) ? 'an' : 'a');
 /** Take the matches out, and put "a" or "an" right for the word that now follows it. */
@@ -278,41 +296,53 @@ const unjoined = (hit: string, before: string, after: string | undefined, at: nu
 };
 /** The guesses about people cut, or null when one can't be without breaking the sentence. */
 function withoutGuesses(raw: string): string | null {
-  let s = takeOut(takeOut(raw, BEFORE_A_PERSON), SKIN);
-  s = s.replace(OF_AN_AGE, (_hit, art: string | undefined, who: string) => (/s$/i.test(who) ? 'people' : `${art ? 'a ' : ''}person`));
+  let s = takeOut(takeOut(raw.replace(HANGING, '$1 '), BEFORE_A_PERSON), SKIN);
+  s = s.replace(OF_AN_AGE, (_hit, art: string | undefined, school: string | undefined, who: string) => (/s$/i.test(who) ? (school ? 'students' : 'people') : `${art ? 'a ' : ''}${school ? 'student' : 'person'}`));
   if (!ANYONE.test(s)) return s.replace(GLADLY, '');
+  s = takeOut(s, A_SMILE).replace(AGED_ABOUT, '');
   s = s.replace(TONE_AND_MORE, 'with ').replace(AND_TONE, '');
   for (const re of CLAUSES) s = s.replace(re, unjoined);
   s = s.replace(FEELING_AFTER, '$1').replace(GLADLY, '');
-  return SAYS_A_GUESS.test(s) ? null : s;
+  return SAYS_A_GUESS.test(s) || STILL.test(s) ? null : s;
 }
 const capital = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** Spaces and marks put right; the last dot stays only on "U.S." and "9 a.m.". */
-const tidy = (s: string): string => plain(s).replace(/\s+([,.;:])/g, '$1').replace(/([,;:])(?:\s*[,;:])+/g, '$1').replace(/^[\s,.;:–—-]+|(?<!\b[a-z]\.[a-z])[\s,.;:–—-]+$/gi, '');
+const tidy = (s: string): string => plain(s).replace(/\s+([,.;:])/g, '$1').replace(/[,;:]+(["”])$/, '$1').replace(/([,;:])(?:\s*[,;:])+/g, '$1').replace(/^[\s,.;:–—-]+|(?<!\b[a-z]\.[a-z])[\s,.;:–—-]+$/gi, '');
 
 // ── a health hint: "patient" for any business; at a health practice, anyone being looked after ──
 // A draft lost here costs its owner one sentence to type; one kept says in public that somebody is ill.
-// So at a practice a person who isn't dressed for the work is refused beside anything medical, anywhere
-// people are cared for, waiting, or having something done to them. Rooms, tools and staff are fine.
-const WHO = '\\b(?:someone|somebody|persons?|people|man|woman|men|women|boys?|girls?|child|children|kids?|baby|babies|infants?|toddlers?|teen(?:ager)?s?|adolescents?|seniors?|adults?|lady|ladies|gentlem[ae]n|guys?|couples?(?!\\s+of\\b)|famil(?:y|ies)|mothers?|fathers?|moms?|dads?|parents?|sons?|daughters?|husband|wife|grand(?:mother|father|parent)s?|customers?|clients?|visitors?|guests?)\\b';
-const NOBODY_HERE = `(?!['’-]|\\s+(?:${THINGS}|dentist\\w*|doctors?|health|medicine|practice|clinic|law|owned)\\b)`;   // "children's books", "visitor chairs", "child-size", "a family dentist sign"
+// So at a practice anyone who isn't dressed for the work is taken for a patient, unless the words say plainly
+// that they are posing, at a desk or out of doors; and so is a body with a hand on it. Rooms, tools, staff,
+// and what a sign or a picture on the wall shows, are fine.
+const WHO = `\\b(?:someone|somebody|individuals?|figures?|(?:groups?|crowds?)(?!\\s+of\\b)|models?(?=\\s+(?:smil|pos|wear))|${ANYBODY})\\b`;
+const NOBODY_HERE = `(?!['’-]|\\s+(?:${THINGS}|${JOBS}|health|medicine|practice|clinic|law|owned)\\b)`;   // "children's books", "visitor chairs", "child-size", "a family dentist sign"
 const SOMEONE = new RegExp(`${WHO}${NOBODY_HERE}`, 'i');
-/** People dressed for the work are the ones who work there. */
-const AT_WORK = new RegExp(`${SOMEONE.source}\\s+(?:in|wearing)\\s+(?:[\\w-]+\\s+){0,3}(?:scrubs|coats?|uniforms?)\\b`, 'gi');
+/** Grown people dressed for the work are the ones who work there. */
+const AT_WORK = new RegExp(`\\b(?:someone|persons?|people|m[ae]n|wom[ae]n|adults?|lady|ladies|guys?)(?:\\s+with\\s+(?:[\\w-]+\\s+){1,3}(?:hair|beard|glasses|smile|ponytail))?\\s+(?:in|wearing)\\s+(?:(?!(?:beside|next|with|near|by|behind|while|as|at|on|to|chair|table|bed|couch|gown|winter|soccer|baseball|football|school)\\b)[\\w-]+\\s+){0,6}(?:scrubs|(?:lab|white)\\s+coats?|uniforms?|gloves|aprons?|lanyards?|name\\s?tags?)\\b`, 'gi');
+const PICTURED = new RegExp(`\\b(?:paintings?|posters?|murals?|drawings?|statues?|prints?)\\s+of\\s+(?:[\\w-]+\\s+){0,4}?${WHO}`, 'gi'), MEANT_FOR = /(?<!\bcar(?:es?|ing)\s)\bfor\s+(?:(?:small|little|young)\s+)?(?:children|kids|toddlers|babies|families|visitors|guests)\b/gi;
+// not there to be cared for: posing, dressed for or working at a desk, outside
+const PLAINLY_NOT = /\b(?:portraits?|head-?shots?|poses|posing|at\s+the\s+camera|side\s+by\s+side|suits?|blazers?|neckties?|an?\s+(?:[\w-]+\s+)?tie|laptops?|computers?|shak(?:es?|ing)\s+hands|behind\s+(?:an?|the|his|her|their)\s+(?:[\w-]+\s+){0,2}(?:desk|counter)|walk(?:s|ing)?\s+past|outside|outdoors|streets?|sidewalks?|parks?|gardens?|beach(?:es)?|trails?|lawns?|in\s+front\s+of\s+(?:an?|the)\s+(?:[\w-]+\s+){0,3}(?:buildings?|signs?|storefronts?|wall))\b/i;
 // someone beside a doctor is taken for a patient, whatever the two are doing
 const CARER = /\b(?:doctors?|physicians?|dentists?|nurses?|hygienists?|orthodontists?|surgeons?|chiropractors?|optometrists?|opticians?|pharmacists?|midwi(?:fe|ves)|therapists?|clinicians?|technicians?|assistants?|specialists?|practitioners?|(?:lab|white)\s+coats?|scrubs|uniforms?)\b/i;
-const CARED_FOR = /\b(?:treat(?:s|ed|ing|ments?)?|undergo\w*|receiv\w+|recover\w*|examin\w+|exams?|check(?:ing|ed)?|check-?ups?|consult\w*|appointments?|procedures?|surg\w+|operat\w+|therap\w+|physio\w*|rehab\w*|massag\w+|adjust\w+|diagnos\w+|symptoms?|pain(?:s|ful)?|sore|ach(?:es?|ing)|ill(?:ness)?|sick\w*|injur\w+|wound\w*|bandag\w+|bruis\w+|swollen|crutch\w*|vaccin\w+|inject\w+|needles?|syringes?|acupuncture|jabs?|shots?(?!\s+of\b)|clean(?:s|ing)|inspect\w*|x-?rays?|scan(?:s|ned|ning)?|ultrasounds?|braces|aligners?|retainers?|fillings?|implants?|dentures?|casts?|splints?|slings?|wheelchairs?|walkers?|canes?|gowns?|bibs?|(?:ice|heat|cold)\s+packs?|stretchers?|oxygen|masks?|thermometers?|stethoscopes?|inhalers?|hearing\s+(?:aids?|tests?)|(?:eye|blood|allergy)\s+tests?|tested|testing|pills?|medicines?|medications?|prescriptions?|medical|dental|clinics?|hospitals?|pharmac(?:y|ies)|wards?|wait(?:s|ing)?|having|getting|gets|got|being)\b|\b(?:has|have)\s+(?:an?|his|her|their|some)\s+(?:[\w-]+\s+){1,3}(?:\w+ed|done|drawn|taken)\b/i;
+const CARED_FOR = /\b(?:treat(?:s|ed|ing|ments?)?|undergo\w*|receiv\w+|recover\w*|examin\w+|exams?|check(?:ing|ed)?|check-?ups?|consult\w*|appointments?|procedures?|surg\w+|operat\w+|therap\w+|physio\w*|rehab\w*|massag\w+|adjust\w+|diagnos\w+|symptoms?|pain(?:s|ful)?|sore|ach(?:es?|ing)|ill(?:ness)?|sick\w*|injur\w+|wound\w*|bandag\w+|bruis\w+|swollen|crutch\w*|blood\s+pressure|vaccin\w+|inject\w+|needles?|syringes?|acupuncture|jabs?|shots?(?!\s+of\b)|clean(?:s|ing)|inspect\w*|x-?rays?|scan(?:s|ned|ning)?|ultrasounds?|braces?|aligners?|retainers?|fillings?|implants?|dentures?|casts?|splints?|slings?|wheelchairs?|walkers?|canes?|gowns?|bibs?|(?:ice|heat|cold)\s+packs?|stretchers?|oxygen|masks?|thermometers?|stethoscopes?|inhalers?|hearing\s+(?:aids?|tests?)|(?:eye|blood|allergy)\s+tests?|tested|testing|pills?|medicines?|medications?|prescriptions?|medical|dental|clinics?|hospitals?|pharmac(?:y|ies)|wards?|wait(?:s|ing)?|having|getting|gets|got|being)\b|\b(?:has|have)\s+(?:an?|his|her|their|some)\s+(?:[\w-]+\s+){1,3}(?:\w+ed|done|drawn|taken)\b/i;
 const IN_THE_CHAIR = /\b(?:in|on|under)\s+(?:an?|the|his|her|their)\s+(?:[\w-]+\s+){0,2}(?:chair|recliner|table|bed|couch|blanket)\b|\b(?:lying|reclin\w+|lies)\b/i;
 const BODY = '(?:[\\w-]+\\s+){0,2}(?:teeth|tooth|mouth|gums?|smile|eyes?|ears?|back|spine|neck|shoulders?|knees?|foot|feet|arms?|legs?|skin|heart|chest|hands?|face|head|stomach|cheeks?|blood)\\b';
 const THEIR_BODY = new RegExp(`(?:['’]s|\\b(?:his|her|their))\\s+${BODY}|\\b(?:teeth|tooth|gums|tongue|jaw|spine|blood)\\b`, 'i'), SOMEONES_BODY = new RegExp(`${WHO}['’]s?\\s+${BODY}`, 'i');
 const A_CLIENT = new RegExp(`\\bclients?\\b${NOBODY_HERE}`, 'i');
+// a body without its person: "a gloved hand holds a mirror inside an open mouth", "a chiropractor adjusts a neck"
+const A_BODY = /\b(?:an?|the|open|bare)\s+(?:[\w-]+\s+)?(?:mouth|jaw|forehead|neck|chest|spine|back|hip|knee|leg|ankle|foot|shoulder|arm|elbow|wrist|eye|ear|body)\b(?!\s+(?:chairs?|rests?|room|office|door|wall|entrance|yard|corner|charts?|exams?|drops?|glasses|care|doctor|clinic|models?)\b|\s+of\s+(?:an?|the)\b)|\b(?:teeth|gums)\b|\bblood(?!\s+(?:pressure\s+(?:cuffs?|monitors?|machines?|gauges?)|tests?|tubes?|samples?|drive|bank)\b)/i;
+const HANDS_ON = /\b(?:hands?|gloved)\b/i, NOT_A_BODY = /\b(?:models?|posters?|charts?|diagrams?|statues?|skeletons?|drawings?|paintings?|X-?rays?)\b/i;
+/** Said of anyone, for any business. */
+const OWN_HEALTH = new RegExp(`\\b(?:is|are|was|were|being)\\s+(?:${HEALTH})\\b|\\bpregnan\\w+|\\bbaby\\s+bump\\b|\\bmothers?-to-be\\b|\\bexpect(?:ant|ing)\\s+(?:mothers?|moms?|couples?|parents?|wom[ae]n)\\b|\\bcancer\\s+survivors?\\b|\\bwith\\s+(?:an?\\s+)?(?:[a-z]+\\s+)?(?:down\\s+syndrome|autism|dementia|alzheimer\\w*|cancer|diabetes|disabilit(?:y|ies))\\b(?!\\s+(?:symbol|sign|logo|ramp|awareness))`, 'i');
 /** Do these words say or hint that someone is unwell or being looked after? Pure. */
 export function hintsAtHealth(s: string, practice: boolean): boolean {
   if ((practice ? /\bpatients?\b/i : /\bpatients\b|\bpatient\b(?!\s+(?:smile|hands?|look|manner|teacher|instructor|dog|cat|horse)\b)/i).test(s)) return true;
-  if (new RegExp(`\\b(?:is|are|was|were|being)\\s+(?:${HEALTH})\\b|\\bpregnant\\b`, 'i').test(s)) return true;
+  if (OWN_HEALTH.test(s)) return true;
   if (!practice) return false;
-  const others = s.replace(AT_WORK, 'staff in scrubs');
-  return A_CLIENT.test(others) || SOMEONES_BODY.test(others) || (SOMEONE.test(others) && [CARER, CARED_FOR, IN_THE_CHAIR, THEIR_BODY].some((re) => re.test(others)));
+  const others = s.replace(PICTURED, 'a picture').replace(MEANT_FOR, '').replace(AT_WORK, 'staff in scrubs');
+  if (A_CLIENT.test(others) || SOMEONES_BODY.test(others)) return true;
+  if (SOMEONE.test(others)) return !PLAINLY_NOT.test(others) || [CARER, CARED_FOR, IN_THE_CHAIR, THEIR_BODY].some((re) => re.test(others));
+  return A_BODY.test(others) && !NOT_A_BODY.test(others) && [HANDS_ON, CARER, CARED_FOR].some((re) => re.test(others));
 }
 
 // ── names: the business and its town only when the photo itself shows them, and never a person ──
@@ -325,19 +355,32 @@ const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const mainWords = (name: string): string[] => plain(name).split(/[\s&/,.–—-]+/).filter((w) => w && !LITTLE.has(w.toLowerCase().replace(/[^a-z]/g, '')));
 /** These words as they may stand in a sentence: any marks, "&" or "and" between them. */
 const nameSrc = (words: string[]): string => `(?:the\\s+)?${words.map((w) => literal(w).replace(/['’]/g, "['’]?")).join("[\\s&/,.–—-]+(?:(?:and|of|the)\\s+)*")}(?:['’]s?)?(?![\\p{L}\\p{N}])`;
-/** Written as a name, with its capitals: a shop called Fresh Bread doesn't cost "loaves of fresh bread". */
-const asName = (hit: string): boolean => hit.split(/[^\p{L}\p{N}'’]+/u).every((w) => !w || LITTLE.has(w.toLowerCase()) || !/^\p{Ll}/u.test(w));
+const KIND = "gym|barber\\s?shop|(?:[a-z]+\\s+)?(?:shop|studio|store)|salon|spa|office|clinic|restaurant|caf[eé]|bakery|bar|garage|church|school|boutique|market";
+/** Written as a name, with its capitals: a shop called Fresh Bread doesn't cost "loaves of fresh bread". The kind of
+ *  place it is may lose its own after the rest: "Sam's barbershop". */
+const asName = (hit: string): boolean => { const all = hit.split(/[^\p{L}\p{N}'’]+/u).filter((w) => w && !LITTLE.has(w.toLowerCase())); return all.every((w, i) => !/^\p{Ll}/u.test(w) || (i > 0 && new RegExp(`^(?:${KIND})$`, 'i').test(w))); };
+/** A name is cut only where the sentence reads on without it: "in Burbank Boulevard traffic" doesn't. */
+const READS_ON = `(?=\\s*(?:$|[.,;:!?])|\\s+(?:at|in|on|is|are|and|or|with|by|from|to|as|during|after|before|under|over|near|behind|beside|next|where|when|while|that|who|holding|wearing|sitting|standing|looking|showing|featuring|${DOES})\\b)`;
+/** Towns whose name is an ordinary word: "Orange juice in a glass" is no town, and "Orange city hall" is. */
+const OF_A_TOWN = '(?=\\s+(?:city|town|high\\s+school|police|main\\s+street|storefronts?|skyline)\\b)', PLAIN_WORD = /^(?:orange|reading|mobile|bath|eagle|golden|sandy|rose|buffalo)$/i;
 /** What a one-word name owns, when it starts the sentence: any first word has a capital there. */
 const ITS_OWN = /^\s+(?:store\w*|shop\w*|staff|team|owners?|interior|exterior|front|entrance|sign\w*|logo|counter|salon|studio|office|clinic|kitchen|employees?|products?|menu)\b/i;
-const NAMED_AFTER = new RegExp(`\\b(?:${JOBS}|owner|founder|manager|director|artist|musician|singer|named|called|dr|mr|mrs|ms|prof|professor)\\.?\\s+([\\p{L}'’-]+)`, 'giu');
-const A_TRADE = /^(?:shops?|salons?|studios?|offices?|clinics?|centers?|school|academy|supply|christmas|halloween|easter|thanksgiving)$|ing$/i;
-const LIKE_A_PERSON = /^\s+(?:\p{Lu}[\p{L}'’-]+\s+)?(?:smil(?:es|ing)|trim(?:s|ming)|pos(?:es|ing)|laugh(?:s|ing)|talk(?:s|ing)|greet(?:s|ing)|wear(?:s|ing)|wav(?:es|ing)|cuts|cooks|helps|works)\b/u;
+const NAMED_AFTER = new RegExp(`\\b(?:(?:${PEOPLE}|${JOBS}|owner|founder|manager)\\s+(?:named|called)|${JOBS}|owner|founder|manager|director|artist|musician|singer|dr|mr|mrs|ms|prof|professor)\\.?\\s+(?=([\\p{L}'’-]+))`, 'giu');
+const TITLE = /^(?:dr|mrs?|ms|prof|professor|chef|coach|pastor|officer)\b/i;
+const A_TRADE = /^(?:only|wanted|special|appreciation|pepper|bags?|street|avenue|road|lane|college|shops?|salons?|studios?|offices?|clinics?|centers?|school|academy|supply|markets?|christmas|halloween|easter|thanksgiving)$|ing$/i;
+const LIKE_A_PERSON = /^\s+(?:\p{Lu}[\p{L}'’-]+\s+)?(?:is\s+)?(?:smil(?:es|ing)|trim(?:s|ming)|pos(?:es|ing)|laugh(?:s|ing)|talk(?:s|ing)|greet(?:s|ing)|wear(?:s|ing)|wav(?:es|ing)|hold(?:s|ing)|shak(?:es|ing)\s+hands|brush(?:es|ing)|cuts|cooks|helps|works|pours|speaks|stand(?:s|ing)|(?:sits|sitting|seated)\s+(?:at|behind|with|in\s+an?\s+(?:[\w-]+\s+)?chair))\b/u;
+const NAME_TAG = /\bname\s?(?:tag|badge|plate)s?\s+(?:that\s+)?(?:says|reads|reading|saying|for)\s+["“]?(?!Hello|Welcome|Staff)\p{Lu}/u;
 const ANY_ACT = new RegExp(`^\\s+(?:${DOES}|[a-z]+ing)\\b`);
 const A_JOB_OR_ANYONE = new RegExp(`^(?:${PEOPLE}|${JOBS})$`, 'i');
 /** Is a person named? After a job or a title; or by a word of the business's name, or one read in the photo,
  *  that does what a person does: nothing else could have told the AI a name. */
 function namesAPerson(s: string, about: About, seen: unknown): boolean {
-  for (const m of s.matchAll(NAMED_AFTER)) if (/^\p{Lu}\p{Ll}/u.test(m[1]) && !A_TRADE.test(m[1])) return true;
+  if (NAME_TAG.test(s)) return true;
+  const unsigned = s.replace(A_SIGN, (q) => ' '.repeat(q.length));
+  // "a Staff Only door" and "on Baker Street" have a capital where a job would have none
+  for (const m of unsigned.matchAll(NAMED_AFTER)) if (/^\p{Lu}\p{Ll}/u.test(m[1]) && !A_TRADE.test(m[1]) && (!m.index || !/^\p{Lu}/u.test(m[0]) || TITLE.test(m[0]))) return true;
+  // a word of the business's name by itself: "a headshot of Jane in a blazer"
+  for (const w of canRead(about.name, seen) ? [] : mainWords(about.name)) if (/^\p{L}{2,}$/u.test(w) && !A_JOB_OR_ANYONE.test(w) && !A_TRADE.test(w) && new RegExp(`\\b(?:headshot|portrait)\\s+of\\s+${literal(capital(w))}(?![\\p{L}\\p{N}'’-])`, 'u').test(s)) return true;
   const known = new Set([...partsOf(about.name), ...partsOf(String(seen ?? ''))]), whose = new Set([...plain(about.name).matchAll(/([\p{L}-]+)['’]s\b/gu)].map((m) => flat(m[1])));
   for (const m of s.matchAll(/(?<![\p{L}\p{N}'’-])\p{Lu}[\p{L}-]*/gu)) {
     const w = flat(m[0]), rest = s.slice(m.index! + m[0].length);
@@ -349,17 +392,19 @@ function withoutNames(s: string, about: About, seen: unknown): { words: string; 
   let out = s;
   const town = plain(about.town);
   if (town && !canRead(town, seen)) {
-    const t = `${literal(town).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`;
-    // "in Fairview, CA", "Main Street, Fairview"
-    out = out.replace(new RegExp(`(?:,?\\s+(?:in|at|near|from|around)\\s+(?:downtown\\s+|central\\s+|the\\s+(?:city|town)\\s+of\\s+)?|\\s*,\\s*)${t}(?:\\s*,\\s*\\p{Lu}[\\p{L}.]*(?:\\s+\\p{Lu}\\p{L}+)?)?`, 'gu'), '');
+    const t = `${literal(town).replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}])`, plainWord = PLAIN_WORD.test(town);
+    // "in Fairview, CA 91502", "Main Street, Fairview", "at Fairview High School"
+    out = out.replace(new RegExp(`(?:,?\\s+(?:in|at|near|from|around|outside)\\s+(?:(?:downtown|central|north|south|east|west|old)\\s+|the\\s+(?:city|town)\\s+of\\s+)?|\\s*,\\s*)${t}(?:['’]s)?(?:\\s+\\p{Lu}[\\p{L}.]*)*(?:\\s*,\\s*\\p{Lu}[\\p{L}.]*(?:\\s+\\p{Lu}\\p{L}+)*)?(?:\\s+\\d{5})?${READS_ON}`, 'gu'), '');
     // "a Fairview street", "Fairview storefront": the town before a thing
-    out = out.replace(new RegExp(`(^|\\b(?:[Aa]n?|[Tt]he)\\s+)${t}\\s+(?=(?!(?:at|in|on|is|are|and|or|with|by|from|of|to|as|has|have|during|after|before|under|over|near|behind|beside|where|when|while|seen)\\b)\\p{Ll})`, 'gu'),
+    out = out.replace(new RegExp(`(^${plainWord ? `(?=${t}${OF_A_TOWN})` : ''}|\\b(?:[Aa]n?|[Tt]he)\\s+)${t}\\s+(?=(?!(?:at|in|on|is|are|and|or|with|by|from|of|to|as|has|have|during|after|before|under|over|near|behind|beside|where|when|while|seen)\\b)\\p{Ll})`, 'gu'),
       (hit, art: string, at: number, all: string) => (/^an?\s/i.test(art) ? `${article(all.slice(at + hit.length))} ` : art));
-    if (new RegExp(`(?<![\\p{L}\\p{N}])${t}`, 'u').test(out)) return { words: out, named: true };
+    if (new RegExp(`(?<![\\p{L}\\p{N}])${plainWord ? `(?:(?<!^)${t}(?!\\s+(?:wings?|sauce))|${t}['’])` : t}`, 'u').test(out)) return { words: out, named: true };
   }
   const biz = mainWords(about.name);
   if (biz.length && !canRead(about.name, seen)) {
-    out = out.replace(new RegExp(`,?\\s+(?:at|in|inside|outside|near|from|by)\\s+(${nameSrc(biz)})`, 'giu'), (hit, name: string) => (asName(name) ? '' : hit));
+    out = out.replace(new RegExp(`,?\\s+(?:at|in|inside|outside|near|from|by)\\s+(${nameSrc(biz)})${READS_ON}`, 'giu'), (hit, name: string) => (asName(name) ? '' : hit));
+    // "at Iron Works gym": "at a gym"
+    out = out.replace(new RegExp(`(\\s(?:at|in|inside|outside|near|from|by)\\s+)(${nameSrc(biz)})\\s+(${KIND})${READS_ON}`, 'giu'), (hit, before: string, name: string, kind: string) => (asName(name) ? `${before}${article(kind)} ${kind.toLowerCase()}` : hit));
     // the whole of it, or two words of it side by side
     const some = biz.length < 3 ? [biz] : [biz, ...biz.slice(1).map((w, i) => [biz[i], w])];
     for (const words of some) for (const m of out.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])${nameSrc(words)}`, 'giu'))) {
@@ -380,17 +425,22 @@ export function cutAt(s: string, max: number): string {
   const space = out.lastIndexOf(' ');
   out = joins.length ? out.slice(0, joins[joins.length - 1]) : space > 0 ? out.slice(0, space) : out.slice(0, max);
   for (let was = ''; was !== out;) { was = out; out = out.replace(LOOSE_END, ''); }
-  return tidy(out);
+  out = tidy(out);
+  // a sign's words cut short keep both their marks
+  const open = (out.match(/(?<!\d)"/g) || []).length % 2 ? '"' : (out.match(/“/g) || []).length > (out.match(/”/g) || []).length ? '”' : '';
+  return out.length + open.length > max ? cutAt(s, max - 1) : out + open;
 }
 
 /** The AI's words made to follow the rules, or the plain reason they can't. `seen` is what it could
  *  read in the photo. Pure. */
 export function checkDraft(raw: unknown, about: About, seen: unknown = ''): DraftCheck {
-  const said = tidy(firstSentence(unquoted(plain(String(raw ?? '').replace(/<[^>]*>/g, ' ')))).replace(CLOSE_UP, '$1 of').replace(OPENER, ''));
-  if (hintsAtHealth(said, about.health)) return { ok: false, reason: 'health' };
-  const plainly = withoutGuesses(said);
+  const text = typeof raw === 'string' ? raw.slice(0, 2000) : '';   // far more than is kept: the rules read it many times over
+  const said = tidy(firstSentence(unquoted(plain(text.replace(/<[^>]*>/g, ' ')).replace(LABEL, ''))).replace(CLOSE_UP, '$1 of').replace(OPENER, ''));
+  const signs = said.match(A_SIGN) || [], unsigned = said.replace(A_SIGN, '"\u0001"');
+  if (hintsAtHealth(unsigned, about.health)) return { ok: false, reason: 'health' };
+  const plainly = withoutGuesses(unsigned);
   if (plainly === null) return { ok: false, reason: 'no_answer' };
-  const place = withoutNames(plainly, about, seen);
+  const place = withoutNames(plainly.replace(/"\u0001"/g, () => signs.shift() || ''), about, plain(seen).slice(0, 2000));
   if (place.named) return { ok: false, reason: 'name' };
   const s = capital(cutAt(tidy(place.words), PHOTO_WORDS_MAX));
   if (notWords(s) || s.length < 5 || s.split(' ').length < 2) return { ok: false, reason: 'no_answer' };

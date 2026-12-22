@@ -142,7 +142,7 @@ export async function handlePhotoWordsList(site: Site, cors: Cors) {
 }
 
 // ── POST /assets/words: drafts, never saved ──────────────────────────────────
-type Miss = 'not_here' | 'stand_in' | 'has_words' | 'unreadable' | 'refused' | 'no_answer' | 'busy' | 'health' | 'name';
+type Miss = 'not_here' | 'stand_in' | 'has_words' | 'unreadable' | 'refused' | 'no_answer' | 'busy' | 'health' | 'patient' | 'name';
 const MISSED: Record<Miss, string> = {
   not_here: 'This photo isn’t on the site any more.',
   stand_in: 'This is a stand-in picture. Swap it for a photo of the business first.',
@@ -152,6 +152,7 @@ const MISSED: Record<Miss, string> = {
   no_answer: 'No description you could use came back. Try again, or type one yourself.',
   busy: 'The AI didn’t answer about this one. Try again in a minute, or type a description yourself.',
   health: 'The draft could be read as saying something about someone’s health, so it was dropped. Please type a description yourself.',
+  patient: 'The draft could make someone look like a patient, so it was dropped. Please type a description yourself.',
   name: 'The draft named the business, the town or a person, so it was dropped. Try again, or type one yourself.',
 };
 const WHY: Record<NoAnswer, Miss> = { refused: 'refused', cut: 'no_answer', photo: 'unreadable', down: 'busy' };
@@ -195,7 +196,7 @@ export async function handlePhotoWordsDraft(req: Request, site: Site, principal:
   const settle = (id: string, d: { description: string; seen: string } | undefined, why?: NoAnswer) => {
     if (!d) return miss(id, why ? WHY[why] : 'no_answer');
     const checked = checkDraft(d.description, about, d.seen);
-    if (checked.ok) drafts.push({ id, words: checked.words }); else miss(id, checked.reason);
+    if (checked.ok) drafts.push({ id, words: checked.words }); else miss(id, checked.reason === 'health' && about.health ? 'patient' : checked.reason);
   };
   const first = await question(opened, 40_000);
   // one photo it declines, or can't read, must not cost the others theirs: whatever the group's answer
