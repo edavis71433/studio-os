@@ -63,7 +63,7 @@ export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id
       : r.kind === 'task' ? (late ? 'a late to-do' : 'a to-do today')
       : r.kind === 'enquiry' ? 'an enquiry to answer' : r.kind === 'support' ? 'a request to answer' : r.kind === 'message' ? 'a message to answer'
       : r.kind === 'deal' ? (late ? 'a deal step that’s late' : 'a deal waiting on you') : r.kind === 'broken' ? (DOMAIN_WORDS[r.key.split(':')[1] || ''] || 'a site problem')
-      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? 'changes to publish' : r.kind === 'account' ? 'an account item'
+      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? (r.what === 'the website isn’t live yet' ? 'a website to finish' : 'changes to publish') : r.kind === 'account' ? 'an account item'
       : r.kind === 'booking' ? 'a booking to confirm' : 'a notice to read';   // builder item 569: it read "a notice to read"
     return { key: r.key, kind: r.kind, site_id: r.site_id || null, client_id: r.client_id || null, name: String(r.name || ''), what: String(r.what || ''), verb: String(r.verb || 'Open'), href: String(r.href || '/agency.html'), day, short };
   });

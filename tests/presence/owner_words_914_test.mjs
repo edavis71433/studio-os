@@ -7,8 +7,8 @@
 //   "Their website is ready when they are. One look, one button …"      the same
 // While something stands in the way of the first publish, only the first is said. "Ready when you are" waits until
 // Publish would say yes, by Publish's own check; "changes have waited" is for a site that has been live. This drives
-// the evidence, the count, the notes' route, the whole feed, the assistant's facts, the studio's list and the health
-// line. Every name is made up.
+// the evidence, the count, the notes' route, the whole feed, the assistant's facts, the studio's list, its week, the
+// health line and the health page. Every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-22T18:00:00Z');
@@ -33,6 +33,10 @@ const { needsYouPayload } = await import(`${P}/agency/needs_you.ts`);
 const { coachRead } = await import(`${P}/lib/health_coach.ts`);
 const { composeDoNext } = await import(`${P}/lib/do_next.ts`);
 const { RESERVED_NAMES } = await import(`${P}/lib/reserved_store.ts`);
+const { applySnapshotToDraft } = await import(`${P}/lib/draft_writer.ts`);
+const { serializeDraft } = await import(`${P}/lib/serializer.ts`);
+const { buildWeek, thingsFromNeeds } = await import(`${P}/lib/week_plan.ts`);
+const { buildWebsiteHealth } = await import(`${P}/lib/website_health.ts`);
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
@@ -169,8 +173,9 @@ const ONE_BUTTON = 'Your website is ready when you are.', BASICS = '2 basics are
 }
 
 // ═══ 7. the studio's own list, the client's Do next and the health line ═══
+/** the site's own line in the studio's Needs you */
+const row = (s, scheduled = []) => { const p = needsYouPayload({ nowIso: '2026-12-22T18:00:00Z', today: '2026-12-22', links: [{ site_id: SITE, status: 'active' }], clientNames: { [SITE]: 'Copper Line Cafe' }, sites: [s], lastChange: { [SITE]: '2026-12-21T18:00:00Z' }, scheduled }); return [...(p.rows || []), ...(p.rest || [])].find((r) => r.key === `publish:${SITE}`); };
 {
-  const row = (s, scheduled = []) => { const p = needsYouPayload({ nowIso: '2026-12-22T18:00:00Z', today: '2026-12-22', links: [{ site_id: SITE, status: 'active' }], clientNames: { [SITE]: 'Copper Line Cafe' }, sites: [s], lastChange: { [SITE]: '2026-12-21T18:00:00Z' }, scheduled }); return [...(p.rows || []), ...(p.rest || [])].find((r) => r.key === `publish:${SITE}`); };
   const never = row(NEVER), live = row(LIVE);
   eq('the studio’s Home: a site never published isn’t live yet; it has no changes waiting', [never.what, never.when, never.verb, never.href], ['the website isn’t live yet', 'Last change yesterday', 'Review', `/presence.html?client=${SITE}#publish`]);
   eq('…one that is live, as before', [live.what, live.verb, live.href], ['changes are sitting unpublished', 'Review', `/presence.html?client=${SITE}#publish`]);
@@ -184,7 +189,55 @@ const ONE_BUTTON = 'Your website is ready when you are.', BASICS = '2 basics are
   eq('…taken offline: said', coachRead({ ...signals, lastPublishedAt: '2026-12-01T09:00:00Z' }, '').suggestions.map((s) => s.text), ['Publish when you’re ready to be found again.', 'You have edits that aren’t published yet.']);
 }
 
-// ═══ 8. the one rule ═══
+// ═══ 8. a whole version put in the draft: the kept count was of the draft before it ═══
+// Bringing a version back, and accepting the words the writer drafted (a new client's first draft), write one line in the
+// history, a restore's, and the database leaves the kept count alone for those (0229). So Home went on saying what was
+// missing before the words were in, or "ready when you are" of a draft Publish refuses.
+{
+  const kept = () => db.tables.presence_sites[0].unfinished_sections;
+  const T = getTemplate(TPL.template_slug, TPL.template_version);
+  /** puts the draft in place with these words changed, as a restore and an accept do; `stuck`: a table that takes no write */
+  const put = async (words, stuck) => {
+    const { snapshot, mediaManifest } = await serializeDraft(SITE, T.manifest, { templateSlug: TPL.template_slug, templateVersion: TPL.template_version, now: '2026-12-22T18:00:00Z' });
+    const content = structuredClone(snapshot.content); Object.assign(content.identity, words);
+    if (stuck) db.failMethod.set(stuck, 'POST');
+    try { return await quiet(() => applySnapshotToDraft(NEVER, { content, media_manifest: mediaManifest, content_contract_version: 1, ...TPL, dev_customization: null }, principal, 'Accepted a drafted proposal: business copy')); } finally { db.failMethod.clear(); }
+  };
+  world({ kept: 1, identity: { description: '' } });
+  const wrote = await put({ description: 'Coffee by the river, and cake.' });
+  ok('the writer’s words are in the draft', wrote.ok === true && db.tables.presence_identity[0].description === 'Coffee by the river, and cake.', JSON.stringify(wrote).slice(0, 200));
+  eq('…and the count is worked out again: none is missing', [(await homeOf(NEVER)).needs, kept()], [[], 0]);
+  eq('…so Home says it is ready', (await homeOf(NEVER)).notes, [ONE_BUTTON]);
+
+  world({ kept: 0 });
+  const back = await put({ description: '' });
+  eq('an older version back, from before the description: Home says so, never "ready when you are"', [back.ok, await homeOf(NEVER)], [true, { needs: ['A section needs filling in before you can publish'], notes: [], feed: [] }]);
+
+  world({ kept: 0 });
+  const half = await put({ description: '' }, 'presence_settings');
+  eq('one that stopped part way changed the draft too', [half.partial, (await homeOf(NEVER)).needs], [true, ['A section needs filling in before you can publish']]);
+}
+
+// ═══ 9. a site we only watch has nothing of ours to publish ═══
+{
+  const WATCHED = { ...NEVER, status: 'draft', edition: 'monitor' };
+  world({ site: WATCHED, identity: { business_name: '' }, place: null });
+  eq('hosted elsewhere: no section to fill in before a publish', (await homeOf(WATCHED)).needs, []);
+  eq('…and nothing is counted for it', [await quiet(() => unfinishedSectionsOf(WATCHED)), db.tables.presence_sites[0].unfinished_sections], [null, null]);
+}
+
+// ═══ 10. the studio's week and the health page ═══
+{
+  const card = (what) => { const w = buildWeek({ today: '2026-12-22', things: thingsFromNeeds([{ key: `publish:${SITE}`, kind: 'publish', site_id: SITE, client_id: null, name: 'Copper Line Cafe', what, verb: 'Review', href: '/presence.html#publish' }], { invoiceDue: {}, stepDue: {} }, '2026-12-22'), names: { [SITE]: 'Copper Line Cafe' } }); return [w.clients[0].why, w.clients[0].items[0].what]; };
+  eq('Plan my week, a site never published: no changes to publish over "isn’t live yet"', card(row(NEVER).what), ['A website to finish', 'the website isn’t live yet']);
+  eq('…one that is live, as before', card(row(LIVE).what), ['Changes to publish', 'changes are sitting unpublished']);
+
+  const said = (over) => buildWebsiteHealth({ now: '2026-12-22T18:00:00Z', site_status: 'never_published', has_unpublished_changes: true, publish_failed: false, last_published_at: null, missing_count: 2, missing_href: '/presence.html#business', scheduled: false, launch: [], connections: [], contact_form_working: false, ...over }).categories.flatMap((c) => c.checks.map((x) => x.title));
+  eq('the health page, never published: not live, and what is missing, once', said({}), ['Your website isn’t published yet', 'No custom domain yet', 'Some content still needs completing']);
+  ok('…live, with edits: said', said({ site_status: 'draft_changes', last_published_at: '2026-12-01T09:00:00Z' }).includes('You have unpublished changes'));
+}
+
+// ═══ 11. the one rule ═══
 {
   const N = (moment_key) => ({ moment_key });
   const left = (published, count, beside) => notesNow([N('missing_basics'), N('first_publish'), N('draft_waiting'), N('add_photos')], published, count, beside).map((m) => m.moment_key);

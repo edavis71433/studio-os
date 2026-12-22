@@ -38,6 +38,7 @@ export function unfinishedOf(manifest: TemplateManifest, snapshot: Snapshot, val
  *  the site's template isn't available. Before migration 0206 it is worked out every
  *  time, as before, and nothing is kept. */
 export async function unfinishedSectionsOf(site: SiteRow): Promise<number | null> {
+  if (site.edition === 'monitor') return null;   // builder item 914: hosted elsewhere, so there is nothing of ours to publish
   const r = await svc(`presence_sites?id=eq.${site.id}&select=unfinished_sections,last_change_at&limit=1`).catch(() => null);
   const row = r && r.ok && Array.isArray(r.json) ? r.json[0] as { unfinished_sections: number | null; last_change_at: string | null } | undefined : undefined;
   if (row && Number.isInteger(row.unfinished_sections)) return row.unfinished_sections as number;
