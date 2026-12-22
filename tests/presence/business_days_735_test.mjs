@@ -88,5 +88,74 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   ok('A · their clocks can’t be read: nobody is told, and the job says it fell short', unread.told === 0 && unread.failures > 0 && unread.periods === '', unread);
 }
 
+// ═══ B · A day's health is the site's own day (review F494) ═══
+{
+  const { runEvidence } = await import(`${P}/evidence/engine.ts`);
+  const { healthDays } = await import(`${P}/agency/site_numbers.ts`);
+  const site = (zone) => {
+    db.reset({
+      presence_identity: [{ site_id: SITE, business_name: 'Corner Bakery' }],
+      presence_locations: [{ id: U(1, '9'), site_id: SITE, timezone: zone, city: 'Burbank', region: 'CA', created_at: '2026-01-01T00:00:00Z' }],
+      presence_settings: [{ site_id: SITE }], presence_health_days: [], presence_evidence: [], presence_evidence_runs: [],
+    });
+    return { id: SITE, client_id: CLIENT, status: 'ready', last_published_at: null, template_slug: 'harbor', template_version: '1.0.0', custom_domain: null, netlify_site_id: null, edition: 'presence' };
+  };
+  const days = () => db.tables.presence_health_days.map((d) => d.day).sort().join(' ');
+  const check = async (s, iso) => { const r = await at(iso, () => runEvidence(s, 'schedule')); return r.ok ? '' : JSON.stringify(r); };
+
+  const burbank = site(LA);
+  const bad = [await check(burbank, '2026-12-22T00:30:00Z')];
+  ok('B · a check at 4:30 PM on Dec 21 in Burbank is Dec 21’s', !bad[0] && days() === '2026-12-21', bad[0] || days());
+  bad.push(await check(burbank, '2026-12-22T07:00:00Z'));
+  ok('B · …and one at 11 PM is the same day’s, not a second row', !bad[1] && days() === '2026-12-21', days());
+  bad.push(await check(burbank, '2026-12-22T17:00:00Z'));
+  ok('B · the next morning’s is the next day’s', !bad[2] && days() === '2026-12-21 2026-12-22', days());
+  site(LA);
+  await check(burbank, DEC31);
+  ok('B · at 4:30 PM on Dec 31 the check stays in December, for that month’s report', days() === '2026-12-31', days());
+  site(LA);
+  await check(burbank, '2026-11-02T07:30:00Z');
+  ok('B · 11:30 PM on the day the clocks go back is still that day', days() === '2026-11-01', days());
+  const newYork = site(NY);
+  await check(newYork, '2026-12-22T04:30:00Z'); await check(newYork, '2026-12-22T05:30:00Z');
+  ok('B · in New York the day turns at midnight there', days() === '2026-12-21 2026-12-22', days());
+
+  // the Sites page finds the newest one on any clock: at 9 AM on Dec 22 in Auckland it is still Dec 21 in London
+  const auckland = site('Pacific/Auckland');
+  await check(auckland, '2026-12-21T20:00:00Z');
+  ok('B · the Sites page reads today’s for a site whose day is ahead of London’s', days() === '2026-12-22' && healthDays('2026-12-21T20:00:00Z').current.includes('2026-12-22'), days());
+}
+
+// ═══ C · Google's visitors, the last 30 days (review F486) ═══
+// Google counts a day in the property's own time zone and says which in its answer (metadata.timeZone). Its words for a day,
+// "yesterday" and "30daysAgo", are read in that zone too:
+// https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/DateRange
+{
+  const { readGa4 } = await import(`${P}/connected/adapters.ts`);
+  const { localClock, addDays } = await import(`${P}/lib/recurring_invoices.ts`);
+  const inner = globalThis.fetch;
+  let propertyZone = LA, asked = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes('analyticsdata.googleapis.com')) return inner(url, init);
+    const today = localClock(propertyZone, Date.now()).ymd;
+    const day = (w) => (w === 'today' ? today : w === 'yesterday' ? addDays(today, -1) : /^\d+daysAgo$/.test(w) ? addDays(today, -parseInt(w, 10)) : w);
+    const [r] = JSON.parse(init.body).dateRanges;
+    asked = [day(r.startDate), day(r.endDate)];
+    return new Response(JSON.stringify({ metricHeaders: [{ name: 'totalUsers' }], rows: [{ metricValues: [{ value: '30' }] }], metadata: { timeZone: propertyZone } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  db.reset({ presence_connections: [{ id: U(1, 'b'), site_id: SITE, provider_key: 'google_analytics', config: { property_id: '4242' } }] });
+  const read = async (iso) => { const r = await at(iso, () => readGa4(SITE, 'token')); return r.ok ? asked.join(' to ') : JSON.stringify(r); };
+  let w = await read(DEC31);
+  ok('C · 4:30 PM on Dec 31 in Burbank: 30 whole days, up to yesterday, Dec 30', w === '2026-12-01 to 2026-12-30', w);
+  w = await read('2026-12-31T18:00:00Z');
+  ok('C · …the same as that morning', w === '2026-12-01 to 2026-12-30', w);
+  w = await read('2026-11-02T00:30:00Z');
+  ok('C · 4:30 PM on the day the clocks go back: up to Oct 31', w === '2026-10-02 to 2026-10-31', w);
+  propertyZone = NY;
+  w = await read('2027-01-01T05:30:00Z');
+  ok('C · a property that counts in New York is on Jan 1 at half past midnight there, so Dec 31 is a whole day', w === '2026-12-02 to 2026-12-31', w);
+  globalThis.fetch = inner;
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
