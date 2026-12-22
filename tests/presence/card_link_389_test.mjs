@@ -16,9 +16,9 @@ globalThis.fetch = async (input, init = {}) => {
   if (u.pathname.endsWith('/rpc/rate_hit')) return jres(true);
   if (u.hostname !== 'api.stripe.com') return inner(input, init);
   const body = String(init.body || ''), p = new URLSearchParams(body), path = u.pathname.replace('/v1/', ''), key = new Headers(init.headers).get('idempotency-key') || '';
-  if (path.startsWith('payment_links/')) { if (p.get('active') === 'false') off.push(path.split('/')[1]); return jres({ id: path.split('/')[1], active: false }); }
+  if (path.startsWith('payment_links/')) { const id = path.split('/')[1], on = p.get('active') === 'true'; off = off.filter((x) => x !== id); if (!on) off.push(id); return jres({ id, active: on }); }
   // Stripe's own rule: the same key answers the same thing, and is refused with other details
-  if (byKey[key]) return byKey[key].body === body ? jres(byKey[key].answer) : jres({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } }, 400);
+  if (byKey[key]) return byKey[key].body === body ? new Response(JSON.stringify(byKey[key].answer), { headers: { 'content-type': 'application/json', 'Idempotent-Replayed': 'true' } }) : jres({ error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } }, 400);
   let answer;
   if (path === 'prices') { answer = { id: 'price_' + (++n) }; prices[answer.id] = Number(p.get('unit_amount')); }
   else { answer = { id: 'plink_' + (++n), url: 'https://pay.example/' + n }; answer.cents = prices[p.get('line_items[0][price]')]; }
@@ -30,7 +30,7 @@ let pass = 0, fail = 0;
 const ok = (t, c, note = '') => { if (c) { pass++; console.log('PASS ', t); } else { fail++; console.log('FAIL ', t, typeof note === 'string' ? note : JSON.stringify(note)); } };
 const P = '../../supabase/functions/presence';
 const [S, PAY, CH] = await Promise.all(['sales', 'invoice_payments', 'invoice_changes'].map((x) => import(`${P}/routes/${x}.ts`)));
-const SITE = '11111111-1111-4111-8111-111111111111', DEAL = 'dddddddd-0000-4000-8000-000000000001', PERSON = 'eeeeeeee-0000-4000-8000-000000000001', INV = 'ffffffff-0000-4000-8000-000000000001';
+const SITE = '11111111-1111-4111-8111-111111111111', DEAL = 'dddddddd-0000-4000-8000-000000000001', PERSON = 'eeeeeeee-0000-4000-8000-000000000001', INV = 'ffffffff-0000-4000-8000-000000000001', PART = 'ffffffff-0000-4000-8000-000000000002';
 const site = { id: SITE, client_id: 'c0000000-0000-4000-8000-000000000001' }, me = { kind: 'staff', userId: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'owner@studio.test', jwt: 'j', requestId: 't' };
 const seed = (over = {}) => { mails = 0; off = []; for (const k of Object.keys(byKey)) delete byKey[k]; meanwhile = null; db.reset({
   presence_sites: [{ ...site }], presence_settings: [{ site_id: SITE }], presence_identity: [{ site_id: SITE, business_name: 'Bright Studio', email: 'hello@studio.test' }],
@@ -46,7 +46,7 @@ const linkCents = () => { const a = Object.values(byKey).find((x) => x.answer.id
 
 seed(); let rec; meanwhile = async () => { rec = await record(400); };
 let r = await send();
-ok('a $400.00 check recorded while Send makes the link: the invoice asks for $600.00', rec.status < 300 && row().amount_cents === 60000 && linkCents() === 60000, [rec.status, row().amount_cents, linkCents()]);
+ok('a $400.00 check recorded while Send makes the link: $600.00 is left, and one nobody was sent has no link yet', rec.status < 300 && row().amount_cents === 60000 && !row().stripe_url, [rec.status, row().amount_cents, linkCents()]);
 ok('…the $1,000.00 link is switched off, nothing is emailed, and it says so', off.length === 1 && mails === 0 && r.status === 409 && /Nothing was sent/.test(r.body.message || ''), [off, mails, r]);
 r = await send();
 ok('…pressed again it sends the $600.00', r.status === 200 && mails === 1 && r.body.data.amount_cents === 60000 && linkCents() === 60000, r);
@@ -60,6 +60,17 @@ ok('…pressed again it sends the $800.00 (Stripe refuses the old key with a new
 seed(); meanwhile = async () => { await voidIt(); };
 r = await send();
 ok('voided while it was being sent: the link is switched off and nothing goes', row().status === 'void' && r.status === 409 && mails === 0 && off.length === 1 && !row().stripe_url, [row().status, r, off]);
+
+// Stripe answers the same key with the same link, so a link switched off above came back, was saved and was emailed, dead
+const works = () => !!row().stripe_url && !off.includes(row().stripe_payment_link_id) && linkCents() === row().amount_cents;
+const edit = (dollars) => call(CH.handleInvoiceChange || CH.handleInvoiceEdit, { amount_cents: dollars * 100 }, 'PATCH');
+seed(); meanwhile = async () => { await edit(800); };
+await send(); await edit(1000); r = await send();
+ok('changed to $800.00 while it was sent, then back to $1,000.00: the link that goes out works', r.status === 200 && mails === 1 && works(), [r.status, mails, off, row().stripe_payment_link_id]);
+seed(); meanwhile = async () => { await record(1000); };
+await send(); { const x = await PAY.handleInvoicePaymentUndo(new Request('https://fn.test/x', { method: 'DELETE' }), site, me, INV, {}); rec = x.status; }
+r = await send();
+ok('paid by check while it was sent, then that undone: the link that goes out works', rec === 200 && r.status === 200 && mails === 1 && works(), [rec, r, mails, off]);
 
 seed(); const both = await Promise.all([send(), send()]);
 ok('two Sends at once share one link and it stays on', both.every((x) => x.status === 200) && off.length === 0 && linkCents() === 100000, [both.map((x) => x.status), off]);
@@ -76,6 +87,37 @@ for (const [what, press] of [['a part payment', () => record(400)], ['a payment 
   r = await press(); globalThis.fetch = real;
   const live = Object.values(byKey).filter((x) => x.answer.url && !off.includes(x.answer.id)), wrong = live.filter((x) => row().status !== 'open' || x.answer.cents !== row().amount_cents);
   ok(`${what} just after the link was saved never leaves it live at the old amount`, done && wrong.length === 0 && (r.status < 300 || r.status === 409 && !!r.body.message), [r, row().amount_cents, row().status, live.map((x) => x.answer), off]);
+}
+// sales 389, the two the guard didn't reach: Stripe failed earlier, so the invoice went out and holds no link; Send makes one
+// between the read and the save of an Undo or a Waive
+for (const [what, press, over, more] of [
+  ['Undo of a part payment', async () => { const x = await PAY.handleInvoicePaymentUndo(new Request('https://fn.test/x', { method: 'DELETE' }), site, me, PART, {}); return { status: x.status, body: await x.json() }; }, { amount_cents: 60000, link_gen: 1, first_sent_at: '2026-12-01T10:00:00Z' }, { amount_cents: 40000 }],
+  ['Waive the late fee', () => call(CH.handleInvoiceWaiveLateFee, { resend: false }), { amount_cents: 102500, late_fee_cents: 2500, late_fee_waived_at: null, link_gen: 1, first_sent_at: '2026-12-01T10:00:00Z', lines: [{ label: 'Website', qty: 1, amount_cents: 100000 }, { label: 'Late fee (added 2026-12-10)', qty: 1, amount_cents: 2500 }] }, null],
+]) {
+  seed(); Object.assign(row(), over);
+  if (more) db.tables.presence_invoices.push({ ...row(), id: PART, payment_for: INV, status: 'paid', paid_method: 'check', paid_at: '2026-12-10T10:00:00Z', link_gen: 0, lines: null, number: null, ...more });
+  const real = globalThis.fetch; let done = false;
+  globalThis.fetch = async (input, init = {}) => {
+    const u = String(typeof input === 'string' ? input : input.url);
+    if (!done && init.method === 'PATCH' && u.includes('/presence_invoices?id=eq.' + INV)) { done = true; globalThis.fetch = real; await send(); }
+    return real(input, init);
+  };
+  r = await press(); globalThis.fetch = real;
+  const live = Object.values(byKey).filter((x) => x.answer.url && !off.includes(x.answer.id)), wrong = live.filter((x) => x.answer.cents !== row().amount_cents);
+  ok(`${what} while Send saves a link: no link is left asking for the old amount, and it says why`, done && wrong.length === 0 && (r.status < 300 || r.status === 409 && /again|another look/i.test(r.body.message || '')), [r, row().amount_cents, live.map((x) => x.answer), off]);
+}
+
+// sales 394: Send emailed the amount it read when it was pressed. A change or a payment that lands before the email goes stops it
+for (const [what, press] of [['changed to $800.00', () => edit(800)], ['part paid', () => record(400)], ['paid in full', () => record(1000)], ['voided', () => voidIt()]]) for (const sent of [false, true]) {
+  seed(); if (sent) { await send(); mails = 0; row().updated_at = '2026-12-01T10:00:00Z'; }
+  const real = globalThis.fetch; let done = false, atSend = 0;
+  globalThis.fetch = async (input, init = {}) => {   // once the email is being written (its brand is read), the other press lands
+    const u = String(typeof input === 'string' ? input : input.url);
+    if (!done && u.includes('/presence_identity')) { done = true; globalThis.fetch = real; const x = await press(); atSend = mails; if (x.status >= 300) console.log('press', x); }
+    return real(input, init);
+  };
+  r = await send(); globalThis.fetch = real;
+  ok(`${what} while the email of ${sent ? 'a sent invoice' : 'a draft'} is written: the old amount never goes, and it says so`, done && mails === atSend && r.status === 409 && /Nothing was sent/.test(r.body.message || ''), [done, mails, atSend, r.status, r.body.message || r.body]);
 }
 console.log(`\n════ CARD LINKS (sales 389): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

@@ -193,7 +193,7 @@ export async function handleInvoicePaymentUndo(req: Request, site: SiteRow, prin
     if (!parent || (parent.status !== 'open' && !off)) return json({ error: 'bad_state', message: 'The rest of that invoice was paid since, so this part payment stays. Undo that first.' }, 409, cors);
     const gone = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.paid&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: nowIso() }) });
     if (!gone.ok || !rows(gone)[0]) return json({ error: 'conflict', message: 'That changed just now. Reload and take another look.' }, 409, cors);
-    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}&select=${INV_COLS}`,
+    const back = await svc(`presence_invoices?id=eq.${parent.id}&site_id=eq.${site.id}&status=eq.${off ? parent.status : 'open'}&amount_cents=eq.${Number(parent.amount_cents)}${sameLink(parent)}&select=${INV_COLS}`,
       { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: Number(parent.amount_cents) + Number(row.amount_cents), ...linkCleared(parent), updated_at: nowIso() }) });
     if (!back.ok || !rows(back)[0]) {
       await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => {});

@@ -2418,7 +2418,7 @@ async function emailSalesFlow(siteId: string, dealId: string, url: string | null
  *  invoice says which one it is and when it's due.
  *  Sales item 81: it greets the person by their first name, gives the invoice its
  *  number and says when it's due; item 82: the invoice goes with it as a PDF. */
-export async function emailInvoice(siteId: string, dealId: string, title: string, url: string, amountCents: number, invoiceId?: string, note?: string): Promise<boolean> {
+export async function emailInvoice(siteId: string, dealId: string, title: string, url: string, amountCents: number, invoiceId?: string, note?: string, said?: { changed?: boolean }): Promise<boolean> {
   try {
     const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
     const contact = deal?.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email&limit=1`))[0] : null;
@@ -2447,6 +2447,13 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const { payOtherLines } = await import('../lib/documents.ts');
     const other = payOtherLines(ctx?.payOther);
     const otherLine = other.length ? `<p style="color:#6b6478;font-size:14px;margin-top:10px"><b style="color:#1b1525">Other ways to pay:</b> ${other.map(escH).join(' · ')}${no ? `. Please quote ${no}.` : ''}</p>` : '';
+    // sales item 394: read once more, right before it goes. A change or a payment that landed while this was written has its
+    // own link and amount: the email would ask for the old one, with a link that no longer works
+    if (invoiceId) {
+      const { outboxStillTrue } = await import('../lib/email_outbox.ts');
+      const now = await svc(`presence_invoices?id=eq.${invoiceId}&site_id=eq.${siteId}&select=status,stripe_url,amount_cents,deleted_at,processing_since&limit=1`);
+      if (now.ok && !outboxStillTrue({ invoice_id: invoiceId, status: 'open', url, amount_cents: amountCents }, rows(now)[0] || null).ok) { if (said) said.changed = true; return false; }
+    }
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
       brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
@@ -2654,7 +2661,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // not a deliberate resend — don't send the client two identical emails.
   const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
   const doubleTap = reused && !repaired && (Date.now() - lastTouch) < 120000;
-  const emailed = doubleTap ? false : await emailInvoice(site.id, dealId, String(inv.title || title), payUrl, Number(inv.amount_cents), inv.id);
+  const said: { changed?: boolean } = {};
+  const emailed = doubleTap ? false : await emailInvoice(site.id, dealId, String(inv.title || title), payUrl, Number(inv.amount_cents), inv.id, undefined, said);
+  if (said.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
   await stampFirstSent(inv.id, site.id, nowIso());   // sales item 118: reminders count from the day it first went out
   // `repaired` = the FIRST attempt's link failed before its event could be
@@ -2736,7 +2745,7 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
   if (sendFirst && first) {
     try {
       const link = await createServicePaymentLink({ amountCents: Number(first.amount_cents), currency: 'usd', description: String(first.description || first.title), invoiceId: first.id });
-      await svc(`presence_invoices?id=eq.${first.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+      if (!(await keepPayLink(first, link))) throw new Error('changed');   // sales item 389
       first.stripe_url = link.url; linked = true;
       emailed = await emailInvoice(site.id, dealId, String(first.title), link.url, Number(first.amount_cents), first.id);
       await stampFirstSent(first.id, site.id, nowIso());
@@ -2778,7 +2787,9 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
   // resend — don't send the client two identical emails.
   const lastTouch = Date.parse(String(inv.updated_at || inv.created_at || '')) || 0;
   const doubleTap = hadLink && !repaired && (Date.now() - lastTouch) < 120000;
-  const emailed = doubleTap ? false : await emailInvoice(site.id, inv.deal_id, String(inv.title || 'Invoice'), payUrl!, Number(inv.amount_cents), inv.id);
+  const said: { changed?: boolean } = {};
+  const emailed = doubleTap ? false : await emailInvoice(site.id, inv.deal_id, String(inv.title || 'Invoice'), payUrl!, Number(inv.amount_cents), inv.id, undefined, said);
+  if (said.changed) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 394
   if (!doubleTap) await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ updated_at: nowIso() }) }).catch(() => {});
   await stampFirstSent(inv.id, site.id, nowIso());   // a plan stage sent weeks after the plan was made counts from today (sales item 118)
   // First real send (or a link repair) writes the history line; a plain resend doesn't spam it.
@@ -3601,8 +3612,7 @@ async function ensureDepositForContractSend(site: SiteRow, principal: Principal,
     let linked = false;
     try {
       const link = await createServicePaymentLink({ amountCents: deposit_cents, currency: 'usd', description, invoiceId: inv.id });
-      const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-      linked = !!(up && up.ok);
+      linked = await keepPayLink(inv, link);   // sales item 389
       await stampFirstSent(inv.id, site.id, nowIso());   // it goes out with the agreement
     } catch { /* the row stands; the drawer's Send repairs the link under the same idempotency key */ }
     // sales item 350 (review L15 #13d): "Invoice sent" in the history only when its pay link was made. It was written

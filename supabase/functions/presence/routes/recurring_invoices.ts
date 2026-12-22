@@ -142,7 +142,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     try {
       link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title), invoiceId: inv.id });
     } catch { return { result: 'failed', invoice_id: inv.id }; }   // the row stands; the next tick finishes it under the same idempotency key
-    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
+    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     if (rows(claim)[0]) {
       const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
       const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';

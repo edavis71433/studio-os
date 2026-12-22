@@ -394,7 +394,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   if (now < 50) return json({ error: 'only_fee', message: 'All that is left to pay on this invoice is the late fee. To take it off, void the invoice: what was paid toward it stays paid.' }, 409, cors);
   const hadLink = !!inv.stripe_url;
   const at = nowIso();
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS_0297}`,
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS_0297}`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
   let updated = up.ok ? (rows(up)[0] || null) : null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed just now (it may have been paid). Nothing changed. Reload and take another look.' }, 409, cors);

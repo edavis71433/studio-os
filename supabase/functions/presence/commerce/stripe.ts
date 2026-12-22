@@ -34,7 +34,7 @@ export const STRIPE_TIMEOUT_MS = 20_000;
 /** The one place this file talks to Stripe, so every call names the version (sales
  *  item 128) and has a time limit (builder item 397). Answers the status and Stripe's
  *  JSON; a network failure or a call that ran out of time throws. */
-async function stripeFetch(path: string, params: Record<string, string>, method: 'POST' | 'GET' | 'DELETE', idem?: string, timeoutMs: number = STRIPE_TIMEOUT_MS, account?: string): Promise<{ status: number; body: any }> {
+async function stripeFetch(path: string, params: Record<string, string>, method: 'POST' | 'GET' | 'DELETE', idem?: string, timeoutMs: number = STRIPE_TIMEOUT_MS, account?: string): Promise<{ status: number; body: any; again: boolean }> {
   const h: Record<string, string> = { Authorization: `Bearer ${STRIPE_SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Stripe-Version': STRIPE_API_VERSION };
   if (idem) h['Idempotency-Key'] = idem;
   // builder item 312: a call made on a business's own Stripe account (Connect) names it; the
@@ -42,7 +42,7 @@ async function stripeFetch(path: string, params: Record<string, string>, method:
   if (account) h['Stripe-Account'] = account;
   const qs = (method === 'GET' || method === 'DELETE') && Object.keys(params).length ? '?' + new URLSearchParams(params).toString() : '';
   const r = await fetch(`https://api.stripe.com/v1/${path}${qs}`, { method, headers: h, body: method === 'POST' ? new URLSearchParams(params).toString() : undefined, signal: AbortSignal.timeout(timeoutMs) });
-  return { status: r.status, body: await r.json().catch(() => null) };
+  return { status: r.status, body: await r.json().catch(() => null), again: r.headers.get('Idempotent-Replayed') === 'true' };
 }
 
 /** Stripe's own words for an answer that isn't a success: its error code and its message,
@@ -67,8 +67,9 @@ export class StripeError extends Error {
   constructor(status: number, code: string, message: string) { super(message); this.name = 'StripeError'; this.status = status; this.code = code; }
 }
 
-async function stripeReq(path: string, params: Record<string, string>, idem?: string, method: 'POST' | 'GET' | 'DELETE' = 'POST', account?: string): Promise<any> {
-  const { status, body: j } = await stripeFetch(path, params, method, idem, STRIPE_TIMEOUT_MS, account);
+async function stripeReq(path: string, params: Record<string, string>, idem?: string, method: 'POST' | 'GET' | 'DELETE' = 'POST', account?: string, seen?: { again?: boolean }): Promise<any> {
+  const { status, body: j, again } = await stripeFetch(path, params, method, idem, STRIPE_TIMEOUT_MS, account);
+  if (seen) seen.again = again;
   if (status < 200 || status >= 300) {
     const said = stripeSaid(status, j);
     // the log keeps Stripe's own code and words (never the key), so the next refusal names itself
@@ -175,6 +176,7 @@ async function linkUnder(key: string, p: LinkAsk): Promise<{ url: string; id: st
     'currency': (p.currency || 'usd').toLowerCase(),
     'product_data[name]': (p.description || 'Invoice').slice(0, 250),
   }, `price-${key}`);
+  const seen: { again?: boolean } = {};
   const link = await stripeReq('payment_links', {
     'line_items[0][price]': String(price.id),
     'line_items[0][quantity]': '1',
@@ -199,7 +201,10 @@ async function linkUnder(key: string, p: LinkAsk): Promise<{ url: string; id: st
     // redirect (Stripe does not re-read the function) — see the PR's steps.
     'after_completion[type]': 'redirect',
     'after_completion[redirect][url]': `${SITE_URL}/client.html?paid=${encodeURIComponent(p.invoiceId)}`,
-  }, `plink-${key}`);
+  }, `plink-${key}`, 'POST', undefined, seen);
+  // sales item 389: Stripe gives the same link back for the same key, as it was when it was made. One switched off since (the
+  // amount changed while it was being sent, then changed back) would be saved and emailed dead, so it is switched on again
+  if (seen.again) await stripeReq(`payment_links/${encodeURIComponent(String(link.id))}`, { active: 'true' });
   return { url: String(link.url), id: String(link.id) };
 }
 
