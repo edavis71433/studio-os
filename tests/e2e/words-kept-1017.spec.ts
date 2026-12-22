@@ -83,7 +83,10 @@ test('a post past the most one holds says so, keeps every word on the screen, an
   const note = page.locator('.bs-long');
   await expect(note).toContainText('characters too long to save. A post holds 200,000, about 33,000 words. Everything you wrote is still here.');
   await expect(page.locator('.bs-state')).toHaveText('Draft · Too long to save');
-  await expect(note).toBeInViewport({ ratio: 1 });   // at the end of the post, where the words went in
+  await page.locator('.bs-body > p').last().scrollIntoViewIfNeeded();   // the end, where the words went in: the note stays in view, clear of the bar
+  await expect(note).toBeInViewport({ ratio: 1 });
+  expect(await note.evaluate((n) => Math.round(n.getBoundingClientRect().top - document.querySelector('.bs-bar')!.getBoundingClientRect().bottom))).toBeGreaterThan(4);
+  await expect(page.locator('.bs-title')).not.toBeInViewport();
   expect(await page.locator('.bs-body').evaluate((b: HTMLElement) => b.textContent!.split('The very last words of this post.').length - 1)).toBe(2);
   // its title still saves, and none of its words were sent cut
   await page.locator('.bs-title').fill('Our whole long story');
