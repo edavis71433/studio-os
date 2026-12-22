@@ -649,7 +649,7 @@
   //     keyboard goes back there. how.none: an empty box means none, or what the words given here say ('to bill what’s left') ·
   //     how.need: what an empty box says · how.least, how.most: the least and the most it takes, in cents (without none, an
   //     empty box is under the least) · how.minus: a minus is an amount too · how.percent, how.either: the kind ·
-  //     how.within: the row its words go at the end of · how.still: said, the keyboard stays · how.quiet: read, nothing said
+  //     how.within: the row its words go in, under the line the box stands on · how.still: said, the keyboard stays · how.quiet: read, nothing said
   //   ddsAmount.all([[box, how], …]) → what each says, or null when one is wrong: each is said, the keyboard goes to the first
   //   ddsAmount.soFar(box, how) → for a total that follows the typing: a half-typed "1,2" keeps the last amount it read
   //   ddsAmount.beside(box, 'Words', within) says something else there (the server's own no); '' takes it away
@@ -678,14 +678,16 @@
     var over = !pct && how.most && v != null && Math.abs(v) > how.most, under = !pct && how.least && v !== undefined && !(v === null && how.none) && !(Math.abs(v || 0) >= how.least);
     var why = v === null && (how.need || !under) ? how.need || '' : v !== undefined && !over && !under ? ''
       : (pct ? ONE_PERCENT : 'Write one amount' + (over ? ' up to ' + money(how.most) : under ? ' of at least ' + money(how.least) : '') + ', like 60 or ' + (how.most < 120000 ? '12.50' : '1,200')) + (how.none ? ', or leave it empty ' + (how.none === true ? 'for none' : how.none) + '.' : '.');
-    if (!how.quiet) { sayBeside(box, why, how.within); if (why && !how.still) box.focus(); }
+    if (!how.quiet) { sayBeside(box, why, how.within); if (why && !how.still) backTo(box); }
     return why ? undefined : how.either && v !== null ? { mode: pct ? 'percent' : 'fixed', value: v } : v;
   }
   function readAll(list) {
     var first = null, out = list.map(function (x) { var v = readAmount(x[0], Object.assign({}, x[1], { still: true })); if (v === undefined && !first) first = x[0]; return v; });
-    if (first) first.focus();
+    if (first) backTo(first);
     return first ? null : out;
   }
+  // the keyboard on the box, and its words on the screen: on a phone the bar at the foot may be over them
+  function backTo(box) { box.focus(); var n = document.getElementById(box.getAttribute('data-why')); if (n && n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }); }
   function soFar(box, how) {
     how = Object.assign({}, how, { quiet: true });
     var v = readAmount(box, how);
@@ -698,8 +700,13 @@
     if (!n) {
       if (!why) return;
       n = document.createElement('div'); n.className = 'dds-why'; n.id = 'dds-why-' + (++whyN); n.setAttribute('role', 'alert');
-      var row = within && box.closest(within);
-      if (row) row.appendChild(n); else (box.closest('label') || box).insertAdjacentElement('afterend', n);
+      var at = box.closest('label') || box, row = within && box.closest(within), line = row && box.getBoundingClientRect().bottom - 4, next;
+      if (row) {   // after the last of the row that stands on the box's own line: on a phone a row takes two
+        if (at.contains(row)) at = box;
+        while (at.parentNode !== row) at = at.parentNode;
+        while ((next = at.nextElementSibling) && next.getBoundingClientRect().top < line) at = next;
+      }
+      at.insertAdjacentElement('afterend', n);
       box.setAttribute('data-why', n.id);
       box.setAttribute('aria-describedby', ((box.getAttribute('aria-describedby') || '') + ' ' + n.id).trim());
       box.addEventListener('input', function () { sayBeside(box, ''); });

@@ -1412,5 +1412,6 @@ html.site-home.dds-side .dds-nav .sec.active.has-site-menu > .it{background:colo
 
 /* Builder item 996: what is wrong with an amount, under its box (shell-kit.js ddsAmount). In a row of boxes it takes a line of its own;
    the website page keeps its own amber */
-.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad))}
+.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:12px 0}
+@media (max-width:760.98px){.dds-why{scroll-margin:64px 0 88px}}
 input[data-why][data-why][aria-invalid="true"]{border-color:var(--amber,var(--dds-bad));box-shadow:0 0 0 1px var(--amber,var(--dds-bad))}
