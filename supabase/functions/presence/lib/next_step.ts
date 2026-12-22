@@ -19,6 +19,7 @@
 // button.act says what the page does when it is pressed (PAGE_ACTS below). Sending is never
 // done by this rule or by the press alone: every send keeps its own confirm on the page.
 import { splitLineItems, proposalTotals } from './sales_lifecycle.ts';
+import { proposalsOfAgreement, recordedCovers, toAgree } from './agreement_covers.ts';   // sales item 373
 
 export const PATH = ['enquiry', 'proposal', 'agreement', 'deposit', 'build', 'golive', 'lookafter'] as const;
 export type PathStep = typeof PATH[number];
@@ -76,9 +77,9 @@ export interface NextStep {
 }
 
 // ── the facts ───────────────────────────────────────────────────────────────
-export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown; plan?: unknown }
-export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null; body?: unknown }
-export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown }
+export interface NextProposal { id?: unknown; status?: unknown; line_items?: unknown; expires_at?: unknown; first_viewed_at?: unknown; total_cents?: unknown; deleted_at?: unknown; plan?: unknown; created_at?: unknown; decided_at?: unknown }
+export interface NextContract { id?: unknown; status?: unknown; deleted_at?: unknown; waits?: { error?: unknown } | null; body?: unknown; created_at?: unknown; terms_snapshot?: unknown }
+export interface NextInvoice { id?: unknown; number?: unknown; status?: unknown; purpose?: unknown; amount_cents?: unknown; not_sent?: unknown; processing_since?: unknown; due_date?: unknown; payment_for?: unknown; deleted_at?: unknown; recurring_id?: unknown; created_at?: unknown }
 export interface NextFacts {
   /** the deal, when there is one (a customer added on their own has none) */
   deal?: {
@@ -274,8 +275,12 @@ function pathStep(f: NextFacts): NextStep | null {
   const sentCon = cons.find((c) => str(c.status) === 'sent') || null;
   const draftCon = cons.find((c) => str(c.status) === 'draft') || null;
   const accepted = props.find((p) => str(p.status) === 'accepted') || null;
-  // sales item 373: one agreement covers every accepted proposal with no agreement yet, so all of them are read here
-  const yes = props.filter((p) => str(p.status) === 'accepted'), yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
+  // sales item 373: the accepted proposals the agreement here is for: the ones it recorded, else the ones one written
+  // now starts with (never work already billed)
+  const agreement = cons.find((c) => str(c.status) === 'signed') || draftCon, said = props.filter((p) => str(p.status) === 'accepted');
+  const forIds = said.length > 1 && !signed && !recordedCovers(draftCon).length ? toAgree(live(f.proposals), said, live(f.invoices)).ids : null;
+  const yes = forIds ? said.filter((p) => forIds.includes(str(p.id))) : said.length > 1 && recordedCovers(agreement).length ? proposalsOfAgreement(live(f.proposals), agreement) : said;
+  const yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
   const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
   const reminders = remindWords(f.invoice_reminders);
 

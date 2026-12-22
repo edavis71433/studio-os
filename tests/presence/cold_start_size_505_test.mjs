@@ -46,11 +46,7 @@
 // (16 kB) loads when first used, by a save that has those words, the drawing and the publish check of a site with them,
 // so a wake gains only the few lines that carry them, about 4.8 kB: 5.358 MB in 384 files against main 50eece2c's 5.353
 // (with the file loaded at every wake it was 22.5 kB). The figure stays 5.38 MB.
-// Dec 21, the money wording fixes (sales 373, 374, 328, builder 492, 818): the branch they start from loads 5.379 MB,
-// 1 kB under the figure. Their own reads load when asked for (agency/overdue_sites.ts, agency/plans_short.ts,
-// lib/agreement_covers.ts); the lines that carry them add 1.9 kB, half of it the schedule's words in
-// lib/proposal_schedule.ts. The figure is 5.385 MB, 4 kB over what loads.
-const MAX_COLD_START_BYTES = 5_385_000;
+const MAX_COLD_START_BYTES = 5_380_000;
 const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];

@@ -4,8 +4,9 @@
 //   deno run --allow-read --allow-env tests/presence/proposal_schedule_test.mjs
 import {
   normalizeSchedule, scheduleAmounts, partWhen, scheduleView, scheduleSummary, presetSchedule, stagesAfterSigning, signingPart, MAX_PARTS,
-  partsAtSigning, partsPassages, partsIntoAgreement, HALF_PASSAGES, HALF_AND_HALF_RE,
+  partsAtSigning,
 } from '../../supabase/functions/presence/lib/proposal_schedule.ts';
+import { partsPassages, partsIntoAgreement, HALF_PASSAGES, HALF_AND_HALF_RE } from '../../supabase/functions/presence/lib/agreement_words.ts';
 import { packLineItems, splitLineItems } from '../../supabase/functions/presence/lib/sales_lifecycle.ts';
 import { renderProposalDocument } from '../../supabase/functions/presence/lib/documents.ts';
 import { proposalPdf } from '../../supabase/functions/presence/lib/doc_pdf.ts';
@@ -154,8 +155,8 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
     if (s1.text !== s2.text || s1.changed !== s2.changed || s1.left !== s2.left) drift = `${k} ${JSON.stringify(c)} ${total}`;
   }
   ok('pipeline.html’s mirror writes exactly what the server writes, for every package and split', !drift, drift);
-  ok('pipeline.html: the drafted agreement follows the parts of the proposal it goes with', /const CON_PLAN=dealParts\(data\.proposals,AGREE\);/.test(pipe) && (pipe.match(/fillDocPlaceholders\(withParts\(/g) || []).length === 3 && /id='conParts'/.test(pipe));
-  ok('pipeline.html: an agreement still saying half and half asks before every send', (pipe.match(/confirmHalfAndHalf\((?:k|v)\.body,dealParts\(data\.proposals,(?:k\.agrees|data\.to_agree)\)\)/g) || []).length === 3);
+  ok('pipeline.html: the drafted agreement follows the parts of the proposal it goes with', /const CON_PLAN=dealParts\(data\.proposals,AGREE\);/.test(pipe) && (pipe.match(/fillDocPlaceholders\(W\.withParts\(/g) || []).length === 3 && /id='conParts'/.test(pipe));
+  ok('pipeline.html: an agreement still saying half and half asks before every send', (pipe.match(/confirmHalfAndHalf\((?:k|v)\.body,dealParts\(data\.proposals,(?:k\.agrees|AG)\)\)/g) || []).length === 3);
 }
 
 const passed = results.filter((r) => r.p).length;

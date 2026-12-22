@@ -5,6 +5,7 @@
 // stay those of the work its words describe, whatever is accepted after. An unsigned agreement covers nothing for
 // good: sending a newer one replaces it, so the newer one has to carry its work too. Pure.
 import { agreedProposals, proposalForAgreement, versionsOf, splitLineItems, proposalTotals, acceptedValueCents, normalizeRecurring } from './sales_lifecycle.ts';
+import { formatMoney } from './doc_placeholders.ts';
 import { normalizeSchedule, scheduleAmounts, presetSchedule, type SchedulePart } from './proposal_schedule.ts';
 
 type Prop = { id?: unknown; status?: unknown; line_items?: unknown; deleted_at?: unknown; created_at?: unknown; decided_at?: unknown };
@@ -92,6 +93,47 @@ export function agreementFigures(list: Prop[]): AgreementFigures {
     : month && year ? { label: 'monthly and yearly total', cents: month, every: 'month', also: { cents: year, every: 'year' } }
     : { label: month ? 'monthly total' : 'yearly total', cents: month || year, every: month ? 'month' : 'year' };
   return { ids: list.map((p) => String(p.id)), count: list.length, total_cents: total, value_cents: Math.min(1_000_000_00, total + month * 12 + year), parts, plan };
+}
+
+type Invoice = { status?: unknown; purpose?: unknown; amount_cents?: unknown; created_at?: unknown; deleted_at?: unknown; payment_for?: unknown };
+/** The invoices that may already bill a proposal's work: not void, not the deposit, and made after the first yes to it
+ *  (its earlier versions' yes counts, since the work was agreed then). A payment toward an invoice isn't one itself. */
+function billsSince<T extends Prop>(all: T[], p: T, invoices: Invoice[]): Invoice[] {
+  const { ids } = versionsOf(all, p);
+  const said = Math.min(...all.filter((x) => ids.has(String(x.id)) && x.status === 'accepted').map((x) => time(x.decided_at || x.created_at)).filter(Number.isFinite));
+  return invoices.filter((v) => !!v && !v.deleted_at && v.status !== 'void' && v.purpose !== 'deposit' && !v.payment_for && time(v.created_at) > said);
+}
+const billedWords = (list: Invoice[], after: string): string => {
+  const cents = list.reduce((n, v) => n + (Math.round(Number(v.amount_cents)) || 0), 0);
+  return !list.length ? '' : list.length === 1 ? `An invoice for ${formatMoney(cents)} was made after ${after}.` : `${list.length} invoices, ${formatMoney(cents)} in all, were made after ${after}.`;
+};
+const priceWords = (f: AgreementFigures): string => {
+  const plan = f.plan ? `${formatMoney(f.plan.cents)} a ${f.plan.every}${f.plan.also ? ` and ${formatMoney(f.plan.also.cents)} a year` : ''}` : '';
+  return f.total_cents > 0 || !plan ? formatMoney(f.total_cents) + (plan ? `, then ${plan}` : '') : plan;
+};
+export interface AgreementTick { id: string; price: string; ticked: boolean; billed: string }
+export type ToAgree = AgreementFigures & { price: string; choices?: AgreementTick[] };
+
+/** What an agreement written now is for: the `open` proposals (proposalsToAgree) the studio ticked, else every one that
+ *  isn't billed already, since a client can accept, be invoiced and pay with no agreement, and the next agreement asked
+ *  for that money again. The newest stays when all are billed: one always is ticked. `invoices` null when they couldn't
+ *  be read: each says so, and only the newest is ticked. With two or more to choose from, `choices` lists them. */
+export function toAgree<T extends Prop>(all: T[], open: T[], invoices: Invoice[] | null, picked?: string[]): ToAgree {
+  const why = new Map(open.map((p) => [p, invoices ? billedWords(billsSince(all, p, invoices), 'they accepted this') : 'We couldn’t check its invoices just now. See whether it is billed before you tick it.']));
+  const on = open.filter((p) => (picked ? picked.includes(String(p.id)) : !why.get(p)));
+  const covers = on.length ? on : open.slice(0, 1), sum = agreementFigures(covers);
+  return { ...sum, price: priceWords(sum), ...(open.length > 1 ? { choices: open.map((p) => ({ id: String(p.id), price: priceWords(agreementFigures([p])), ticked: covers.includes(p), billed: why.get(p) ? why.get(p) + (!invoices ? '' : on.includes(p) || !covers.includes(p) ? ' Tick it only if that was for something else.' : ' Check that it isn’t billed twice.') : '' })) } : {}) };
+}
+/** For a draft that waited: what was invoiced after it was written and may bill the same work. Empty when nothing was,
+ *  or when it was there already, and the studio ticked the work knowing it. */
+export function billedSinceDraft<T extends Prop>(all: T[], covers: T[], invoices: Invoice[], draft: Agreement): string {
+  const late = new Set(covers.flatMap((p) => billsSince(all, p, invoices)).filter((v) => time(v.created_at) > time(draft.created_at)));
+  return billedWords([...late], 'this agreement was written');
+}
+/** Whether an agreement covers work accepted after `since` (the moment the deal's last deposit request was made): that
+ *  request never asked for it, so once it is voided the agreement asks a fresh one. */
+export function coversWorkAfter<T extends Prop>(list: T[], agreement: Agreement, since: unknown): boolean {
+  return proposalsOfAgreement(list, agreement).some((p) => p.status === 'accepted' && time(p.decided_at || p.created_at) > time(since));
 }
 
 /** Sales item 328: the deal's payment schedule, when one was made (a proposal's later parts, or one set up from the

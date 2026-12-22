@@ -3253,7 +3253,7 @@ async function openDeal(id,opts){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
-      if(!(await askCorrectedDeposit(data.deposit_next,b.dataset.sendContract))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askCorrectedDeposit(data.deposit_next,b.dataset.sendContract,k&&k.agrees))){toast('Not sent. Nothing changed.');return;}
       if(!(await askSend('agreement')))return;
       b.disabled=true;try{await sendContractById(b.dataset.sendContract);}catch(e){toast(nice(e),true);b.disabled=false;}});
     // ONE LINK: send the proposal AND the agreement in one go (POST /sales/deals/
@@ -3269,7 +3269,7 @@ async function openDeal(id,opts){
       }else if(!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement’s text isn’t loaded here, so its fill-in blanks can’t be checked.\n\nOpen it with View / print to read it first, or send it as it stands.',yes:'Send as it stands',danger:true}))){
         toast('Not sent — open it with View / print to check it first.',true);return;
       }
-      if(!(await askCorrectedDeposit(data.deposit_next,sb.dataset.con))){toast('Not sent. Nothing changed.');return;}
+      if(!(await askCorrectedDeposit(data.deposit_next,sb.dataset.con,k&&k.agrees))){toast('Not sent. Nothing changed.');return;}
       if(!(await askSend('both')))return;
       sb.disabled=true;
       try{
@@ -3540,7 +3540,8 @@ async function openDeal(id,opts){
     });
     const addCon=$('addCon'); if(addCon) addCon.onclick=()=>{
       // Write the draft record; return its id so "Save & send" can email it next.
-      const saveCon=async(v)=>{if(!v.body)throw new Error('Add the agreement text.');const r=await api('/sales/deals/'+id+'/contracts','POST',{title:v.title,body:v.body,...(data.to_agree?{covers:data.to_agree.ids}:{})});return r.data&&r.data.id;};
+      let AG=data.to_agree||null,DEP=data.deposit_next;   // sales item 373: what is ticked, and its deposit, as the server worked them out
+      const saveCon=async(v)=>{if(!v.body)throw new Error('Add the agreement text.');const r=await api('/sales/deals/'+id+'/contracts','POST',{title:v.title,body:v.body,...(AG?{covers:AG.ids}:{})});return r.data&&r.data.id;};
       miniForm($('conForm'),[{name:'title',label:'Title',placeholder:'Service agreement'},{name:'body',label:'Agreement text',type:'textarea',placeholder:'The terms of our engagement…',draft:'con-'+id}],
         async(v)=>{await saveCon(v);toast('Agreement saved as a draft — send it when you’re ready.');openDeal(id);},
         // Send is the moment the blanks stop being his business and become the
@@ -3550,9 +3551,9 @@ async function openDeal(id,opts){
         {saveLabel:'Save draft',alt:{label:'Save & send for signature →',run:async(v)=>{
           if(!(await confirmBlanks(v.body)))throw new Error('Not sent — fill in the blanks, then send it.');
           if(!(await confirmMoneyBlanks(v.body)))throw new Error('Not sent — set the deal value in Details first.');
-          if(!(await confirmHalfAndHalf(v.body,dealParts(data.proposals,data.to_agree))))throw new Error('Not sent — make the agreement’s payment wording match the parts first.');
-          if(!(await confirmPriceMismatch(d,data.proposals,data.to_agree)))throw new Error('Not sent — make the deal’s value and the proposal agree first.');
-          if(!(await askCorrectedDeposit(data.deposit_next,'')))throw new Error('Not sent. Nothing changed.');
+          if(!(await confirmHalfAndHalf(v.body,dealParts(data.proposals,AG))))throw new Error('Not sent — make the agreement’s payment wording match the parts first.');
+          if(!(await confirmPriceMismatch(d,data.proposals,AG)))throw new Error('Not sent — make the deal’s value and the proposal agree first.');
+          if(!(await askCorrectedDeposit(DEP,'')))throw new Error('Not sent. Nothing changed.');
           if(!(await askSend('agreement')))throw Object.assign(new Error(''),{quiet:true});
           const cid=await saveCon(v);await sendContractById(cid);}}});
       // An agreement form should never open as a blank page. PRECEDENCE:
@@ -3573,8 +3574,8 @@ async function openDeal(id,opts){
       // sales item 277: with an accepted proposal, the agreement describes what they chose, first and by default;
       // the standard agreements stay one pick away
       // sales item 373: every accepted proposal with no agreement yet, together; the server says which and what they come to
-      const AGREE=data.to_agree||null,COVERS=coveredProposals(data.proposals,AGREE),ACC=COVERS[0]||null,MANY=COVERS.length>1;
-      let PKG=ACC?'accepted':DDS_PACKAGE_KEYS[0], SEEDED='', VALS=null;
+      const wordsFor=(AGREE)=>{
+      const COVERS=coveredProposals(data.proposals,AGREE),ACC=COVERS[0]||null,MANY=COVERS.length>1;
       const bodyOf=(k)=>k==='accepted'&&ACC?agreementFromProposal(COVERS,docTz(data)):DDS_AGREEMENT_PACKAGES[k].body;
       const labelOf=(k)=>k==='accepted'?(MANY?'Their accepted proposals':'Their accepted proposal'):DDS_AGREEMENT_PACKAGES[k].label;
       // sales item 106: a proposal paid in parts rewrites the standard half-and-half wording
@@ -3582,22 +3583,35 @@ async function openDeal(id,opts){
       // sales item 349: the plan they accepted (each month or year) is in the agreement, after the parts
       const CON_RECUR=AGREE?AGREE.plan:ACC?((propTotals(ACC.line_items).meta||{}).recurring||null):null,CON_ONCE=AGREE?AGREE.total_cents:ACC?propTotals(ACC.line_items).total:0;
       const withParts=(raw)=>planIntoAgreement(CON_PLAN?partsIntoAgreement(raw,CON_PLAN.parts,CON_PLAN.total).text:raw,CON_RECUR,CON_ONCE).text;
+      return{COVERS,ACC,MANY,CON_PLAN,bodyOf,labelOf,withParts};
+      };
+      let W=wordsFor(AG);const ACC=W.ACC;   // whether they accepted anything: the ticks never change that
+      let PKG=ACC?'accepted':DDS_PACKAGE_KEYS[0], SEEDED='', VALS=null;
+      const valsFor=async()=>docPlaceholderValues(dealForDocs(d,data.proposals,AG),c,await bizName().catch(()=>''),undefined,docTz(data));
       if(form&&bodyEl){
         const lab=document.createElement('label'); lab.htmlFor='conPkg'; lab.textContent=ACC?'What it describes — its scope of work is written into this agreement':'Package — its scope of work is written into this agreement';
         const sel=document.createElement('select'); sel.id='conPkg';
-        sel.innerHTML=(ACC?`<option value="accepted">${MANY?'Their '+COVERS.length+' accepted proposals':'Their accepted proposal: '+esc(proposalHeadOf(ACC)||'the price they accepted')}</option><optgroup label="Or a standard agreement">`:'')+DDS_PACKAGE_KEYS.map(k=>`<option value="${esc(k)}">${esc(DDS_AGREEMENT_PACKAGES[k].label)}</option>`).join('')+(ACC?'</optgroup>':'');
+        const acceptedName=()=>W.MANY?'Their '+W.COVERS.length+' accepted proposals':'Their accepted proposal: '+(proposalHeadOf(W.ACC)||'the price they accepted');
+        sel.innerHTML=(ACC?`<option value="accepted">${esc(acceptedName())}</option><optgroup label="Or a standard agreement">`:'')+DDS_PACKAGE_KEYS.map(k=>`<option value="${esc(k)}">${esc(DDS_AGREEMENT_PACKAGES[k].label)}</option>`).join('')+(ACC?'</optgroup>':'');
         sel.value=PKG;
         form.insertBefore(sel,form.firstChild); form.insertBefore(lab,sel);
-        if(MANY){const all=document.createElement('p');all.className='mut';all.id='conCovers';all.style.cssText='font-size:12.5px;margin:0 0 8px';all.textContent='They accepted '+COVERS.length+' proposals with no agreement yet. This one covers them all, '+(money(AGREE.total_cents)||'$0')+' in total.';form.insertBefore(all,lab);}
-        if(CON_PLAN){const note=document.createElement('p');note.className='mut';note.id='conParts';note.style.cssText='font-size:12.5px;margin:0 0 8px';note.textContent='The '+(MANY?'proposals are':'proposal is')+' paid in '+CON_PLAN.parts.length+' parts, so the payment wording below says the same.';form.insertBefore(note,lab);}
-        const seedPkg=(k)=>{if(!VALS||!bodyEl)return;bodyEl.value=fillDocPlaceholders(withParts(bodyOf(k)),VALS);SEEDED=bodyEl.value;};
+        const note=document.createElement('p');note.className='mut';note.id='conParts';note.style.cssText='font-size:12.5px;margin:0 0 8px';form.insertBefore(note,lab);
+        const partsNote=()=>{note.hidden=!W.CON_PLAN;note.textContent=W.CON_PLAN?'The '+(W.MANY?'proposals are':'proposal is')+' paid in '+W.CON_PLAN.parts.length+' parts, so the payment wording below says the same.':'';};partsNote();
+        const seedPkg=(k)=>{if(!VALS||!bodyEl)return;bodyEl.value=fillDocPlaceholders(W.withParts(W.bodyOf(k)),VALS);SEEDED=bodyEl.value;};
+        // sales item 373: the server says which are ticked and what they come to; a changed tick writes the words again
+        const ticks=agreementTicks({agree:AG,proposals:data.proposals,tz:docTz(data),busy:(on)=>form.querySelectorAll('button').forEach(b=>{b.disabled=on;}),
+          note:bodyEl.value?'The words below are ones you typed before. Check that they match what is ticked.':'',
+          ask:async(ids)=>(await api('/sales/deals/'+id+'/contracts','POST',{preview:true,covers:ids})).data,
+          may:async()=>!bodyEl.value||bodyEl.value===SEEDED||await ddsConfirm({title:'Write the agreement again?',text:'Its words are written again for the proposals you ticked, so the words you changed here are lost.',yes:'Write it again',no:'Keep my words'}),
+          set:async(r)=>{AG=r.to_agree;DEP=r.deposit_next;W=wordsFor(AG);VALS=await valsFor();sel.options[0].textContent=acceptedName();partsNote();seedPkg(PKG);}});
+        if(ticks)form.insertBefore(ticks,form.firstChild);
         sel.onchange=async()=>{
           const k=sel.value;
           // Only his OWN words are worth a confirm — anything we seeded is ours
           // to replace. SEEDED is whatever we last put in the box.
-          if(bodyEl.value&&bodyEl.value!==SEEDED&&!(await ddsConfirm('Replace the agreement text with '+(k==='accepted'?(MANY?'their accepted proposals':'their accepted proposal'):'the '+labelOf(k)+' package')+'? Your edits here would be lost.',null,'Replace the text',{danger:true}))){sel.value=PKG;return;}
+          if(bodyEl.value&&bodyEl.value!==SEEDED&&!(await ddsConfirm('Replace the agreement text with '+(k==='accepted'?(W.MANY?'their accepted proposals':'their accepted proposal'):'the '+W.labelOf(k)+' package')+'? Your edits here would be lost.',null,'Replace the text',{danger:true}))){sel.value=PKG;return;}
           PKG=k; seedPkg(k);
-          toast((k==='accepted'?'The agreement from their accepted proposal'+(MANY?'s':''):labelOf(k)+' agreement')+' loaded — every word is still editable');
+          toast((k==='accepted'?'The agreement from their accepted proposal'+(W.MANY?'s':''):W.labelOf(k)+' agreement')+' loaded — every word is still editable');
         };
       }
       if(bodyEl&&!bodyEl.value){
@@ -3605,22 +3619,21 @@ async function openDeal(id,opts){
         if(titleEl&&!titleEl.value)titleEl.value=who?('Service agreement — '+who):'Service agreement';
         bodyEl.style.minHeight='260px'; // a full-page agreement — let it breathe
         (async()=>{
-          const biz=await bizName().catch(()=>'');
-          const vals=docPlaceholderValues(dealForDocs(d,data.proposals,data.to_agree),c,biz,undefined,docTz(data)); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
+          const vals=await valsFor(); VALS=vals;   // the chooser needs these too (sales item 144: priced from the proposal)
           if(bodyEl.value)return;
           if(conTpls.length&&!ACC){   // 2 — his own saved wording beats ours (sales item 277: but not what they accepted)
             try{const r=await api('/sales/templates?with_body=contract');const t=(r.data||[])[0];
-              if(t&&t.body&&!bodyEl.value){bodyEl.value=fillDocPlaceholders(withParts(t.body),vals);SEEDED=bodyEl.value;return;}
+              if(t&&t.body&&!bodyEl.value){bodyEl.value=fillDocPlaceholders(W.withParts(t.body),vals);SEEDED=bodyEl.value;return;}
             }catch(e){/* fall through to the standard agreement */}
           }
           if(bodyEl.value)return;
-          bodyEl.value=fillDocPlaceholders(withParts(bodyOf(PKG)),vals);   // 3 (sales item 277: from their accepted proposal when there is one)
+          bodyEl.value=fillDocPlaceholders(W.withParts(W.bodyOf(PKG)),vals);   // 3 (sales item 277: from their accepted proposal when there is one)
           SEEDED=bodyEl.value;
         })();
       }else if(bodyEl){
         // A restored draft won, but the chooser still has to work — give it the
         // values it needs without touching what he typed.
-        (async()=>{const biz=await bizName().catch(()=>'');VALS=docPlaceholderValues(dealForDocs(d,data.proposals,data.to_agree),c,biz,undefined,docTz(data));})();
+        (async()=>{VALS=await valsFor();})();
       }
     };
     // saved templates: one-tap draft-from-template + save-as-template

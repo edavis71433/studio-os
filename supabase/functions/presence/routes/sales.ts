@@ -46,7 +46,8 @@ import { signDocToken, readDocToken, lastingRecord, renderDocument, invoiceNo, d
 import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82: the same documents as real PDFs
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
-import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, partsIntoAgreement, planIntoAgreement, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
+import { partsIntoAgreement, planIntoAgreement } from '../lib/agreement_words.ts';   // sales items 106, 349
+import { normalizeSchedule, scheduleView, signingPart, partsAtSigning, type SchedulePart } from '../lib/proposal_schedule.ts';   // sales items 106, 349
 import { readPage, checkChoice, defaultChoice, lineItemsFor, withChosen, choiceWords, hasChoices, linesWithPlan } from '../lib/proposal_page.ts';   // sales item 178; 329: a page's plan
 import { pageForView } from './proposal_pages.ts';   // sales item 178: the page, with its cover photo's link
 import {
@@ -57,7 +58,7 @@ import {
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
-import { agreementFigures, proposalsOfAgreement, proposalsToAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
+import { agreementFigures, billedSinceDraft, coversWorkAfter, proposalsOfAgreement, proposalsToAgree, toAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
   buildActivityDetail, mergeDealTimeline, lastContactedAt, type DealActivityKind,
@@ -1778,11 +1779,17 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // either does about its deposit: with several covered, one open from before is for less than the agreement says
     const agreedNow = agreedProposals(proposalRows as any[]), notJustNewest = (list: any[]) => list.length > 1 || (list.length === 1 && list[0].id !== agreedNow[0]?.id);
     const openNow = (proposals as { ok?: boolean })?.ok !== false && (contracts as { ok?: boolean })?.ok !== false ? proposalsToAgree(proposalRows as any[], conRows) : [];
-    const to_agree = notJustNewest(openNow) ? agreementFigures(openNow) : null;
-    for (const k of conRows) if (k.status === 'draft') { const c = proposalsOfAgreement(proposalRows as any[], k); if (notJustNewest(c)) k.agrees = agreementFigures(c); }
-    const nextCon = draftCon ? { ...draftCon, deal_id: id } : to_agree ? { id: '', deal_id: id, body: 'deposit', terms_snapshot: { covers: to_agree.ids } } : null;
-    const deposit_next = nextCon && (!draftCon || (draftCon.agrees && draftCon.agrees.count > 1) || conRows.some((k: any) => k.status === 'voided'))
-      ? await depositPlanFor(site, nextCon).then(({ deal: _deal, ...plan }) => ({ contract_id: String(nextCon.id), ...(conRows.some((k: any) => k.status === 'voided') ? {} : { corrected: false }), ...plan })).catch(() => null) : null;
+    // with two or more to agree, which ones is the studio's pick: work billed since its yes starts unticked
+    const invoicesOk = (invoices as { ok?: boolean })?.ok !== false;
+    const to_agree = notJustNewest(openNow) ? toAgree(proposalRows as any[], openNow, invoicesOk ? invoiceRows : null) : null;
+    for (const k of conRows) if (k.status === 'draft') {
+      const c = proposalsOfAgreement(proposalRows as any[], k), late = notJustNewest(c) && invoicesOk ? billedSinceDraft(proposalRows as any[], c, invoiceRows, k) : '';
+      if (notJustNewest(c)) k.agrees = { ...agreementFigures(c), ...(late ? { billed_since: late } : {}) };
+    }
+    const anyVoided = conRows.some((k: any) => k.status === 'voided');
+    const deposit_next = draftCon
+      ? (draftCon.agrees && draftCon.agrees.count > 1) || openNow.length > 1 || anyVoided ? await depositNext(site, { ...draftCon, deal_id: id }, anyVoided) : null
+      : to_agree ? await depositNext(site, unwritten(id, to_agree.ids), anyVoided) : null;
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
     const last_contacted_at = lastContactedAt(eventRows);
@@ -2166,17 +2173,23 @@ export async function dealPriceCents(siteId: string, deal: { id?: unknown; expec
   return { cents: total, from: 'proposal', proposal_cents: total, differs: typed > 0 && typed !== total, ...(plan ? { plan } : {}) };
 }
 
-/** Sales item 373: the deal's proposals and signed agreements, for which accepted ones have no agreement yet. Null when
- *  either can't be read: never "none". */
-async function dealToAgree(siteId: string, dealId: string): Promise<{ agreed: any[]; open: any[] } | null> {
-  const [pq, cq] = await Promise.all([
+/** Sales item 373: the deal's proposals, signed agreements and invoices, for which accepted ones have no agreement yet
+ *  and which of those are billed already. Null when one can't be read: never "none". */
+async function dealToAgree(siteId: string, dealId: string): Promise<{ all: any[]; agreed: any[]; open: any[]; invoices: any[]; voided: boolean } | null> {
+  const [pq, cq, iq] = await Promise.all([
     svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=id,status,line_items,created_at,decided_at,page_price:page->price&order=created_at.desc&limit=100`).catch(() => null),
-    svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=eq.signed&deleted_at=is.null&select=id,status,proposal_id,terms_snapshot,created_at,signed_at&order=created_at.desc&limit=100`).catch(() => null),
+    svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(signed,voided)&deleted_at=is.null&select=id,status,proposal_id,terms_snapshot,created_at,signed_at&order=created_at.desc&limit=100`).catch(() => null),
+    svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,status,purpose,amount_cents,payment_for,created_at&order=created_at.desc&limit=500`).catch(() => null),
   ]);
-  if (!pq?.ok || !cq?.ok) return null;
+  if (!pq?.ok || !cq?.ok || !iq?.ok) return null;
   const all = rows(pq).map((x: any) => ({ ...x, line_items: linesWithPlan(x) }));
-  return { agreed: agreedProposals(all), open: proposalsToAgree(all, rows(cq)) };
+  return { all, agreed: agreedProposals(all), open: proposalsToAgree(all, rows(cq)), invoices: rows(iq), voided: rows(cq).some((k: any) => k.status === 'voided') };
 }
+/** An agreement not written yet, for these proposals, as the deposit rule reads one. */
+const unwritten = (dealId: string, covers: string[]) => ({ id: '', deal_id: dealId, body: 'deposit', terms_snapshot: { covers } });
+/** What sending an agreement does about its deposit, for the page's Send question (`corrected` false: none was taken back). */
+const depositNext = (site: SiteRow, contract: any, voided: boolean) => depositPlanFor(site, contract)
+  .then(({ deal: _deal, ...plan }) => ({ contract_id: String(contract.id), ...(voided ? {} : { corrected: false }), ...plan })).catch(() => null);
 
 async function fillPlaceholders(siteId: string, deal: any, text: string, covers: string[] = []): Promise<string> {
   const agreement = covers.length ? { terms_snapshot: { covers } } : null;   // sales item 373: the proposals it is written for
@@ -3344,14 +3357,23 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
-  // Sales item 373: the accepted proposals this agreement is for, kept with it. The page names the ones its words came
-  // from; a template's words are filled here, for every one with no agreement yet; and with only one to agree it is that one
+  // Sales item 373: the accepted proposals this agreement is for, kept with it. The page names the ones ticked, whose
+  // words it wrote; a template's words are filled here, for the ones ticked to start with (lib/agreement_covers.ts
+  // toAgree: never work already billed); and with only one to agree it is that one
   const asked: string[] = Array.isArray(b.covers) ? [...new Set<string>(b.covers.map((x: unknown) => String(x)))].slice(0, 100) : [];
-  const toAgree = await dealToAgree(site.id, dealId);
-  if (asked.length && !toAgree) return json({ error: 'unavailable', message: 'We couldn’t read this deal’s proposals just now, so nothing was saved. Try again in a moment.' }, 503, cors);
-  if (asked.some((x) => !toAgree?.agreed.some((p: any) => String(p.id) === x))) return json({ error: 'proposals_changed', message: 'The proposals they accepted changed since this page opened. Refresh, then write the agreement again.' }, 409, cors);
-  const open: any[] = toAgree?.open || [];
-  const covers = asked.length ? asked : b.template_id || (open.length === 1 && open[0].id === toAgree?.agreed[0]?.id) ? open.map((p: any) => String(p.id)) : [];
+  const now = await dealToAgree(site.id, dealId);
+  if (!now && (asked.length || b.template_id || b.preview)) return json({ error: 'unavailable', message: 'We couldn’t read this deal’s proposals just now, so nothing was saved. Try again in a moment.' }, 503, cors);
+  if (asked.some((x) => !now?.open.some((p: any) => String(p.id) === x))) return json({ error: 'proposals_changed', message: 'The proposals they accepted changed since this page opened. Refresh, then write the agreement again.' }, 409, cors);
+  const open: any[] = now?.open || [];
+  // the ticks changed on the page: what the agreement comes to now, worked out here. Nothing is written
+  if (b.preview === true) {
+    if (!asked.length) return json({ error: 'validation', message: 'Tick at least one proposal.' }, 422, cors);
+    const to_agree = toAgree(now!.all, open, now!.invoices, asked);
+    return json({ data: { to_agree, deposit_next: await depositNext(site, unwritten(dealId, to_agree.ids), now!.voided) } }, 200, cors);
+  }
+  const covers = asked.length ? asked
+    : b.template_id ? (open.length ? toAgree(now!.all, open, now!.invoices).ids : [])
+    : open.length === 1 && open[0].id === now?.agreed[0]?.id ? [String(open[0].id)] : [];
   if (b.template_id) {   // one-tap: draft from a saved template, placeholders filled from the deal
     const t = await loadTemplate(site.id, String(b.template_id), 'contract');
     if (!t) return json({ error: 'not_found', message: 'That template isn’t here.' }, 404, cors);
@@ -3424,9 +3446,10 @@ export async function proposalSchedule(siteId: string, dealId: string, acceptedO
 /** What sending this agreement does about its deposit, worked out without changing anything, so
  *  the page can say it in the Send question (sales item 228) and the send can do exactly that.
  *  mint: a deposit request of amount_cents is made with it ('fresh' when an earlier one was
- *  voided and this is the corrected agreement); open: the one already open goes with it as it is
- *  (`new_cents` is what this agreement's price would make). */
-export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; warning?: string; deal?: any; unread?: true };
+ *  voided and this is the corrected agreement, or it covers work accepted since); open: the one already
+ *  open goes with it as it is (`new_cents` is what this agreement's price would make; `fresh_after_void`:
+ *  voiding the open one first would make that one, so the page may promise it). */
+export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; fresh_after_void?: true; warning?: string; deal?: any; unread?: true };
 export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = true): Promise<DepositPlan> {
   const dealId = contract?.deal_id;
   if (!dealId || !UUID_RE.test(String(dealId))) return { mint: false };
@@ -3452,17 +3475,26 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   // as well, so the corrected agreement sent after "Take it back" (deposit voided) asked for
   // nothing: the client signed, found nothing to pay, and the deal moved to Won (sales item 228).
   // Now a void one blocks only while no earlier agreement on the deal was taken back. Once one was,
-  // this send is the corrected agreement, and it gets a fresh deposit from the new price. A
-  // deposit voided with no agreement taken back stays the studio's own call.
-  const prior = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status,amount_cents,processing_since&order=created_at.desc&limit=20`));
+  // this send is the corrected agreement, and it gets a fresh deposit from the new price. So does
+  // an agreement that covers work accepted after the last deposit was made (sales item 373): that
+  // deposit never asked for it. One voided with neither stays the studio's own call.
+  const prior = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status,amount_cents,processing_since,created_at&order=created_at.desc&limit=20`));
+  const freshOnce = async (): Promise<boolean> => {
+    const back = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.voided&deleted_at=is.null${contract.id ? `&id=neq.${contract.id}` : ''}&select=id&limit=1`).catch(() => null);
+    if (!back || !back.ok) return false;
+    if (rows(back)[0]) return true;
+    const said = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(accepted,sent)&deleted_at=is.null&select=id,status,line_items,created_at,decided_at&order=created_at.desc&limit=100`).catch(() => null);
+    return !!said?.ok && coversWorkAfter(rows(said), contract, prior[0].created_at);
+  };
   const live = prior.find((i: any) => i.status !== 'void');
-  if (live) return { mint: false, open: live.status === 'open' ? { id: String(live.id), amount_cents: Number(live.amount_cents) || 0 } : null, new_cents: deposit_cents };
+  if (live) {
+    const open = live.status === 'open' ? { id: String(live.id), amount_cents: Number(live.amount_cents) || 0 } : null;
+    return { mint: false, open, new_cents: deposit_cents, ...(open && allowFresh && open.amount_cents !== deposit_cents && await freshOnce() ? { fresh_after_void: true as const } : {}) };
+  }
   let fresh = false;
   if (prior.length) {
-    // only the corrected agreement's FIRST send: a re-send (Copy link re-sends) never overrules a void
-    if (!allowFresh) return { mint: false };
-    const back = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.voided&deleted_at=is.null${contract.id ? `&id=neq.${contract.id}` : ''}&select=id&limit=1`).catch(() => null);
-    if (!back || !back.ok || !rows(back)[0]) return { mint: false };
+    // only this agreement's FIRST send: a re-send (Copy link re-sends) never overrules a void
+    if (!allowFresh || !(await freshOnce())) return { mint: false };
     fresh = true;
   }
   if (deposit_cents < 50) return planOnly ? { mint: false } : { mint: false, warning: 'no_value' };         // the doc printed "[50% deposit]" — the deal needs a value

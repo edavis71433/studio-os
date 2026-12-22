@@ -959,12 +959,50 @@ async function confirmMoneyBlanks(text){
 // sales item 228: sending the corrected agreement after Take it back says what happens to its deposit: a
 // fresh one from the new price when the old one was voided, or the open one as it is. Moved here from the
 // Pipeline in round ten (review M2) so the client's page asks it too. next: the deal read's deposit_next;
-// conId: the agreement being sent. True when it's fine to send.
-async function askCorrectedDeposit(next,conId){
+// conId: the agreement being sent. True when it's fine to send. sales item 373: a fresh one is also made when the
+// agreement covers work accepted after the last deposit was (fresh_after_void), and promised only then: a deposit
+// voided with nothing new to agree stays voided. agree: a saved draft's own figures, which say what was invoiced since.
+async function askCorrectedDeposit(next,conId,agree){
+  if(agree&&agree.billed_since&&!(await ddsConfirm({title:'Is some of this billed already?',text:agree.billed_since+' If it is for the same work, choose Not now, remove this draft, and write the agreement again without that proposal.',yes:'Send it as it is',no:'Not now'})))return false;
   const n=next;if(!n||n.contract_id!==conId)return true;
-  if(n.mint&&n.fresh)return await ddsConfirm({title:'Send the corrected agreement?',text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
-  if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title:n.corrected!==false?'Send the corrected agreement?':'Send this agreement?',text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then send: a fresh one is made from the new price.',yes:'Send it as it is',no:'Not now'});
+  const title=n.corrected!==false?'Send the corrected agreement?':'Send this agreement?';
+  if(n.mint&&n.fresh)return await ddsConfirm({title,text:'The old deposit request was voided, so a fresh one for '+money(n.amount_cents)+', from the new price, goes with it. They can pay it the moment they sign.',yes:'Send it',no:'Not now'});
+  if(n.open&&n.new_cents&&n.open.amount_cents!==n.new_cents)return await ddsConfirm({title,text:'The deposit request already open, '+money(n.open.amount_cents)+', goes with it as it is. This agreement’s price makes it '+money(n.new_cents)+'. To ask for that instead, choose Not now, void the open one, then '+(n.fresh_after_void||n.corrected!==false?'send: a fresh one is made from the new price.':'request the new amount yourself before you send.'),yes:'Send it as it is',no:'Not now'});
   return true;
+}
+// Sales item 373: which accepted proposals this agreement is for, a tick on each, on the Pipeline and the client's page.
+// The server says which start ticked (never work already billed), each price and what the ticked ones come to; a changed
+// tick asks it again, and nothing is added up here. o: {agree, proposals, tz, ask(ids) the server's answer, may() is it
+// fine to write the words again, set(answer) the page takes it, busy(on) its Send and Save wait, note}. Null with one or none.
+function agreementTicks(o){
+  const list=o.agree&&Array.isArray(o.agree.choices)?o.agree.choices:[];if(list.length<2)return null;
+  const el=(t,css,text)=>{const x=document.createElement(t);if(css)x.style.cssText=css;if(text)x.textContent=text;return x;};
+  const box=el('fieldset','border:1px solid var(--line);border-radius:10px;padding:6px 12px 10px;margin:0 0 8px;min-width:0');box.id='conTicks';
+  box.appendChild(el('legend','font-size:13px;font-weight:600;padding:0 4px','What this agreement covers'));
+  const say=el('p','margin:4px 0 0;font-size:13.5px');say.id='conTicksSay';say.setAttribute('role','status');
+  const total=(a)=>a.count+' of '+list.length+' ticked, '+a.price+' in this agreement.';
+  const marks=[];
+  for(const c of list){
+    const p=(o.proposals||[]).find(x=>x&&x.id===c.id),when=p&&p.decided_at?niceDay(p.decided_at,o.tz):'';
+    const row=el('label','display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 0;box-sizing:border-box;cursor:pointer;font-size:14.5px;font-weight:400;color:var(--ink)');
+    const i=el('input','width:20px;height:20px;min-height:0;margin:1px 0 0;flex:none');i.type='checkbox';i.value=c.id;i.checked=!!c.ticked;
+    const t=el('span','min-width:0;overflow-wrap:anywhere');
+    t.appendChild(el('b','',(p&&proposalHeadOf(p))||'Proposal'));t.appendChild(document.createTextNode(', '+c.price+(when?', accepted '+when:'')));
+    if(c.billed)t.appendChild(el('span','display:block;color:var(--soft);font-size:13px',c.billed));
+    row.appendChild(i);row.appendChild(t);box.appendChild(row);marks.push(i);
+    i.addEventListener('change',async()=>{
+      const ids=marks.filter(m=>m.checked).map(m=>m.value);
+      if(!ids.length){i.checked=true;say.textContent='At least one has to stay ticked.';return;}
+      if(!(await o.may())){i.checked=!i.checked;return;}
+      marks.forEach(m=>{m.disabled=true;});o.busy(true);say.textContent='Working out the price…';
+      try{const r=await o.ask(ids);if(!r||!r.to_agree)throw new Error('');await o.set(r);say.textContent=total(r.to_agree);}
+      catch(e){i.checked=!i.checked;say.textContent=(e&&e.message)||'That didn’t go through, so nothing changed. Try again in a moment.';}
+      marks.forEach(m=>{m.disabled=false;});o.busy(false);if(box.isConnected)i.focus();
+    });
+  }
+  say.textContent=total(o.agree);box.appendChild(say);
+  if(o.note)box.appendChild(el('p','margin:4px 0 0;font-size:13px;color:var(--soft)',o.note));
+  return box;
 }
 
 // Sales item 106: the third guard. The proposal the agreement goes with is paid in parts,

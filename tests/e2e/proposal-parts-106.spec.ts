@@ -131,6 +131,33 @@ test.describe('The agreement says the same as the parts (sales item 106)', () =>
     expect(await body.inputValue()).toContain('Payment:        In 3 parts:');
   });
 
+  test('sales 373: two accepted, one invoiced already: its tick is off with the reason, and the words, parts and price follow the ticks', async ({ page }) => {
+    const PHOTOS = { id: 'p-new', title: 'Photo day', status: 'accepted', version: 1, created_at: '2026-11-20T00:00:00Z', decided_at: '2026-11-21T00:00:00Z', line_items: [{ label: 'Photo session', qty: 1, unit_cents: 50000 }] };
+    const why = 'An invoice for $4,800 was made after they accepted this. Tick it only if that was for something else.';
+    const parts = [{ pct: 36, when: 'sign', cents: 188200 }, { pct: 30, when: 'days', days: 30, cents: 158400 }, { pct: 34, when: 'done', cents: 183400 }];
+    const agree = (ids: string[]) => { const two = ids.length === 2; return { ids, count: ids.length, total_cents: two ? 530000 : 50000, value_cents: two ? 530000 : 50000, parts: two ? parts : null, plan: null, price: two ? '$5,300' : '$500',
+      choices: [{ id: 'p-new', price: '$500', ticked: ids.includes('p-new'), billed: '' }, { id: 'p-acc', price: '$4,800', ticked: ids.includes('p-acc'), billed: why }] }; };
+    const base = partsDeal(), made: Record<string, unknown>[] = [];
+    await installApp(page, { api: { ...API(), [`/sales/deals/${DEAL}`]: { data: { ...base.data, proposals: [PHOTOS, ACCEPTED_THIRDS], to_agree: agree(['p-new']), deposit_next: null } },
+      [`POST /sales/deals/${DEAL}/contracts`]: (b: unknown) => { const x = b as Record<string, unknown>; if (x.preview) return { data: { to_agree: agree(x.covers as string[]), deposit_next: null } }; made.push(x); return { data: { id: 'k-new', status: 'draft' } }; } } });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await page.locator('#addCon').click();
+    const ticks = page.locator('#conForm #conTicks'), body = page.locator('#conForm textarea');
+    await expect(ticks).toContainText(why);
+    await expect(ticks.locator('input[value="p-new"]')).toBeChecked();
+    await expect(ticks.locator('input[value="p-acc"]')).not.toBeChecked();
+    await expect(body).toHaveValue(/Project fee: {4}\$500 \(flat\)/);
+    await expect(page.locator('#conParts')).toBeHidden();
+    await ticks.locator('input[value="p-acc"]').click();
+    await expect(ticks.getByRole('status')).toHaveText('2 of 2 ticked, $5,300 in this agreement.');
+    await expect(body).toHaveValue(/In 3 parts: \$1,882 when you sign/);
+    await expect(page.locator('#conParts')).toHaveText('The proposals are paid in 3 parts, so the payment wording below says the same.');
+    await expect(page.locator('#conPkg option[value="accepted"]')).toHaveText('Their 2 accepted proposals');
+    await page.locator('#conForm').getByRole('button', { name: 'Save draft' }).click();
+    await expect.poll(() => made.length).toBe(1);
+    expect(made[0].covers).toEqual(['p-new', 'p-acc']);
+  });
+
   test('an agreement still saying half and half asks before it goes out', async ({ page }) => {
     const k = { id: 'k-half', title: 'Service agreement', status: 'draft', signer_name: null, signed_at: null, version: 1, body: 'Payment: 50% deposit ($2,400) to begin, the rest before launch.' };
     await installApp(page, { api: { ...API(), [`/sales/deals/${DEAL}`]: partsDeal([k]) } });

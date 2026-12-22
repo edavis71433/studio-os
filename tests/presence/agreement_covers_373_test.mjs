@@ -129,7 +129,98 @@ const words = (props, agree) => { const covers = kit.coveredProposals ? kit.cove
   const agree = (await deal()).to_agree || {}, t = words(mix, agree);
   ok('mixed parts read as sums, with no percents and no half and half left', /In 3 parts: \$320 when you sign · \$80 30 days after you sign · \$300 when the work is done/.test(t) && !/50% deposit|Fifty percent/.test(t) && !/\{\{/.test(t), (t.match(/Payment:.*/) || [])[0]);
   ok('…and both plans are in it', /then \$15 a month and \$99 a year/.test(t) && /Hosting, each month +\$15/.test(t) && /Domain, each year +\$99/.test(t), (t.match(/Project fee:.*/) || [])[0]);
-  const PS = await import('../../supabase/functions/presence/lib/proposal_schedule.ts');
+  const PS = await import('../../supabase/functions/presence/lib/agreement_words.ts');
   ok('the page and the server write the same payment words', agree.parts && JSON.stringify(kit.partsPassages(agree.parts, 70000)) === JSON.stringify(PS.partsPassages(agree.parts, 70000)) && kit.planIntoAgreement(PS.HALF_PASSAGES.fee, agree.plan, 1).text === PS.planIntoAgreement(PS.HALF_PASSAGES.fee, agree.plan, 1).text && kit.planIntoAgreement(PS.HALF_PASSAGES.terms, agree.plan, 0).text === PS.planIntoAgreement(PS.HALF_PASSAGES.terms, agree.plan, 0).text); }
+
+// ── a deposit voided, then more work accepted: the promised fresh one (Dec 21 read-through) ──
+const NOT_NOW = /void the open one, then send: a fresh one is made from the new price/;
+const con = (n, covers, status, day, over = {}) => ({ id: id('e', n), site_id: SITE, deal_id: DEAL, proposal_id: null, title: 'Agreement', body: 'A 50% deposit is due on signing.', terms_snapshot: covers ? { covers } : {}, content_hash: 'h', status, created_at: at(day, 13), sent_at: status === 'draft' ? null : at(day, 14), signed_at: status === 'signed' ? at(day, 15) : null, deleted_at: null, ...over });
+const inv = (n, cents, day, over = {}) => ({ id: id('f', n), site_id: SITE, deal_id: DEAL, title: 'Invoice', purpose: 'final', status: 'open', amount_cents: cents, stripe_url: 'https://pay.example.test/d', created_at: at(day, 16), deleted_at: null, payment_for: null, ...over });
+const send = async (k) => out(await S.handleSalesContractSend(req('POST'), site, who, k.id, {}));
+const deposits = () => invs().filter((i) => i.purpose === 'deposit' && i.status !== 'void');
+const asked = [];
+const ask = new Function('ddsConfirm', `${Deno.readTextFileSync(new URL('../../agreement-kit.js', import.meta.url))}\nreturn askCorrectedDeposit;`)(async (q) => { asked.push(q); return true; });
+
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)], {});
+cons().push(con(1, [P1], 'sent', 4)); invs().push(inv(1, 30000, 4, { title: 'Deposit', purpose: 'deposit' }));
+d = await deal(); await ask(d.deposit_next, '');
+ok('more work accepted while a deposit is open: the question promises a fresh one once it is voided', NOT_NOW.test(asked.at(-1)?.text || ''), asked.at(-1)?.text);
+invs()[0].status = 'void';
+d = await deal();
+ok('…and once it is voided, the deal read says a fresh $325 goes with the new agreement', d.deposit_next?.mint === true && d.deposit_next.fresh === true && d.deposit_next.amount_cents === 32500, JSON.stringify(d.deposit_next));
+await ask(d.deposit_next, '');
+ok('…asked as this agreement, not a corrected one', asked.at(-1)?.title === 'Send this agreement?' && /a fresh one for \$325/.test(asked.at(-1)?.text || ''), JSON.stringify(asked.at(-1)));
+await write({ covers: [P1, P2] });
+await send(cons().at(-1));
+ok('…and sending makes it, $325', deposits().length === 1 && deposits()[0].amount_cents === 32500, JSON.stringify(invs().map((i) => [i.status, i.amount_cents])));
+await send(cons().at(-1));
+ok('…once, however often it is sent', deposits().length === 1);
+deposits()[0].status = 'void';
+await send(cons().at(-1));
+ok('…and one voided after that stays voided when the same agreement is sent again', deposits().length === 0);
+await write({ covers: [P1, P2] });
+await send(cons().at(-1));
+ok('a deposit voided with nothing accepted since stays the studio’s own call, in a new agreement too', deposits().length === 0, JSON.stringify(invs().map((i) => [i.status, i.amount_cents])));
+
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]);
+invs().push(inv(1, 10000, 6, { title: 'Deposit', purpose: 'deposit' }));   // asked for by hand, after both were accepted
+d = await deal(); await ask(d.deposit_next, '');
+ok('a deposit made after they accepted it all: no fresh one is promised, since voiding it makes none', !!asked.at(-1) && /\$100/.test(asked.at(-1).text) && !NOT_NOW.test(asked.at(-1).text) && /request the new amount/.test(asked.at(-1).text), asked.at(-1)?.text);
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]);
+cons().push(con(1, [P1], 'sent', 4)); invs().push(inv(1, 30000, 4, { title: 'Deposit', purpose: 'deposit', status: 'void' }));
+db.tables.presence_proposals.find((p) => p.id === P2).decided_at = null; db.tables.presence_proposals.find((p) => p.id === P2).created_at = at(2);
+ok('a yes with no time kept is not taken for a later one', (await S.depositPlanFor(site, con(2, [P1, P2], 'draft', 6))).mint === false);
+
+// ── work already billed is left out, unless the studio ticks it (Dec 21 read-through) ──
+const ticks = (x) => (x?.choices || []).map((c) => [c.id, c.ticked]);
+const preview = async (covers) => out(await S.handleSalesContractCreate(req('POST', { preview: true, covers }), site, who, DEAL, {}));
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]);
+d = await deal();
+ok('two accepted and nothing billed: both are listed with their price, both ticked', JSON.stringify(ticks(d.to_agree)) === JSON.stringify([[P2, true], [P1, true]]) && d.to_agree.choices.map((c) => c.price).join() === '$50,$600' && d.to_agree.choices.every((c) => !c.billed), JSON.stringify(d.to_agree?.choices));
+invs().push(inv(1, 60000, 4, { status: 'paid', title: 'Bakery site' }));
+d = await deal();
+ok('one invoiced since its yes: its tick is off, with the reason', JSON.stringify(ticks(d.to_agree)) === JSON.stringify([[P2, true], [P1, false]]) && /\$600/.test(d.to_agree.choices[1].billed || '') && !d.to_agree.choices[0].billed, JSON.stringify(d.to_agree));
+ok('…and the price and the deposit are of the $50 one alone', d.to_agree?.total_cents === 5000 && JSON.stringify(d.to_agree.ids) === JSON.stringify([P2]) && d.deposit_next?.amount_cents === 2500, JSON.stringify([d.to_agree?.total_cents, d.deposit_next]));
+ok('…and the next job says one proposal, not two', /the proposal they accepted/.test(d.next_job?.words || ''), d.next_job?.words);
+r = await write({ body: undefined, template_id: TPL });
+ok('a saved agreement in one tap leaves it out too', cons()[0]?.body === 'The fee is $50. A deposit of $25 is due.' && JSON.stringify(cons()[0].terms_snapshot.covers) === JSON.stringify([P2]), cons()[0]?.body);
+const before = JSON.stringify(db.tables);
+r = await preview([P1, P2]);
+ok('ticking it again: the server gives the figures of both, and nothing is saved', r.status === 200 && r.body.data.to_agree.total_cents === 65000 && r.body.data.deposit_next.amount_cents === 32500 && JSON.stringify(ticks(r.body.data.to_agree)) === JSON.stringify([[P2, true], [P1, true]]) && JSON.stringify(db.tables) === before, JSON.stringify(r));
+r = await preview([]);
+ok('none ticked is refused in plain words', r.status === 422 && /at least one/i.test(r.body.message || ''), JSON.stringify(r));
+r = await preview([id('c', 8)]);
+ok('one that isn’t on the deal is refused', r.status === 409, JSON.stringify(r));
+r = await write({ covers: [P1, P2] });
+ok('ticked by hand, the agreement covers it', r.status === 201 && cons().at(-1).terms_snapshot.covers.length === 2);
+for (const [why, over] of [['voided', { status: 'void' }], ['the deposit', { purpose: 'deposit' }], ['made before the yes', { created_at: at(2) }], ['a payment toward another invoice', { payment_for: id('f', 7) }]]) {
+  world([prop(P2, 5000, 5), prop(P1, 60000, 3)]); invs().push(inv(1, 60000, 4, over));
+  ok(`an invoice that is ${why} doesn’t count as billing it`, (await deal()).to_agree?.count === 2);
+}
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]); invs().push(inv(1, 65000, 6));
+d = await deal();
+ok('all billed: the newest stays ticked, and both say why', JSON.stringify(ticks(d.to_agree)) === JSON.stringify([[P2, true], [P1, false]]) && d.to_agree.choices.every((c) => /\$650/.test(c.billed)), JSON.stringify(d.to_agree?.choices));
+db.fail.add('presence_invoices');
+r = await write({ body: undefined, template_id: TPL });
+db.fail.delete('presence_invoices');
+ok('the invoices can’t be read: a one-tap agreement waits instead of guessing', r.status === 503 && cons().length === 0, JSON.stringify(r));
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]); cons().push(con(1, [P1], 'signed', 4));
+r = await write({ covers: [P1, P2] });
+ok('one already signed for can’t go in another agreement', r.status === 409 && cons().length === 1, JSON.stringify(r));
+// a draft that covers two, and one of them is invoiced before it goes out
+world([prop(P2, 5000, 5), prop(P1, 60000, 3)]); cons().push(con(1, [P1, P2], 'draft', 6)); invs().push(inv(1, 60000, 7));
+d = await deal();
+ok('a draft with work invoiced after it was written says so before it goes', /\$600/.test(d.contracts[0].agrees?.billed_since || ''), JSON.stringify(d.contracts[0].agrees));
+invs()[0].created_at = at(5, 20);
+ok('…and not when it was invoiced before: it was ticked by hand', !(await deal()).contracts[0].agrees?.billed_since);
+asked.length = 0;
+await ask(null, id('e', 1), { billed_since: 'An invoice for $600 was made after this agreement was written.' });
+ok('…and the page asks before that draft is sent', asked.length === 1 && /billed already/.test(asked[0].title) && /\$600/.test(asked[0].text), JSON.stringify(asked));
+// signed for the plan alone, with the $600 job billed apart: its deposit isn't missing, since the agreement had none to ask
+const N = await import('../../supabase/functions/presence/lib/next_step.ts');
+{ const two = [prop(P2, 0, 5, { recurring: { label: 'Care', cents: 2500, every: 'month' } }), prop(P1, 60000, 3)];
+  const facts = { deal: { id: DEAL, stage: 'contract', expected_value_cents: 65000, retainer: { status: 'active', amount_cents: 2500, interval: 'month' } }, proposals: two, invoices: [inv(1, 60000, 4, { status: 'paid' })], today: '2026-11-20' };
+  const step = (covers) => N.nextStep({ ...facts, contracts: [con(1, covers, 'signed', 7, { body: 'A deposit is due on signing.' })] })?.key;
+  ok('the next job after signing reads what that agreement covers', step([P2]) !== 'deposit:missing' && step([P1, P2]) === 'deposit:missing', JSON.stringify([step([P2]), step([P1, P2])])); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
