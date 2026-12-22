@@ -21,7 +21,10 @@ type Lazy<M> = {
 
 export function lazyRoutes<M extends object>(load: () => Promise<M>): Lazy<M> {
   let mod: Promise<M> | null = null;
-  // A failed load is not kept: the next request tries again.
+  // A failed load isn't kept here, so the next call asks for the file again. That helps when it couldn't be read. A file
+  // that threw as it started, or that imports one that did, stays failed until this server is replaced: the runtime
+  // remembers it, and the deploy bundle has each file at one address, so asking under another finds nothing. So keep what
+  // a file does as it loads to things that can't fail, in lib/gates.ts above all: every signed-in call waits for it.
   const loaded = () => mod ??= load().catch((e) => { mod = null; throw e; });
   return new Proxy({} as Lazy<M>, {
     get: (_target, name) => {

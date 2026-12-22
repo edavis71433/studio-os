@@ -134,20 +134,29 @@ ok('the moved names still answer where they were, the same', sales.CONNECT_INTEN
 // to 0.63, the job with nothing hourly or daily due 7.53 to 2.15, with every chore due 7.57 to 4.14, a visit counted 5.26 to 0.35.
 const call = (name, files, max) => { const n = size(files); console.log(`${name}: ${files.size} files, ${(n / 1e6).toFixed(2)} MB (the figure is ${(max / 1e6).toFixed(2)} MB)`); ok(`${name} loads under ${(max / 1e6).toFixed(2)} MB`, n <= max, `${(n / 1e6).toFixed(2)} MB`); };
 call('the everyday routes together', everyday, MAX_EVERYDAY_BYTES);
-call('/status and the alarm check, on a fresh server', staticClosure(ENTRY, presence('routes/system.ts')), 660_000);
-call('a signed-in call, before its own route', staticClosure(ENTRY, presence('lib/gates.ts')), 460_000);
-for (const m of ['agency/routes.ts', 'routes/workspace.ts', 'routes/publish.ts', 'lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts']) ok(`neither the alarm check nor /status loads ${m}`, !staticClosure(ENTRY, presence('routes/system.ts')).has(presence(m).href));
+// The review of Dec 21: four files that read the hosting, the plans' limits and GitHub loaded with routes/system.ts, so one
+// that couldn't load stopped the alarm check, /status and the whole 15-minute job. Now the alarm check asks for three of
+// them, each with a catch, and the fourth only when there is something to tell (start_up_761_test.mjs breaks them in turn).
+const WATCHES = ['ops/limits_watch.ts', 'ops/outside_copies.ts', 'ops/outside_reads.ts', 'ops/hosting_watch.ts'];
+const gates = staticClosure(ENTRY, presence('lib/gates.ts')), status = staticClosure(ENTRY, presence('routes/system.ts')), alarm = staticClosure(ENTRY, presence('routes/system.ts'), ...WATCHES.slice(0, 3).map(presence));
+call('/status, on a fresh server', status, 610_000);
+call('the alarm check, on a fresh server', alarm, 640_000);
+call('a signed-in call, before its own route', gates, 460_000);
+for (const m of WATCHES) ok(`${m} loads after routes/system.ts, so it can't stop it from loading`, exists(presence(m).href) && !status.has(presence(m).href));
+ok('…and the three the alarm check asks for never bring the fourth', !alarm.has(presence(WATCHES[3]).href));
+ok('no route file loads with a signed-in call\'s gates, and only its own with the alarm check', routeFiles(gates).length === 0 && routeFiles(alarm).join() === 'routes/system.ts', `with the gates: ${routeFiles(gates).join(', ') || 'none'}; with the alarm check: ${routeFiles(alarm).join(', ')}`);
+for (const m of ['lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts']) ok(`neither the alarm check nor /status loads ${m}`, exists(presence(m).href) && !alarm.has(presence(m).href));
 
 // the 15-minute job: each chore's file is asked for when the chore's turn comes, never at the top of routes/system.ts
 const SYS = text(presence('routes/system.ts'));
 const late = new Map([...SYS.matchAll(/^const \{([^}]+)\} = lazyRoutes\(\(\) => import\('([^']+)'\)\);/gm)].flatMap((m) => m[1].split(',').map((n) => [n.trim(), new URL(m[2], presence('routes/system.ts'))])));
 const steps = [...SYS.matchAll(/await step\('(\w+)', \(\) => (?:import\('([^']+)'\)|(\w+)\()/g)].map((m) => ({ name: m[1], fn: m[3], file: m[2] ? new URL(m[2], presence('routes/system.ts')) : late.get(m[3]) }));
-const light = ['limits_watch', 'outside_reads', 'customer_trash'];   // the first two share a file with the health check; the last is two sweeps, both asked for late
+const light = ['customer_trash'];   // two sweeps in one, both asked for late
 const { CHORE_CADENCE } = await import('../../supabase/functions/presence/ops/chore_cadence.ts');
 ok('every chore of the job is read here (guard against an empty list)', steps.length >= 50 && Object.keys(CHORE_CADENCE).every((n) => steps.some((s) => s.name === n)), `${steps.length} chores`);
 ok('each chore loads when its turn comes', steps.every((s) => s.file || light.includes(s.name)), steps.filter((s) => !s.file && !light.includes(s.name)).map((s) => s.name).join(', '));
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
-call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_180_000);
+call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_140_000);
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────

@@ -8,6 +8,7 @@
 // Drives the real handleSystem on a pretend database. Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
+import { askServer } from './fresh_server.mjs';
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + note}`); };
@@ -48,6 +49,44 @@ const ITS_OWN = ['stale_runs', 'cycle', 'window_expiry', 'scheduled_publishes', 
   ok('the alarm check still answers while that file can\'t load', health.status === 200 && 'ok' in (body.data || {}), `${health.status}`);
 }
 Deno.env.get = envGet;
+
+// ── a watch file that can't load costs its own lines, never the alarm check, /status or the run ──
+// Four files read the hosting, the plans' limits and GitHub, for Health's cards and as chores. The alarm check, /status and
+// the 15-minute job are one file, which loaded all four at its top, so any one of them that couldn't load stopped all three
+// (review of Dec 21). Each server here is a fresh one on which one of them can't load. The fourth, ops/outside_reads.ts,
+// runs nothing as it loads, so it can't be made to fail here: cold_start_size_505_test.mjs holds that it loads late too.
+{
+  Deno.env.set('RESEND_KEY', 'test-key');   // Health reads the kept answers when a service is set up; the pretend database answers for every address
+  const asks = [{ route: '/status' }, { route: '/system/health', headers: { 'x-system-secret': SECRET } }, { route: '/system/run', method: 'POST', body: { secret: SECRET, task: 'cycle' } }];
+  const tables = { presence_scheduled_runs: [], presence_ops_state: [{ id: 1, outside_reads: null }] };
+  const parts = (v) => Object.entries(v || {}).filter(([k]) => !['checked_at', 'version'].includes(k)).map(([k, x]) => `${k}=${x}`).join(' ');
+  const cards = (r) => (r.body?.data?.health_center?.areas || []).map((a) => a.key);
+  const threwIn = (r) => Object.entries((r.tables.presence_scheduled_runs || []).find((x) => x.run_type === 'tick')?.result?.progress || {}).filter(([, v]) => v?.threw).map(([k]) => k).sort();
+  const WATCHES = { 'ops/hosting_watch.ts': { chores: ['hosting_watch', 'traffic_week'], cards: [] }, 'ops/limits_watch.ts': { chores: ['limits_watch'], cards: [] }, 'ops/outside_copies.ts': { chores: ['outside_reads'], cards: ['nightly'] } };
+  const [well, ...ill] = await Promise.all(['', ...Object.keys(WATCHES)].map((broken) => askServer(asks, { tables, broken })));
+  ok('a server with nothing broken answers all three (guard)', well.every((r) => r.status === 200) && cards(well[1]).length >= 17 && threwIn(well[2]).length === 0, well[0].error || JSON.stringify([well.map((r) => r.status), cards(well[1]), threwIn(well[2])]));
+  for (const [i, [file, its]] of Object.entries(WATCHES).entries()) {
+    const [status, health, run] = ill[i];
+    ok(`${file} can't load: /status answers the same`, ill[i].threw > 0 && status.status === 200 && parts(status.body.data) === parts(well[0].body.data), status.error || `${status.status} ${JSON.stringify(status.body)}`);
+    ok('…the alarm check gives the same verdict, with every card but its own', health.status === 200 && health.body.data.ok === well[1].body.data.ok && cards(health).join() === cards(well[1]).filter((k) => !its.cards.includes(k)).join(), health.error || `${health.status} ${cards(health)}`);
+    ok('…and the run finishes, with its own chores the only failures', run.status === 200 && threwIn(run).join() === its.chores.join(), run.error || `${run.status} ${threwIn(run)}`);
+  }
+  Deno.env.delete('RESEND_KEY');
+}
+
+// ── a load that failed: when asking again helps, and when it can't (the words in lib/lazy.ts) ──
+{
+  const { lazyRoutes } = await import('../../supabase/functions/presence/lib/lazy.ts');
+  let loads = 0;
+  const unread = lazyRoutes(() => (loads++ ? Promise.resolve({ hello: (n) => `hello ${n}` }) : Promise.reject(new Error('could not be read'))));
+  const both = await Promise.allSettled([unread.hello('a'), unread.hello('b')]);
+  ok('calls at the same moment share one load, and each hears that it failed', loads === 1 && both.every((r) => r.status === 'rejected'));
+  ok('…the next call asks for the file again, and later ones use what it got', await unread.hello('c') === 'hello c' && await unread.hello('d') === 'hello d' && loads === 2, `${loads} loads`);
+  globalThis.started = 0;
+  const threw = lazyRoutes(() => import('data:text/javascript,globalThis.started++; throw new Error("as it started")'));
+  const said = [await threw.hello().catch((e) => e.message), await threw.hello().catch((e) => e.message)];
+  ok('a file that threw as it started stays failed, and is not started again', said.join() === 'as it started,as it started' && globalThis.started === 1, `${said} after ${globalThis.started} starts`);
+}
 
 // ── a stand-in is asked with await, returned, or handed on; never as a yes or no by itself ──
 {

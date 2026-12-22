@@ -5,7 +5,8 @@
 // per area. It reads what exists; it does not add a second monitoring system.
 // Pure: the /system/health route feeds it already-loaded counts.
 
-import { COPY_PAGE, NIGHTLY_PAGE, type GithubHealth } from '../ops/outside_copies.ts';   // builder item 754
+import { COPY_PAGE, NIGHTLY_PAGE } from './github_pages.ts';   // builder item 754
+import type { GithubHealth } from '../ops/outside_copies.ts';
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
 import { hostPace, hostPaceWords, hostLevel, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358, 448 and 526: the credits left, the pace, the count, the level

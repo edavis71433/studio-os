@@ -12,7 +12,9 @@ import { BUILD } from '../lib/build_stamp.ts';   // builder item 564: the versio
 import { lazyRoutes } from '../lib/lazy.ts';
 // Builder item 761: a chore's file loads when the chore's turn comes, so the 5-minute alarm check and /status, in this
 // same file, never load one, and a chore whose file can't load is that chore's own failure (runChore, item 727). Bring
-// a new chore in with lazyRoutes or import() inside its step. What the health answers use stays imported, and small.
+// a new chore in with lazyRoutes or import() inside its step. The alarm check has to be the last thing to break, so the
+// files that read the hosting, the plans' limits and GitHub for Health's cards load the same way, each with a catch: one
+// that can't load costs its own cards. Keep what is imported here few and small.
 const { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuckPublishes, reapStaleRuns, runWindowExpiries } = lazyRoutes(() => import('../ops/scheduler.ts'));
 const { runUptimeHeartbeat } = lazyRoutes(() => import('../monitor/heartbeat.ts'));
 const { runGscSync } = lazyRoutes(() => import('../ops/gsc_sync.ts'));
@@ -25,7 +27,7 @@ const { reapSnapshots } = lazyRoutes(() => import('../lib/snapshot_gc.ts'));
 const { runRecurringInvoices } = lazyRoutes(() => import('./recurring_invoices.ts'));   // sales review item 47: a fresh invoice on a schedule
 const { runTrafficSpikes } = lazyRoutes(() => import('../ops/traffic_spikes.ts'));
 const { runHostingWatch, runTrafficWeek } = lazyRoutes(() => import('../ops/hosting_watch.ts'));   // builder item 526: the credits watch and the weekly traffic read
-import { runLimitsWatch, readHealthReadings } from '../ops/limits_watch.ts';   // builder item 551: the email and database limits, watched and read for Health
+const { runLimitsWatch, readHealthReadings } = lazyRoutes(() => import('../ops/limits_watch.ts'));   // builder item 551: the email and database limits, watched and read for Health
 const { runLeavingWatch } = lazyRoutes(() => import('../ops/client_leaving.ts'));   // builder item 534: the daily watch over clients who are leaving
 import { TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 const { runEmailOutbox } = lazyRoutes(() => import('../lib/email_outbox.ts'));
@@ -45,8 +47,8 @@ const { runDeletionSweep } = lazyRoutes(() => import('../commerce/deletion.ts'))
 const { runBillingReconcile } = lazyRoutes(() => import('../commerce/entitlement_sync.ts'));
 const { runStripeCheck } = lazyRoutes(() => import('../commerce/stripe_check.ts'));   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
-import { githubHealth, keptGithub, runOutsideChore } from '../ops/outside_copies.ts';   // builder item 754: the daily outside copy and the nightly full run
-import { outsideForCheck, outsideConfigured, readOutsideNow } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
+const { runOutsideChore } = lazyRoutes(() => import('../ops/outside_copies.ts'));   // builder item 754: the daily outside copy and the nightly full run
+const { outsideForCheck, outsideConfigured, readOutsideNow } = lazyRoutes(() => import('../ops/outside_reads.ts'));   // builder item 501: the host's and the photo library's answers, kept a day
 import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one read says which hourly and daily chores are due
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
@@ -510,7 +512,8 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
     // builder item 403: the two calls out (the host's plan, the photo key) go side by side; item 501:
     // the 5-minute check reads them as kept, in the read of the ops row it makes for the readings
     ...await (async () => {
-      const kept = opts.outside === 'kept' && outsideConfigured();
+      const kept = opts.outside === 'kept' && await outsideConfigured().catch(() => false);
+      const copiesP = import('../ops/outside_copies.ts').catch(() => null);   // builder item 761: a file that can't load costs Health its own cards, never the answer
       // builder item 526: the week's busiest site, when one ran far above its usual week; item 551:
       // the email and database readings, from the same one row in the same read
       const readingsP = netlifyConfigured() || envPresent('RESEND_KEY') || kept ? readHealthReadings(netlifyConfigured(), envPresent('RESEND_KEY'), nowIso, kept).catch(() => null) : Promise.resolve(undefined);
@@ -520,11 +523,11 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
       const outsideP = opts.outside === 'kept'
         ? readingsP.then((r) => outsideForCheck(nowIso, r ? r.ops ?? null : null)).catch(() => null)
         : readOutsideNow(nowIso, opts.hostWaitMs ?? HOST_COUNT_WAIT_MS).catch(() => null);
-      const [outside, readings] = await Promise.all([outsideP, readingsP]);
+      const [outside, readings, copies] = await Promise.all([outsideP, readingsP, copiesP]);
       // builder item 363: the studio's own domain, from the same read of the ops row
       const ownDomain = readings && readings.ownDomain ? await import('../ops/own_domain.ts').then((m) => m.ownDomainLine(readings.ownDomain as never, nowIso)).catch(() => null) : null;
       return { hosting: outside ? outside.host : null, stock: outside ? outside.stock : null, trafficWeek: readings ? readings.trafficWeek : null, ...(readings === undefined ? {} : { meters: readings ? readings.meters : null }), ownDomain,
-        ...(readings === undefined ? {} : { github: githubHealth(keptGithub(readings?.outsideRow), nowIso) }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
+        ...(readings === undefined || !copies ? {} : { github: copies.githubHealth(copies.keptGithub(readings?.outsideRow), nowIso) }) };   // builder item 754: from the same read; a row that couldn't be read is "can't tell"
     })(),
   });
 }

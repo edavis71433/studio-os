@@ -8,6 +8,8 @@
 // saved "Remove Generic Business" (review of Dec 21). Each question below is a fresh server's very first, asked of the
 // real router in a worker of its own (fresh_server.mjs), beside the same question to a server that has loaded every
 // route. cold_start_size_505_test.mjs finds any other file that fills a list this way.
+import { askServer } from './fresh_server.mjs';
+
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${p || !note ? '' : ' — ' + (typeof note === 'string' ? note : JSON.stringify(note)).slice(0, 500)}`); };
 
@@ -27,14 +29,6 @@ const world = {
   },
 };
 const PRESENCE = new URL('../../supabase/functions/presence/', import.meta.url);
-/** Ask one server these questions, in turn, once it has loaded `before` on top of what a wake loads. */
-const ask = (asks, before = []) => new Promise((resolve) => {
-  const w = new Worker(new URL('./fresh_server.mjs', import.meta.url).href, { type: 'module' });
-  const end = (error, answers) => { w.terminate(); resolve(asks.map((_, i) => answers?.[i] || { status: 0, body: null, tables: {}, error })); };
-  w.onmessage = ({ data }) => end(data.error, data.answers);
-  w.onerror = (e) => { e.preventDefault(); end(e.message); };
-  w.postMessage({ ...world, before, asks });
-});
 const everyRoute = ['agency/routes.ts', ...[...Deno.readDirSync(new URL('routes/', PRESENCE))].map((e) => e.name).filter((n) => n.endsWith('.ts')).sort().map((n) => `routes/${n}`)];
 // ids and times differ from one server to the next; nothing else may
 const plain = (v) => JSON.parse(JSON.stringify(v ?? null, (k, x) => (k === 'id' || /_at$/.test(k) ? undefined : x)));
@@ -53,7 +47,7 @@ const QUESTIONS = [
 ];
 ok('the list of routes is read here (guard against an empty list)', everyRoute.length > 100 && everyRoute.includes('routes/marketplace.ts'), `${everyRoute.length}`);
 const asks = QUESTIONS.map(({ route, method, jwt, body }) => ({ route, method, jwt, body }));
-const [late, ...fresh] = await Promise.all([ask(asks, everyRoute), ...asks.map((q) => ask([q]).then(([a]) => a))]);
+const [late, ...fresh] = await Promise.all([askServer(asks, { ...world, before: everyRoute }), ...asks.map((q) => askServer([q], world).then(([a]) => a))]);
 for (const [i, { name, right }] of QUESTIONS.entries()) {
   const [a, b] = [fresh[i], late[i]];
   ok(`${name}: right when it is a fresh server’s first question`, !a.error && right(a), a.error || { status: a.status, body: a.body, saved: newest(a).title });
