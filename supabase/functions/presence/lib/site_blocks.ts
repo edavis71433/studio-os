@@ -1431,9 +1431,10 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
  *  a box that scrolls none of its own, and a name to be read out when the keyboard lands on it (the slideshow has both). */
 const stripKeys = (name: string, attr: (s: string) => string): string => ` tabindex="0" role="group" aria-label="${attr(name)}"`;
 /** Builder item 966, in a table's cell: every word stays whole, so only one longer than words are (an email or web address)
- *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore. The words themselves never change. */
-const cellWords = (t: string, esc: (s: string) => string): string =>
-  t.split(/(\s+)/).map((w) => (w.length > 20 ? esc(w).replace(/([@./_-])(?=.)/g, '$1<wbr>') : esc(w))).join('');
+ *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore, and before a capital inside it, as in
+ *  a business named by its web address (item 968). The words themselves never change. */
+export const cellWords = (t: string, esc: (s: string) => string): string =>
+  t.split(/(\s+)/).map((w) => (w.length > 20 ? esc(w).replace(/([@./_-]|[a-z](?=[A-Z]))(?=.)/g, '$1<wbr>') : esc(w))).join('');
 /** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
  *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
 const figureEms = (v: string): number => {

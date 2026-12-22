@@ -4,7 +4,8 @@ import { pinClock } from './helpers/clock';
 import { API } from './helpers/editor';
 import { allIndustryKeys } from '../../supabase/functions/presence/lib/industry_vocab';
 import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
-import { validateBlocks, resolveBlockMedia, renderSiteBlocks, BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks';
+import { validateBlocks, resolveBlockMedia, renderSiteBlocks, cellWords, BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks';
+import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -284,5 +285,44 @@ test.describe('builder 873: small slips in the workspace', () => {
   for (const [n, says] of [[1, '1 looks like a duplicate'], [2, '2 look like duplicates']] as const) test(`Files: ${says}`, async ({ page }) => {
     await open(page, 'media', { '/assets/health': { data: { findings: Array.from({ length: n }, (_, i) => ({ kind: 'duplicate', asset_id: 'a' + i, detail: '' })) } } });
     await expect(page.locator('#assetHealth')).toHaveText(`Your library: ${says}.`);
+  });
+});
+
+// ── builder 968: a business named by its web address. The headline was wider than a phone in all eight designs, and the page slid sideways with it. ──
+test.describe('builder 968: a name like a web address keeps to the phone', { tag: '@layout' }, () => {
+  const NAME = 'BurbankPlumbingPros.com', MAIL = 'service@burbankplumbingpros.example';
+  for (const design of DESIGNS) test(`home and Contact [${design}]`, async ({ page }) => {
+    // the design's own sample pages, with the name and the email in the places that show them, as the renderer writes them today
+    const file = (path: string) => readFileSync(join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`, path)), head = fitHeadline(NAME, esc(NAME));
+    const named = (html: string) => html.replace('</head>', `<style>${BLOCK_CSS}</style></head>`)
+      .replace(/(<h1 data-pr="identity\.business_name")[^>]*>[\s\S]*?<\/h1>/, (_m, tag) => `${tag}${head.on}>${head.words}</h1>`)
+      .replace(/(<span class="brand-name">)[\s\S]*?(<\/span>)/, (_m, open, close) => open + cellWords(NAME, esc) + close)
+      .replace(/(<footer class="site">[\s\S]*?<h2>)[\s\S]*?(<\/h2>)/, (_m, open, close) => open + cellWords(NAME, esc) + close)
+      .replace(/(<a href="mailto:[^"]*">)(?:<span>)?[^<]*@[\s\S]*?(<\/a>)/g, (_m, open, close) => `${open}<span>${cellWords(MAIL, esc)}</span>${close}`);
+    await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
+    await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await page.route(`${SHOP}/assets/site.css`, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') }));
+    for (const path of ['/', '/contact/']) await page.route(SHOP + path, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: named(file(`${path.slice(1)}index.html`).toString()) }));
+    for (const path of ['/contact/', '/']) {
+      await page.goto(SHOP + path);
+      await expect(page.locator('footer.site h2').first()).toHaveText(NAME);
+      expect(await page.locator('a[href^="mailto:"]', { hasText: MAIL }).count()).toBeGreaterThan(0);
+      for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} at ${width} wide`).toBeLessThanOrEqual(width);
+      }
+    }
+    const headline = () => page.locator('h1').evaluate((h) => {
+      const word = document.createRange(); word.selectNodeContents(h.querySelector('span') || h);
+      const lines = new Set([...word.getClientRects()].map((r) => Math.round(r.top))).size, t = word.getBoundingClientRect(), box = h.parentElement!.getBoundingClientRect();
+      return { words: h.textContent, lines, inside: t.left >= box.left - 1 && t.right <= box.right + 1, size: parseFloat(getComputedStyle(h.querySelector('span') || h).fontSize), own: parseFloat(getComputedStyle(h).fontSize) };
+    });
+    const phone = await headline();
+    expect(phone, 'on a phone the whole name is on one line').toMatchObject({ words: NAME, lines: 1, inside: true });
+    expect(phone.size, '…and still the biggest words there').toBeGreaterThan(20);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const wide = await headline();
+    expect(wide, 'on a computer it is on one line too').toMatchObject({ words: NAME, lines: 1, inside: true });
+    if (await page.locator('.hero.wrap, .hero-grid.solo').count()) expect(wide.size, '…at the design’s own size, where the column has the room').toBe(wide.own);
   });
 });
