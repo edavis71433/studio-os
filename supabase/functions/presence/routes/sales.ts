@@ -25,6 +25,7 @@ import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, 
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
+import { centsSent, amountSays, pricingSays, MOST_CENTS } from '../lib/amount.ts';   // builder item 996
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
@@ -1606,6 +1607,8 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
     const title = clean(b.title, 200);
     if (!title) return json({ error: 'validation', message: 'A deal needs a title.' }, 422, cors);
+    const worth = centsSent(b.expected_value_cents);   // builder item 996: words were saved as $0, and more than $1,000,000 as $1,000,000
+    if (worth === undefined) return json({ error: 'validation', field: 'expected_value_cents', message: amountSays() }, 422, cors);
     let contactId: string | null = UUID_RE.test(b.contact_id || '') ? b.contact_id : null;
     if (contactId) { // tenant guard: the contact must belong to this site
       const c = await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${site.id}&select=id&limit=1`);
@@ -1656,7 +1659,7 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     }
     const ins = await insertWithFoundVia('presence_deals', { site_id: site.id, contact_id: contactId, title, stage: startStage, ...(owner ? { assigned_to: owner } : {}),
         source: clean(b.source, 40) || (srcSub ? 'website_form' : 'manual'), source_submission_id: srcSub,
-        expected_value_cents: Math.min(1_000_000_00, Math.max(0, Math.trunc(Number(b.expected_value_cents)) || 0)), // R6: bounded like line items
+        expected_value_cents: worth || 0,
         expected_close: closeDate || null, notes: clean(b.notes, 2000) || (enquiry ? clean(`Website enquiry: ${enquiry}`, 2000) : ''),
         ...(foundVia ? { found_via: foundVia } : {}) });
     if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed', message: 'That deal didn’t save — please try again.' }, 502, cors);
@@ -1816,7 +1819,11 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 358: a deal keeps a title on edit, as on create (blank rows and "Signed — " emails)
     if (b.title !== undefined && !String(patch.title || '').trim()) return json({ error: 'validation', message: 'A deal needs a title.' }, 422, cors);
     if (b.notes !== undefined) patch.notes = clean(b.notes, 2000);
-    if (b.expected_value_cents !== undefined) patch.expected_value_cents = Math.min(1_000_000_00, Math.max(0, Math.trunc(Number(b.expected_value_cents)) || 0));
+    if (b.expected_value_cents !== undefined) {   // builder item 996, as above
+      const worth = centsSent(b.expected_value_cents);
+      if (worth === undefined) return json({ error: 'validation', field: 'expected_value_cents', message: amountSays() }, 422, cors);
+      patch.expected_value_cents = worth || 0;
+    }
     if (b.expected_close !== undefined) { const cd = b.expected_close ? clean(b.expected_close, 10) : ''; if (cd && !DATE_RE.test(cd)) return json({ error: 'validation', message: 'Expected close must be a date (YYYY-MM-DD).' }, 422, cors); patch.expected_close = cd || null; }
     // item 37: the owner can be changed on the deal, to someone on the team (empty = the business owner)
     if (b.assigned_to !== undefined) { const o = ownerToSet(await teamOf(principal), b.assigned_to); if (!o.ok) return json({ error: 'validation', message: 'That person isn’t on your team.' }, 422, cors); patch.assigned_to = o.value; }
@@ -2116,8 +2123,9 @@ export async function handleSalesServices(req: Request, site: SiteRow, principal
     for (const s of b.services) {
       const name = clean(s?.name, 120);                                            // ≤120, control-char stripped (same as line items)
       if (!name) continue;
-      const price = Math.min(1_000_000_00, Math.max(0, Math.trunc(Number((s as any)?.price_cents)) || 0)); // 0–$1,000,000
-      items.push({ label: name, qty: 1, unit_cents: price });
+      const price = centsSent((s as any)?.price_cents);   // 0 to $1,000,000; builder item 996: words were kept as $0
+      if (price === undefined) return json({ error: 'validation', field: 'price_cents', message: amountSays(MOST_CENTS, name) }, 422, cors);
+      items.push({ label: name, qty: 1, unit_cents: price || 0 });
     }
     // upsert the ONE reserved row (find-or-create). A single studio operator edits
     // their own catalog — no concurrent-writer race to design around.
@@ -2227,6 +2235,7 @@ export async function handleSalesProposalCreate(req: Request, site: SiteRow, pri
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   // Discount + tax: the owner's fields win; otherwise carry any pricing a template
   // brought in via its line_items (never the revise trail on a plain create).
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const bodyMeta = normalizeProposalMeta(b);
   const tplMeta = splitLineItems(b.line_items).meta;
   // sales item 106: paid in parts — the editor's parts win, else the template's
@@ -2258,6 +2267,7 @@ export async function handleSalesProposalEdit(req: Request, site: SiteRow, _prin
   const norm = normalizeLineItems(b.line_items !== undefined ? b.line_items : prior.items);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   if (!norm.items.length) return json({ error: 'validation', message: 'Keep at least one line.' }, 422, cors);
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const bodyMeta = normalizeProposalMeta(b);
   const sch = normalizeSchedule(b.schedule !== undefined ? b.schedule : (prior.meta.schedule ?? null));
   if (!sch.ok) return json({ error: 'validation', message: sch.error }, 422, cors);
@@ -2293,6 +2303,7 @@ export async function handleSalesProposalRevise(req: Request, site: SiteRow, pri
   const rawItems = (b.line_items !== undefined) ? b.line_items : priorSplit.items;
   const norm = normalizeLineItems(rawItems);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const bodyMeta = normalizeProposalMeta(b);
   const sch = normalizeSchedule(b.schedule !== undefined ? b.schedule : (priorSplit.meta.schedule ?? null));   // sales item 106
   if (!sch.ok) return json({ error: 'validation', message: sch.error }, 422, cors);
@@ -2430,8 +2441,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return json({ error: 'not_found' }, 404, cors);
   let b: any = {}; try { b = await req.json(); } catch { /* body optional */ }
-  const typed = b.amount_cents !== undefined && b.amount_cents !== null && b.amount_cents !== '';
-  let amountCents: number | null = typed && Number.isFinite(Number(b.amount_cents)) ? Math.trunc(Number(b.amount_cents)) : null;
+  const asked = centsSent(b.amount_cents), typed = asked !== null;
+  if (asked === undefined) return json({ error: 'validation', field: 'amount_cents', message: amountSays() }, 422, cors);   // builder item 996
+  let amountCents: number | null = asked;
   const usd2 = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Item 107 (J2): left blank, "+ Invoice" bills what is LEFT of the accepted
   // proposal's final total (after discount and tax): every invoice already raised
@@ -2605,8 +2617,9 @@ export async function handleSalesSchedule(req: Request, site: SiteRow, principal
 
   // Total to schedule: explicit > accepted proposal subtotal > the deal's own value.
   // sales item 349 (L15 #19a): an emptied total (null, '') is "not given", and the proposal's is used; Number('') is 0
-  const givenTotal = b.total_cents !== undefined && b.total_cents !== null && String(b.total_cents).trim() !== '';
-  let total: number | null = givenTotal && Number.isFinite(Number(b.total_cents)) ? Math.round(Number(b.total_cents)) : null;
+  const asked = centsSent(b.total_cents);
+  if (asked === undefined) return json({ error: 'validation', field: 'total_cents', message: amountSays() }, 422, cors);   // builder item 996: words fell back to the agreed total, unsaid
+  let total: number | null = asked;
   if (total === null) {
     // sales item 371: what was agreed is every accepted proposal on the deal, added up (a revision's old version left out)
     const agreed = agreedProposals(rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.accepted&deleted_at=is.null&select=status,deleted_at,line_items,subtotal_cents&order=decided_at.asc&limit=200`)));

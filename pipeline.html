@@ -1217,7 +1217,7 @@ function openPayForm(rowEl,inv,refresh,who){
   const today=localYmd(); const due=Number(inv.amount_cents)||0; const no=invNo(inv.number)||'this invoice';
   const f=document.createElement('form'); f.className='mini payform'; f.setAttribute('data-for',inv.id); f.setAttribute('aria-label','Record a payment for '+no);
   f.innerHTML=`<strong style="font-size:14px">Record a payment for ${esc(no)}</strong>
-    <div class="pf-grid"><label>Amount received (USD)<input type="number" name="amt" inputmode="decimal" step="0.01" min="0.01" max="${(due/100).toFixed(2)}" value="${(due/100).toFixed(2)}"></label><label>Paid on<input type="date" name="on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" name="note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h-${esc(inv.id)}"></label></div>
+    <div class="pf-grid"><div><label>Amount received (USD)<input type="text" name="amt" inputmode="decimal" autocomplete="off" value="${(due/100).toFixed(2)}"></label></div><label>Paid on<input type="date" name="on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" name="note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h-${esc(inv.id)}"></label></div>
     <div class="mut" id="pf-note-h-${esc(inv.id)}" style="font-size:12.5px">Shown on their receipt: the client sees this note on the receipt, its PDF and the receipt email.</div>
     <label class="pf-private">Private note, only you see it (optional)<input type="text" name="private_note" maxlength="300" placeholder="e.g. Paid late, waived the fee"></label>
     <fieldset><legend>How they paid</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l],i)=>`<label class="pf-chip"><input type="radio" name="how" value="${k}"${i===0?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
@@ -1226,14 +1226,13 @@ function openPayForm(rowEl,inv,refresh,who){
     <div class="row2" style="justify-content:flex-end"><button type="button" class="btn ghost" data-pf-cancel>Cancel</button><button type="submit" class="btn">Mark paid</button></div>`;
   rowEl.after(f);
   const amt=f.elements.amt, go=f.querySelector('button[type=submit]'), what=f.querySelector('[data-pf-what]');
-  const cents=()=>Math.round((parseFloat(amt.value)||0)*100);
-  const say=()=>{const a=cents();if(a>0&&a<due){go.textContent='Record '+money(a)+' part payment';what.textContent=money(due-a)+' stays due on '+no+'. Its card link is switched off and a fresh one is made for what’s left, so reminders and their Pay button keep working.';}else{go.textContent='Mark '+(invNo(inv.number)||'it')+' paid';what.textContent='This marks '+no+' paid, stops its reminders and switches its card link off, so it can’t be paid twice. It counts in Paid and in your money reports.';}};
+  const say=()=>{const a=ddsAmount.soFar(amt)||0;if(a>0&&a<due){go.textContent='Record '+money(a)+' part payment';what.textContent=money(due-a)+' stays due on '+no+'. Its card link is switched off and a fresh one is made for what’s left, so reminders and their Pay button keep working.';}else{go.textContent='Mark '+(invNo(inv.number)||'it')+' paid';what.textContent='This marks '+no+' paid, stops its reminders and switches its card link off, so it can’t be paid twice. It counts in Paid and in your money reports.';}};
   say(); amt.addEventListener('input',say);
   f.querySelector('[data-pf-cancel]').onclick=()=>f.remove();
   amt.focus({preventScroll:true});amt.select();
   f.onsubmit=async(ev)=>{ev.preventDefault();
-    const a=cents(), on=f.elements.on.value, how=(f.querySelector('input[name=how]:checked')||{}).value||'';
-    if(!(a>0)){toast('Enter the amount you received.',true);return;}
+    const a=ddsAmount.read(amt,{need:'Enter the amount you received.',least:1}); if(a===undefined)return;   // builder item 996
+    const on=f.elements.on.value, how=(f.querySelector('input[name=how]:checked')||{}).value||'';
     if(a>due){toast('That’s more than the '+money(due)+' due. Record what’s due here.',true);return;}
     if(!on||on>today){toast(on?'The day you were paid can’t be in the future.':'Enter the day you were paid.',true);return;}
     go.disabled=true;
@@ -1259,7 +1258,7 @@ function wireInvoiceActions(root,refresh){
   root.querySelectorAll('[data-remind-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.remindInv+'/remind?today='+encodeURIComponent(new Date().toISOString().slice(0,10)),'POST',{});toast('Reminder emailed to '+((r.data&&r.data.to_first)||'the client')+'.');}catch(e){toast(nice(e),true);}b.disabled=false;});
   // sales item 162: change an unpaid invoice (title, due date, note; the amount while nothing was paid toward it); the number is kept
   root.querySelectorAll('[data-edit-inv]').forEach(b=>b.onclick=()=>{const v=JSON.parse(b.dataset.editInv);const host=b.closest('.lr')||b.parentElement;const old=document.getElementById('invEdit');if(old)old.remove();const f=document.createElement('div');f.id='invEdit';f.className='mut';f.style.margin='8px 0';host.insertAdjacentElement('afterend',f);
-    miniForm(f,[{name:'title',label:'Title',value:v.title||''},...(v.locked?[]:[{name:'amount',label:'Amount (USD)',type:'number',step:'0.01',value:(v.amount_cents/100).toFixed(2)}]),{name:'due',label:'Due (blank = on receipt)',type:'date',value:v.due_date||''},{name:'note',label:'Note on the invoice (optional)',value:v.description||''}],async(x)=>{const body={title:x.title,due_date:x.due||null,description:x.note||'',resend:true};if(!v.locked&&x.amount)body.amount_cents=Math.round(parseFloat(x.amount)*100);const r=await api('/sales/invoices/'+v.id,'PATCH',body);let m=r.changed?'Changed '+(v.number?invNo(v.number):'the invoice')+': '+(r.words||[]).join('; ')+'.'+(r.resent?' Sent again as corrected.':''):'Nothing changed.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send to make one.';toast(m,r.fresh_link===false);refresh();},{saveLabel:'Save changes'});});
+    miniForm(f,[{name:'title',label:'Title',value:v.title||''},...(v.locked?[]:[{name:'amount',label:'Amount (USD)',type:'money',how:{need:'Enter the amount.',least:50},value:(v.amount_cents/100).toFixed(2)}]),{name:'due',label:'Due (blank = on receipt)',type:'date',value:v.due_date||''},{name:'note',label:'Note on the invoice (optional)',value:v.description||''}],async(x)=>{const body={title:x.title,due_date:x.due||null,description:x.note||'',resend:true};if(!v.locked)body.amount_cents=x.amount;const r=await api('/sales/invoices/'+v.id,'PATCH',body);let m=r.changed?'Changed '+(v.number?invNo(v.number):'the invoice')+': '+(r.words||[]).join('; ')+'.'+(r.resent?' Sent again as corrected.':''):'Nothing changed.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send to make one.';toast(m,r.fresh_link===false);refresh();},{saveLabel:'Save changes'});});
   // Void an invoice raised in error — the only exit an unpaid invoice has other
   // than being paid. The button is only rendered on a NOT-paid row, and the
   // server refuses a paid one anyway (409): the UI mirrors the rule, it doesn't
@@ -1955,6 +1954,7 @@ async function bulkTodo(){
 }
 // ── Sales item 90: change a deal's value, close date or next step right in the table ──
 const CED_WORD={value:'value',close:'close date',next:'next step'};
+const DEAL_MOST=100000000;   // builder item 996: a deal's value up to $1,000,000, the server's own limit (routes/sales.ts); more was cut to it
 function editCell(btn){
   const id=btn.getAttribute('data-id'),k=btn.getAttribute('data-cedit'),d=DEALS.find(x=>String(x.id)===id);if(!d)return;
   const td=btn.closest('td'),who=d.title||'this deal';
@@ -1971,7 +1971,7 @@ function editCell(btn){
   form.addEventListener('submit',async(e)=>{
     e.preventDefault();
     const ins=form.querySelectorAll('input');let patch,was;
-    if(k==='value'){patch={expected_value_cents:amountCents(ins[0].value)};was={expected_value_cents:d.expected_value_cents||0};}
+    if(k==='value'){const v=ddsAmount.read(ins[0],{none:true,most:DEAL_MOST,within:'form'});if(v===undefined)return;patch={expected_value_cents:v||0};was={expected_value_cents:d.expected_value_cents||0};}
     else if(k==='close'){patch={expected_close:ins[0].value||null};was={expected_close:d.expected_close||null};}
     else{patch={next_step:ins[0].value.trim(),next_step_at:ins[1].value||null};was={next_step:d.next_step||'',next_step_at:d.next_step_at||null};}
     const sv=form.querySelector('.ced-save');sv.disabled=true;
@@ -1991,18 +1991,22 @@ const STAGE_WORDS=[[/won|closed ?won/,'won'],[/lost|not a fit|closed ?lost|dead/
 // one or two digits is the decimal point; any other separators group thousands. Keeping only
 // digits and dots turned "1.200,50" into 1.2005 — 120 cents. Never negative.
 // builder item 795: four or more digits after a dot are decimals too: some tools export 2400.0000, which came in as $24,000,000.
+// builder item 996: "$5,000 - $10,000" is two amounts, not $500,010,000 (which the server cut to $1,000,000): undefined, like
+// anything over that. A person's own typing is read by ddsAmount (shell-kit.js); this is for a spreadsheet's cells alone.
 // item 97 (B20): a trailing k is thousands — "5k" is $5,000 and "1.5k" $1,500. The letters were
 // thrown away before the number was read, so "5k" was saved as $5 without a word.
-function amountCents(raw){
+function sheetCents(raw){
   const s=String(raw==null?'':raw).trim(),k=/\d\s*k$/i.test(s);
+  if((s.match(/\d(?:[\d.,’'\s]*\d)?/g)||[]).length>1)return undefined;
   const t=s.replace(/[^0-9.,]/g,'');if(!t)return 0;
   const m=/[.,](\d{1,2})$/.exec(t)||/\.(\d{4,})$/.exec(t);
   const whole=(m?t.slice(0,m.index):t).replace(/[.,]/g,'');
   const v=(parseInt(whole||'0',10)*100+(m?Math.round(('0.'+m[1])*100):0))*(k?1000:1);
-  return Number.isFinite(v)&&v>0?v:0;
+  return v>DEAL_MOST?undefined:Number.isFinite(v)&&v>0?v:0;
 }
 function importDeals(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
+  let odd=0;   // deals that came in without the value their cell held
   k.importPanel(z,{back:'#importDeals',
     title:'Import deals from a spreadsheet',
     help:'One row per deal: a deal name (or the company), and if you have them the value, stage, contact name and email, and close date. Won and not-a-fit deals are skipped; a contact already in your list (by email) is reused. Nobody is emailed.',
@@ -2022,9 +2026,9 @@ function importDeals(){
       const sw=String(o.stage||'').toLowerCase();let stage='lead';for(const [re,k2] of STAGE_WORDS){if(re.test(sw)){stage=k2;break;}}
       // builder item 795: an Excel cell's own number (exact) can carry any decimals: 298.375 is $298.38 there. It never
       // ends in a 0 after its point, so 1.200 is somebody's own words, and those three digits are thousands
-      const v=exact&&/^-?\d+\.\d{2,}[1-9]$/.test(o.value||'')?Math.round(Math.abs(o.value)*100):amountCents(o.value);
+      const v=exact&&/^-?\d+\.\d{2,}[1-9]$/.test(o.value||'')?Math.round(Math.abs(o.value)*100):sheetCents(o.value);
       const d=/^\d{4}-\d{2}-\d{2}$/.test(o.close||'')?o.close:(Number.isFinite(Date.parse(o.close||''))?localYmd(Date.parse(o.close)):'');   // item 65: "3/1/2026" parses as local midnight; its UTC slice was Feb 28 east of UTC
-      return{title,stage,value_cents:Number.isFinite(v)?v:0,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
+      return{title,stage,value_cents:v||0,odd:v===undefined,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
     },
     label:(it)=>it.title,
     send:async(it)=>{
@@ -2032,9 +2036,10 @@ function importDeals(){
       let contact_id;
       if(it.email||it.name){try{const c=await api('/sales/contacts','POST',{name:it.name||undefined,email:it.email||undefined,company:it.company||undefined});contact_id=c&&c.data&&c.data.id;}catch(_){/* the deal still comes in, without a contact */}}
       await api('/sales/deals','POST',{title:it.title,stage:it.stage,expected_value_cents:it.value_cents,contact_id,expected_close:it.close||undefined,source:'import'});
+      if(it.odd)odd++;
       return'added';
     },
-    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}.`,
+    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}${odd?` · ${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000`:''}.`,
     done:()=>load(),
   });
 }
@@ -2341,8 +2346,7 @@ function openQuickAdd(stg,keep){
   f.addEventListener('submit',async(e)=>{
     e.preventDefault();
     const title=t.value.trim();if(!title){err.textContent='Give the deal a name.';err.hidden=false;t.focus();return;}
-    const raw=a.value.trim(),cents=raw?amountCents(raw):0;
-    if(raw&&!(cents>0)){err.textContent='That value doesn’t look like an amount.';err.hidden=false;a.focus();return;}
+    const cents=ddsAmount.read(a,{none:true,most:DEAL_MOST,within:'form'});if(cents===undefined)return;   // builder item 996: "60 to 80" went in as $6,080
     const go=f.querySelector('.qa-go');go.disabled=true;err.hidden=true;f.dataset.busy='1';
     try{
       await api('/sales/deals','POST',cents?{title,stage:stg,expected_value_cents:cents}:{title,stage:stg});
@@ -2451,9 +2455,7 @@ document.addEventListener('click',(e)=>{const x=e.target&&e.target.closest?e.tar
 // sales item 153: the stage list (your own stage names) and the How-they-found-you list, drawn when the box opens
 // reset() rather than value='' on each field: iPhone Safari keeps a cleared date field invalid after value='', which
 // silently blocks the next submit (the form just focuses the date). A form reset clears that state.
-function clearNewDeal(){ $('dealForm').reset(); $('f-stage').innerHTML=OPEN_STAGES_LIST.map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join(''); $('f-via').innerHTML=foundOpts(''); }
-// "$ 2,500" or "2500.50" → cents; anything unreadable is no value
-const centsOf=(s)=>{const n=Number(String(s||'').replace(/[^0-9.]/g,''));return Number.isFinite(n)&&n>0?Math.round(n*100):0;};
+function clearNewDeal(){ $('dealForm').reset(); ddsAmount.beside($('f-value'),''); $('f-stage').innerHTML=OPEN_STAGES_LIST.map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join(''); $('f-via').innerHTML=foundOpts(''); }
 function openNewDeal(){ ND_CONTACT=null; clearNewDeal(); $('formDlg').showModal(); $('f-title').focus(); }
 // sales item 223 (Nov 29 2026 review): a deal saved with only a phone number kept no contact and no
 // phone, and New deal never asked whether this was someone already here. Phone leads are the common
@@ -2504,6 +2506,8 @@ $('f-cancel').onclick=()=>$('formDlg').close();
 $('dealForm').onsubmit=async(e)=>{
   e.preventDefault();
   const title=$('f-title').value.trim(); if(!title){toast('A deal needs a title.',true);return;}
+  // builder item 996: "5k" went in as $5, and "free" as no value; asked before anyone is saved
+  const cents=ddsAmount.read($('f-value'),{none:true,most:DEAL_MOST});if(cents===undefined)return;
   const email=$('f-email').value.trim();
   const cname=$('f-name').value.trim(); const cphone=$('f-phone').value.trim();
   // sales item 105: Save & New keeps the dialog open, empty, for the next deal
@@ -2531,7 +2535,7 @@ $('dealForm').onsubmit=async(e)=>{
       CONTACT_NAME=null;CONTACT_TEXT=null;CONTACT_FAILED=false; }   // BOTH contact caches are stale now — the Table's name join AND the search index (visibleDeals gates its refetch on !CONTACT_TEXT); refetch on the next render
     // sales item 153: the value, stage, close date and source go with the deal (each only when given)
     const body={title,contact_id:contactId};
-    const cents=centsOf($('f-value').value); if(cents)body.expected_value_cents=cents;
+    if(cents)body.expected_value_cents=cents;
     const stage=$('f-stage').value; if(stage&&stage!=='lead')body.stage=stage;
     const close=$('f-close').value; if(close)body.expected_close=close;
     const via=$('f-via').value; if(via)body.found_via=via;
@@ -2563,7 +2567,8 @@ function miniForm(host, fields, onSubmit, opts){
     const fid='mf-'+fl.name+(fl.draft?'-'+fl.draft:'');
     const lab=document.createElement('label'); lab.textContent=fl.label; lab.htmlFor=fid; f.appendChild(lab);
     const el=document.createElement(fl.type==='textarea'?'textarea':'input'); el.id=fid;
-    if(fl.type&&fl.type!=='textarea') el.type=fl.type; if(fl.placeholder)el.placeholder=fl.placeholder; if(fl.step)el.step=fl.step; if(fl.value!=null)el.value=fl.value;
+    if(fl.type==='money'){el.type='text';el.inputMode='decimal';el.autocomplete='off';}   // builder item 996: read in whole cents (fl.how, ddsAmount); null when it is empty
+    else if(fl.type&&fl.type!=='textarea') el.type=fl.type; if(fl.placeholder)el.placeholder=fl.placeholder; if(fl.step)el.step=fl.step; if(fl.value!=null)el.value=fl.value;
     // fl.list: suggestions to pick from (a <datalist>) — typing your own still works
     if(fl.list){el.setAttribute('list',fl.list.id);if(!document.getElementById(fl.list.id)){const dl=document.createElement('datalist');dl.id=fl.list.id;dl.innerHTML=fl.list.options.map(o=>`<option value="${esc(o)}"></option>`).join('');document.body.appendChild(dl);}}
     if(fl.draft)el.setAttribute('data-dds-draft','1');
@@ -2577,10 +2582,10 @@ function miniForm(host, fields, onSubmit, opts){
   row.appendChild(cancel); row.appendChild(save); if(altBtn)row.appendChild(altBtn); f.appendChild(row); host.appendChild(f);
   cancel.onclick=()=>host.innerHTML='';
   if(window.ddsDraftRestore)f.querySelectorAll('[data-dds-draft]').forEach(el=>window.ddsDraftRestore(el));
-  const values=()=>Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value.trim()]));
+  const values=()=>{const out={};let right=true;for(const fl of fields){const el=inputs[fl.name];out[fl.name]=fl.type==='money'?ddsAmount.read(el,fl.how):el.value.trim();if(out[fl.name]===undefined)right=false;}return right?out:null;};
   const clearDrafts=()=>{if(window.ddsDraftClear)f.querySelectorAll('[data-dds-draft]').forEach(el=>window.ddsDraftClear(el));};
   const setBusy=(x)=>{save.disabled=x;if(altBtn)altBtn.disabled=x;};
-  const runWith=async(fn)=>{setBusy(true);try{await fn(values());clearDrafts();}catch(err){if(!(err&&err.quiet))toast(nice(err),true);setBusy(false);}};   // quiet: they said no to a question, so nothing to report
+  const runWith=async(fn)=>{const v=values();if(!v)return;setBusy(true);try{await fn(v);clearDrafts();}catch(err){if(!(err&&err.quiet))toast(nice(err),true);setBusy(false);}};   // quiet: they said no to a question, so nothing to report
   f.onsubmit=(e)=>{e.preventDefault();runWith(onSubmit);};
   if(altBtn)altBtn.onclick=()=>runWith(opts.alt.run);
   // Synchronous, like the services editor below: a focus() landing 20ms after
@@ -2591,7 +2596,7 @@ function miniForm(host, fields, onSubmit, opts){
 // ── Manage services: the studio's own catalog of sellable services + prices.
 // A calm editor (rows of name + price, add/remove, Save) writing the whole list
 // to /sales/services. Reused by the proposal dropdown to auto-fill line items. ──
-const svcRowHtml=(s)=>{s=s||{name:'',price:''};return `<div class="row2 svc-row" style="margin-top:6px"><input type="text" class="svc-name" maxlength="120" placeholder="Service name, e.g. Website design" value="${esc(s.name)}" style="flex:1;min-width:150px" aria-label="Service name"><input type="number" step="0.01" min="0" class="svc-price" placeholder="Price (USD)" value="${esc(s.price)}" style="max-width:140px" aria-label="Price in dollars"><button type="button" class="btn ghost svc-del" title="Remove this service" aria-label="Remove this service" style="padding:8px 11px">✕</button></div>`;};
+const svcRowHtml=(s)=>{s=s||{name:'',price:''};return `<div class="row2 svc-row" style="margin-top:6px"><input type="text" class="svc-name" maxlength="120" placeholder="Service name, e.g. Website design" value="${esc(s.name)}" style="flex:1;min-width:150px" aria-label="Service name"><input type="text" inputmode="decimal" autocomplete="off" class="svc-price" placeholder="Price (USD)" value="${esc(s.price)}" style="max-width:140px" aria-label="Price in dollars"><button type="button" class="btn ghost svc-del" title="Remove this service" aria-label="Remove this service" style="padding:8px 11px">✕</button></div>`;};
 async function openManageServices(){
   const host=$('svcRows'); host.innerHTML='<div class="mut">Loading…</div>'; $('svcDlg').showModal();
   let list=[];
@@ -2617,7 +2622,9 @@ $('svcRows').addEventListener('click',(e)=>{const del=e.target.closest('.svc-del
 $('svcAdd').onclick=()=>{$('svcRows').insertAdjacentHTML('beforeend',svcRowHtml());const names=$('svcRows').querySelectorAll('.svc-name');names[names.length-1].focus();};
 $('svcCancel').onclick=()=>$('svcDlg').close();
 $('svcSave').onclick=async()=>{
-  const services=[...$('svcRows').querySelectorAll('.svc-row')].map(r=>({name:r.querySelector('.svc-name').value.trim(),price_cents:Math.round(parseFloat(r.querySelector('.svc-price').value||'0')*100)})).filter(s=>s.name);
+  const named=[...$('svcRows').querySelectorAll('.svc-row')].filter(r=>r.querySelector('.svc-name').value.trim());
+  const prices=ddsAmount.all(named.map(r=>[r.querySelector('.svc-price'),{none:true,most:DEAL_MOST,within:'.svc-row'}]));if(!prices)return;   // builder item 996
+  const services=named.map((r,i)=>({name:r.querySelector('.svc-name').value.trim(),price_cents:prices[i]||0}));
   $('svcSave').disabled=true;
   try{const r=await api('/sales/services','PUT',{services});SERVICES=(r.data||[]);toast('Services saved');$('svcDlg').close();if(CURRENT_DEAL)openDeal(CURRENT_DEAL);}
   catch(e){toast(nice(e),true);}finally{$('svcSave').disabled=false;}
@@ -2939,7 +2946,7 @@ async function openDeal(id,opts){
             <div class="mut" id="ed-cnote" style="margin-top:6px;font-size:12px">${(c&&c.email)?'Agreements, proposals and payment links email themselves to this address.':'Add their email and agreements, proposals and payment links will send themselves. Without it, you have to copy every link by hand.'}</div>
           </div>
           <label class="mut" for="ed-value" style="display:block">Deal value (USD)</label>
-          <input id="ed-value" type="number" step="0.01" min="0" value="${d.expected_value_cents?(d.expected_value_cents/100):''}" placeholder="2500" style="display:block;margin-top:2px;width:160px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
+          <input id="ed-value" type="text" inputmode="decimal" autocomplete="off" value="${d.expected_value_cents?(d.expected_value_cents/100):''}" placeholder="2500" style="display:block;margin-top:2px;width:160px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-close" style="display:block;margin-top:8px">Expected close</label>
           <input id="ed-close" type="date" value="${esc(d.expected_close||'')}" style="display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;-webkit-appearance:none;appearance:none;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit">
           <label class="mut" for="ed-found" style="display:block;margin-top:8px">How did they find you?</label>
@@ -3181,7 +3188,7 @@ async function openDeal(id,opts){
       await link(cid);
       return nc.deduped?dedupeNote(nc.data,cn,ce):null;
     };
-    const eds=$('ed-save'); if(eds) eds.onclick=async()=>{eds.disabled=true;try{const cnote=await saveContactPart();const v=$('ed-value').value.trim();await api('/sales/deals/'+id,'PATCH',{expected_value_cents:v?Math.round(parseFloat(v)*100):null,expected_close:$('ed-close').value||null,notes:edNotes.value.trim(),found_via:$('ed-found')?$('ed-found').value:undefined,revision_rounds:$('ed-rounds')?($('ed-rounds').value.trim()===''?null:Number($('ed-rounds').value)):undefined,next_step:$('ed-next')?$('ed-next').value.trim():undefined,next_step_at:$('ed-nextat')?($('ed-nextat').value||null):undefined});if(window.ddsDraftClear)window.ddsDraftClear(edNotes);toast(cnote||'Saved');openDeal(id,{keep:'ed-save'});load();}catch(e){toast(nice(e),true);eds.disabled=false;}};   // sales item 298: it jumped back to the top
+    const eds=$('ed-save'); if(eds) eds.onclick=async()=>{const worth=ddsAmount.read($('ed-value'),{none:true,most:DEAL_MOST});if(worth===undefined)return;eds.disabled=true;try{const cnote=await saveContactPart();await api('/sales/deals/'+id,'PATCH',{expected_value_cents:worth,expected_close:$('ed-close').value||null,notes:edNotes.value.trim(),found_via:$('ed-found')?$('ed-found').value:undefined,revision_rounds:$('ed-rounds')?($('ed-rounds').value.trim()===''?null:Number($('ed-rounds').value)):undefined,next_step:$('ed-next')?$('ed-next').value.trim():undefined,next_step_at:$('ed-nextat')?($('ed-nextat').value||null):undefined});if(window.ddsDraftClear)window.ddsDraftClear(edNotes);toast(cnote||'Saved');openDeal(id,{keep:'ed-save'});load();}catch(e){toast(nice(e),true);eds.disabled=false;}};   // sales item 298: it jumped back to the top
     // first-class deal to-dos (#203)
     loadDealTasks(id);
     wireTodoLists(id);   // sales item 106: saved lists of to-dos
@@ -3359,7 +3366,7 @@ async function openDeal(id,opts){
       const rowHtml=()=>{ln++;
         const pick=hasCat?`<select class="pl-pick" aria-label="Choose a service"><option value="">Pick a service…</option>${optsHtml}<option value="__custom__">Custom…</option></select>`:'';
         const hide=hasCat?' style="display:none"':'';
-        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><label class="pl-num" style="width:96px"><span>Quantity</span><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="1" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters"></label><label class="pl-num" style="width:148px"><span>Price each ($)</span><input type="number" step="0.01" class="pl-price"${draftAttr('price',ln)} placeholder="0" aria-label="Price each in dollars"></label></div></div>`;};   // sales item 307: each number box says what it is
+        return `<div class="prop-line" style="margin-top:6px">${pick}<div class="pl-custom row2"${hide}><input type="text" class="pl-label"${draftAttr('label',ln)} placeholder="Line item, e.g. Website design" aria-label="Line item"><label class="pl-num" style="width:96px"><span>Quantity</span><input type="number" min="0.25" step="0.25" class="pl-qty" value="1" placeholder="1" aria-label="Quantity" title="Quantity: whole numbers, halves or quarters"></label><label class="pl-num" style="width:148px"><span>Price each ($)</span><input type="text" inputmode="decimal" autocomplete="off" class="pl-price"${draftAttr('price',ln)} placeholder="0" aria-label="Price each in dollars"></label></div></div>`;};   // sales item 307: each number box says what it is
       const hint=hasCat?'':`<div class="mut" style="margin-top:8px"><a href="#" id="plManageHint">Add your services</a> to pick them from a list here.</div>`;
       // Bold redesign (Nov 2026): a proposal is one screen — your services as
       // chips to tap (a second tap takes it off), the lines below, and beside
@@ -3380,9 +3387,9 @@ async function openDeal(id,opts){
       const pricingHtml=`<div style="margin-top:12px;border-top:1px solid var(--line,#e9e4dc);padding-top:10px">
         <div class="row2"><label class="mut" style="min-width:120px">Discount</label>
           <select id="plDiscMode" aria-label="Discount type"><option value="">No discount</option><option value="percent">Percent (%)</option><option value="fixed">Amount ($)</option></select>
-          <input type="number" step="0.01" id="plDiscVal" placeholder="0" aria-label="Discount amount" style="max-width:120px;display:none"></div>
+          <input type="text" inputmode="decimal" autocomplete="off" id="plDiscVal" placeholder="0" aria-label="Discount amount" style="max-width:120px;display:none"></div>
         <div class="row2" style="margin-top:6px"><label class="mut" style="min-width:120px">Tax %</label>
-          <input type="number" step="0.01" id="plTaxPct" placeholder="0" aria-label="Tax percent" style="max-width:120px"></div>
+          <input type="text" inputmode="decimal" autocomplete="off" id="plTaxPct" placeholder="0" aria-label="Tax percent" style="max-width:120px"></div>
         <div id="plBreak" class="mut" style="margin-top:8px"></div>
         ${est?'':`<div class="row2" style="margin-top:12px"><label class="mut" style="min-width:120px" for="plPay">How they’ll pay</label>
           <select id="plPay"><option value="">In one payment</option><option value="half">Half when they sign, half when it’s done</option><option value="thirds">Three parts: a third now, in 30 days, and when it’s done</option><option value="custom">My own parts…</option></select></div>
@@ -3401,8 +3408,12 @@ async function openDeal(id,opts){
       const restoreDrafts=()=>{if(!rev&&!edit&&window.ddsDraftRestore)host.querySelectorAll('[data-dds-draft]').forEach(el=>window.ddsDraftRestore(el));};
       const revealFilled=()=>host.querySelectorAll('.prop-line').forEach(row=>{const lab=row.querySelector('.pl-label');const box=row.querySelector('.pl-custom');const sel=row.querySelector('.pl-pick');if(lab&&lab.value&&box){box.style.display='';if(sel)sel.value='__custom__';}});
       // Live breakdown — mirrors the server's computeProposalTotals exactly.
-      const collectPricing=()=>{const mode=$('plDiscMode').value;const dv=parseFloat($('plDiscVal').value||'0');let discount=null;if(mode==='percent'&&dv>0)discount={mode:'percent',value:dv};else if(mode==='fixed'&&dv>0)discount={mode:'fixed',value:Math.round(dv*100)};const tv=parseFloat($('plTaxPct').value||'0');const tax_pct=(tv>0)?tv:null;return{discount,tax_pct};};
-      const recalc=()=>{const items=collectItems();const pr=collectPricing();const meta={};if(pr.discount)meta.discount=pr.discount;if(pr.tax_pct!=null)meta.tax_pct=pr.tax_pct;const T=propTotals([...items,{__meta__:meta}]);paintPreview(items,T);const showB=T.discount>0||T.tax>0;$('plBreak').innerHTML=showB?`Subtotal ${money0(T.subtotal)} · Discount −${money0(T.discount)} · Tax +${money0(T.tax)} · <strong>Total ${money0(T.total)}</strong>`:`Total ${money0(T.total)}`;};
+      // builder item 996: every box is read the one way (ddsAmount). A sign typed in Discount says its kind and the menu follows it;
+      // while a text is half typed the totals keep the last amount, and Save says what is wrong beside its box
+      const DISC=()=>({either:$('plDiscMode').value,none:true,most:DEAL_MOST,within:'.row2'}),TAX={percent:true,none:true,within:'.row2'},EACH={most:DEAL_MOST,within:'.pl-custom'};
+      const collectPricing=()=>{const v=$('plDiscMode').value?ddsAmount.soFar($('plDiscVal'),DISC()):null;return{discount:v&&v.value>0?v:null,tax_pct:ddsAmount.soFar($('plTaxPct'),TAX)||null};};
+      const amountsRight=()=>!!ddsAmount.all([...[...host.querySelectorAll('.prop-line')].filter(r=>r.querySelector('.pl-label').value.trim()).map(r=>[r.querySelector('.pl-price'),EACH]),...($('plDiscMode').value?[[$('plDiscVal'),DISC()]]:[]),[$('plTaxPct'),TAX]]);
+      const recalc=()=>{const items=collectItems();const pr=collectPricing();const meta={};if(pr.discount)meta.discount=pr.discount;if(pr.tax_pct!=null)meta.tax_pct=pr.tax_pct;const T=propTotals([...items,{__meta__:meta}]);paintPreview(items,T);const showB=T.discount>0||T.tax>0;$('plBreak').innerHTML=showB?`Subtotal ${money0(T.subtotal)} · Discount${pr.discount&&pr.discount.mode==='percent'?` ${pr.discount.value}%`:''} −${money0(T.discount)} · Tax +${money0(T.tax)} · <strong>Total ${money0(T.total)}</strong>`:`Total ${money0(T.total)}`;};
       host.querySelectorAll('.prop-line').forEach(wireRow);
       restoreDrafts();
       const broughtBack=[...host.querySelectorAll('[data-dds-draft]')].some(el=>el.value);   // typing kept from an earlier visit
@@ -3417,8 +3428,8 @@ async function openDeal(id,opts){
         // chips worth $3,000 totalled $6,000, and a deal with no value sent a "$0" line named after itself.
         const r1=l1.closest('.prop-line');r1.dataset.seeded='1';r1.querySelectorAll('.pl-pick,.pl-label,.pl-price,.pl-qty').forEach(el=>el.addEventListener('input',()=>{delete r1.dataset.seeded;},{once:true})); } }
       revealFilled();
-      $('plDiscMode').onchange=()=>{$('plDiscVal').style.display=$('plDiscMode').value?'':'none';recalc();};
-      $('plDiscVal').addEventListener('input',recalc); $('plTaxPct').addEventListener('input',recalc);
+      $('plDiscMode').onchange=()=>{const dv=$('plDiscVal'),on=!!$('plDiscMode').value;dv.style.display=on?'':'none';dv.value=dv.value.replace(/[$%]/g,'').trim();if(on)ddsAmount.read(dv,{...DISC(),still:true});else ddsAmount.beside(dv,'');recalc();};
+      $('plDiscVal').addEventListener('input',()=>{const v=ddsAmount.either($('plDiscVal').value,$('plDiscMode').value);if(v)$('plDiscMode').value=v.mode;recalc();}); $('plTaxPct').addEventListener('input',recalc);
       // sales item 106: paid in parts — a ready-made split, or the owner's own (whole percents, 2 to 6 parts)
       // var, not let: a restored draft can redraw the preview (partsPreview) before this line runs
       // sales item 238: "send each dated part by itself" rides on the parts as `auto`; held apart here so a ready-made split still reads as one
@@ -3494,10 +3505,10 @@ async function openDeal(id,opts){
         b.focus();
       }));
       const clearPropDrafts=()=>{if(!rev&&!edit&&window.ddsDraftClear)host.querySelectorAll('[data-dds-draft]').forEach(el=>window.ddsDraftClear(el));};
-      const collectItems=()=>[...host.querySelectorAll('.prop-line')].map(r=>({label:r.querySelector('.pl-label').value.trim(),qty:(v=>{const n=parseFloat(v);return isFinite(n)?n:1;})((r.querySelector('.pl-qty')||{}).value),unit_cents:Math.round(parseFloat(r.querySelector('.pl-price').value||'0')*100)})).filter(i=>i.label);
+      const collectItems=()=>[...host.querySelectorAll('.prop-line')].map(r=>({label:r.querySelector('.pl-label').value.trim(),qty:(q=>q&&isFinite(q.valueAsNumber)?q.valueAsNumber:1)(r.querySelector('.pl-qty')),unit_cents:ddsAmount.soFar(r.querySelector('.pl-price'),EACH)||0})).filter(i=>i.label);
       // Save writes the record (revise → vN+1 that supersedes the prior); Save &
       // send then immediately emails the review link.
-      const savePropProposal=async()=>{const items=collectItems();if(!items.length){toast('Add at least one line item.',true);return null;}if(items.some(i=>qtyQ(i.qty)===null||i.qty<0)){toast('A quantity can be a whole number, a half or a quarter, like 2, 2.5 or 0.25.',true);return null;}const pr=collectPricing();const body={line_items:items,discount:pr.discount,tax_pct:pr.tax_pct};
+      const savePropProposal=async()=>{if(!amountsRight())return null;const items=collectItems();if(!items.length){toast('Add at least one line item.',true);return null;}if(items.some(i=>qtyQ(i.qty)===null||i.qty<0)){toast('A quantity can be a whole number, a half or a quarter, like 2, 2.5 or 0.25.',true);return null;}const pr=collectPricing();const body={line_items:items,discount:pr.discount,tax_pct:pr.tax_pct};
         if(!est){if(PARTS&&partsSum()!==100){toast('The parts add up to '+partsSum()+'%. Make them 100%.',true);return null;}body.schedule=collectSchedule();if(TPL_ID&&!rev&&!edit)body.template_id=TPL_ID;}   // sales item 106
         // sales item 183: Edit changes the draft in place (PATCH); Revise makes the next version, of an estimate too
         const path=edit?(est?'/sales/estimates/'+edit:'/sales/proposals/'+edit):rev?(est?'/sales/estimates/'+rev+'/revise':'/sales/proposals/'+rev+'/revise'):est?('/sales/deals/'+id+'/estimates'):('/sales/deals/'+id+'/proposals');const r=await api(path,edit?'PATCH':'POST',body);clearPropDrafts();return r.data&&r.data.id;};
@@ -3505,7 +3516,7 @@ async function openDeal(id,opts){
       $('plSave').onclick=async()=>{busyProp(true);try{const pid=await savePropProposal();if(!pid){busyProp(false);return;}toast(edit?'Changes saved. Send it when you’re ready.':est?(rev?'New version saved as a draft — send it when you’re ready.':'Estimate saved as a draft — send it when you’re ready.'):rev?'Revision saved as a draft — send it when you’re ready.':'Proposal saved as a draft — send it when you’re ready.');openDeal(id);}catch(e){toast(nice(e),true);busyProp(false);}};
       // item 95 (B7): when the save worked and only the email failed, the draft is on the deal now with
       // its own Send — open the deal on it. Staying here made the next press save a second copy.
-      $('plSaveSend').onclick=async()=>{if(!(await askSend(est?'estimate':'proposal')))return;busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
+      $('plSaveSend').onclick=async()=>{if(!amountsRight()||!(await askSend(est?'estimate':'proposal')))return;busyProp(true);let pid=null;try{pid=await savePropProposal();if(!pid){busyProp(false);return;}await (est?sendEstimateById(pid):sendProposalById(pid));}
         catch(e){if(pid){toast((est?'Estimate':rev?'Revision':'Proposal')+' saved as a draft, but it wasn’t sent: '+nice(e)+' Send it from the deal when you’re ready.',true);openDeal(id);return;}toast(nice(e),true);busyProp(false);}};
       recalc();
       // sales item 307: the way out without saving. Nothing changed here: it just closes. A change, or typing
@@ -3696,12 +3707,12 @@ async function openDeal(id,opts){
     }
     // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay
     // link and no email, sent later with its own Send. Enter saves the draft, the safe one.
-    const invBody=(v)=>{const body={purpose:'service'};if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);return body;};
-    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});
+    const invBody=(v)=>{const body={purpose:'service'};if(v.amount!==null)body.amount_cents=v.amount;return body;};
+    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'money',how:{none:'to bill what’s left',least:50},placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});
     // Retainer: ONE calm toggle — amount + monthly/annual, then the client
     // authorizes via Stripe (nothing charges until they do). NOT a plan-builder.
     // sales item 370 (money-r10): the plan they accepted fills it in, as the customer record's does; it opened empty with a 500 placeholder
-    const setupRet=$('setupRetainer'); if(setupRet) setupRet.onclick=()=>{const host=$('retForm');const rec=agreedOn(data.proposals).plan,recC=rec?rec.cents:0,recY=!!rec&&rec.every==='year';   /* sales item 371 */host.innerHTML='<div class="mini" style="margin-top:8px"><label class="mut" for="ret-amt">Amount (USD)</label><div class="row2" style="margin-top:2px"><input id="ret-amt" type="number" step="0.01" min="1" placeholder="500"'+(recC?' value="'+(recC/100).toFixed(2)+'"':'')+' style="max-width:140px"><select id="ret-int" aria-label="Billing frequency"><option value="month">Every month</option><option value="year"'+(recY?' selected':'')+'>Every year</option></select></div>'+(recC?'<p class="mut" style="font-size:12.5px;margin:6px 0 0">From the plan'+(rec.count>1?'s':'')+' they accepted'+(rec.label?': '+esc(rec.label):'')+'.</p>':'')+'<div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" id="ret-cancel" type="button">Cancel</button><button class="btn" id="ret-go" type="button">Start retainer</button></div></div>';$('ret-cancel').onclick=()=>host.innerHTML='';{const a=$('ret-amt');if(a)a.focus();}$('ret-go').onclick=async()=>{const a=parseFloat($('ret-amt').value||'0');if(!a||a<1){toast('Enter a retainer amount of at least $1.',true);return;}$('ret-go').disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer','POST',{amount_cents:Math.round(a*100),interval:$('ret-int').value||'month'});const x=r.data||{};toast(x.emailed?'Retainer set up — the authorization link was emailed to the client':'Retainer set up — copy the authorization link to send it');if(x.url&&!x.emailed&&navigator.clipboard)navigator.clipboard.writeText(x.url).catch(()=>{});openDeal(id);}catch(e){toast(nice(e),true);$('ret-go').disabled=false;}};};
+    const setupRet=$('setupRetainer'); if(setupRet) setupRet.onclick=()=>{const host=$('retForm');const rec=agreedOn(data.proposals).plan,recC=rec?rec.cents:0,recY=!!rec&&rec.every==='year';   /* sales item 371 */host.innerHTML='<div class="mini" style="margin-top:8px"><label class="mut" for="ret-amt">Amount (USD)</label><div class="row2" style="margin-top:2px"><input id="ret-amt" type="text" inputmode="decimal" autocomplete="off" placeholder="500"'+(recC?' value="'+(recC/100).toFixed(2)+'"':'')+' style="max-width:140px"><select id="ret-int" aria-label="Billing frequency"><option value="month">Every month</option><option value="year"'+(recY?' selected':'')+'>Every year</option></select></div>'+(recC?'<p class="mut" style="font-size:12.5px;margin:6px 0 0">From the plan'+(rec.count>1?'s':'')+' they accepted'+(rec.label?': '+esc(rec.label):'')+'.</p>':'')+'<div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" id="ret-cancel" type="button">Cancel</button><button class="btn" id="ret-go" type="button">Start retainer</button></div></div>';$('ret-cancel').onclick=()=>host.innerHTML='';{const a=$('ret-amt');if(a)a.focus();}$('ret-go').onclick=async()=>{const a=ddsAmount.read($('ret-amt'),{least:100,within:'.row2'});if(a===undefined)return;$('ret-go').disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer','POST',{amount_cents:a,interval:$('ret-int').value||'month'});const x=r.data||{};toast(x.emailed?'Retainer set up — the authorization link was emailed to the client':'Retainer set up — copy the authorization link to send it');if(x.url&&!x.emailed&&navigator.clipboard)navigator.clipboard.writeText(x.url).catch(()=>{});openDeal(id);}catch(e){toast(nice(e),true);$('ret-go').disabled=false;}};};
     // item 47: recurring invoices — Start, then Skip this one · Change · Pause ·
     // Resume · Stop. Every action re-reads the deal so the rows say the server's truth.
     const recToday=()=>{const t=new Date();return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');};
@@ -3709,24 +3720,25 @@ async function openDeal(id,opts){
     const recFields=(s)=>{const k=s?s.id:'new';return `<div class="mini" style="margin-top:8px">
         <label class="mut" for="rec-title-${k}">What it’s for</label><input id="rec-title-${k}" data-rf="title" type="text" maxlength="120" placeholder="Website care" value="${esc(s?s.title:'')}">
         <div class="row2" style="margin-top:6px;align-items:flex-end;flex-wrap:wrap">
-          <div><label class="mut" for="rec-amt-${k}">Amount (USD)</label><input id="rec-amt-${k}" data-rf="amt" type="number" step="0.01" min="0.5" placeholder="500" style="max-width:140px" value="${s?esc(String((s.amount_cents||0)/100)):''}"></div>
+          <div><label class="mut" for="rec-amt-${k}">Amount (USD)</label><input id="rec-amt-${k}" data-rf="amt" type="text" inputmode="decimal" autocomplete="off" placeholder="500" style="max-width:140px" value="${s?esc(String((s.amount_cents||0)/100)):''}"></div>
           ${s?'':`<div><label class="mut" for="rec-every-${k}">How often</label><select id="rec-every-${k}" data-rf="every"><option value="month">Every month</option><option value="quarter">Every 3 months</option><option value="year">Every year</option></select></div>`}
           <div><label class="mut" for="rec-on-${k}">${s?'Next invoice goes out on':'First invoice goes out on'}</label><input id="rec-on-${k}" data-rf="on" type="date" min="${recToday()}" value="${esc(s?(s.next_on||''):firstOfNext())}"></div>
           <div><label class="mut" for="rec-times-${k}">How many times</label><input id="rec-times-${k}" data-rf="times" type="number" min="1" max="120" step="1" placeholder="No end" aria-describedby="rec-times-h-${k}" style="max-width:150px" value="${s&&s.times?esc(String(s.times)):''}"><div class="mut" id="rec-times-h-${k}" style="font-size:12.5px;margin-top:2px">Empty keeps it going until you stop it.</div></div>
         </div>
         <div class="mut" style="font-size:12px;margin-top:6px">${s?'Changes apply from the next invoice on.':'If the first date is today, it goes out right away. You’ll see a note under Updates three days before each one.'}</div>
         <div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" type="button" data-rec-cancel>Cancel</button>${s?'':'<button class="btn ghost" type="button" data-rec-later>Save, start later</button>'}<button class="btn" type="button" data-rec-go>${s?'Save changes':'Start'}</button></div></div>`;};
-    const recValues=(host)=>{const f=(n)=>host.querySelector('[data-rf="'+n+'"]');return {title:(f('title').value||'').trim(),amount:parseFloat(f('amt').value||'0'),every:(f('every')||{}).value,on:f('on').value||'',times:(f('times').value||'').trim()};};
+    const recValues=(host)=>{const f=(n)=>host.querySelector('[data-rf="'+n+'"]');return {title:(f('title').value||'').trim(),amt:f('amt'),every:(f('every')||{}).value,on:f('on').value||'',times:(f('times').value||'').trim()};};
+    const recAmt=(v)=>(v.cents=ddsAmount.read(v.amt,{least:50}))!==undefined;   // builder item 996: whole cents, from $0.50, or what is wrong beside its box
     const setupRec=$('setupRecurring'); if(setupRec) setupRec.onclick=()=>{const host=$('recForm');host.innerHTML=recFields(null);host.querySelector('[data-rec-cancel]').onclick=()=>host.innerHTML='';{const t=host.querySelector('[data-rf="title"]');if(t)t.focus();}
-      const recCheck=(v)=>{if(!v.title){toast('Say what it’s for — for example, Website care.',true);return false;}if(!v.amount||v.amount<0.5){toast('Enter an amount of at least $0.50.',true);return false;}if(!v.on){toast('Pick the date the first one goes out.',true);return false;}return true;};
-      const recBody=(v)=>({title:v.title,amount_cents:Math.round(v.amount*100),every:v.every||'month',first_on:v.on,times:v.times?Number(v.times):null});
+      const recCheck=(v)=>{if(!v.title){toast('Say what it’s for — for example, Website care.',true);return false;}if(!recAmt(v))return false;if(!v.on){toast('Pick the date the first one goes out.',true);return false;}return true;};
+      const recBody=(v)=>({title:v.title,amount_cents:v.cents,every:v.every||'month',first_on:v.on,times:v.times?Number(v.times):null});
       // sales item 279: set it up while talking to the client, start it on their yes; nothing goes out until then
       const later=host.querySelector('[data-rec-later]');later.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;later.disabled=true;try{await api('/sales/deals/'+id+'/recurring','POST',{...recBody(v),start:false});toast('Recurring invoice saved, not started. Nothing goes out until you press Start on it.');openDeal(id);}catch(e){toast(nice(e),true);later.disabled=false;}};
       const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;
         go.disabled=true;try{const r=await api('/sales/deals/'+id+'/recurring','POST',recBody(v));const x=r.data||{};const out=x.sent&&x.sent.result;
           toast(out==='sent'?('Recurring invoice started — the first one just went out'+(x.sent.emailed&&c&&c.name?' to '+c.name:'')):out==='paused'?'Recurring invoice started, but it paused itself — the deal says why.':out?'Recurring invoice started — the first one goes out in a few minutes.':('Recurring invoice started — the first one goes out '+niceDay(v.on)+'.'));openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
     $('detailInner').querySelectorAll('[data-rec-change]').forEach(b=>b.onclick=()=>{const s=RECS.find(x=>x.id===b.dataset.recChange);const host=$('recForm-'+b.dataset.recChange);if(!s||!host)return;host.innerHTML=recFields(s);host.querySelector('[data-rec-cancel]').onclick=()=>host.innerHTML='';
-      const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);const body={};if(v.title&&v.title!==s.title)body.title=v.title;if(v.amount&&Math.round(v.amount*100)!==s.amount_cents)body.amount_cents=Math.round(v.amount*100);if(v.on&&v.on!==s.next_on)body.next_on=v.on;const t=v.times?Number(v.times):null;if(t!==(s.times||null))body.times=t;
+      const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!recAmt(v))return;const body={};if(v.title&&v.title!==s.title)body.title=v.title;if(v.cents!==s.amount_cents)body.amount_cents=v.cents;if(v.on&&v.on!==s.next_on)body.next_on=v.on;const t=v.times?Number(v.times):null;if(t!==(s.times||null))body.times=t;
         if(!Object.keys(body).length){toast('Nothing changed.');host.innerHTML='';return;}go.disabled=true;try{await api('/sales/recurring/'+s.id,'PATCH',body);toast('Recurring invoice changed — it applies from the next one.');openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};});
     const recAct=(attr,act,ask,done,yes)=>$('detailInner').querySelectorAll('['+attr+']').forEach(b=>b.onclick=async()=>{const sid=b.getAttribute(attr);const s=RECS.find(x=>x.id===sid)||{};const q=ask&&ask(s);if(q&&!(await ddsConfirm(q,null,(typeof yes==='function'?yes(s):yes)||'Yes',{danger:act==='stop'})))return;b.disabled=true;try{const r=await api('/sales/recurring/'+sid+'/'+act,'POST',{});toast(done(s,r.data||{}));openDeal(id);}catch(e){toast(nice(e),true);b.disabled=false;}});
     recAct('data-rec-skip','skip',(s)=>s.next_on?`Skip the ${niceDay(s.next_on)} invoice? Nothing goes out that day — the one after goes out as usual.`:'',(s,x)=>x.next_on?'Skipped — the next one goes out '+niceDay(x.next_on):'Skipped','Skip it');
@@ -3738,7 +3750,7 @@ async function openDeal(id,opts){
     // the contact (or a send that didn't go), the link is copied for the studio to send themselves
     const retCard=$('retCardLink'); if(retCard) retCard.onclick=async()=>{retCard.disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer/card-link','POST',{});const x=r.data||{};if(x.emailed)toast('Card link emailed to '+(x.to||'the client'));else{if(x.url&&navigator.clipboard)navigator.clipboard.writeText(x.url).catch(()=>{});toast(x.reason==='no_email'?'There’s no email on the contact, so the card link is copied. Send it to them yourself.':'The email didn’t go out, so the card link is copied. Send it to them yourself.');}}catch(e){toast(nice(e),true);}retCard.disabled=false;};
     // sales item 260: a new amount from a day on; the client hears 30 days before (at once when sooner)
-    const retAmt=$('retAmount'); if(retAmt) retAmt.onclick=()=>{const host=$('retAmountForm');if(!host)return;const d0=new Date(Date.now()+31*86400000);const def=d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+String(d0.getDate()).padStart(2,'0');host.innerHTML='<div class="mini" style="margin-top:8px"><div class="row2" style="gap:12px;flex-wrap:wrap"><span><label class="mut" for="ret-new-amt">New amount (USD)</label><br><input id="ret-new-amt" type="number" step="0.01" min="1" style="max-width:140px"'+(data.plan_short?' value="'+(data.plan_short.amount_cents/100).toFixed(2)+'"':'')+'></span><span><label class="mut" for="ret-new-day">Starts on</label><br><input id="ret-new-day" type="date" value="'+def+'"></span></div><div class="mut" style="margin-top:6px">The client is emailed 30 days before it starts, or at once when it’s sooner. The same card pays it, and nothing is charged for the change.</div><div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" id="ret-new-cancel" type="button">Never mind</button><button class="btn" id="ret-new-go" type="button">Change the amount</button></div></div>';$('ret-new-cancel').onclick=()=>{host.innerHTML='';const b=$('retAmount');if(b)b.focus();};{const a=$('ret-new-amt');if(a)a.focus();}$('ret-new-go').onclick=async()=>{const a=parseFloat($('ret-new-amt').value||'0');if(!a||a<1){toast('Type the new amount, from $1.',true);return;}const go=$('ret-new-go');go.disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer/amount','POST',{amount_cents:Math.round(a*100),starts_on:$('ret-new-day').value});const x=r.data||{};toast(x.told?'The new amount is saved, and the client has been told.':'The new amount is saved. The client is told 30 days before it starts.');openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
+    const retAmt=$('retAmount'); if(retAmt) retAmt.onclick=()=>{const host=$('retAmountForm');if(!host)return;const d0=new Date(Date.now()+31*86400000);const def=d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0')+'-'+String(d0.getDate()).padStart(2,'0');host.innerHTML='<div class="mini" style="margin-top:8px"><div class="row2" style="gap:12px;flex-wrap:wrap"><span><label class="mut" for="ret-new-amt">New amount (USD)</label><br><input id="ret-new-amt" type="text" inputmode="decimal" autocomplete="off" style="max-width:140px"'+(data.plan_short?' value="'+(data.plan_short.amount_cents/100).toFixed(2)+'"':'')+'></span><span><label class="mut" for="ret-new-day">Starts on</label><br><input id="ret-new-day" type="date" value="'+def+'"></span></div><div class="mut" style="margin-top:6px">The client is emailed 30 days before it starts, or at once when it’s sooner. The same card pays it, and nothing is charged for the change.</div><div class="row2" style="justify-content:flex-end;margin-top:8px"><button class="btn ghost" id="ret-new-cancel" type="button">Never mind</button><button class="btn" id="ret-new-go" type="button">Change the amount</button></div></div>';$('ret-new-cancel').onclick=()=>{host.innerHTML='';const b=$('retAmount');if(b)b.focus();};{const a=$('ret-new-amt');if(a)a.focus();}$('ret-new-go').onclick=async()=>{const a=ddsAmount.read($('ret-new-amt'),{least:100});if(a===undefined)return;const go=$('ret-new-go');go.disabled=true;try{const r=await api('/sales/deals/'+id+'/retainer/amount','POST',{amount_cents:a,starts_on:$('ret-new-day').value});const x=r.data||{};toast(x.told?'The new amount is saved, and the client has been told.':'The new amount is saved. The client is told 30 days before it starts.');openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
     const retUndo=$('retChangeUndo'); if(retUndo) retUndo.onclick=async()=>{const told=/were told/.test(($('retChange')||{}).textContent||'');if(!(await ddsConfirm({title:'Keep the old amount?',text:told?'The client was already told about the new amount, so let them know it stays as it is.':'Nothing was sent to the client yet.',yes:'Keep the old amount',no:'Not now'})))return;retUndo.disabled=true;try{await api('/sales/deals/'+id+'/retainer/amount','DELETE');toast('The amount stays as it is.');openDeal(id);}catch(e){toast(nice(e),true);retUndo.disabled=false;}};
     const cancelRet=$('cancelRetainer'); if(cancelRet) cancelRet.onclick=async()=>{if(!(await ddsConfirm({title:'Cancel this retainer?',text:'Future charges stop. Past payments are unaffected.',yes:'Cancel the retainer',no:'Keep it',danger:true})))return;cancelRet.disabled=true;try{await api('/sales/deals/'+id+'/retainer/cancel','POST',{});toast('Retainer canceled — future billing stopped');openDeal(id);}catch(e){toast(nice(e),true);cancelRet.disabled=false;}};
     // Renewal/expiry date on a SIGNED agreement → the owner gets one calm reminder
@@ -3749,7 +3761,7 @@ async function openDeal(id,opts){
     // list uses too; a success re-opens the deal so the row re-renders from
     // fresh server state. [data-copy-pay] also covers the retainer links above.
     wireInvoiceActions($('detailInner'),()=>openDeal(id));
-    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'number',step:'0.01',placeholder:'500'}],async(v)=>{if(!v.amount){toast('Enter a deposit amount.',true);return;}await sendMoney({purpose:'deposit',amount_cents:Math.round(parseFloat(v.amount)*100),title:'Deposit'});},{saveLabel:'Request deposit'});
+    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'money',how:{need:'Enter a deposit amount.',least:50},placeholder:'500'}],async(v)=>{await sendMoney({purpose:'deposit',amount_cents:v.amount,title:'Deposit'});},{saveLabel:'Request deposit'});
     // Payment schedule builder: deposit + balance, or N installments. Previews the
     // staged invoices (labels · due dates · amounts · running total = deal total),
     // then mints them via /sales/deals/:id/schedule. The client math mirrors the
@@ -3765,26 +3777,30 @@ async function openDeal(id,opts){
       const addDays=(iso,days)=>{const p=iso.split('-').map(Number);const t=Date.UTC(p[0],p[1]-1,p[2])+days*86400000;const x=new Date(t);const z=n=>String(n).padStart(2,'0');return x.getUTCFullYear()+'-'+z(x.getUTCMonth()+1)+'-'+z(x.getUTCDate());};
       const computeStages=(spec)=>{
         if(spec.mode==='installments'){const n=spec.count;const per=Math.floor(totalCents/n);const out=[];for(let i=0;i<n;i++){const last=i===n-1;out.push({label:'Payment '+(i+1)+' of '+n,amount_cents:last?totalCents-per*(n-1):per,due_date:spec.first_due?addDays(spec.first_due,(spec.every||0)*i):null,purpose:'service'});}return out;}
-        const dep=spec.deposit_type==='percent'?Math.round(totalCents*spec.deposit_value/100):Math.round(spec.deposit_value*100);
+        const v=spec.deposit,dep=!v?0:v.mode==='percent'?Math.round(totalCents*v.value/100):v.value;
         return [{label:'Deposit',amount_cents:dep,due_date:spec.deposit_due||null,purpose:'deposit'},{label:'Balance',amount_cents:totalCents-dep,due_date:spec.balance_due||null,purpose:'service'}];
       };
       host.innerHTML='<div style="margin-top:8px">'
-        +'<label class="mut" for="pl-total" style="display:block">Total to schedule ($)</label><div class="row2" style="margin-bottom:8px"><input type="number" inputmode="decimal" id="pl-total" step="0.01" min="0.5" value="'+(startCents?(startCents%100?(startCents/100).toFixed(2):startCents/100):'')+'" style="max-width:140px" aria-describedby="pl-total-why"><span class="mut" id="pl-total-why">'+esc(totalWhy())+'</span></div>'
+        +'<label class="mut" for="pl-total" style="display:block">Total to schedule ($)</label><div class="row2" style="margin-bottom:8px"><input type="text" inputmode="decimal" autocomplete="off" id="pl-total" value="'+(startCents?(startCents%100?(startCents/100).toFixed(2):startCents/100):'')+'" style="max-width:140px" aria-describedby="pl-total-why"><span class="mut" id="pl-total-why">'+esc(totalWhy())+'</span></div>'
         +'<div class="row2"><label><input type="radio" name="plkind" value="db" checked> Deposit + balance</label><label><input type="radio" name="plkind" value="inst"> Installments</label></div>'
-        +'<div id="pl-db" style="margin-top:8px"><label class="mut">Deposit</label><div class="row2"><input type="number" id="pl-depval" step="0.01" min="0" value="50" style="max-width:120px"><select id="pl-depunit"><option value="percent">% of total</option><option value="amount">$ amount</option></select></div><label class="mut" style="display:block;margin-top:8px">Balance due (optional)</label><input type="date" id="pl-baldue"></div>'
+        +'<div id="pl-db" style="margin-top:8px"><label class="mut">Deposit</label><div class="row2"><input type="text" inputmode="decimal" autocomplete="off" id="pl-depval" aria-label="Deposit" value="50" style="max-width:120px"><select id="pl-depunit" aria-label="Deposit as"><option value="percent">% of total</option><option value="fixed">$ amount</option></select></div><label class="mut" style="display:block;margin-top:8px">Balance due (optional)</label><input type="date" id="pl-baldue"></div>'
         +'<div id="pl-inst" style="margin-top:8px;display:none"><label class="mut">Number of payments</label><br><input type="number" id="pl-count" min="2" max="12" value="3" style="max-width:90px"><label class="mut" style="display:block;margin-top:8px">First payment due</label><input type="date" id="pl-firstdue"><label class="mut" style="display:block;margin-top:8px">Then every (days)</label><br><input type="number" id="pl-every" min="0" value="30" style="max-width:90px"></div>'
         +'<div id="pl-preview" style="margin-top:8px"></div>'
         +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-auto"> Send each later payment by itself, 3 days before its date</label>'   // sales item 238
         +'<label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="pl-first" checked> Email the first payment now, with its pay link</label>'   // sales item 322: or keep it to send later
         +'<div class="row2" style="margin-top:8px"><button type="button" class="btn" id="pl-create">Create the plan</button></div></div>';
-      const gatherSpec=()=>{const kind=host.querySelector('input[name=plkind]:checked').value;if(kind==='inst')return {mode:'installments',count:Math.max(2,Math.min(12,parseInt($('pl-count').value||'0',10)||0)),first_due:$('pl-firstdue').value||null,every:parseInt($('pl-every').value||'0',10)||0};return {mode:'db',deposit_type:$('pl-depunit').value,deposit_value:parseFloat($('pl-depval').value||'0')||0,deposit_due:null,balance_due:$('pl-baldue').value||null};};
+      // builder item 996: a sign typed in the deposit says its kind, and the menu follows it
+      const DEP=()=>({either:$('pl-depunit').value,need:'Type the deposit.',within:'.row2'});
+      $('pl-depval').addEventListener('input',()=>{const v=ddsAmount.either($('pl-depval').value,$('pl-depunit').value);if(v)$('pl-depunit').value=v.mode;});
+      $('pl-depunit').addEventListener('input',()=>{const x=$('pl-depval');x.value=x.value.replace(/[$%]/g,'').trim();ddsAmount.read(x,{...DEP(),still:true});});
+      const gatherSpec=()=>{const kind=host.querySelector('input[name=plkind]:checked').value;if(kind==='inst')return {mode:'installments',count:Math.max(2,Math.min(12,parseInt($('pl-count').value||'0',10)||0)),first_due:$('pl-firstdue').value||null,every:parseInt($('pl-every').value||'0',10)||0};return {mode:'db',deposit:ddsAmount.soFar($('pl-depval'),DEP()),deposit_due:null,balance_due:$('pl-baldue').value||null};};
       const doPreview=()=>{if(!(totalCents>=50)){$('pl-preview').innerHTML='<div class="mut">Type the total to split.</div>';return[];}let stages;try{stages=computeStages(gatherSpec());}catch(_){stages=[];}const sum=stages.reduce((a,b)=>a+(b.amount_cents||0),0);const okSum=sum===totalCents;const rowsH=stages.map(s=>'<div class="row2"><span class="mut">'+esc(s.label)+(s.due_date?' · due '+esc(s.due_date):' · due now')+'</span><span>'+money(s.amount_cents)+'</span></div>').join('');$('pl-preview').innerHTML=rowsH+'<div class="row2" style="border-top:1px solid var(--line,#ddd);margin-top:4px;padding-top:4px"><span class="mut">Running total</span><span style="font-weight:700;color:'+(okSum?'inherit':'var(--bad,#a3423a)')+'">'+money(sum)+' / '+money(totalCents)+'</span></div>';return stages;};
       const toggle=()=>{const inst=host.querySelector('input[name=plkind]:checked').value==='inst';$('pl-db').style.display=inst?'none':'';$('pl-inst').style.display=inst?'':'none';doPreview();};
       host.querySelectorAll('input[name=plkind]').forEach(r=>r.onchange=toggle);
       ['pl-depval','pl-depunit','pl-baldue','pl-count','pl-firstdue','pl-every'].forEach(idn=>{const el=$(idn);if(el)el.oninput=doPreview;});
-      $('pl-total').oninput=()=>{totalCents=Math.round((parseFloat($('pl-total').value)||0)*100);$('pl-total-why').textContent=totalWhy();doPreview();};
+      $('pl-total').oninput=()=>{totalCents=ddsAmount.soFar($('pl-total'))||0;$('pl-total-why').textContent=totalWhy();doPreview();};
       doPreview();
-      $('pl-create').onclick=async()=>{if(!(totalCents>=50)){toast('Type the total first.',true);$('pl-total').focus();return;}const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
+      $('pl-create').onclick=async()=>{if(!ddsAmount.all([[$('pl-total'),{need:'Type the total first.',least:50,within:'.row2'}],...(host.querySelector('input[name=plkind]:checked').value==='db'?[[$('pl-depval'),DEP()]]:[])]))return;const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
     };
     // the record's "Payment schedule" link lands on #schedule (studio audit change 12): open the builder straight away, once
     if(WANT_SCHEDULE){WANT_SCHEDULE=false;if(setupPlanBtn)setupPlanBtn.click();}   // the replaceState above already dropped the hash

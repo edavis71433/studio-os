@@ -2400,7 +2400,7 @@ function payForm(row,v){
   const due=Number(v.amount_cents)||0; const no=invNo(v.number)||'this invoice';
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform" role="group" aria-labelledby="pf-h" data-for="${esc(v.id)}"><p class="pf-h" id="pf-h">Record a payment for ${esc(no)}${v.title?' · '+esc(v.title):''}</p>
-    <div class="brow2"><label>Amount received (USD)<input type="number" id="pf-amt" inputmode="decimal" step="0.01" min="0.01" max="${(due/100).toFixed(2)}" value="${(due/100).toFixed(2)}"></label><label>Paid on<input type="date" id="pf-on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" id="pf-note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h"></label></div>
+    <div class="brow2"><div><label>Amount received (USD)<input type="text" inputmode="decimal" autocomplete="off" id="pf-amt" value="${(due/100).toFixed(2)}"></label></div><label>Paid on<input type="date" id="pf-on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" id="pf-note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h"></label></div>
     <p class="muted pf-note-h" id="pf-note-h">Shown on their receipt: the client sees this note on the receipt, its PDF and the receipt email.</p>
     <label class="pf-private">Private note, only you see it (optional)<input type="text" id="pf-private" maxlength="300" placeholder="e.g. Paid late, waived the fee"></label>
     <fieldset class="pf-how"><legend>How they paid</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l],i)=>`<label class="pf-chip"><input type="radio" name="pf-how" value="${k}"${i===0?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
@@ -2409,8 +2409,7 @@ function payForm(row,v){
     <div class="bacts"><button type="button" id="pf-cancel">Cancel</button><button type="button" class="primary" id="pf-go">Mark paid</button></div></div>`;
   const box=host.firstElementChild;
   const amt=$('pf-amt'), go=$('pf-go');
-  const cents=()=>Math.round((parseFloat(amt.value)||0)*100);
-  const say=()=>{const a=cents();
+  const say=()=>{const a=ddsAmount.soFar(amt)||0;
     if(a>0&&a<due){go.textContent='Record '+fmtC(a)+' part payment';$('pf-what').textContent=`${fmtC(due-a)} stays due on ${no}. Its card link is switched off and a fresh one is made for what’s left, so reminders and their Pay button keep working.`;}
     else{go.textContent='Mark '+(invNo(v.number)||'it')+' paid';$('pf-what').textContent=`This marks ${no} paid, stops its reminders and switches its card link off, so it can’t be paid twice. It counts in Paid and in your money reports.`;}};
   say(); amt.addEventListener('input',say);
@@ -2418,8 +2417,8 @@ function payForm(row,v){
   amt.focus({preventScroll:true});amt.select();
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   go.addEventListener('click',async()=>{
-    const a=cents(); const on=$('pf-on').value; const how=(box.querySelector('input[name="pf-how"]:checked')||{}).value||'';
-    if(!(a>0)){toast('Enter the amount you received.','err');amt.focus();return;}
+    const a=ddsAmount.read(amt,{need:'Enter the amount you received.',least:1});if(a===undefined)return;   // builder item 996
+    const on=$('pf-on').value; const how=(box.querySelector('input[name="pf-how"]:checked')||{}).value||'';
     if(a>due){toast('That’s more than the '+fmtC(due)+' due. Record what’s due here.');amt.focus();return;}
     if(!on){toast('Enter the day you were paid.','err');$('pf-on').focus();return;}
     if(on>today){toast('The day you were paid can’t be in the future.','err');$('pf-on').focus();return;}
@@ -2473,7 +2472,7 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
+    if(parts===0){if(!linesRight(ls))return;const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
@@ -2498,7 +2497,7 @@ function backForm(row,v){
   const kept=(Number(v.amount_cents)||0)+parts-(Number(v.refunded_cents)||0);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform backform" role="group" aria-labelledby="gb-h" data-for="${esc(v.id)}"><p class="pf-h" id="gb-h">Give money back on ${esc(no)}</p>
-    <div class="brow2"><label>Amount given back (USD)<input type="number" id="gb-amt" inputmode="decimal" step="0.01" min="0.01" max="${(kept/100).toFixed(2)}" placeholder="${(kept/100).toFixed(2)}"></label><label>The day you gave it back<input type="date" id="gb-on" max="${today}" value="${today}"></label><label>Why, in a few words (optional)<input type="text" id="gb-note" maxlength="300" placeholder="e.g. Goodwill credit"></label></div>
+    <div class="brow2"><div><label>Amount given back (USD)<input type="text" inputmode="decimal" autocomplete="off" id="gb-amt" placeholder="${(kept/100).toFixed(2)}"></label></div><label>The day you gave it back<input type="date" id="gb-on" max="${today}" value="${today}"></label><label>Why, in a few words (optional)<input type="text" id="gb-note" maxlength="300" placeholder="e.g. Goodwill credit"></label></div>
     <fieldset class="pf-how"><legend>How</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l])=>`<label class="pf-chip"><input type="radio" name="gb-how" value="${k}"${k===(v.paid_method||'check')?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
     <p class="muted pf-what">${esc(fmtC(kept))} is kept from this invoice${v.refunded_cents>0?' after '+esc(fmtC(v.refunded_cents))+' already given back':''}. It will read Paid with the amount refunded, come off the month it went back, and the receipt will say so. Nothing is emailed.</p>
     <div class="bacts"><button type="button" id="gb-cancel">Cancel</button><button type="button" class="primary" id="gb-go">Record it</button></div></div>`;
@@ -2507,8 +2506,8 @@ function backForm(row,v){
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   $('gb-amt').focus({preventScroll:true});
   $('gb-go').addEventListener('click',async()=>{
-    const a=Math.round((parseFloat($('gb-amt').value)||0)*100); const how=(box.querySelector('input[name="gb-how"]:checked')||{}).value||'';
-    if(!(a>0)){toast('Enter the amount you gave back.','err');$('gb-amt').focus();return;}
+    const a=ddsAmount.read($('gb-amt'),{need:'Enter the amount you gave back.',least:1});if(a===undefined)return;
+    const how=(box.querySelector('input[name="gb-how"]:checked')||{}).value||'';
     if(a>kept){toast('That’s more than the '+fmtC(kept)+' kept from this invoice.','err');return;}
     const go=$('gb-go'); go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/money-back?today='+today,'POST',{amount_cents:a,on:$('gb-on').value||today,method:how,note:($('gb-note').value||'').trim()});
@@ -2535,7 +2534,11 @@ const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='n
 // quantity can be a cent off), and a minus line is a quantity of 1 at a minus price.
 const dlUnit=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
 const docLine=(l,i,first)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;};
-function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.dl-a').value).replace(/[^0-9.\-]/g,'')||'0')*100);
+// builder item 996: a price is read the one way (ddsAmount; a minus is allowed on a line). While one is half typed the total keeps the
+// last amount, and nothing is saved until linesRight finds every one right: "60 to 80" went on the invoice as $6,080, "free" as $0
+const LINE={minus:true,within:'.dl'};
+const linesRight=(host)=>!!ddsAmount.all([...host.querySelectorAll('.dl-a')].map(x=>[x,LINE]));
+function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=ddsAmount.soFar(r.querySelector('.dl-a'),LINE)||0;
   const amount_cents=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
   return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents};});}
 function billingForm(kind){
@@ -2551,7 +2554,7 @@ function billingForm(kind){
     const recs=agreedProps().map(p=>Array.isArray(p.line_items)?((p.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null).filter(m=>m&&Number(m.cents)>0);
     const recM=recs.filter(m=>m.every!=='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0),recYr=recs.filter(m=>m.every==='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0);
     const rec=recs.length===1?recs[0]:{label:''},recC=recM||recYr,recY=!recM&&recYr>0;
-    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
+    host.innerHTML=`<div class="bform"><div class="brow2"><div><label>Amount (USD)<input type="text" inputmode="decimal" autocomplete="off" id="bf-amt" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label></div><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();
@@ -2586,9 +2589,8 @@ function billingForm(kind){
   $('bf-go').addEventListener('click',async(ev)=>{
     const go=$('bf-go'); go.disabled=true;
     if(kind==='retainer'){
-      const amt=parseFloat(($('bf-amt').value||'').trim());
-      if(!amt||amt<1){toast('Enter a retainer amount of at least $1.','err');go.disabled=false;return;}
-      const r=await apiAg('/sales/deals/'+d.id+'/retainer','POST',{amount_cents:Math.round(amt*100),interval:$('bf-int').value||'month'});
+      const amt=ddsAmount.read($('bf-amt'),{least:100});if(amt===undefined){go.disabled=false;return;}
+      const r=await apiAg('/sales/deals/'+d.id+'/retainer','POST',{amount_cents:amt,interval:$('bf-int').value||'month'});
       if(r.ok){const x=r.body.data||{},noCopy='Retainer set up — copy its authorization link from Invoices.';
         if(x.emailed)toast('Retainer set up — the authorization link was emailed');
         else if(x.url&&navigator.clipboard)navigator.clipboard.writeText(x.url).then(()=>toast('Retainer set up — authorization link copied'),()=>toast(noCopy));
@@ -2598,6 +2600,7 @@ function billingForm(kind){
       return;
     }
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
+    if(!linesRight($('bf-lines'))){go.disabled=false;return;}
     const ls=docLines($('bf-lines'));
     // one line may go without words (the invoice's title, or the server's own, names it); every extra line needs them
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
@@ -2610,8 +2613,8 @@ function billingForm(kind){
       toast((prop?'Proposal':'Estimate')+' drafted — press Send to client when you’re ready.');host.innerHTML='';reloadDeal();return;
     }
     const amount=ls.reduce((n,l)=>n+l.amount_cents,0);
-    const lp2=leftOfProposal();
-    if(!(amount>0)&&(dep||ls.length>1||!lp2||lp2.left<50)){toast(dep?'Enter a deposit amount.':'Enter the amount to bill.','err');go.disabled=false;return;}
+    const lp2=leftOfProposal(),blank=ls.length===1&&!$('bf-lines').querySelector('.dl-a').value.trim();   // builder item 996: a 0 typed there isn't blank
+    if(!(amount>0)&&(dep||!blank||!lp2||lp2.left<50)){toast(dep?'Enter a deposit amount.':'Enter the amount to bill.','err');go.disabled=false;return;}
     // item 107 (J2): left blank with an accepted proposal, the server bills what's left of it
     const body={purpose:dep?'deposit':'service'};
     if(amount>0)body.amount_cents=amount;
@@ -2700,7 +2703,7 @@ function costReceiptHref(id){const b=ownBusiness();return '/files.html?'+(b?'cli
 function costForm(host,d){
   const today=recTodayYmd();
   host.innerHTML=`<div class="bform" role="group" aria-labelledby="co-h"><p class="pf-h" id="co-h">A cost you paid for them</p>
-    <div class="brow2"><label>What for<input type="text" id="co-label" maxlength="200" placeholder="e.g. Domain renewal, example.com"></label><label>How much (USD)<input type="number" id="co-amt" step="0.01" min="0.01" placeholder="18.00"></label><label>The day you paid it<input type="date" id="co-on" value="${today}" max="${today}"></label></div>
+    <div class="brow2"><label>What for<input type="text" id="co-label" maxlength="200" placeholder="e.g. Domain renewal, example.com"></label><div><label>How much (USD)<input type="text" inputmode="decimal" autocomplete="off" id="co-amt" placeholder="18.00"></label></div><label>The day you paid it<input type="date" id="co-on" value="${today}" max="${today}"></label></div>
     <label class="pf-private">Note (optional)<input type="text" id="co-note" maxlength="300" placeholder="e.g. Namecheap order 12345"></label>
     <label class="pf-rcpt"><input type="checkbox" id="co-bill" checked> Add it to the next invoice, as its own line</label>
     <div class="co-rcpt" role="group" aria-label="Receipt"><span class="rc-name" id="co-rc-name" aria-live="polite">Receipt (optional): none yet.</span><button type="button" class="abtn" id="co-rc-pick">Pick from Files</button><button type="button" class="abtn" id="co-rc-up">Upload a receipt</button><button type="button" class="abtn" id="co-rc-rm" hidden>Remove the receipt</button><input type="file" id="co-rc-file" accept="image/*,application/pdf" hidden></div>
@@ -2720,8 +2723,8 @@ function costForm(host,d){
     const got=await uploadReceipt(f,$('co-label').value.trim());b.disabled=false;
     if(got.error){toast(got.error,'err');showRcpt();return;}
     rcpt=got;showRcpt();toast('Receipt uploaded to your Files');});
-  $('co-go').addEventListener('click',async()=>{const go=$('co-go');const label=$('co-label').value.trim();const amt=Math.round((parseFloat($('co-amt').value)||0)*100);
-    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}if(!(amt>0)){toast('Enter what it cost.','err');$('co-amt').focus();return;}
+  $('co-go').addEventListener('click',async()=>{const go=$('co-go');const label=$('co-label').value.trim();
+    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}const amt=ddsAmount.read($('co-amt'),{need:'Enter what it cost.',least:1});if(amt===undefined)return;
     go.disabled=true;const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/costs?today='+today,'POST',{label,amount_cents:amt,spent_on:$('co-on').value||today,bill:$('co-bill').checked,note:$('co-note').value.trim(),...(rcpt?{receipt_media_id:rcpt.id}:{})});
     if(!r.ok){toast((r.body&&r.body.message)||'That cost didn’t save.','err');go.disabled=false;return;}
     toast('Cost saved'+($('co-bill').checked?'. It goes on the next invoice.':'.'));host.innerHTML='';loadCosts(d.id);});

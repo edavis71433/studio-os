@@ -13,6 +13,7 @@
 // (tests/presence/recurring_invoices_test.mjs). routes/recurring_invoices.ts
 // does the reading, writing and sending.
 
+import { centsSent, amountSays } from './amount.ts';
 export type RecurringEvery = 'month' | 'quarter' | 'year';
 export type RecurringStatus = 'active' | 'paused' | 'stopped' | 'finished';
 export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'no_stripe';
@@ -140,9 +141,9 @@ export interface RecurringStart { title: string; amount_cents: number; every: Re
 type Check<T> = { ok: true; value: T } | { ok: false; error: string };
 
 function checkAmount(v: unknown): Check<number> {
-  const n = Math.round(Number(v));
-  if (!Number.isFinite(n) || n < RECURRING_MIN_CENTS) return { ok: false, error: 'Enter an amount of at least $0.50.' };
-  if (n > RECURRING_MAX_CENTS) return { ok: false, error: 'That amount is over $1,000,000 — double-check it and try again.' };
+  const n = centsSent(v, RECURRING_MAX_CENTS);   // builder item 996
+  if (n === undefined) return { ok: false, error: amountSays(RECURRING_MAX_CENTS) };
+  if (n === null || n < RECURRING_MIN_CENTS) return { ok: false, error: 'Enter an amount of at least $0.50.' };
   return { ok: true, value: n };
 }
 function checkDate(v: unknown, localYmd: string, what: 'first' | 'next'): Check<string> {

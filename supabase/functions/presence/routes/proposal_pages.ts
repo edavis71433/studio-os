@@ -16,6 +16,7 @@ import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { splitLineItems, packLineItems, subtotalOf, normalizeProposalMeta, type ProposalMeta } from '../lib/sales_lifecycle.ts';
+import { pricingSays } from '../lib/amount.ts';
 import { normalizeSchedule } from '../lib/proposal_schedule.ts';
 import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, lineItemsFor, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
 import { signThumb, signOriginal } from '../lib/media.ts';
@@ -108,6 +109,7 @@ export async function handleProposalPagePut(req: Request, site: SiteRow, id: str
   if (cur.status !== 'draft') return json({ error: 'already_sent', message: 'This was already sent, so it stays as it went out. Revise it to send a new version.' }, 409, cors);
   // the stored discount, tax and parts stay unless the editor sends its own; the revise trail always stays
   const prior = splitLineItems(cur.line_items).meta;
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const bodyMeta = normalizeProposalMeta(b);
   const sch = normalizeSchedule(b?.schedule !== undefined ? b.schedule : (prior.schedule ?? null));
   if (!sch.ok) return json({ error: 'validation', message: sch.error }, 422, cors);

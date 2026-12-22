@@ -682,8 +682,11 @@ let EDITING=null;
 // deposit") is a quantity of 1 at a minus price.
 const unitOf=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
 const lineRow=(l)=>{const q=Number(l.qty)||1,u=unitOf(l);return`<div class="eline" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="el-label" maxlength="200" placeholder="What for" value="${esc(l.label||'')}" aria-label="Line"><input type="number" class="el-qty" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="el-amt" inputmode="decimal" value="${(u/100).toFixed(2)}" aria-label="Price each"><button type="button" class="x" aria-label="Remove this line">×</button></div>`;};
+// builder item 996: a price is read the one way (shell-kit.js ddsAmount; a minus is allowed on a line). While one is half typed the
+// sum keeps the last amount, and Save says what is wrong beside its box: "60 to 80" was saved as $6,080, "free" as $0
+const LINE={minus:true,within:'.eline'};
 function editLines(){return [...document.querySelectorAll('#editLines .eline')].map(r=>{
-  const qty=Number(r.querySelector('.el-qty').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.el-amt').value).replace(/[^0-9.\-]/g,'')||'0')*100);
+  const qty=Number(r.querySelector('.el-qty').value)||1,unit=ddsAmount.soFar(r.querySelector('.el-amt'),LINE)||0;
   const amount=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
   return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount};
 });}
@@ -695,7 +698,7 @@ function openEdit(i,back){
   EDITING={i,back};
   const parts=partsOf(i).reduce((a,p)=>a+(Number(p.amount_cents)||0),0);
   $('editWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))].filter(Boolean).join(' · ');
-  $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;
+  $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;ddsAmount.beside($('editAmt'),'');
   const all=Array.isArray(i.lines)&&i.lines.length>1?i.lines:null, fee=Number(i.late_fee_cents)||0;
   EDITING.feeLine=all&&fee>0?all.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
   const lines=all?(EDITING.feeLine?all.filter(l=>l!==EDITING.feeLine):all):null;
@@ -723,8 +726,8 @@ $('editForm').addEventListener('submit',async(e)=>{
   const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
-    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,0);}
-    else{const cents=Math.round(parseFloat(String($('editAmt').value).replace(/[^0-9.]/g,'')||'0')*100);if(!(cents>0))return err('Enter the amount.');body.amount_cents=cents;}
+    if(!$('editLinesWrap').hidden){if(!ddsAmount.all([...document.querySelectorAll('#editLines .el-amt')].map(x=>[x,LINE])))return;body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,0);}
+    else{const cents=ddsAmount.read($('editAmt'),{need:'Enter the amount.',least:1});if(cents===undefined)return;body.amount_cents=cents;}
   }
   const go=$('editGo');go.disabled=true;
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'?today='+ymd(),'PATCH',body);
@@ -746,7 +749,7 @@ function openBack(i,back){
   BACKING={i,back};
   const kept=wholeOf(i)-(Number(i.refunded_cents)||0);
   $('backWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))+' paid'+(i.refunded_cents>0?', '+money(i.refunded_cents)+' already given back':'')].filter(Boolean).join(' · ');
-  $('backAmt').value='';$('backOn').value=ymd();$('backOn').max=ymd();$('backHow').value=i.paid_method&&METHOD[i.paid_method]&&i.paid_method!=='stripe'?i.paid_method:'';$('backNote').value='';$('backErr').hidden=true;
+  $('backAmt').value='';$('backOn').value=ymd();$('backOn').max=ymd();$('backHow').value=i.paid_method&&METHOD[i.paid_method]&&i.paid_method!=='stripe'?i.paid_method:'';$('backNote').value='';$('backErr').hidden=true;ddsAmount.beside($('backAmt'),'');
   $('backAmt').placeholder=(kept/100).toFixed(2);
   $('backDlg').showModal();$('backAmt').focus();
 }
@@ -756,8 +759,7 @@ $('backForm').addEventListener('submit',async(e)=>{
   e.preventDefault();if(!BACKING)return;
   const err=(m)=>{const x=$('backErr');x.textContent=m;x.hidden=false;};
   const i=BACKING.i;
-  const cents=Math.round(parseFloat(String($('backAmt').value).replace(/[^0-9.]/g,'')||'0')*100);
-  if(!(cents>0))return err('Enter the amount you gave back.');
+  const cents=ddsAmount.read($('backAmt'),{need:'Enter the amount you gave back.',least:1});if(cents===undefined)return;
   if(!$('backHow').value)return err('Pick how you gave it back.');
   const go=$('backGo');go.disabled=true;
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/money-back?today='+ymd(),'POST',{amount_cents:cents,on:$('backOn').value||ymd(),method:$('backHow').value,note:$('backNote').value.trim()});
@@ -770,7 +772,7 @@ $('backForm').addEventListener('submit',async(e)=>{
 function openPay(i,back){
   PAYING={i,back};
   $('payWhat').textContent=[i.number_label,i.business||i.person,i.title,money(i.amount_cents)+' due'].filter(Boolean).join(' · ');
-  $('payAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);$('payOn').value=ymd();$('payOn').max=ymd();$('payHow').value='';$('payNote').value='';$('payPrivate').value='';$('payErr').hidden=true;
+  $('payAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);$('payOn').value=ymd();$('payOn').max=ymd();$('payHow').value='';$('payNote').value='';$('payPrivate').value='';$('payErr').hidden=true;ddsAmount.beside($('payAmt'),'');
   // sales item 148: the same box the deal page and the record have; none when there is nobody to email
   $('payRcptWrap').hidden=!i.has_email;$('payRcpt').checked=!!i.has_email;$('payRcptText').textContent='Email '+(i.first||'them')+' a receipt (the PDF is attached)';
   $('payDlg').showModal();$('payAmt').focus();$('payAmt').select();
@@ -780,8 +782,7 @@ $('payDlg').addEventListener('close',()=>{const b=PAYING&&PAYING.back;PAYING=nul
 $('payForm').addEventListener('submit',async(e)=>{
   e.preventDefault();if(!PAYING)return;
   const err=(m)=>{const x=$('payErr');x.textContent=m;x.hidden=false;};
-  const raw=String($('payAmt').value||'').replace(/[^0-9.]/g,'');const cents=Math.round(parseFloat(raw||'0')*100);
-  if(!(cents>0))return err('Enter the amount you received.');
+  const cents=ddsAmount.read($('payAmt'),{need:'Enter the amount you received.',least:1});if(cents===undefined)return;
   if(!$('payHow').value)return err('Pick how they paid.');
   const go=$('payGo');go.disabled=true;
   const i=PAYING.i;

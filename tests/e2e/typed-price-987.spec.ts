@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }) => { await pinClock(page); });   // builder ite
 
 type Body = Record<string, unknown>;
 type Row = Body & { id: string };
-const SAY = 'Write one amount, like 60 or 1,200, or leave it empty for none.';
+const SAY = 'Write one amount, like 60 or 1,200, or leave it empty for none.', TOO_MUCH = 'Write one amount up to $100,000, like 60 or 1,200.';
 const json = (data: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(status < 400 ? { data } : data) });
 const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/today.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null } };
 const DEPOSITS = { on: true, why: null, say: '', connect_ready: true, account: { business_name: 'Maple Lane Gardens', charges_enabled: true, details_submitted: true, payouts_enabled: true, disconnected: false, test: false, checked_at: '2026-11-22T17:00:00Z' } };
@@ -39,7 +39,7 @@ async function open(page: Page, at: string, types: Row[], offerings: Row[] = [])
     const body = route.request().postDataJSON() as Body;
     sent.push({ how: `${how} ${path}`, body });
     // the server's own limit (routes/booking.ts): a price up to $100,000
-    if (Number(body.price_cents) > 10_000_000) return route.fulfill(json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422));
+    if (Number(body.price_cents) > 10_000_000) return route.fulfill(json({ error: 'validation', field: 'price_cents', message: TOO_MUCH }, 422));
     if (how === 'PUT') {
       const id = path.split('/')[2], from = offerings.find((o) => o.id === id)!;
       let t = types.find((x) => x.offering_id === id);
@@ -119,7 +119,7 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     const box = form(page).getByLabel('Price (optional)');
     await box.fill('200,000');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
-    await saidBeside(page, box, 'Write one amount up to $100,000, like 60 or 1,200.');
+    await saidBeside(page, box, TOO_MUCH);
     await expect(box).toBeFocused();
     await box.fill('2,000');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
@@ -128,7 +128,7 @@ test.describe('A typed price is read as it was written, or said (builder item 98
   });
 
   test('Bookings, the deposit: read the same way', async ({ page }) => {
-    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class', { price_cents: 200000, price_text: '$2000' })]);
     await services(page).getByRole('button', { name: 'Edit' }).click();
     const box = form(page).getByLabel('Deposit to book (optional)');
     for (const typed of ['20 to 40', 'half', '1.000,00']) {
@@ -231,5 +231,100 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     expect(types.find((t) => t.offering_id === 'o2')!.price_cents).toBeNull();
     await press(page, ed.getByRole('button', { name: 'Done' }));
     await expect(ed).toHaveCount(0);
+  });
+});
+
+// Finds of the same reader, Dec 22 (builder item 996).
+test.describe('A price typed and closed at once, one over the limit, and a deposit over the price', () => {
+  const OFF = [{ id: 'o2', name: 'Water heaters', category: 'Services', price_text: 'From $400', description: '', is_visible: true, sort_order: 0 }];
+  const heaters = () => service('t9', 'Water heaters', { duration_min: 60, price_cents: 40000, price_text: '$400', offering_id: 'o2' });
+  /** The card of a service on the list that visitors can book at $400, with `typed` in its price and the cursor still there. */
+  async function typedInCard(page: Page, typed: string) {
+    const { sent, types } = await open(page, '#offerings', [heaters()], OFF);
+    await page.locator('[data-offering="o2"] .dish').click();
+    const ed = page.locator('[data-offering="o2"] .editor'), box = ed.getByLabel('Price to book Water heaters online');
+    await expect(box).toHaveValue('400');
+    await box.click();
+    await box.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type(typed);
+    return { sent, types, ed, box };
+  }
+  // Safari sends no "change" when a box is taken away with the cursor in it: the price was gone, with nothing said
+  for (const [how, close] of [['Escape', (page: Page) => page.keyboard.press('Escape')],
+    ['Done, pressed by a screen reader', (page: Page) => page.evaluate(() => (document.querySelector('[data-offering="o2"] .editor [data-act="save"]') as HTMLElement).click())]] as const) {
+    test(`Services: a price typed and then ${how}: saved first, then closed`, async ({ page }) => {
+      const { sent, types, ed } = await typedInCard(page, '1,200');
+      await close(page);
+      await expect(ed).toHaveCount(0);
+      expect(sent).toEqual([{ how: 'PUT /offerings/o2/booking', body: { bookable: true, duration_min: 60, price_cents: 120000 } }]);
+      expect(types[0].price_cents).toBe(120000);
+    });
+    test(`Services: words typed and then ${how}: said beside the box, and the card stays`, async ({ page }) => {
+      const { sent, ed, box } = await typedInCard(page, '60 to 80');
+      await close(page);
+      await saidBeside(page, box);
+      await expect(box).toBeFocused();
+      await expect(ed).toHaveCount(1);
+      expect(sent).toEqual([]);
+    });
+  }
+  test('Services: more than the server takes, and Done at once: the card waits for its answer, and says it', async ({ page }) => {
+    const { sent, types, ed, box } = await typedInCard(page, '200,000');
+    await page.route(/\/offerings\/o2\/booking$/, async (route) => { await new Promise((r) => setTimeout(r, 300)); await route.fallback(); });
+    await ed.getByRole('button', { name: 'Done' }).click();
+    await saidBeside(page, box, TOO_MUCH);
+    await expect(box).toBeFocused();
+    await expect(ed).toHaveCount(1);
+    expect(sent).toHaveLength(1);
+    expect(types[0].price_cents).toBe(40000);
+    await box.fill('2,000');
+    await ed.getByRole('button', { name: 'Done' }).click();
+    await expect(ed).toHaveCount(0);
+    expect(types[0].price_cents).toBe(200000);
+    expect(sent.map((s) => s.body.price_cents)).toEqual([20000000, 200000]);   // each once: Done waits for the save already out
+  });
+
+  test('Bookings, “Use this”: another price than the list’s is saved as typed', async ({ page }) => {
+    const { sent, types } = await open(page, '#bookings', [], [{ id: 'o1', name: 'Leak repair', category: 'Services', price_text: '$95', description: '', is_visible: true, sort_order: 0 }]);
+    // the list's plain price is the one the link takes, whatever the form says (routes/booking.ts handleOfferingBooking)
+    await page.route(/\/offerings\/o1\/booking$/, (route) => { const t = service('t5', 'Leak repair', { duration_min: 60, offering_id: 'o1', price_cents: 9500, price_text: '$95' }); types.push(t); return route.fulfill(json({ offering_id: 'o1', type: t, future: 0, price_asked: false })); });
+    await services(page).getByRole('button', { name: 'Use Leak repair as a booking service' }).click();
+    await form(page).getByLabel('Price (optional)').fill('$120');
+    await form(page).getByRole('button', { name: 'Add service' }).click();
+    await expect(services(page)).toContainText('60 min · $120');
+    expect(sent.map((s) => [s.how, s.body.price_cents])).toEqual([['PATCH /bookings/types/t5', 12000]]);
+  });
+
+  test('Bookings: a deposit larger than the price is said by the deposit, and nothing is saved', async ({ page }) => {
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
+    await services(page).getByRole('button', { name: 'Edit' }).click();
+    const price = form(page).getByLabel('Price (optional)'), dep = form(page).getByLabel('Deposit to book (optional)'), save = form(page).getByRole('button', { name: 'Save' });
+    await price.fill('60');
+    await dep.fill('100');
+    await press(page, save);
+    await saidBeside(page, dep, 'The deposit can’t be more than the price.');
+    await expect(dep).toBeFocused();
+    await expect(price).not.toHaveAttribute('aria-invalid', 'true');
+    expect(sent).toEqual([]);
+    // the same as the price is fine
+    await dep.fill('60');
+    await press(page, save);
+    await expect(services(page)).toContainText('$60 deposit');
+    // with no price, or one of $0, there is nothing for it to be more than
+    for (const typed of ['', '0']) {
+      await services(page).getByRole('button', { name: 'Edit' }).click();
+      await price.fill(typed);
+      await dep.fill('100');
+      await press(page, save);
+      await expect(form(page)).toHaveCount(0);
+    }
+    expect(sent.map((s) => [s.body.price_cents ?? null, s.body.deposit_cents ?? null])).toEqual([[6000, 6000], [null, 10000], [0, null]]);
+  });
+
+  test('Bookings: a service whose price came under its deposit says so on its row', async ({ page }) => {
+    await open(page, '#bookings', [service('t1', 'Bouquet class', { price_cents: 4000, price_text: '$40', deposit_cents: 10000, deposit_text: '$100 deposit' }), service('t2', 'Garden visit', { deposit_cents: 2000, deposit_text: '$20 deposit' })]);
+    await expect(services(page).locator('.bk-dep-over')).toHaveText('The deposit is more than the price. Press Edit to change it.');
+    await expect(services(page).locator('[data-type="t1"] .bk-dep-over')).toHaveCount(1);
   });
 });

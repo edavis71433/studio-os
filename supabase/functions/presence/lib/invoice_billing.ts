@@ -194,9 +194,9 @@ export function validatePayment(b: any, inv: { status?: unknown; amount_cents?: 
   if (inv.status !== 'open') return { ok: false, error: 'bad_state', message: 'This invoice was voided, so it can’t take a payment.' };
   if (inv.processing_since) return { ok: false, error: 'processing', message: 'The client already paid this online, and the payment is on its way. Nothing to record.' };
   const due = Math.round(Number(inv.amount_cents) || 0);
-  const raw = b?.amount_cents;
-  const amount = raw === undefined || raw === null || raw === '' ? due : Math.round(Number(raw));
-  if (!Number.isFinite(amount) || amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you received.' };
+  const sent = centsSent(b?.amount_cents), amount = sent === null ? due : sent;
+  if (amount === undefined) return { ok: false, error: 'validation', message: amountSays() };   // builder item 996
+  if (amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you received.' };
   if (amount > due) return { ok: false, error: 'more_than_due', message: `That’s more than the ${'$' + (due / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} due on this invoice. Record what’s due here.` };
   const on = String(b?.paid_on || todayYmd).trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || !Number.isFinite(Date.parse(on + 'T12:00:00Z')) || on < '2000-01-01') return { ok: false, error: 'validation', message: 'Enter the day you were paid.' };
@@ -211,6 +211,7 @@ export function validatePayment(b: any, inv: { status?: unknown; amount_cents?: 
 export const paidAtOf = (ymd: string) => `${ymd}T12:00:00.000Z`;
 
 import { readQty, lineCents } from './sales_lifecycle.ts';   // sales item 185
+import { centsSent, amountSays } from './amount.ts';
 /** Sales item 81: the lines an invoice billed from the accepted proposal carries —
  *  the proposal's own lines, its discount and tax, then everything already billed
  *  on the deal coming off ("Less deposit #0012"), so the lines add up to exactly

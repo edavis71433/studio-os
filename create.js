@@ -40,15 +40,6 @@
       default: return /^\d{4}-\d{2}-\d{2}$/.test(String(choice)) ? String(choice) : '';
     }
   }
-  // "$1,200.50" → 120050; "5k" or "$2.5K" → thousands (item 97: "5k" was dropped and the deal
-  // saved with no value); nothing usable → 0
-  function crCents(v) {
-    var s = String(v == null ? '' : v).replace(/[$\s,]/g, '');
-    var k = /^(\d+(?:\.\d+)?)k$/i.exec(s);
-    if (k) return Math.round(Number(k[1]) * 100000);
-    if (!/^\d+(\.\d{1,2})?$/.test(s)) return 0;
-    return Math.round(Number(s) * 100);
-  }
   function crMoney(c) {
     var n = (Number(c) || 0) / 100;
     return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
@@ -661,20 +652,23 @@
   }
   function wireDeal(f) {
     var v = f.querySelector('#cr-value');
-    v.addEventListener('blur', function () { var c = crCents(v.value); if (c) v.value = crMoney(c); });
+    v.addEventListener('blur', function () { var c = ddsAmount.cents(v.value); if (c) v.value = crMoney(c); });
   }
   // sales item 170: an invoice can have more than one line. "What for" is the first line; each
   // extra line has its own words and amount, and the amount box becomes the lines added up.
+  // builder item 996: every amount here is read the one way (shell-kit.js ddsAmount). While one is half typed the sum keeps
+  // the last amount, and Send says what is wrong beside its box: an extra line's "free" went out on the invoice as $0
+  var CR_LINE = { within: '.cr-line > div' };
   function crLines() {
     var out = [];
-    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { out.push({ label: r.querySelector('.cr-ll').value.trim(), amount_cents: crCents(r.querySelector('.cr-la').value) }); });
+    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { out.push({ label: r.querySelector('.cr-ll').value.trim(), amount_cents: ddsAmount.soFar(r.querySelector('.cr-la')) || 0 }); });
     return out;
   }
   function crSumLines() {
     var extra = crLines(); if (!extra.length) { var h0 = dlg.querySelector('#cr-amt-h'); if (h0) h0.hidden = true; var a0 = dlg.querySelector('#cr-amt'); if (a0) a0.readOnly = false; return; }
-    var first = crCents(dlg.querySelector('#cr-first') ? dlg.querySelector('#cr-first').value : '');
+    var f1 = dlg.querySelector('#cr-first'), first = f1 ? ddsAmount.soFar(f1) || 0 : 0;
     var sum = first + extra.reduce(function (n, l) { return n + (l.amount_cents || 0); }, 0);
-    var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true;
+    var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true; ddsAmount.beside(a, '');
     var h = dlg.querySelector('#cr-amt-h'); if (h) h.hidden = false;
   }
   function wireInvoice(f) {
@@ -696,10 +690,10 @@
       row.querySelector('.cr-rm').addEventListener('click', function () { row.remove(); if (host.querySelectorAll('.cr-line').length === 1) { var first = host.querySelector('.cr-line-first'); if (first) { a.value = first.querySelector('#cr-first').value; first.remove(); } } crSumLines(); preview(); });
       crSumLines(); preview();
     });
-    a.addEventListener('blur', function () { var c = crCents(a.value); if (c) a.value = crMoney(c); preview(); });
+    a.addEventListener('blur', function () { var c = ddsAmount.cents(a.value); if (c) a.value = crMoney(c); preview(); });
     f.querySelector('#cr-fill').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-amt]') : null; if (!b) return;
-      a.value = crMoney(Number(b.getAttribute('data-amt'))); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
+      a.value = crMoney(Number(b.getAttribute('data-amt'))); ddsAmount.beside(a, ''); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
     });
     preview();
     crLateFee(f);
@@ -829,7 +823,7 @@
   }
   function preview() {
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
-    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value);
+    var ab = dlg.querySelector('#cr-amt'), amt = ab ? ddsAmount.soFar(ab) || 0 : 0;
     var who = S.pick && S.pick.name ? S.pick.name : 'they';   // the email names the project; this names the person
     var due = crDue(S.due);
     var when = due ? new Date(due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
@@ -951,9 +945,14 @@
     if (k === 'project' && !val('cr-pjname')) return need('A project needs a name.', '#cr-pjname');
     if (k !== 'deal' && k !== 'project' && !c) return need(k === 'call' ? 'Pick who you talked to.' : k === 'invoice' ? 'Pick who the invoice is for.' : k === 'proposal' ? 'Pick the deal.' : 'Pick who it’s for.', '#cr-who');
     if (k === 'deal' && !val('cr-title')) return need('Give the deal a name.', '#cr-title');
-    // item 97: a value that isn't a number is said, never saved as no value
-    if (k === 'deal' && val('cr-value') && !crCents(val('cr-value'))) return need('Write the value as a number, like 2500 or 2.5k.', '#cr-value');
-    if (k === 'invoice' && !crCents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
+    // item 97: a value that isn't a number is said, never saved as no value (up to $1,000,000, the server's own limit: more was cut to it)
+    if (k === 'deal' && ddsAmount.read(f.querySelector('#cr-value'), { none: true, most: 100000000 }) === undefined) return;
+    if (k === 'invoice') {
+      var many = crLines().length > 0, boxes = many ? [[f.querySelector('#cr-first'), {}]] : [[f.querySelector('#cr-amt'), {}]];
+      if (many) [].slice.call(f.querySelectorAll('.cr-la')).forEach(function (x) { boxes.push([x, CR_LINE]); });
+      if (!ddsAmount.all(boxes)) return;
+      if (!ddsAmount.cents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
+    }
     if (k === 'invoice' && crLines().some(function (l) { return !l.label; })) return need('Every line needs a few words saying what it is for.', '#cr-lines .cr-ll');
     if (k === 'todo' && !val('cr-what')) return need('Say what needs doing.', '#cr-what');
     if (k === 'proposal') { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(c.deal_id) + '&dtab=billing&compose=proposal'); return; }
@@ -989,7 +988,7 @@
       // their own deal, or a server without the person routes yet: the deal path, as before
       p = p ? p.catch(function (e) { return e && e.useDeal ? viaDeal() : Promise.reject(e); }) : viaDeal();
     } else if (k === 'deal') {
-      var title = val('cr-title'), cents = crCents(val('cr-value'));
+      var title = val('cr-title'), cents = ddsAmount.cents(val('cr-value'));
       var person = S.someoneNew ? { name: val('cr-pname'), email: val('cr-pemail') } : null;
       if (person && !person.name && !person.email) person = null;
       // sales item 190: someone new is checked first, the way Add a contact checks ("is this someone
@@ -1014,7 +1013,7 @@
         done('Deal added — ' + title, CLIENT ? hrefFor(id, 'deal') : '/pipeline.html?deal=' + encodeURIComponent(id));
       });
     } else if (k === 'invoice') {
-      var amt = crCents(val('cr-amt')), what = val('cr-what');
+      var amt = ddsAmount.cents(val('cr-amt')), what = val('cr-what');
       p = ensureDeal(c).then(function (id) {
         var b = { purpose: 'service', amount_cents: amt, due_date: crDue(S.due) };
         if (what) b.title = what;
@@ -1022,7 +1021,7 @@
         var extra = crLines().filter(function (l) { return l.label || l.amount_cents; });
         if (extra.length) {
           var firstEl = dlg.querySelector('#cr-first');
-          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
+          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: (firstEl && ddsAmount.cents(firstEl.value)) || 0 }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
         }
         if (S.force) b.force = true;
         var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default

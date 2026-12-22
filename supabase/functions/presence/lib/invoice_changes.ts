@@ -13,6 +13,7 @@
 //      comes off the month it went back, and shows on the receipt.
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
+import { centsSent, amountSays } from './amount.ts';   // builder item 996: the pages' own words for what isn't one amount
 import { invoiceNotSent } from './money_state.ts';   // sales item 238
 
 export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each (sales items 234, 236)
@@ -37,8 +38,9 @@ export function cleanLines(raw: unknown): { ok: true; lines: InvoiceLineIn[] } |
     if (!label) return { ok: false, message: 'Every line needs a few words saying what it is for.' };
     const qty = quarterQty(l?.qty ?? 1);
     if (qty === null || qty < 0.25 || qty > 999) return { ok: false, message: `The quantity on “${label}” must be from 0.25 to 999: a whole number, a half or a quarter, like 2, 2.5 or 0.25.` };
-    const cents = Math.round(Number(l?.amount_cents));
-    if (!Number.isFinite(cents) || Math.abs(cents) > MAX_INVOICE_CENTS) return { ok: false, message: `The amount on “${label}” isn’t a number we can use.` };
+    const less = Number(l?.amount_cents) < 0, sent = centsSent(less ? -Number(l.amount_cents) : l?.amount_cents, MAX_INVOICE_CENTS);
+    if (sent == null) return { ok: false, message: amountSays(MAX_INVOICE_CENTS, label) };   // a line that names no amount was $0
+    const cents = less ? -sent : sent;
     // sales items 234, 236: a line priced as a quantity times a price each keeps that price each, when
     // the two make its total; a line typed as a total (or a minus line) keeps none
     const unit = Math.trunc(Number(l?.unit_cents));
@@ -90,8 +92,8 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   }
   let amount: number | undefined = undefined;
   if (b?.amount_cents !== undefined && b.amount_cents !== null && b.amount_cents !== '') {
-    amount = Math.round(Number(b.amount_cents));
-    if (!Number.isFinite(amount)) return { ok: false, error: 'validation', message: 'Enter the amount to invoice.' };
+    amount = centsSent(b.amount_cents, MAX_INVOICE_CENTS) ?? undefined;
+    if (amount === undefined) return { ok: false, error: 'validation', message: amountSays(MAX_INVOICE_CENTS) };
   }
   if (lines && lines.length) {
     const sum = lines.reduce((n, l) => n + l.amount_cents, 0);
@@ -100,7 +102,7 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   }
   if (amount !== undefined) {
     if (amount < MIN_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'An invoice is at least $0.50.' };
-    if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
+    if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };   // the lines added up
   }
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
@@ -165,9 +167,10 @@ export function validateMoneyBack(b: any, inv: { status?: unknown; paid_method?:
   const paid = Math.round(Number(inv.amount_cents) || 0) + Math.max(0, Math.round(partsPaidCents) || 0);
   const back = Math.max(0, Math.round(Number(inv.refunded_cents) || 0));
   const kept = paid - back;
-  const amount = Math.round(Number(b?.amount_cents));
+  const amount = centsSent(b?.amount_cents);
   const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (!Number.isFinite(amount) || amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you gave back.' };
+  if (amount === undefined) return { ok: false, error: 'validation', message: amountSays() };
+  if (amount === null || amount < 1) return { ok: false, error: 'validation', message: 'Enter the amount you gave back.' };
   if (amount > kept) return { ok: false, error: 'validation', message: kept > 0 ? `That’s more than the ${usd(kept)} still kept from this invoice.` : 'Everything paid on this invoice has already gone back.' };
   const on = String(b?.on || b?.paid_on || todayYmd).trim();
   if (!okYmd(on) || on < '2000-01-01') return { ok: false, error: 'validation', message: 'Enter the day you gave it back.' };

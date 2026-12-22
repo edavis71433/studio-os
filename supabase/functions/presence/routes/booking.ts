@@ -48,7 +48,7 @@ import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
   slotEndLocal, humanSlot, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
-  payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES,
+  payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES, DEPOSIT_SAY,
 } from '../lib/booking.ts';
 import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, depositOnMark, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
 import { UUID_RE } from '../lib/uuid.ts';
@@ -900,6 +900,11 @@ function priceNo(b: any, cors: Record<string, string>): Response | null {
   return json({ error: 'validation', field: 'price_cents', message: 'Write one amount up to $100,000, like 60 or 1,200.' }, 422, cors);
 }
 
+/** Builder item 996: a deposit larger than the price was saved without a word ($60 with a $100 deposit). Said where both are
+ *  set and the price is above 0; `d` is the deposit that would stand beside the price. */
+const depositOver = (price: unknown, d: unknown): boolean => Number(price) > 0 && Number(d) > Number(price);
+const depositNo = (cors: Record<string, string>): Response => json({ error: 'validation', field: 'deposit_cents', message: DEPOSIT_SAY.over }, 422, cors);
+
 export async function handleBookingTypesList(site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const r = await svc(`presence_appointment_types?site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&order=sort_order.asc,name.asc&limit=60`);
   if (!r.ok) return unavailable(cors);
@@ -916,6 +921,7 @@ export async function handleBookingTypeCreate(req: Request, site: SiteRow, _prin
   const dep = await depositFrom(b, site.id);
   if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
+  if (depositOver(t.price_cents, dep.set?.deposit_cents)) return depositNo(cors);
   const ins = await svc('presence_appointment_types', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url ? { pay_url: pay.url } : {}), ...(dep.set?.deposit_cents ? dep.set : {}) }) });
   if (!ins.ok || !rows(ins)[0]) return unavailable(cors);
@@ -932,6 +938,13 @@ export async function handleBookingTypeUpdate(req: Request, site: SiteRow, id: s
   const dep = await depositFrom(b, site.id);
   if (!dep.ok) return json(dep.body, dep.status, cors);
   const t = n.type;
+  let d: unknown = dep.set?.deposit_cents;
+  if (t.price_cents && !dep.set) {   // a save that names no deposit leaves the one there is
+    const cur = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}&limit=1`).catch(() => null);
+    if (!cur || !cur.ok) return json({ error: 'try_again', message: 'We couldn’t read this service’s deposit just now, so nothing was saved. Try again in a moment.' }, 502, cors);
+    d = rows(cur)[0]?.deposit_cents;
+  }
+  if (depositOver(t.price_cents, d)) return depositNo(cors);
   const up = await svc(`presence_appointment_types?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${TYPE_COLS}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ name: t.name, duration_min: t.duration_min, price_cents: t.price_cents ?? null, description: t.description || '', active: t.active, sort_order: t.sort_order, ...(pay.url !== undefined ? { pay_url: pay.url } : {}), ...(dep.set || {}), updated_at: new Date().toISOString() }) });
@@ -979,6 +992,8 @@ export async function handleOfferingBooking(req: Request, site: SiteRow, offerin
   const asked = b.price_cents === undefined || b.price_cents === '' ? undefined : b.price_cents === null ? null : Number(b.price_cents);
   const plain = plainCents(off.price_text);
   const price = plain !== null ? plain : asked !== undefined ? asked : (cur?.price_cents ?? null);
+  // builder item 996: its deposit is set in Bookings, so this card says where
+  if (depositOver(price, cur?.deposit_cents)) return json({ error: 'validation', field: 'price_cents', message: `This one has a ${priceText(cur.deposit_cents)} deposit to book, more than its price. Change the deposit in Bookings first.` }, 422, cors);
   const body = { name: String(off.name || '').slice(0, 120), duration_min: dur, price_cents: price, active: true, sort_order: off.sort_order ?? 0, updated_at: now };
   let reread = false;
   let w = cur

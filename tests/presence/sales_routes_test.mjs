@@ -537,14 +537,14 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const pBad = await patch({ expected_close: 'soon' });
   const pClear = await patch({ expected_close: '' });
   ok('…the same on an edit: a bad date is a 422 and changes nothing, an empty one clears it', pBad.status === 422 && pClear.status === 200 && row('presence_deals', DEAL_A).expected_close === null, `${pBad.status} ${pClear.status}`);
-  const huge = await make({ title: 'Huge', expected_value_cents: 5e12 });
-  const neg = await make({ title: 'Negative', expected_value_cents: -500 });
-  const junk = await make({ title: 'Words', expected_value_cents: 'lots' });
-  ok('a deal\'s value is held between $0 and $1,000,000 (and a non-number is 0)', row('presence_deals', huge.body.data.id).expected_value_cents === 100000000 && row('presence_deals', neg.body.data.id).expected_value_cents === 0 && row('presence_deals', junk.body.data.id).expected_value_cents === 0);
-  await patch({ expected_value_cents: 9e15 });
-  const v1 = row('presence_deals', DEAL_A).expected_value_cents;
-  await patch({ expected_value_cents: -1 });
-  ok('…on an edit too', v1 === 100000000 && row('presence_deals', DEAL_A).expected_value_cents === 0, String(v1));
+  // builder item 996: more than that was cut to it, and less or words were $0, both without a word
+  const noValue = (r) => r.status === 422 && r.body.field === 'expected_value_cents' && r.body.message === 'Write one amount up to $1,000,000, like 60 or 1,200.';
+  const kept = db.tables.presence_deals.length, odd = [];
+  for (const [title, v] of [['Huge', 5e12], ['Negative', -500], ['Words', 'lots']]) odd.push(await make({ title, expected_value_cents: v }));
+  ok('a deal\'s value is one amount from $0 to $1,000,000: anything else is a 422, and no deal is made', odd.every(noValue) && db.tables.presence_deals.length === kept, odd.map((r) => r.text).join(' '));
+  await patch({ expected_value_cents: 100000000 });
+  const edits = [await patch({ expected_value_cents: 9e15 }), await patch({ expected_value_cents: -1 })];
+  ok('…on an edit too, and the deal keeps the value it had', edits.every(noValue) && row('presence_deals', DEAL_A).expected_value_cents === 100000000, edits.map((r) => r.text).join(' '));
 
   // the ladder
   world();
@@ -815,16 +815,22 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const get = (where = siteA, who = studioA) => res(S.handleSalesServices(req('GET', '/sales/services'), where, who, cors));
   await put([{ name: 'Cobalt audit', price_cents: 99000 }], siteB, studioB);
   const before = theirs();
-  const logFrom = db.log.length;
+  const logFrom = db.log.length, kept = [];
+  // builder item 996: "lots" was kept as $0 and ten million as one, under a Saved
+  for (const price_cents of [-400, 9_999_999_999, 'lots', '$60']) {
+    const r = await put([{ name: 'Website build', price_cents: 320000 }, { name: 'Retainer', price_cents }]);
+    if (r.status !== 422 || r.body.field !== 'price_cents' || r.body.message !== 'Write one amount for “Retainer” up to $1,000,000, like 60 or 1,200.') kept.push(`${price_cents}: ${r.text.slice(0, 120)}`);
+  }
+  ok('996: a price that isn’t one amount between $0 and $1,000,000 is said with its service, and nothing is saved', !kept.length && db.log.slice(logFrom).every((c) => c.method === 'GET'), kept.join('; '));
   const saved = await put([
     { name: 'Website build', price_cents: 320000 },
     { name: '   ', price_cents: 5000 },
-    { name: 'N'.repeat(150), price_cents: -400 },
-    { name: 'Retainer', price_cents: 9_999_999_999 },
+    { name: 'N'.repeat(150), price_cents: 0 },
+    { name: 'Retainer', price_cents: 100_000_000 },
     { name: 'Logo\u0007 refresh', price_cents: '60000' },
   ]);
   const want = [{ name: 'Website build', price_cents: 320000 }, { name: 'N'.repeat(120), price_cents: 0 }, { name: 'Retainer', price_cents: 100000000 }, { name: 'Logo refresh', price_cents: 60000 }];
-  ok('saving keeps the named rows, trims a name to 120 characters, strips control characters and holds prices between $0 and $1,000,000', saved.status === 200 && JSON.stringify(saved.body.data) === JSON.stringify(want), saved.text.slice(0, 300));
+  ok('saving keeps the named rows, trims a name to 120 characters and strips control characters', saved.status === 200 && JSON.stringify(saved.body.data) === JSON.stringify(want), saved.text.slice(0, 300));
   const read1 = await get();
   ok('reading it back gives that list', read1.status === 200 && JSON.stringify(read1.body.data) === JSON.stringify(want));
   const mine = () => db.tables.presence_sales_templates.filter((t) => t.site_id === SITE_A && S.isReservedName(t.name));

@@ -33,7 +33,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
 const create = read('create.js');
 const a = create.indexOf('/* create-pure:start'), b = create.indexOf('/* create-pure:end */');
 ok('create.js has its pure block', a > 0 && b > a);
-const K = new Function(create.slice(a, b) + '\nreturn { crDue, crCents, crMoney, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
+const K = new Function(create.slice(a, b) + '\nreturn { crDue, crMoney, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
 
 // ── dates from the chips, in the studio's own calendar ──
 const MON = new Date(2026, 10, 9, 15, 30).getTime();    // Monday 9 Nov 2026, mid-afternoon local
@@ -48,11 +48,7 @@ eq('Friday from a Friday is next Friday', K.crDue('friday', FRI), '2026-11-20');
 eq('next week is next Monday, from a Monday too', [K.crDue('nextweek', MON), K.crDue('nextweek', FRI)], ['2026-11-16', '2026-11-16']);
 eq('"No date" is no date', K.crDue('', MON), '');
 
-// ── money as people type it ──
-eq('dollars and cents with commas', K.crCents('$1,200.50'), 120050);
-eq('a bare number', K.crCents('700'), 70000);
-eq('one decimal', K.crCents('9.5'), 950);
-eq('nothing usable is zero (never a guess)', [K.crCents(''), K.crCents('abc'), K.crCents('1.234'), K.crCents('-5'), K.crCents(null)], [0, 0, 0, 0, 0]);
+// ── money (how a typed amount is read: typed_money_996_test, the one reading for the whole app) ──
 eq('shown back the way it reads', [K.crMoney(120050), K.crMoney(70000), K.crMoney(5)], ['$1,200.50', '$700', '$0.05']);
 
 // ── a call needs no note of its own ──

@@ -16,6 +16,7 @@
 //     reminder, or entitlement read (all product=eq.presence) can ever see it.
 //
 // Pure cores up top (exhaustively unit-tested); the impure webhook sync below.
+import { centsSent, amountSays } from '../lib/amount.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { svc } from '../lib/db.ts';
 import { stripeMetaOf, stripeSubscriptionIdOf, subscriptionPeriodEnd, invoicePaidCents, invoicePaidAt, subscriptionAmount } from './stripe_shape.ts';
@@ -62,9 +63,9 @@ export function billingRailFor(md: Record<string, unknown> | null | undefined): 
 // ── validation ───────────────────────────────────────────────────────────────
 export interface RetainerInput { amount_cents: number; interval: RetainerInterval; }
 export function validateRetainerInput(amountCents: unknown, interval: unknown): { ok: true; value: RetainerInput } | { ok: false; error: string } {
-  const amt = Math.trunc(Number(amountCents));
-  if (!Number.isFinite(amt) || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
-  if (amt > 100_000_000) return { ok: false, error: 'That amount is over $1,000,000 — double-check it and try again.' };
+  const amt = centsSent(amountCents);   // builder item 996
+  if (amt === undefined) return { ok: false, error: amountSays() };
+  if (amt === null || amt < 100) return { ok: false, error: 'Enter a retainer amount of at least $1.00.' };
   if (interval !== 'month' && interval !== 'year') return { ok: false, error: 'Choose monthly or annual billing.' };
   return { ok: true, value: { amount_cents: amt, interval } };
 }

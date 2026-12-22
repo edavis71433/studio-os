@@ -158,7 +158,7 @@ async function planForm(page: Page, deal: Record<string, unknown>, proposals: un
   await installApp(page, { api: dealApi(deal, proposals, more) as never });
   await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
   await page.locator('#setupPlan').click();
-  return page.getByRole('spinbutton', { name: 'Total to schedule' });
+  return page.getByRole('textbox', { name: 'Total to schedule' });
 }
 test.describe('sales 326: a payment plan’s total is the owner’s to change', () => {
   test('it is filled with the price they accepted; changed, the parts split the new one and that is what is made', async ({ page }) => {
@@ -186,7 +186,7 @@ test.describe('sales 326: a payment plan’s total is the owner’s to change', 
     await expect(total).toHaveValue('');
     await expect(page.locator('#pl-preview')).toHaveText('Type the total to split.');
     await page.locator('#pl-create').click();
-    await expect(page.locator('.dds-toast').last()).toContainText('Type the total first.');
+    await expect(page.locator('#invForm .dds-why')).toHaveText('Type the total first.');   // builder item 996: beside its box
     await expect(total).toBeFocused();
     await total.fill('300');
     await page.getByRole('radio', { name: 'Installments' }).check();
