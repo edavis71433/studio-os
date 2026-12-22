@@ -396,7 +396,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
     ok('342 (L14 #15g): the same email from a record pressed twice goes once; the second press hears it went (was two emails)', e1.status === 200 && e1.body?.data?.sent === true && e2.status === 200 && e2.body?.data?.again === true && world.mail.length === 1, JSON.stringify({ e1: [e1.status, e1.body?.error], e2: [e2.status, e2.body?.data], mails: world.mail.length }));
   }
   ok('342 (L16 #19f): the visit note is merged in the database, never written over the enquiry’s fields', /svc\('rpc\/presence_note_visit'/.test(visit) && /fields->>__visit=is\.null/.test(visit) && /create or replace function public\.presence_note_visit/.test(mig));
-  ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length === 4);
+  ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length === 5);   // the fifth: a first email in the studio's own words (sales item 255)
   ok('342 (L13 #10b, 27 #8a): a pitch pack’s step is claimed, and a closed box stops its build', /updated_at=eq\.\$\{encodeURIComponent\(String\(pack\.updated_at \|\| ''\)\)\}&select=id/.test(pack) && /busy: true/.test(pack) && /const id=PACK_ID,run=PACK_RUN,mine=\(\)=>run===PACK_RUN&&\$\('packDlg'\)\.open;/.test(pp));
 }
 

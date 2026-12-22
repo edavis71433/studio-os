@@ -40,6 +40,7 @@ import {
   cleanNoteText, notesText, GOOD_TO_KNOW_MAX, GOOD_TO_KNOW_PEOPLE_MAX, type PersonNote,
   NOTES_IN_MAX, notesMessages, parseNotes,
 } from '../lib/sales_ai.ts';
+import { firstEmailMessages, checkedFrame, type FirstEmail } from '../lib/first_email.ts';   // sales item 255
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
 const who = (p: Principal) => p.email || p.userId || null;
@@ -378,6 +379,26 @@ async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principa
   await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal, g.hold);
   if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
   return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
+}
+
+// ── a prospect's first email, in "How I write" (sales item 255) ─────────────────────────
+// Asked for by POST /sales/prospects/:id/draft, never by a page. The same gate, count and cost as
+// every press. `why` says, for the studio, why the plain words stand.
+export async function firstEmailInMyWords(e: FirstEmail, jwt: string, site: SiteRow, principal: Principal, prospectId: string): Promise<{ frame: string; why: '' | 'none' | 'off' | 'failed' }> {
+  const payer = await payerOf(jwt, site, principal);
+  const st = payer ? await readGoalAi(payer).catch(() => undefined) : null;
+  if (st === undefined) return { frame: '', why: 'failed' };
+  if (!st?.writing) return { frame: '', why: 'none' };
+  if (!st.ai_on) return { frame: '', why: 'off' };
+  const g = await gate(jwt, site, principal, {});
+  if (g instanceof Response) return { frame: '', why: 'failed' };
+  try {
+    const m = firstEmailMessages(e, st.writing);
+    const asked = await askClaude(m.system, m.user, 700, 20_000);
+    const frame = asked.ok ? checkedFrame(asked.text, e) : '';
+    await record(g.payer, 'draft', `prospect:${prospectId}`, null, asked.cents, !!frame, principal, g.hold);
+    return { frame, why: frame ? '' : 'failed' };
   } finally { await release(g.hold); }
 }
 

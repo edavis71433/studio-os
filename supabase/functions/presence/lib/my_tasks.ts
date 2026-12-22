@@ -20,7 +20,7 @@ export interface MyTask {
   blocked: boolean;      // a blocked project task cannot be ticked done from Home
   later: boolean;        // item 53: an undated project step behind that project's next open step
   order: number | null;  // a project step's place on its checklist (sort_order), so Home can move the next one up
-  for?: 'deal' | 'person' | 'customer' | 'me';   // item 85: whose a to-do (deal_task) is
+  for?: 'deal' | 'person' | 'customer' | 'prospect' | 'me';   // item 85: whose a to-do (deal_task) is
   owner?: string | null;   // item 37: who owns the deal or to-do (their sign-in id); null = the business owner
 }
 export const MY_TASKS_OPEN_STAGES: string[] = [...OPEN_DEAL_STAGES];
@@ -37,6 +37,7 @@ export function buildMyTasks(input: {
   userId: string | null;
   people?: any[];          // item 85: the people to-dos are for (id, name, email, deleted_at)
   customers?: any[];       // …and the customers (id, name, email)
+  prospects?: any[];       // sales item 255: the prospects call-backs are about (id, business_name, deleted_at)
   mine?: (assignedTo: unknown) => boolean;   // item 37: with a team, only your deals' next steps and your to-dos
 }): MyTask[] {
   const out: MyTask[] = [];
@@ -51,6 +52,7 @@ export function buildMyTasks(input: {
   const dealById = new Map((input.taskDeals || []).filter((d) => d && d.id).map((d) => [String(d.id), d]));
   const personById = new Map((input.people || []).filter((c) => c && c.id).map((c) => [String(c.id), c]));
   const customerById = new Map((input.customers || []).filter((c) => c && c.id).map((c) => [String(c.id), c]));
+  const prospectById = new Map((input.prospects || []).filter((p) => p && p.id && !p.deleted_at).map((p) => [String(p.id), p]));
   for (const t of input.dealTasks || []) {
     if (!t || !t.id || String(t.status || 'open') !== 'open') continue;
     if (!yours(t.assigned_to)) continue;   // item 37: a teammate's to-do
@@ -70,6 +72,10 @@ export function buildMyTasks(input: {
     } else if (t.client_id) {
       const k = customerById.get(String(t.client_id));
       out.push({ owner: t.assigned_to ? String(t.assigned_to) : null, kind: 'deal_task', id: String(t.id), parent_id: String(t.client_id), title, due: ymd(t.due_date), context: String((k && (k.name || k.email)) || 'A customer'), href: `/crm.html?client_id=${t.client_id}`, blocked: false, later: false, order: null, for: 'customer' });
+    } else if (t.prospect_id && prospectById.has(String(t.prospect_id))) {
+      // sales item 255: a call-back opens the prospect it is about (one taken off the list leaves it your own to-do)
+      const p = prospectById.get(String(t.prospect_id));
+      out.push({ owner: t.assigned_to ? String(t.assigned_to) : null, kind: 'deal_task', id: String(t.id), parent_id: String(p.id), title, due: ymd(t.due_date), context: String(p.business_name || 'A prospect'), href: `/prospects.html?prospect=${p.id}`, blocked: false, later: false, order: null, for: 'prospect' });
     } else {
       out.push({ owner: t.assigned_to ? String(t.assigned_to) : null, kind: 'deal_task', id: String(t.id), parent_id: '', title, due: ymd(t.due_date), context: 'Your own to-do', href: '/todos.html', blocked: false, later: false, order: null, for: 'me' });
     }
