@@ -172,6 +172,33 @@ test.describe('309, 310, 314: money on the deal and in Settings', () => {
     await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages · $2 total', PATIENT);
   });
 
+  test('328: a deposit and a balance made together are a plan too, with a stray invoice counted beside it', async ({ page }) => {
+    await pinClock(page);
+    const api = dealApi([], { invoices: [INV(1, { title: 'Deposit', amount_cents: 3300 }), INV(2, { title: 'Balance', amount_cents: 6700 })] }) as Record<string, { data: Record<string, unknown> }>;
+    api[`/sales/deals/${DEAL}`].data.payment_plan = { count: 2 };
+    await installApp(page, { api });
+    await billing(page);
+    await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages · $100 total', PATIENT);
+    await expect(page.locator('#detailInner')).not.toContainText('2 invoices ·');
+    (api[`/sales/deals/${DEAL}`].data.invoices as unknown[]).push(INV(3, { title: 'Extra page', amount_cents: 1000 }));
+    await page.reload();
+    await expect(page.locator('#detailInner')).toContainText('Payment plan: 2 stages, and 1 more invoice · $110 total', PATIENT);
+  });
+
+  test('374: the retainer says it bills less than they agreed to, and Change the amount starts at what they agreed', async ({ page }) => {
+    await pinClock(page);
+    const api = dealApi([{ ...sent, status: 'accepted', decided_at: at(-2) }]) as Record<string, { data: Record<string, unknown> }>;
+    const d = api[`/sales/deals/${DEAL}`].data;
+    (d.deal as Record<string, unknown>).retainer = { status: 'active', amount_cents: 15000, interval: 'month', stripe_subscription_id: 'sub_x' };
+    d.plan_short = { words: 'They agreed to $200 a month. The retainer bills $150.', fix: 'Nothing changes by itself. To bill it all, change the amount to $200 a month.', amount_cents: 20000, every: 'month', status: 'active', agreed: '$200 a month', bills: '$150', key: '20000m0y15000month' };
+    await installApp(page, { api });
+    await billing(page);
+    await expect(page.locator('#planShort')).toContainText('They agreed to $200 a month. The retainer bills $150.', PATIENT);
+    await expect(page.locator('#planShort')).toContainText('Nothing changes by itself.');
+    await page.locator('#retAmount').click();
+    await expect(page.locator('#ret-new-amt')).toHaveValue('200.00');
+  });
+
   test('310: the deal’s invoice row shows their "paid another way", with Zelle as they picked it', async ({ page }) => {
     await pinClock(page);
     await installApp(page, { api: dealApi([], { invoices: [INV(1, { client_says_paid: { method: 'zelle', on: at(-1).slice(0, 10), at: at(-1) } })] }) });

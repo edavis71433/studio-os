@@ -155,6 +155,102 @@ test.describe('builder 807: the path and one button that does the job, here', ()
     expect(String((made[0] as Record<string, unknown>).body)).toMatch(/PROJECT SUMMARY/);
   });
 
+  // sales item 373: the server's answers, for both proposals and for the new one alone; the page adds nothing up
+  const EXTRA = { ...ACCEPTED, id: 'bbbbbbbb-3333-4333-8333-bbbbbbbbbbbb', title: 'Photos', total_cents: 50000, subtotal_cents: 50000, line_items: [{ label: 'Photo day', qty: 1, unit_cents: 50000 }] };
+  const BILLED = 'An invoice for $3,000 was made after they accepted this. Tick it only if that was for something else.';
+  const agreeFor = (ids: string[], billed = '') => {
+    const both = ids.length === 2, cents = both ? 350000 : ids[0] === PROP ? 300000 : 50000;
+    return { ids, count: ids.length, total_cents: cents, value_cents: cents, parts: null, plan: null, price: both ? '$3,500' : cents === 50000 ? '$500' : '$3,000',
+      choices: [{ id: EXTRA.id, price: '$500', ticked: ids.includes(EXTRA.id), billed: '' }, { id: PROP, price: '$3,000', ticked: ids.includes(PROP), billed }] };
+  };
+  const depositFor = (ids: string[]) => ({ contract_id: '', corrected: false, mint: true, amount_cents: ids.length === 2 ? 175000 : ids[0] === PROP ? 150000 : 25000 });
+  const twoDeal = (made: Record<string, unknown>[], asked: string[][], start: string[], billed = '') => API({ stage: 'proposal', expected_value_cents: 350000 }, { proposals: [EXTRA, ACCEPTED], next_job: NEXT.accepted, to_agree: agreeFor(start, billed), deposit_next: depositFor(start) }, {
+    [`POST /sales/deals/${DEAL}/contracts`]: (b: unknown) => {
+      const x = b as Record<string, unknown>, ids = x.covers as string[];
+      if (x.preview) { asked.push(ids); return { data: { to_agree: agreeFor(ids, billed), deposit_next: depositFor(ids) } }; }
+      made.push(x); return { data: { id: CON, status: 'draft' } };
+    },
+    [`POST /sales/contracts/${CON}/send`]: () => ({ data: { id: CON, status: 'sent' }, url: 'https://app.example/s/x', emailed: true, deposit: { minted: true, amount_cents: 175000 } }),
+  });
+
+  test('sales 373: two accepted proposals with no agreement yet: each has a tick, and one agreement covers both', async ({ page }) => {
+    const made: Record<string, unknown>[] = [], asked: string[][] = [];
+    await installApp(page, { api: twoDeal(made, asked, [EXTRA.id, PROP]) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const dlg = page.locator('#conDlg'), ticks = dlg.getByRole('group', { name: 'What this agreement covers' });
+    await expect(dlg.locator('.consub')).toContainText('They accepted 2 proposals with no agreement yet. Tick the ones this agreement is for.');
+    await expect(dlg.locator('.consub')).toContainText('A deposit invoice for $1,750 goes with it.');
+    await expect(ticks.getByRole('checkbox')).toHaveCount(2);
+    await expect(ticks.getByRole('checkbox', { name: /Photos, \$500/ })).toBeChecked();
+    await expect(ticks).toContainText('2 of 2 ticked, $3,500 in this agreement.');
+    await expect(dlg.locator('#conText')).toHaveValue(/Website build[\s\S]*Photo day|Photo day[\s\S]*Website build/);
+    await expect(dlg.locator('#conText')).toHaveValue(/\$3,500/);
+    await onAsk(page, () => true);
+    await dlg.locator('#conSend').click();
+    await expect.poll(() => made.length).toBe(1);
+    expect(made[0].covers).toEqual([EXTRA.id, PROP]);
+    expect(asked).toEqual([]);
+  });
+
+  test('sales 373: work already invoiced starts unticked with the reason; a changed tick writes the words, price and deposit again @touch', async ({ page }) => {
+    const made: Record<string, unknown>[] = [], asked: string[][] = [];
+    await installApp(page, { api: twoDeal(made, asked, [EXTRA.id], BILLED) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const dlg = page.locator('#conDlg'), ticks = dlg.locator('#conTicks'), text = dlg.locator('#conText');
+    const photos = ticks.locator(`input[value="${EXTRA.id}"]`), site = ticks.locator(`input[value="${PROP}"]`);
+    await expect(photos).toBeChecked(); await expect(site).not.toBeChecked();
+    await expect(ticks).toContainText(BILLED);
+    await expect(text).toHaveValue(/Photo day/); await expect(text).not.toHaveValue(/Website build/);
+    await expect(dlg.locator('.consub')).toContainText('A deposit invoice for $250 goes with it.');
+    // the last one stays ticked
+    await photos.click();
+    await expect(ticks.getByRole('status')).toHaveText('At least one has to stay ticked.');
+    await expect(photos).toBeChecked();
+    expect(asked).toEqual([]);
+    // ticking the other one asks the server, and the words, price and deposit follow
+    await site.click();
+    await expect(ticks.getByRole('status')).toHaveText('2 of 2 ticked, $3,500 in this agreement.');
+    await expect(text).toHaveValue(/Website build/); await expect(text).toHaveValue(/\$3,500/);
+    await expect(dlg.locator('.consub')).toContainText('A deposit invoice for $1,750 goes with it.');
+    // words typed here are only lost on a yes
+    await text.fill('My own words');
+    const seen: string[] = [];
+    await onAsk(page, (q) => { seen.push(q); return false; });
+    await site.click();
+    await expect.poll(() => seen.length).toBe(1);
+    await expect(site).toBeChecked(); await expect(text).toHaveValue('My own words');
+    expect(asked).toHaveLength(1);
+    await dlg.locator('#conSave').click();
+    await expect.poll(() => made.length).toBe(1);
+    expect(made[0].covers).toEqual([EXTRA.id, PROP]);
+  });
+
+  test('sales 373: the price can’t be read after a tick: the tick goes back and it says so', async ({ page }) => {
+    await installApp(page, { api: twoDeal([], [], [EXTRA.id], BILLED) });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/contracts`, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'unavailable', message: 'We couldn’t read this deal’s proposals just now.' }) }));
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const ticks = page.locator('#conDlg #conTicks'), site = ticks.locator(`input[value="${PROP}"]`);
+    await site.click();
+    await expect(ticks.getByRole('status')).toContainText('We couldn’t read this deal’s proposals just now.');
+    await expect(site).not.toBeChecked();
+    await expect(page.locator('#conDlg #conText')).not.toHaveValue(/Website build/);
+    await expect(page.locator('#conDlg #conSend')).toBeEnabled();
+  });
+
+  test('sales 374: the client’s page says the retainer bills less than they agreed to, and its button opens the place to change it', async ({ page }) => {
+    const words = 'They agreed to $200 a month. The retainer bills $150.', fix = 'Nothing changes by itself. To bill it all, change the amount to $200 a month.';
+    const short = { step: 'care', done: ['enquiry', 'proposal', 'agreement', 'deposit', 'build'], state: 'todo', key: 'care:planshort', title: 'The retainer bills less than they agreed to.', words: words + ' ' + fix, button: { label: 'Change the amount', act: 'change_retainer' }, after: [] };
+    await installApp(page, { api: API({ stage: 'won', retainer: { status: 'active', amount_cents: 15000, interval: 'month', stripe_subscription_id: 'sub_x' } }, { proposals: [ACCEPTED], next_job: short, plan_short: { words, fix, amount_cents: 20000, every: 'month', status: 'active', agreed: '$200 a month', bills: '$150', key: 'k' } }) });
+    await page.goto(`/crm.html?deal=${DEAL}&tab=billing`);
+    await expect(page.locator('#planShort')).toContainText(words);
+    await expect(card(page)).toContainText('The retainer bills less than they agreed to.');
+    await card(page).locator('#nxGo').click();
+    await expect(page).toHaveURL(new RegExp(`/pipeline(\\.html)?\\?.*deal=${DEAL}`));
+  });
+
   test('a draft already written is sent as it stands; its words change only by writing it again', async ({ page }) => {
     const DRAFT = { id: CON, title: 'Service agreement — Ivy Chen', status: 'draft', body: 'PROJECT SUMMARY\nThe agreement as drafted.', created_at: '2026-12-15T10:00:00Z' };
     const next = { ...NEXT.accepted, key: 'agreement:send', button: { label: 'Check and send', act: 'send_agreement', id: CON } };

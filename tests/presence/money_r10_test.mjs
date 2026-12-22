@@ -129,7 +129,7 @@ const pageProp = (over = {}) => ({ id: PROP, site_id: STUDIO.id, deal_id: DEAL, 
 
 // ═══ 370 · the money words on a plan-only deal ═══
 {
-  const PS = await import(`${P}/lib/proposal_schedule.ts`);
+  const PS = await import(`${P}/lib/agreement_words.ts`);
   // the accept's line, which Home and the bell read for "Set up the retainer" (home-r10 keys on this phrase)
   ok('370: the plan accept’s line says to set up the retainer, plan only and with a one-time fee', /set up the retainer/i.test(S.planWords({ one_time_cents: 0, plan: { cents: 1999, every: 'month' } })) && /set up the retainer/i.test(S.planWords({ one_time_cents: 240000, plan: { cents: 15000, every: 'month' } })));
   // the agreement drafted from a plan-only proposal: every package the studio ships, as the deal page holds them
