@@ -80,7 +80,7 @@ const DIALOG_CSS = '.mu-d{width:min(420px,calc(100% - 24px));max-height:calc(100
   + '.mu-x{position:absolute;top:6px;right:6px;margin:0}.mu-close{width:44px;height:44px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:26px;line-height:1;cursor:pointer}.mu-close:focus-visible{outline:2px solid var(--accent,#5b3fa0)}'
   + '.mu-f p{margin:0 0 12px}.mu-f label,.mu-f legend{display:block;font-weight:600;font-size:.95rem;padding:0}'
   + '.mu-f input:not([type=radio]),.mu-f textarea{display:block;box-sizing:border-box;width:100%;margin-top:5px;padding:11px 12px;border:1px solid var(--line,#ccc);border-radius:9px;font:inherit;font-size:16px;background:var(--paper,#fff);color:inherit}'
-  + '.mu-f textarea{min-height:96px;resize:vertical}.mu-f fieldset{border:0;padding:0;margin:0 0 12px}.mu-f .mu-opt{display:inline-flex;align-items:center;gap:6px;margin:8px 14px 0 0;min-height:32px;font-weight:400}.mu-f .mu-opt input{width:auto;margin:0}'
+  + '.mu-f textarea{min-height:96px;resize:vertical}.mu-f fieldset{border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin:0 0 12px}.mu-f fieldset legend{padding:0 6px}.mu-f .mu-opt{display:inline-flex;align-items:center;gap:6px;margin:8px 14px 0 0;min-height:32px;font-weight:400}.mu-f .mu-opt input{width:auto;margin:0}'
   + '.mu-line{font-size:.85rem;color:var(--soft,#666)}.mu-f .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}.mu-f .btn{width:100%}@media (max-width:640px){.mu-d{width:calc(100% - 16px)}}';
 
 /** The file the button fetches: it draws the dialog and its form (the call back form on a health

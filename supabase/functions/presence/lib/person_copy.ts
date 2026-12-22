@@ -83,6 +83,8 @@ export interface PersonCopy {
   timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; signing: any[];
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
+  /** builder item 867: they are known here by their number, so what was left with it and no email is in the copy */
+  byNumber?: boolean;
 }
 
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -148,7 +150,8 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
-    'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
+    c.byNumber ? 'Messages and bookings left with their phone number and no email are in it. Check they are theirs: people can share a number.'
+      : 'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
     '',
     'The files:',
     '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv and records.csv open in Excel, Numbers or Google Sheets.',

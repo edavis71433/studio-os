@@ -4,6 +4,7 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
+//   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
 // The two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
@@ -11,7 +12,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8","import":"/presence-import.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -1140,11 +1141,14 @@ document.addEventListener("keydown", (e) => {
 const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
 document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
 document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
-document.addEventListener("focusout", (e) => {
-  const t = e.target, y = yearTyped(t); if (yearWhole(t)) return;
-  if (y < 10 || y > 99) { t.value = t.__held || ""; return; }
-  t.value = "20" + t.value.slice(2); t.dispatchEvent(new Event("change", { bubbles: true }));
-});
+function yearDone(t) {
+  if (yearWhole(t)) return;
+  const two = yearTyped(t) > 9 && yearTyped(t) < 100;
+  t.value = two ? "20" + t.value.slice(2) : t.__held || "";
+  t.dispatchEvent(new Event("input", { bubbles: true }));   // as a browser sends them: the special dates form listens to this one
+  if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
+}
+document.addEventListener("focusout", (e) => yearDone(e.target));
 
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
@@ -1667,7 +1671,10 @@ function sdFormState(fromTick) {
   const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
   const saved = ok ? specialFromState().find((x) => x.date === day) : null;
-  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  if (saved && $("sdForm").dataset.filled !== day) {   // item 578: its saved hours, not the typed ones
+    sdFill(saved); SD_FRESH = true;
+    sdSay(sdWords(day) + " is already on your list. Here’s how it’s set now. Change what you like, then save.", null, true);
+  }
   const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
@@ -1680,14 +1687,20 @@ function sdFormState(fromTick) {
   [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
   sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
   $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
-  const have = !!saved;
+  const have = !!saved, b = $("btnSdSave"), words = have ? "Save this date" : "Add this date";
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
-  $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
+  if (b.textContent !== words) b.textContent = words;   // left alone under a press: Safari drops the press of a button redrawn meanwhile
 }
 function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
-function sdSay(msg, focus) { const m = $("sdMsg"); m.textContent = msg; m.hidden = false; if (focus) focus.focus(); }
+function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
+// A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
+// to be on the list has only then brought in its hours and note: that press shows them, and never saves.
+let SD_FRESH = false;
+["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
   ev.preventDefault();
+  yearDone($("sdDate"));
+  if (SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
@@ -1709,7 +1722,7 @@ async function sdSubmit(ev) {
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
-$("sdDate").addEventListener("input", () => sdFormState());
+$("sdDate").addEventListener("input", () => { $("sdMsg").hidden = true; sdFormState(); });
 $("sdClosed").addEventListener("change", () => sdFormState(true));
 // The Do next line's "Thanksgiving is Thursday: are you open?" (#hours-2026-11-26): the form,
 // that date filled in, focus on Closed all day
@@ -2187,28 +2200,34 @@ function bkLength(min) {
 }
 const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
 const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
-// a booking service as its line on the services list has it: the name, and a plain price
-const bkAsListed = (t, o) => ({ ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
+// a booking service as its line on the services list has it: the name, and a plain price. While the list hides the line, its
+// booking form goes on with its own name and price (lib/one_services.ts followPlan), and so does its card
+const svcHidden = (o) => !!o && o.is_visible === false;
+const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
 function bkCardMove(t, o, nt, no) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
+  const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
-  return { names: [bkCardName(t), bkCardName(o)].filter(Boolean), texts, heading: bkCardName(no) || bkCardName(nt), text: on(nt) ? line(nt, no) : price(no) };
+  return { names: [bkCardName(t), its(t, o)].filter(Boolean), texts, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
 let CARDS_FOLLOWING = Promise.resolve();
 const cardsOut = (p) => { CARDS_FOLLOWING = Promise.all([CARDS_FOLLOWING, p]).catch(() => {}); return p; };
-// Resolves to what to say, "" when no card changed. It never throws: the service itself is saved by now.
+// Resolves to what to say, "" when no card is concerned. It never throws: the service itself is saved by now.
+// `other`: the part about a card with the service's name and other words, the owner's or old ones. It is never changed,
+// so it's said when the length or the price did: "Saved" alone would read as if the card had followed.
 function bkCardsFollow(moves, many) {
-  const none = { said: "", failed: false }, on = new Set();
+  const none = { said: "", other: "", failed: false }, on = new Set(), off = new Set();
   moves = moves.filter((m) => m.heading && m.names.length);
   if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
   const text = (c) => String(c.text || "").trim();
-  const move = (cards, m) => {
+  const move = (cards, m, slug) => {
     const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()));
+    if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
       if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
@@ -2219,18 +2238,19 @@ function bkCardsFollow(moves, many) {
   };
   const follow = (blocks, slug) => (blocks || []).map((b) => {
     if (!b || b.type !== "cards" || !Array.isArray(b.cards) || !BK_CARDS.test(String(b.id || ""))) return b;
-    const cards = moves.reduce(move, b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
+    const cards = moves.reduce((l, m) => move(l, m, slug), b.cards); if (cards.every((c, i) => c === b.cards[i])) return b;
     if (slug !== undefined) on.add(slug);
     return { ...b, cards };
   });
   const body = () => {
-    on.clear();
+    on.clear(); off.clear();
     const home = follow(S.settings && S.settings.blocks, ""), pages = dcPagesArr().map((p) => { const blocks = follow(p && p.blocks, p && p.slug); return p && on.has(p.slug) ? { ...p, blocks } : p; });
     return on.size ? { ...(on.has("") ? { blocks: home } : {}), ...([...on].some(Boolean) ? { pages } : {}) } : null;
   };
-  if (!body()) return Promise.resolve(none);
-  const at = [...on].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page"));
-  const its = (many ? " Their cards on " : " Its card on ") + (at.length > 1 ? at.slice(0, -1).join(", ") + " and " : "") + at[at.length - 1];
+  const at = (set) => { const l = [...set].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page")); return (l.length > 1 ? l.slice(0, -1).join(", ") + " and " : "") + l[l.length - 1]; };
+  const change = body(), other = off.size ? (many ? " A card on " : " Its card on ") + at(off) + " says something else. Look there." : "";
+  if (!change) return Promise.resolve({ ...none, said: other, other });
+  const its = (many ? " Their cards on " : " Its card on ") + at(on);
   const again = (json) => { try { return json ? JSON.stringify(follow(JSON.parse(json))) : json; } catch (_) { return json; } };
   // quiet: Bookings has no Undo, and a service's own step takes its card back with it
   return cardsOut(settingsPut(body, () => {
@@ -2244,17 +2264,22 @@ function bkCardsFollow(moves, many) {
     const ae = document.activeElement;
     if (on.has(DC_PAGE || "") && !(ae && ae.closest && ae.closest("#blocksCard"))) renderBlocksCard();
     scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
-  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site."), failed: false } : none), () => ({ said: its + (many ? " still say the old words. Change them there, then publish." : " still says the old words. Change it there, then publish."), failed: true })));
+  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site.") + other, other, failed: false } : none), (e) => ({ failed: true, other: "", said: its + (many ? " still say the old words." : " still says the old words.")
+    + (e && e.body && e.body.error === "section_locked" ? " Your studio locked a section there. Ask them to change it." : many ? " Change them there, then publish." : " Change it there, then publish.") })));
 }
-// A service on the list saved with another name or price, in its row, on the page or by Undo: its card goes with it. Its
-// booking form follows when a version is published, and so does the card, so nothing more is said unless it failed.
+// A service on the list saved with another name or price, in its row, on the page or by Undo, hidden or shown again: its
+// card goes with it. Its booking form follows when a version is published, and so does the card, so nothing more is said
+// unless it failed or its card says something else.
 const svcCardFollows = (o, was) => cardsOut(svcCardMoves(o, was));
 async function svcCardMoves(o, was) {
-  if (!o || (was.name === o.name && was.price_text === o.price_text) || !bkHasCards()) return;
+  if (!o || (was.name === o.name && was.price_text === o.price_text && svcHidden(was) === svcHidden(o)) || !bkHasCards()) return;
   let types = null; try { types = (await api("GET", "/bookings/types")).data.types; } catch (_) { /* said below */ }
   if (!Array.isArray(types)) { toast("The card on Book a visit may still say the old words. Look there before you publish.", true); return; }
-  const t = types.find((x) => x && x.offering_id === o.id) || null, f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
-  if (f.failed) toast(f.said.trim(), true);
+  const t = types.find((x) => x && x.offering_id === o.id) || null, on = (x) => !!x && x.active !== false;
+  // a booking service typed by hand under the same name: that card is its own, and Bookings keeps its name
+  if (!on(t) && types.some((x) => on(x) && bkCardName(x) === bkCardName(was))) return;
+  const f = await bkCardsFollow([bkCardMove(t, was, t, o)]);
+  if (f.failed || f.other) toast((f.failed ? f.said : f.other).trim(), f.failed);
 }
 async function readSvcBook() {
   try {
@@ -2387,13 +2412,13 @@ function dishEditor(o) {
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false });
-      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
+      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
     async (body) => {
-      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { name: o.name, price_text: o.price_text }; Object.assign(o, r.data);
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
       await svcCardFollows(o, was);   // builder item 859
     }, renderOfferings, { col: "offerings", id: o.id });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
@@ -5726,8 +5751,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", empty: !(S.faqs || []).length, sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", empty: !(S.posts || []).some((p) => p.status === "published"), sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -5751,6 +5776,7 @@ function hbPageChip(pg, changes, live, firstPublish) {
   }
   const fresh = pcNewPage(pg, changes), n = firstPublish || fresh ? 0 : changes.filter((ch) => pcChangeOn(ch, pg)).length;   // builder item 857: its sections' changes too
   if (n) { chip.classList.add("warn"); chip.appendChild(document.createTextNode(`${n} change${n === 1 ? "" : "s"} waiting`)); }
+  else if (pg.slug && (dcPageObj(pg.slug) || {}).access === "private") { chip.appendChild(document.createTextNode("Private")); chip.title = "Kept off your live site"; }
   else if (live && !fresh) { chip.classList.add("good"); chip.appendChild(document.createTextNode("Published")); }
   else { chip.appendChild(document.createTextNode("Not live yet")); if (live) chip.title = "Not live yet: " + PC_NEW_SAYS; }
   return chip;
@@ -5966,6 +5992,7 @@ function renderPagesListNow() {
 // The template's own pages and the menu's links open their settings, since their words live
 // on other tabs.
 function pcChangeOn(ch, pg) {
+  if (ch.kept) return false;   // a private page's own: a publish takes nothing of it to the live site
   if (pg.sections.indexOf(ch.section) >= 0) return true;
   // builder item 857: a change on a page carries it ("" is Home). About and Contact keep their sections on a page of their own (item 618)
   if (typeof ch.page === "string") { const comp = dcCompanionFor(pg.key); return ch.page === (pg.key === "home" ? "" : pg.slug || (comp ? comp.slug : null)); }
@@ -6915,7 +6942,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=3";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });
@@ -6943,24 +6970,34 @@ function ueReadPage(html) {
   });
 }
 const ueHash = () => S.draftHash || REVIEWED || "";
+// Builder item 864: every page a visitor can open, as the draft draws it. Home and the owner's own pages were read and
+// no others, so Services, FAQ and Updates could hold anything while this said "Nothing to fix on any page". The server
+// names the pages and sends them together, a big site in parts; when a part doesn't come, its pages stay unread.
+async function ueDraftPages() {
+  const html = new Map(); let pages = [];
+  for (let at = 0; at != null;) {
+    let d;
+    try { d = (await api("GET", "/preview?version=draft&list=1&read=" + at)).data; } catch (err) { if (!html.size) throw err; break; }
+    const css = "<style>" + d.css + "</style>"; pages = d.pages;
+    d.html.forEach((h, i) => html.set(pages[at + i].path, h.replace(/<link rel="stylesheet"[^>]*>/, () => css)));
+    at = d.next;
+  }
+  return pages.map((p) => ({ ...p, html: html.get(p.path) }));
+}
 function ueRun(force) {
   if (!force && UE.result && UE.hash && UE.hash === ueHash()) return Promise.resolve(UE.result);
   if (UE.busy) return UE.busy;
   UE.busy = (async () => {
     await ueLoadScript();
     try { await dcSavePendingEdits(); } catch (_) { /* the draft as last saved is read */ }
-    const pages = [];
-    for (const pg of dcPageList().slice(0, 40)) {
-      let findings = null;
-      // builder item 825: a page of sections serving About or Contact is drawn on that page; its own address answers
-      // "not found", so the page visitors see is read, /about/ or /contact/
-      const ck = pg.slug ? dcCompanionKey(pg.slug) : null, path = ck ? "/" + ck + "/" : pg.slug ? "/" + pg.slug + "/" : "/";
-      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path))); } catch (_) { /* counted as a page that couldn't be read */ }
-      pages.push({ slug: pg.slug, title: pg.title, findings });
-    }
+    // builder item 825: About's and Contact's own sections are drawn on those pages, so dcBuiltinForPath gives the page that holds them
+    const pages = (await ueDraftPages()).map((p) => ({ ...p, title: p.name, own: p.title, of: p.kind === "page" ? "" : p.kind,
+      slug: p.kind !== "page" || p.path === "/" ? "" : dcBuiltinForPath(p.path) || p.path.slice(1, -1) }));
+    const next = pages.values();
+    await Promise.all([1, 2, 3].map(async () => { for (const p of next) if (p.html) p.findings = await ueReadPage(p.html); }));   // three pages at a time
     const r = window.DDSA11Y.summarize(pages);
     UE.result = r; UE.hash = ueHash(); UE.at = new Date();
-    if (r.unread < pages.length) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
+    if (r.read) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst, read: r.read, pages: r.pages } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
     return r;
   })().finally(() => { UE.busy = null; });
   return UE.busy;
@@ -6997,7 +7034,7 @@ function ueRender(r) {
   const A = window.DDSA11Y;
   body.textContent = "";
   const at = (UE.at || new Date()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
-  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ". Your live site changes when you publish."));
+  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ": " + (r.missed.length ? r.read + " of " + r.pages : "all " + r.pages) + " pages. Your live site changes when you publish."));
   const chips = el("div", "ue-chips"); chips.id = "ueChips";
   const paintChips = () => {
     chips.textContent = "";
@@ -7021,11 +7058,14 @@ function ueRender(r) {
       li.appendChild(t); ul.appendChild(li);
     });
     body.appendChild(ul);
-  } else if (!r.unread) {
+  } else if (r.read) {
     body.appendChild(el("h3", "ue-h", "To fix"));
-    body.appendChild(el("div", "ue-none", "Nothing to fix on any page of your draft."));
+    body.appendChild(el("div", "ue-none", !r.missed.length ? "Nothing to fix on any page of your draft." : "Nothing to fix on the " + (r.read === 1 ? "one page that was" : r.read + " pages that were") + " read."));
   }
-  if (r.unread) body.appendChild(el("p", "ue-when", r.unread === 1 ? "One page couldn’t be read just now. Check again in a moment." : r.unread + " pages couldn’t be read just now. Check again in a moment."));
+  if (r.missed.length) {
+    const n = r.missed.length, names = n > 5 ? r.missed.slice(0, 4).concat(n - 4 + " more") : r.missed;
+    body.appendChild(el("p", "ue-when", (n > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1] + " couldn’t be read just now. Check again in a moment."));
+  }
   body.appendChild(el("h3", "ue-h", "Only you can check"));
   const ticks = (UE.stored && UE.stored.ticks) || {};
   A.TICKS.forEach(([key, words]) => {
@@ -7047,8 +7087,15 @@ function ueRender(r) {
 // A row's button: the page it's on, then the card that fixes it.
 async function ueFix(row) {
   ueClose();
+  // builder item 864: an update opens in its writing screen, and a page the editor has no canvas for (Privacy, Search) in
+  // Preview. Faint words anywhere are the site's colours, which Styles holds.
+  if (row.of && row.kind !== "faint") {
+    const p = row.of === "post" && (S.posts || []).find((x) => "/updates/" + x.slug + "/" === row.path);
+    if (p) { go("updates"); openPost(p); } else { PV.page = row.path; openPreview("draft"); }
+    return;
+  }
   go("design");
-  if (!(await dcSwitchPage(row.slug))) return;
+  if (!row.of && !(await dcSwitchPage(row.slug))) return;
   if (row.kind === "name") { pgOpenSettings({ href: "/" + row.slug + "/" }); return; }
   if (row.src == null) { if (row.kind === "faint") { openSettingsPanel("styles"); stylesTab("colours"); } return; }
   if (!BLOCKS_WORK || !BLOCKS_WORK[row.src]) { toast("That section has moved since the check. Check again to find it.", true); return; }
@@ -7067,7 +7114,7 @@ function ueRitualRow() {
   ul.appendChild(li);
   Promise.all([ueRun(), ueStored()]).then(([r]) => {
     if (!li.isConnected) return;
-    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck());
+    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck(), r.read, r.pages);
     mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
@@ -7076,11 +7123,15 @@ function ueHealthBlock() {
   const st = UE.stored; if (!st) return null;
   const box = el("div", "ue-health"); box.id = "ueHealth";
   const h = el("div", "ue-health-h"); h.appendChild(el("h3", null, "Usable by everyone"));
-  const last = st.last;
-  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : "good"), last.fix ? last.fix + " to fix" : "Nothing to fix"));
+  // builder item 864: a check from before every page was read has no count of pages, and one can miss some
+  const last = st.last, part = last && !(last.read >= last.pages);
+  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : part ? "" : "good"), last.fix ? last.fix + " to fix" : part ? "Some pages not read" : "Nothing to fix"));
   box.appendChild(h);
-  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst : "Nothing to fix when the draft was last checked."));
-  const b = el("button", "pillbtn sm", last ? "Open the check in the editor" : "Check now"); b.type = "button"; b.addEventListener("click", () => openUsable(!last)); box.appendChild(b);
+  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst
+    : !part ? "Nothing to fix on any page when the draft was last checked."
+    : last.pages ? "Nothing to fix on the " + last.read + " of " + last.pages + " pages read at the last check."
+    : "Nothing to fix on Home and the pages you added at the last check. It reads every page now."));
+  const b = el("button", "pillbtn sm", !last ? "Check now" : part && !last.fix ? "Check every page" : "Open the check in the editor"); b.type = "button"; b.addEventListener("click", () => openUsable(!last || part)); box.appendChild(b);
   return box;
 }
 function renderActivity() {
@@ -7463,26 +7514,23 @@ async function openPreview(ver, opts) {
   lsSet("presence-previewed:" + siteKey(), "1");   // per site: one client's proof doesn't tick another's step
   await loadPreview();
 }
-async function openLaunchPreview(launchId) {   // FD-T7: preview a staged launch
-  PV.launchId = launchId; PV.publishId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
+// A version that isn't the draft, from its Home: a staged launch or one kept (FD-T7), one published, one set for later
+// (review Dec 13, 01 #2: the copy kept when it was set).
+async function openKeptPreview(which) {
+  Object.assign(PV, { publishId: null, launchId: null, scheduledId: null, template: "", page: "/" }, which); paintStageTemplate();
   $("verSeg").style.display = "none";
+  syncStageChrome();
   openStage();
   await loadPreview();
 }
-async function openPublishPreview(publishId) {
-  PV.publishId = publishId; PV.launchId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-// Review Dec 13 (01 #2): a publish set for later, as it goes out: the copy kept when it was set
-async function openScheduledPreview(scheduledId) {
-  PV.scheduledId = scheduledId; PV.publishId = null; PV.launchId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
+const openLaunchPreview = (launchId) => openKeptPreview({ launchId });
+const openPublishPreview = (publishId) => openKeptPreview({ publishId });
+const openScheduledPreview = (scheduledId) => openKeptPreview({ scheduledId });
+// Which version is on the stage, as the server is asked for it. Your draft as it stands is PV_DRAFT.
+const PV_DRAFT = "version=draft";
+const pvDoor = () => (PV.scheduledId ? "scheduled_id=" + PV.scheduledId : PV.launchId ? "launch_id=" + PV.launchId : PV.publishId ? "publish_id=" + PV.publishId
+  : "version=" + PV.ver + (PV.template ? "&template=" + encodeURIComponent(PV.template) : ""));
+function openStage() { PV_PAGES = { door: "", rows: null }; lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
 function closePreview() {
   PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
   ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
@@ -7502,16 +7550,29 @@ $("btnEditSite").addEventListener("click", () => {
   if ($("view-design").classList.contains("on") && slug && typeof dcPageObj === "function" && dcPageObj(slug)) dcSwitchPage(slug);
 });
 $("btnPreview").addEventListener("click", () => { if (document.documentElement.classList.contains("site-home")) PV.page = SS_PATH || "/"; openPreview("draft"); });
-// Every page of the site, in the menu's order, the ones off the menu after it.
+// Every page of the version shown, in its menu's order, the ones off the menu after it. The draft's are known here.
+// Builder item 880: any other version names its own (pvReadPages); until it has, its Home. They were today's draft's
+// whatever was open, so a page only the older copy has couldn't be opened, and one added since led nowhere.
+let PV_PAGES = { door: "", rows: null };
 function renderPageWords() {
   const host = $("pageWords"), m = pgModel(), seen = new Set(); host.textContent = "";
-  m.menu.filter((e) => e.pg).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.map((p) => [p.path, p.title])).forEach(([page, name]) => {
+  const rows = pvDoor() !== PV_DRAFT ? (PV_PAGES.door === pvDoor() && PV_PAGES.rows) || [["/", "Home"]]
+    : m.menu.filter((e) => e.pg && !e.pg.empty).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.filter((p) => !p.empty).map((p) => [p.path, p.title]));
+  rows.forEach(([page, name]) => {
     if (seen.has(page)) return; seen.add(page);
     const b = el("button", null, name); b.type = "button"; b.dataset.page = page; host.appendChild(b);
   });
 }
+async function pvReadPages() {
+  const door = pvDoor(); if (door === PV_DRAFT || PV_PAGES.door === door) return;
+  const mine = PV_PAGES = { door, rows: null };
+  try { mine.rows = (await api("GET", "/preview?" + door + "&list=1")).data.pages.filter((p) => p.kind === "page").map((p) => [p.path, p.name]); }
+  catch (_) { mine.door = ""; return; }   // asked again at the next press
+  if (PV_PAGES === mine) syncStageChrome();
+}
 function syncStageChrome() {
   renderPageWords();
+  $("btnOnPhone").hidden = pvDoor() !== PV_DRAFT;   // builder item 880: its link opens the draft, whatever is on the stage
   const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
   document.querySelectorAll("#verSeg button").forEach((b) => press(b, b.dataset.ver === PV.ver));
   document.querySelectorAll("#devSeg button").forEach((b) => press(b, b.dataset.dev === PV.dev));
@@ -7585,11 +7646,10 @@ const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
 function pvWrite(doc) { PV_FRAME.write(doc); }
 async function loadPreview() {
-  const seq = ++PV_SEQ;
-  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
+  const seq = ++PV_SEQ; pvReadPages();
+  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId || PV.launchId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
-    const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
-    let html = await apiHtml(`/preview?${q}`);
+    let html = await apiHtml(`/preview?${pvDoor()}&page=${encodeURIComponent(PV.page)}`);
     if (seq !== PV_SEQ) return;
     html = html.replace("</body>", `<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
@@ -10531,80 +10591,8 @@ function openOldAddresses(opts) {
   loadTried();
   if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
-// ── builder item 535 (Nov 30 2026): bring in an old website ──
-// Read the old site's page list (POST /import/old-site/plan), tick what to bring, and it comes in a
-// few at a time (POST /import/old-site/bring): each page a draft page hidden from the menu, with its
-// Google headline and description; each post with its own date, its old address forwarding to it;
-// the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
-// so its next save builds on the new pages instead of writing over them.
-// Item 617 (Dec 2026): nothing starts ticked (a first press brought in all 20 pages), with Tick all
-// for a whole site; the old home page is offered first, as the home page; the box says when a
-// page's parts didn't all fit.
-document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
-function openSiteImport() {
-  const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
-  const box = el("div", "si"), row = el("div", "si-row");
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "oldsite.com"; inp.setAttribute("aria-label", "The old website’s address");
-  const read = el("button", "pillbtn sm inked", "Read its pages"); read.type = "button"; read.dataset.needs = "edit";
-  row.append(inp, read);
-  const out = el("div", "si-out"); out.setAttribute("role", "status");
-  box.append(row, out); d.body.appendChild(box);
-  setTimeout(() => inp.focus(), 30);
-  let PLAN = null;
-  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  read.addEventListener("click", async () => {
-    const v = inp.value.trim(); if (!v) { inp.focus(); return; }
-    read.disabled = true; read.textContent = "Reading…";
-    try { PLAN = (await api("POST", "/import/old-site/plan", { from: v })).data; paint(); }
-    catch (err) { out.innerHTML = ""; out.appendChild(el("p", "hint", nice(err))); }
-    read.disabled = false; read.textContent = "Read its pages";
-  });
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
-  function paint() {
-    out.innerHTML = "";
-    const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
-    const list = el("ul", "si-list");
-    [["home", home, "Home page"], ["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
-      if (!arr.length) return;
-      list.appendChild(el("li", "si-group", head));
-      arr.forEach((it) => {
-        const li = el("li", "si-item"), lab = el("label"), cb = el("input");
-        cb.type = "checkbox"; cb.value = it.url; cb.checked = false; cb.disabled = !!it.done;   // item 617: nothing starts ticked
-        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "home" ? "Home page" : kind === "page" ? "Page" : "Post"));
-        li.appendChild(lab); list.appendChild(li);
-      });
-    });
-    const open = () => [...list.querySelectorAll("input:not(:disabled)")];
-    const all = el("button", "linkbtn si-all", "Tick all"); all.type = "button";
-    all.addEventListener("click", () => { const on = !open().every((c) => c.checked); open().forEach((c) => { c.checked = on; }); label(); });
-    out.append(all, list);
-    const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
-    const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
-    const label = () => { const k = picked().length, free = open(); go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; all.textContent = free.length && free.every((c) => c.checked) ? "Untick all" : "Tick all"; all.hidden = !free.length; };
-    list.addEventListener("change", label); label();
-    const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
-    out.append(go, prog);
-    go.addEventListener("click", async () => {
-      const urls = picked(), step = PLAN.batch || 3;
-      go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
-      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0 };
-      for (let i = 0; i < urls.length; i += step) {
-        prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
-        try {
-          const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
-          t.forwards += res.forwards || 0;
-        } catch (err) { toast(nice(err), true); break; }
-      }
-      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
-      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
-      const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`;
-      if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
-    });
-  }
-}
+// ── builder item 535: bring in an old website, from the Pages panel ── the box is presence-import.js, loaded when it's opened
+document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => ddsSiteImport.open()); });
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
 // brings tools, tasks and movers (routes/search_tab.ts); GET/PUT /visibility/follow the searches.
@@ -12038,7 +12026,7 @@ async function undoStep(rec, dir) {
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
       if (rec.kind === "patch") {
-        const row = rows.find((x) => x.id === rec.id), was = { name: row && row.name, price_text: row && row.price_text };
+        const row = rows.find((x) => x.id === rec.id), was = { ...row };
         if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
         if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
       }

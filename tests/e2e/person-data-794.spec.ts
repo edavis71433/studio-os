@@ -133,6 +133,12 @@ const ERASED = (more = false) => ({ data: { may_erase: true, erasures: [
 // address in the body, whoever may download may look, and only the owner or the studio erases or erases again
 const AGAIN_PEOPLE = { data: { found: 2, what: '2 people found again', people: [{ id: 'c:dddddddd-1111-4111-8111-dddddddddddd', how: 'email', who: 'Pat Lee, pat@example.com', what: 'Their record and 1 message.' },
   { id: 'c:eeeeeeee-1111-4111-8111-eeeeeeeeeeee', how: 'address', who: 'Acme Office, office@acme.example', what: 'Their record.' }] } };
+// builder item 867: a number one person has, one a household shares (two of them called Jo Lee), and one nobody left
+const DANA = '818-555-0142', HOUSE = '555 010 4410', PAT_ID = 'dddddddd-1111-4111-8111-dddddddddddd';
+const plan = (name: string, email: string) => ({ data: { name, email, has_record: true, nothing: false, confirm_with: email ? 'email' : 'word', stays: [],
+  goes: [`${name}${email ? `, ${email}` : ''}, and everything written about them here`, '1 message they sent, with its files'], kept: ['Copies in the daily backups go by themselves within 35 days'], maybe: { testimonials: [], google: [] } } });
+const SEVERAL = { data: { number: '(555) 010-4410', several: [{ contact: 'dddddddd-2222-4222-8222-dddddddddddd', label: 'Jo Lee', added: '2026-11-01T18:00:00Z' }, { contact: 'dddddddd-3333-4333-8333-dddddddddddd', label: 'Jo Lee', added: '2026-12-03T20:00:00Z' }, { contact: PAT_ID, label: 'Pat Lee, pat@example.com' }] } };
+const byNumber = (typed: string) => ({ 8185550142: plan('Dana Reyes', ''), 5550104410: SEVERAL } as Record<string, unknown>)[typed.replace(/\D/g, '')] || { data: { ...WALKIN_PLAN.data, name: typed, email: '', nothing: true, goes: [], stays: [] } };
 async function settingsWith(page: Page, ctx?: unknown) {
   const sent: Array<{ method: string; url: string; body: unknown; scope: string }> = [];
   let erased = false;
@@ -144,6 +150,8 @@ async function settingsWith(page: Page, ctx?: unknown) {
     const r = route.request(), u = new URL(r.url()), path = u.pathname.replace(/^.*\/presence/, '') + u.search;
     const b = r.method() === 'POST' ? r.postDataJSON() : null;
     sent.push({ method: r.method(), url: path, body: b, scope: scopeOf(route) });
+    if (path === '/people/find' && b && b.phone) return route.fulfill(json(200, byNumber(String(b.phone))));
+    if (path === '/people/find' && b && b.contact === PAT_ID) return route.fulfill(json(200, plan('Pat Lee', 'pat@example.com')));
     if (u.searchParams.has('email')) return route.fulfill(json(400, { error: 'bad_request', message: 'Send the address in the request’s body, so it stays out of the logs.' }));
     if (path === '/people/erasures') return route.fulfill(json(200, { data: { ...ERASED(erased).data, may_erase: !staff } }));
     if (path === '/people/find' && b && b.email === WALKIN) return route.fulfill(json(200, WALKIN_PLAN));
@@ -185,6 +193,62 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     expect(sent.find((s) => s.method === 'POST' && s.url === '/people/erase')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
     expect(sent.filter((s) => s.url.includes('@') || s.url.includes('%40'))).toEqual([]);   // review of 794a (L7): the address never in a request's address
     expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the two looks, then the erase's own
+  });
+
+  // builder item 867 (night checks, Dec 21): the box took an email address only, so someone who had only ever rung couldn't be looked up
+  test('found by a phone number: who has it, the download, and the erase confirmed with the word', async ({ page }) => {
+    const sent = await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData');
+    await card.getByLabel('Their email address or phone number').fill(` ${DANA} `);
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdFound p').first()).toHaveText('Dana Reyes · (818) 555-0142 · has a record here');
+    await expect(card.locator('#pdFound li')).toHaveText(['1 message they sent, with its files']);
+    await card.getByRole('button', { name: 'Download what we keep' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded.' }).first()).toBeVisible();
+    await card.getByRole('button', { name: 'Erase this person' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Erase Dana Reyes for good?' });
+    await dlg.getByLabel('Type the word erase to confirm').fill('erase');
+    await dlg.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(card.locator('#pdFound')).toBeHidden();
+    expect(sent.filter((s) => s.method === 'POST').map((s) => [s.url, s.body])).toEqual([['/people/find', { phone: DANA }], ['/people/data', { phone: DANA }], ['/people/find', { phone: DANA }], ['/people/erase', { phone: DANA, confirm: 'erase' }]]);
+  });
+
+  test('a number several people share lists them to pick from, by keyboard too', async ({ page }) => {
+    const sent = await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData'), box = card.getByLabel('Their email address or phone number');
+    await box.fill(HOUSE);
+    await box.press('Enter');
+    await expect(card.locator('#pdSaid')).toHaveText('More than one person here has (555) 010-4410. Pick who is asking.');
+    await expect(card.locator('#pdFound button')).toHaveText(['Jo Lee, added Nov 1', 'Jo Lee, added Dec 3', 'Pat Lee, pat@example.com']);
+    if (page.viewportSize()!.width < 768) for (const b of await card.locator('#pdFound button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const pat = card.getByRole('button', { name: 'Pat Lee, pat@example.com' });
+    await pat.focus();
+    await page.keyboard.press('Enter');
+    await expect(card.locator('#pdFound p').first()).toHaveText('Pat Lee · pat@example.com · has a record here');
+    await expect(card.locator('#pdFound')).toBeFocused();   // the button that was pressed is gone: a keyboard goes on from the answer
+    await expect(card.locator('#pdSaid')).toHaveText('');
+    await card.getByRole('button', { name: 'Download what we keep' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded.' }).first()).toBeVisible();
+    expect(sent.filter((s) => s.method === 'POST').map((s) => [s.url, s.body])).toEqual([['/people/find', { phone: HOUSE }], ['/people/find', { contact: PAT_ID }], ['/people/data', { contact: PAT_ID }]]);
+  });
+
+  test('neither an address nor a number is asked for again; a number nothing was left with says so', async ({ page }) => {
+    const sent = await settingsWith(page);
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData'), box = card.getByLabel('Their email address or phone number'), said = card.locator('#pdSaid'), look = card.getByRole('button', { name: 'Look them up' });
+    for (const typed of ['', 'Dana', '555-01', 'dana@']) {
+      await box.fill(typed); await look.click();
+      await expect(said).toHaveText('Type the email address or phone number they use, like name@example.com or (818) 555-0142.');
+      await expect(box).toHaveAttribute('aria-invalid', 'true');
+    }
+    expect(sent.filter((s) => s.method === 'POST')).toEqual([]);
+    await box.fill('+1 626 555 0199'); await look.click();
+    await expect(said).toHaveText('Nothing is kept about (626) 555-0199 here.');
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+    await box.fill('555-0199'); await look.click();
+    await expect(said).toHaveText('Nothing is kept about 555-0199 here. Try the whole number, with its area code.');
   });
 
   test('every erase is listed, dated, by whom, never who; Erase again shows each person found, ticked, and asks for the word erase', async ({ page }) => {

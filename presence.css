@@ -525,6 +525,7 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .sd-form input[type=date],.sd-form input[type=time]{border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--sheet);font-family:var(--sans);font-size:13px;color:var(--ink);padding:var(--dds-s1,4px) 6px}
 .sd-form input[type=time]:disabled{color:var(--dds-faint)}
 .sd-msg{margin:0 0 var(--dds-s2,8px);font-size:12.5px;color:var(--clay)}
+.sd-msg.sd-info{color:var(--ink)}
 .sd-btns{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:560px){.biz-card{padding:var(--dds-s4,16px) var(--dds-s4,16px) var(--dds-s1,4px)}.biz-row3{grid-template-columns:1fr 1fr}.biz-row3 .field:first-child{grid-column:1/-1}.biz-seg{grid-template-columns:1fr}}
 .ver-live{display:inline-block;margin-left:var(--dds-s2,8px);padding:1px 8px;border-radius:999px;background:var(--hair);color:var(--ink-2);font-size:12px;font-weight:600;vertical-align:1px}
@@ -2956,6 +2957,8 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-k{color:var(--ink-2)}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
+.si-add{display:grid;gap:6px;margin:12px 0}.si-add .si-row{margin-top:0}.si-add label{font-size:13px;font-weight:600}.si-add .hint{margin:0}.si-add .hint:empty{display:none}   /* builder item 878: a page of the old website, by its address */
+@media (pointer:coarse){.si-row input[type=text],.si-row .pillbtn{height:44px}.si-row input[type=text]{font-size:16px}}   /* under 16, an iPhone zooms in on a press */
 .si-all{align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 
 /* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline

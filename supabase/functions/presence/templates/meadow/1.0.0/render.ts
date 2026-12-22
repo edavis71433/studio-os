@@ -83,7 +83,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px}
 table.hours caption{text-align:left;font-weight:700;margin-bottom:10px;font-size:1.05rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
 :root{--field-radius:14px}form.card input,form.card textarea{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}

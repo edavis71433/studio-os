@@ -1,7 +1,8 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
-import { mountCanvas, draftVersion, PAGE_HTML, BLOCKS, SECTIONS, META } from './helpers/editor';
+import { mountCanvas, draftVersion, pageMenu, PAGE_HTML, BLOCKS, SECTIONS, META } from './helpers/editor';
+import { describeChanges } from '../../supabase/functions/presence/lib/diff.ts';
 
 // The small slips of Dec 21 2026, in the editor and Files: builder items 854 and 858. Every name here is invented.
 
@@ -123,6 +124,21 @@ test.describe('builder 854: Replace in Files, and its undo, stay on the file', (
     await expect(panel).toContainText('It kept the old file’s name and description. If it shows something else now, change them here.');
     await expect.poll(() => marked(page)).toEqual([id(9)]);
     expect(s.names).toEqual([]);
+  });
+
+  test('a camera’s name takes the place of nothing, and says less than the old one', async ({ page }) => {
+    const s = await open(page, file(2, 'Front window'));
+    await replaceWith(page, 'IMG_4021.png');
+    const panel = page.locator('#panel');
+    await expect.poll(() => marked(page)).toEqual([id(9)]);
+    await expect(panel.locator('.ptitle')).toHaveText('Front window');
+    await expect(panel.locator('#f-alt')).toHaveValue('Front window');
+    await expect(panel).toContainText('It kept the old file’s name and description. If it shows something else now, change them here.');
+    expect([s.uploads[0].alt_text, s.names]).toEqual(['Front window', []]);
+    // what phones and cameras call a photo, and names that only look a little like it
+    const camera = (names: string[]) => page.evaluate((l) => l.filter((n) => (0, eval)('cameraName')(n)), names);
+    const THEIRS = ['IMG_4021', 'IMG_E4021', 'IMG-20261221-WA0001', 'DSC_0042', 'DSC00042', 'PXL_20261221_101010', 'Screenshot 2026-12-21 at 9.41.00 AM', '20261221_101010', 'image', 'FullSizeRender', '3F2504E0-4F89-11D3-9A0C-0305E82C3301'];
+    expect(await camera([...THEIRS, 'Front window', 'Photo of the front window', 'Imagine', 'Picture frames', 'Images for spring', 'logo-v2'])).toEqual(THEIRS);
   });
 });
 
@@ -258,6 +274,13 @@ test.describe('builder 854: Layers calls a section by its heading', () => {
     await page.evaluate(() => (window as any).closeTrayPanel());
     expect(await page.evaluate(() => [0, 1, 2].map((i) => (window as any).dcBlockName(i)))).toEqual(['Our story', 'Text box', 'Come and see us']);
   });
+  test('and so do the ones under "Not on the page now"', async ({ page }) => {
+    const gone = { show_until: '2020-12-25T23:59:59.999Z' }, blocks = [...BLOCKS, { type: 'richtext', title: 'Our story', body: 'We began in 2011.', ...gone }, { type: 'richtext', body: 'No heading here.', ...gone }, { type: 'stack', items: [{ kind: 'heading', text: 'Come and see us' }], ...gone }];
+    await mountCanvas(page, { settings: { blocks, section_meta: META } });
+    await page.evaluate(() => (window as any).openTrayPanel('contents'));
+    await expect(page.locator('#designTreeList')).toContainText('Not on the page now');
+    await expect(page.locator('#designTreeList .dc-tree-row.off .dc-tree-name')).toHaveText(['Our story', 'Text box', 'Come and see us']);
+  });
 });
 
 test.describe('builder 854: a Table of contents has Show on', () => {
@@ -326,6 +349,31 @@ test.describe('builder 858: a page never published', () => {
     await expect(tab('page:our-team')).toHaveText('Not live yet');
     await expect(tab('page:prices')).toHaveText('1 change waiting');
     await expect(tab('about')).toHaveText('Published');
+  });
+
+  test('a private page says so in all three places, and nothing on it waits to go live', async ({ page }) => {
+    const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
+    const rota = { slug: 'rota', title: 'Rota', access: 'private', blocks: [{ type: 'title', title: 'Rota' }] }, prices = { slug: 'prices', title: 'Prices', access: 'private', blocks: [{ type: 'title', title: 'Prices' }] };
+    let changes: Block[] = [];
+    await mountCanvas(page, { settings: { blocks: BLOCKS, section_meta: META, pages: [rota, prices] }, beforeGoto: async (p) => {
+      await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
+      await p.route('**/functions/v1/presence/changes**', (r) => fulfil(r, { count: changes.length, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes }));
+    } });
+    // one made and kept private, and one that is live and was made private since
+    changes = [{ section: 'site', sentence: 'New page “Rota”, kept private.', page: 'rota', kept: true }, { section: 'site', sentence: '“Prices” comes off your live site and stays private.', page: 'prices' }];
+    await page.evaluate(() => (0, eval)('scheduleChangesRefresh()'));
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 2 changes');
+    const row = (name: string) => page.locator('#pagesCard .pc-row').filter({ has: page.locator('.pp-name', { hasText: new RegExp(`^${name}$`) }) });
+    await page.locator('#dcPageSwitch').click();
+    await expect(row('Rota').locator('.hb-chip')).toHaveText(['Private']);
+    await expect(row('Prices').locator('.hb-chip')).toHaveText(['Private', '1 change']);
+    await row('Rota').locator('.pc-open').click();
+    await expect(page.locator('#dcPageCount')).toHaveText('Private');
+    await page.evaluate(() => (window as any).go('pages'));
+    const tab = (key: string) => page.locator(`#pagesList .hb-row[data-page="${key}"] .hb-chip`);
+    await expect(tab('page:rota')).toHaveText('Private');
+    await expect(tab('page:rota')).toHaveAttribute('title', 'Kept off your live site');
+    await expect(tab('page:prices')).toHaveText('1 change waiting');
   });
 });
 
@@ -483,6 +531,53 @@ test.describe('builder 859: Book a visit’s cards follow their services', () =>
     expect(puts.length).toBe(1);
   });
 
+  // the review of PR 739: the booking form of a service the list hides keeps its own name and price, so its card does
+  test('hidden on the list, a service’s card says what its booking form says, and it follows once shown again', async ({ page }) => {
+    const { cards, writes } = await mountVisit(page, { offers: [{ ...offer('o1', 'Leak repair', '$95', 0), is_visible: false }] });
+    const row = page.locator('[data-offering="o1"]'), open = async () => { await go(page, 'offerings'); if (!(await row.locator('.editor').count())) await row.locator('.dish').click(); };
+    await open();
+    await row.locator('[data-k="name"]').fill('Leak fixing');
+    await row.locator('[data-k="price_text"]').fill('$105');
+    await row.locator('[data-act="save"]').click();
+    await expect(row.locator('.dish')).toContainText('Leak fixing');
+    await settled(page);
+    expect(writes(), 'renamed and re-priced while hidden: the card stays').toBe(0);
+    await go(page, 'bookings');
+    await service(page, 0, { 'Price (optional)': '110' });
+    await expect(page.getByText('Saved. ' + SAYS)).toBeVisible();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+    const ready = await page.evaluate(async () => { const made = [{ type: 'cards', id: 'bookable', cards: [] as any[] }]; await (0, eval)('dcFillBookable')(made); return made[0].cards; });
+    expect(ready[0], 'and so does a Book a visit page added now').toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+    await open();
+    await row.locator('[data-act="vis"]').click();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak fixing', text: '1 hour · $105' });
+    await open();
+    await row.locator('[data-act="vis"]').click();
+    await expect.poll(() => cards()?.[0]).toEqual({ heading: 'Leak repair', text: '1 hour · $110' });
+  });
+
+  test('a card with its name but other words is said, in Bookings and on the list', async ({ page }) => {
+    const LOOK = 'Its card on “Book a visit” says something else. Look there.', { writes } = await mountVisit(page, { cards: [{ heading: 'Leak repair', text: '45 minutes · $95' }] });
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '120' });
+    await expect(page.getByText('Saved. ' + LOOK)).toBeVisible();
+    await go(page, 'offerings');
+    await page.locator('[data-offering="o1"] .dish').click();
+    await page.locator('[data-offering="o1"] [data-k="price_text"]').fill('$105');
+    await page.locator('[data-offering="o1"] [data-act="save"]').click();
+    await expect(page.getByText(LOOK, { exact: true })).toBeVisible();
+    await settled(page);
+    expect(writes()).toBe(0);
+  });
+
+  test('a card in a section the studio locked: a client is told who can change it', async ({ page }) => {
+    await mountVisit(page);
+    await page.route('**/functions/v1/presence/settings**', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"section_locked","message":"Your studio locked “What you can book”."}' }) : r.fallback()));
+    await go(page, 'bookings');
+    await service(page, 0, { 'Duration (minutes)': '90' });
+    await expect(page.getByText('Saved. Its card on “Book a visit” still says the old words. Your studio locked a section there. Ask them to change it.')).toBeVisible();
+  });
+
   test('a health practice’s site never shows these cards, so nothing is written and nothing is promised', async ({ page }) => {
     const { writes } = await mountVisit(page, { settings: { health_practice: true } });
     await go(page, 'bookings');
@@ -490,5 +585,59 @@ test.describe('builder 859: Book a visit’s cards follow their services', () =>
     await expect(page.locator('.dds-toast, .toast').getByText('Saved', { exact: true })).toBeVisible();
     await settled(page);
     expect(writes()).toBe(0);
+  });
+});
+
+test.describe('builder 889: what is done to a page’s place waits on the publish list, with the button', () => {
+  const LIVE = { site: { id: 's1', edition: 'presence', status: 'ready', template_slug: 'business-classic', template_version: 1, netlify_site_id: 'abc' }, live: { is_live: true, published: true }, identity: { business_name: 'Fern Hill Gardens' }, location: {} };
+  const PAGES: Block[] = [{ slug: 'our-promise', title: 'Our promise', blocks: [] }, { slug: 'lost', title: 'Lost', blocks: [] }];
+  // the server's own list, read against the site as it opened
+  async function site(page: Page) {
+    const draft: Block = { blocks: BLOCKS, pages: PAGES }, live = structuredClone(draft);
+    const content = (settings: Block) => ({ identity: { business_name: 'Fern Hill Gardens' }, settings }) as any;
+    await mountCanvas(page, { settings: { ...draft, section_meta: META }, beforeGoto: async (p) => {
+      await p.route(/\/functions\/v1\/presence\/site(\?|$)/, (r) => fulfil(r, LIVE));
+      await p.route('**/functions/v1/presence/settings**', (r) => { if (r.request().method() === 'PUT') Object.assign(draft, r.request().postDataJSON()); return r.fallback(); });
+      await p.route('**/functions/v1/presence/pages/refs**', (r) => fulfil(r, {}));
+      await p.route('**/functions/v1/presence/pages/duplicate', (r) => { draft.pages = [...draft.pages, { ...draft.pages[1], slug: 'lost-copy', title: 'Lost copy' }]; return fulfil(r, { slug: 'lost-copy', title: 'Lost copy', pages: draft.pages }); });
+      await p.route('**/functions/v1/presence/changes**', (r) => { const { count, changes } = describeChanges(content(structuredClone(draft)), content(structuredClone(live))); return fulfil(r, { count, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes }); });
+    } });
+  }
+  const waits = async (page: Page, sentence: string) => {
+    await expect(page.locator('#btnPublish')).toHaveText('Publish 1 change');   // by itself, with nothing else pressed
+    await page.locator('#dcBtnPublish').click();
+    await expect(page.locator('#ritualWrap .jrow')).toHaveText([new RegExp(sentence)]);
+    await expect(page.locator('#ritActions').getByRole('button', { name: 'Publish this change' })).toBeVisible();
+  };
+  const pane = async (page: Page, id: string) => { await page.locator('#dcPageSwitch').click(); await page.locator(id).click(); };
+
+  test('hidden from the menu, from the page’s own menu', async ({ page }) => {
+    await site(page);
+    await pageMenu(page, 'Our promise', 'Hide from menu');
+    await expect(page.locator('.dds-toast, .toast').getByText('Hidden from the menu. It still opens by its link. Publish to apply.')).toBeVisible();
+    await waits(page, '“Our promise” is hidden from your menu\\.');
+  });
+  test('picked to stand in for the privacy page', async ({ page }) => {
+    await site(page);
+    await pane(page, '#pcLegal');
+    await page.locator('#pcLegalSeg-privacy').getByRole('button', { name: 'One of my pages' }).click();
+    await waits(page, '“Our promise” takes the place of your privacy page\\.');
+  });
+  test('picked for the links that lead nowhere', async ({ page }) => {
+    await site(page);
+    await pane(page, '#pcNotFound');
+    await page.locator('.pc-nf-seg button', { hasText: 'One of my pages' }).click();
+    await waits(page, '“Our promise” shows when someone opens an address that isn’t there\\.');
+  });
+  // the page's other menu items end in the same words, "publish", and lit nothing either
+  for (const [item, more, sentence] of [
+    ['Rename', async (p: Page) => { await p.locator('dialog[open] input').fill('What we promise'); await p.locator('dialog[open]').getByRole('button', { name: 'Next' }).click(); await p.locator('dialog[open]').getByRole('button', { name: 'Save' }).click(); }, 'What we promise'],
+    ['Duplicate page', null, 'New page: “Lost copy”\\.'],
+    ['Delete page', (p: Page) => p.locator('dialog[open]').getByRole('button', { name: 'Delete page' }).click(), 'The page “Our promise” is removed\\.'],
+  ] as const) test(`${item} lights it too`, async ({ page }) => {
+    await site(page);
+    await pageMenu(page, 'Our promise', item);
+    if (more) await more(page);
+    await waits(page, sentence);
   });
 });

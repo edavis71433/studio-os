@@ -28,23 +28,33 @@ export const PAGE_TITLE_MAX = 80;       // a page's title as the site keeps it (
 
 export type ImportKind = 'page' | 'post' | 'skip' | 'home';
 // archives, tags, carts and sign-ins are not pages of their own; neither are files
-const SKIP = /^\/(?:tag|tags|category|categories|author|search|cart|checkout|account|login|signin|sign-in|my-account|feed|wp-json|wp-admin|wp-content|amp|s|store\/p\b)(?:\/|$)|\/(?:feed|amp)\/?$|\/page\/\d+\/?$|\.(?:xml|json|pdf|jpe?g|png|gif|webp|svg|zip|txt)$/i;
+const SKIP = /^\/(?:tag|tags|category|categories|author|search|cart|checkout|account|login|signin|sign-in|my-account|feed|wp-json|wp-admin|wp-login\.php|wp-content|cdn-cgi|amp|s|store\/p\b)(?:\/|$)|\/(?:feed|amp)\/?$|\/page\/\d+\/?$|\.(?:xml|json|pdf|jpe?g|png|gif|webp|svg|zip|txt|docx?|xlsx?|pptx?|mp[34]|mov|ics|rss|css|js)$/i;
 const POSTY = /^\/(?:blog|post|posts|news|articles?|journal|updates|stories|insights)\/[^/]+|^\/\d{4}\/\d{1,2}\/(?:\d{1,2}\/)?[^/]+/i;
 // item 617: the old home page, under the names builders give it ("/", Squarespace's "/home", "/index.html")
-const HOME = /^\/(?:home|index\.(?:html?|php)|home\.html?)?\/?$/i;
+const HOME = /^\/(?:home|index\.(?:html?|php)|home\.html?|default\.(?:html?|aspx?))?\/?$/i;
+// builder item 878: a hand-made or a plain WordPress site names its pages after the "?" (/index.php?page=about, /?page_id=12)
+const SCRIPT = /\.(?:php|aspx?|cfm|cgi|jsp|pl)$/i, NAMES_PAGE = /(?:^|&)(?:p|pg|pid|id|page|page_?id|section|content)=[^&]/i;
+/** An old address as the import keeps it: its path, and what follows the "?" only where that names the page. Such a page
+ *  came in as the old home page before item 878; words that only count visits (utm_source) make no page. Pure. */
+export function oldAddress(path: string): string {
+  const s = String(path || '').split('#')[0], at = s.indexOf('?'), p = (at < 0 ? s : s.slice(0, at)) || '/';
+  if (at < 0 || !(HOME.test(p) || SCRIPT.test(p))) return p;
+  const q = s.slice(at + 1).split('&').filter((x) => x && !/^(?:utm_|[a-z]*clid=)/i.test(x)).join('&');
+  return NAMES_PAGE.test(q) ? `${p}?${q}` : p;
+}
 
 /** Is an old address a page, a post, the home page, or something to leave (an archive, a file)?
  *  `listName` is the sitemap file it came from, when it says (WordPress's post-sitemap.xml). Pure. */
 export function classifyOldAddress(path: string, listName = ''): ImportKind {
-  const p = String(path || '').split('?')[0].split('#')[0] || '/';
-  if (HOME.test(p)) return 'home';
+  const at = oldAddress(path), p = at.split('?')[0];
+  if (HOME.test(at)) return 'home';
   if (SKIP.test(p)) return 'skip';
   if (/post|blog|article|news/i.test(listName) && !/page/i.test(listName)) return 'post';
   if (POSTY.test(p)) return 'post';
   return 'page';
 }
 /** Is this old address the home page? Pure. */
-export function isOldHome(path: string): boolean { return HOME.test(String(path || '').split('?')[0].split('#')[0] || '/'); }
+export function isOldHome(path: string): boolean { return HOME.test(oldAddress(path)); }
 
 // ── reading an old page ───────────────────────────────────────────────────────────────────
 /** One piece of an old page, in reading order. `a` is a line that is all one link (a button);
@@ -117,6 +127,31 @@ export function linkAddress(raw: string, base: string): string {
   if (/^tel:\+?[\d\-().\s]+$/i.test(v)) return v.replace(/\s+/g, '');
   if (/^#/.test(v)) return '';
   try { const u = new URL(v, base); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; }
+}
+
+/** Builder item 878: the pages an old home page links to on its own website (with or without www), for an old site with no
+ *  page list: its menu's first, then the rest of the page's, since a hand-made menu can be a plain row of links or a
+ *  picture with places to press. Whole addresses, each once; the home page itself, under any of its names, isn't one. Pure. */
+export function homePageLinks(html: string, url: string): string[] {
+  const menu: string[] = [], rest: string[] = [];
+  let base = url, unread = '', inMenu = 0;
+  for (const m of String(html || '').slice(0, 2_000_000).matchAll(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g)) {
+    if (!m[2]) continue;
+    const close = m[1] === '/', tag = m[2].toLowerCase();
+    if (unread) { if (close && tag === unread) unread = ''; continue; }   // a link written inside a script is not on the page
+    if (/^(?:script|style|template|noscript)$/.test(tag)) { if (!close) unread = tag; }
+    else if (tag === 'nav' || tag === 'header') inMenu = Math.max(0, inMenu + (close ? -1 : 1));
+    else if (tag === 'base') base = linkAddress(attrOf(m[0], 'href'), url) || base;
+    else if (!close && (tag === 'a' || tag === 'area')) (inMenu ? menu : rest).push(attrOf(m[0], 'href'));
+  }
+  const out = new Map<string, string>();
+  for (const href of [...menu, ...rest]) {
+    const to = linkAddress(href, base);
+    if (!to || hostOf(to) !== hostOf(url)) continue;
+    const u = new URL(to), at = oldAddress(u.pathname + u.search), key = knownKey(at);
+    if (!HOME.test(at) && !out.has(key)) out.set(key, u.origin + at);
+  }
+  return [...out.values()];
 }
 
 /** The main part of a page: <main>, else <article>, else the page's body. Pure. */
@@ -670,21 +705,24 @@ export function linkHere(href: string, oldHost: string, known: ReadonlyMap<strin
   if (/^mailto:|^tel:/i.test(h)) return h;
   let u: URL; try { u = new URL(h); } catch { return null; }
   if (hostOf(u.href) !== String(oldHost || '').toLowerCase().replace(/^www\./, '')) return u.protocol === 'https:' ? u.href : null;
-  return pathHere(u.pathname, known) || `https://${u.host}${u.pathname}`;
+  return pathHere(u.pathname + u.search, known) || `https://${u.host}${oldAddress(u.pathname + u.search)}`;
 }
 /** The page here for one of the old site's addresses: Home for its home page, the built-in page
  *  for its About or Contact page (its words wait in "about-old-site" until they're moved), the
  *  brought-in page when it is here. Null when it isn't here (yet). Pure. */
 export function pathHere(path: string, known: ReadonlyMap<string, string>): string | null {
   const p = knownKey(path);
-  if (p === '/' || isOldHome(p)) return '/';
+  if (isOldHome(p)) return '/';
   const parts = p.split('/').filter(Boolean);
   if (parts.length === 1 && BUILT_IN.has(parts[0])) return `/${parts[0]}/`;
   const slug = known.get(p);
   return slug ? `/${slug}/` : null;
 }
-/** An old address, as `known` keeps it: lower case, no last "/". Pure. */
-export const knownKey = (path: string) => String(path || '').split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase() || '/';
+/** An old address, as `known` keeps it: lower case, no last "/", and the "?" part that names a page as written. Pure. */
+export function knownKey(path: string): string {
+  const s = oldAddress(path), at = s.indexOf('?');
+  return ((at < 0 ? s : s.slice(0, at)).replace(/\/+$/, '').toLowerCase() || '/') + (at < 0 ? '' : s.slice(at));
+}
 
 /** The links in pages already brought in that pointed at an old address now here, pointed at its
  *  page here instead (`known` as for linkHere). Returns the pages, changed only where a link
@@ -701,7 +739,7 @@ export function relinkPages<T>(pages: T[], oldHost: string, known: ReadonlyMap<s
       if (typeof x === 'string' && (k === 'url' || k === 'link')) {
         let u: URL | null = null; try { u = /^https:\/\//i.test(x) ? new URL(x) : null; } catch { u = null; }
         if (u && hostOf(u.href) === host) {
-          const to = pathHere(u.pathname, known);
+          const to = pathHere(u.pathname + u.search, known);
           if (to && to !== x) { o[k] = to; ch = true; moved++; }
         }
       } else if (x && typeof x === 'object') { const y = fix(x, depth + 1); if (y !== x) { o[k] = y; ch = true; } }
