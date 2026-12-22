@@ -65,13 +65,13 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
 // ── 3. the evidence engine keeps one row a day ──
 {
   const src = read(`${P}/evidence/engine.ts`);
-  ok('engine: the day’s health is kept after the run is finished, best-effort', /await recordHealthDay\(site, runId, items, new Date\(\)\.toISOString\(\)\)\.catch\(\(\) => \{\}\);\n\s+return \{ ok: true/.test(src));
-  ok('engine: one row per site and day, the last run of the day winning', /presence_health_days\?on_conflict=site_id,day/.test(src) && /resolution=merge-duplicates/.test(src) && /day: nowIso\.slice\(0, 10\)/.test(src));
+  ok('engine: the day’s health is kept after the run is finished, best-effort', /await recordHealthDay\(site, runId, items, new Date\(\)\.toISOString\(\), siteZone\(input\.draft\.locations\)\)\.catch\(\(\) => \{\}\);\n\s+return \{ ok: true/.test(src));
+  ok('engine: one row per site and day, the last run of the day winning', /presence_health_days\?on_conflict=site_id,day/.test(src) && /resolution=merge-duplicates/.test(src));   // on the site's own day: business_days_735_test.mjs
   const calls = [];
   globalThis.fetch = async (url, init = {}) => { calls.push({ url: String(url), init }); return new Response(null, { status: 201 }); };
   const { recordHealthDay } = await import(`${P}/evidence/engine.ts`);
   const site = { id: 's1', client_id: 'c1', status: 'ready', last_published_at: '2026-10-01T00:00:00Z', template_slug: 't', template_version: '1', custom_domain: null, netlify_site_id: null, edition: 'presence' };
-  const wrote = await recordHealthDay(site, 'run-1', [{ type: 'seo.noindex', severity: 'warning', fingerprint: 's1|seo.noindex|/' }], '2026-11-11T10:00:00.000Z');
+  const wrote = await recordHealthDay(site, 'run-1', [{ type: 'seo.noindex', severity: 'warning', fingerprint: 's1|seo.noindex|/' }], '2026-11-11T10:00:00.000Z', 'America/Los_Angeles');
   const body = JSON.parse(calls[0].init.body);
   ok('engine: published once means live, so hidden pages count', wrote && body.warning === 1 && body.score === 96 && body.day === '2026-11-11' && body.run_id === 'run-1');
   const migration = read('../../supabase/migrations/0170_site_numbers.sql'), pack = read('../../docs/presence/APPLY-0170-prod.sql');
@@ -87,7 +87,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, import.meta.url));
   eq('months: on Nov 11 it is October against September', N.monthsCompared('2026-11-11T10:00:00Z'), { month: '2026-10', prior: '2026-09', label: 'October', priorLabel: 'September', sinceIso: '2026-09-01T00:00:00.000Z' });
   eq('months: in January it reaches back over the year', N.monthsCompared('2027-01-02T00:00:00Z').month + ' ' + N.monthsCompared('2027-01-02T00:00:00Z').prior, '2026-12 2026-11');
   const d = N.healthDays('2026-11-11T23:59:00Z');
-  eq('health days: today, then yesterday', d.current, ['2026-11-11', '2026-11-10']);
+  eq('health days: today, then yesterday; tomorrow first, which a clock ahead of London is on (builder item 735)', d.current, ['2026-11-12', '2026-11-11', '2026-11-10']);
   eq('health days: 30 days back first, then out to 26 and 34', [d.then[0], d.then.length, d.then.includes('2026-10-08'), d.then.includes('2026-10-16')], ['2026-10-12', 9, true, true]);
 }
 
