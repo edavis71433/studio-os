@@ -108,7 +108,8 @@ test('a header put back as the live site has it says so, in place of “publish 
   await page.locator('#stylesSeg [data-stab="looks"]').click();
   // a message is up for 3.2 seconds and the draft is read after 1.2: here it stays longer, so a slow test machine sees both
   await page.evaluate(() => { const wait = window.setTimeout; window.setTimeout = ((f: () => void, ms?: number) => wait(f, ms === 3200 ? 20_000 : ms)) as typeof window.setTimeout; });
-  const header = (name: string) => page.locator('#designCard').getByRole('button', { name, exact: true }), said = (words: string) => page.locator('.dds-toast').filter({ hasText: words });
+  const row = page.locator('#designCard [data-stab="looks"]').filter({ hasText: /^Header/ });   // "Text size" has a Standard too
+  const header = (name: string) => row.getByRole('button', { name, exact: true }), said = (words: string) => page.locator('.dds-toast').filter({ hasText: words });
   await header('Centered').click();
   await expect(said('Header: Centered — publish to apply')).toBeVisible();
   await settled(page);   // read by now
