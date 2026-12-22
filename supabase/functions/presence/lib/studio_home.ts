@@ -15,7 +15,7 @@
 import { svc, asUser } from './db.ts';
 import { seatFilter } from './workspace.ts';
 import { UUID_LOWER_RE as UUID_RE } from './uuid.ts';
-import { lacksColumn, membershipsOf, STUDIO_ROLE_WORDS } from '../agency/auth.ts';
+import { lacksColumn, membershipsOf, studioMember, STUDIO_ROLE_WORDS } from '../agency/auth.ts';
 import type { AgencyMember, AgencyRole } from '../agency/auth.ts';
 import { json } from '../../_shared/http.ts';
 import { homeSeatRole } from './site_roles.ts';
@@ -145,6 +145,17 @@ export async function isStudioOwner(agencyId: string, who: { userId?: string | n
   const r = rowsOk(await svc(`presence_agency_members?agency_id=eq.${agencyId}&role=eq.owner&status=eq.active&${by}&select=id&limit=1`).catch(() => null));
   if (!r) return { ok: false };
   return { ok: true, yes: r.length > 0 };
+}
+
+/** Is the person asking on the team of the studio whose home THIS site is? Their membership there, or null: a seat
+ *  on the site alone (a bookkeeper's) is not the team, and neither is a place on some other studio's team, which is
+ *  all studioMember(principal) tells. The question lib/who_asks.ts asks before it gives a home seat. { ok: false }
+ *  when a read failed, never "not on it". (Review of sales item 199; builder 870.) */
+export async function teamSeatHere(site: { id: string; client_id?: string | null }, principal: { jwt?: string | null } | null | undefined): Promise<{ ok: true; seat: AgencyMember | null } | { ok: false }> {
+  const h = await studioHomeOf(site).catch(() => ({ ok: false as const }));
+  if (!h.ok) return { ok: false };
+  if (!h.studio) return { ok: true, seat: null };
+  try { return { ok: true, seat: await studioMember({ jwt: principal?.jwt, studioWant: h.studio.id }, { stopOnFail: true }) }; } catch { return { ok: false }; }
 }
 
 /** Builder 783b: the studio's home, as /agency/me?home=1 tells it: on record, else the guess when it is

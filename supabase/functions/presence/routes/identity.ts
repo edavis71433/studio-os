@@ -96,6 +96,11 @@ export async function handlePutIdentity(req: Request, db: SiteDb, site: SiteRow,
     provenance: 'human',
     fields: v.fields,
   });
+  // Builder item 905: the address the emails about to-dos go to was changed, so the line that they couldn't be sent goes
+  if (v.fields.includes('email') && site.client_id) {
+    const { clearNoticePrefix, todoMailPeriodPrefix } = await import('../lib/notice.ts');
+    await clearNoticePrefix(String(site.client_id), 'reminder_email_failed', todoMailPeriodPrefix(site.id));
+  }
 
   return json({ data: w.json[0] }, 200, cors);
 }

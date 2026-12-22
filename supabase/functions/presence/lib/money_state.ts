@@ -94,7 +94,13 @@ export function moneyBuckets(list: MoneyRow[] | null | undefined, todayYmd: stri
 export const SENT_INVOICE_FILTER = 'or=(stripe_url.not.is.null,first_sent_at.not.is.null,link_gen.gt.0,processing_since.not.is.null)';
 export function invoiceNotSent(i: { status?: unknown; stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown } | null | undefined): boolean {
   if (!i || String(i.status || 'open') !== 'open') return false;
-  return !i.stripe_url && !i.first_sent_at && !(Number(i.link_gen) > 0) && !i.processing_since;
+  return !invoiceWentOut(i);
+}
+/** Did this invoice ever go to the client, whatever its status is now? Sales item 376: whoever clears a pay link or
+ *  makes a fresh one asks this first. Recording part of an invoice nobody had sent made it a link, and everything that
+ *  goes by the link (Resend, Remind now, "awaiting payment", the reminders) then took it for sent. Pure. */
+export function invoiceWentOut(i: { stripe_url?: unknown; first_sent_at?: unknown; link_gen?: unknown; processing_since?: unknown }): boolean {
+  return !!(i.stripe_url || i.first_sent_at || Number(i.link_gen) > 0 || i.processing_since);
 }
 /** Builder item 818: the one sentence about such an invoice, on Home, Plan my week, the bell and the Inbox. Home
  *  said "send your invoice: $2,600, written but not sent yet", Plan my week "an invoice to send" and the Inbox

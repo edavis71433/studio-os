@@ -85,11 +85,13 @@ ok('A0: the teardown scan sees the known clears', ['site_down', 'connection_expi
 // 3) THE RULE. A cleared kind's period must carry a TIME BUCKET (a recurring
 // condition can recur), unless the period is a justified per-EVENT id — an id
 // minted once per occurrence, so a new occurrence gets a new key by itself.
-const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(/;
+const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(|todoMailPeriod\(/;
 const TERMINAL_OK = [
   // marker in the period expr → why once-per-key is HONEST for it
   { kind: 'invoice_void_paid', marker: 'trashBillingPeriod(', why: 'trashbill:<client>:<day it went to the Trash> (Dec 13 2026 review, L07 #2) — one line per move to the Trash whose card Stripe kept charging; Stripe taking the pause, or Restore, takes it down, and a later move gets a new key' },
+  { kind: 'pack_looked', marker: 'packLookedPeriod(', why: 'pack:<prospect> (sales item 253) — only the FIRST look asks for the studio, once per prospect by design; later looks are the count on the prospect’s own row, and it is cleared only when the prospect is taken off the list' },
   { kind: 'publish_failed', marker: 'pub:', why: 'each publish attempt has its own pubId — a new failure is a new event id' },
+  { kind: 'update_held', marker: 'updateHeldPeriod(', why: 'update:<id>[:late] (builder item 905) — one line per update; one held again is told again on the same row (raiseNoticeAgain, below), and sending, canceling or deleting it, or an address for its foot, takes the line down' },
   { kind: 'site_published', marker: 'pub:', why: 'pub:<publish id> (builder item 459) — one report per publish; the next publish takes the older one down and has its own id' },
   { kind: 'publish_failed', marker: 'sched:', why: 'sched:<row id> (builder item 249) — one row per scheduled publish set aside because a newer version went live; the row is canceled, a terminal state, and scheduling again mints a new row id' },
   { kind: 'domain_expiry', marker: 'domainExpiryPeriod(', why: 'exp:<domain>:<expiry date>:<rung> (builder list item 133) — each rung of ONE expiry is said once; a renewal moves the date, so the next expiry gets new keys and the ladder starts again' },
@@ -122,6 +124,8 @@ const TERMINAL_OK = [
   { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
+  { kind: 'deal_followup', marker: 'offowner:', why: 'offowner:<hand-over id> (sales item 408) — a hand-over is accepted once; who came off the customer with it is said once, and another hand-over has its own id' },
+  { kind: 'deal_followup', marker: 'oldowner:', why: 'oldowner:<hand-over id> (builder 907) — a hand-over is accepted once; when its old owner can\'t be taken off the customer the studio is told once, and another hand-over has its own id' },
   { kind: 'deal_signed', marker: 'estimate:', why: 'estimate:<deal>:<estimate> — an estimate is approved once; turning THAT estimate into a proposal or an invoice is terminal, and a new estimate mints a new id' },
   // sales item 179: an Extra work estimate to price (one per change request) and its approval (one per estimate)
   { kind: 'deal_followup', marker: 'extrawork:', why: 'extrawork:<approval> — a change request beyond the included rounds is answered once; a new request mints a new id' },
@@ -168,7 +172,8 @@ for (const t of TERMINAL_OK) {
 
 // sales item 371: raiseNoticeAgain tells every time it is called, so it may only be called where a guarded status flip
 // lets one request through. A new call site needs that guard, and a line here saying which one it is.
-const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' }];
+const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' },
+  { file: 'broadcast.ts', marker: 'updateHeldPeriod(', why: 'holdBroadcast, only when the write from sending to draft returned the row' }];   // builder item 905
 {
   const again = FILES.flatMap(({ path: file, src }) => [...src.matchAll(/raiseNoticeAgain\(\{/g)].map((m) => ({ file, call: src.slice(m.index, m.index + 300) })));
   ok('A3: every raiseNoticeAgain call site is one listed here with its guard', again.length === AGAIN_OK.length && again.every((c) => AGAIN_OK.some((a) => c.file.endsWith(a.file) && c.call.includes(a.marker))), JSON.stringify(again.map((c) => [c.file, c.call.slice(0, 80)])));
