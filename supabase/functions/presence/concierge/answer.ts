@@ -92,7 +92,7 @@ const FIX_PLACE: Record<string, { section: string; label: string; steps: string 
   rec_public_freshness: { section: 'business', label: 'Open Business', steps: 'Confirm hours and menu are still right; even a small true update counts.' },
   rec_search_snippets: { section: 'business', label: 'Open Business', steps: 'Your description and tagline shape what searchers see under your name.' },
   rec_accessibility_content: { section: 'media', label: 'Open Photographs', steps: 'Each photograph can carry a one-sentence description; the ones missing words are easy to spot.' },
-  rec_media_quality: { section: 'media', label: 'Open Photographs', steps: 'Swap the heavy photographs for lighter ones, and give picture-less menu items a photo.' },
+  rec_media_quality: { section: 'media', label: 'Open Photographs', steps: 'A photo that’s heavy to load can be cropped shorter, or swapped for another. A menu item with no picture can have one.' },
   rec_conversion_paths: { section: 'business', label: 'Open Business', steps: 'The reservation and ordering links live on the Business page.' },
   rec_content_depth: { section: 'faqs', label: 'Open Questions', steps: 'Start with the one question customers ask most — one honest answer is plenty.' },
   // L3.2 — optimization tasks the customer owns (their knowledge / their content)

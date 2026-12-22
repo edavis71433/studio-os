@@ -6,6 +6,8 @@
 // - it waits for the browser check on the commit it deploys, and stops unless it
 //   passed (the real step runs here against a stand-in `gh`, so no network);
 // - deploy and rollback both cover every function, and rollback smoke-tests the Free Tools.
+// Where a step reads GitHub's list of runs, it runs here against github_runs.mjs, which answers as GitHub does.
+import { aRun, githubRuns } from './github_runs.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
@@ -153,7 +155,7 @@ if (hasJq && FILTER) {
     const { code, stdout } = await p.output();
     return code === 0 ? new TextDecoder().decode(stdout).trim() : `jq exit ${code}`;
   };
-  const wr = (status, conclusion = null) => ({ status, conclusion });
+  const wr = (status, conclusion = null) => ({ status, conclusion, event: 'push' });
   ok('the turn filter is found', !!TURN);
   ok('the turn filter reads a run waiting its turn', await jqTurn({ workflow_runs: [wr('pending')] }) === 'waiting' && await jqTurn({ workflow_runs: [wr('queued')] }) === 'waiting' && await jqTurn({ workflow_runs: [wr('waiting')] }) === 'waiting');
   ok('…a run a newer merge replaced', await jqTurn({ workflow_runs: [wr('completed', 'cancelled')] }) === 'replaced');
@@ -441,40 +443,111 @@ const WHICH = ROLLBACK.match(/id: which\n[\s\S]*?run: \|\n((?: {10}.*\n|\n)+)/)?
 ok('the rollback\'s choice of commit is found', !!WHICH);
 const wdir = await Deno.makeTempDir({ prefix: 'rollback-which-test-' });
 await Deno.writeTextFile(`${wdir}/which.sh`, WHICH || 'exit 9');
-await Deno.writeTextFile(`${wdir}/gh`, `#!/bin/bash
-echo "$*" >> "${wdir}/calls"
-case "$*" in *deploy.yml/runs*) cat "${wdir}/release" ;; *rollback.yml/runs*) cat "${wdir}/undone" ;; esac
-`);
-await Deno.chmod(`${wdir}/gh`, 0o755);
-async function which(asked, release, undone) {
-  await Deno.writeTextFile(`${wdir}/release`, release); await Deno.writeTextFile(`${wdir}/undone`, undone);
-  await Deno.writeTextFile(`${wdir}/out`, ''); await Deno.remove(`${wdir}/calls`).catch(() => {});
+const github = await githubRuns(wdir);
+const NEWEST = 'a'.repeat(40), LIVE = 'd'.repeat(40), PRIOR = 'c'.repeat(40), OLDER = 'b'.repeat(40), OTHER_COMMIT = 'e'.repeat(40);
+const shipped = (head_sha, at, over = {}) => aRun(at, { head_sha, ...over });
+async function which(asked, releases = [], undos = [], world = {}) {
+  await github.holds({ runs: { 'deploy.yml': releases, 'rollback.yml': undos }, main: [NEWEST, LIVE, PRIOR, OLDER], ...world });
+  await Deno.writeTextFile(`${wdir}/out`, '');
   const { code, stdout } = await new Deno.Command('bash', {
     args: ['-e', `${wdir}/which.sh`], stdout: 'piped', stderr: 'null', clearEnv: true,
     env: { PATH: `${wdir}:${Deno.env.get('PATH')}`, GH_TOKEN: 't', REPO: 'owner/repo', ASKED: asked, GITHUB_OUTPUT: `${wdir}/out` },
   }).output();
-  return { code, log: new TextDecoder().decode(stdout), out: (await Deno.readTextFile(`${wdir}/out`)).trim(), calls: (await Deno.readTextFile(`${wdir}/calls`).catch(() => '')).trim() };
+  return { code, log: new TextDecoder().decode(stdout), out: (await Deno.readTextFile(`${wdir}/out`)).trim(), calls: github.asked() };
 }
-const LIVE = 'd'.repeat(40);
-let w = await which('abc1234', '', '');
-ok('a commit given by hand is used as it is, asking GitHub nothing', w.code === 0 && w.out === 'ref=abc1234' && !w.calls);
-w = await which('live', `${LIVE} 2026-11-22T16:33:00Z`, '2026-11-20T10:00:00Z');
+let w = await which('abc1234');
+ok('a commit given by hand is used as it is, asking GitHub nothing', w.code === 0 && w.out === 'ref=abc1234' && !w.calls.length);
+w = await which('live', [shipped(LIVE, '2026-11-22T16:33:00Z')], [aRun('2026-11-20T10:00:00Z')]);
 ok('live: the commit the last green release shipped', w.code === 0 && w.out === `ref=${LIVE}` && w.log.includes('live is dddddddd'), w.log.trim());
-w = await which('live', `${LIVE} 2026-11-22T16:33:00Z`, '2026-11-22T17:00:00Z');
+w = await which('live', [shipped(LIVE, '2026-11-22T16:33:00Z')], [aRun('2026-11-22T17:00:00Z')]);
 ok('live, when a rollback went out after that release: refuses and asks for the commit', w.code === 1 && w.log.includes('A rollback went out after the last release') && !w.out);
-w = await which('live', ' ', '');
+w = await which('live');
 ok('live, with no green release to read: refuses', w.code === 1 && w.log.includes('No green release was found'));
 // builder item 509: `before` puts back the release before the last one (a release run again on the same commit isn't it)
-const PRIOR = 'c'.repeat(40), OLDER = 'b'.repeat(40);
-w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${LIVE} 2026-12-06T16:40:00Z\n${PRIOR} 2026-12-06T15:10:00Z\n${OLDER} 2026-12-06T09:10:00Z`, '2026-11-30T23:00:00Z');
+w = await which('before', [shipped(LIVE, '2026-12-06T18:30:00Z'), shipped(LIVE, '2026-12-06T16:40:00Z'), shipped(PRIOR, '2026-12-06T15:10:00Z'), shipped(OLDER, '2026-12-06T09:10:00Z')], [aRun('2026-11-30T23:00:00Z')]);
 ok('before: the newest green release that shipped another commit', w.code === 0 && w.out === `ref=${PRIOR}` && w.log.includes('before is cccccccc') && w.log.includes('live is dddddddd'), w.log.trim());
-w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${LIVE} 2026-12-06T16:40:00Z`, '');
+w = await which('before', [shipped(LIVE, '2026-12-06T18:30:00Z'), shipped(LIVE, '2026-12-06T16:40:00Z')]);
 ok('before, when every green release shipped the same commit: refuses and asks for the commit', w.code === 1 && w.log.includes('No green release before the last one') && !w.out);
-w = await which('before', `${LIVE} 2026-12-06T18:30:00Z\n${PRIOR} 2026-12-06T15:10:00Z`, '2026-12-06T19:00:00Z');
+w = await which('before', [shipped(LIVE, '2026-12-06T18:30:00Z'), shipped(PRIOR, '2026-12-06T15:10:00Z')], [aRun('2026-12-06T19:00:00Z')]);
 ok('before, when a rollback went out after the last release: refuses and asks for the commit', w.code === 1 && w.log.includes('A rollback went out after the last release') && w.log.includes('instead of before') && !w.out);
+// `live` and `before` read main's own releases, started by hand, whatever else the list holds
+const beside = (from) => Array.from({ length: 40 }, (_, i) => shipped(OTHER_COMMIT, new Date(Date.parse(from) + i * 60000).toISOString(), i % 2 ? { head_branch: 'try-it' } : { event: 'pull_request' }));
+const LAST = shipped(LIVE, '2026-12-06T18:30:00Z'), FIRST = shipped(PRIOR, '2026-12-06T15:10:00Z');
+w = await which('live', [...beside('2026-12-06T19:00:00Z'), LAST, FIRST]);
+ok('live: main\'s own release, under forty newer green runs of another branch or another event', w.code === 0 && w.out === `ref=${LIVE}`, w.log.trim() || w.out);
+w = await which('before', [LAST, ...beside('2026-12-06T16:00:00Z'), FIRST]);
+ok('before: main\'s own release before that, with forty such runs between the two', w.code === 0 && w.out === `ref=${PRIOR}` && w.log.includes('live is dddddddd'), w.log.trim() || w.out);
+// an undo is one that was started by hand, whichever branch it says
+const notByHand = beside('2026-12-06T19:00:00Z').map((r) => ({ ...r, event: 'pull_request' }));
+w = await which('live', [LAST], notByHand);
+ok('…a run of another event isn\'t read as an undo', w.code === 0 && w.out === `ref=${LIVE}`, w.log.trim());
+for (const [n, over] of [['main\'s own', {}], ['one that names another branch', { head_branch: 'try-it' }]]) {
+  const undos = [...notByHand, aRun('2026-12-06T18:45:00Z', over), aRun('2026-12-06T10:00:00Z')], after = 'A rollback went out after the last release';
+  w = await which('live', [LAST, FIRST], undos); const b = await which('before', [LAST, FIRST], undos);
+  ok(`…an undo started by hand after the last release, ${n}: live and before both ask for the commit`, w.code === 1 && !w.out && w.log.includes(after) && b.code === 1 && !b.out && b.log.includes(after), `${w.code} ${w.log.trim()} | ${b.code} ${b.log.trim()}`);
+}
+w = await which('live', [LAST], [], { silent: ['rollback.yml'] });
+ok('…when GitHub doesn\'t answer about the undos, it asks for the commit', w.code === 1 && !w.out && w.log.includes('Give the commit instead of live'), w.log.trim() || w.out);
+// a rollback starts from main and nowhere else, before anything is read
+{
+  const first = ROLLBACK.slice(ROLLBACK.indexOf('\n    steps:\n')).split(/\n {6}(?=- )/)[1] || '';
+  const body = (first.match(/\n {8}run: \|\n((?: {10}.*(?:\n|$)|\n)+)/)?.[1] || 'exit 9').replace(/^ {10}/gm, ''), holds = [...first.matchAll(/^ {10}(\w+): (\$\{\{ .+ \}\})$/gm)].map((m) => `${m[1]}=${m[2]}`).join();
+  const from = async (REF) => { const o = await new Deno.Command('bash', { args: ['-ec', body], stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: Deno.env.get('PATH'), REF } }).output(); return `${o.code} ${new TextDecoder().decode(o.stdout).trim()}`.trim(); };
+  const said = []; for (const ref of ['refs/heads/try-it', 'refs/tags/main', 'refs/heads/not/main', 'refs/heads/main']) said.push(await from(ref));
+  ok('the rollback\'s first step stops a run from another branch or from a tag called main, holding nothing but where it runs', holds === 'REF=${{ github.ref }}' && said.slice(0, 3).every((x) => x === '1 ::error title=Rollback::Run this from main. Nothing was done.') && said[3] === '0', `${holds} | ${said.join(' | ')}`);
+}
+// and the commit it picks is on main: GitHub is asked how main stands to it
+w = await which('live', [LAST, FIRST], [], { main: [LIVE, PRIOR, OLDER] });
+ok('live, when that commit is main\'s newest: put back', w.code === 0 && w.out === `ref=${LIVE}` && w.calls.some((c) => c.includes(`/compare/${LIVE}...main`)), w.log.trim());
+for (const [n, world] of [['main has gone another way', { elsewhere: { [LIVE]: 'diverged', [PRIOR]: 'diverged' } }], ['main is behind it', { elsewhere: { [LIVE]: 'behind', [PRIOR]: 'behind' } }], ['GitHub doesn\'t know it', {}], ['GitHub doesn\'t answer about it', { main: [NEWEST, LIVE, PRIOR], silent: [`/compare/${LIVE}`, `/compare/${PRIOR}`] }]]) {
+  w = await which('live', [LAST, FIRST], [], { main: [NEWEST, OLDER], ...world });
+  const b = await which('before', [LAST, FIRST], [], { main: [NEWEST, LIVE, OLDER], ...world });
+  ok(`live and before put back a commit that is on main; when ${n}, both ask for the commit instead`, w.code === 1 && !w.out && w.log.includes('::error title=Rollback::No green release was found to put back. Give the commit instead of live.')
+    && b.code === 1 && !b.out && /^::error title=Rollback::No green release (before the last one )?was found to put back\. Give the commit instead of before\.$/m.test(b.log), `${w.code} ${w.log.trim()} | ${b.code} ${b.log.trim()}`);
+}
+w = await which('before', [LAST, FIRST], [], { main: [NEWEST, LIVE, OLDER], elsewhere: { [PRIOR]: 'diverged' } });
+ok('before, when only the commit it would put back isn\'t on main: asks for the commit', w.code === 1 && !w.out && w.log.includes('No green release before the last one was found to put back. Give the commit instead of before.'), w.log.trim() || w.out);
+w = await which('before', [LAST, FIRST], [], { main: [NEWEST, PRIOR, OLDER], elsewhere: { [LIVE]: 'diverged' } });
+ok('before, when the last release\'s own commit isn\'t on main: asks too, since that release says what comes before it', w.code === 1 && !w.out && w.log.includes('Give the commit instead of before'), w.log.trim() || w.out);
 ok('the run sheet names before beside live', read('docs/RUN-SHEET.md').includes('`ref` may be `before`'));
 ok('the rollback checks out the commit it chose', ROLLBACK.includes('ref: ${{ steps.which.outputs.ref }}') && /ASKED: \$\{\{ github\.event\.inputs\.ref \}\}/.test(ROLLBACK));
 await Deno.remove(wdir, { recursive: true });
+
+// ── What a release itself reads from those lists: main's own runs ────────────
+{
+  const ldir = await Deno.makeTempDir({ prefix: 'release-lists-test-' }), hub = await githubRuns(ldir), out = (b) => new TextDecoder().decode(b);
+  const stepOf = (name) => (DEPLOY.match(new RegExp(`- name: ${name}\\n[\\s\\S]*?run: \\|\\n((?: {10}.*\\n|\\n)+)`))?.[1] || 'exit 9').replace(/^ {10}/gm, '');
+  const runs = async (body, env, cwd = ldir) => {
+    await Deno.writeTextFile(`${ldir}/step.sh`, body); await Deno.writeTextFile(`${ldir}/summary`, '');
+    const o = await new Deno.Command('bash', { args: ['-e', `${ldir}/step.sh`], cwd, stdout: 'piped', stderr: 'null', clearEnv: true,
+      env: { PATH: `${ldir}:${Deno.env.get('PATH')}`, HOME: ldir, GIT_CONFIG_NOSYSTEM: '1', GH_TOKEN: 't', REPO: 'owner/repo', GITHUB_STEP_SUMMARY: `${ldir}/summary`, ...env } }).output();
+    return { code: o.code, log: out(o.stdout), summary: Deno.readTextFileSync(`${ldir}/summary`) };
+  };
+  // the cost line counts today's releases. GitHub's `date` can read a day out of a time and a Mac's can't, so this one answers for both
+  const day = `${ldir}/date`; await Deno.writeTextFile(day, '#!/bin/bash\n[ "$1" != -d ] || { echo "${2:0:10}"; exit 0; }\necho 2026-12-22\n'); await Deno.chmod(day, 0o755);
+  await hub.holds({ runs: { 'deploy.yml': [aRun('2026-12-22T17:00:00Z', { id: 900, status: 'in_progress', conclusion: null }), aRun('2026-12-22T16:00:00Z', { head_branch: 'try-it' }), aRun('2026-12-22T15:00:00Z', { event: 'pull_request' }), aRun('2026-12-22T14:00:00Z'), aRun('2026-12-22T13:00:00Z', { conclusion: 'failure' }), aRun('2026-12-21T14:00:00Z')] } });
+  let l = await runs(stepOf('Releases today and their hosting credits'), { RUN_ID: '900', CREDITS_PER_RELEASE: '15' });
+  ok('the cost line counts main\'s own releases today: the one before this and this one', l.code === 0 && l.log.includes('Release 2 today (2026-12-22, Pacific): about 30 hosting credits') && !l.log.includes('::warning') && l.summary.includes('Release 2 today'), l.log.trim());
+  await Deno.remove(day);   // the real clock from here on
+  // what a release carries is counted from main's own last release
+  const repo = `${ldir}/repo`; await Deno.mkdir(repo);
+  const git = async (...args) => out((await new Deno.Command('git', { args: ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], cwd: repo, stdout: 'piped', stderr: 'null', clearEnv: true, env: { PATH: Deno.env.get('PATH'), HOME: ldir, GIT_CONFIG_NOSYSTEM: '1' } }).output()).stdout).trim();
+  await git('init', '--quiet'); const commits = [];
+  for (const m of ['one', 'two', 'three', 'four']) { await git('commit', '--quiet', '--allow-empty', '-m', m); commits.push(await git('rev-parse', 'HEAD')); }
+  await hub.holds({ runs: { 'deploy.yml': [aRun('2026-12-22T16:00:00Z', { head_sha: commits[2], head_branch: 'try-it' }), aRun('2026-12-22T15:00:00Z', { head_sha: commits[1], event: 'pull_request' }), aRun('2026-12-22T14:00:00Z', { head_sha: commits[0] })] } });
+  l = await runs(stepOf('What this release carries'), { SHA: commits[3] }, repo);
+  ok('the summary counts the commits since main\'s own last release', l.code === 0 && l.summary.includes(`This release: ${commits[3].slice(0, 8)}, 3 commit(s) since the last release (${commits[0].slice(0, 8)})`) && ['four', 'three', 'two'].every((m) => l.summary.includes(`- ${m}\n`)), l.summary.trim());
+  // the browser gate, before this commit's own browser run has started a check: is that run waiting its turn, or replaced?
+  const turnOf = async (...list) => {
+    await hub.holds({ runs: { 'e2e.yml': list.map((r, i) => aRun(`2026-12-22T1${i}:00:00Z`, { head_sha: 'abc123', ...r })) }, answers: { '/check-runs': { check_runs: [] }, '/actions/artifacts': { artifacts: [] }, '/git/commits/': { tree: { sha: 'f'.repeat(40) } } } });
+    return (await runs(GATE || 'exit 9', { SHA: 'abc123', POLL_SECONDS: '0', START_MINUTES: '0', WAIT_MINUTES: '0' })).log;
+  };
+  const waiting = { status: 'queued', conclusion: null }, cancelled = { conclusion: 'cancelled' }, aside = [{ head_branch: 'try-it' }, { event: 'pull_request' }];
+  for (const event of ['push', 'schedule', 'workflow_dispatch']) ok(`main's own browser run on this commit counts, started by ${event}`, (await turnOf({ event, ...waiting })).includes('waiting its turn') && (await turnOf({ event, ...cancelled })).includes('A newer merge replaced'));
+  for (const what of [waiting, cancelled]) { const log = await turnOf(...aside.map((a) => ({ ...a, ...what }))); ok(`…another branch's or another event's ${what.conclusion || what.status} run on the same commit isn't it`, log.includes('No browser check started on this commit') && !/waiting its turn|replaced/.test(log), log.trim()); }
+  const log = await turnOf({ event: 'push', ...waiting }, { event: 'pull_request', ...cancelled }); ok('…and doesn\'t hide it', log.includes('waiting its turn') && !log.includes('replaced'), log.trim());
+  await Deno.remove(ldir, { recursive: true });
+}
 
 // ── Every function, deployed and rolled back ─────────────────────────────────
 const FUNCTIONS = new URL('supabase/functions/', ROOT);

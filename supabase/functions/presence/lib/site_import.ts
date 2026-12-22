@@ -239,6 +239,13 @@ export function cutWords(s: string, max: number): string {
   const cut = t.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/[\s,;:–—-]+$/, '');
   return cut.length >= max / 2 ? cut : t.slice(0, max);
 }
+/** A post's picture is often given the post's own headline for words, or "Featured image for …": a title, not what the
+ *  photo shows (builder item 776). A product's photo may well be what its page is called, so this is for posts. Pure. */
+export function onlyTheHeadline(alt: string, p: Pick<OldPage, 'title' | 'seoTitle'>): boolean {
+  const bare = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const says = alt.trim().replace(/^(?:featured|header|cover)\s+(?:image|photo|picture)\b(?:\s+(?:for|of)\b)?[\s:]*/i, '');
+  return [p.title, p.seoTitle, p.seoTitle.split(/\s+[|·•–—-]\s+/)[0]].some((t) => bare(t) === bare(says) || bare(t) === bare(cutWords(says, PAGE_TITLE_MAX)));
+}
 
 // ── turning them into this site's own ─────────────────────────────────────────────────────
 const slugify = (s: string, max: number) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/g, '');

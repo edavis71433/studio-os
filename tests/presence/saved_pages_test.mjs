@@ -279,6 +279,15 @@ const settingsOf = (id) => T.presence_settings.find((s) => s.site_id === id);
   }
 }
 
+// ═══ builder item 776: whose words a photo has travels with it, since the change log that says so doesn't ═══
+{
+  reset(); Object.assign(T.presence_media[0], { collection: 'stock', metadata: { stock_id: '1' } });
+  await agency(asMember(), 'POST', '/agency/pages', { site_id: SALON, slug: 'salon-services', name: 'With a stock photo', purpose: 'sell' });
+  const r = await land(BISTRO, { saved_id: T.presence_saved_pages.find((x) => x.name === 'With a stock photo').id, title: 'Services' });
+  const there = Object.fromEntries(T.presence_media.filter((m) => m.site_id === BISTRO).map((m) => [m.alt_text, m.metadata.words_were ?? null]));
+  eq('a stock photographer’s caption is still one on the site the page is added to; a person’s words are theirs', [r.status, there], [201, { 'A haircut': 'stock', Colour: null }]);
+}
+
 const failed = results.filter((r) => !r).length;
 console.log(`\n════ SAVED PAGES: ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);
 if (failed) Deno.exit(1);

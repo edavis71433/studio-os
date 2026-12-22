@@ -52,12 +52,12 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
       enquiry(uuid('2', 1), 'john_doe@example.com'), enquiry(uuid('2', 2), 'JOHN_DOE@example.com'),
       enquiry(uuid('2', 3), 'johnxdoe@example.com'),                 // another person, whom the underscore also matches
       enquiry(uuid('2', 4), 'jd@work.example'),                      // under their other address
-      enquiry(uuid('2', 5), '', '555-123-4567'),                     // a phone number and no email: theirs
+      enquiry(uuid('2', 5), '', '555-123-4567', { name: 'John Doe' }),   // a phone number and no email, signed: theirs, though the neighbour below has the number too
       enquiry(uuid('2', 6), '', '555-999-4567'),                     // the same last four, another number: not theirs
       enquiry(uuid('2', 7), 'neighbour@example.com', '5551234567'),  // their number, but someone else's email: not theirs
     ],
     presence_deleted_rows: [{ id: uuid('3', 1), site_id: SITE, kind: 'enquiry', row_id: uuid('2', 9), row: { email: 'john_doe@example.com' }, files: [] }, { id: uuid('3', 2), site_id: SITE, kind: 'enquiry', row_id: uuid('2', 8), row: { email: 'johnxdoe@example.com' }, files: [] }],
-    presence_appointments: [{ id: uuid('4', 1), site_id: SITE, contact_id: null, customer_email: 'john_doe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 2), site_id: SITE, contact_id: null, customer_email: 'johnxdoe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 3), site_id: SITE, contact_id: null, customer_email: '', customer_phone: '+1 555 123 4567', note: '' }],
+    presence_appointments: [{ id: uuid('4', 1), site_id: SITE, contact_id: null, customer_email: 'john_doe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 2), site_id: SITE, contact_id: null, customer_email: 'johnxdoe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 3), site_id: SITE, contact_id: null, customer_name: 'John Doe', customer_email: '', customer_phone: '+1 555 123 4567', note: '' }],
     presence_reviews: [{ id: uuid('5', 1), site_id: SITE, contact_id: null, reviewer_email: 'john_doe@example.com' }, { id: uuid('5', 2), site_id: SITE, contact_id: null, reviewer_email: 'johnxdoe@example.com' }],
     presence_sent_emails: [{ id: uuid('6', 1), site_id: SITE, contact_id: C1, to_email: 'john_doe@example.com', subject: 'Your quote' }, { id: uuid('6', 2), site_id: SITE, contact_id: null, to_email: 'jd@work.example', subject: 'Following up' }, { id: uuid('6', 3), site_id: SITE, contact_id: C2, to_email: 'johnxdoe@example.com', subject: 'Theirs' }],
     presence_inbound_held: [{ id: uuid('7', 1), site_id: SITE, from_email: 'john_doe@example.com', subject: 'Hi', body: 'words' }, { id: uuid('7', 2), site_id: SITE, from_email: 'johnxdoe@example.com', subject: 'Hi', body: 'theirs' }],

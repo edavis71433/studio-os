@@ -38,6 +38,7 @@ import { rateAllow } from '../lib/ratelimit.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { SITE_OWN_PAGES } from '../lib/site_pages.ts';
+import { onlyTheHeadline } from '../lib/site_import.ts';   // builder item 776
 
 const UA = 'Mozilla/5.0 (compatible; StudioOS-Import/1.0; +https://davisdigitalstudio.com)';
 const PLAN_MAX = 300, PHOTO_BYTES = 10 * 1024 * 1024;
@@ -125,14 +126,17 @@ async function readCapped(r: Response, max: number): Promise<Uint8Array | null> 
 }
 
 /** One photo from the old site into Files. Null when it isn't a photo we take, or there's no room. */
-async function bringPhoto(siteId: string, src: string, alt: string, fromPage: string): Promise<string | null> {
+async function bringPhoto(siteId: string, src: string, alt: string, title: string, fromPage: string, headline: boolean): Promise<string | null> {
   try {
     const r = await guardedFetch(src, { headers: { 'User-Agent': UA, Accept: 'image/jpeg,image/png,image/webp;q=0.9' }, signal: AbortSignal.timeout(8000) });
     const mime = String(r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     if (!r.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(mime)) { await r.body?.cancel().catch(() => {}); return null; }
     const bytes = await readCapped(r, PHOTO_BYTES);
     if (!bytes || !bytes.length) return null;
-    const res = await importImage(siteId, bytes, mime, (alt && alt.length >= 3 ? alt : 'A photo from the old website').slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500) } });
+    // builder item 776: the old page's title is not what a photo shows, so one with only that still needs a description;
+    // what the old website itself said of it is one, unless it is only the post's headline
+    const own = alt.length >= 3, words = own ? alt : title.length >= 3 ? title : 'A photo from the old website';
+    const res = await importImage(siteId, bytes, mime, words.slice(0, 300), { collection: 'import', metadata: { source: 'old_site', from: src.slice(0, 500), page: fromPage.slice(0, 500), words_were: own && !headline ? 'described' : 'place' } });
     return 'error' in res ? null : String((res as { media_id?: string }).media_id || '') || null;
   } catch { return null; }
 }
@@ -195,7 +199,10 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       toFetch.push(src);
     }
     for (let i = 0; i < toFetch.length; i += 3) {
-      const got = await Promise.all(toFetch.slice(i, i + 3).map((src) => bringPhoto(site.id, src, read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || read.title, url)));
+      const got = await Promise.all(toFetch.slice(i, i + 3).map((src) => {
+        const alt = read.nodes.find((n) => n.kind === 'img' && n.src === src)?.alt || '';
+        return bringPhoto(site.id, src, alt, read.title || '', url, kind === 'post' && onlyTheHeadline(alt, read));
+      }));
       toFetch.slice(i, i + 3).forEach((src, j) => {
         const id = got[j];
         if (id) { ids.set(src, id); had.set(photoKey(src), id); photosNew++; room = { ...room, files: room.files - 1 }; } else photosLeftOut++;

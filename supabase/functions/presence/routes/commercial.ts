@@ -609,7 +609,9 @@ export function leadReplyHtml(body: string, original: string): string {
   const quoted = original ? `<p style="margin-top:18px;color:#6b6478;font-size:13px">You wrote:</p><blockquote style="margin:0;padding-left:12px;border-left:3px solid #e2dff0;color:#6b6478;font-size:13px">${esc(original).replace(/\n/g, '<br>')}</blockquote>` : '';
   return paras + quoted;
 }
-export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
+/** `followup` (sales item 210): the one Drafts for your OK sends. Like the automatic follow-ups it is an ask, not an answer, so it
+ *  carries the unsubscribe and an unsubscribe stops it. An answer somebody types in the Inbox always arrives. */
+export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result: SendResult = {}, followup = false) {
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const body = typeof b?.body === 'string' ? b.body.trim() : '';
@@ -627,10 +629,10 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   const brand = await loadEmailBrand(site.id);
   // Sales item 422: after a lost answer this said nothing went out, and the next press sent it again. Its key is the enquiry, its
   // words and how often those went before for sure, so the same reply sent again sends nothing more when the first one arrived
-  const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {}, had = leadReplies(fields), result: SendResult = {};
+  const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {}, had = leadReplies(fields);
   const words = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
   const key = `enqreply-${id}-${had.filter((r) => r.body === body && !r.unsure).length}-${words}-${tag(email)}`;
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id, result, key });
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result, key });
   const came = cameOf(sent, result), before = had.some((r) => r.unsure && r.body === body);
   if (came === 'unsure' || (before && came === 'not_now')) {
     // kept on the enquiry as it stands, which goes on waiting for an answer. When that can't be kept, the key still holds
