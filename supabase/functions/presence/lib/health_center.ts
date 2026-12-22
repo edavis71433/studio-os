@@ -5,7 +5,8 @@
 // per area. It reads what exists; it does not add a second monitoring system.
 // Pure: the /system/health route feeds it already-loaded counts.
 
-import { COPY_PAGE, NIGHTLY_PAGE, type GithubHealth } from '../ops/outside_copies.ts';   // builder item 754
+import { COPY_PAGE, NIGHTLY_PAGE } from './github_pages.ts';   // builder item 754
+import type { GithubHealth } from '../ops/outside_copies.ts';
 import { stockHealthWords } from './stock/health.ts';
 import { changesArea } from './schema_ledger.ts';
 import { hostPace, hostPaceWords, hostLevel, CREDITS_PER_PUBLISH, type HostCount, type CountWhy } from './host_credits.ts';   // builder items 358, 448 and 526: the credits left, the pace, the count, the level
@@ -35,11 +36,13 @@ export interface HealthCenterInputs {
   activeNotices: number;
   backupsVerified: boolean;   // owner confirms a restore drill was done
   /** builder item 754: the daily outside copy and the nightly full test run, as GitHub last told it
-   *  (ops/outside_copies.ts githubHealth). Left out, Backups says it isn't known and Nightly test run isn't shown. */
+   *  (ops/outside_copies.ts githubHealth). Left out, Backups says it isn't known and Nightly test run isn't shown;
+   *  null, when that file couldn't be loaded, both say they can't tell (builder item 761). */
   github?: GithubHealth | null;
   /** sales item 131: which kind of Stripe key Studio OS holds, from its prefix only
-   *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown. */
-  stripeKey?: { kind: 'restricted' | 'secret' | 'none' | 'other'; live: boolean | null };
+   *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown; null, when that file couldn't be loaded, it
+   *  says it can't tell (builder item 761). */
+  stripeKey?: { kind: 'restricted' | 'secret' | 'none' | 'other'; live: boolean | null } | null;
   /** item 263: whether the stock photo library answers (lib/stock/health.ts). Left out, the area isn't shown. */
   stock?: { configured: boolean; answered: boolean | null; status: number; provider: string } | null;
   /** builder list item 269: the host's plan as the host tells it; item 448: with the credits used
@@ -221,7 +224,7 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
         : k.live === false ? 'This is a test key, so real payments can’t be taken.'
         : k.kind === 'secret' ? 'Studio OS holds a full-power Stripe key. Swap it for a restricted key that can do only what Studio OS needs.'
         : 'A restricted key that can do only what Studio OS needs. Check its permissions to see each one.');
-  }
+  } else if (i.stripeKey === null) add('stripe_key', 'Stripe key', 'unknown', 'Can’t tell which kind of Stripe key is set: it couldn’t be read just now.');
 
   // stock photos (item 263): a refused key used to fail every search quietly
   if (i.stock !== undefined) {
@@ -289,6 +292,7 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
     `${copy ? copy.words : 'Whether the daily outside copy is up to date isn’t known here.'} ${i.backupsVerified ? 'A restore has been tried.' : 'A restore hasn’t been tried yet.'}`,
     copy?.state === 'attention' ? { href: COPY_PAGE, words: 'See the copies at GitHub' } : undefined);
   if (i.github) add('nightly', 'Nightly test run', i.github.nightly.state, i.github.nightly.words, i.github.nightly.state === 'attention' ? { href: NIGHTLY_PAGE, words: 'See the nightly runs at GitHub' } : undefined);
+  else if (i.github === null) add('nightly', 'Nightly test run', 'unknown', 'Can’t tell how the nightly test run went: it couldn’t be read just now.');
 
   const overall: AreaState = areas.some((a) => a.state === 'attention') ? 'attention' : 'ok';
   // builder item 526: a red area makes the page's banner red; `overall` stays 'attention' for every other reader

@@ -16,7 +16,7 @@
 // booking (the website's Bookings), each gone once it is on.
 import { TYPE_TITLES, HEADINGS, headingOf } from './health_score.ts';
 import { holidaySoon, localDay } from './holidays.ts';
-import { WEBSITE_SWITCHES, WAITING_WORDS, listWords, type Waiting } from './kit_setup.ts';
+import { WEBSITE_SWITCHES, WAITING_WORDS, listWords, type Waiting } from './setup_waiting.ts';
 
 export const DO_NEXT_SHOWN = 8;
 export const DONE_HIDES_DAYS = 30;
