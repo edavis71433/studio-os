@@ -4380,6 +4380,8 @@ async function loadBookings(again) {
 // Builder item 969 (F837): a press changes its own row, where it stands, with the keyboard on it (booking-extras.js put).
 // Every Save and Confirm drew the whole page again from "Loading bookings…", which went back to the top.
 const bkPut = (how, ...x) => loadBookingExtras().then((m) => m.put[how](...x)).catch(() => loadBookings(true));
+// The keyboard goes to a button and the page goes with it: when a tall form closes, Safari stays at the page's foot with the button above the screen.
+const bkLand = (n) => { n.focus(); requestAnimationFrame(() => { const r = n.getBoundingClientRect(), mid = (r.top + r.bottom) / 2; if (mid < 64 || mid > innerHeight - 88) n.scrollIntoView({ block: "center" }); }); };
 const bkGiven = (r) => (r && r.data && r.data.appointment) || {};   // the booking as it stands now, in an answer
 // a refusal that says how the booking stands (somebody else was a moment before): its row says so too
 function bkTold(err, row) {
@@ -4672,7 +4674,7 @@ function bkServiceRow(t) {
   const edit = el("button", null, "Edit"); edit.style.cssText = BK_BTN;
   const del = el("button", null, "Remove"); del.dataset.needs = "delete"; del.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 631: Cancel puts the row back as it was, with Edit to press again
-  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) e.focus(); })));
+  edit.addEventListener("click", () => row.replaceWith(bkServiceForm(t, (f) => { const back = bkServiceRow(t); f.replaceWith(back); const e = back.querySelector("button"); if (e) bkLand(e); })));
   del.addEventListener("click", async () => {
     if (!(await askYes("Remove “" + t.name + "”? Existing appointments keep their details.", { ok: "Remove", danger: true }))) return;
     try { await api("DELETE", "/bookings/types/" + t.id); toast("Service removed"); bkPut("gone", t, row); }
@@ -4807,7 +4809,7 @@ function bkFromSite() {
     if (o.price_text) info.appendChild(el("div", "hint", o.price_text)).style.margin = "2px 0 0";
     const use = el("button", null, "Use this"); use.type = "button"; use.style.cssText = BK_BTN;
     use.setAttribute("aria-label", "Use " + o.name + " as a booking service");
-    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); use.focus(); }); f.dataset.of = o.id; row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
+    use.addEventListener("click", () => { const f = bkServiceForm(bkFromOffering(o), (box) => { box.replaceWith(row); bkLand(use); }); f.dataset.of = o.id; row.replaceWith(f); const d = f.querySelector('input[type="number"]'); if (d) { d.focus(); d.select(); } });
     row.append(info, use); box.appendChild(row);
   });
   return [box];
@@ -4816,7 +4818,7 @@ function bkServiceAdd() {
   const add = el("button", null, "＋ Add a service"); add.style.cssText = "background:none;border:none;color:var(--plum,#5b3fa0);font:inherit;font-weight:600;cursor:pointer;padding:4px 0";
   const holder = el("div");
   const close = () => { holder.innerHTML = ""; add.textContent = "＋ Add a service"; };
-  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); add.focus(); })); add.textContent = "Close"; } });
+  add.addEventListener("click", () => { if (holder.firstChild) close(); else { holder.appendChild(bkServiceForm(null, () => { close(); bkLand(add); })); add.textContent = "Close"; } });
   const box = el("div"); box.append(add, holder); return box;
 }
 // "2026-10-20T14:30" → "Tue, Oct 20 · 2:30 PM" (the row used to print the raw timestamp)

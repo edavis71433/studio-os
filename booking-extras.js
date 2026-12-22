@@ -371,7 +371,7 @@
         try {
           const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
           toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
-          close(); add.focus(); bkPut("appt", bkGiven(r));
+          close(); bkLand(add); bkPut("appt", bkGiven(r));
         } catch (err) { say.textContent = nice(err); save.disabled = false; }
       });
       holder.appendChild(f); type.focus();
@@ -413,7 +413,7 @@
   // answer doesn't say (an older server's), the lists are read again and the page stays up meanwhile. The rows are
   // presence-core.js's own (bkApptRow, bkServiceRow), and so is BK, what the page knows.
   const byId = (id) => document.getElementById(id);
-  const land = (row) => (row.querySelector(':scope > button, :scope > div > button, input') || row).focus();   // its Edit or first button, never a link among its words
+  const land = (row) => bkLand(row.querySelector(':scope > button, :scope > div > button, input') || row);   // its Edit or first button, never a link among its words
   const later = (x, t) => ((x.sort_order || 0) - (t.sort_order || 0) || String(x.name).localeCompare(String(t.name))) > 0;   // the server's order for services
   /** What hangs on which services there are: both empty lines, the site's own list, and adding a booking by hand. */
   function follow() {

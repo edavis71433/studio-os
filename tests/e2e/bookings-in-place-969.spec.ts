@@ -170,6 +170,7 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
       await press(page, form.getByRole('button', { name: 'Add service' }));
       await expect(form).toHaveCount(0);
       await expect(add).toBeFocused();
+      await expect(add).toBeInViewport({ ratio: 1 });   // Safari stayed at the page's foot when the tall form closed
     };
     await make('Lawn feed', '40');
     await expect(typeRow(page, 'Lawn feed')).toContainText('30 min · $40');
