@@ -15,6 +15,8 @@ import { customersOfDeals } from '../lib/customer_invoices.ts';   // sales item 
 import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
+import { studioZone } from '../lib/studio_clock.ts';
+import { todayIn } from '../lib/special_dates.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 /** Sales item 170: a customer's name printed twice when the business and the person were the
@@ -40,12 +42,16 @@ export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors:
  *  invoice and each retainer, so Invoices shows every bill in one place. Each is started, changed and stopped on
  *  its deal; Invoices lists them and links there. Ended ones are left out. null when a read fails. */
 export async function readRepeating(site: SiteRow): Promise<any[] | null> {
+  const zoneQ = studioZone(site.id).catch(() => '');
   const [rec, ret] = await Promise.all([
     svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status,taxed`, 'created_at'),
     svcPages(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&retainer=not.is.null&select=id,title,contact_id,converted_client_id,retainer`, 'created_at'),
   ]);
   if (!rec || !ret) return null;
   const live = ret.rows.filter((d: any) => d && d.retainer && typeof d.retainer === 'object' && ['pending', 'active', 'past_due'].includes(String(d.retainer.status || '')));
+  // builder item 735: a retainer's next charge is a moment, told as the studio's own day (its text is London's: a day late for one set up after 4 PM in Burbank)
+  const zone = await zoneQ;
+  for (const d of live) if (d.retainer.current_period_end) d.retainer = { ...d.retainer, current_period_end: todayIn(String(d.retainer.current_period_end), zone) };
   const dealIds = [...new Set(rec.rows.map((r: any) => String(r.deal_id || '')).filter((x: string) => UUID_RE.test(x)))].filter((id) => !live.some((d: any) => d.id === id));
   const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
   const more = (await Promise.all(chunk(dealIds).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();

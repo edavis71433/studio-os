@@ -76,7 +76,7 @@ const NOW = '2026-11-21T20:30:00.000Z';   // 12:30 pm in Burbank, Nov 21
   // the map grid scans in the last week of the month
   const g = normalizeGridSetting({ enabled: true, phrases: ['plumber'], place: { id: 'ChIJN1t_tDeuEmsRUsoyG83frY4', source: 'listing', confirmed_by: 'e', confirmed_at: '2026-10-01T00:00:00Z' }, month: '2026-10', last_result: { month: '2026-10', status: 'scanned', reason: null, at: '2026-10-26T00:00:00Z' } });
   ok('266: a client scanned before is not due mid-month', !!g.place && !gridDueNow(g, '2026-11-12T09:00:00.000Z'), JSON.stringify(g.place));
-  ok('266: …and is due from the 24th (seven days left in November)', gridDueNow(g, '2026-11-24T09:00:00.000Z') && !gridDueNow(g, '2026-11-23T23:00:00.000Z') && inLastWeek('2026-11-30T23:00:00.000Z') && inLastWeek('2026-02-22T00:00:00.000Z') && !inLastWeek('2026-02-21T23:00:00.000Z'));
+  ok('266: …and is due from the 24th (seven days left in November)', gridDueNow(g, '2026-11-24T09:00:00.000Z') && !gridDueNow(g, '2026-11-23T23:00:00.000Z') && inLastWeek('2026-11-30T23:00:00.000Z') && inLastWeek('2026-02-22T08:00:00.000Z') && !inLastWeek('2026-02-22T07:59:00.000Z'));   // from midnight in Burbank, not London (builder item 735)
   ok('266: a client never scanned is due at once', gridDueNow({ ...g, last_result: null }, '2026-11-12T09:00:00.000Z'));
   ok('266: a month already handled is never due', !gridDueNow({ ...g, month: '2026-11' }, '2026-11-26T09:00:00.000Z'));
   ok('266: the next scan day named is the start of the last week', nextScanDay('2026-11-12T09:00:00.000Z') === 'Nov 24' && nextScanDay('2026-11-26T09:00:00.000Z') === 'Dec 25' && nextScanDay('2026-02-10T00:00:00.000Z') === 'Feb 22');

@@ -274,9 +274,9 @@ export function factsFrom(i: {
         refunded_cents: Math.max(0, Math.round(Number(v.refunded_cents) || 0)), said_paid: said,
       };
     });
-    // the portal's retainer card says each day as the date part of what it is sent (client.html
-    // retainerCardHtml), so the facts say the same day; sales item 262: one set to end says when
-    const retDay = (v: unknown) => dayWords(String(v ?? '').slice(0, 10));
+    // the portal's retainer card says each as the reader's own day (client.html retainerCardHtml), so the
+    // facts say the same day (builder item 735: both cut London's); sales item 262: one set to end says when
+    const retDay = (v: unknown) => dayWords(v, tzo);
     if (!(i.billing as any).retainers_unread) retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
       name: words(r.name, 120) || 'Retainer', amount_cents: centsOf(r.amount), interval: r.interval === 'year' ? 'year' : 'month', status: statusWords(r.status).replace(/^past due$/, 'a payment didn’t go through'),
       next_charge: r.ends_at ? '' : retDay(r.next_charge), since: retDay(r.since), canceled_on: retDay(r.canceled_at),

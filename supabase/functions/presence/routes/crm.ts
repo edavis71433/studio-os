@@ -34,6 +34,8 @@ import { withSentEmails } from '../lib/record_files.ts';   // sales item 203
 import { cleanSearch, phoneDigits, phonePattern, phoneHas, snippet, arrangeResults, shortDate, invoiceNumberQuery, personFoundBy, LOGGED_WORD, type SearchResult } from '../lib/record_search.ts';
 import { cleanTag } from '../lib/contact_fields.ts';
 import { invoiceNo } from '../lib/invoice_no.ts';   // builder item 505: not the whole documents code, at every wake
+import { studioZone } from '../lib/studio_clock.ts';
+import { todayIn } from '../lib/special_dates.ts';
 import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: not the whole sales code, at every wake
 
 /** Sales item 395: a customer's deals by the one rule, the one that made them a customer first (the newest of those), else their newest. */
@@ -194,6 +196,9 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     const ids = [...new Set(ls.map((l: any) => String(l.customer_client_id || '')).filter(Boolean))];
     return ids.length ? read(`clients?id=in.(${ids.join(',')})&select=id,name,email&limit=200`) : [];
   });
+  // builder item 735 (review F522): the day beside a result is the studio's own; London's is tomorrow's from 4 PM in
+  // Burbank. When its clock can't be read the day is left out, never guessed
+  const zoneP = studioZone(String(S)).catch(() => null);
   // sales item 192: a whole tag ("restaurant"), as the list's tag filter reads one
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
   const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
@@ -226,6 +231,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   if (asked && failed === asked) return json({ error: 'read_failed', message: 'Search couldn’t load just now.' }, 502, cors);
   const results: SearchResult[] = [];
   const add = (r: SearchResult) => { results.push(r); };
+  const tz = await zoneP, onDay = (at: unknown) => tz === null ? '' : shortDate(todayIn(String(at ?? ''), tz));
   const dealHref = (id: unknown, tab = 'deal') => `/crm.html?deal=${id}&tab=${tab}`;
   // customers: the studio's bridged clients, matched by name/email in memory (≤200)
   const siteByClient: Record<string, string> = {};
@@ -262,14 +268,14 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   }
   for (const e of [...enquiries, ...phoneEnquiries.filter((e: any) => phoneHas(e.phone, phone))]) {
     const byPhone = phoneHas(e.phone, phone), inMsg = !hit(e.name) && !hit(e.email) && !byPhone && hit(e.message);
-    add({ kind: 'enquiry', group: 'enquiries', label: String(e.name || e.email || 'Someone'), ...(inMsg ? { snippet: quoteOf(snippet(e.message, q, 70)) } : {}), sub: [byPhone ? String(e.phone) : 'Enquiry', shortDate(e.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#enquiries?sel=lead:${e.id}` });
+    add({ kind: 'enquiry', group: 'enquiries', label: String(e.name || e.email || 'Someone'), ...(inMsg ? { snippet: quoteOf(snippet(e.message, q, 70)) } : {}), sub: [byPhone ? String(e.phone) : 'Enquiry', onDay(e.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#enquiries?sel=lead:${e.id}` });
   }
   for (const d of deals) {
     if (hit(d.title)) add({ kind: 'deal', group: 'deals', label: String(d.title || 'Deal'), sub: 'Deal' + (d.stage ? ' · ' + String(stageLabels[String(d.stage)] || d.stage) : ''), href: dealHref(d.id) });
     else if (hit(d.notes)) add({ kind: 'note', group: 'notes', label: quoteOf(snippet(d.notes, q, 80)), sub: `Note on ${String(d.title || 'a deal')}`, href: dealHref(d.id) });
   }
   for (const [list, kind, word] of [[proposals, 'proposal', 'Proposal'], [estimates, 'estimate', 'Estimate'], [agreements, 'agreement', 'Agreement']] as Array<[any[], string, string]>) {
-    for (const x of list) add({ kind, group: 'deals', label: String(x.title || word), sub: [word, DOC_WORD[kind][String(x.status)] || '', shortDate(x.created_at)].filter(Boolean).join(' · '), href: dealHref(x.deal_id) });
+    for (const x of list) add({ kind, group: 'deals', label: String(x.title || word), sub: [word, DOC_WORD[kind][String(x.status)] || '', onDay(x.created_at)].filter(Boolean).join(' · '), href: dealHref(x.deal_id) });
   }
   // the number on every invoice found (sales item 120): what the client reads off their copy; its cents when it
   // has any (sales item 343, L12 #14: $1,249.50 read "$1,250")
@@ -307,10 +313,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // item 85: a to-do for a person or a customer opens their record; one of your own, the To-dos page
   for (const t of dealTasks) add({ kind: 'todo', group: 'todos', label: String(t.title || 'To-do'), sub: todoSub(t, 'To-do'), href: t.deal_id ? dealHref(t.deal_id) : t.contact_id ? `/crm.html?contact=${t.contact_id}` : t.client_id ? `/crm.html?client_id=${t.client_id}` : '/todos.html' });
   for (const t of projectTasks) add({ kind: 'todo', group: 'todos', label: String(t.title || 'Task'), sub: todoSub(t, 'Project task'), href: `/crm.html?project=${t.project_id}&tab=delivery` });
-  for (const m of support) add({ kind: 'message', group: 'messages', label: hit(m.subject) ? String(m.subject) : quoteOf(snippet(m.body, q, 80)), sub: ['Support request', shortDate(m.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#support?sel=sup:${m.id}` });
-  for (const m of supportReplies) add({ kind: 'message', group: 'messages', label: quoteOf(snippet(m.body, q, 80)), sub: ['Support reply', shortDate(m.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#support?sel=sup:${m.request_id}` });
-  for (const m of projectMsgs) add({ kind: 'message', group: 'messages', label: quoteOf(snippet(m.body, q, 80)), sub: ['Project message', shortDate(m.created_at)].filter(Boolean).join(' · '), href: `/crm.html?project=${m.project_id}&tab=activity` });
-  for (const e of logged) { const d = e.detail || {}; add({ kind: 'note', group: 'notes', label: quoteOf(snippet(d.body, q, 80)), sub: [LOGGED_WORD[String(d.activity_kind)] || 'Note', shortDate(d.occurred_at || e.created_at)].filter(Boolean).join(' · '), href: dealHref(e.deal_id, 'activity') }); }
+  for (const m of support) add({ kind: 'message', group: 'messages', label: hit(m.subject) ? String(m.subject) : quoteOf(snippet(m.body, q, 80)), sub: ['Support request', onDay(m.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#support?sel=sup:${m.id}` });
+  for (const m of supportReplies) add({ kind: 'message', group: 'messages', label: quoteOf(snippet(m.body, q, 80)), sub: ['Support reply', onDay(m.created_at)].filter(Boolean).join(' · '), href: `/inbox.html#support?sel=sup:${m.request_id}` });
+  for (const m of projectMsgs) add({ kind: 'message', group: 'messages', label: quoteOf(snippet(m.body, q, 80)), sub: ['Project message', onDay(m.created_at)].filter(Boolean).join(' · '), href: `/crm.html?project=${m.project_id}&tab=activity` });
+  for (const e of logged) { const d = e.detail || {}; add({ kind: 'note', group: 'notes', label: quoteOf(snippet(d.body, q, 80)), sub: [LOGGED_WORD[String(d.activity_kind)] || 'Note', onDay(d.occurred_at || e.created_at)].filter(Boolean).join(' · '), href: dealHref(e.deal_id, 'activity') }); }
   // sales item 192: the logs on a person or a customer with no deal open their record's history, named
   if (personLogged.length) {
     const cids = [...new Set(personLogged.map((e: any) => String(e.contact_id || '')).filter((x) => UUID_RE.test(x)))];
@@ -326,7 +332,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
       // "Logged call with Cara", "Note on Cara", "Email you sent to Harbor Cafe"
       const sent = e.via === 'app' && e.kind === 'email', word = sent ? 'Email you sent' : LOGGED_WORD[String(e.kind)] || 'Note';
       const said2 = who ? `${word} ${sent ? 'to' : e.kind === 'note' ? 'on' : 'with'} ${who}` : word;
-      add({ kind: 'note', group: 'notes', label: quoteOf(snippet(said, q, 80)), sub: [said2, shortDate(e.occurred_at || e.created_at)].filter(Boolean).join(' · '),
+      add({ kind: 'note', group: 'notes', label: quoteOf(snippet(said, q, 80)), sub: [said2, onDay(e.occurred_at || e.created_at)].filter(Boolean).join(' · '),
         href: e.contact_id ? `/crm.html?contact=${e.contact_id}&tab=activity` : `/crm.html?client_id=${e.client_id}&tab=activity` });
     }
   }
@@ -507,7 +513,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       // the original website enquiry that started the relationship
       srcSub ? svc(`presence_form_submissions?id=eq.${srcSub}&site_id=eq.${AS}&select=id,form_kind,message,created_at&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
       // bookings with the studio (matched on the client's email identity)
-      ident.emails.length ? svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at&order=created_at.desc&limit=50`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
+      ident.emails.length ? svc(`presence_appointments?site_id=eq.${AS}&customer_email=in.(${em})&select=id,type_name,slot_start_local,slot_start,note,status,created_at,deposit_cents,deposit_state&order=created_at.desc&limit=50`).then(arr).catch(() => null) : Promise.resolve([] as any[]),
       // logged calls/emails/meetings + sent-document stamps (the deal quick-log).
       // ONE 200-row window feeds BOTH this conversation channel and
       // /crm/activity's system events — two windows would dedupe apart.
@@ -558,10 +564,11 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       items.push({ id: f.id, kind: 'client_file', from: 'client', project_id: f.project_id, subject: String(d.title || ''), media_id: d.media_id || null, body: '', created_at: f.created_at });
     }
     if (enquiry) items.push({ id: enquiry.id, kind: 'enquiry', from: 'client', subject: 'Website enquiry', body: String(enquiry.message || ''), created_at: enquiry.created_at });
+    // builder item 893: with how it went and what became of the deposit (loaded only for someone who booked)
+    const lineOf = bookings?.length ? (await import('../lib/booking_past.ts')).bookingLine : null;
     for (const a of [...(bookings || [])].reverse()) {
-      if (a.status === 'canceled') continue;
-      const when = String(a.slot_start_local || '').replace('T', ' ') || String(a.slot_start || '').slice(0, 16).replace('T', ' ');
-      items.push({ id: a.id, kind: 'booking', from: 'client', subject: `Booked: ${String(a.type_name || 'a call')}${when ? ` · ${when}` : ''}`, body: String(a.note || ''), created_at: a.created_at });
+      const subject = lineOf ? lineOf(a) : '';
+      if (subject) items.push({ id: a.id, kind: 'booking', from: 'client', subject, body: String(a.note || ''), created_at: a.created_at });
     }
     const dealEvents: any[] = [...(dealEventRows || [])].reverse();
     const SYS = ['proposal_sent', 'contract_sent', 'invoice_sent'];

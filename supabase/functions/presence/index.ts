@@ -1523,7 +1523,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
       if (m[2] === 'move') return handleOwnerBookingMove(req, site, m[1], principal, cors);   // builder item 544
       if (m[2] === 'confirm') return handleBookingConfirm(site, m[1], principal, cors);
       if (m[2] === 'cancel') return handleBookingCancel(req, site, m[1], principal, cors);
-      return handleBookingMark(site, m[1], m[2] as 'complete' | 'no_show', principal, cors);
+      return handleBookingMark(site, m[1], m[2] as 'complete' | 'no_show', principal, cors, req);
     }
   }
 
