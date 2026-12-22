@@ -7,8 +7,8 @@ export const MAP_CREDIT_HTML = 'Map © <a href="https://www.openstreetmap.org/co
 /** The address, one line, as it is looked up and kept (case and spaces don't make a new map). Pure. */
 export const mapKey = (address: string) => String(address || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 300);
 
-/** The note kept for the map drawn of an address (a reserved row, RESERVED_NAMES.placeMap). */
-export interface PlaceMapNote { address: string; media_id?: string; lat?: number; lon?: number; drawn_at?: string; failed_at?: string; reason?: string; drawing_at?: string }
+/** The note kept for the map drawn of an address (a reserved row, RESERVED_NAMES.placeMap). `tries`: how many times in a row it failed for that reason, when more than once. */
+export interface PlaceMapNote { address: string; media_id?: string; lat?: number; lon?: number; drawn_at?: string; failed_at?: string; reason?: string; tries?: number; drawing_at?: string }
 export type PlaceMapLoc = { address_line1?: string | null; address_line2?: string | null; city?: string | null; region?: string | null; postal_code?: string | null; country?: string | null; goes_to_customers?: boolean | null } | null | undefined;
 
 /** The address the map is drawn on: the main location's street, town, region and postcode; ''

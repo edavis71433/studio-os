@@ -60,14 +60,14 @@ const px = (img, x, y) => [...img.rgba.subarray((y * img.width + x) * 4, (y * im
   const asked = [];
   const fetcher = async (url) => {
     const u = String(url); asked.push(u);
-    if (u.startsWith('https://nominatim.openstreetmap.org/')) return new Response(JSON.stringify([{ lat: '34.0505', lon: '-118.2551' }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.startsWith('https://geocoding.geo.census.gov/')) return new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: -118.2551, y: 34.0505 }, addressComponents: { zip: '91502' } }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
     const m = /\/16\/(\d+)\/(\d+)\.png$/.exec(u);
     if (m) return new Response((+m[1] + +m[2]) % 2 ? quiet : busy, { status: 200, headers: { 'content-type': 'image/png' } });
     return new Response('', { status: 404 });
   };
   const drawn = await M.drawPlaceMap('12 Elm St, Burbank, CA 91502', fetcher, 'US');
   ok('B1: an address whose tiles include quiet ones gets its map', !('error' in drawn) && drawn.png instanceof Uint8Array && drawn.png.length > 1000, JSON.stringify('error' in drawn ? drawn : { bytes: drawn.png.length }));
-  ok('B2: …found once, every tile asked for, nothing else', asked.filter((u) => u.includes('nominatim')).length === 1 && asked.filter((u) => u.includes('tile.openstreetmap.org')).length >= 6 && asked.every((u) => u.includes('nominatim') || u.includes('tile.openstreetmap.org')));
+  ok('B2: …found once, every tile asked for, nothing else', asked.filter((u) => u.includes('geocoding.geo.census.gov')).length === 1 && asked.filter((u) => u.includes('tile.openstreetmap.org')).length >= 6 && asked.every((u) => u.includes('geocoding.geo.census.gov') || u.includes('tile.openstreetmap.org')));
   const back = 'error' in drawn ? null : await M.decodePng(drawn.png);
   ok('B3: the map is a picture of the right size', !!back && back.width === M.MAP_W && back.height === M.MAP_H, JSON.stringify(back && { w: back.width, h: back.height }));
 }
