@@ -103,8 +103,8 @@ export const FOLLOWUP_STOP_WORDS: Record<FollowupStop, string> = {
 
 /** What the Inbox shows on one enquiry: the follow-ups that went (the enquiry's own
  *  list, fields.__followups), whether the owner stopped them, and when the next one
- *  goes while the switch is on ("unless they write back, book or you mark it": the
- *  sweep checks those at the time). Pure. */
+ *  goes while the switch is on ("unless they write back, book, have a deal with you, or
+ *  you mark it": the sweep checks those at the time, lib/who_wrote.ts). Pure. */
 export interface FollowupView { sent: Array<{ n: 1 | 2; at: string }>; off: boolean; next: { n: 1 | 2; at: string } | null; answered?: boolean }
 export function followupPlan(sub: FollowupEnquiry, fields: unknown, cfg: FollowupSettings, nowMs: number): FollowupView {
   const f = fields && typeof fields === 'object' ? fields as Record<string, unknown> : {};

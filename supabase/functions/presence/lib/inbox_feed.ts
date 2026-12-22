@@ -192,8 +192,9 @@ export interface BellInput {
  *  ONE place the rule lives: it used to be inlined in the bell count and the
  *  portal feed only, so the old /attention read rendered an aged lead as two
  *  cards while the bell counted it once. Every counter of new enquiries must route through this. */
-export function freshEnquiries(newEnquiries: number, notices: Array<{ kind?: unknown }>): number {
-  const spokenFor = (notices || []).filter((n) => n && n.kind === 'lead_followup').length;
+export function freshEnquiries(newEnquiries: number, notices: Array<{ kind?: unknown; period?: unknown }>): number {
+  // a follow-up that didn't send (sales item 417) is about an enquiry somebody may have opened long ago: it speaks for no new one
+  const spokenFor = (notices || []).filter((n) => n && n.kind === 'lead_followup' && !/:followup[12]failed$/.test(String(n.period ?? ''))).length;
   return Math.max(0, (newEnquiries || 0) - spokenFor);
 }
 

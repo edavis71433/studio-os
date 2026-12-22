@@ -1807,7 +1807,7 @@ function followupHtml(l){
   const fu=l.followups;if(!fu)return'';
   const day=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'';};
   const sent=(fu.sent||[]).map(x=>`<div class="lfu"><b>Follow-up ${esc(x.n)} sent</b>${x.at?' · '+esc(when(x.at)):''} — automatic, in your words</div>`).join('');
-  const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book or you mark this enquiry.</div>`:'';
+  const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book, have a deal with you, or you mark this enquiry.</div>`:'';
   const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':fu.answered?'<div class="lfu">Follow-ups stopped: you answered them.</div>':'';   // sales item 245
   return sent+(fu.answered?'':next)+off;
 }

@@ -462,6 +462,11 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // sales item 222: a passed next step's reminder (nextstep:<deal>:<date>) opens that deal; a to-do's, To-dos
   const step = n.kind === 'deal_task_due' ? /^nextstep:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (step) return `/pipeline.html?deal=${step[1]}`;
+  // sales item 417: "Reminders to … have stopped" opens that deal, and a follow-up that didn't send its enquiry
+  const stopped = n.kind === 'deal_followup' ? /^removed:([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
+  if (stopped) return `/pipeline.html?deal=${stopped[1]}`;
+  const unsent = n.kind === 'lead_followup' ? /^lead:([0-9a-f-]{36}):followup[12]failed$/i.exec(String(n.period || '')) : null;
+  if (unsent) return `${base}?sel=lead:${unsent[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
   const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));

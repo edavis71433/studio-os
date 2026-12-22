@@ -3306,6 +3306,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
     // Sales item 88: it says what would make it a yes, and the studio gets it by email too.
     try {
       const st = rows(await svc(`presence_sites?id=eq.${tok.site_id}&select=client_id&limit=1`))[0];
+      if (st?.client_id) await clearNotice(st.client_id, 'deal_followup', `remindfail:${id}`);   // no note about it is still to go (sales item 417)
       const dealRow = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${tok.site_id}&select=title,assigned_to&limit=1`))[0];   // assigned_to: sales item 214
       const title = dealRow?.title || 'a deal';
       const why = declineWords(reason, note);
@@ -3627,6 +3628,7 @@ export async function handleSalesContractWithdraw(site: SiteRow, principal: Prin
   if (!rows(up)[0]) return json({ error: 'already_signed', message: 'They signed it just now, so it stays on the record.' }, 409, cors);
   await docChangeLine(site.id, c.deal_id, principal, { change: 'withdrawn', what: 'agreement', title: String(c.title || '') });
   if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
   return json({ data: rows(up)[0], open_deposit: await openDepositOf(site.id, c.deal_id) }, 200, cors);
 }
 
@@ -3649,6 +3651,7 @@ export async function handleSalesProposalWithdraw(site: SiteRow, principal: Prin
   if (!rows(up)[0]) return json({ error: 'already_answered', message: 'They answered it just now, so it stays as they left it.' }, 409, cors);
   await docChangeLine(site.id, p.deal_id, principal, { change: 'withdrawn', what: 'proposal', title: String(p.title || '') });
   if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remindfail:${id}`);   // nor is a note about it still to go (sales item 417)
   return json({ data: rows(up)[0] }, 200, cors);
 }
 
