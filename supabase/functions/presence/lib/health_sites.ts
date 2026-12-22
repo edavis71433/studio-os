@@ -119,9 +119,10 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // domain: the Domains page's own words
   let domain: Fact;
   if (!s.custom_domain) {
-    // builder item 836: a watched site's saved address is checked (monitor/watched_uptime.ts), but the daily renewal watch reads the card's
+    // builder item 836: a watched site's saved address is checked (monitor/watched_uptime.ts), but the daily renewal watch reads the card's.
+    // Builder item 867: the card shows that address already, so this says what is missing and the two presses that add it
     const saved = watched && s.watch_url ? String(s.watch_url).replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase() : '';
-    domain = saved ? { state: 'off', words: `${saved}: save it on its Sites card to watch its renewal date` }
+    domain = saved ? { state: 'off', words: `${saved}: renewal date not watched yet. On its Sites card, press Change, then Save` }
       : watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
   } else {
     const name = String(s.custom_domain).toLowerCase();

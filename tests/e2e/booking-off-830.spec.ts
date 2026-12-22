@@ -21,7 +21,7 @@ const json = (data: unknown) => ({ status: 200, contentType: 'application/json',
 const OFF_WORDS = 'Online booking is off right now. To book, call (818) 555-0142. Or send a message from the contact page.';
 
 /** The page, its files, and the server, whose /types answer waits until the test gives it (or answers at once). */
-async function serve(page: Page, types?: (r: Route) => unknown) {
+async function serve(page: Page, types?: (r: Route) => unknown, html = PAGE) {
   const asked: string[] = [];
   let held: Route | null = null;
   // the page's clock is held still from its first moment: its timers move only when the test moves them (runFor)
@@ -30,7 +30,7 @@ async function serve(page: Page, types?: (r: Route) => unknown) {
   await page.route(`${SITE}/**`, (r: Route) => {
     const path = new URL(r.request().url()).pathname;
     if (BOOKING_FILES[path]) return r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] });
-    return r.fulfill({ status: 200, contentType: 'text/html', body: PAGE });
+    return r.fulfill({ status: 200, contentType: 'text/html', body: html });
   });
   await page.route(`${BK}/**`, (r: Route) => {
     const u = new URL(r.request().url());
@@ -119,5 +119,47 @@ test.describe('online booking turned off after the publish (builder item 830)', 
     await expect(stage(page).locator('.bk-msg').first()).toHaveText('That service has just changed. Please pick again.');
     await expect(service(page, /Hedge trim visit/)).toBeVisible();
     await expect(service(page, /Yard check-up visit/)).toHaveCount(0);
+  });
+});
+
+// Builder item 867 (night checks, Dec 21): with booking off, Book a visit still said "Pick a time that suits you." and
+// "Choose a time" above the words that booking is off. The page's ready-made words follow the switch; the owner's own stay.
+const BOOK_PAGE = (o: { under?: string; head?: string; intro?: string } = {}) => PAGE
+  .replace('<h1>Book a visit</h1>', `<section class="block wrap block-titleonly"><h1>Book a visit</h1><p class="title-sub">${o.under ?? 'Pick a time that suits you.'}</p></section>`)
+  .replace('<h2>Choose a time</h2>', `<h2>${o.head ?? 'Choose a time'}</h2>`)
+  .replace('<div class="bk-stage"', () => `<p class="bk-intro">${o.intro ?? 'Pick a service, then a time.'}</p><div class="bk-stage"`);
+test.describe('the words above it, with booking off (builder item 867)', () => {
+  test('the ready-made page no longer asks anyone to pick a time', async ({ page }) => {
+    await serve(page, (r) => r.fulfill(json(OFF)), BOOK_PAGE());
+    await expect(stage(page).locator('.bk-msg')).toHaveText(OFF_WORDS);
+    await expect(page.locator('.block-booking h2')).toHaveText('How to book');
+    await expect(page.getByText('Pick a time that suits you.')).toBeHidden();
+    await expect(page.getByText('Pick a service, then a time.')).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Book a visit' })).toBeVisible();
+  });
+
+  test('with no heading typed, the section’s usual one follows it too', async ({ page }) => {
+    await serve(page, (r) => r.fulfill(json(OFF)), BOOK_PAGE({ head: 'Book an appointment' }));
+    await expect(page.locator('.block-booking h2')).toHaveText('How to book');
+  });
+
+  test('a heading and a line the owner wrote stay as they are; the line above the picker goes with it', async ({ page }) => {
+    await serve(page, (r) => r.fulfill(json(OFF)), BOOK_PAGE({ under: 'Pick a time that suits you. We come to you.', head: 'Your yard, sorted', intro: 'New here? Pick the check-up.' }));
+    await expect(stage(page).locator('.bk-msg')).toHaveText(OFF_WORDS);
+    await expect(page.locator('.block-booking h2')).toHaveText('Your yard, sorted');
+    await expect(page.getByText('Pick a time that suits you. We come to you.')).toBeVisible();
+    await expect(page.getByText('New here? Pick the check-up.')).toBeHidden();
+  });
+
+  test('a late answer that booking is off changes them too; with booking on they are as they were', async ({ page }) => {
+    const { answer } = await serve(page, undefined, BOOK_PAGE());
+    await page.clock.runFor(ASK_FIRST_MS);
+    await expect(service(page, /Yard check-up visit/)).toBeVisible();
+    await expect(page.locator('.block-booking h2')).toHaveText('Choose a time');
+    await expect(page.getByText('Pick a time that suits you.')).toBeVisible();
+    await expect(page.getByText('Pick a service, then a time.')).toBeVisible();
+    await answer(OFF);
+    await expect(page.locator('.block-booking h2')).toHaveText('How to book');
+    await expect(page.getByText('Pick a time that suits you.')).toBeHidden();
   });
 });

@@ -104,6 +104,42 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   expect(sent).toEqual([{ method: 'POST', body: { address: 'maple-and-oak.example' } }, { method: 'DELETE', body: null }]);
 });
 
+// builder item 867 (night checks, Dec 21): "Change" beside a watched address was the browser's own grey button, and Health
+// asked for an address the card already showed to be saved there. The buttons are the page's quiet ones, and the box
+// says what Save adds for an address that came with the customer and isn't on the daily renewal watch yet.
+test('867: the address buttons look like the page’s own, and the box says what Save adds', async ({ page }, info) => {
+  const phone = info.project.name === 'mobile';
+  let rows = [{ ...PINE, address: 'https://pineandpour.example', recorded: true }, site({ site_id: 's2', name: 'Cedar Dental' }), site({ site_id: 's3', name: 'Oak Yards', address: 'https://oak-yards.example', domain: 'oak-yards.example', recorded: true })];
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': (() => ({ data: rows, partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 })) as never,
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.goto('/sites.html');
+  const change = page.locator('.scard[data-site="s1"]').getByRole('button', { name: 'Change their address' }), add = page.locator('.scard[data-site="s2"]').getByRole('button', { name: 'Add their address' });
+  await settled(page);
+  for (const b of [change, add]) {
+    await expect(b).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(b).toHaveCSS('border-top-width', '0px');
+    await expect(b).toHaveCSS('cursor', 'pointer');
+    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(phone ? 44 : 32);
+  }
+  expect(await change.evaluate((b) => getComputedStyle(b).color)).toBe(await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--p)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
+  // an address that came with the customer: the card shows it, the renewal watch doesn't have it until it is saved here
+  const dlg = page.locator('#addrDlg');
+  await change.click();
+  await expect(dlg.locator('#addrIn')).toHaveValue('pineandpour.example');
+  await expect(dlg.locator('#addrNote')).toHaveText('Their website stays where it is. We check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t. Its domain’s renewal date isn’t watched yet: press Save and it will be.');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  // one already saved here, and one with none, say what they always did
+  for (const b of [page.locator('.scard[data-site="s3"]').getByRole('button', { name: 'Change their address' }), add]) {
+    await b.click();
+    await expect(dlg.locator('#addrNote')).toHaveText('Their website stays where it is. With its address here, its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t.');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+  }
+});
+
 test('361: in the table, Health says to add their address first', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop-chromium', 'the desktop table');
   await installApp(page, { api: {
