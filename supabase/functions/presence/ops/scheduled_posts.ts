@@ -14,10 +14,11 @@
 // the live version already has isn't sent again, so two overlapping ticks can't both send one. After a failure the
 // owner is told once, and the site is tried again an hour later: one try an hour, never a deploy every quarter hour.
 import { svc } from '../lib/db.ts';
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the publish engine loads when a post is due
 import { SITE_COLS, type SiteRow } from '../lib/site.ts';
-import { liveStateOf, publishPostsOnly } from '../lib/post_publish.ts';
+const { liveStateOf, publishPostsOnly } = lazyRoutes(() => import('../lib/post_publish.ts'));
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { runPipeline } from '../routes/publish.ts';
+const { runPipeline } = lazyRoutes(() => import('../routes/publish.ts'));
 import { schedulerPrincipal } from '../lib/actor_kind.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { PostLine, PostPublishOutcome } from '../lib/post_publish.ts';
