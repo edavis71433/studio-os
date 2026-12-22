@@ -86,7 +86,7 @@
   .docf-title{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--faint);font-weight:600}
   .docf-title input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%}
   .docf-lines{display:grid;gap:6px;margin-top:10px}
-  .dl{display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}
+  .dl:where(div){display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}   /* never a bare .dl: a name in the phone's Menu is one too, and stood one letter to a line */
   .dl input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%;min-height:40px}
   .dl input:focus,.docf-title input:focus{outline:none;border-color:var(--p)}
   .dl-x{font:inherit;border:0;background:none;color:var(--soft);min-height:36px;min-width:36px;cursor:pointer;border-radius:8px}
@@ -95,7 +95,7 @@
   .docf-total b{font-size:18px}
   .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
   .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
-  @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
+  @media (max-width:560px){.dl:where(div){grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
   .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
   .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
   .brow2 input:focus,.brow2 select:focus{outline:none;border-color:var(--p)}
@@ -219,8 +219,8 @@
   @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
   /* ── two-region body ── */
-  .body{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
-  @media (max-width:1000px){.body{grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
+  .body:where(#main *){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
+  @media (max-width:1000px){.body:where(#main *){grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
 
   .tabs{display:flex;gap:var(--dds-s1,4px);border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
   .tabs button{border:none;background:transparent;font-family:inherit;font-size:14.5px;font-weight:500;color:var(--soft);padding:var(--dds-s3,12px) var(--dds-s4,16px);cursor:pointer;border-bottom:2.5px solid transparent;border-radius:0;white-space:nowrap;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out)}
@@ -422,12 +422,14 @@
   .dkv span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dkv .muted{color:var(--faint);font-size:12.5px}
   .dkv a{color:var(--p);text-decoration:none} .dkv a:hover{text-decoration:underline}
+  @media (pointer:coarse){.dkv a{max-width:100%;white-space:normal;overflow-wrap:anywhere}}   /* shell.css makes it a 44px box there, and a box is cut off with no "…" */
   .composer-tabs button{font-size:12.5px;padding:var(--dds-s2,8px) var(--dds-s2,8px);border-bottom-width:2px}
+  @media (max-width:359.98px){.composer-tabs{gap:0}.composer-tabs button{padding-inline:6px;min-width:44px;flex-shrink:0}}   /* builder item 985: Note ended past the edge of the screen */
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
   /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
-  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fchips button{flex:1 0 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -452,7 +454,7 @@
   /* ══ Bold redesign — the record (Nov 2026): the verbs sit in the header, five
      facts in one strip, and the path's one button names the next stage ══ */
   .rec-head{align-items:center;flex-wrap:wrap;gap:12px 16px}
-  .rec-head .rec-who{min-width:0;flex:1 1 300px}
+  .rec-head .rec-who{min-width:0;flex:1 1 300px;overflow-wrap:anywhere}
   .rec-head .obj-ic{width:56px;height:56px;min-width:56px;border-radius:50%;font-size:19px;font-weight:700;color:#fff;background:var(--dds-grad-brand,var(--p))}
   .rec-head .actbar{margin:0;flex:0 1 auto;justify-content:flex-end;align-items:center}
   .rec-head .abtn{border-radius:999px;padding:9px 16px;font-weight:600}

@@ -124,8 +124,8 @@
   .st{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px;white-space:nowrap;background:var(--tag);color:var(--soft)}
   .st.over{background:var(--bad-soft);color:var(--bad)}.st.paid{background:var(--good-soft);color:var(--good)}.st.proc{background:var(--info-soft);color:var(--info)}
   .menu{position:relative}
-  .dots{font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--soft);border-radius:999px;width:36px;height:36px;cursor:pointer}
-  .dots:hover,.dots[aria-expanded="true"]{background:var(--p-soft);color:var(--p)}
+  .dots:where(button){font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--soft);border-radius:999px;width:36px;height:36px;cursor:pointer}
+  .dots:where(button):hover,.dots:where(button)[aria-expanded="true"]{background:var(--p-soft);color:var(--p)}
   .mlist{position:fixed;z-index:30;min-width:200px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.16);padding:6px}
   .mlist button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;border:0;background:none;color:var(--ink);border-radius:8px;padding:9px 12px;cursor:pointer;min-height:40px}
   .mlist button:hover,.mlist button:focus{background:var(--p-soft);outline:none}
@@ -193,7 +193,7 @@
     .card .what{font-size:13.5px;color:var(--soft);margin:2px 0 6px}
     .card .bot{display:flex;justify-content:space-between;align-items:center;gap:10px}
     .card .amt{font-size:22px}
-    .dots{width:44px;height:44px}
+    .dots:where(button){width:44px;height:44px}
   }
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
