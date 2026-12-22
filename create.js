@@ -676,7 +676,7 @@
   }
   // Builder item 839: with a tax rate in Settings, a tick for each line; none set, nothing shows. The server does the sum.
   var TAX = 0;
-  function crTaxTick(cls, words) { return '<label class="cr-tick" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="' + cls + '"><span>' + esc(words) + ' (' + TAX + '%)</span></label>'; }
+  function crTaxTick(cls, words) { return '<label class="cr-tick" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" class="' + cls + '"><span>' + esc(words) + ' (' + TAX + '%)</span></label>'; }
   function crTaxed() {   // every line with its amount, the ticked ones marked
     var extra = crLines(), first = dlg.querySelector('#cr-first'), t = dlg.querySelector('.cr-tax0');
     var one = { amount_cents: crCents(first ? first.value : (dlg.querySelector('#cr-amt') || {}).value) };
