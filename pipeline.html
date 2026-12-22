@@ -1933,7 +1933,7 @@ async function bulkDel(){
   PICKED.clear();renderTable();
   const gone=[];let fail=0,why='';
   for(const id of picked){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');gone.push(id);}catch(e){fail++;why=why||nice(e);}}
-  bulkDone(gone.length?`${many(gone.length,'deal')} deleted${fail?` · ${fail} couldn’t be`:''}.`:why,gone.length?()=>dealsBack(gone):null,!!fail);
+  bulkDone(gone.length?`${many(gone.length,'deal')} deleted.${fail?` ${fail} couldn’t be: ${why}`:''}`:why,gone.length?()=>dealsBack(gone):null,!!fail);
   load(true);
 }
 async function dealsBack(ids){

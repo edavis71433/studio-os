@@ -115,3 +115,16 @@ test('several deals are deleted at once: it asks, and Undo puts them back', asyn
   await expect(page.getByText('2 deals put back.')).toBeVisible();
   expect(sent.slice(2).map((s) => s.path).sort()).toEqual(two.map((d) => `/sales/deals/${d.id}/restore`).sort());
 });
+
+test('a deal that can’t be deleted stays, and the message says why', async ({ page }) => {
+  await page.addInitScript(() => { try { localStorage.setItem('dds-display:pipeline', 'table'); } catch { /* denied */ } });
+  const two = [row, { ...row, id: 'dddddddd-4444-4444-8444-ddddddddddde', title: 'Second job' }].map((d) => ({ ...d, updated_at: '2026-11-29T12:00:00Z' }));
+  await installApp(page, { api: { ...api(), '/sales/deals': { data: two } } });
+  await spy(page);
+  await page.route('**/functions/v1/presence/sales/deals/dddddddd-4444-4444-8444-ddddddddddde', (r) => r.request().method() === 'DELETE' ? r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'won_deal', message: 'This deal became a customer.' }) }) : r.fallback());
+  await page.goto('/pipeline.html');
+  await page.locator('#pickAll').check();
+  await page.locator('#bulkDel').click();
+  await page.getByRole('button', { name: 'Yes, delete them' }).click();
+  await expect(page.getByText('1 deal deleted. 1 couldn’t be: This deal became a customer.')).toBeVisible();
+});
