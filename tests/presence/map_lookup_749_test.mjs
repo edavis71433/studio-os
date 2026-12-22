@@ -74,10 +74,11 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
 {
   // The lookup gives the nearest thing it knows, and doesn't say so. Every row is what it really answered on Dec 21 and 22,
   // asked about public buildings and made-up numbers: the address, its answer, and the street as it took it apart
-  // (name | before | kind | N or S before | after).
+  // (name | before | kind | N or S before | after | a word before it all, as Old | one after it, as BUS). The rows that
+  // say so are made up in its shape: its answers to them were not asked for.
   const real = (matchedAddress, parts, x = -118.2455, y = 34.0516) => {
-    const [, city, state, zip] = matchedAddress.split(', '), [streetName, preType = '', suffixType = '', preDirection = '', suffixDirection = ''] = parts.split('|');
-    return { coordinates: { x, y }, addressComponents: { zip, city, state, streetName, preType, suffixType, preDirection, suffixDirection, preQualifier: '', suffixQualifier: '', fromAddress: '1', toAddress: '9999' }, matchedAddress };
+    const [, city, state, zip] = matchedAddress.split(', '), [streetName, preType = '', suffixType = '', preDirection = '', suffixDirection = '', preQualifier = '', suffixQualifier = ''] = parts.split('|');
+    return { coordinates: { x, y }, addressComponents: { zip, city, state, streetName, preType, suffixType, preDirection, suffixDirection, preQualifier, suffixQualifier, fromAddress: '1', toAddress: '9999' }, matchedAddress };
   };
   const RIGHT = [
     ['400 S State St, Chicago, IL 60605', '400 S STATE ST, CHICAGO, IL, 60605', 'STATE||ST|S'],
@@ -122,10 +123,18 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['151 Calle de San Francisco, San Juan, PR 00901', '151 CLL SAN FRANCISCO, SAN JUAN, PR, 00901', 'SAN FRANCISCO|CLL'],
     ['1120 SW 5th Ave, Portland, Oregon', '1120 SW 5TH AVE, PORTLAND, OR, 97204', '5TH||AVE|SW'],
     ['200 S Spring St, Los Angeles CA', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    // made up: the rarer kinds of street, and a road with a word in front
+    ['100 Garfield Trace, Marietta, GA 30060', '100 GARFIELD TRCE, MARIETTA, GA, 30060', 'GARFIELD||TRCE'],
+    ['100 Meadow Bend, Marietta, GA 30060', '100 MEADOW BND, MARIETTA, GA, 30060', 'MEADOW||BND'],
+    ['100 Eagle Landing Suite 4, Marietta, GA 30060', '100 EAGLE LNDG, MARIETTA, GA, 30060', 'EAGLE||LNDG'],
+    ['100 Garfield Park, Dallas, TX 75201', '100 GARFIELD PARK, DALLAS, TX, 75201', 'GARFIELD||PARK'],
+    ['100 Park Ave, Dallas, TX 75201', '100 PARK AVE, DALLAS, TX, 75201', 'PARK||AVE'],
+    ['100 Forest Hill Dr, Dallas, TX 75201', '100 FOREST HILL DR, DALLAS, TX, 75201', 'FOREST HILL||DR'],
+    ['100 Old Highway 99, Tumwater, WA 98501', '100 OLD HWY 99, TUMWATER, WA, 98501', '99|HWY||||OLD'],
   ];
   const got = async (asked, ...ms) => find(() => answer(...ms), asked), no = [];
   for (const [asked, said, parts] of RIGHT) if ((await got(asked, real(said, parts))).lat !== 34.0516) no.push(`${asked} ← ${said}`);
-  ok(`the right place, however the lookup writes it, has its pin (${RIGHT.length} it really answered)`, !no.length, no.join(' | '));
+  ok(`the right place, however the lookup writes it, has its pin (${RIGHT.length} ways)`, !no.length, no.join(' | '));
 
   // …and what isn't the address asked for: the first three really answered so, the rest are the nine the review found
   const SPRING = ['200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'], OLIVE = ['275 E OLIVE AVE, BURBANK, CA, 91502', 'OLIVE||AVE|E'];
@@ -147,6 +156,13 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['200 S Spring St, Glendale, CA 91204', ...SPRING, 'another town and ZIP code'],
     ['200 S Spring St, Los Angeles, CA 91402', ...SPRING, 'the same town, a ZIP code from another part of it'],
     ['901 G St SE, Washington, DC 20003', '901 G ST NW, WASHINGTON, DC, 20001', 'G||ST||NW', 'SE for NW'],
+    // made up, from the second review: a kind of street this list didn't know was not compared at all
+    ['100 Garfield Ln, Marietta, GA 30060', '100 GARFIELD TRCE, MARIETTA, GA, 30060', 'GARFIELD||TRCE', 'Lane for Trace'],
+    ['100 Meadow Dr, Marietta, GA 30060', '100 MEADOW BND, MARIETTA, GA, 30060', 'MEADOW||BND', 'Drive for Bend'],
+    ['100 Garfield St, Dallas, TX 75201', '100 GARFIELD PARK, DALLAS, TX, 75201', 'GARFIELD||PARK', 'Street for Park'],
+    ['100 Highway 99, Tumwater, WA 98501', '100 OLD HWY 99, TUMWATER, WA, 98501', '99|HWY||||OLD', 'the old road for the new one'],
+    ['100 US Highway 80, Terrell, TX 75160', '100 US HWY 80 BUS, TERRELL, TX, 75160', '80|US HWY|||||BUS', 'the business route for the highway'],
+    ['100 North Main St, Natick, MA 01760', '100 MAIN ST, NATICK, MA, 01760', 'MAIN||ST', 'North typed, and none in the answer'],
   ];
   const wrong = [];
   for (const [asked, said, parts, what] of WRONG) if ((await got(asked, real(said, parts))).error !== 'not_found') wrong.push(`${what}: ${asked} ← ${said}`);
