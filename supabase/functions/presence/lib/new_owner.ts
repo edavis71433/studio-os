@@ -46,14 +46,15 @@ export async function takeOldOwnerOff(clientId: string, oldEmails: string[], me:
     read(`presence_deals?converted_client_id=eq.${clientId}&contact_id=not.is.null&select=contact_id&order=converted_at.asc&limit=1`),
   ]);
   if (!people) return { guessed: [], ask: 'unread', still: [] };
-  // sales item 404: an address on their record as another one is theirs too, the old owner's and the new one's
+  // sales item 404: an address on their record as another one is theirs too, but their own says it first: the old owner is
+  // still the old owner when the new one's address is among hers. Unread, only their own counts, and nobody is guessed.
   const also = await otherAddresses(people) || await otherAddresses(people);
-  if (!also) return { guessed: [], ask: 'unread', still: [] };
-  const has = (p: Row, e: string) => normEmail(p.email) === e || !!also.get(String(p.id))?.includes(e);
-  const first = S(deals?.[0]?.contact_id), others = people.filter((p) => !has(p, me)), live = (p: Row) => !p.deleted_at;
-  const theirs = others.filter((p) => oldEmails.some((e) => has(p, e)));
+  const own = (p: Row) => normEmail(p.email), too = (p: Row, es: string[]) => (also?.get(String(p.id)) || []).some((e) => es.includes(e));
+  const was = (p: Row) => oldEmails.includes(own(p)) || (own(p) !== me && too(p, oldEmails)), is = (p: Row) => own(p) === me || (!was(p) && too(p, [me]));
+  const first = S(deals?.[0]?.contact_id), others = people.filter((p) => !is(p)), live = (p: Row) => !p.deleted_at;
+  const theirs = others.filter(was);
   const lone = !theirs.length && others.filter(live).length === 1;
-  const guessed = others.filter((p) => !theirs.includes(p) && (String(p.id) === first || lone));
+  const guessed = !also ? [] : others.filter((p) => !theirs.includes(p) && (String(p.id) === first || lone));
   const going = [...theirs, ...guessed], left = others.filter((p) => live(p) && !going.includes(p));
   if (going.length) {
     const some = await unlink(clientId, going.map((p) => String(p.id)));
@@ -61,7 +62,7 @@ export async function takeOldOwnerOff(clientId: string, oldEmails: string[], me:
     const still = going.filter((p) => live(p) && some.includes(String(p.id)));
     if (still.length) return { guessed: [], ask: 'stuck', still: still.map(callName) };
   }
-  const ask = !left.length ? '' : !deals ? 'unread' : !going.length ? 'unsure' : '';
+  const ask = !left.length ? '' : !deals || !also ? 'unread' : !going.length ? 'unsure' : '';
   return { guessed: guessed.filter(live).map(callName), ask, still: ask === 'unsure' ? left.map(callName) : [] };
 }
 /** Takes these people off the customer, trying twice. Answers the ids still on it, read back when no save was confirmed (an

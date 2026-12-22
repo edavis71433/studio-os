@@ -171,8 +171,13 @@ r = await off({ presence_deals: [], presence_contacts: [contact(1, { name: 'Olga
 ok('404+421: Olga’s email was corrected and the one she signed in with is among her others: she comes off, with nothing to ask', r.got.ok && same(r.on, ['Ann']) && !r.notes.length, r);
 r = await off({ presence_deals: [], presence_contacts: [contact(2, { name: 'Nina', client_id: ME, email: 'nina@home.example' })], presence_person_emails: [also(2, 'theo@oak.example')] });
 ok('404+421: …and the new owner, known by one of her other addresses, stays on', r.got.ok && same(r.on, ['Nina']) && !r.notes.length, r);
-{ const N = await import(`${P}/lib/new_owner.ts`); db.fail.add('presence_person_emails'); const got = await N.takeOldOwnerOff(ME, ['olga@example.com'], 'theo@oak.example'); db.fail.clear();
-  ok('404+421: other addresses that can’t be read: nobody is guessed off, and the studio is asked', got.ask === 'unread' && !got.guessed.length && db.tables.presence_contacts.every((c) => c.client_id === ME), got); }
+r = await off({ presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com' }), contact(3, { name: 'Ann', client_id: ME, email: 'ann@oak.example' })], presence_deals: [], presence_person_emails: [also(1, 'theo@oak.example')] });
+ok('404+421: the new owner’s address is among Olga’s others (they wrote for her once): her own says she is the old owner, so she comes off, and nobody in her place', r.got.ok && same(r.on, ['Ann']) && !r.notes.length, r);
+{ const N = await import(`${P}/lib/new_owner.ts`), unread = async (people) => { await off({ presence_deals: [], presence_contacts: [] }); db.tables.presence_contacts = people; db.fail.add('presence_person_emails'); const got = await N.takeOldOwnerOff(ME, ['olga@example.com'], 'theo@oak.example'); db.fail.clear(); return { got, on: db.tables.presence_contacts.filter((c) => c.client_id === ME).map((c) => c.name) }; };
+  const known = await unread([contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com' }), contact(3, { name: 'Ann', client_id: ME, email: 'ann@oak.example' })]);
+  ok('404+421: other addresses that can’t be read: whoever’s own address is the old sign-in still comes off, and the studio is asked about the rest', same(known.on, ['Ann']) && known.got.ask === 'unread' && !known.got.guessed.length, known);
+  const lone = await unread([contact(2, { name: 'Nina', client_id: ME, email: 'nina@home.example' })]);
+  ok('404+421: …and nobody is guessed off: the one person left may be the new owner', same(lone.on, ['Nina']) && lone.got.ask === 'unread' && !lone.got.guessed.length, lone); }
 
 // ═══ sales item 403: part of whose deals are whose can't be read ═══
 const owedList = () => S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res);

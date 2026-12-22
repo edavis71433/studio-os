@@ -274,6 +274,14 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   const PX = id('d1000000', 9), whose = { presence_contacts: [{ id: PX, site_id: SITE, client_id: cc(3), name: 'Nora', email: 'nora@home.test', deleted_at: null, created_at: ago(9000) }], presence_person_emails: [], presence_deals: world().presence_deals.map((d) => ({ ...d, contact_id: PX, converted_client_id: null, converted_site_id: null })) };
   const seen = []; for (const broken of [false, true]) { db.reset(world(whose)); A.forgetKeptNeeds?.(); if (broken) db.fail.add('presence_person_emails'); seen.push((await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data?.partial); db.fail.clear(); }
   ok('403: an invoice whose customer couldn’t be read: Home’s list says that part of it couldn’t be checked', seen[1] === true && seen[0] === false, JSON.stringify(seen));
+  // …and only the money list's own read fails: which of those customers are still the studio's. Nothing else says it
+  const inner = globalThis.fetch, mine = []; let hit = 0;
+  for (const broken of [false, true]) {
+    db.reset(world({ ...whose, clients: (world().clients || []).map((c) => (c.id === cc(3) ? { ...c, email: 'nora@home.test' } : c)) })); A.forgetKeptNeeds?.();
+    if (broken) globalThis.fetch = (u, i) => (/presence_service_links\?agency_site_id=eq\.[^&]+&customer_client_id=in\./.test(String(u?.url || u)) ? (hit++, Promise.resolve(Response.json({ message: 'boom' }, { status: 500 }))) : inner(u, i));
+    try { mine.push((await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data?.partial); } finally { globalThis.fetch = inner; }
+  }
+  ok('403: only the money list’s own read of the studio’s customers fails: Home’s list says so too', mine[0] === false && mine[1] === true && hit > 0, JSON.stringify([mine, hit]));
   const note = await needsOf({ presence_project_events: [ev(1, 1, 'message', 300, { from: 'studio' }), ev(1, 2, 'message', 200, { from: 'client' }), ev(1, 3, 'message', 100, { from: 'client' }), { ...ev(1, 4, 'message', 50, { from: 'studio' }), client_visible: false }] });
   const h = rowsOf(note).find((r) => r.client_id === cc(1) && r.kind === 'message');
   ok('S4: a teammate’s internal note after their messages leaves them waiting', h && h.what === 'sent you 2 messages', JSON.stringify(h || rowsOf(note).map((r) => r.key)));
