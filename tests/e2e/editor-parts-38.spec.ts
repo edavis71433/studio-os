@@ -141,7 +141,9 @@ test.describe('the editor in parts (item 38)', () => {
     await expect(card(page).locator('#pcList')).toBeVisible();
     await card(page).locator('#btnPageInfo').click();   // the Page menu is one of them, and the same button puts it away
     await expect(page.locator('#pageInfoMenu')).toBeVisible();
-    await card(page).locator('#btnPageInfo').click();
+    const slidesUp = await page.locator('#pageInfoMenu').evaluate((m) => m.classList.contains('sheet'));   // on a phone, over that button: there a tap above it does
+    if (slidesUp) await page.mouse.click(await page.evaluate(() => innerWidth / 2), await page.locator('#pageInfoMenu').evaluate((m) => m.getBoundingClientRect().top / 2));
+    else await card(page).locator('#btnPageInfo').click();
     await expect(page.locator('#pageInfoMenu')).toHaveCount(0);
     expect(part.asked()).toBe(1);
   });
