@@ -10,8 +10,14 @@
 
 const clean = (s: unknown) => String(s ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
 
-// the country names Google writes at the end of an English-language address
-const COUNTRY = /^(usa|us|u\.s\.a?\.?|united states( of america)?|uk|u\.k\.|united kingdom|england|scotland|wales|northern ireland|ireland|canada|australia|new zealand|mexico|south africa)$/i;
+// the country names Google writes at the end of an English-language address, and the rest of the world's: a country is
+// never the town. A city that is its own country (Singapore, Monaco) is left off, so it stays a town
+const COUNTRY = new RegExp(`^(?:the )?(?:usa|us|u\\.s\\.a?\\.?|united states(?: of america)?|uk|u\\.k\\.|great britain|england|scotland|wales|northern ireland|${[
+  'united kingdom|ireland|canada|australia|new zealand|mexico|south africa|germany|france|spain|portugal|italy|switzerland|austria|belgium|(?:the )?netherlands|holland|denmark|norway|sweden|finland|iceland|poland|czechia|czech republic|slovakia|hungary|romania|bulgaria|greece|turkey|türkiye|cyprus|malta|croatia|slovenia|serbia|bosnia (?:and|&) herzegovina|montenegro|north macedonia|albania|kosovo|estonia|latvia|lithuania|ukraine|belarus|moldova|russia|armenia|azerbaijan|liechtenstein|andorra|isle of man|guernsey|jersey|greenland',
+  'israel|lebanon|syria|iraq|iran|saudi arabia|united arab emirates|uae|qatar|bahrain|kuwait|oman|yemen|afghanistan|pakistan|india|bangladesh|sri lanka|nepal|bhutan|maldives|china|taiwan|japan|south korea|north korea|korea|mongolia|vietnam|thailand|cambodia|laos|myanmar(?: \\(burma\\))?|malaysia|indonesia|philippines|brunei|timor-leste|kazakhstan|uzbekistan|turkmenistan|kyrgyzstan|tajikistan|georgia|jordan|palestine',
+  'egypt|morocco|algeria|tunisia|libya|sudan|south sudan|ethiopia|eritrea|somalia|kenya|uganda|tanzania|rwanda|burundi|nigeria|ghana|cameroon|senegal|mali|niger|chad|togo|benin|burkina faso|liberia|sierra leone|guinea|guinea-bissau|gambia|mauritania|gabon|angola|zambia|zimbabwe|malawi|mozambique|botswana|namibia|lesotho|eswatini|madagascar|mauritius|seychelles|cape verde|côte d[\u2019\']ivoire|ivory coast|central african republic|equatorial guinea',
+  'brazil|argentina|chile|peru|colombia|venezuela|ecuador|bolivia|paraguay|uruguay|guyana|suriname|french guiana|belize|guatemala|honduras|el salvador|nicaragua|costa rica|panama|cuba|haiti|dominican republic|jamaica|bahamas|barbados|trinidad (?:and|&) tobago|grenada|dominica|st\\.? lucia|puerto rico|aruba|curaçao|bermuda|cayman islands|guam|fiji|samoa|tonga|vanuatu|solomon islands|papua new guinea',
+].join('|')})$`, 'i');
 // "CA", "CA 91502", "CA 91502-1234", "ON M5V 2T6", "NSW 2000": a region and its postcode
 const REGION_POSTCODE = /^[A-Z]{2,3}(\s+(\d{4,5}(-\d{4})?|[A-Z]\d[A-Z]\s?\d[A-Z]\d))?$/;
 // a postcode on its own: "91502", "91502-1234"
@@ -28,7 +34,7 @@ function townBeforeTail(part: string): string {
 /** The comma parts of an address, the country taken off (and given back). */
 function split(address: unknown): { parts: string[]; country: string } {
   const parts = clean(address).split(',').map((s) => s.trim()).filter(Boolean);
-  const country = parts.length >= 2 && COUNTRY.test(parts[parts.length - 1]) ? String(parts.pop()) : '';
+  const country = parts.length && COUNTRY.test(parts[parts.length - 1]) ? String(parts.pop()) : '';
   return { parts, country };
 }
 
@@ -53,7 +59,7 @@ export function townOf(p: { address?: unknown; search_query?: unknown } | null |
   const m = clean(p?.search_query).match(/\sin\s+(.+)$/i);
   if (!m) return '';
   const said = m[1].replace(/[.,;:!?]+$/, '').trim();
-  return (townFromAddress(said) || said).slice(0, 60);
+  return (townFromAddress(said) || (COUNTRY.test(said) ? '' : said)).slice(0, 60);
 }
 
 /** An address's parts for a contact ({street, city, state, zip, country}). When

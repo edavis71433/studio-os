@@ -83,6 +83,19 @@ test.describe('Import: match the columns, update people already here, undo (item
     await expect(page.locator('.impstrip')).toHaveCount(0);
   });
 
+  test('a note that didn’t all fit is said when the import lands', async ({ page }) => {
+    const answer = (notes_cut: number) => ({ data: { id: 'imp-1', undo: true, counts: { added: 1, updated: 1, existed: 0, failed: 0, notes_cut } } });
+    for (const [n, says] of [[1, '1 added, 1 updated. 1 note didn’t all fit: a contact holds 2,000 characters.'], [2, '1 added, 1 updated. 2 notes didn’t all fit: a contact holds 2,000 characters.'], [0, '1 added, 1 updated.']] as Array<[number, string]>) {
+      await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/contacts': { data: [] }, '/sales/contacts/fields': { data: [] }, 'GET /sales/contacts/imports': { data: null }, 'POST /sales/contacts/imports': answer(n) } });
+      await page.goto('/contacts.html');
+      await (await headerAction(page, '#importCsv')).click();
+      await page.locator('#csvZone input[type=file]').setInputFiles(csvFile('google-contacts.csv', GOOGLE));
+      await page.locator('#csvZone').getByRole('button', { name: 'Import 2' }).click();
+      await expect(page.locator('.dds-toast .msg, .dds-toast').first()).toContainText(says);
+      if (!n) await expect(page.locator('.dds-toast').first()).not.toContainText('fit');
+    }
+  });
+
   test('"Leave them as they are" is sent with the import, and a file with no name or email column says so', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/contacts/fields': { data: [] } } });
     const seen = await importRoutes(page);

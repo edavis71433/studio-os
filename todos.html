@@ -296,7 +296,7 @@ function rowHtml(t,today,g){
 // days); Tomorrow and Next week move one in a tap, from the day it is today. ──
 const canEdit=(t)=>t.kind==='deal_task'||t.kind==='next_step';
 const plusDays=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return ymd(d.getTime());};
-function forValue(t){return t.for==='person'?'contact:'+t.parent_id:t.for==='customer'?'client:'+t.parent_id:t.for==='deal'?'deal:'+t.parent_id:'';}
+function forValue(t){return t.for==='person'?'contact:'+t.parent_id:t.for==='customer'?'client:'+t.parent_id:t.for==='deal'?'deal:'+t.parent_id:t.for==='prospect'?'prospect:'+t.parent_id:'';}
 function forBody(v){return v.startsWith('contact:')?{contact_id:v.slice(8)}:v.startsWith('client:')?{client_id:v.slice(7)}:v.startsWith('deal:')?{deal_id:v.slice(5)}:{};}
 // the one save each kind goes to: a to-do's own route, or the deal's next step
 function editReq(t,ch){
@@ -375,8 +375,9 @@ function whoList(){
   // unless that person is another customer's; a name two customers share joins with neither
   const byName=new Map();for(const c of PICK.customers){const n=k(c.name);byName.set(n,byName.has(n)?null:c);}
   const sameName=(p)=>{const c=byName.get(k(p.name));return c&&(!p.client||p.client===c.id)?c:null;};
-  const out=[];
-  for(const p of PICK.people){const c=(k(p.email)&&byMail.get(k(p.email)))||sameName(p);out.push(c?{name:c.name||p.name,email:p.email,value:'both:'+p.id+':'+c.id}:{name:p.name,email:p.email,value:'contact:'+p.id});}
+  // sales item 375: a customer is one entry, their own person's (the same email) before anyone else with the business's name
+  const out=[],taken=new Set(PICK.people.map(p=>k(p.email)&&byMail.get(k(p.email))).filter(Boolean).map(c=>c.id));
+  for(const p of PICK.people){const m=(k(p.email)&&byMail.get(k(p.email)))||null,c=m||sameName(p);if(c&&!m){if(taken.has(c.id))continue;taken.add(c.id);}out.push(c?{name:c.name||p.name,email:p.email,value:'both:'+p.id+':'+c.id}:{name:p.name,email:p.email,value:'contact:'+p.id});}
   const joined=new Set(out.filter(x=>x.value.startsWith('both:')).map(x=>x.value.split(':')[2]));
   for(const c of PICK.customers)if(!joined.has(c.id))out.push({name:c.name,email:c.email,value:'client:'+c.id});
   // two with one name say their email, so no two suggestions read the same
