@@ -120,6 +120,9 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     await page.route(/\/auth\/v1\/token(\?|$)/, (r) => renew
       ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...OWNER_SESSION, access_token: token }) })
       : r.abort('internetdisconnected'));
+    // once they're in, the frame keeps the tips they have seen on their account: answered here, and waited for below, so the page doesn't close on it
+    let tips = 0;
+    await page.route(/\/auth\/v1\/user(\?|$)/, (r) => { tips++; return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(OWNER_SESSION.user) }); });
     await page.clock.install();
     await page.goto('/todos.html');
     // the library tries for half a minute before it gives up; then the frame asks again
@@ -129,6 +132,7 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect.poll(async () => { await page.clock.runFor(500); return menu(page).isVisible(); }, { timeout: 20_000, intervals: [50] }).toBe(true);
     expect(await saidSignIn(page)).toBe(false);
+    await expect.poll(async () => { await page.clock.runFor(500); return tips; }).toBeGreaterThan(0);
   });
 
   test('nobody signed in still gets "Sign in", and the way back to this page', async ({ page }) => {
