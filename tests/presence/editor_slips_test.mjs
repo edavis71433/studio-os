@@ -342,8 +342,8 @@ const lift = (file, name, ctx = {}) => {
   // Paste: the section the owner cut comes back as itself, and only a copy is a new one
   const paste = (clip, o = {}) => {
     const work = structuredClone(o.work || []), DC_PAGE = o.page || '', none = () => {};
-    const S = { settings: { blocks: DC_PAGE ? o.home || [] : o.saved || [], pages: (o.pages || []).map((p) => (p.slug === DC_PAGE ? { ...p, blocks: o.saved || [] } : p)) } };
-    const ctx = { BLOCKS_WORK: work, S, DC_PAGE, dcPagesArr: () => S.settings.pages, dcSoloEnd: none, dcClipGet: () => clip, toast: none, dcCanvasSlot: none, dcCaptureScroll: none, dcComposeSrcMap: none, dcShiftIndex: none, renderBlocksCard: none, dcCanvasAdded: none, saveBlocks: none, BLOCK_FOCUS: 0, DC_FOCUS_BI: 0 };
+    const S = { site: { id: 's1' }, settings: { blocks: DC_PAGE ? o.home || [] : o.saved || [], pages: (o.pages || []).map((p) => (p.slug === DC_PAGE ? { ...p, blocks: o.saved || [] } : p)) } };
+    const ctx = { BLOCKS_WORK: work, S, DC_PAGE, dcPagesArr: () => S.settings.pages, dcSoloEnd: none, dcClipGet: () => ({ ...clip, _site: 's1' }), toast: none, dcCanvasSlot: none, dcCaptureScroll: none, dcComposeSrcMap: none, dcShiftIndex: none, renderBlocksCard: none, dcCanvasAdded: none, saveBlocks: none, BLOCK_FOCUS: 0, DC_FOCUS_BI: 0 };
     ctx.uniqueBlockId = lift('edit', 'uniqueBlockId', ctx);
     if (/^function blockIdsInUse\(/m.test(FILES.edit)) ctx.blockIdsInUse = lift('edit', 'blockIdsInUse', ctx);
     lift('edit', 'dcPasteAt', ctx)(o.at ?? null);
