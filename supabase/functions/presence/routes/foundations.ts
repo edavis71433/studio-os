@@ -275,7 +275,6 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
   const claimed = await claimApprovedPlan({ table: 'presence_infra_plans', id: planId, siteId: site.id, claimColumn: 'applied_at', select: 'id' });
   if (!claimed) return json({ error: 'in_progress', message: 'This plan is already being applied — nothing is done twice.' }, 409, cors);
   const release = () => releaseApprovedPlanClaim('presence_infra_plans', planId, 'applied_at');
-  const host = hostFor('netlify');
   const steps = plan.steps as Array<{ what: string; automated: boolean; done: boolean; records?: DnsRecord[] }>;
   const notes: string[] = [];
 
@@ -310,11 +309,10 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
     }
     if (!s.automated) { s.done = true; notes.push(`guided (performed by operator/customer): ${s.what.slice(0, 80)}`); continue; }
     if (plan.kind === 'hosting_restore' && /^Restore deploy/.test(s.what) && site.netlify_site_id) {
-      const dep = s.what.match(/deploy ([a-z0-9]+)…/i)?.[1];
-      const full = dep ? (await host.deploys(site.netlify_site_id)).deploys.find((d) => d.id.startsWith(dep)) : null;
-      if (!full) { await release(); return json({ error: 'apply_failed', message: 'The deploy to restore wasn’t found in history.' }, 409, cors); }
-      const r = await host.restore(site.netlify_site_id, full.id);
-      if (!r.ok) { await release(); return json({ error: 'apply_failed', message: `Restore failed: ${r.error || 'unknown'} — the plan stays approved; nothing was half-done.` }, 502, cors); }
+      // builder item 964: by the rules a version keeps on its way to the live site, and written down as the one that is live
+      const { putDeployBack } = await import('./deploy_put_back.ts');
+      const no = await putDeployBack(site, s.what.match(/deploy ([a-z0-9]+)…/i)?.[1] || '', principal, cors).catch(async (e) => { await release(); throw e; });
+      if (no) { await release(); return no; }
       s.done = true; notes.push('restored via hosting provider');
     } else {
       // verification-class automated steps: the evidence pipeline is the verifier
