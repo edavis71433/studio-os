@@ -153,13 +153,18 @@ test.describe('+ Create: who it acts on', () => {
     await dlg(page).locator('#cr-who').fill('sam');
     await expect(option(page, 'Sam Lee')).toBeVisible();
     await expect(dlg(page).locator('#cr-who-hint')).not.toContainText('couldn’t load');
+    await settled(page);                                                                // Create searches the server 220 ms after the typing stops: that answer isn't a list either
+    await expect(option(page, 'Sam Lee')).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    // The second set of answers goes over the first, and none is ever taken down (builder item 660): a
+    // page.unrouteAll here left that search with no answer, and on a busy machine it asked the live server.
     await installApp(page, { api: FIXTURES });
     await server(page, { contacts: () => ({ status: 200, json: { data: null } }) });
     await page.goto('/agency.html');
     await openForm(page, 'Log a call');
     await dlg(page).locator('#cr-who').fill('finch');
+    await expect(option(page, 'Blue Finch')).toBeVisible();
+    await settled(page);
     await expect(option(page, 'Blue Finch')).toBeVisible();
     expect(errors).toEqual([]);
   });
