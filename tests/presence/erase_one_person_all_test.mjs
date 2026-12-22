@@ -54,6 +54,9 @@ const world = (kinds = KINDS, others = true) => structuredClone({
   presence_projects: [{ id: PROJ, site_id: SITE, client_id: DINER, name: 'Diner website', created_at: at }, { id: id(32), site_id: SITE, client_id: CAFE, name: 'Cafe website', created_at: at }],
   presence_service_links: [{ id: id(33), agency_site_id: SITE, project_id: PROJ, customer_client_id: DINER, customer_site_id: null, status: 'active', created_at: at }, { id: id(34), agency_site_id: SITE, project_id: id(32), customer_client_id: CAFE, customer_site_id: null, status: 'active', created_at: at }],
   presence_project_events: [],
+  // whoever asks is on this studio's team: only its team reads the notes on time logged (sales item 199, second read)
+  presence_agencies: [{ id: id(6), status: 'active', home_site_id: SITE, name: 'Harbor Studio' }],
+  presence_agency_members: [{ id: id(7), agency_id: id(6), user_id: id(3), role: 'owner', email: 'owner@studio.test', display_name: '', status: 'active', created_at: at }],
   ...Object.fromEntries(KINDS.map((t) => [t, [...(kinds.includes(t) ? mine[t] : []), ...(others ? theirs[t] : [])]])),
 });
 const req = (path, method = 'GET', b) => new Request(`https://x.test${path}`, { method, headers: { 'Content-Type': 'application/json' }, ...(b ? { body: JSON.stringify(b) } : {}) });
