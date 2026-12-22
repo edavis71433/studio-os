@@ -96,6 +96,33 @@ test.describe('item 535: bring in an old website', () => {
 
   // item 617: the box opened pinned to the top-left corner (the page's margin reset beat the
   // browser's centring); the old home page is offered first, as the home page
+  // builder item 878: pressed while pages came in, Read its pages drew the next website's list over theirs. The line that says
+  // what came in was gone, and the ones still to come were asked for under the other website's name.
+  test('one at a time: no other website is read while pages come in, and none comes in while one is read', async ({ page }) => {
+    await open(page);
+    const wait = { plan: Promise.resolve(), bring: Promise.resolve() }, hold = (what: 'plan' | 'bring') => { let go = () => {}; wait[what] = new Promise<void>((r) => { go = r; }); return () => go(); };
+    await page.route(/\/functions\/v1\/presence\/import\/old-site\/(plan|bring)$/, async (route: Route) => { await wait[/plan$/.test(route.request().url()) ? 'plan' : 'bring']; await route.fallback(); });
+    await page.getByRole('button', { name: 'Bring in pages from an old website…' }).click();
+    const dlg = page.locator('dialog.sv-dlg'), box = dlg.getByRole('textbox', { name: 'The old website’s address' }), read = dlg.getByRole('button', { name: 'Read its pages' });
+    await box.fill('old-bakery.example');
+    await read.click();
+    await dlg.getByRole('button', { name: 'Tick all' }).click();
+    const comeIn = hold('bring');
+    await dlg.getByRole('button', { name: 'Bring in 4' }).click();
+    await expect(dlg.locator('.si-prog')).toHaveText('Bringing in 3 of 4…');
+    await expect(read).toBeDisabled();
+    await expect(box).toBeDisabled();
+    comeIn();
+    await expect(dlg.locator('.si-prog')).toContainText('Brought in 2 pages and 2 posts');
+    await expect(box).toBeEnabled();
+    const answer = hold('plan');
+    await read.click();
+    await expect(dlg.getByRole('button', { name: 'Reading…' })).toBeDisabled();
+    await expect(dlg.locator('.si-item')).toHaveCount(0);   // the last website's list can't be pressed meanwhile
+    answer();
+    await expect(dlg.locator('.si-item')).toHaveCount(5);
+  });
+
   test('the box opens in the middle, and an old home page is offered as the home page', async ({ page }) => {
     PLAN.data.items.unshift({ url: 'https://old-bakery.example/home', path: '/home', kind: 'home', done: false } as any);
     try {
