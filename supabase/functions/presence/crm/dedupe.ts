@@ -77,10 +77,11 @@ export function nameSimilarity(a: unknown, b: unknown): number {
   return max ? 1 - dist / max : 0;
 }
 
-/** Two names that are safely one person's: the same, a typo apart, or one short for the other ("Ray" and "Ray Plumb").
- *  Stricter than isPossibleDuplicate, which only asks. Used where nobody is asked (sales item 383). */
+/** Two names that are safely one person's: the same, or one short for the other ("Ray" and "Ray Plumb"). Never a letter
+ *  apart: Mario and Maria López are two people (sales item 426). Used where nobody is asked (sales item 383): the page has
+ *  asked about near names already, and "Add as new anyway" means it. */
 export function sameName(a: unknown, b: unknown): boolean {
-  if (nameSimilarity(a, b) >= NAME_STRONG) return true;
+  if (nameSimilarity(a, b) === 1) return true;
   const [short, long] = [normalizeName(a), normalizeName(b)].map((n) => n.split(' ').filter(Boolean)).sort((x, y) => x.length - y.length);
   return short.length > 0 && short.every((w) => long.includes(w));
 }

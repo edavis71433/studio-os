@@ -555,7 +555,9 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
     if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed + again > 0) { more = true; break; }
     if (inARow >= MISSED_IN_A_ROW) { more = true; break; }
     const c: Claim = late ? { id: late.id } : await claim(b.id, b.site_id, r.email);
-    if (c === 'duplicate') { already++; continue; }   // send-once guard: already mailed
+    // send-once guard: already mailed. With the log unread it may be somebody still waiting for it (builder item 938):
+    // the update stays in the queue, and a run that can read the log says which
+    if (c === 'duplicate') { already++; if (!before && !deps.claimFn) more = stopped = true; continue; }
     // PR 707 review S2: a claim that errors (a database blip) leaves the person for the next run, never
     // dropped with the update marked sent; nobody was claimed, so nobody can get it twice
     if (c === 'error') { more = stopped = true; break; }

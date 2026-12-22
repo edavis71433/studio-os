@@ -261,6 +261,14 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   service = null; await run(); ok('938: …and they do', got() === all3 && mail.length === 3 && row().status === 'sent' && row().sent_count === 3, [got(), row()]);
   reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = () => 503; const none = await press();
   ok('938: Send now while the service is down says nobody has it yet', none.data?.status === 'queued' && none.data?.sent_count === 0 && /^Nobody has it yet\./.test(none.data?.note || ''), none);
+  // the reader of Dec 22, 1: in the run after a miss, who has it already can't be read
+  const unread = (u, m) => m === 'GET' && u.includes('/presence_broadcast_sends?');
+  for (const [what, no, had] of [['one of three was missed', (to) => to.startsWith('person2') ? 500 : 0, 2], ['all three were missed', () => 503, 0]]) {
+    reset({ presence_broadcasts: [update(5)] }); service = no; await run(); const one = mail.length; service = null; refuse = unread; await run(); const two = [mail.length, row().status].join(); refuse = null; await run();
+    ok(`938: ${what}, then who has it can’t be read: the update stays in the queue, and the next run reaches them, once`, one === had && two === `${had},scheduled` && got() === all3 && mail.length === 3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [one, two, got(), row()]);
+  }
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await press(); service = null; row().status = 'draft'; refuse = unread; const again = await press(); refuse = null;
+  ok('938: …Send now in that moment never says it was sent', again.error === 'send_failed' && row().status !== 'sent' && mail.length === 2, [again, row().status]);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
