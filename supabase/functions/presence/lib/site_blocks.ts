@@ -1013,7 +1013,10 @@ export function wordsCut(raw: unknown, clean: unknown, depth = 0): boolean {
   if (typeof raw === 'string') return typeof clean === 'string' && flat(raw).length > flat(clean).length + 1 && flat(clean).length >= 40;
   if (Array.isArray(raw)) return Array.isArray(clean) && raw.length === clean.length && raw.some((x, i) => wordsCut(x, clean[i], depth + 1));
   if (typeof raw === 'object' && typeof clean === 'object') {
-    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (k === 'url' && /<[a-z!]/i.test(String(v))) continue;   // item 290: a company's code, pasted: read down to its one link, and no words are lost
+      if (wordsCut(v, (clean as Record<string, unknown>)[k], depth + 1)) return true;
+    }
   }
   return false;
 }

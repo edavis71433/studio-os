@@ -52,6 +52,8 @@ const count = (text, part) => text.split(part).length - 1;
 }
 
 // ═══ B · what an owner may paste ═══
+const pastedCodes = () => CODES.map((code, i) => [i < 2 ? 'video' : 'tool', code]);
+let CODES = [];
 {
   const pasted = [
     [`<iframe width="560" height="315" src="https://www.youtube.com/embed/${BUNNY}?si=Ab1&amp;start=90" title="YouTube video player" frameborder="0" allowfullscreen></iframe>`, `https://www.youtube.com/embed/${BUNNY}?si=Ab1&start=90`],
@@ -61,10 +63,31 @@ const count = (text, part) => text.split(part).length - 1;
     ['<script type="text/javascript" src="//www.opentable.com/widget/reservation/loader?rid=100000&type=standard&theme=standard&iframe=true&domain=com&lang=en-US&newtab=false"></script>', 'https://www.opentable.com/widget/reservation/loader?rid=100000&type=standard&theme=standard&iframe=true&domain=com&lang=en-US&newtab=false'],
     ['calendly.com/example-studio/30min', 'https://calendly.com/example-studio/30min'], [`youtu.be/${BUNNY}`, `https://youtu.be/${BUNNY}`], ['  https://vimeo.com/76979871  ', VIMEO], ['<b>nothing here</b>', ''], [null, '']];
   ok('the address is found in a company’s own code for a page, and a link’s missing https:// is put back', pasted.every(([raw, at]) => T.pastedAddress(raw) === at), JSON.stringify(pasted.map(([raw, at]) => [T.pastedAddress(raw), at]).find(([a, b]) => a !== b)));
+  CODES = pasted.slice(0, 5).map(([code]) => code);
   const [v] = validateBlocks([{ type: 'video', url: pasted[0][0], caption: 'Two minutes in the workshop' }]);
   ok('…so a video’s code can be pasted where its link goes, and nothing else of the code is kept', v?.url === pasted[0][1] && !JSON.stringify(v).includes('<'), JSON.stringify(v));
   const out = drawBlocks([{ type: 'video', url: pasted[0][0], caption: 'Two minutes in the workshop' }]);
   ok('…and with scripts off it opens the video’s own page, at the same moment', out.includes(`href="${YT}&amp;t=90s"`) && out.includes(`data-open="${ytPlayer('&start=90').replace(/&/g, '&amp;')}"`), out);
+}
+
+{
+  // Another company's code may hold no page to open, only a script that draws one: TikTok's, Instagram's, Wistia's. The first script's
+  // address was taken for the video's link, so "Watch the video" opened a file of computer code on a client's live page.
+  const scripts = {
+    TikTok: '<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@example/video/6718335390845095173" data-video-id="6718335390845095173"><section> <a target="_blank" href="https://www.tiktok.com/@example">@example</a> </section> </blockquote> <script async src="https://www.tiktok.com/embed.js"></script>',
+    Instagram: '<blockquote class="instagram-media" data-instgrm-permalink="https://www.instagram.com/reel/Cexample/?utm_source=ig_embed" data-instgrm-version="14"></blockquote> <script async src="//www.instagram.com/embed.js"></script>',
+    Wistia: '<script src="https://fast.wistia.com/player.js" async></script><script src="https://fast.wistia.com/embed/abc123.js" async type="module"></script><wistia-player media-id="abc123"></wistia-player>',
+    'a look-alike': '<script src="//www.opentable.com.example.org/widget/reservation/loader?rid=100000"></script>' };
+  const read = Object.entries(scripts).map(([who, code]) => [who, T.shortListTool(T.pastedAddress(code)), drawBlocks([{ type: 'video', url: code, caption: 'In a hurry' }, { type: 'tool', url: code }])]);
+  ok('a script’s address is never a video’s link: TikTok’s, Instagram’s and Wistia’s codes draw nothing', read.every(([, tool, html]) => tool === null && !/href=|\.js/.test(html)), JSON.stringify(read.find(([, tool, html]) => tool || /href=|\.js/.test(html))));
+  const words = (block) => { const c = SB.validateBlocks([block]); return c.length === 1 && SB.wordsCut(block, c[0]); };
+  const codes = pastedCodes();
+  ok('the publish check doesn’t say words were left off when a company’s code was pasted: in a section, in Blocks, in a column', codes.length === 5 && codes.every(([type, url]) => {
+    const inBlocks = { kind: type === 'video' ? 'video' : 'tool', url }, b = { type, url, title: 'See us' };
+    return words(b) === false && (type === 'tool' || words({ type: 'stack', items: [inBlocks] }) === false) && words({ type: 'columns', columns: [{ block: b }, { block: { type: 'richtext', body: 'Hello there' } }] }) === false;
+  }), JSON.stringify(codes.map(([type, url]) => [type, words({ type, url, title: 'See us' })])));
+  const long = `https://videos.example.org/watch/${'a'.repeat(900)}`;
+  ok('…and still does when a link, or a text beside a pasted code, really was cut', SB.wordsCut({ url: long }, { url: long.slice(0, 500) }) === true && words({ type: 'tool', url: codes[2][1], intro: 'We take bookings every day of the week, morning and evening. '.repeat(12) }) === true, String(words({ type: 'tool', url: codes[2][1], intro: 'We take bookings every day of the week, morning and evening. '.repeat(12) })));
 }
 
 // ═══ C · the short list ═══

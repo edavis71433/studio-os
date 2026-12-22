@@ -147,11 +147,13 @@ const CALENDLY_OWN = new Set(['app', 'login', 'signup', 'event_types', 'users', 
 const OPENTABLE = /^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie|it|nl|jp|hk|sg|ae)$/;
 
 /** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one
- *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script). */
+ *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script).
+ *  Nobody else's script is read: what it holds is computer code, not a page (TikTok's, Instagram's, Wistia's). */
 export function pastedAddress(raw: unknown): string {
   const text = String(raw ?? '').slice(0, 4000).trim();
   if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, LONGEST);
-  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text);
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text)
+    || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(text);
   return m ? s(m[1].replace(/&amp;/g, '&').replace(/^\/\//, 'https://'), LONGEST) : '';
 }
 
