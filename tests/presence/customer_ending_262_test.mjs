@@ -153,6 +153,15 @@ let r0;
   ok('portal: Keep it open until 30 days past the day', !stepOf(r0, 'portal').done && stepOf(r0, 'portal').buttons[0]?.label === `Keep it open until ${new Date(Date.parse(E.addDays(LAST, 30) + 'T12:00:00Z')).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`);
 }
 
+// sales item 393: a payment on its way isn't waiting to be paid
+{
+  const inv = (o) => ({ id: crypto.randomUUID(), title: 'Care', status: 'open', amount_cents: 6000, first_sent_at: '2026-11-25T00:00:00Z', processing_since: null, ...o });
+  const words = (invoices) => E.endingSteps({ id: 'x', last_day: LAST, started_at: new Date().toISOString(), steps: { invoice: { at: 'x', how: 'nothing' } } }, { invoices, bill_deal: null, retainers: [], recurring: [], workspace: null, on_list: null, report_on: null, reminders_on: null, pack: null })[0].words;
+  const way = inv({ processing_since: '2026-12-01T00:00:00Z' });
+  ok('393: a payment on its way is said as that, and isn’t in what still waits', /1 invoice is still waiting to be paid, \$975;/.test(words([way, inv({ amount_cents: 97500 })])) && /A payment of \$60 is on its way\./.test(words([way, inv({ amount_cents: 97500 })])), words([way, inv({ amount_cents: 97500 })]));
+  ok('393: with only that one, nothing is waiting', !/waiting to be paid/.test(words([way])) && /on its way/.test(words([way])), words([way]));
+}
+
 // ═══ 3. Each step, pressed ═══
 {
   const a = await route('POST', `/sales/customers/${C1}/ending/invoice`, { how: 'nothing' });

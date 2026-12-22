@@ -98,7 +98,7 @@ export async function tellBounced(invoiceId: string): Promise<Record<string, unk
     try {
       const { emailOperator } = await import('../lib/service_bridge.ts');
       const base = appBase();
-      await emailOperator(String(inv.site_id), copy.headline, `<p>${esc(copy.body)}</p>`, 'invoice_bounced', { label: 'Open the deal', href: inv.deal_id ? `${base}/pipeline.html?deal=${inv.deal_id}` : `${base}/today.html` });
+      await emailOperator(String(inv.site_id), copy.headline, `<p>${esc(copy.body)}</p>`, 'invoice_bounced', { label: 'Open the deal', href: inv.deal_id ? `${base}/pipeline.html?deal=${inv.deal_id}` : `${base}/today.html` }, { deal: inv.deal_id });
     } catch { /* the notice carries it */ }
   }
   return { notice: outcome === 'created', already: outcome === 'exists', linked: !!payUrl, emailed };

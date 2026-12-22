@@ -1564,7 +1564,7 @@ let NSEQ=0,NEEDS=null,NEEDS_EXPANDED=false,NEEDS_FAILED=false;
 // reads the other tabs use (the studio strip's deals and tasks, the roster's invoices)
 let QTAB='needs',QKIND='',DEALS=null,DEALS_CUT=false,AR_ITEMS=null,STUDIO_DONE=false;   // DEALS_CUT: the read stopped at its 100 (bug hunt A12)
 let WAITP=null,WAITP_FAILED=false;   // builder item 594: the projects that wait on their client (GET /sales/waiting)
-const initials=(n)=>String(n||'?').trim().split(/\s+/).filter(w=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w)).slice(0,2).map(w=>{const ch=Array.from(w)[0]||'';const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; item 70: "&" or "—" is not a word
+const initials=(n)=>String(n||'?').trim().split(/\s+/).filter(w=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w)).slice(0,2).map(w=>{const ch=w.match(/[\p{L}\p{N}\p{Extended_Pictographic}]/u)[0];const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; item 70: "&" or "—" is not a word; builder item 905: nor is the mark a quoted name opens with its first letter
 const cap1=(t)=>{t=String(t||'');return t?t.charAt(0).toUpperCase()+t.slice(1):t;};
 const KIND_CHIP={money:['Money','bad'],unsent:['Not sent yet','warn'],enquiry:['Enquiry','violet'],booking:['Booking','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],task:['To-do','info'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};   // round ten: unsent (builder 812: "Not sent yet", the one word for it), task (806)
 const needAll=()=>NEEDS?(NEEDS.rows||[]).concat(NEEDS.rest||[]):[];

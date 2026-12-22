@@ -95,8 +95,8 @@ test.describe('Los Angeles, 11:30pm: the local day is still Nov 9', () => {
     await expect(page.locator('#qlDate')).toHaveAttribute('max', '2026-11-09');
     const posted = page.waitForRequest((r) => r.method() === 'POST' && /\/sales\/deals\/[^/]+\/activity$/.test(new URL(r.url()).pathname));
     await page.locator('#qlSave').click();
-    // the picked day goes as local noon, so the server files it under Nov 9 in any zone
-    expect((await posted).postDataJSON().occurred_at).toBe('2026-11-09T20:00:00.000Z');
+    // sales item 375: today goes as now (the server's own time), so a note never sorts under this afternoon's "Deal created"; an earlier day is its local noon
+    expect((await posted).postDataJSON().occurred_at).toBeUndefined();
     // the Outstanding tile's and Who owes you's overdue are asked for on the local day
     await expect.poll(() => days.find((d) => d.startsWith('summary='))).toBe('summary=2026-11-09');
   });
@@ -154,7 +154,7 @@ test.describe('Los Angeles, 11:30pm: the local day is still Nov 9', () => {
     await expect(page.locator('#logDate')).toHaveAttribute('max', '2026-11-09');
     const posted = page.waitForRequest((r) => r.method() === 'POST' && /\/sales\/deals\/[^/]+\/activity$/.test(new URL(r.url()).pathname));
     await page.locator('#logGo').click();
-    expect((await posted).postDataJSON().occurred_at).toBe('2026-11-09T20:00:00.000Z');
+    expect((await posted).postDataJSON().occurred_at).toBeUndefined();
   });
 });
 

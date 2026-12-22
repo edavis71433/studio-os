@@ -68,10 +68,8 @@ export function wholeQtyLine(l: { label: string; qty: number; amount_cents: numb
   return { label: `${l.label} (${q} × $${dollars(unit)})`, qty: 1, amount_cents: l.amount_cents };
 }
 export const INVOICE_HEAD = ['InvoiceNo', 'Customer', 'InvoiceDate', 'DueDate', 'Memo', 'Item(Product/Service)', 'ItemDescription', 'ItemQuantity', 'ItemRate', 'ItemAmount', 'Status', 'PaidDate', 'Tax'];   // Tax: sales item 175
-/** Sales item 175: a tax line is not income. Sales item 236: only a line that IS the tax: the words
- *  Studio OS writes for one ("Tax", "Tax (8.5%)", lib/invoice_billing.ts) or "Sales tax", with or
- *  without its rate. Any line starting "Tax" was taken, so "Tax form page design" went in as tax. Pure. */
-export const isTaxLine = (label: unknown) => /^(?:sales\s+)?tax(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?$/i.test(String(label || '').trim());
+export { isTaxLine } from './invoice_tax.ts';   // builder item 839: beside the one tax sum
+import { isTaxLine } from './invoice_tax.ts';
 /** invoices.csv: each invoice issued in the period, open or paid (never a voided one, and a
  *  part payment is a payment, not an invoice), one row per line. Lines add up to what it
  *  billed: its amount now plus what was paid toward it in parts. Pure. */
