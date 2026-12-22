@@ -105,6 +105,10 @@ const say = (x) => JSON.stringify(String(x).slice(0, 110));
   // a video's box: silent when the video plays on the page, or the box is empty
   ok('a video that plays on the page needs no words', [YT, VIMEO, CODE.youtube, '', '  '].every((l) => E.videoNo(l) === ''));
   ok('…one that doesn’t says so, and why', E.videoNo('https://www.youtube.com/playlist?list=PL1') === 'This one opens in a new tab: it isn’t a link to one video.' && E.videoNo('https://videos.example.org/watch/9') === 'This one opens in a new tab: only a YouTube or Vimeo video plays on your page.' && E.videoNo('our film') === 'That isn’t a link. Paste a YouTube or Vimeo link.' && E.videoNo('<b>x</b>') === E.NO_LINK_IN_CODE);
+  // a link with words after it, or two at once: the page draws nothing for it, so the box doesn't take it
+  const MORE = [`${YT} our tour`, 'https://youtu.be/' + BUNNY + '?si=abc our tour', `${VIMEO} ${YT}`, `${CAL} book with me`];
+  ok('a link with more after it isn’t a link: the good one stays, and the box says why', MORE.every((l) => E.webLink(E.pastedLink(l)) === null && E.linkKept(l, YT) === YT && E.toolLink(l) === null && /^That isn’t a link\./.test(E.videoNo(l)) && /^That isn’t a link\./.test(no(l))),
+    MORE.map((l) => `${say(l)}: ${E.videoNo(l) || 'nothing said'} / ${no(l) || 'nothing said'}`).join('; '));
   ok('…and a code with a script and no page in it asks for the link itself', Object.values(SCRIPTS).every((c) => E.pastedLink(c) === '' && E.videoNo(c) === E.NO_LINK_IN_CODE && no(c) === E.NO_LINK_IN_CODE), Object.values(SCRIPTS).map((c) => E.videoNo(c)).join(' / '));
   // what a box keeps
   ok('an older http:// link is kept at its https:// address, the only kind a page here opens', E.linkKept(`http://www.youtube.com/watch?v=${BUNNY}`, '') === YT && E.linkKept('http://videos.example.org/watch/9', '') === 'https://videos.example.org/watch/9');

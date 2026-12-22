@@ -3491,7 +3491,8 @@ function pastedLink(raw) {
     || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(t);   // nobody else's script: it holds no page to open
   return m ? tidy(sure(m[1].replace(/&amp;/g, "&"))) : "";
 }
-function webLink(t) { try { const u = new URL(t); return t.length < 2000 && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch (_) { return null; } }
+// one address and nothing after it: the page draws nothing for a link with words behind it, or for two at once
+function webLink(t) { try { const u = new URL(t); return t.length < 2000 && !/\s/.test(t) && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch (_) { return null; } }
 // what a link box keeps: its link, nothing once it's emptied, and what was there before when this isn't a link
 function linkKept(typed, was) { const at = pastedLink(typed); return !typed.trim() || webLink(at) ? at : was || ""; }
 // Which YouTube or Vimeo video a link goes to, as the server names it: that plays on the page. "" for any other link,
