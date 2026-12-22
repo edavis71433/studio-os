@@ -38,6 +38,25 @@ for (const [when, at, tz, want] of [
   ['5:44 PM Pacific with no time zone on file: Pacific', EVE, '', 'Ends tonight, Only today, Carols tonight'],
 ]) { const got = has(await page(at, tz)); ok(`${when}: the page shows ${want}`, got === want, got); }
 
+// ═══ the editor's quick redraw of the one section being edited ═══
+const SER = await import('../../supabase/functions/presence/lib/serializer.ts'), { getTemplate } = await import('../../supabase/functions/presence/lib/render.ts');
+const oneSection = async (at, tz) => { const site = 'a0000000-0000-4000-8000-000000000002'; db.reset({ presence_locations: [{ id: 'l1', site_id: site, timezone: tz, created_at: '2026-01-01T00:00:00Z' }] });
+  let html = ''; for (let i = 0; i < RAW.length; i++) html += (await SER.draftSectionHtml(site, getTemplate('atelier', '1.0.0').manifest, RAW, i, at)).html; return has(html); };
+for (const [when, at, tz, want] of [
+  ['5:44 PM in Burbank', EVE, LA, 'Ends tonight, Only today, Carols tonight'],
+  ['12:01 AM the next day in Burbank', NEXT, LA, 'Starts tomorrow'],
+  ['8:44 PM in New York', EVE, NY, 'Ends tonight, Only today, Carols tonight'],
+  ['11:59 PM Pacific, already the 22nd in New York', LATE, NY, 'Starts tomorrow'],
+]) { const got = await oneSection(at, tz); ok(`${when}: a section redrawn while it is edited, the same: ${want}`, got === want, got); }
+{ const seen = []; const f = globalThis.fetch; globalThis.fetch = (u, i) => { seen.push(String(u instanceof Request ? u.url : u)); return f(u, i); };
+  try { await SER.draftSectionHtml('a0000000-0000-4000-8000-000000000002', getTemplate('atelier', '1.0.0').manifest, [{ type: 'richtext', title: 'Our story', body: 'No dates here.' }], 0, EVE); } finally { globalThis.fetch = f; }
+  ok('a page with no dates and no events asks for no time zone', !seen.some((u) => u.includes('presence_locations')), seen.join(' ')); }
+
+// A drawing call that passes the time and not the zone goes by London's day: the redraw above was missed that way.
+{ const files = []; const walk = (d) => { for (const e of Deno.readDirSync(d)) { const u = new URL(e.name + (e.isDirectory ? '/' : ''), d); if (e.isDirectory) walk(u); else if (e.name.endsWith('.ts')) files.push(u); } }; walk(new URL('../../supabase/functions/presence/', import.meta.url));
+  const calls = files.flatMap((u) => Deno.readTextFileSync(u).split('\n').filter((l) => /(?<!function )\b(renderSiteBlocks|reviewsSchema)\(/.test(l) && /\bnow\b|created_at/.test(l)).map((l) => ({ file: u.pathname.split('/').pop(), zone: /\btz\b|siteZone\(/.test(l) })));
+  ok('every drawing call that passes the time passes the zone', calls.length >= 6 && calls.every((c) => c.zone), calls.filter((c) => !c.zone).map((c) => c.file).join(', ') || `${calls.length} calls`); }
+
 // ═══ the sweep that republishes a site when a section starts or ends ═══
 const SITE = 'a0000000-0000-4000-8000-000000000001', SNAP = 'b0000000-0000-4000-8000-000000000001';
 const sweep = async (at, tz, liveAt = NINE) => { const back = pinClock(at); try {
