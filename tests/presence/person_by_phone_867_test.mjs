@@ -225,6 +225,65 @@ db.reset(two({ email: 'ana@example.com' }));
   ok('I5: but the download, which goes to the person, leaves out all that came under a number two people have', !z['messages.csv']?.includes('from my work phone') && z['messages.csv']?.includes('from home'), z['messages.csv']);
 }
 
+// ═══ J. a message of theirs that was deleted waits in Recently deleted for 30 days, whole (review of Dec 22) ═══
+// It was looked for by an email address only, so with a number alone “Nothing is kept” was said of it, and an erase left it.
+{
+  const deleted = (n, phone, email, over = {}) => ({ id: uuid('f', n), site_id: SITE, kind: 'enquiry', row_id: M(100 + n), row: message(M(100 + n), phone, email, 'Before I moved', over), files: [`forms/${SITE}/${n}.pdf`], deleted_at: '2026-12-15T10:00:00Z', deleted_by: 'owner@business.example' });
+  const bin = () => ids('presence_deleted_rows'), NEW = '(925) 555-0177';
+  const gone = (...xs) => { const w = world(); w.presence_deleted_rows = [deleted(1, '(213) 555-0177', ''), ...xs]; db.reset(w); };   // the first is somebody else's: the same last four digits
+  const only = '1 message they sent, in Recently deleted, with its files', real = globalThis.fetch, files = [];
+  globalThis.fetch = (url, init) => (/\/storage\/v1\/object\//.test(String(url)) && init?.method === 'DELETE' ? (files.push(...(JSON.parse(init.body).prefixes || [])), Promise.resolve(new Response('[]', { status: 200 }))) : real(url, init));
+
+  gone(deleted(2, '925.555.0177', ''));
+  const d = (await find({ phone: NEW })).body.data || {};
+  eq('J1: the only thing kept is in Recently deleted: it is found, and named as that', [d.nothing, (d.goes || []).includes(only)], [false, true]);
+  const z = await unzip(await copy({ phone: NEW }));
+  ok('J2: it is in the download', z['messages.csv']?.includes('Before I moved') && z['messages.csv']?.includes('Deleted lately'), z['messages.csv']);
+  const r = await erase({ phone: NEW, confirm: 'erase' });
+  eq('J3: and it goes with the erase, its file too; somebody else’s stays', [r.status, r.body.data?.counts?.enquiries, bin(), files], [200, 1, [uuid('f', 1)], [`forms/${SITE}/2.pdf`]]);
+  eq('J4: then nothing is kept, truly', (await find({ phone: NEW })).body.data?.nothing, true);
+
+  gone(deleted(2, NEW, 'ray@example.com', { name: 'Ray' }));
+  const e = (await find({ phone: NEW })).body.data || {};
+  eq('J5: an address left beside the number in a deleted message says whose it is', [e.name, (e.goes || []).includes(only)], ['ray@example.com', true]);
+
+  gone(deleted(2, '818 555 0142', '', { name: 'Dana Reyes' }), deleted(3, '818 555 0142', ''));
+  const f = (await find({ contact: DANA })).body.data || {};
+  ok('J6: from a record: those in Recently deleted are counted with the rest, and told apart', (f.goes || []).includes('3 messages they sent, with their files, 2 of them in Recently deleted'), JSON.stringify(f.goes));
+  await erase({ contact: DANA, confirm: 'erase' });
+  eq('J7: and go with them', bin(), [uuid('f', 1)]);
+
+  // the number is somebody else's too: what isn't signed with their name stays, there as in the Inbox
+  gone(deleted(2, '555 010 4410', '', { name: 'Jo Lee' }), deleted(3, '555 010 4410', '', { name: 'Pat Lee' }));
+  const g = (await find({ contact: JO })).body.data || {};
+  ok('J8: on a number two people have, the other one’s stays, and is counted under what stays', (g.goes || []).includes(only) && (g.stays || []).includes('2 messages and bookings left with (555) 010-4410 and no email stay: someone else here has that number too'), JSON.stringify([g.goes, g.stays]));
+  await erase({ contact: JO, confirm: 'erase' });
+  eq('J9: and the erase does that', bin(), [uuid('f', 1), uuid('f', 3)]);
+  gone(deleted(2, '818 555 0142', 'lou@example.com', { name: 'Lou' }));
+  const h = (await find({ contact: DANA })).body.data || {};
+  ok('J10: an address of somebody else’s beside the number, in a deleted message, is somebody else with it', (h.stays || []).some((x) => x.startsWith('2 messages and bookings left with (818) 555-0142')), JSON.stringify([h.goes, h.stays]));
+
+  // a read that fails is never “nothing”; a database from before Recently deleted held messages has none to read
+  gone(deleted(2, NEW, '')); db.fail.add('presence_deleted_rows');
+  const t = await erase({ phone: NEW, confirm: 'erase' }), t2 = await find({ email: 'pat@example.com' }); db.fail.clear();
+  eq('J11: Recently deleted can’t be read: said so, by number and by address, and nothing is erased', [t.status, t2.status, bin().length], [502, 502, 2]);
+  const now = globalThis.fetch;
+  globalThis.fetch = (url, init) => (/presence_deleted_rows/.test(String(url)) ? Promise.resolve(new Response('{"code":"PGRST205","message":"Could not find the table"}', { status: 404 })) : now(url, init));
+  const old = (await find({ phone: '(626) 555-0107' })).body.data || {}; globalThis.fetch = now;
+  ok('J12: with no such table, the rest is said as before', (old.goes || []).includes('1 message they sent, with its files'), JSON.stringify(old));
+
+  // Erase again after a restore: what came back in Recently deleted is found by the number, and by the address
+  gone(deleted(2, NEW, '')); await erase({ phone: NEW, confirm: 'erase' });
+  const line = db.tables.presence_erasures[0], again = async () => (await answer(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${line.id}/again`, 'GET'), 'GET', SITEROW, OWNER, line.id, {})))).body.data || {};
+  db.tables.presence_deleted_rows.push(deleted(2, NEW, ''));
+  eq('J13: Erase again finds it by the number', (await again()).found, 1);
+  db.reset({ ...world(), presence_deleted_rows: [deleted(2, '', 'ray@example.com')] }); await erase({ email: 'ray@example.com', confirm: 'ray@example.com' });
+  const line2 = db.tables.presence_erasures[0]; db.tables.presence_deleted_rows.push(deleted(2, '', 'ray@example.com'));
+  const b = await answer(await quiet(() => E.handleEraseAgain(req(`/people/erasures/${line2.id}/again`, 'GET'), 'GET', SITEROW, OWNER, line2.id, {})));
+  eq('J14: and by the address', b.body.data?.found, 1);
+  globalThis.fetch = real;
+}
+
 restoreClock();
 console.log(`\n${fail ? fail + ' FAILED' : `PERSON-BY-PHONE-867: ALL PASS (${pass})`}`);
 Deno.exit(fail ? 1 : 0);
