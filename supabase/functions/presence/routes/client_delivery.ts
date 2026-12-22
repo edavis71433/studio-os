@@ -1036,7 +1036,7 @@ export async function handleClientWebsiteThumb(_req: Request, site: SiteRow, _pr
       const snapshotId = await sharedDraftSnapshot(site);
       if (!snapshotId) return json({ error: 'not_shared_yet', message: 'Your studio hasn’t sent a draft to look at yet.' }, 404, cors);
       const { renderSnapshotPage } = await import('./preview_env.ts');
-      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV);
+      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV, 'picture');
       if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw your draft just now.' }, out.status === 404 ? 404 : 502, cors);
       if (out.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
       return json({ data: { html: out.html, version: 'draft' } }, 200, { ...cors, 'Cache-Control': 'no-store' });

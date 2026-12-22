@@ -15,6 +15,7 @@ import { previewUrlMap } from '../lib/media.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import { liveContent } from '../lib/page_access.ts';
 import { injectPreviewBadge, hashPreviewPassword, verifyPreviewPassword, mintPreviewPass, verifyPreviewPass, draftLinkUrl, newPreviewToken, shapePreviewStatus, signPreviewImages, absoluteLibraryFonts } from '../lib/preview_env.ts';
+import { pageInOne, onlyItsOwnScripts, type PageUse } from '../lib/page_in_one.ts';
 import { rateAllow, clientIp } from '../lib/ratelimit.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { signPreviewToken, verifyPreviewToken, previewLinkSecret, clampTtlSeconds } from '../lib/preview_link.ts';
@@ -126,7 +127,8 @@ export async function handlePreviewSettings(req: Request, site: SiteRow, princip
 // shared draft link could open a password or private page. A link that anyone can be given
 // (`shared`) leaves both out: no page, no menu link, as the live site leaves out a private one.
 // The client's own portal view of their draft keeps them.
-async function stagedPreviewHtml(siteId: string, snapshotId: string, page: string, navBase: string, decorate?: (html: string) => string, shared = false): Promise<{ status: number; html: string }> {
+// Builder item 879: `use` says what the page is for (lib/page_in_one.ts): a link's own tab, or one of the portal's frames.
+async function stagedPreviewHtml(siteId: string, snapshotId: string, page: string, navBase: string, decorate?: (html: string) => string, shared = false, use: PageUse = 'page'): Promise<{ status: number; html: string }> {
   const key = previewCacheKey(siteId, 'snap', shared ? `${snapshotId}:shared` : snapshotId);
   let hit = previewCache.get(key);
   if (!hit) {
@@ -146,13 +148,12 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
   let html = hit.fileMap[filePath] as string | undefined;
   if (!html) return { status: 404, html: shell('No page at that address in this preview.') };
 
-  // signed images (private bucket, fresh per request) + inline the hashed stylesheet
+  // signed images (private bucket, fresh per request) + the site's own styles and script inside the page
   html = signPreviewImages(html!, await previewUrlMap(hit.mediaManifest as any[]));
   // builder item 554: the site's own fonts, from their private copies
   if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, siteId);
-  const cssKey = Object.keys(hit.fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (cssKey) html = html!.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${hit.fileMap[cssKey]}</style>`);   // a function: the developer's CSS goes in as written (review Dec 13, L08 #5)
-  html = absoluteLibraryFonts(html!, appUrl());
+  html = pageInOne(html!, hit.fileMap, use);
+  html = absoluteLibraryFonts(html, appUrl());
   // keep navigation INSIDE the preview (same door the visitor arrived through)
   html = html!.replace(/href="\/(?!\/)([^"#?]*)"/g, (_m, p1) => `href="${navBase}${encodeURIComponent('/' + p1)}"`);
   // noindex + the honest preview badge (the draft watermark)
@@ -161,6 +162,7 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
   // G11: per-door decoration (the signed door adds its "Leave feedback" panel) —
   // applied after the cache, so a cache hit is decorated per request too.
   if (decorate) html = decorate(html!);
+  if (use === 'sealed') html = await onlyItsOwnScripts(html!, hit.fileMap);   // last, so its rule is the first thing in the page
   return { status: 200, html: html! };
 }
 
@@ -168,10 +170,11 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
 const cleanPage = (raw: unknown): string => { const p = String(raw ?? '/'); return /^\/[a-z0-9/_-]{0,120}$/i.test(p) ? p : '/'; };
 /** Builder list item 179, part two: one page of a staged snapshot, drawn exactly as
  *  the shared-draft link draws it (the same cache, signed photos, inlined styles and
- *  the draft badge), for the client portal's draft view (routes/client_drafts.ts).
- *  Internal links point at `navBase` + the page. */
-export function renderSnapshotPage(siteId: string, snapshotId: string, page: string, navBase: string): Promise<{ status: number; html: string }> {
-  return stagedPreviewHtml(siteId, snapshotId, cleanPage(page), navBase);
+ *  the draft badge), for the client portal: its draft view (routes/client_drafts.ts), a
+ *  frame that runs the site's own script and nothing else, or a `picture` of it that runs
+ *  nothing (routes/client_delivery.ts). Internal links point at `navBase` + the page. */
+export function renderSnapshotPage(siteId: string, snapshotId: string, page: string, navBase: string, use: 'sealed' | 'picture'): Promise<{ status: number; html: string }> {
+  return stagedPreviewHtml(siteId, snapshotId, cleanPage(page), navBase, undefined, false, use);
 }
 const htmlResp = (cors: Record<string, string>, body: string, status = 200) => new Response(body, { status, headers: { ...cors, 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
 // Supabase serves an HTML answer from the function's own address as plain text, so a

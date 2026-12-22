@@ -11,6 +11,7 @@ import { FAMILIES, familyOf, type Family } from './design_gallery.ts';
 import { getTemplate, latestTemplateVersion, renderSnapshot } from './render.ts';
 import { startedSnapshot } from './template_openings.ts';
 import { kindOpening } from './kind_openings.ts';
+import { pageInOne } from './page_in_one.ts';
 import type { Snapshot, SnapshotContent } from './render_types.ts';
 
 /** Samples carry no clock: one fixed date keeps every picture and every full-size view the same. */
@@ -46,10 +47,7 @@ export async function samplePage(kind: string | null | undefined, templateSlug: 
   const snap = sampleSnapshot(kind, templateSlug);
   if (!snap || (opening && kindOpening(opening)?.design !== templateSlug)) return null;
   const files = await renderSnapshot(startedSnapshot(snap, opening), { baseUrl: 'https://example.com' });
-  let html = String(files['index.html'] || '');
-  const css = Object.keys(files).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (css) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${files[css]}</style>`);
-  const page = html
+  const page = pageInOne(String(files['index.html'] || ''), files, 'picture')
     .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
     .replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, '')
     .replace(/<link\b[^>]*\brel="(?:preload|prefetch|modulepreload|preconnect|dns-prefetch|manifest|icon|apple-touch-icon|alternate|canonical)"[^>]*>/gi, '')

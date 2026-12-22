@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=7"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -7128,10 +7128,11 @@ function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.conta
       doc.addEventListener("submit", (e) => e.preventDefault(), true);
       // links walk the site, here in the frame. Anything leading off the site does nothing.
       doc.addEventListener("click", (e) => {
+        if (frameMenu(doc, e)) return;   // builder item 879
         const a = e.target && e.target.closest && e.target.closest("a[href]"); if (!a) return;
         const href = a.getAttribute("href") || "";
-        if (href.charAt(0) === "#") return;   // a jump on the same page works as it would for a visitor
         e.preventDefault();
+        if (href.charAt(0) === "#") { frameJump(frame, href); return; }   // a jump on the same page works as it would for a visitor
         if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) return;
         const path = "/" + href.split(/[?#]/)[0].replace(/^\/+/, "").replace(/index\.html$/, "");
         const name = (a.textContent || "").trim();
@@ -7448,6 +7449,23 @@ function frameWall(html) {
   const d = /^\s*<!doctype[^>]*>/i.exec(s);   // before anything else, but after the doctype, so the page keeps its mode
   return d ? d[0] + FRAME_RULE + s.slice(d[0].length) : FRAME_RULE + s;
 }
+// Builder item 879: behind the wall a page has no script and no address of its own, so two things a
+// visitor's browser does are done from here. A "#…" link (a gallery photo, a jump down the page) is
+// read against the app's address, which refuses to be framed: Chrome showed an error page in the
+// site's place, and Safari nothing. And Menu, with the lists inside it, opened nothing.
+function frameJump(frame, href) {
+  const y = window.scrollY, stay = () => window.scrollTo(0, y);   // the browser brings the app's own page along, Chrome a frame later: it stays put
+  frame.contentWindow.location.replace("about:srcdoc" + href); stay(); requestAnimationFrame(() => requestAnimationFrame(stay));
+}
+function frameMenu(doc, e) {
+  const hit = (s) => e.target && e.target.closest && e.target.closest(s), b = doc.querySelector(".menu-btn"), m = doc.querySelector(".site-menu");
+  if (!b || !m || !b.offsetWidth) return false;   // the menu isn't folded at this width
+  const list = hit(".site-menu li.has-sub>a"), li = list && list.parentNode;
+  if (hit(".menu-btn")) b.setAttribute("aria-expanded", String(m.classList.toggle("open")));
+  else if (li && (list.getAttribute("role") === "button" || !li.classList.contains("open"))) list.setAttribute("aria-expanded", String(li.classList.toggle("open")));
+  else return false;
+  e.preventDefault(); return true;
+}
 // An answer to an older ask (another page or version picked meanwhile, or Preview closed) is
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
@@ -7460,7 +7478,7 @@ async function loadPreview() {
     const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
     let html = await apiHtml(`/preview?${q}`);
     if (seq !== PV_SEQ) return;
-    html = html.replace("</body>", `<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
+    html = html.replace("</body>", `<script>document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
   } catch (err) {
     if (seq !== PV_SEQ) return;

@@ -5,8 +5,9 @@
 // (?publish_id=…) — always through the ONE renderer, never by iframing the
 // live site. The ONLY preview-specific behavior (contract-permitted wrapper):
 // image paths are substituted with short-lived signed transform URLs, internal
-// links are rewritten to stay inside the preview, and the hashed stylesheet is
-// inlined so a lone HTML response is self-contained.
+// links are rewritten to stay inside the preview, and the site's own stylesheet and
+// script are written into the page (lib/page_in_one.ts), so a lone HTML response is
+// self-contained.
 import { runAfterResponse } from '../lib/after_response.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
@@ -18,6 +19,7 @@ import { snapshotContentUsable } from '../lib/render_types.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
+import { pageInOne } from '../lib/page_in_one.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -154,9 +156,8 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   // builder item 554: the site's own fonts, from their private copies
   if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, site.id);
   html = html!.replaceAll('https://preview.invalid', '');
-  // inline the hashed stylesheet (a lone HTML response can't fetch deploy assets)
-  const cssKey = Object.keys(fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (cssKey) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${fileMap[cssKey]}</style>`);   // a function: the developer's CSS goes in as written (review Dec 13, L08 #5)
+  // builder item 879: the site's own styles and script, inside the page (a lone HTML response can't fetch them)
+  html = pageInOne(html, fileMap, 'frame');
 
   // M8: draft watermark — visible "this is a preview, not the live site" badge on
   // DRAFT/PREVIEW content only. Injected here in the preview wrapper, NEVER inside

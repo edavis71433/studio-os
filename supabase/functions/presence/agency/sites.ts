@@ -58,6 +58,7 @@ import type { Snapshot } from '../lib/render_types.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { previewUrlMap } from '../lib/media.ts';
+import { pageInOne } from '../lib/page_in_one.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { kitFromSite, applyKitTo, layoutFromSite } from './kit_io.ts';
@@ -566,8 +567,7 @@ export async function renderThumb(site: SiteRow, linkS = 600): Promise<{ html: s
   if (!hit) previewCache.set(key, { fileMap, mediaManifest, blockers, warnings });
   let html = fileMap['index.html'] as string | undefined;
   if (typeof html !== 'string') return null;
-  const cssKey = Object.keys(fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (cssKey) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${fileMap[cssKey]}</style>`);
+  html = pageInOne(html, fileMap, 'picture');
   const trimmed = trimForThumb(html, mediaManifest);
   const signed = trimmed.sign.length ? await previewUrlMap(trimmed.sign, linkS) : {};
   return { html: signThumb(trimmed.html, trimmed.pathOf, signed), version };

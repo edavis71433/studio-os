@@ -159,7 +159,7 @@ export async function handleClientDraft(req: Request, site: SiteRow, _principal:
   const pages = draftPages(f.content);
   if (!pages.some((p) => p.slug === slug)) return json({ error: 'not_found', message: 'That page isn’t in this draft.' }, 404, cors);
   const { renderSnapshotPage } = await import('./preview_env.ts');
-  const [out, notes] = await Promise.all([renderSnapshotPage(site.id, String(f.a.subject_id), slug ? `/${slug}/` : '/', DRAFT_NAV), clientNotes(site.id)]);
+  const [out, notes] = await Promise.all([renderSnapshotPage(site.id, String(f.a.subject_id), slug ? `/${slug}/` : '/', DRAFT_NAV, 'sealed'), clientNotes(site.id)]);
   if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw this page of the draft just now.' }, out.status === 404 ? 404 : 502, cors);
   return json({ data: {
     approval: { id: f.a.id, status: f.a.status },

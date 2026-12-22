@@ -4575,7 +4575,11 @@ function dcGuardNav(doc) {
   try {
     if (!doc || doc.__dcNavGuard) return;   // once per document: dcWatchNav and the load both bring it
     doc.__dcNavGuard = true;
-    doc.addEventListener("click", (e) => { const a = e.target && e.target.closest && e.target.closest("a"); if (a) e.preventDefault(); }, true);
+    doc.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest && e.target.closest("a"); if (!a) return;
+      e.preventDefault();
+      const h = a.getAttribute("href") || ""; if (DC_MODE === "timewarp" && h.charAt(0) === "#") frameJump($("designPreview"), h);   // builder item 879: a photo opens in an earlier version, as for a visitor
+    }, true);
     doc.addEventListener("submit", (e) => e.preventDefault(), true);
   } catch (_) { /* guard is best-effort; pointer events stay scoped to the frame */ }
 }
