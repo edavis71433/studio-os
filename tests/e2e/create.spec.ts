@@ -380,7 +380,22 @@ test.describe('+ Create', () => {
     expect(calls.find((c) => c.path.endsWith('/tasks'))!.body).toEqual({ title: 'Price the add-ons', due_date: nextMonday() });
   });
 
-  test('a proposal: only open deals, and it lands on the deal with a new proposal open', async ({ page }) => {
+  // sales item 375: only open deals were offered, so a customer whose deal is won was never found by name
+  test('a proposal for someone with no open deal starts one on the press, not before', async ({ page }) => {
+    await installApp(page, { api: { ...FIXTURES, [`/sales/deals/${NEW_DEAL}`]: dealDetail(NEW_DEAL, 'Sam Lee — project'), [`/sales/deals/${NEW_DEAL}/tasks`]: { data: [] } } });
+    const calls = await salesServer(page);
+    await page.goto('/agency.html');
+    await openForm(page, 'Send a proposal');
+    await dlg(page).locator('#cr-who').fill('sam');
+    await expect(option(page, 'Sam Lee')).toContainText('No open deal');
+    await option(page, 'Sam Lee').click();
+    await expect(dlg(page).locator('.cr-go')).toHaveText('Start a deal and open it');
+    expect(writes(calls)).toEqual([]);
+    await dlg(page).locator('.cr-go').click();
+    await page.waitForURL(new RegExp(`/pipeline\\.html\\?deal=${NEW_DEAL}`));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ title: 'Sam Lee — project', contact_id: 'c3' }]);
+  });
+  test('a proposal: open deals first, and it lands on the deal with a new proposal open', async ({ page }) => {
     await installApp(page, { api: FIXTURES });
     await salesServer(page);
     await page.goto('/agency.html');
@@ -391,7 +406,7 @@ test.describe('+ Create', () => {
     await expect(list).not.toContainText('Old job');                                       // won
     await expect(list).not.toContainText('Lost one');
     await dlg(page).locator('#cr-who').fill('old');
-    await expect(dlg(page).locator('#cr-who-hint')).toHaveText('No one matches “old”. A proposal needs an open deal.');
+    await expect(dlg(page).locator('#cr-who-hint')).toHaveText('No one matches “old”.');
     await dlg(page).locator('#cr-who').fill('finch');
     await option(page, 'Blue Finch').click();
     await expect(dlg(page).locator('.cr-go')).toHaveText('Open the proposal');

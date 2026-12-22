@@ -202,17 +202,17 @@
   .nx-mine-edit input{flex:1 1 260px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:44px;background:var(--card);color:var(--ink)}
   .nx-mine-edit button{min-height:44px;border-radius:999px;padding:0 16px;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
   .nx-mine-edit button.primary{background:var(--p);color:#fff;border-color:var(--p)}
-  #endDlg{margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
-  #endDlg::backdrop{background:rgba(23,21,34,.42)}
-  #endDlg form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
-  #endDlg h2{margin:0;font-size:20px;font-weight:700}
-  #endDlg h2:focus{outline:none}
-  #endDlg .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
-  #endDlg label{font-size:13px;font-weight:600;color:var(--soft)}
-  #endDlg input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
-  #endDlg .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
-  #endDlg .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
-  #endDlg .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
+  :is(#endDlg,#perDlg){margin:auto;border:none;border-radius:20px;padding:0;width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 24px 60px rgba(26,13,64,.25)}
+  :is(#endDlg,#perDlg)::backdrop{background:rgba(23,21,34,.42)}
+  :is(#endDlg,#perDlg) form{padding:24px 24px 20px;display:flex;flex-direction:column;gap:10px}
+  :is(#endDlg,#perDlg) h2{margin:0;font-size:20px;font-weight:700}
+  :is(#endDlg,#perDlg) h2:focus{outline:none}
+  :is(#endDlg,#perDlg) .endsub{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
+  :is(#endDlg,#perDlg) label{font-size:13px;font-weight:600;color:var(--soft)}
+  :is(#endDlg,#perDlg) input{font:inherit;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg);color:var(--ink);min-height:44px}
+  :is(#endDlg,#perDlg) .enderr{color:var(--dds-bad,#b42318);font-size:13.5px;margin:0}
+  :is(#endDlg,#perDlg) .endfoot{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:6px}
+  :is(#endDlg,#perDlg) .endfoot .abtn{height:44px;border-radius:999px;padding:0 18px;font-size:14px}
   .end-acts .cs-go{white-space:nowrap}
   @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
@@ -658,7 +658,8 @@ function recTodayYmd(ms){return ddsDate.ymd(ms==null?undefined:ms);}   // the sh
 // payment at 6pm in Los Angeles the next day's date
 const atLabel=(ts)=>{const s=String(ts||''),t=/T\d/.test(s)?Date.parse(s):NaN;return isFinite(t)?dueLabel(recTodayYmd(t)):dueLabel(s);};
 // a picked day sent as local noon, so the server never files it under a neighbouring day
-function recDayAtNoon(ymd){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
+// sales item 375: today means now (noon put a note under this afternoon's "Deal created"); an earlier day is its noon
+function recDayAtNoon(ymd){if(ymd===recTodayYmd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
 const invState=(v)=>moneyState(v,recTodayYmd());
 // still WAITING on the client (upcoming + overdue) — a processing payment is on its way, not owed
 const invWaiting=(list)=>(list||[]).filter(v=>{const s=invState(v);return s==='upcoming'||s==='overdue';});
@@ -1150,6 +1151,7 @@ function renderActions(){
   if(ids.deal)btns.push({id:'act-pipeline',label:'Deal in pipeline',href:agHref('pipeline.html','deal='+encodeURIComponent(ids.deal))});
   // sales item 93: a customer with a website can take everything with them (under More)
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
+  if(CUST&&Array.isArray(CUST.people))btns.push({id:'act-person',label:'Add a person…',on:()=>openAddPerson()});   // sales item 375
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
   // round ten (builder item 807): moving the stage by hand, and the deal's own next step, are under More
@@ -3533,6 +3535,35 @@ async function pressEndStep(b){
   const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
   if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
   if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
+}
+// Sales item 375: someone else at this customer (a new contact tied to them, or one already in Contacts). Nobody is emailed.
+function openAddPerson(){
+  const old=$('perDlg');if(old)old.remove();
+  const name=(REC&&REC.header&&REC.header.name)||CUST.business_name||'this customer';
+  const d=document.createElement('dialog');d.id='perDlg';d.setAttribute('aria-labelledby','perH');document.body.appendChild(d);
+  d.innerHTML=`<form method="dialog" id="perForm" novalidate><h2 id="perH">Add a person at ${esc(name)}</h2><p class="endsub">They’re saved in your contacts as theirs. Nobody is emailed.</p>
+    <label for="perName">Their name</label><input id="perName" maxlength="120" autocomplete="off">
+    <label for="perEmail">Email (optional)</label><input id="perEmail" type="email" maxlength="160" autocomplete="off">
+    <label for="perPhone">Phone (optional)</label><input id="perPhone" type="tel" maxlength="40" autocomplete="off">
+    <p class="enderr" id="perErr" role="alert" hidden></p><div class="endfoot"><button type="button" class="abtn" id="perNo">Cancel</button><button type="submit" class="abtn primary" id="perGo">Add them</button></div></form>`;
+  const cid=CUST.client_id,err=(m,el)=>{const e=$('perErr');e.textContent=m;e.hidden=false;if(el)el.focus();};
+  d.addEventListener('close',()=>{d.remove();const t=$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
+  $('perNo').addEventListener('click',()=>d.close());
+  $('perForm').addEventListener('submit',async(ev)=>{
+    ev.preventDefault();
+    const v=(id)=>String($(id).value||'').trim(),nm=v('perName'),em=v('perEmail'),go=$('perGo');
+    if(!nm)return err('Type their name.',$('perName'));
+    if(em&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em))return err('That email doesn’t look right.',$('perEmail'));
+    go.disabled=true;$('perErr').hidden=true;
+    const path='/sales/customers/'+encodeURIComponent(cid),r=await apiAg(path+'/people','POST',{name:nm,email:em,phone:v('perPhone')});
+    go.disabled=false;
+    if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save just now. Please try again.');
+    const p=r.body.data||{};
+    d.close();toast(p.already?(p.name||nm)+' is already one of their people.':(p.name||nm)+' is added.','ok');
+    const again=await apiAg(path);
+    if(again.ok&&again.body&&again.body.data&&CUST&&CUST.client_id===cid){CUST=again.body.data;if(GTK)drawGoodToKnow();}
+  });
+  d.showModal();$('perName').focus();
 }
 function openEndDialog(current){
   const name=(REC&&REC.header&&REC.header.name)||(CUST&&CUST.business_name)||'them';

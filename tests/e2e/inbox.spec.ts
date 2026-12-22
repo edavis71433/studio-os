@@ -910,6 +910,9 @@ test.describe('Inbox — support triage in the pane', () => {
     await expect(page.locator('.dds-toast')).toContainText('Resolved');
     await expect(page.locator('#rows [role=option]').filter({ hasText: 'Logo tweak' })).toHaveCount(0);
     await expect(pane.locator('#supResolve')).toHaveCount(0);
+    // sales item 375: the rest of the list and the pane's own words are drawn again (both were left blank until a reload)
+    await expect(page.locator('#rows [role=option]').filter({ hasText: 'Sam Rivera' })).toBeVisible();
+    await expect(page.locator('#rpane')).toContainText('Pick a conversation');
   });
 
   test('Close PATCHes status=closed', async ({ page }) => {

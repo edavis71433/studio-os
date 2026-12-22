@@ -123,7 +123,7 @@
     if (kind === 'call') return 'Log call';
     if (kind === 'invoice') return needsDeal ? 'Start a deal and send' : 'Send invoice';
     if (kind === 'todo') return 'Add to-do';
-    if (kind === 'proposal') return 'Open the proposal';
+    if (kind === 'proposal') return needsDeal ? 'Start a deal and open it' : 'Open the proposal';
     if (kind === 'deal') return 'Add deal';
     if (kind === 'project') return 'Create project';
     return 'Save';
@@ -134,7 +134,7 @@
     { kind: 'call', icon: 'phone', label: 'Log a call', sub: 'Pick who, jot what you said', key: 'l' },
     { kind: 'deal', icon: 'pipeline', label: 'New deal', sub: 'Name, value, who — it lands on the board', key: 'd' },
     { kind: 'invoice', icon: 'receipt', label: 'Send an invoice', sub: 'Who, how much — they get a Pay button', key: 'i' },
-    { kind: 'proposal', icon: 'doc', label: 'Send a proposal', sub: 'Pick the deal; it opens ready to fill', key: 'p' },
+    { kind: 'proposal', icon: 'doc', label: 'Send a proposal', sub: 'Pick who it’s for; it opens ready to fill', key: 'p' },
     { kind: 'customer', icon: 'customers', label: 'Add a customer', sub: 'Their workspace and sign-in', key: 'c' },
     // builder item 801: one door for inviting anyone; it asks who they are and opens the right place
     { kind: 'invite', icon: 'invite', label: 'Invite someone', sub: 'A teammate, a client, or someone at their business', key: 'v' },
@@ -419,10 +419,10 @@
     deal: ['New deal', 'It starts as a new lead on your board'],
     invoice: ['Send an invoice', 'They get an email with a Pay button — card or bank'],
     todo: ['Add a to-do', 'It shows in My to-dos on Home'],
-    proposal: ['Send a proposal', 'Pick the deal; its proposal opens ready to fill'],
+    proposal: ['Send a proposal', 'Pick who it’s for; it opens ready to fill'],
     project: ['New project', 'A checklist for the work you do for a customer'],
   };
-  var WHO_LABEL = { call: 'Who did you talk to?', invoice: 'Who is it for?', todo: 'Which deal is it for?', proposal: 'Which deal?' };
+  var WHO_LABEL = { call: 'Who did you talk to?', invoice: 'Who is it for?', todo: 'Which deal is it for?', proposal: 'Who is it for?' };
   function openForm(kind, preset) {
     if (!TITLES[kind]) kind = 'call';
     mode = kind;
@@ -467,12 +467,11 @@
     clientIdentity().then(function (who) {
       if (!who || S !== mine || !dlg || !dlg.open || S.pick) return;
       if (who.deal_id && S.kind !== 'deal') return presetPick(String(who.deal_id));
-      if (!who.contact_id || S.kind === 'proposal') return;
+      if (!who.contact_id) return;
       return api('/sales/contacts/' + encodeURIComponent(who.contact_id)).then(function (r) {
         var d = r.ok && r.body && r.body.data, c = d && (d.contact || d);
         if (!c || !c.id || S !== mine || !dlg.open || S.pick) return;
-        var cand = { kind: 'contact', id: c.id, deal_id: '', title: '', stage: '', open: false, value_cents: 0, name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || '') };
-        SHOWN = [cand]; choose(0);
+        SHOWN = [personCand(c)]; choose(0);
       });
     }, function () { /* the search still works */ });
   }
@@ -490,7 +489,11 @@
       });
     }).then(function (c) {
       if (!c || S !== mine || !dlg || !dlg.open || S.pick) return;   // closed, reopened or already picked meanwhile
-      if (S.kind === 'proposal' && !c.open) return;
+      if (S.kind === 'proposal' && !c.open) {   // their deal is won: the proposal is for them, on a deal of its own
+        var d = DATA.deals.filter(function (x) { return x && x.id === c.deal_id; })[0], p = d && DATA.contacts.filter(function (x) { return x && x.id === d.contact_id; })[0];
+        if (!p) return;
+        c = personCand(p);
+      }
       SHOWN = [c]; choose(0);
     }, function () { /* the search still works */ });
   }
@@ -739,9 +742,14 @@
     });
   }
   var SHOWN = [];
+  function personCand(c) { return { kind: 'contact', id: c.id, deal_id: '', title: '', stage: '', open: false, value_cents: 0, name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || '') }; }
   function pool() {
     var all = (DATA && DATA.cands) || [];
-    if (S.kind === 'proposal') return all.filter(function (c) { return c.kind === 'deal' && c.open; });
+    if (S.kind === 'proposal') {   // sales item 375: open deals, then everyone with none (a customer's name found nothing); theirs starts on the press
+      var ds = DATA ? DATA.deals : [], has = {};
+      ds.forEach(function (d) { if (d && d.contact_id && CR_OPEN.indexOf(d.stage) >= 0) has[d.contact_id] = 1; });
+      return all.filter(function (c) { return c.kind === 'deal' && c.open; }).concat((DATA ? DATA.contacts : []).filter(function (c) { return c && c.id && !has[c.id]; }).map(personCand));
+    }
     if (S.kind === 'deal') {   // the person a new deal is with: people, not deals
       var seen = {}, out = [];
       (DATA ? DATA.contacts : []).forEach(function (c) { if (c && c.id && !seen[c.id]) { seen[c.id] = 1; out.push({ kind: 'contact', id: c.id, deal_id: '', name: String(c.name || c.email || 'Someone'), pname: String(c.name || ''), company: String(c.company || ''), email: String(c.email || ''), title: '', stage: '' }); } });
@@ -776,12 +784,12 @@
     SHOWN = q ? all.filter(function (c) { return crMatch(c, q); }).slice(0, 8)
       : (S.kind === 'deal' ? all.slice(0, 5) : crSuggest(all, 5));
     if (!q && !SHOWN.length && S.kind !== 'deal') SHOWN = all.slice(0, 5);
-    hint.textContent = q ? (SHOWN.length ? 'Matches' : 'No one matches “' + q + '”.' + (S.kind === 'proposal' ? ' A proposal needs an open deal.' : ''))
-      : (S.kind === 'deal' ? 'People you know' : S.kind === 'call' ? 'Due a call, and recent' : S.kind === 'invoice' ? 'Your customers' : 'Your open deals');   // sales item 170: an invoice's list is customers, won or not
+    hint.textContent = q ? (SHOWN.length ? 'Matches' : 'No one matches “' + q + '”.')
+      : (S.kind === 'deal' ? 'People you know' : S.kind === 'call' ? 'Due a call, and recent' : S.kind === 'invoice' ? 'Your customers' : S.kind === 'proposal' && !(SHOWN[0] && SHOWN[0].kind === 'deal') ? 'People you know' : 'Your open deals');   // sales item 170: an invoice's list is customers, won or not
     if (S.active >= SHOWN.length) S.active = SHOWN.length ? 0 : -1;
     list.innerHTML = SHOWN.map(function (c, i) {
       var who = c.name ? c.name + (c.company ? ' · ' + c.company : '') : c.title;
-      var sub = c.kind === 'contact' ? (c.email ? c.email + ' · ' : '') + (S.kind === 'deal' ? 'Contact' : 'No deal yet')
+      var sub = c.kind === 'contact' ? (c.email ? c.email + ' · ' : '') + (S.kind === 'deal' ? 'Contact' : S.kind === 'proposal' ? 'No open deal' : 'No deal yet')
         : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage) + (c.next_step && c.open ? ' · next: ' + c.next_step : '');
       return '<div role="option" class="cr-opt-row" id="cr-o-' + i + '" data-i="' + i + '" aria-selected="' + (i === S.active ? 'true' : 'false') + '">' +
         '<span class="cr-av" aria-hidden="true">' + esc(initials(c.name || c.title)) + '</span>' +
@@ -809,7 +817,7 @@
   }
   function paintPicked() {
     var c = S && S.pick, picked = dlg && dlg.querySelector('#cr-picked'); if (!c || !picked) return;
-    var sub = c.kind === 'contact' ? (S.kind === 'deal' ? (c.email || 'Contact') : S.kind === 'invoice' ? 'No deal yet — one starts for them' : 'No deal yet — kept on them') : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage);
+    var sub = c.kind === 'contact' ? (S.kind === 'deal' ? (c.email || 'Contact') : S.kind === 'invoice' ? 'No deal yet — one starts for them' : S.kind === 'proposal' ? 'No open deal. One starts for them' : 'No deal yet — kept on them') : (c.name ? c.title + ' · ' : '') + (STAGE[c.stage] || c.stage);
     picked.innerHTML = '<span class="cr-av" aria-hidden="true">' + esc(initials(c.name || c.title)) + '</span>' +
       '<span class="cr-ot"><b>' + esc(c.name ? c.name + (c.company ? ' · ' + c.company : '') : c.title) + '</b><small>' + esc(sub) + '</small></span>' +
       '<button type="button" class="cr-change">Change</button>';
@@ -844,7 +852,7 @@
     if (S.kind === 'call') t = c ? (c.kind === 'contact' ? 'Saved on ' + (c.name || 'them') + ', with no deal needed' : 'Saved on this deal') : 'Pick who you talked to';
     else if (S.kind === 'invoice') t = c ? (c.kind === 'contact' ? 'Starts a deal for ' + (c.name || 'them') + '; the invoice is saved on it' : 'Saved on this deal, under Invoices') : 'Pick who it’s for';
     else if (S.kind === 'todo') t = c ? 'Shows in your To-dos and on Home' : 'Pick who it’s for';
-    else if (S.kind === 'proposal') t = c ? 'Opens the deal with a new proposal' : 'Pick an open deal';
+    else if (S.kind === 'proposal') t = c ? (c.kind === 'contact' ? 'Starts a deal for ' + (c.name || 'them') + '; nothing is sent yet' : 'Opens the deal with a new proposal') : 'Pick who it’s for';
     else if (S.kind === 'deal') t = 'Starts as a new lead';
     else if (S.kind === 'project') t = 'It opens on Projects when it’s made';
     n.textContent = t;
@@ -888,9 +896,10 @@
   }
   // a person shown as "no deal yet": their newest usable deal ('' when none)
   function lookDeal(c) {
+    var openOnly = !!(S && S.kind === 'proposal');   // a won deal is done: a new proposal goes on an open one, or a new one
     if (!c._look) c._look = api('/sales/contacts/' + encodeURIComponent(c.id)).then(function (r0) {
       if (!r0.ok) { c._look = null; return Promise.reject(msg(r0, 'Couldn’t check their deals just now — please try again.')); }
-      var have = crPickDeal(r0.body && r0.body.data && Array.isArray(r0.body.data.deals) ? r0.body.data.deals : []);
+      var have = crPickDeal(r0.body && r0.body.data && Array.isArray(r0.body.data.deals) ? r0.body.data.deals.filter(function (d) { return !openOnly || CR_OPEN.indexOf(d && d.stage) >= 0; }) : []);
       if (have && c.kind === 'contact') become(c, have.id, have.title, have.stage);
       return c.kind === 'deal' ? c.deal_id : '';
     }, function () { c._look = null; return Promise.reject('Couldn’t check their deals just now — please try again.'); });
@@ -949,16 +958,18 @@
     var need = function (msgText, focusSel) { fail(msgText); var el = focusSel && f.querySelector(focusSel); if (el) el.focus(); };
     var k = S.kind, c = S.pick;
     if (k === 'project' && !val('cr-pjname')) return need('A project needs a name.', '#cr-pjname');
-    if (k !== 'deal' && k !== 'project' && !c) return need(k === 'call' ? 'Pick who you talked to.' : k === 'invoice' ? 'Pick who the invoice is for.' : k === 'proposal' ? 'Pick the deal.' : 'Pick who it’s for.', '#cr-who');
+    if (k !== 'deal' && k !== 'project' && !c) return need(k === 'call' ? 'Pick who you talked to.' : k === 'invoice' ? 'Pick who the invoice is for.' : 'Pick who it’s for.', '#cr-who');
     if (k === 'deal' && !val('cr-title')) return need('Give the deal a name.', '#cr-title');
     // item 97: a value that isn't a number is said, never saved as no value
     if (k === 'deal' && val('cr-value') && !crCents(val('cr-value'))) return need('Write the value as a number, like 2500 or 2.5k.', '#cr-value');
     if (k === 'invoice' && !crCents(val('cr-amt'))) return need('Enter the amount.', '#cr-amt');
     if (k === 'invoice' && crLines().some(function (l) { return !l.label; })) return need('Every line needs a few words saying what it is for.', '#cr-lines .cr-ll');
     if (k === 'todo' && !val('cr-what')) return need('Say what needs doing.', '#cr-what');
-    if (k === 'proposal') { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(c.deal_id) + '&dtab=billing&compose=proposal'); return; }
+    var openProposal = function (id) { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(id) + '&dtab=billing&compose=proposal'); };
+    if (k === 'proposal' && c.kind === 'deal') { openProposal(c.deal_id); return; }
     S.busy = true; if (go) go.disabled = true;
     var p;
+    if (k === 'proposal') p = ensureDeal(c).then(openProposal);   // sales item 375
     if (k === 'call') {
       var body = crCallBody(S.outcome, val('cr-notes'));
       var when = val('cr-when');

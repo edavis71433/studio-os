@@ -212,6 +212,16 @@ export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: str
   return json({ data: rows(up)[0] }, 200, cors);
 }
 
+/** Sales item 375: a saved update (a draft, so nobody was sent it) can be deleted. One that went out, is going
+ *  out or is scheduled stays: it is the history. */
+export async function handleBroadcastDelete(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
+  const r = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+  if (!r.ok) return unavailable(cors);
+  if (!rows(r)[0]) return json({ error: 'not_deletable', message: 'Only a saved update that hasn’t been sent can be deleted.' }, 409, cors);
+  return json({ data: { ok: true } }, 200, cors);
+}
+
 export async function handleBroadcastCancel(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const up = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {

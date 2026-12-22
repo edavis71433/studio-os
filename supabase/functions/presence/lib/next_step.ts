@@ -308,12 +308,12 @@ function pathStep(f: NextFacts): NextStep | null {
       return make('deposit', 'todo', 'missing', 'They signed. No deposit invoice is on this deal.', 'Their agreement asks for a deposit. Request it, or start building without one.', { label: 'Request a deposit', act: 'request_deposit' }, [AFTER_PAY, AFTER_BOX], null, f);
     }
     const paidDeposit = deposit && str(deposit.status) === 'paid';
-    return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+    return make('build', 'todo', 'start', paidDeposit ? 'They paid the deposit. Start building.' : 'They signed. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['Their project gets the usual steps, ready to work through.', 'A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
 
   // won by hand or by the signature rule, not a customer yet: building is next
   if (stage === 'won' || stage === 'converted') {
-    return make('build', 'todo', 'start', 'They’re ready. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
+    return make('build', 'todo', 'start', 'They’re ready. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], 'won', f);
   }
 
   // the agreement is with them
@@ -374,7 +374,7 @@ function pathStep(f: NextFacts): NextStep | null {
     if (unsent) return make('deposit', 'todo', 'unsent', 'An invoice is written and not sent yet.', `${cents(unsent.amount_cents) ? money(cents(unsent.amount_cents)) + ', n' : 'N'}ot sent yet. Check it, then send it.`, { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, ['They pay: you get told.'], null, f);
     const open = inv.find((i) => str(i.status || 'open') === 'open') || null;
     if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
-    return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. You tick which: nothing is made or sent unless you tick it.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
+    return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
   }
 
   // the enquiry

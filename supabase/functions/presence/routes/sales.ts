@@ -1265,9 +1265,17 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // (converted_client_id / converted_site_id) so the agency roster can total
   // what each client owes. Both null on an unconverted deal.
   const dealCustomer: Record<string, { client_id: string | null; site_id: string | null }> = {};
-  if (dealIds.length) for (const d of rows(await svc(`presence_deals?id=in.(${dealIds.join(',')})&site_id=eq.${site.id}&select=id,title,converted_client_id,converted_site_id`))) {
+  const contactOfDeal = new Map<string, string>();
+  if (dealIds.length) for (const d of rows(await svc(`presence_deals?id=in.(${dealIds.join(',')})&site_id=eq.${site.id}&select=id,title,converted_client_id,converted_site_id,contact_id`))) {
     dealById[String(d.id)] = String(d.title || '');
     dealCustomer[String(d.id)] = { client_id: d.converted_client_id ? String(d.converted_client_id) : null, site_id: d.converted_site_id ? String(d.converted_site_id) : null };
+    if (!d.converted_client_id && !d.converted_site_id && UUID_RE.test(String(d.contact_id || ''))) contactOfDeal.set(String(d.id), String(d.contact_id));
+  }
+  // sales item 375: a second deal for someone already a customer isn't converted, so its invoice was named by the
+  // deal's title. Its person says whose it is, while that customer is still one of the studio's. Best-effort, like the names.
+  if (contactOfDeal.size) {
+    const cl = await customersOfContacts(site.id, [...contactOfDeal.values()]).catch(() => new Map<string, { client_id: string; site_id: string | null }>());
+    for (const [dealId, contactId] of contactOfDeal) { const c = cl.get(contactId); if (c) dealCustomer[dealId] = c; }
   }
   const customerOf = (dealId: unknown) => dealCustomer[String(dealId || '')] || { client_id: null, site_id: null };
   // builder item 615's follow-up: each invoice's customer by name, the name Customers gives them, so a
@@ -1286,6 +1294,22 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // total_cents = what is still WAITING on a client (upcoming + overdue) — a
   // processing payment is on its way, not due; it has its own number.
   return { items, paid, buckets, paid_window_days: PAID_WINDOW_DAYS, total_cents: buckets.upcoming.cents + buckets.overdue.cents, overdue_cents: buckets.overdue.cents, processing_cents: buckets.processing.cents };
+}
+
+/** The studio's customer each of these contacts belongs to (contact id → customer and website); a contact with none is left out. */
+async function customersOfContacts(siteId: string, contactIds: string[]): Promise<Map<string, { client_id: string; site_id: string | null }>> {
+  const out = new Map<string, { client_id: string; site_id: string | null }>(), ids = [...new Set(contactIds)];
+  for (let k = 0; k < ids.length; k += 100) {
+    const people = rows(await svc(`presence_contacts?site_id=eq.${siteId}&id=in.(${ids.slice(k, k + 100).join(',')})&client_id=not.is.null&deleted_at=is.null&select=id,client_id&limit=100`));
+    const clients = [...new Set(people.map((p: any) => String(p.client_id)))];
+    if (!clients.length) continue;
+    const links = rows(await svc(`presence_service_links?agency_site_id=eq.${siteId}&customer_client_id=in.(${clients.join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`));
+    for (const p of people) {
+      const theirs = links.filter((l: any) => String(l.customer_client_id) === String(p.client_id));
+      if (theirs.length) out.set(String(p.id), { client_id: String(p.client_id), site_id: String(theirs.find((l: any) => l.customer_site_id)?.customer_site_id || '') || null });
+    }
+  }
+  return out;
 }
 
 /** Builder item 615's follow-up: the customers behind a studio's invoices, by name (lib/customer_names.ts,
@@ -1931,12 +1955,14 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
       converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
     ]);
+    // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
+    const going = converted && String(project?.status || '') === 'archived' ? (await import('./customers.ts').then((m) => m.customerProject(site.id, String(deal.converted_client_id))).catch(() => null)) || project : project;
     const facts: NextFacts = {
       deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
       awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
       invoice_reminders: settings ? settings.on : null,
       today: todayIn(nowIso(), parts.tz || null),
-      ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project } : {}),
+      ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project: going } : {}),
     };
     return nextStep(facts);
   } catch { return null; }   // the deal read stands without it; the page then shows no card

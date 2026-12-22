@@ -71,7 +71,8 @@ function metaFor(key: string): { category: InsightCategory; why: string } {
   return { category: 'Growth', why: 'A useful sign of how things are going.' };
 }
 
-function shouldI(tone: Insight['tone'], href?: string): { text: string; label?: string } {
+function shouldI(tone: Insight['tone'], href?: string, act?: string): { text: string; label?: string } {
+  if (act) return { text: act, label: href ? 'Open the Inbox' : undefined };   // sales item 375
   if (tone === 'attention') return { text: 'Worth a look when you have a moment.', label: href ? 'Take a look' : undefined };
   return { text: 'Nothing to do — just good to know.' };
 }
@@ -82,7 +83,7 @@ export function buildBusinessInsights(insights: Insight[]): BusinessInsights {
   for (const ins of insights || []) {
     if (!ins || !ins.sentence) continue;
     const m = metaFor(ins.key);
-    const s = shouldI(ins.tone, ins.href);
+    const s = shouldI(ins.tone, ins.href, ins.act);
     const obs: Observation = {
       observation: ins.sentence,
       detail: ins.detail || undefined,

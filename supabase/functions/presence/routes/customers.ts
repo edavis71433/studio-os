@@ -205,15 +205,24 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
+/** Sales item 375: the project a customer's path goes by: one still going before a finished one, and one put away
+ *  (archived) last. It was the newest link's, so archiving that one said Build and Go live were done. */
+export async function customerProject(siteId: string, clientId: string, known?: Link[]): Promise<{ id: string; status: string } | null> {
+  const pids = [...new Set((known || await studioLinks(siteId, clientId)).map((l) => String(l.project_id || '')).filter((x) => UUID_RE.test(x)))];
+  if (!pids.length) return null;
+  const list = rows(await svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,status&limit=50`)) as Array<{ id: string; status: string }>;
+  const rank = (p: { status: string }) => (p.status === 'archived' ? 2 : p.status === 'complete' ? 1 : 0);
+  return list.sort((a, b) => rank(a) - rank(b) || pids.indexOf(String(a.id)) - pids.indexOf(String(b.id)))[0] || null;
+}
+
 /** Round ten: a customer's next job from lib/next_step.ts, with their project and any monthly
  *  plan on their deals. */
 async function customerNextJob(site: SiteRow, clientId: string, links: Link[], website: { state: WebsiteState; live: boolean; site_id: string | null; in_trash: boolean }) {
   const { nextStep } = await import('../lib/next_step.ts');
   const { todayIn } = await import('../lib/special_dates.ts');
   const { studioZone } = await import('../lib/studio_clock.ts');
-  const pid = links.find((l) => UUID_RE.test(String(l.project_id || '')))?.project_id || '';
   const [project, deals, tz] = await Promise.all([
-    pid ? svc(`presence_projects?id=eq.${pid}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
+    customerProject(site.id, clientId, links).catch(() => null),
     // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
     svc(`presence_deals?site_id=eq.${site.id}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=20`).then((r) => (r.ok && Array.isArray(r.json) ? r.json as any[] : null)).catch(() => null),
     studioZone(site.id).catch(() => ''),
@@ -516,16 +525,47 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
 }
 
 /** The /sales/customers/:id routes. */
+/** Sales item 375: POST /sales/customers/:id/people adds someone to a customer: a new contact tied to them, or
+ *  someone already in the contacts who is no other customer's. Nobody is emailed, and it opens no portal. */
+export async function handleCustomerPerson(req: Request, site: SiteRow, clientId: string, cors: Record<string, string>): Promise<Response> {
+  if (!UUID_RE.test(clientId) || !(await studioLinks(site.id, clientId)).length) return notYours(cors);
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  const text = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const name = text(b.name, 120), email = normEmail(text(b.email, 160)), phone = text(b.phone, 40);
+  if (!name) return json({ error: 'validation', message: 'Type their name.' }, 422, cors);
+  if (email && !validEmail(email)) return json({ error: 'validation', message: 'That email doesn’t look right.' }, 422, cors);
+  const find = async () => (email ? mustRows<any>(await svc(`presence_contacts?site_id=eq.${site.id}&${emailMatch(email)}&deleted_at=is.null&select=id,name,client_id,phone&limit=1`), 'their contact')[0] || null : null);
+  const failed = () => json({ error: 'write_failed', message: 'That didn’t save just now. Please try again.' }, 502, cors);
+  let person = await find();
+  if (!person) {
+    const company = String(one(await svc(`clients?id=eq.${clientId}&select=name&limit=1`).catch(() => null))?.name || '').slice(0, 160);
+    const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name, email, phone, company, notes: '', client_id: clientId }) });
+    if (ins.ok && one(ins)) return json({ data: { id: String(one(ins).id), name, added: true } }, 201, cors);
+    person = isUniqueViolation(ins) ? await find() : null;   // saved by someone else a moment ago
+    if (!person) return failed();
+  }
+  const who = String(person.name || name);
+  if (String(person.client_id || '') === clientId) return json({ data: { id: String(person.id), name: who, added: false, already: true } }, 200, cors);
+  if (UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) return json({ error: 'other_customer', message: `That email belongs to ${who}, who is with another of your customers.` }, 409, cors);
+  const patch: Record<string, unknown> = { client_id: clientId };
+  if (!String(person.name || '').trim()) patch.name = name;
+  if (phone && !String(person.phone || '').trim()) patch.phone = phone;
+  const up = await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
+  if (!up.ok || !one(up)) return failed();
+  return json({ data: { id: String(person.id), name: who, added: true, known: true } }, 200, cors);
+}
+
 export async function handleCustomerRoute(req: Request, route: string, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response | null> {
   // sales item 262: End our work together, a list of its own (routes/customer_ending.ts)
   if (/^\/sales\/customers\/[0-9a-f-]{36}\/ending(?:\/[a-z]+)?$/.test(route)) return (await import('./customer_ending.ts')).handleCustomerEnding(req, route, method, site, principal, cors);
-  const m = route.match(/^\/sales\/customers\/([0-9a-f-]{36})(?:\/(invite|delete|restore|website))?$/);
+  const m = route.match(/^\/sales\/customers\/([0-9a-f-]{36})(?:\/(invite|delete|restore|website|people))?$/);
   if (!m) return null;
   const [, id, what] = m;
   if (!what && method === 'GET') return handleCustomerRead(site, principal, id, cors);
   if (what === 'invite' && method === 'POST') return handleCustomerInvite(req, site, principal, id, cors);
   if (what === 'delete' && method === 'POST') return handleCustomerDelete(req, site, principal, id, cors);
   if (what === 'restore' && method === 'POST') return handleCustomerRestore(site, principal, id, cors);
+  if (what === 'people' && method === 'POST') return handleCustomerPerson(req, site, id, cors);
   if (what === 'website' && method === 'POST') return handleCustomerElsewhere(req, site, principal, id, cors);
   return json({ error: 'method_not_allowed' }, 405, cors);
 }

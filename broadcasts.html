@@ -328,7 +328,7 @@ const whenLabel=(iso)=>{const d=new Date(iso);return isFinite(d)?d.toLocaleStrin
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // Nov 30 hands-on test: a fresh page picks nobody (it opened on All contacts, real clients in it),
 // so Preview, Schedule and Send wait until the studio picks who gets it (needAudience)
-let TOKEN="",SEGMENTS=[],BROADCASTS=[],SEL='',DRAFT=null,BUSY=false;
+let TOKEN="",SEGMENTS=[],BROADCASTS=[],SEL='',DRAFT=null,BUSY=false,LIST_GONE='';   // LIST_GONE: the open draft whose picked list was removed
 let STAGE_WHO=null;   // who the open Preview & send card goes to, for the last check before it goes
 let FROM_POST='';   // builder list item 160: the blog post this update was started from (?post=<id>)
 let REQ_SEQ=0;      // request-generation guard: a slow response that resolves after a newer request started is DISCARDED
@@ -387,7 +387,7 @@ function render(){
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
       <p class="hint plain">Anyone who has unsubscribed is left out automatically.</p>
-      <div class="segs" id="segs">${segsHtml()}</div>${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">Nobody is picked yet, so nothing can be sent.</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
+      <div class="segs" id="segs">${segsHtml()}</div>${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">'+(DRAFT&&DRAFT.id&&DRAFT.id===LIST_GONE?'The list this was for isn’t here any more. Pick who gets it.':'Nobody is picked yet, so nothing can be sent.')+'</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
       ${lastLine()}
     </section>
     <section class="card up-write" aria-labelledby="writeH">
@@ -559,7 +559,7 @@ function bcCard(b){
     :b.status==='draft'?'Draft — not sent':b.status==='sending'?'Going out now':b.status==='canceled'?'Canceled':b.status;
   const open=OPEN===b.id;
   const acts=[];
-  if(b.status==='draft')acts.push(`<button class="ghost sm" data-edit="${esc(b.id)}">Edit draft</button>`);
+  if(b.status==='draft')acts.push(`<button class="ghost sm" data-edit="${esc(b.id)}">Edit draft</button>`,`<button class="ghost sm" data-del="${esc(b.id)}" data-needs="delete" type="button" aria-label="Delete the draft “${esc(b.subject||'no subject')}”">Delete</button>`);
   if(b.status==='scheduled'){acts.push(`<button class="ghost sm" data-cancel="${esc(b.id)}">Cancel</button>`);acts.push(`<button class="ghost sm" data-resched="${esc(b.id)}">Reschedule</button>`);}
   return `<div class="bc" data-bc="${esc(b.id)}">
     <button class="bchead" type="button" data-open="${esc(b.id)}" aria-expanded="${open?'true':'false'}">
@@ -609,6 +609,7 @@ function wire(){
   paintLive();
   document.querySelectorAll('[data-cancel]').forEach(b=>b.addEventListener('click',()=>cancelBc(b.getAttribute('data-cancel'))));
   document.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editDraft(b.getAttribute('data-edit'))));
+  document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>deleteDraft(b.getAttribute('data-del'))));
   document.querySelectorAll('[data-resched]').forEach(b=>b.addEventListener('click',()=>reschedule(b.getAttribute('data-resched'))));
   document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>toggleRow(b.getAttribute('data-open'),b)));
   const wj=$('writeJump');if(wj)wj.addEventListener('click',()=>{const s=$('subj');if(s){s.scrollIntoView({block:'center'});s.focus();}});
@@ -691,7 +692,7 @@ async function editDraft(id){
   DETAILS[id]=r.body.data;
   DRAFT={id:b.id,subject:b.subject||'',body:b.body||'',audience:b.audience};
   // a draft goes to whoever it was saved for, and to nobody when that list is gone or none was picked
-  SEL=String(b.audience||'');if(SEL&&SEG_OK&&!SEGMENTS.some(x=>x.key===SEL))SEL='';
+  SEL=String(b.audience||'');LIST_GONE='';if(SEL&&SEG_OK&&!SEGMENTS.some(x=>x.key===SEL)){if(SEL.startsWith('list:'))LIST_GONE=b.id;SEL='';}
   OPEN=null;render();
   const s=$('subj');if(s)s.focus();
   toast('Draft opened — edit anything, then preview.');
@@ -982,6 +983,16 @@ async function doSend(id){
   await load();
 }
 
+// sales item 375: a saved update can go (nobody was sent it); open in the composer, the composer empties with it
+async function deleteDraft(id){
+  const b=BROADCASTS.find(x=>x.id===id)||{};
+  if(!(await ddsConfirm('Delete this saved update?',(b.subject?'“'+b.subject+'” was':'It was')+' never sent. It can’t be brought back.','Delete it',{danger:true})))return;
+  const r=await api('/broadcasts/'+id,'DELETE');
+  if(!r.ok){toast(r.body&&r.body.message||'That didn’t delete just now. Please try again.','err');return;}
+  if(DRAFT&&DRAFT.id===id){DRAFT=null;SEL='';FROM_POST='';const s=$('subj'),t=$('bodytx');if(s)s.value='';if(t)t.value='';$('stage').innerHTML='';PV=null;}
+  delete DETAILS[id];if(OPEN===id)OPEN=null;
+  toast('Deleted.');await load();
+}
 async function cancelBc(id){
   if(!(await ddsConfirm('Cancel this scheduled update?','It won’t go out. It stays in your history and nothing is deleted.','Cancel it',{danger:true})))return;
   const r=await api('/broadcasts/'+id+'/cancel','POST',{});

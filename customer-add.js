@@ -103,7 +103,7 @@
     + '<form id="custForm" class="dbody">'
     + '<div id="cust-fields">'
     + '<h3>Add a customer</h3>'
-    + '<p class="cu-lead">Saves them to your customers, with a page for your work for them. Nothing is made or sent unless you tick it below.</p>'
+    + '<p class="cu-lead">Saves them to your customers, with a page for your work for them. Only what’s ticked below is made or sent.</p>'
     + '<label for="cu-name">Their name</label>'
     + '<input id="cu-name" maxlength="120" placeholder="Jane Doe" autocomplete="off">'
     + '<label for="cu-biz">Business name <span class="opt">(optional)</span></label>'
@@ -367,7 +367,7 @@
     d.innerHTML = '<form class="dbody" method="dialog" id="st-form">'
       + '<h3 id="st-title">Start building for ' + esc(who) + '</h3>'
       + (unknown ? '<p class="st-lead">We couldn’t check what they already have just now, so nothing is offered. Try again in a moment.</p>'
-        : '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Nothing is made or sent unless you tick it.</p>')
+        : '<p class="st-lead">' + (deal ? 'Saves them as your customer, with their project and the usual steps to work through. ' : '') + 'Only what’s ticked below is made or sent.</p>')
       + TICKS('st')
       + '<p class="st-lead" id="st-when" hidden></p>'
       + '<div id="st-em-wrap" hidden><label class="st-em" for="st-email">Their email</label><input id="st-email" type="email" maxlength="160" autocomplete="off" value="' + esc(em) + '"></div>'

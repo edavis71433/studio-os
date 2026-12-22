@@ -658,7 +658,7 @@ test.describe('Agency home — one home, one roster', () => {
     await expect(dlg.locator('#cu-signup, a[href*="pricing"]')).toHaveCount(0);   // no sign-up link, no price page
     await expect(dlg.locator('input[type=radio], select')).toHaveCount(0);       // Eric (Nov 15): adding a customer starts nothing, so there's nothing to choose
     // builder item 808 (round ten): the one box says nothing is made or sent unless it is ticked, and both ticks start clear
-    await expect(dlg.locator('#cust-fields')).toContainText('Saves them to your customers, with a page for your work for them. Nothing is made or sent unless you tick it below.');
+    await expect(dlg.locator('#cust-fields')).toContainText('Saves them to your customers, with a page for your work for them. Only what’s ticked below is made or sent.');
     await expect(dlg.locator('#cu-web')).not.toBeChecked();
     await expect(dlg.locator('#cu-inv')).not.toBeChecked();
     await expect(dlg.locator('#cu-submit')).toHaveText('Save customer');
