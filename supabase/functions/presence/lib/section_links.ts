@@ -6,8 +6,8 @@
 // A name is short: small letters, numbers and dashes. Names the page already gives its own parts
 // (main, the contact form's fields, the pop-up, the gallery's zoom, the editor's own marks…) are
 // refused, so a jump can never land on the wrong thing.
-// Section buttons and menu items may also go to the site's own pages ("/", "/menu/"); emails and
-// written text keep lib/markdown.ts safeHref (https, mailto, tel and "#form-<id>" only).
+// Section buttons and menu items may also go to the site's own pages ("/", "/menu/"), and so may written
+// text (builder item 850, lib/markdown.ts ownPath); emails keep safeHref (https, mailto, tel and "#form-<id>" only).
 // This file imports nothing, so a browser spec can use it.
 
 export const ANCHOR_MAX = 40;

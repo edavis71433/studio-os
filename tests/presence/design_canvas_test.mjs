@@ -397,7 +397,8 @@ const E = (tag, attrs, ...kids) => ({
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
   hasAttribute(k) { return k in this.attrs; },
 });
-const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd') + ')')();
+const ownPathOf = new Function((html.match(/const ownPathOf = .*;/) || [''])[0] + ' return ownPathOf;')();   // builder item 850: the editor's own copy of lib/markdown.ts ownPath
+const ipeSerializeMd = new Function('ownPathOf', 'return (' + extractFn(html, 'ipeSerializeMd') + ')')(ownPathOf);
 {
   const dom = E('div', { 'data-dds-field': 'body', 'data-dds-md': '1' },
     E('p', {}, T('Hello '), E('strong', {}, T('world'))),
@@ -584,6 +585,7 @@ const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd
   const br2 = ipeSerializeMd(aDom('https://x.example', 'see [this] thing'));
   const br2H = renderMarkdown(br2);
   ok(br2H === '<p><a href="https://x.example" rel="noopener">see [this thing</a></p>', 'a ] in link text drops so the LINK survives (never a dead raw-markdown lump): ' + JSON.stringify(br2) + ' → ' + JSON.stringify(br2H));
+  ok(ipeSerializeMd(aDom('/book/', 'book a visit')) === '[book a visit](/book/)' && ipeSerializeMd(aDom('//evil.example', 'away')) === 'away', '850: a link to an own page survives an edit on the page; one that leaves by a trick doesn’t');
   const js2 = ipeSerializeMd(aDom('javascript:alert(1)', 'click'));
   ok(js2 === 'click' && renderMarkdown(js2) === '<p>click</p>', 'a scheme safeHref refuses is stored as plain TEXT — no [x](javascript:…) lump, no dangling ): ' + JSON.stringify(js2));
   const tel2 = ipeSerializeMd(aDom('tel:+1 (555) 123-4567', 'call'));
@@ -739,7 +741,9 @@ const ipeSerializeMd = new Function('return (' + extractFn(html, 'ipeSerializeMd
   ok(/wasn’t added/.test(link) && link.indexOf('wasn’t added') < link.indexOf('ipeLinkPut(') && /createElement\('a'\)/.test(extractFn(html, 'ipeLinkPut')), 'a refused scheme toasts honestly BEFORE any anchor is created');   // item 824: ipeLinkPut makes it
   {
     // drift pin: the mirrored allowlist must AGREE with the real safeHref.
-    const { safeHref } = await import('../../supabase/functions/presence/lib/markdown.ts');
+    const { safeHref, ownPath } = await import('../../supabase/functions/presence/lib/markdown.ts');
+    const own = ['/', '/book/', '/contact/#map', '/a?b=c&d', '//x.example', '///x', '/\\x', '/a\\b', '/a b', '/\t/x', '/\u0000x', '/a\u007f', '/\u0085', 'book/', '', 'x'];
+    ok(own.every((u2) => ownPathOf(u2) === ownPath(u2)) && link.includes('ownPathOf(u)'), '850: the editor’s rule for an own page is the server’s, on every probe: ' + own.filter((u2) => ownPathOf(u2) !== ownPath(u2)).map((u2) => JSON.stringify(u2)).join(', '));
     const client = (u2) => /^https:\/\/[^\s]+$/i.test(u2) || /^mailto:[^\s]+@[^\s]+$/i.test(u2) || /^tel:\+?[\d\-().\s]+$/i.test(u2);
     const probes = ['https://x.example/a', 'http://x.example', 'javascript:alert(1)', 'data:text/html,x', 'mailto:a@b.c', 'mailto:bad',
       'tel:+1 (555) 123-4567', 'tel:5551234', 'ftp://x.example', 'vbscript:x', 'https://', 'HTTPS://X.EXAMPLE/OK'];

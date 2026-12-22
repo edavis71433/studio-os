@@ -77,7 +77,7 @@ const qkey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 
 /** The list, in order, with what was decided this month. `needs` is how many of its rows are Home's own (builder item
  *  818): the line at the top of a client's Home says that number, so it never counts one over two of them. Pure. */
-export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string): { items: DoNextItem[]; more: number; needs: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
+export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string, today?: string): { items: DoNextItem[]; more: number; needs: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
   const ws = `/presence.html?client=${f.siteId}`;
   const all: DoNextItem[] = [];
   const add = (it: DoNextItem) => { if (!all.some((x) => x.key === it.key)) all.push(it); };
@@ -95,7 +95,7 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
     }
     if (tpl.waiting.includes('booking')) add({ key: 'template:booking', source: 'template', title: 'Turn on online booking', sub: `${whose} took bookings. Its services came in with booking off.`, verb: 'Open', href: `${ws}#bookings` });
   }
-  const hol = holidaySoon(localDay(nowIso));
+  const hol = holidaySoon(today || localDay(nowIso));   // builder item 853: the reader's day, or Burbank's when they don't say
   if (hol && !(f.special || []).includes(hol.date)) add({ key: `holiday:${hol.key}`, source: 'holiday', title: `${hol.name} is ${hol.when}: are you open?`, sub: 'If you close or keep different hours that day, add it to Special dates on the website’s Hours card, so customers know before they come.', verb: 'Set hours', href: `${ws}#hours-${hol.date}` });   // item 432: the editor opens Special dates with that date
   const healthTypes = new Set<string>();
   for (const h of (f.health || []).slice().sort((a, b) => (a.severity === b.severity ? b.n - a.n : a.severity === 'critical' ? -1 : 1)).slice(0, 3)) {

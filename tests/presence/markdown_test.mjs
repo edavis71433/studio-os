@@ -61,9 +61,10 @@ const noLiveMarkup = (html) => {
 
 // === 3. links: only safe schemes become anchors, always rel="noopener" ===
 {
-  const md = '[safe](https://ok.example) [mail](mailto:a@b.com) [js](javascript:alert(1)) [data](data:text/html,x) [rel](/relative) [bare](example.com)';
+  const md = '[safe](https://ok.example) [mail](mailto:a@b.com) [js](javascript:alert(1)) [data](data:text/html,x) [rel](relative/path) [away](//example.com) [bare](example.com) [own](/menu/)';
   const out = renderMarkdown(md);
   ok('link: https/mailto become <a>', out.includes('href="https://ok.example"') && out.includes('href="mailto:a@b.com"'));
+  ok('link: a page of the site\'s own becomes <a> (builder item 850)', out.includes('href="/menu/"') && out.includes('away') && !out.includes('//example.com'));
   ok('link: every emitted anchor carries rel="noopener"', !/<a (?![^>]*rel="noopener")/.test(out));
   ok('link: javascript:/data:/relative/bare-domain drop to plain text (no anchor)',
     noLiveMarkup(out).length === 0 && !out.includes('href="javascript:') && !out.includes('href="data:') && !out.includes('href="/relative"') && !out.includes('href="example.com"'));
