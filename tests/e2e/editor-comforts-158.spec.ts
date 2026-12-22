@@ -236,20 +236,30 @@ test.describe('a visitor’s page with Gentle motion (builder item 158)', () => 
 
   test('what’s on screen shows at once; a section below fades up as it scrolls in', async ({ page }) => {
     await page.setContent(drawn());
+    await expect(page.locator('#s4'), 'the browser’s first look settles which sections wait').toHaveClass(/dds-rise/);
     // the first section never waits, and nothing already on screen is hidden
     const marks = await page.locator('main > section').evaluateAll((ns) => ns.map((n) => ({ rise: n.classList.contains('dds-rise'), top: n.getBoundingClientRect().top, h: innerHeight })));
     expect(marks[0].rise).toBe(false);
     for (const x of marks) expect(x.rise).toBe(x.top >= x.h);
     await expect(page.locator('#s3')).toHaveClass(/dds-rise/);
     expect(await opacity(page, 's3')).toBe('0');
-    await page.locator('#s3').scrollIntoViewIfNeeded();
-    await expect(page.locator('#s3')).toHaveClass(/dds-up/);
-    await expect.poll(() => opacity(page, 's3')).toBe('1');
+    // scrolled to as a thumb does, a little at a time, it fades up once, and nothing is left on it
+    const ran = await page.evaluate(async () => {
+      const runs: string[] = []; document.addEventListener('animationstart', (e) => runs.push((e.target as HTMLElement).id + ' ' + e.animationName));
+      const s3 = document.getElementById('s3')!;
+      while (s3.classList.contains('dds-rise') && scrollY + innerHeight < document.documentElement.scrollHeight) { scrollBy(0, 30); await new Promise((k) => requestAnimationFrame(() => requestAnimationFrame(k))); }
+      await Promise.all(s3.getAnimations().map((a) => a.finished));
+      return runs;
+    });
+    expect(ran.filter((x) => x.startsWith('s3'))).toEqual(['s3 dds-in']);
+    await expect(page.locator('#s3')).not.toHaveClass(/dds-/);
+    expect(await opacity(page, 's3')).toBe('1');
   });
 
   test('a visitor whose device asks for less motion sees every section, still', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setContent(drawn());
+    await page.evaluate(() => new Promise((k) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(k, 100)))));   // past the browser's first look, when a section would be marked
     await expect(page.locator('main > section.dds-rise')).toHaveCount(0);
     expect(await opacity(page, 's4')).toBe('1');
   });

@@ -38,11 +38,11 @@ test.describe('motion: a very long section still comes in (review 02 #1)', () =>
         await expect.poll(() => p.locator('#tall.dds-rise').count(), `${tall}px: the tall section waits below the fold`).toBe(1);
         // the visitor scrolls until the tall section fills the screen, well short of a tenth of it
         await p.evaluate(() => { const t = document.getElementById('tall')!; window.scrollTo(0, t.getBoundingClientRect().top + window.scrollY + 1500); });
-        await expect.poll(() => p.locator('#tall').evaluate((n) => n.classList.contains('dds-up')), `${tall}px: the section came in once it filled the screen`).toBe(true);
+        await expect.poll(() => p.locator('#tall').evaluate((n) => n.classList.contains('dds-rise')), `${tall}px: the section came in once it filled the screen`).toBe(false);
         await expect.poll(() => p.locator('#tall').evaluate((n) => getComputedStyle(n).opacity), { message: `${tall}px: its words can be read`, timeout: 5000 }).toBe('1');
         // the short last section still comes in when the visitor reaches the end of the page
         await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-        await expect.poll(() => p.locator('#last').evaluate((n) => !n.classList.contains('dds-rise') || n.classList.contains('dds-up')), `${tall}px: the last section came in at the end of the page`).toBe(true);
+        await expect.poll(() => p.locator('#last').evaluate((n) => n.classList.contains('dds-rise')), `${tall}px: the last section came in at the end of the page`).toBe(false);
       }
     });
   }

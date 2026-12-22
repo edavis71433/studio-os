@@ -28,7 +28,6 @@ import { applyPageChrome, applyNotFoundPage, applyStandInPages } from './page_ac
 import { applyHeaderScroll } from './site_header.ts';
 import { applyPhoneBar } from './phone_bar.ts';
 import { specialAsOf } from './special_dates.ts';
-import { applyMotion } from './site_motion.ts';
 import { applySiteIcon } from './site_icon.ts';
 import { applyButtonStyles } from './site_buttons.ts';
 import { applyLookLayer, LOOK_COLOUR_TOKENS } from './site_looks.ts';
@@ -245,7 +244,9 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   const drawn = withAiCrawlerChoice(applyHeaderScroll(tintFavicon(applyPageChrome(await t.render(snapshot, t.manifest, site), pages), tokens?.accent, snapshot.template_slug), tokens?.header_scroll), (snapshot.content as SnapshotContent)?.settings);
   // item 158: sections fade up as they scroll into view, when switched on (never on the builder's
   // canvas), and the tab shows the site's own icon when the owner picked one
-  const moved = applySiteIcon(opts.allSectionStyles ? drawn : applyMotion(drawn, tokens?.motion), (snapshot.content as SnapshotContent)?.settings?.icon);
+  const motioned = !tokens?.motion || opts.allSectionStyles ? drawn
+    : (await import('./site_motion.ts')).applyMotion(drawn, tokens.motion, { template: snapshot.template_slug });   // read only for a site that has one
+  const moved = applySiteIcon(motioned, (snapshot.content as SnapshotContent)?.settings?.icon);
   // item 217: the button set and form style, when one is picked, in the canvas too; before the
   // developer layer, so a developer's own CSS still has the last word
   const fixedColours = FIXED_COLOR_TEMPLATES.has(snapshot.template_slug);

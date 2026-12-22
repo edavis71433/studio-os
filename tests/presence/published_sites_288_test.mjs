@@ -184,7 +184,7 @@ for (const slug of TEMPLATES) {
 // ═══ 302: motion ═══
 {
   ok('302: four choices, each only for devices that allow motion, each lifting buttons and cards under the pointer', MOTIONS.join() === 'gentle,slide,scale,zoom' && MOTIONS.every((m) => MOTION_CSS[m].startsWith('@media screen and (prefers-reduced-motion:no-preference)') && MOTION_CSS[m].includes('.btn:hover,.svc:hover,.card:hover')) && motionOf('slide') === 'slide' && motionOf('fast') === null);
-  ok('302: slide comes from the side, scale from a touch smaller, zoom moves the welcome photo slowly', MOTION_CSS.slide.includes('translateX(-40px)') && MOTION_CSS.scale.includes('scale(.94)') && MOTION_CSS.zoom.includes('@keyframes dds-zoom') && MOTION_CSS.zoom.includes('.hero-photo .hero-bg img'));
+  ok('302: slide comes from the side, scale from a touch smaller, zoom moves the welcome photo slowly', MOTION_CSS.slide.includes('--dds-x:-40px') && MOTION_CSS.scale.includes('scale:.94') && MOTION_CSS.zoom.includes('@keyframes dds-zoom') && MOTION_CSS.zoom.includes('.hero-bg'));
   const on = applyMotion({ 'index.html': '<html><head></head><body><main><section>a</section></main></body></html>' }, 'scale');
   ok('302: the style settings take the four and nothing else, and a page gets the chosen rules', validateThemeTokens({ motion: 'zoom' }).tokens.motion === 'zoom' && validateThemeTokens({ motion: 'bounce' }).rejected.includes('motion') && on['index.html'].includes(MOTION_CSS.scale));
 }

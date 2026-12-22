@@ -113,7 +113,7 @@ test.describe('“Slide” motion on a phone (builder item 463)', () => {
     const html = applyMotion({ 'index.html': pageHtml(2, 8) }, 'slide')['index.html'] as string;
     expect(html).toContain('id="dds-motion"');
     await serve(page, html);
-    await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-alt').length), 'sections below the fold wait, every second one on the right').toBeGreaterThan(1);
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-rise').length), 'sections below the fold wait').toBeGreaterThan(1);
     const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth, document.body.scrollWidth]);
     expect(widths[0], 'the page is as wide as the screen').toBeLessThanOrEqual(widths[1]);
     expect(widths[2]).toBeLessThanOrEqual(widths[1]);
@@ -121,7 +121,7 @@ test.describe('“Slide” motion on a phone (builder item 463)', () => {
     expect(await page.evaluate(() => window.scrollX), 'a sideways scroll goes nowhere').toBe(0);
     // the sections still slide in as they are reached
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-up').length)).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll('main>section.dds-rise').length)).toBe(0);
   });
 
   // The Dec 7 live check: every second section (the right-hand ones) stayed 40px to the right after
@@ -135,13 +135,15 @@ test.describe('“Slide” motion on a phone (builder item 463)', () => {
     for (const size of computer ? [{ width: 1280, height: 800 }, PHONE] : [page.viewportSize()!]) {
       await page.setViewportSize(size);
       await page.goto('/zz-site/');
-      const rising = page.locator('main>section.dds-rise');
-      await expect.poll(() => page.locator('main>section.dds-rise.dds-alt').count(), `${size.width}px: sections below the fold wait, every second one on the right`).toBeGreaterThan(1);
-      const n = await rising.count();
-      for (let i = 0; i < n; i++) await rising.nth(i).scrollIntoViewIfNeeded();
-      await expect.poll(() => page.locator('main>section.dds-rise:not(.dds-up)').count(), `${size.width}px: each section came in when it was reached`).toBe(0);
-      // the slide takes .7s; then every section, either side, has no transform left
-      await expect.poll(() => rising.evaluateAll((ss) => ss.map((s) => getComputedStyle(s).transform)), { message: `${size.width}px: every section rests unmoved`, timeout: 5000 }).toEqual(Array(n).fill('none'));
+      const sections = page.locator('main>section'), waiting = page.locator('main>section.dds-rise');
+      await expect.poll(() => waiting.count(), `${size.width}px: sections below the fold wait`).toBeGreaterThan(1);
+      const n = await sections.count();
+      // the side each comes from: every second one from the right
+      expect(await sections.evaluateAll((ss) => ss.map((s) => getComputedStyle(s).getPropertyValue('--dds-x').trim()))).toEqual(Array.from({ length: n }, (_, i) => (i > 1 && i % 2 === 0 ? '40px' : '-40px')));
+      for (let i = 0; i < n; i++) await sections.nth(i).scrollIntoViewIfNeeded();
+      await expect.poll(() => waiting.count(), `${size.width}px: each section came in when it was reached`).toBe(0);
+      // the slide takes .7s; then every section, either side, has nothing left that moves it
+      await expect.poll(() => sections.evaluateAll((ss) => ss.map((s) => { const c = getComputedStyle(s); return [c.transform, c.translate, c.scale, s.getAnimations().length].join(' '); })), { message: `${size.width}px: every section rests unmoved`, timeout: 5000 }).toEqual(Array(n).fill('none none none 0'));
       const width = await page.evaluate(() => document.documentElement.clientWidth);
       const edges = await page.locator('main>section').evaluateAll((ss) => ss.map((s) => { const r = s.getBoundingClientRect(); return `${Math.round(r.left)} ${Math.round(r.right)}`; }));
       expect(new Set(edges), `${size.width}px: every section starts at the left edge and ends at the right one`).toEqual(new Set([`0 ${width}`]));
