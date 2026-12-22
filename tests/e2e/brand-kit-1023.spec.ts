@@ -63,22 +63,26 @@ test('a site with its design’s own colors: the card shows that color, asks bef
   await code.fill('#8c3b2e'); await code.press('Enter');
   await expect.poll(() => site.kit?.primary).toBe('#8c3b2e');
   await expect(heading(page)).toHaveCSS('color', 'rgb(140, 59, 46)');
+  // the two are one step inside four seconds, two after that; a second press waits until the first has reached the server
+  const back = () => site.sent.filter((s) => s.startsWith('/dev/customization')).length;
   await undo(page);
-  if (site.kit) await undo(page);   // the two are one step inside four seconds, two after that
-  await expect.poll(() => [site.kit, site.tokens]).toEqual([null, {}]);
+  await expect.poll(back).toBe(1);
+  if (site.kit) { await undo(page); await expect.poll(back).toBe(2); }
+  expect([site.kit, site.tokens]).toEqual([null, {}]);
   await expect(code).toHaveValue('#9a7b4f');
   await expect(heading(page)).toHaveCSS('color', 'rgb(154, 123, 79)');
   await expect(card.getByRole('button', { name: 'Apply my brand' })).toHaveCount(0);
 });
 
 test('the card opened before the page beside it is drawn never shows another color', async ({ page }) => {
-  await page.addInitScript(() => {   // every value the box is given, from its first moment
-    const seen: string[] = ((window as any).__codes = []), d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
-    Object.defineProperty(HTMLInputElement.prototype, 'value', { ...d, set(v) { if (/^#[0-9a-f]{6}$/i.test(String(v))) seen.push(String(v)); d.set!.call(this, v); } });
+  await page.addInitScript(() => {   // every color the card's own boxes show, frame by frame, from its first moment
+    const seen: Set<string> = ((window as any).__codes = new Set());
+    const look = () => { document.querySelectorAll<HTMLInputElement>('#brandKitCard input').forEach((i) => { if (/^#[0-9a-f]{6}$/i.test(i.value)) seen.add(i.value); }); requestAnimationFrame(look); };
+    requestAnimationFrame(look);
   });
   const { code, draw } = await openColors(page, true);
   await expect(code).toHaveValue('#9a7b4f');
   draw(); await heading(page).waitFor();
   await expect(code).toHaveValue('#9a7b4f');
-  expect(await page.evaluate(() => [...new Set((window as any).__codes)])).toEqual(['#9a7b4f']);
+  expect(await page.evaluate(() => [...(window as any).__codes])).toEqual(['#9a7b4f']);
 });
