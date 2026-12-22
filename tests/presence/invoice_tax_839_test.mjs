@@ -9,13 +9,14 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-13T18:00:00Z', { ticking: true });
 const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_recurring_invoices: [] } });
-const links = [], mails = []; const inner = globalThis.fetch;
+let linkDown = false; const links = [], mails = []; const inner = globalThis.fetch;
 const jres = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (input, init = {}) => {
   const u = new URL(typeof input === 'string' ? input : input.url), path = u.pathname.replace('/v1/', '');
   if (u.hostname === 'api.stripe.com') {
     const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
     if (path === 'prices') { links.push(Number(body.unit_amount)); return jres({ id: 'price_1' }); }
+    if (path === 'payment_links' && linkDown) return jres({ error: { message: 'down' } }, 500);
     if (path === 'payment_links') { const inline = body['line_items[0][price_data][unit_amount]']; if (inline) links.push(Number(inline)); return jres({ id: 'plink_' + links.length, url: 'https://pay.example/' + links.length }); }
     return jres({ id: 'x', active: false });
   }
@@ -71,6 +72,13 @@ seed(0); r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, t
 ok('no rate in Settings: it says to set one, and nothing is made', r.status === 422 && /Settings/.test(r.body.message) && !invs().length, r);
 seed(9.5); db.fail?.add?.('presence_settings'); r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, tax_pct: 9.5 }); db.fail?.delete?.('presence_settings');
 ok('a rate that can’t be read bills nothing', r.status === 502 && !invs().length, r);
+
+// a failed pay link pressed again finishes the same invoice, with its tax and the costs that rode on it
+const cost = { id: 'eeeeeeee-0000-4000-8000-000000000061', site_id: SITE, deal_id: DEAL, customer_client_id: null, label: 'Domain', amount_cents: 1800, spent_on: '2026-12-10', receipt_media_id: null, bill: true, invoice_id: null, note: '', deleted_at: null, created_at: '2026-12-01T00:00:00Z' };
+seed(9.5, { presence_customer_costs: [cost] }); linkDown = true;
+const again = { title: 'Shop sign', amount_cents: 50000, lines: [{ label: 'Shop sign', qty: 1, amount_cents: 50000, taxed: true }], tax_pct: 9.5, expect_cents: 56550 };
+r = await make(again); linkDown = false; const r2 = await make(again);
+ok('$500 plus $47.50 tax and $18 of costs: the link fails, and pressed again the same $565.50 invoice is finished', r.body.warning === 'link_failed' && r2.status < 300 && invs().length === 1 && invs()[0].amount_cents === 56550 && !!invs()[0].stripe_url && links.at(-1) === 56550, [r, r2, invs().map((x) => x.amount_cents)]);
 
 // ═══ what is left of the proposal ═══
 const job = (o) => ({ id: 'a', status: 'paid', amount_cents: 54750, ...o });
