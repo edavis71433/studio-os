@@ -25,6 +25,7 @@ globalThis.fetch = async (url, init = {}) => {
   return pg(url, init);
 };
 const SALES = await import('../../supabase/functions/presence/routes/sales.ts');
+const EST_ROUTES = await import('../../supabase/functions/presence/routes/estimates.ts');
 
 let pass = 0, fail = 0; const failed = [];
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; failed.push(n); console.log('FAIL ', n, note); } };
@@ -100,6 +101,18 @@ for (const [name, when, tz, want] of [
   proposal().expires_at = null;
   const none = await view(await SALES.signSalesToken({ t: 'proposal', id: PR, site_id: SITE, exp }, secret));
   ok('2i one with no end names no date', none.status === 200 && !none.body?.data?.expires_on && none.body?.data?.expired === false, JSON.stringify([none.status, none.body?.data?.expires_on]));
+}
+// an estimate was good through its last day already, but its link wasn't: it ended 30 days to the minute after it was made
+for (const [name, sent, until, late] of [
+  ['2j an estimate’s link opens on the evening of its last day', '2026-11-22T18:03:00Z', '2026-12-23T07:59:59.000Z', '2026-12-23T04:00:00Z'],
+  ['2k …and in its last minute, sent just after midnight with the clocks going back in between', '2026-10-15T07:00:10Z', '2026-11-15T07:59:59.000Z', '2026-11-15T07:59:00Z'],
+]) {
+  at(sent); world();
+  Object.assign(db.tables.presence_estimates[0], { sent_at: sent, expires_at: until });
+  const t = tokOf(await EST_ROUTES.estimateLink(SITE, EST));
+  at(late);
+  const v = await view(t);
+  ok(name, v.status === 200 && v.body?.data?.kind === 'estimate' && v.body?.data?.id === EST && v.body?.data?.expired === false, JSON.stringify([v.status, v.body?.error]));
 }
 
 // ═══ 3 · what the page writes, for a client in another time zone ═══

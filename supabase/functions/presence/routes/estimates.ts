@@ -26,8 +26,8 @@ import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItems, proposalTotals, computeProposalTotals, type ProposalMeta } from '../lib/sales_lifecycle.ts';
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
-import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE, ESTIMATE_TTL_DAYS } from '../lib/estimates.ts';
-import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState, lastDay } from './sales.ts';
+import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE } from '../lib/estimates.ts';
+import { FLOW_TTL_SEC, linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState, lastDay } from './sales.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -62,11 +62,12 @@ export async function estimatesForDeal(siteId: string, dealId: string): Promise<
 }
 
 /** The client's link: sign.html with an `estimate` token naming this estimate.
- *  30 days, like the estimate itself. Null when no signing secret is configured. */
+ *  It outlasts the estimate, which is good to the end of the studio's 30th day: at 30 days to the minute it
+ *  died that morning (sales item 422). Null when no signing secret is configured. */
 export async function estimateLink(siteId: string, id: string): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(id)) return null;
-  const token = await signSalesToken({ t: 'estimate', id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + ESTIMATE_TTL_DAYS * 86400 }, secret);
+  const token = await signSalesToken({ t: 'estimate', id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + FLOW_TTL_SEC }, secret);
   return `${siteUrl()}/sign.html?t=${token}`;
 }
 

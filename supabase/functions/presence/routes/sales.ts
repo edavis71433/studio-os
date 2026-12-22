@@ -166,7 +166,7 @@ export async function verifySalesToken(token: string, secret: string, nowSec: nu
  *  hours past the minute it was sent, and at 30 days to the minute its link died first (sales item 422).
  *  Sales item 320: a link made for a proposal also names it (`p`), so it opens the proposal it was
  *  sent for even when the deal already has an older accepted one (lib/sales_lifecycle.ts linkedProposal). */
-const FLOW_TTL_SEC = 32 * 86400;
+export const FLOW_TTL_SEC = 32 * 86400;   // an estimate's own link lasts as long (routes/estimates.ts)
 export async function flowLink(siteId: string, dealId: string, proposalId?: string | null): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(dealId || '')) return null;
