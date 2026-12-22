@@ -119,6 +119,14 @@ const draft = () => { db.reset({
   ok(`B3. six new videos at once: ${VP.AT_ONCE} pictures with this save, the rest with the next`, first === VP.AT_ONCE && kept().blocks.every((x) => x.thumb) && OUT.length === 6, `${first} ${OUT.length}`);
 }
 
+{
+  const [a, b] = [fresh(), fresh()], short = (id) => `https://www.youtube.com/shorts/${id}`;
+  start(); ANSWER = (u) => (u.pathname === `/vi/${a}/oardefault.jpg` ? pic(1080, 1920) : YOUTUBE(u));
+  await put({ blocks: [{ type: 'video', url: short(a) }, { type: 'video', url: short(b) }] });
+  const [one, two] = [a, b].map((x) => files().find((f) => f.metadata.video === `youtube:${x}`));
+  ok('B4. a Short gets its own upright picture, or the wide one when it has none', one?.height === 1920 && two?.width === 1280 && asked().filter((x) => x.includes(a)).join() === `i.ytimg.com/vi/${a}/oardefault.jpg` && asked().filter((x) => x.includes(b)).length === 2, asked().join());
+}
+
 // ═══ C · when nothing is asked ═══
 {
   start(); ANSWER = YOUTUBE;

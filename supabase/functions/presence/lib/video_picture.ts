@@ -17,6 +17,7 @@ import { guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { svc } from './db.ts';
 import { importImage } from './media.ts';
 import { pastedAddress, playableVideo } from './outside_tools.ts';
+import type { PlayableVideo } from './outside_tools.ts';
 import { imageSizeOf } from './stock/image_size.ts';
 import { UUID_LOWER_RE } from './uuid.ts';
 
@@ -33,7 +34,7 @@ const PICTURE_HOSTS = new Set(['i.ytimg.com', 'i.vimeocdn.com']);
 const TAKES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 type Obj = Record<string, unknown>;
-interface Spot { block: Obj; key: string; name: string }
+interface Spot { block: Obj; key: string; video: PlayableVideo; name: string }
 
 /** Every video in what is being saved (a section, a block of a Blocks section, a column) that plays in the
  *  page and has no cover of the owner's own. One with a cover, or whose link plays nowhere, keeps no `thumb`. */
@@ -42,8 +43,8 @@ function coverless(v: unknown, out: Spot[] = [], depth = 0): Spot[] {
   if (Array.isArray(v)) { for (const x of v) coverless(x, out, depth + 1); return out; }
   const b = v as Obj;
   if ((b.type === 'video' || b.kind === 'video') && typeof b.url === 'string') {
-    const key = UUID_LOWER_RE.test(String(b.poster_id ?? '').toLowerCase()) ? '' : playableVideo(pastedAddress(b.url))?.key;
-    if (key) out.push({ block: b, key, name: String(b.caption || b.title || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
+    const video = UUID_LOWER_RE.test(String(b.poster_id ?? '').toLowerCase()) ? null : playableVideo(pastedAddress(b.url));
+    if (video) out.push({ block: b, key: video.key, video, name: String(b.caption || b.title || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
     else delete b.thumb;
     return out;
   }
@@ -71,10 +72,11 @@ async function upTo(r: Response, max: number): Promise<Uint8Array | null> {
   return out;
 }
 
-/** Where a video's picture may be, best first. */
-async function whereIs(key: string, until: AbortSignal): Promise<string[]> {
-  const which = key.slice(key.indexOf(':') + 1);
-  if (key.startsWith('youtube:')) return ['maxresdefault', 'hq720', 'sddefault', 'hqdefault'].map((n) => `https://i.ytimg.com/vi/${which}/${n}.jpg`);
+/** Where a video's picture may be, best first. A Short's own upright one comes before the wide ones, which show
+ *  it between bars. */
+async function whereIs(v: PlayableVideo, until: AbortSignal): Promise<string[]> {
+  const which = v.key.slice(v.key.indexOf(':') + 1);
+  if (v.name === 'YouTube') return [...(v.tall ? ['oardefault'] : []), 'maxresdefault', 'hq720', 'sddefault', 'hqdefault'].map((n) => `https://i.ytimg.com/vi/${which}/${n}.jpg`);
   const r = await ask(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(`https://vimeo.com/${which}`)}&width=1280`, 'application/json', until);
   const said = r ? await upTo(r, 100_000) : null;
   const at = said ? JSON.parse(new TextDecoder().decode(said))?.thumbnail_url : null;
@@ -82,8 +84,8 @@ async function whereIs(key: string, until: AbortSignal): Promise<string[]> {
 }
 
 async function bring(siteId: string, spot: Spot, until: AbortSignal): Promise<string | null> {
-  const from = spot.key.startsWith('youtube:') ? 'YouTube' : 'Vimeo';
-  for (const src of await whereIs(spot.key, until)) {
+  const from = spot.video.name;
+  for (const src of await whereIs(spot.video, until)) {
     const u = new URL(src);
     if (u.protocol !== 'https:' || u.port || u.username || !PICTURE_HOSTS.has(u.hostname)) continue;
     const r = await ask(u.href, 'image/jpeg, image/png;q=0.9', until);
