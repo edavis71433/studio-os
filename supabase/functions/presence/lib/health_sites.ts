@@ -18,6 +18,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
+import { recordedHostsFor } from './portal_address.ts';   // builder item 836: a watched site's saved address, as its Sites card reads it
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
 import { daysBetween, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
@@ -118,7 +119,10 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // domain: the Domains page's own words
   let domain: Fact;
   if (!s.custom_domain) {
-    domain = watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
+    // builder item 836: a watched site's saved address is checked (monitor/watched_uptime.ts), but the daily renewal watch reads the card's
+    const saved = watched && s.watch_url ? String(s.watch_url).replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase() : '';
+    domain = saved ? { state: 'off', words: `${saved}: save it on its Sites card to watch its renewal date` }
+      : watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
   } else {
     const name = String(s.custom_domain).toLowerCase();
     const st = domainStatus({ ...s, site_id: s.id, name: s.name }, nowIso);
@@ -179,9 +183,9 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const clientIds = [...new Set(shown.map((s) => s.client_id).filter(Boolean))] as string[];
   const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
   const weekAgo = new Date(Date.parse(nowIso) - 7 * 86_400_000).toISOString();
-  const [namesQ, watchQ, speedQ, failQ, gscQ, clickQ] = await Promise.all([
+  const [namesQ, watchHosts, speedQ, failQ, gscQ, clickQ] = await Promise.all([
     svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=${HEALTH_SITES_MAX}`).catch(soft),
-    svc(`presence_monitor_connections?site_id=${IN}&status=eq.verified&select=site_id,url&limit=${HEALTH_SITES_MAX}`).catch(soft),
+    recordedHostsFor(shown.filter((s) => s.edition === 'monitor').map((s) => s.id)),   // builder item 836: proven or not, as Sites shows it; null when it couldn't be read
     // builder item 679 (review L06 #3): asked for 20,000 visits in one read and got the newest 1,000 for all
     // sites together; read a page at a time, and the front says so when even that was cut
     readAll(`presence_visits?site_id=${IN}&kind=eq.leave&lcp_ms=not.is.null&ts=gte.${monthAgo}&select=site_id,path,device,lcp_ms`, { order: 'ts.desc', what: 'visits', max: SPEED_ROWS_MAX }).then((x) => ({ ok: true, json: x.rows, cut: x.cut })).catch(soft),
@@ -190,7 +194,6 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
     clientIds.length ? svc(`signals?client_id=in.(${clientIds.join(',')})&source=eq.gsc&metric=eq.search_clicks&period=eq.${m.month}&select=client_id,value&limit=1000`).catch(soft) : Promise.resolve({ ok: true, json: [] }),
   ]);
   const nameOf = new Map(rowsOf<{ site_id: string; business_name: string | null }>(namesQ as Q).map((r) => [r.site_id, String(r.business_name || '').trim()]));
-  const watchOf = new Map(rowsOf<{ site_id: string; url: string }>(watchQ as Q).filter((r) => /^https?:\/\//i.test(String(r.url || ''))).map((r) => [r.site_id, String(r.url)]));
   const speedBy = new Map<string, SpeedRow[]>();
   for (const r of rowsOf<SpeedRow & { site_id: string }>(speedQ as Q)) { const l = speedBy.get(r.site_id) || []; l.push(r); speedBy.set(r.site_id, l); }
   const failBy = new Map<string, string>();
@@ -199,9 +202,9 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const clicksBy = new Map<string, number>();
   for (const r of rowsOf<{ client_id: string; value: number }>(clickQ as Q)) clicksBy.set(r.client_id, (clicksBy.get(r.client_id) || 0) + (Number(r.value) || 0));
   const rows = shown.map((s) => healthSiteRow(
-    { ...s, name: nameOf.get(s.id) || (s.custom_domain ? String(s.custom_domain) : 'A website without a name'), watch_url: watchOf.get(s.id) || null },
+    { ...s, name: nameOf.get(s.id) || (s.custom_domain ? String(s.custom_domain) : 'A website without a name'), watch_url: watchHosts?.has(s.id) ? `https://${watchHosts.get(s.id)}/` : null },
     { speed: speedBy.get(s.id) || [], failedPublishAt: failBy.get(s.id) || null, gsc: gsc.has(s.id), clicks: s.client_id && clicksBy.has(s.client_id) ? clicksBy.get(s.client_id)! : null },
     nowIso, m.label));
-  const partial = [listQ, namesQ, watchQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;
+  const partial = watchHosts === null || [listQ, namesQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;
   return json({ data: { rows: sortHealthRows(rows), drafts, month_label: m.label, partial } }, 200, cors);
 }
