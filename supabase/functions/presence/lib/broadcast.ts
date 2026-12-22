@@ -610,12 +610,13 @@ async function holdBroadcast(b: BroadcastRow, late = false): Promise<void> {
  *  queue, due now, and the next run goes on. Over the day's cap: back in the queue. No mailing
  *  address: back to drafts, and the owner is told once (it was tried every 15 minutes for ever).
  *  Anything else: back in the queue. A final write that fails leaves it "sending", and the next
- *  run's look for old "sending" updates puts it back. */
+ *  run's look for old "sending" updates puts it back. Back in the queue it keeps the time its owner
+ *  chose (builder item 926): "now" written over it let a 40-day-old one past the 12-hour rule. */
 export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ outcome: RunOutcome; sent: number; failed: number }> {
   const now = () => new Date().toISOString();
   try {
     const res = await dispatchBroadcast(b, { deadlineMs: Date.now() + SEND_RUN_MS, ...deps });
-    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
+    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
     const done = await setBroadcast(b, { status: 'sent', sent_at: now(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total });
     if (!done) console.error(`[broadcast] ${b.id} went out but "sent" didn't save; the next run puts it right`);
     return { outcome: 'sent', sent: res.sent, failed: res.failed };
@@ -626,19 +627,20 @@ export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = 
     }
     // S4: a capped update simply waits for a later run; a mailing address that couldn't be read is
     // asked again next time; anything else is tried again (the per-person guard prevents double-mail)
-    await setBroadcast(b, { status: 'scheduled', scheduled_at: now() });
+    await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() });
     return { outcome: e instanceof DailyCapError ? 'capped' : e instanceof NoMailingError ? 'waiting_mailing' : 'failed', sent: 0, failed: 0 };
   }
 }
 
 /** Builder item 738: updates left "sending" by a run that was cut off (the host's time limit, a
  *  restart) go back in the queue, so the next run finishes them. Nothing looked for them: the owner
- *  couldn't send, cancel or edit it, and the people not reached never got it. */
+ *  couldn't send, cancel or edit it, and the people not reached never got it. Each keeps its own time
+ *  (builder item 926); one with none is due now. */
 export async function releaseStaleSending(nowMs = Date.now()): Promise<number> {
   const before = new Date(nowMs - STALE_SENDING_MS).toISOString();
-  const r = await svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ status: 'scheduled', scheduled_at: new Date(nowMs).toISOString(), updated_at: new Date(nowMs).toISOString() }) }).catch(() => null);
-  return r && r.ok ? rows(r).length : 0;
+  const at = new Date(nowMs).toISOString(), put = (which: string, body: Record<string, string>) => svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&scheduled_at=${which}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ status: 'scheduled', ...body, updated_at: at }) }).then((r) => (r.ok ? rows(r).length : 0), () => 0);
+  return await put('is.null', { scheduled_at: at }) + await put('not.is.null', {});
 }
 
 /** "Send me a test" (bold redesign, Nov 2026): the draft to ONE address — the
@@ -677,7 +679,7 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
   // builder item 738: first, updates a cut-off run left "sending" go back in the queue
   const released = await releaseStaleSending();
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status,scheduled_at&order=scheduled_at.asc&limit=${limit}`);   // builder item 905: scheduled_at too, or broadcastDue refuses every one (no update set for later ever went)
+  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status,scheduled_at&order=updated_at.asc&limit=${limit}`);   // builder item 905: scheduled_at too, or broadcastDue refuses every one (no update set for later ever went); 926: the one tried longest ago first, so a long list never holds up another studio's
   if (!q.ok) return { dispatched: 0, sent: 0, failures: 0, released };   // pre-0098 → clean no-op
   let dispatched = 0, sent = 0, failures = 0;
   const stopAt = Date.now() + SEND_RUN_MS;   // one run's time for all of them together

@@ -298,7 +298,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   // Inline dispatch: atomically claim (draft/scheduled → sending) so a double-tap
   // can't send twice, then run the ONE shared dispatch path.
   const claim = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
-    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', updated_at: nowIso() }),
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', scheduled_at: nowIso(), updated_at: nowIso() }),   // builder 926: its own time, or the rest of a long list waits for the day it was set for
   });
   if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This broadcast is already going out.' }, 409, cors);
   const row = rows(claim)[0] as BroadcastRow;
@@ -323,7 +323,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
     return json({ data: { status: 'sent', sent_count: res.sent, skipped_count: res.skipped, failed_count: res.failed, recipient_count: res.recipients } }, 200, cors);
   } catch (e) {
     // release the claim so nothing is stranded 'sending' (per-recipient guard makes a retry safe)
-    await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending`, { method: 'PATCH', body: JSON.stringify({ status: 'draft', updated_at: nowIso() }) }).catch(() => {});
+    await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending`, { method: 'PATCH', body: JSON.stringify({ status: 'draft', scheduled_at: null, updated_at: nowIso() }) }).catch(() => {});
     // S4: another send got in first and the day's cap would now break — nothing went out
     if (e instanceof DailyCapError) return json({ error: 'daily_cap', message: dailyCapMessage(e.used, e.n, e.cap), used: e.used, cap: e.cap, recipient_count: e.n }, 429, cors);
     if (e instanceof NoMailingError) return json({ error: 'no_mailing_address', message: NO_MAILING_WORDS }, 409, cors);   // item 531

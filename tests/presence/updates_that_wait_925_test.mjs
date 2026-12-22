@@ -117,5 +117,34 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('3: moved to Thursday while the first is going out: it stays set for Thursday, and nobody gets it today', said?.data?.status === 'scheduled' && row().status === 'sent' && row(UP2).status === 'scheduled' && row(UP2).scheduled_at === THURSDAY && !mail.some((m) => m.subject === 'Summer hours'), [said, row(UP2), mail]);
 }
 
+// ═══ 4 · the time the owner chose is kept ═══
+{
+  const OLD = 60 * 24 * 40, told = () => held().map((n) => n.headline).join(), LATE = '“Spring hours” didn’t go out on time';
+  reset({ presence_broadcasts: [update(OLD)] }); refuse = (u, m, b) => m === 'PATCH' && u.includes('/presence_broadcasts?') && /"status":"draft"/.test(b); await run(); refuse = null;
+  row().updated_at = ago(20); await run(); await run();   // the look for updates left “sending” finds it
+  ok('4: 40 days late and the save to the drafts is refused: the next runs put it there, and it never goes out', row().status === 'draft' && mail.length === 0 && told() === LATE, [row(), mail.length, told()]);
+  reset({ presence_broadcasts: [update(OLD, { status: 'sending', updated_at: ago(20) })] }); await run(); await run();
+  ok('4: the run was cut off just after taking an old one: the same, and its owner is told', row().status === 'draft' && mail.length === 0 && told() === LATE, [row(), mail.length, told()]);
+  reset({ presence_broadcasts: [update(60 * 24 * 7, { status: 'sending', updated_at: ago(60 * 24 * 7) })] }); await run();
+  ok('4: nothing ran for a week: what was half way is read over first', row().status === 'draft' && mail.length === 0 && told() === LATE, [row(), mail.length]);
+  // the day's sending limit
+  const { dailySendCap } = B; const cap = dailySendCap(), full = { id: id('c', 9), site_id: STUDIO, subject: 'Other', body: 'x', audience: 'contacts', status: 'sending', recipient_count: cap, updated_at: ago(2), created_at: ago(10), scheduled_at: null };
+  reset({ presence_broadcasts: [update(60), full] }); await run(); const waits = [row().status, row().scheduled_at].join();
+  ok('4: the day’s limit is reached: it waits, and the page still shows the time it was set for', waits === `scheduled,${ago(60)}` && !mail.length, waits);
+  row().scheduled_at = ago(60 * 22); await run();
+  ok('4: …22 hours later “Open late tonight” doesn’t go out by surprise', row().status === 'draft' && !mail.length && told() === LATE, [row(), mail.length]);
+  // a cut-off Send now from an old draft row that never had a time is finished, as before
+  reset({ presence_broadcasts: [update(5, { status: 'sending', scheduled_at: null, updated_at: ago(20) })] }); await run();
+  ok('4: one cut off with no time of its own is finished', row().status === 'sent' && mail.length === 3, [row(), mail.length]);
+  // the one tried longest ago goes first, so a long list never holds up another studio's update
+  reset({ presence_broadcasts: [update(60, { updated_at: ago(1) }), update(5, { id: UP2, subject: 'Summer hours', updated_at: ago(400) })] }); await run();
+  ok('4: the one tried longest ago goes first', mail[0]?.subject === 'Summer hours' && mail.length === 6, mail.map((m) => m.subject));
+  // Send now on one that was set for Thursday
+  reset({ presence_broadcasts: [update(5, { scheduled_at: THURSDAY })] }); let during = null; onMail = async () => { during ??= row().scheduled_at; }; const sent = await press();
+  ok('4: Send now on one set for Thursday writes its own time, so what is left of a long list never waits for Thursday', sent.data?.status === 'sent' && Date.parse(during) <= Date.now(), [sent, during]);
+  reset({ presence_broadcasts: [update(5, { scheduled_at: THURSDAY })] }); refuse = (u, m) => m === 'POST' && u.includes('/presence_broadcast_sends'); const stuck = await press();
+  ok('4: …one that hits a snag goes back to the drafts with no time on it', stuck.error === 'send_failed' && row().status === 'draft' && !row().scheduled_at, [stuck, row()]);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
