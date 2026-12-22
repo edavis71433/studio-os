@@ -321,7 +321,7 @@ Deno.exit(0);   // std serve() keeps its fake listener open
 //     create-kit-212.spec.ts › a mouse and keyboard screen keeps the C hint beside Create
 //     create-kit-212.spec.ts › no motion for people who ask for none
 //   the proposal lands open on the deal (compose=proposal, Billing, never a second, the address drops it):
-//     create.spec.ts › + Create › a proposal: only open deals, and it lands on the deal with a new proposal open
+//     create.spec.ts › + Create › a proposal: open deals first, and it lands on the deal with a new proposal open
 //     create.spec.ts › + Create › a deal with a draft proposal already: that draft is the one to send, never a second
 //     create-kit-212.spec.ts › compose=proposal alone lands on Billing with a new proposal open, and the address drops it
 //   Contacts and Create name a new deal the same way:

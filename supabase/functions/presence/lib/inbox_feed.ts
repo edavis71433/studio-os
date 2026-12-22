@@ -432,7 +432,7 @@ export function invoiceReminderIds(rows: Array<{ kind?: unknown; period?: unknow
 // Also: "Proposal accepted — X" is the step BEFORE "Agreement signed — X"; once
 // the same deal is signed, the accepted row is done. Sales item 371: unless it was accepted since that signature,
 // which is another proposal and new work.
-const BUCKETED_PREFIXES = new Set(['support', 'deal', 'lead', 'conn', 'site']);
+const BUCKETED_PREFIXES = new Set(['support', 'deal', 'lead', 'conn', 'site', 'todomail', 'matemail']);   // the last two, builder item 905: to-do emails that couldn't go, a line a person
 // a week bucket (w<N>, d0 for a bad clock) or a UTC day (2026-11-08 ranks as 20261108)
 const BUCKET_RE = /^(?:[wd](\d+)|(\d{4})-(\d{2})-(\d{2}))$/;
 /** The subject a bucketed notice is about, and how new its bucket is (a bare

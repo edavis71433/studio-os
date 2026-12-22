@@ -10,6 +10,8 @@
 //   - from the 20th, Home's Needs you says which retainer clients have nothing yet (runCareNudge).
 // Pure helpers up top; the reads and writes below.
 import { svc, svcPages } from './db.ts';
+import { studioZone, studioZones, monthIn, localClock, STUDIO_DEFAULT_TZ } from './studio_clock.ts';
+import { knownTimeZone, wallToUtc } from './zoned_time.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json as any[] : []);
 const ID = /^[0-9a-f-]{36}$/i;
@@ -20,10 +22,14 @@ export const CARE_NUDGE_DAY = 20;
 
 /** "2026-11-01" for an instant or a day, the month's first day. Pure. */
 export function monthOf(isoOrDay: string): string { return `${String(isoOrDay).slice(0, 7)}-01`; }
-/** "YYYY-MM" from a page's ask, else this month's. Pure. */
-export function askedMonth(raw: unknown, nowIso: string): string {
-  const s = String(raw ?? '').trim();
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? `${s}-01` : monthOf(nowIso);
+const namedMonth = (raw: unknown): string => /^\d{4}-(0[1-9]|1[0-2])$/.exec(String(raw ?? '').trim())?.[0] || '';
+/** "YYYY-MM" from a page's ask, else this month's where the studio is (builder item 735: at 4 PM on Dec 31 in Burbank
+ *  London is in January already). Pure. */
+export function askedMonth(raw: unknown, nowIso: string, tz?: string): string { return `${namedMonth(raw) || monthIn(nowIso, tz)}-01`; }
+/** The same for a save, which asks the studio's clock only when the page names no month. Null when it can't be read. */
+export async function monthToSave(siteId: string, raw: unknown, nowIso: string): Promise<string | null> {
+  const tz = namedMonth(raw) ? '' : await studioZone(siteId).catch(() => null);
+  return tz === null ? null : askedMonth(raw, nowIso, tz);
 }
 /** "November 2026". Pure. */
 export function monthWords(month: string): string {
@@ -65,22 +71,25 @@ export interface CareRow {
   what_i_did: string; done_at: string | null; done_by: string | null; has_project: boolean;
 }
 
-/** The board for one month. `ready: false` before migration 0359; null when the deals can't be read. */
-export async function loadCareBoard(siteId: string, month: string): Promise<{ ready: boolean; month: string; rows: CareRow[] } | null> {
-  const deals = await retainerDeals(siteId);
-  if (!deals) return null;
+/** The board for the month asked for, or this one. `ready: false` before migration 0359; null when the deals, or the
+ *  studio's clock, can't be read. */
+export async function loadCareBoard(siteId: string, named: unknown, nowIso: string): Promise<{ ready: boolean; month: string; rows: CareRow[] } | null> {
+  const [deals, tz] = await Promise.all([retainerDeals(siteId), studioZone(siteId).catch(() => null)]);
+  if (!deals || tz === null) return null;
+  const month = askedMonth(named, nowIso, tz);
   const care = await svc(`presence_care_months?site_id=eq.${siteId}&month=eq.${month}&select=deal_id,what_i_did,done_at,done_by&limit=500`);
   if (!care.ok) return { ready: false, month, rows: [] };
   const byDeal = new Map(rows(care).map((c) => [String(c.deal_id), c]));
   const clientIds = [...new Set(deals.map((d) => String(d.converted_client_id || '')).filter((x) => ID.test(x)))];
   const contactIds = [...new Set(deals.map((d) => String(d.contact_id || '')).filter((x) => ID.test(x)))];
   const siteIds = [...new Set(deals.map((d) => String(d.converted_site_id || '')).filter((x) => ID.test(x)))];
-  const next = `${addMonth(month)}`;
+  // builder item 735: from the month's first midnight where the studio is to the next one's, not London's
+  const [from, next] = [month, addMonth(month)].map((day) => new Date(wallToUtc(Date.parse(day), knownTimeZone(tz) ? tz : STUDIO_DEFAULT_TZ)).toISOString());
   const [clients, contacts, health, asks] = await Promise.all([
     clientIds.length ? svc(`clients?id=in.(${clientIds.join(',')})&select=id,name&limit=500`) : Promise.resolve(null),
     contactIds.length ? svc(`presence_contacts?id=in.(${contactIds.join(',')})&select=id,name,company&limit=500`) : Promise.resolve(null),
     siteIds.length ? svc(`presence_health_days?site_id=in.(${siteIds.join(',')})&select=site_id,day,score,critical,warning&order=day.desc&limit=${siteIds.length * 3}`) : Promise.resolve(null),
-    clientIds.length ? svc(`presence_support_requests?site_id=eq.${siteId}&client_id=in.(${clientIds.join(',')})&deleted_at=is.null&created_at=gte.${month}&created_at=lt.${next}&select=client_id,subject,status,created_at&order=created_at.desc&limit=500`) : Promise.resolve(null),
+    clientIds.length ? svc(`presence_support_requests?site_id=eq.${siteId}&client_id=in.(${clientIds.join(',')})&deleted_at=is.null&created_at=gte.${from}&created_at=lt.${next}&select=client_id,subject,status,created_at&order=created_at.desc&limit=500`) : Promise.resolve(null),
   ]);
   const nameOf = new Map(rows(clients).map((c) => [String(c.id), String(c.name || '')]));
   const contactOf = new Map(rows(contacts).map((c) => [String(c.id), String(c.company || c.name || '')]));
@@ -145,18 +154,25 @@ export async function careForReport(clientSiteId: string, month: string): Promis
 }
 
 /** From the 20th: for each studio with running retainers that have nothing yet this month, one
- *  notice (Home's Needs you), once a month. */
-export async function runCareNudge(nowIso = new Date().toISOString()): Promise<{ told: number }> {
-  if (Number(nowIso.slice(8, 10)) < CARE_NUDGE_DAY) return { told: 0 };
-  const month = monthOf(nowIso);
+ *  notice (Home's Needs you), once a month. Builder item 735: the 20th, and the month, on the studio's own clock. */
+export async function runCareNudge(nowIso = new Date().toISOString()): Promise<{ told: number; failures?: number }> {
+  const now = Date.parse(nowIso);
+  // clocks run from 12 hours behind London to 14 ahead: until one of them says the 20th, nothing is read
+  if (![-12, 14].some((h) => new Date(now + h * 3_600_000).getUTCDate() >= CARE_NUDGE_DAY)) return { told: 0 };
   // every page of both (a read returns 1,000 at most; the second asked for 2,000 and was cut)
   const all = await svcPages(`presence_deals?deleted_at=is.null&retainer->>status=in.(active,past_due)&select=id,site_id,title,converted_client_id`, 'id', 1000, 20);
-  if (!all) return { told: 0 };
-  const done = await svcPages(`presence_care_months?month=eq.${month}&done_at=not.is.null&select=deal_id`, 'deal_id', 1000, 20);
-  if (!done) return { told: 0 };
-  const doneIds = new Set(done.rows.map((d) => String(d.deal_id)));
+  if (!all) return { told: 0, failures: 1 };
+  const zones = new Map<string, string>(), sites = [...new Set(all.rows.map((d) => String(d.site_id)))];
+  try { for (let i = 0; i < sites.length; i += 100) for (const [id, tz] of await studioZones(sites.slice(i, i + 100))) zones.set(id, tz); }
+  catch { return { told: 0, failures: 1 }; }   // whose 20th it is can't be guessed: the next run asks again
+  const months = new Map<string, string>();   // the studios whose clock says the 20th or later, and the month it says
+  for (const id of sites) { const { ymd } = localClock(zones.get(id), now); if (Number(ymd.slice(8, 10)) >= CARE_NUDGE_DAY) months.set(id, monthOf(ymd)); }
+  if (!months.size) return { told: 0 };
+  const done = await svcPages(`presence_care_months?month=in.(${[...new Set(months.values())].join(',')})&done_at=not.is.null&select=deal_id,month`, 'id', 1000, 20);
+  if (!done) return { told: 0, failures: 1 };
+  const doneIds = new Set(done.rows.map((d) => `${d.deal_id} ${monthOf(d.month)}`));
   const bySite = new Map<string, any[]>();
-  for (const d of all.rows) if (!doneIds.has(String(d.id))) bySite.set(String(d.site_id), [...(bySite.get(String(d.site_id)) || []), d]);
+  for (const d of all.rows) { const month = months.get(String(d.site_id)); if (month && !doneIds.has(`${d.id} ${month}`)) bySite.set(String(d.site_id), [...(bySite.get(String(d.site_id)) || []), d]); }
   let told = 0;
   const { raiseNotice } = await import('./notice.ts');
   for (const [siteId, list] of bySite) {
@@ -164,7 +180,7 @@ export async function runCareNudge(nowIso = new Date().toISOString()): Promise<{
     if (!owner?.client_id) continue;
     const ids = [...new Set(list.map((d) => String(d.converted_client_id || '')).filter((x) => ID.test(x)))];
     const names = ids.length ? new Map(rows(await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=500`)).map((c) => [String(c.id), String(c.name || '')])) : new Map();
-    const w = nudgeWords(list.map((d) => names.get(String(d.converted_client_id)) || String(d.title || 'A retainer')), month);
+    const month = months.get(siteId)!, w = nudgeWords(list.map((d) => names.get(String(d.converted_client_id)) || String(d.title || 'A retainer')), month);
     if (await raiseNotice({ siteId, clientId: String(owner.client_id), kind: 'care_month', period: `care:${month.slice(0, 7)}`, headline: w.headline, body: w.body }).catch(() => false)) told++;
   }
   return { told };

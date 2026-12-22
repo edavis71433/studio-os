@@ -36,7 +36,7 @@ test('Settings, Team: you set your own name; a teammate shows by theirs with the
   const saved: unknown[] = [];
   await installApp(page, { api: {
     '/portal/context': AGENCY_CTX, '/agency/me': ME_ROW, '/agency/members': members(),
-    [`PATCH /agency/members/${M1}`]: (sent: unknown) => { saved.push(sent); return { data: { id: M1, email: 'eric@studio.test', role: 'owner', status: 'active', display_name: 'Eric Davis' } }; },
+    [`PATCH /agency/members/${M1}`]: (sent: unknown) => { saved.push(sent); return { data: { id: M1, email: 'eric@studio.test', role: 'owner', status: 'active', display_name: 'Sam Rivers' } }; },
   } as never });
   await page.goto('/settings.html#team');
   const mate = page.locator(`#people [data-member="${M2}"]`);
@@ -45,9 +45,28 @@ test('Settings, Team: you set your own name; a teammate shows by theirs with the
   const mine = page.locator(`#people [data-member="${M1}"]`);
   const box = mine.locator('input[data-myname]');
   await expect(box).toBeVisible();
-  await box.fill('Eric Davis');
+  await box.fill('Sam Rivers');
   await box.press('Tab');
   await expect.poll(() => saved.length).toBe(1);
-  expect(saved[0]).toEqual({ display_name: 'Eric Davis' });
-  await expect(mine.locator('.who b')).toHaveText('Eric Davis');
+  expect(saved[0]).toEqual({ display_name: 'Sam Rivers' });
+  await expect(mine.locator('.who b')).toHaveText('Sam Rivers');
+});
+
+// sales item 335: an owner sets a teammate's name too; someone who doesn't manage the team sets only their own
+test('Settings, Team: an owner sets a teammate’s name; someone who doesn’t manage the team can’t', async ({ page }) => {
+  const saved: unknown[] = [];
+  const open = (me: unknown) => installApp(page, { api: { '/portal/context': AGENCY_CTX, '/agency/me': me, '/agency/members': members('Sam Rivers'),
+    [`PATCH /agency/members/${M2}`]: (sent: unknown) => { saved.push(sent); return { data: { id: M2, email: 'info@studio.test', role: 'account_manager', status: 'active', display_name: 'Maya O.' } }; } } as never });
+  await open(ME_ROW);
+  await page.goto('/settings.html#team');
+  const mate = page.locator(`#people [data-member="${M2}"]`), box = mate.getByLabel('Their name, for info@studio.test');
+  await expect(box).toHaveValue('Maya Ortiz');
+  await box.fill('Maya O.');
+  await box.press('Tab');
+  await expect.poll(() => saved).toEqual([{ display_name: 'Maya O.' }]);
+  await expect(mate.locator('.who b')).toHaveText('Maya O.');
+  await open({ data: { ...ME_ROW.data, role: 'support', email: 'info@studio.test', member_id: M2 } });
+  await page.reload();
+  await expect(page.locator(`#people [data-member="${M2}"] input[data-myname]`)).toHaveCount(1);
+  await expect(page.locator(`#people [data-member="${M1}"] input[data-myname]`)).toHaveCount(0);
 });

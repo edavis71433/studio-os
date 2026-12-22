@@ -100,7 +100,7 @@ const events = (kind) => db.tables.presence_deal_events.filter((e) => e.kind ===
   ok('162: lines set the amount (their sum), and are kept', l.ok && l.patch.amount_cents === 110000 && Array.isArray(l.patch.lines) && l.patch.lines.length === 2 && l.changes.some((c) => c.field === 'lines') && l.changes.some((c) => c.field === 'amount_cents' && c.to === 110000));
   ok('162: lines that don’t add up to a typed amount are refused', L.validateInvoiceEdit({ amount_cents: 90000, lines: [{ label: 'Design', qty: 1, amount_cents: 70000 }] }, invoice(), 0, TODAY).error === 'validation');
   ok('162: a line with no words is refused', L.cleanLines([{ label: '', amount_cents: 100 }]).ok === false && L.cleanLines([{ label: 'Design', amount_cents: 100 }]).ok === true);
-  ok('162: each change in words', L.changeWords([{ field: 'amount_cents', from: 100000, to: 120000 }, { field: 'due_date', from: null, to: '2026-12-01' }]).join(' | ') === 'amount $1,000.00 to $1,200.00 | due on receipt to 2026-12-01');
+  ok('162: each change in words', L.changeWords([{ field: 'amount_cents', from: 100000, to: 120000 }, { field: 'due_date', from: null, to: '2026-12-01' }, { field: 'due_date', from: '2026-12-28', to: '2026-12-21' }]).join(' | ') === 'amount $1,000.00 to $1,200.00 | due on receipt to Dec 1, 2026 | due Dec 28, 2026 to Dec 21, 2026');
 }
 // ═══ 162. the route ═══
 {

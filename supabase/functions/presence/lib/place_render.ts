@@ -7,6 +7,7 @@
 // The phone bar, the emails and the legal pages keep reading locations[0]. Pure.
 import { attr, esc } from './markdown.ts';
 import { dialNumber } from './phone_bar.ts';
+import { townLine } from './second_location.ts';
 import type { LocationContent, SiteConfig, SnapshotContent } from './render_types.ts';
 
 type Place = LocationContent & { label?: string; same_hours?: true };
@@ -15,7 +16,7 @@ const DAY_SCHEMA: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed:
 /** The second location, or null. Pure. */
 export const secondPlace = (c: SnapshotContent): Place | null => (c.locations?.[1] as Place | undefined) || null;
 
-const addrHtml = (l: Place): string => [l.address_line1, l.address_line2, `${l.city}, ${l.region} ${l.postal_code}`].filter(Boolean).map(esc).join('<br>');
+const addrHtml = (l: Place): string => [l.address_line1, l.address_line2, townLine(l)].filter(Boolean).map(esc).join('<br>');
 // review Dec 13, 02 #5: the one rule for every Call link (lib/phone_bar.ts)
 const telHtml = (phone: string): string => { const d = dialNumber(phone); return d ? `<a href="tel:${attr(d)}">${esc(phone)}</a>` : phone ? esc(phone) : ''; };
 

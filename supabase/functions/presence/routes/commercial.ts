@@ -5,7 +5,7 @@
 import { linkKey } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase as linkBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, isReadFailed } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -29,7 +29,7 @@ import {
 } from '../lib/commercial.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, cleanNotify, CALL_BACK_FORM, hasStarterServiceChoices, withServiceChoices, QUOTE_SERVICE_CHOICES, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543; CALL_BACK_FORM: item 555
+import { validateFormValues, formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -121,6 +121,7 @@ export async function handleScheduleCancel(site: SiteRow, id: string, principal:
 
 // ═══ FD-2 · Lead capture ═════════════════════════════════════════════════════
 
+const TRY_AGAIN = 'That didn’t send — please try again.';
 /** PUBLIC — a visitor on the customer's published site submits a form. Handled
  *  before the auth gate; resolves the site by id. Honeypot marks spam silently. */
 export async function handleFormSubmit(req: Request, siteId: string, cors: Record<string, string>) {
@@ -171,7 +172,8 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     try { b = await req.json(); rawMap = (b && typeof b === 'object') ? b : {}; } catch { /* */ }
   }
 
-  const site = await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id&limit=1`);
+  const site = await svc(`presence_sites?id=eq.${siteId}&select=id,client_id,custom_domain,netlify_site_id&limit=1`).catch(() => null);
+  if (!site?.ok) return json({ error: 'read_failed', message: TRY_AGAIN }, 502, cors);   // builder item 923: not "closed", as a 404 reads on the page
   if (!site.json?.[0]) return json({ error: 'not_found' }, 404, cors);
   const siteRow = site.json[0];
   const siteOrigin = siteAddress(siteRow);
@@ -202,29 +204,20 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
 
   const formId = String((rawMap as any)?.form_id ?? b?.form_id ?? '').trim();
   if (formId) {
-    // A form can sit on the home page or on any of the owner's own pages, as a Form section
-    // or as a Form block inside a Blocks section (builder item 57).
-    const settings = await svc(`presence_settings?site_id=eq.${siteId}&select=blocks,pages&limit=1`);
-    const stored = settings.json?.[0];
-    const lists = [stored?.blocks, ...(Array.isArray(stored?.pages) ? stored.pages.map((p: any) => p?.blocks) : [])];
-    let def: FormDefinition | undefined;
-    for (const list of lists) {
-      def = formsIn(validateBlocks(list)).find((f) => f.id === formId);
-      if (def) break;
+    // builder item 923: the form as the live site has it, by its own questions, and then the draft's
+    // (lib/live_forms.ts, loaded when a form is sent). It can sit on the home page or on any of the owner's
+    // own pages, as a Form section or as a Form block inside a Blocks section (builder item 57).
+    let def: FormDefinition | null;
+    try { def = await (await import('../lib/live_forms.ts')).formSentFrom(siteId, formId); }
+    catch (e) {
+      if (!isReadFailed(e)) throw e;   // a read that failed is never "no such form"
+      console.warn(`[forms] site ${siteId}: ${(e as Error).message}, so the visitor was asked to try again`);
+      if (toPage && siteOrigin) return await notSent('try_again');
+      return json({ error: 'read_failed', message: TRY_AGAIN }, 502, cors);
     }
-    // builder item 555: the built-in call back form (a health practice's Contact page and its "Message us"
-    // button post it) when the site keeps no form of that id; a form the owner made from it is found above
-    if (!def && formId === CALL_BACK_FORM.id) def = CALL_BACK_FORM;
     if (!def) {   // unknown form — treat as a plain contact fallback (never leak internals)
       if (toPage && siteOrigin) return redirectTo('/contact/');
       return json({ error: 'not_found', message: 'That form is no longer available.' }, 404, cors);
-    }
-    // builder item 589: a quote form's page offers the site's services where the starter's four choices were;
-    // a page published before that still offers the four, so either list is accepted
-    if (hasStarterServiceChoices(def)) {
-      const off = await svc(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name&order=sort_order.asc,created_at.asc&limit=200`).catch(() => null);
-      const names = Array.isArray(off?.json) ? off!.json.map((o: { name?: string }) => o?.name) : [];
-      def = withServiceChoices(def, [...names, ...QUOTE_SERVICE_CHOICES]);
     }
     const trap = !!String((rawMap as any)?._hp ?? b?._hp ?? '').slice(0, 100).trim();
     // item 147: only a file field's own files count; anything else sent as a file is ignored
@@ -271,7 +264,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       // round eight, review L05 #2: the message didn't save, so its files go again (nothing else would ever remove them)
       if (keptFiles.length) await removeFormFiles(keptFiles.map((f) => f.path)).catch(() => false);
       if (toPage && siteOrigin) return await notSent('try_again');
-      return json({ error: 'write_failed', message: 'That didn’t send — please try again.' }, 502, cors);
+      return json({ error: 'write_failed', message: TRY_AGAIN }, 502, cors);
     }
     // sales item 201: the edge runtime is told to finish the alert and the reply after the answer goes
     // builder item 543: a form with its own "send its alerts to" addresses tells those people
@@ -298,7 +291,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
   });
   if (!ins.ok) {
     if (toPage && siteOrigin) return await notSent('try_again');
-    return json({ error: 'write_failed', message: 'That didn’t send — please try again.' }, 502, cors);
+    return json({ error: 'write_failed', message: TRY_AGAIN }, 502, cors);
   }
   if (!why) { runAfterResponse(notifyOwnerOfLead(siteId, { ...v.sub, id: String(ins.json?.[0]?.id || '') }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, v.sub).catch(() => {})); }
   if (!why && !v.sub.email && v.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(v.sub.phone), String(v.sub.name || '')).catch(() => null));   // builder 832: a phone-only visitor becomes a contact // best-effort, non-blocking (sales item 201: finished after the answer)

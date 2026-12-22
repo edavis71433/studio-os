@@ -89,11 +89,12 @@ const eq = (n, a, b) => ok(n, JSON.stringify(a) === JSON.stringify(b), `got ${JS
   ok('…and the total owed, the way the portal’s Home counts it', t.includes('In all you owe $1,550.00 on 2 invoices, $300.00 of it overdue.'));
   ok('retainers, papers, projects, their to-dos and files, and the reports', t.includes('- Monthly care: $150.00 a month, active, next charge Jan 1, 2027.') && t.includes('- Proposal "Website build": accepted, $2,500.00, sent Oct 20, 2026.') && t.includes('- Agreement "Services agreement": signed, signed Nov 2, 2026, sent Nov 1, 2026.') && t.includes('- Garden Cafe website: active, started Nov 2, 2026, aiming to finish Jan 15, 2027, 0 of 2 to-dos done.') && t.includes('Your to-dos: Send your photos (todo, due Dec 10, 2026).') && t.includes('The studio’s to-dos you can see: Build the menu page (in progress).') && t.includes('Files shared with you: logo-final.png (shared Nov 21, 2026).') && t.includes('MONTHLY REPORTS: November 2026.'), t);
   ok('the project’s activity is never in the facts', !t.includes('EVENT TEXT'));
-  // sales item 262: a retainer set to end says when, as the portal's card does; its days are the card's own, the date part
+  // sales item 262: a retainer set to end says when, as the portal's card does; its days are the card's own, the
+  // client's day (builder item 735: 7 PM on Dec 19 in Burbank read "Dec 20" on both, London's day)
   const ending = L.factsText(L.factsFrom({ todayYmd: '2026-12-05', tzo: 480, studio: '', off: [], projects: [], bundles: {}, billing: { invoices: [], retainers: [{ name: 'Monthly care', amount: 150, interval: 'month', status: 'active', next_charge: null, ends_at: '2026-12-20T03:00:00Z' }, { name: 'Hosting', amount: 20, interval: 'month', status: 'active', next_charge: '2027-01-02T03:00:00Z' }] }, documents: [], reports: [] }));
-  ok('a retainer set to end says when, and that it won’t charge again', ending.includes('- Monthly care: $150.00 a month, active, ends Dec 20, 2026 and won’t charge again.') && !/Monthly care[^\n]*next charge/.test(ending), ending);
-  ok('a retainer’s day is the one its card shows, not moved to the client’s zone', ending.includes('- Hosting: $20.00 a month, active, next charge Jan 2, 2027.'), ending);
-  ok('an answer may name the day it ends', L.checkAnswer('Your Monthly care retainer ends on December 20.', ending).ok);
+  ok('a retainer set to end says when, and that it won’t charge again', ending.includes('- Monthly care: $150.00 a month, active, ends Dec 19, 2026 and won’t charge again.') && !/Monthly care[^\n]*next charge/.test(ending), ending);
+  ok('a retainer’s day is the one its card shows, the client’s own', ending.includes('- Hosting: $20.00 a month, active, next charge Jan 1, 2027.'), ending);
+  ok('an answer may name the day it ends', L.checkAnswer('Your Monthly care retainer ends on December 19.', ending).ok);
   const off = L.factsText(L.factsFrom({ todayYmd: '2026-12-05', tzo: null, studio: '', off: ['invoices', 'files', 'proposals', 'agreements', 'reports'], projects: [{ id: PA, name: 'X' }], bundles: { [PA]: { deliverables: [{ title: 'secret.png' }] } }, billing: { invoices: [{ amount: 9, status: 'open' }] }, documents: [{ kind: 'proposal', title: 'Hidden' }], reports: [{ label: 'Nov' }] }));
   ok('a part the studio turned off is left out whole, and the AI is told it isn’t shown', !/INVOICES|PAPERS|secret\.png|Hidden|MONTHLY REPORTS/.test(off) && off.includes('NOT SHOWN IN THIS PORTAL, so not known here: invoices, proposals and estimates, agreements, files, monthly reports.'), off);
   ok('nothing owed says so', L.factsText(L.factsFrom({ todayYmd: '2026-12-05', tzo: null, studio: '', off: [], projects: [], bundles: {}, billing: { invoices: [] }, documents: [], reports: [] })).includes('- None.\nNothing is owed now.'));
@@ -219,9 +220,12 @@ const tableOf = (url) => url.replace(/^\/rest\/v1\//, '').split('?')[0];
   const reads = readsOf();
   const bReads = reads.filter((u) => [CB, SB, PB, DEAL_B, INV_B].some((x) => u.includes(x)));
   ok('walls: no database read the ask made named anything of B’s', bReads.length === 0, bReads.join(' | '));
-  const strange = [...new Set(reads.map(tableOf))].filter((t) => !PORTAL_TABLES.has(t) && !t.startsWith('rpc/'));
+  // sales item 383: which of the studio's people A is (their ids, and the email A signs in with: nothing they wrote), to find A's waiting invoices
+  const whoReads = reads.filter((u) => tableOf(u) === 'presence_contacts');
+  ok('walls: the studio’s contacts are asked only for the ids linked to A', whoReads.length > 0 && whoReads.every((u) => u.includes(`client_id=eq.${CA}`) && u.includes('select=id,site_id,email&')), whoReads.join(' | '));
+  const strange = [...new Set(reads.map(tableOf))].filter((t) => t !== 'presence_contacts' && !PORTAL_TABLES.has(t) && !t.startsWith('rpc/'));
   ok('walls: it read only the portal’s own tables, never messages, notes or conversations', strange.length === 0 && !reads.some((u) => /presence_(project_messages|support_messages|support_requests|crm_notes)/.test(tableOf(u))), strange.join(', '));
-  ok('walls: every invoice read was A’s own', reads.filter((u) => tableOf(u) === 'presence_invoices').every((u) => u.includes(`customer_client_id=eq.${CA}`)));
+  ok('walls: every invoice read was A’s own', reads.filter((u) => tableOf(u) === 'presence_invoices').every((u) => u.includes(`customer_client_id=eq.${CA}`) || u.includes(`customer_client_id=is.null&deal_id=in.(${DEAL_A})`)));
   const kept = db.tables.presence_portal_asks;
   ok('kept for the studio: A’s question, in A’s portal, on the studio’s book, by A', kept.length === 1 && kept[0].client_site_id === SA && kept[0].studio_site_id === STUDIO && kept[0].asked_by === UA && kept[0].question === q && kept[0].outcome === 'answered' && kept[0].cost_cents > 0, JSON.stringify(kept[0]));
   ok('marked as AI: the answer says so, with the mark the portal shows', r.body.data.ai === true && r.body.data.mark === L.AI_MARK && r.body.data.known === true && r.body.data.id === kept[0].id);

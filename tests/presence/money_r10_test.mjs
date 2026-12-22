@@ -412,7 +412,7 @@ const SITE_B = '11111111-1111-4111-8111-11111111111b', CLIENT_B = '22222222-2222
     invoices: [{ id: uid('9c9c9c9c', 1), site_id: STUDIO.id, deal_id: DEAL, title: 'Website build', amount_cents: 100000, purpose: 'service', status: 'paid', paid_at: ago(3), paid_method: '', paid_ref: 'pi_r10card', created_at: ago(10), deleted_at: null, number: 21 }],
     tables: { presence_deals: [
       { id: DEAL, site_id: STUDIO.id, title: 'Monthly care', stage: 'won', contact_id: CONTACT, expected_value_cents: 0, converted_client_id: null, retainer: null, deleted_at: null, created_at: ago(60) },
-      { id: RDEAL, site_id: STUDIO.id, title: 'Care plan', stage: 'won', contact_id: CONTACT, converted_client_id: null, retainer: { status: 'active', amount_cents: 15000, interval: 'month', current_period_end: '2027-01-03T00:00:00Z' }, deleted_at: null, created_at: ago(50) },
+      { id: RDEAL, site_id: STUDIO.id, title: 'Care plan', stage: 'won', contact_id: CONTACT, converted_client_id: null, retainer: { status: 'active', amount_cents: 15000, interval: 'month', current_period_end: '2027-01-03T18:00:00Z' }, deleted_at: null, created_at: ago(50) },
       { id: ENDED, site_id: STUDIO.id, title: 'Old plan', stage: 'won', contact_id: CONTACT, converted_client_id: null, retainer: { status: 'canceled', amount_cents: 9000, interval: 'month' }, deleted_at: null, created_at: ago(400) },
     ] },
   });

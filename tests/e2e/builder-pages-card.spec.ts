@@ -108,6 +108,22 @@ test.describe('the Pages card (the floating studio, part three)', () => {
     await expect(crow(page, 'Landing').locator('.hb-chip')).toHaveCount(0);
   });
 
+  // builder item 857: a change says which page it is on, so its words needn't end a certain way. A change inside a
+  // Blocks section was counted on no page, and the bar called a page with one "Live".
+  test('a change to a page’s sections counts on that page, on its row and beside its name', async ({ page }) => {
+    const on = (slug: string, sentence: string) => ({ section: 'site', page: slug, sentence });
+    await mount(page, { ...LIVE, '/changes': { data: { count: 3, first_publish: false, blockers: 0, warnings: 0, draft_hash: 'h', changes: [
+      on('', '“Say hello” is added to your home page.'), on('gallery', '“Visit us” on “Gallery”: a button added.'), on('gallery', 'The map is removed from “Gallery”.'),
+    ] } } });
+    await expect(page.locator('#dcPageCount')).toHaveText('1 change');
+    await openCard(page);
+    await expect(crow(page, 'Gallery').locator('.hb-chip')).toHaveText('2 changes');
+    await expect(crow(page, 'Home').locator('.hb-chip')).toHaveText('1 change');
+    await expect(crow(page, 'Landing').locator('.hb-chip')).toHaveCount(0);
+    await crow(page, 'Gallery').locator('.pc-open').click();
+    await expect(page.locator('#dcPageCount')).toHaveText('2 changes');
+  });
+
   test('a site never published says each page isn’t live yet', async ({ page }) => {
     await mount(page);   // no live address yet
     await openCard(page);

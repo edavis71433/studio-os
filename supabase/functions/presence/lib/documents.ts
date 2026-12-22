@@ -183,7 +183,7 @@ export function partyLines(p?: DocParty | null): string[] {
   if (String(p.taxId || '').trim()) push('Tax ID ' + String(p.taxId).trim());   // sales item 168
   return out;
 }
-export interface InvoiceLine { label: string; qty: number; amount_cents: number; unit_cents?: number }   // unit_cents: the price each it was priced at (sales item 236)
+export interface InvoiceLine { label: string; qty: number; amount_cents: number; unit_cents?: number; taxed?: boolean; tax_pct?: number }   // unit_cents: the price each it was priced at (sales item 236)
 /** The invoice's lines, which always add up to what it bills: its own stored lines
  *  (billed from the proposal), else one line, its description. `billedCents` is the
  *  amount before any part payment (the row's amount plus what was paid toward it). Pure. */
@@ -196,6 +196,8 @@ export function invoiceLines(v: any, billedCents: number): InvoiceLine[] {
       // sales item 236: the price each rides along when the line carries one that makes its total
       const u = Number(l.unit_cents);
       if (Number.isInteger(u) && Math.round(line.qty * u) === line.amount_cents) line.unit_cents = u;
+      if (l.taxed === true) line.taxed = true;   // builder item 839: a late fee writes these lines back, so what the tax covers stays on them
+      if (l.tax_pct !== undefined) line.tax_pct = Number(l.tax_pct);
       return line;
     });
   if (lines.length && lines.reduce((n, l) => n + l.amount_cents, 0) === billedCents) return lines;

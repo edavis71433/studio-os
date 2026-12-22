@@ -29,8 +29,9 @@ export async function stockHealth(provider: StockProvider = stockProvider(), now
 export function forgetStockHealth(): void { last = null; }
 
 /** The Health Center's state and sentence for the stock library. Pure. */
-export function stockHealthWords(h: StockHealth | null | undefined): { state: 'ok' | 'attention' | 'off'; detail: string } {
+export function stockHealthWords(h: StockHealth | null | undefined): { state: 'ok' | 'attention' | 'off' | 'unknown'; detail: string } {
   if (!h || !h.configured) return { state: 'off', detail: 'No stock photo key is set, so the photo search in the editor is off.' };
+  if (h.answered === null) return { state: 'unknown', detail: 'Whether the stock photo library answers couldn’t be checked just now.' };   // builder item 761
   if (h.answered) return { state: 'ok', detail: `${h.provider} answers, so stock photo searches work.` };
   if (h.status === 401 || h.status === 403) return { state: 'attention', detail: `${h.provider} is refusing the stock photo key, so every photo search in the editor fails. Make a new key at ${h.provider} and set PEXELS_API_KEY.` };
   if (h.status === 429) return { state: 'attention', detail: `${h.provider} is limiting searches just now, so photo searches may fail for a while.` };

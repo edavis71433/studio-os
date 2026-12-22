@@ -16,11 +16,11 @@ const saved = (over: Record<string, unknown> = {}) => ({
   notes: null, deal_id: null, created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z',
   health_word: 'No website', ...over,
 });
-const diner = () => saved({ id: P2, business_name: 'Old Diner', phone: null, website: 'https://old-diner.example',
-  site_health: 'dated', score: 65, health_word: 'Dated site', industry: 'Diner' });
+const diner = (over: Record<string, unknown> = {}) => saved({ id: P2, business_name: 'Old Diner', phone: null, website: 'https://old-diner.example',
+  site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', industry: 'Diner', ...over });
 
 /** The page's API, method-aware; returns the calls it saw. */
-async function withProspects(page: Page, state: { list: unknown[]; discover?: unknown }) {
+async function withProspects(page: Page, state: { list: unknown[]; discover?: unknown; draftRow?: unknown }) {
   const calls: string[] = [];
   await page.route('**/functions/v1/presence/sales/prospects**', async (route) => {
     const m = route.request().method();
@@ -32,7 +32,7 @@ async function withProspects(page: Page, state: { list: unknown[]; discover?: un
     if (path === '/sales/prospects' && m === 'GET') return ok({ data: state.list });
     if (path === '/sales/prospects' && m === 'POST') { return ok({ data: { saved: [saved()], skipped: 1 } }, 201); }
     if (/\/convert$/.test(path)) { (state.list[0] as Record<string, unknown>).deal_id = DEAL; (state.list[0] as Record<string, unknown>).status = 'In pipeline'; return ok({ data: { id: DEAL, title: 'Fresh Fades Barbershop', stage: 'lead' }, contact: { id: '44444444-4444-4444-8444-444444444444', name: 'Fresh Fades Barbershop', reused: false } }, 201); }
-    if (/\/draft$/.test(path)) return ok({ data: { subject: 'A website for Fresh Fades Barbershop', body: 'Hi,\n\nI’m writing from Davis Digital Studio — I couldn’t find a website for Fresh Fades Barbershop.', sent: false, note: 'This is only a draft to copy — Studio OS doesn’t send it.' } });
+    if (/\/draft$/.test(path)) return ok({ data: { subject: 'A website for Fresh Fades Barbershop', body: 'Hi there,\n\nI looked you up on Google and couldn’t find a website for Fresh Fades Barbershop.', sent: false, needs_pack: true, updated: state.draftRow ? [state.draftRow] : [], notes: ['There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.'] } });
     if (m === 'PATCH') return ok({ data: saved({ status: 'Contacted' }) });
     if (m === 'DELETE') { state.list.shift(); return ok({ data: { removed: true } }); }
     return ok({ data: {} });
@@ -45,7 +45,7 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     await installApp(page);
     const calls = await withProspects(page, { list: [], discover: { data: { query: 'barbers in Burbank', found: 3, finds: [
       { business_name: 'Fresh Fades Barbershop', phone: '(818) 555-0102', website: null, address: '2 Main St, Burbank, CA 91501', industry: 'Barber shop', site_health: 'no_website', score: 95, health_word: 'No website', already_saved: false },
-      { business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65, health_word: 'Dated site', already_saved: false },
+      { business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', already_saved: false },
       { business_name: 'Kept Before Cafe', phone: null, website: null, address: null, industry: null, site_health: 'no_website', score: 95, health_word: 'No website', already_saved: true },
     ] } } });
     await page.goto('/prospects.html');
@@ -66,11 +66,30 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     expect(calls).toContain('POST /sales/prospects');
   });
 
+  test('sales item 354: a search or a draft that looked at a saved business again changes its label in the list', async ({ page }) => {
+    await installApp(page);
+    const row = { id: P1, site_health: 'decent', site_reason: '', score: 30, health_word: 'Website looks fine', website: 'https://old-diner.example', site_checked_at: '2026-10-26T20:00:00Z' };
+    await withProspects(page, { list: [saved({ site_health: 'unreachable', health_word: 'Site not working', score: 85, website: 'https://old-diner.example', notes: 'Spoke to Pat' })],
+      discover: { data: { query: 'diners in Burbank', found: 0, finds: [], updated: [row] } }, draftRow: { ...row, site_health: 'dated', health_word: 'Not made for phones' } });
+    await page.goto('/prospects.html');
+    const it = page.locator(`[data-id="${P1}"]`);
+    await expect(it.locator('.badge')).toHaveText('Site not working');
+    await page.getByLabel('What kind of business').fill('diners');
+    await page.getByLabel('Where').fill('Burbank');
+    await page.getByRole('button', { name: 'Find businesses' }).click();
+    await expect(it.locator('.badge')).toHaveText('Website looks fine');
+    await expect(it).toContainText('Website checked Oct 26');
+    await expect(it.getByLabel(/^Notes on/)).toHaveValue('Spoke to Pat');
+    await it.getByRole('button', { name: 'Draft a first email' }).click();
+    await expect(page.locator('#draftDlg')).toBeVisible();
+    await expect(it.locator('.badge')).toHaveText('Not made for phones');
+  });
+
   test('sales item 358: a redraw keeps the search words and the ticks', async ({ page }) => {
     await installApp(page);
     await withProspects(page, { list: [saved()], discover: { data: { query: 'barbers in Burbank', found: 2, finds: [
       { business_name: 'Fresh Fades Barbershop', phone: null, website: null, address: '2 Main St, Burbank, CA 91501', industry: 'Barber shop', site_health: 'no_website', score: 95, health_word: 'No website', already_saved: false },
-      { business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65, health_word: 'Dated site', already_saved: false },
+      { business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', already_saved: false },
     ] } } });
     await page.goto('/prospects.html');
     await page.getByLabel('What kind of business').fill('barbers');
@@ -126,9 +145,39 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     await expect(dlg).toContainText('Studio OS doesn’t send this');
     await expect(dlg.getByLabel('Subject')).toHaveValue('A website for Fresh Fades Barbershop');
     await expect(dlg.getByLabel('Email')).toHaveValue(/couldn’t find a website/);
-    await dlg.getByRole('button', { name: 'Close' }).click();
+    // sales item 255: no pack yet, so it says so and offers to make one
+    await expect(dlg.locator('#d-notes')).toContainText('There’s no pitch pack for them yet');
+    expect((await dlg.locator('#d-body').boundingBox())!.height).toBeGreaterThan(180);   // enough of it to read on a phone
+    await dlg.getByRole('button', { name: 'Make a pitch pack' }).click();
+    await expect(dlg).toBeHidden();
+    await expect(page.locator('#packDlg').getByRole('button', { name: 'Build it' })).toBeVisible();
+    await page.locator('#packDlg').getByRole('button', { name: 'Close' }).click();
     // the page never called anything that could send: only the draft read
     expect(calls.filter((c) => c.startsWith('POST'))).toEqual(['POST /sales/prospects/' + P1 + '/draft']);
+  });
+
+  test('sales item 255: the list gives the reason in words, never a number', async ({ page }) => {
+    await installApp(page);
+    await withProspects(page, { list: [saved(), diner()] });
+    await page.goto('/prospects.html');
+    await expect(page.locator('.saved-row .badge')).toHaveText(['No website', 'Not made for phones']);
+  });
+
+  test('sales item 255: a call-back shows its day, moves with a new one, and its to-do opens the prospect', async ({ page }) => {
+    await installApp(page);
+    await withProspects(page, { list: [saved(), diner({ call_back: { id: 't1', due: '2099-01-05' } })] });
+    const sent: unknown[] = [];
+    await page.route('**/functions/v1/presence/sales/tasks', (r) => { sent.push([r.request().method(), JSON.parse(r.request().postData() || '{}')]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 't1', prospect_id: P2, moved: true } }) }); });
+    await page.goto('/prospects.html?prospect=' + P2);
+    const row = page.locator(`.saved-row[data-id="${P2}"]`);
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+    const box = row.getByLabel(/Call Old Diner back on/);
+    await expect(box).toHaveValue('2099-01-05');
+    for (const day of ['2099-01-08', '2099-01-09']) { await box.fill(day); await expect.poll(() => JSON.stringify(sent.at(-1) || '')).toContain(day); await expect(box).toBeEnabled(); }
+    expect(sent.length).toBe(2);
+    expect(sent.every((x) => (x as [string, { prospect_id: string }])[0] === 'POST' && (x as [string, { prospect_id: string }])[1].prospect_id === P2)).toBe(true);
+    await expect(box).toHaveValue('2099-01-09');
   });
 
   test('Remove asks twice; a name with markup stays text', async ({ page }) => {

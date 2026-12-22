@@ -54,6 +54,8 @@
   .swrow>.how{font-size:12.5px;color:var(--faint);margin-top:2px}   /* the stage blocks' explainers read like the switches' */
   .setmain>.card:first-child{margin-top:0}
   .setmain>.card{scroll-margin-top:16px}
+  @media (max-width:760px){.setmain>.card{scroll-margin-top:calc(var(--dds-shell-h,54px) + 16px)}}   /* a phone's top bar covered the heading of the card a link had opened (builder item 905) */
+  #mailing,#email{scroll-margin-top:30vh}   /* a link to one box: nearer the middle */
   @media (max-width:980px){
     .setlay{grid-template-columns:minmax(0,1fr);gap:8px}
     .setnav{position:static;max-height:none;overflow:visible}
@@ -266,7 +268,7 @@
   /* builder item 794: someone asks about their data; builder 820: an ended plan shows that card alone */
   .plan-ended section.card:not(#personData),.plan-ended #cards,.plan-ended .setnav{display:none!important}
   .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:0 12px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}.pdrow input:focus{outline:2px solid var(--p);outline-offset:1px;border-color:var(--p)}.pdrow input[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}   /* builder 828: the same box as the rest of Settings */.pdrow .btn{min-height:44px}
-  .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
+  .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdshops{border:0;margin:8px 0 10px;padding:0}.pdshops legend{padding:0}.pdshops label{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 0;overflow-wrap:anywhere}.pdshops input{width:20px;height:20px;margin:2px 0 0;flex:0 0 auto}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
   #personData .btn.danger{color:var(--bad,#b3261e)}   /* readable in dark too: --bad turns light there */
   .pdlog{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}.pdlog li{display:flex;gap:var(--dds-s3,12px);align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}.pdlog .by{color:var(--faint);font-size:12.5px}.pdlog .btn{min-height:44px}
   .closeacct summary{cursor:pointer;font-size:12.5px;color:var(--faint)}
@@ -465,7 +467,7 @@
           <option value="medical">Medical</option><option value="dental">Dental</option><option value="veterinary">Veterinary</option>
           <option value="law">Law</option><option value="accounting">Accounting</option><option value="insurance">Insurance</option><option value="consulting">Consulting</option><option value="marketing">Marketing</option><option value="real_estate">Real estate</option><option value="photography">Photography</option>
           <option value="retail">Retail / shop</option><option value="nonprofit">Nonprofit</option><option value="church">Church</option><option value="professional">Professional services</option></select></div>
-      <div><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
+      <div id="email"><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
       <!-- builder item 531: the mailing address at the foot of updates (presence_settings.mailing_address, 0333);
@@ -882,6 +884,8 @@
       <div class="full"><div class="flab"><label for="f-payother">Other ways to pay <span class="muted">(optional)</span></label><span class="fs" id="fs-f-payother" role="status"></span></div><textarea id="f-payother" maxlength="600" rows="2" placeholder="e.g. Zelle: pay@yourstudio.com · Checks to Your Studio, 12 Main St" aria-describedby="fs-f-payother"></textarea>
         <div class="how">Clients see this under the card button, with the invoice number to quote. One way per line, or separate them with a dot.</div></div>
       <div><div class="flab"><label for="f-taxid">Tax or licence number <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxid" role="status"></span></div><input id="f-taxid" maxlength="80" placeholder="e.g. EIN 12-3456789" aria-describedby="fs-f-taxid"></div>
+      <div id="taxRateBox" hidden><div class="flab"><label for="f-taxrate">Sales tax rate, % <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxrate" role="status"></span></div><input id="f-taxrate" type="number" min="0" max="30" step="0.001" inputmode="decimal" placeholder="Off" aria-describedby="fs-f-taxrate taxRateHow"></div>
+      <div class="full how" id="taxRateHow" hidden>Blank is off. With a rate, you tick which lines it covers on each invoice. Ask your accountant what you need to tax.</div>
       <div><div class="flab"><label for="f-nextno">Next invoice number</label><span class="fs" id="fs-f-nextno" role="status"></span></div><input id="f-nextno" type="number" min="1" max="999999" step="1" placeholder="e.g. 1043" aria-describedby="fs-f-nextno"></div>
       <div class="full how">Set this once when moving from another tool: the next invoice takes this number, and the count carries on from it. Numbers already given never change.</div>
       <div class="full latefee"><div class="flab"><label for="f-latemode">Late fee</label><span class="fs" id="fs-f-latemode" role="status"></span></div>
@@ -1048,12 +1052,22 @@ async function lookPerson(e) {
   // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
   const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
     .map((g) => String(g).replace(/^Also (.+?)(, already deleted)?$/, (_, who, gone) => (who === 'A record with no name' ? 'Another record, with no name' : 'Another record: ' + who) + (gone ? ', in Recently deleted' : '')));
-  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here, only what they sent or were sent'}</p>
-    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
+  // builder item 871: a business on the Prospects list that may be theirs is offered to tick, with why; ticked, it's in the download
+  const shops = (d.maybe && d.maybe.prospects) || [];
+  // sales item 199: notes on time logged that may be about them: how many, and who can read them. With nothing surely theirs there is nothing to download, and only the studio's team has something to tick
+  const sure = (d.goes || []).length > 0, mayN = Number(d.time_maybe) || 0, one = mayN === 1;
+  const mayLine = mayN ? `${mayN} ${one ? 'note' : 'notes'} on time logged may be about them. ${d.time_words === false ? `Only the studio’s team can read ${one ? 'it' : 'them'}.` : `Erase this person shows ${one ? 'it' : 'them'} to tick.`}` : '';
+  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here' + (sure ? ', only what they sent or were sent' : '')}</p>
+    ${sure ? `<p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>` : ''}${mayLine ? `<p class="hint" style="margin:8px 0 0">${mayLine}</p>` : ''}${shops.length ? `<fieldset class="pdshops"><legend class="hint">On your Prospects list, and maybe theirs. Tick the ones that are, and the download has them</legend>${shops.map((x) => `<label><input type="checkbox" value="p:${esc(x.id)}"><span>${esc(x.name)}: ${esc(x.why)}</span></label>`).join('')}</fieldset>` : ''}${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="pdacts">${sure || shops.length ? '<button class="btn sm" type="button" id="pdCopy">Download what we keep</button>' : ''}${sure || shops.length || d.time_words !== false ? '<button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button>' : ''}</div>`;
   found.hidden = false;
-  $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
-  $('pdErase').addEventListener('click', async () => {
+  found.querySelectorAll('.pdshops input').forEach((x) => x.addEventListener('change', () => { said.textContent = ''; }));
+  if ($('pdCopy')) $('pdCopy').addEventListener('click', async () => {
+    const also = [...found.querySelectorAll('.pdshops input:checked')].map((x) => x.value);
+    if (!sure && !also.length) { said.textContent = 'Tick the business that is theirs first.'; return; }
+    said.textContent = '';
+    if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL, ...(also.length ? { also } : {}) }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
+  if ($('pdErase')) $('pdErase').addEventListener('click', async () => {
     if (!(await personKit())) { toast('That couldn’t open just now. Nothing was erased.', true); return; }
     ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
@@ -1343,7 +1357,8 @@ function memberHtml(m) {
   const noTwo = m.two_step === false && !revoked ? `<span class="seatnote tsno">No two-step sign-in yet: a stolen password would open everything this seat can change.${mine ? ' Turn it on under Sign-in and security below.' : ' Ask them to turn it on in Settings, under Sign-in and security.'}</span>` : '';
   // sales item 214: each seat goes by its name (Pipeline, To-dos and the Inbox use it); you set your own here
   const nm = String(m.name || '').trim();
-  const myName = mine && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">Your name <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees you" autocomplete="name" style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
+  // sales item 335: whoever manages the team sets a teammate's too
+  const myName = (mine || canManageTeam()) && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">${mine ? 'Your name' : 'Their name'} <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees ${mine ? 'you' : 'them'}" autocomplete="${mine ? 'name' : 'off'}"${mine ? '' : ` aria-label="Their name, for ${esc(m.email)}"`} style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
   return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${notYet}${noTwo}${myName}</div>${roleCtl}${said}${act}</div>`;
 }
 // Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and client counts;
@@ -3296,6 +3311,9 @@ function paintInvoiceCard() {
   const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key] && !(FEE_WAITING && /^late_fee_/.test(key))) { el.value = v; markBad(el, false); } };
   set('f-payother', String(st.invoice_pay_other || ''), 'invoice_pay_other');
   set('f-taxid', String(st.invoice_tax_id || ''), 'invoice_tax_id');
+  // builder item 839 (0670): the studio's own sales tax rate; hidden until the server sends it
+  const hasRate = st.invoice_tax_rate !== undefined; $('taxRateBox').hidden = !hasRate; $('taxRateHow').hidden = !hasRate;
+  set('f-taxrate', Number(st.invoice_tax_rate) > 0 ? String(Number(st.invoice_tax_rate)) : '', 'invoice_tax_rate');
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
   const mode = ['flat', 'percent'].includes(st.late_fee_mode) ? st.late_fee_mode : 'off';
   set('f-latemode', mode, 'late_fee_mode');
@@ -3311,6 +3329,7 @@ function paintInvoiceCard() {
 function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
+  $('f-taxrate').addEventListener('change', () => { const el = $('f-taxrate'), raw = el.value.trim(), n = raw ? Math.round(Number(raw) * 1000) / 1000 : 0; if (el.validity.badInput || !Number.isFinite(n) || n < 0 || n > 30) { markBad(el, true); saidFailed(fsSlot('f-taxrate'), null, 'Enter a rate from 0 to 30, like 9.5.'); return; } markBad(el, false); saveAutomation({ invoice_tax_rate: n }, null, fsSlot('f-taxrate'), 'invoice_tax_rate').then((ok) => { if (!ok) markBad(el, true); }); });
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
   // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
   // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
@@ -3429,6 +3448,9 @@ function renderSubline() {
 function signedOut() {
   $('main').innerHTML = '<div class="center"><h2>Sign in to see your settings.</h2><p><a class="link" href="/studio.html">Sign in →</a></p></div>';
 }
+// a link straight to one box, in view and ready to type in: Send an update's "Add it in Settings"
+// (builder item 531), and a notice, pressed from the bell on this page too (builder item 905)
+function atBox() { const n = $({ '#mailing': 'f-mail', '#email': 'f-email' }[location.hash]); if (n && n.offsetParent) { holdAnchor($(location.hash.slice(1))); n.focus({ preventScroll: true }); } }
 // C9 (bug hunt, Nov 10): a link straight to a part (Plan & billing from "Update payment",
 // or from search) jumped there once, then Team, Your menu and the rest filled in above
 // it and pushed it off the screen. It now stays put while anything on the page changes
@@ -3540,7 +3562,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (automationsHere()) { wireAutomations(); paintAutomations(); }
     if (location.hash === '#team') holdAnchor($('team'));
     if (location.hash === '#studio') { const n = $('f-name'); if (n) n.focus(); }
-    if (location.hash === '#mailing') { const n = $('f-mail'); if (n && !$('mailing').hidden) { n.scrollIntoView({ block: 'center' }); n.focus(); } }   // builder item 531: Send an update's "Add it in Settings"
+    atBox(); window.addEventListener('hashchange', atBox);
     if (location.hash === '#billing' && !inClient()) holdAnchor($('billing'));   // I7: billing is the studio's own, never a client's (a client's "Update payment" link lands at the top)
     if (location.hash === '#personData') holdAnchor($('personData'));   // builder item 794
     if (location.hash === '#automations' && automationsHere()) holdAnchor($('automations'));

@@ -3011,7 +3011,7 @@ function retainerCardHtml(r){
   const st=String(r.status||'');
   const word=st==='active'?'Active':st==='past_due'?'Payment didn’t go through':st==='pending'?'Waiting for you to approve':'Cancelled';
   const cls=st==='active'?' sig':st==='past_due'?' od':'';
-  const day=(v)=>v?invDueLabel(String(v).slice(0,10)):'';
+  const day=(v)=>{const s=String(v||'');return invDueLabel(s.length>10?portalTodayYmd(new Date(s)):s);};   // builder item 735: a moment is the day it is here; its text is London's, tomorrow from 4 PM in Burbank
   // sales item 262: a retainer your studio set to end charges nothing more after its last paid day
   const when=(r.ends_at&&(st==='active'||st==='past_due')?'Ends '+day(r.ends_at)+'. It won’t charge again.':st==='active'&&r.next_charge?'Next charge '+day(r.next_charge):st==='canceled'&&r.canceled_at?'Cancelled '+day(r.canceled_at)+'. It won’t charge again.':'')
     // sales item 260: a new amount they were told about, until it starts
@@ -3155,7 +3155,7 @@ function invYmd(s){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return
 // "2026-11-19" → "Nov 19, 2026" — the portal never shows a database date
 function niceDay(s){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):String(s||'');}
 function invDueLabel(s){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'long',day:'numeric'}):'';}
-function portalTodayYmd(){const d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
+function portalTodayYmd(d=new Date()){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);}
 // ── Oct 2026 benchmark (item 2): money in four states — ONE formula. These four
 // are a VERBATIM mirror of supabase/functions/presence/lib/money_state.ts
 // (tests/presence/money_state_test.mjs runs one case table against the module
@@ -3417,7 +3417,7 @@ function bookPickDays(t){
   const dt=$('bk-date');
   const press=()=>document.querySelectorAll('[data-bkday]').forEach(b=>b.setAttribute('aria-pressed',b.getAttribute('data-bkday')===dt.value?'true':'false'));
   const load=()=>{press();bookLoadSlots(dt.value);};
-  dt.addEventListener('change',load);
+  dt.addEventListener('change',()=>{if(dt.value>'1')load();});   // builder item 872: not at each digit of the year (0002, 0020)
   document.querySelectorAll('[data-bkday]').forEach(b=>b.addEventListener('click',()=>{dt.value=b.getAttribute('data-bkday');load();}));
   load();
 }
@@ -4671,10 +4671,11 @@ function projMsgItem(m,fromById){
 // one month; .ti-first/.ti-last are STAMPED here — month headers are divs too,
 // so the CSS connector trims can't rely on :first-of-type/:last-of-type.
 function tlItemsHtml(items){
-  const monthly=new Set(items.map(i=>String(i.at).slice(0,7))).size>1;
+  const mon=(i)=>{const d=new Date(i.at);return isNaN(d)?'':portalTodayYmd(d).slice(0,7);};   // the reader's own month (builder item 735)
+  const monthly=new Set(items.map(mon)).size>1;
   let html='',cur='';
   items.forEach((it,i)=>{
-    if(monthly){const mk=String(it.at).slice(0,7);if(mk!==cur){cur=mk;const dt=new Date(mk+'-15T12:00:00Z');html+=`<div class="tl-month">${isNaN(dt)?esc(mk):dt.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</div>`;}}
+    if(monthly){const mk=mon(it);if(mk!==cur){cur=mk;const dt=new Date(mk+'-15T12:00:00Z');html+=`<div class="tl-month">${isNaN(dt)?esc(mk):dt.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</div>`;}}
     const type=PTL_ICON[it.type]?it.type:'system';
     html+=`<div class="ti t-${type}${i===0?' ti-first':''}${i===items.length-1?' ti-last':''}"><span class="ti-icon" aria-hidden="true">${PTL_ICON[type]}</span><div class="ti-main"><div class="ti-head"><span class="ti-title">${esc(it.title)}</span></div>${it.body?`<div class="ti-body">${esc(it.body)}</div>`:''}</div><span class="ti-when">${esc(rel(it.at))}</span></div>`;
   });

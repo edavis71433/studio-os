@@ -9,7 +9,9 @@
 //      client told (its Studio profile email first, else its owner's), never the platform
 //   4  an older bare-id link and a forged one: kept, never filed, no client read, the platform told
 //      with a line that says so; a client with no studio: kept and filed, nobody else told
+//   6  the limits (builder item 735, review F343): strangers share a day's worth, and a signed link has its own
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
 
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const CLIENT = uuid('c'), SITE = uuid('a'), AGENCY = uuid('d'), STUDIO_SITE = uuid('b'), LONELY = uuid('f'), LONELY_SITE = uuid('e');
@@ -30,9 +32,15 @@ seed();
 
 const fake = globalThis.fetch;
 const mail = [];
+let hits = null;   // section 6 counts, as the limiter's table does; the others are always allowed
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.startsWith('https://api.resend.com/emails')) { mail.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ id: `e${mail.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.includes('/rest/v1/rpc/rate_hit') && hits) {
+    const b = JSON.parse(String(init.body)), key = `${b.p_bucket}|${b.p_window}`;
+    hits.set(key, (hits.get(key) || 0) + 1);
+    return new Response(String(hits.get(key) <= b.p_max), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
   return fake(url, init);
 };
@@ -74,7 +82,7 @@ const R = await import('../../supabase/functions/presence/routes/project_survey.
 
 // ═══ 3. a signed link ═══
 const post = (over = {}, ip = '203.0.113.7') => R.handleSurveyResponse(new Request('http://stub.local/functions/v1/presence/survey', {
-  method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip },
+  method: 'POST', headers: { 'Content-Type': 'application/json', 'cf-connecting-ip': ip },
   body: JSON.stringify({ type: 'survey_response', clientName: '', clientEmail: '', subject: 'New project survey: 5★', message: 'Rating: 5/5\n\nWhat worked: everything', meta: { client_id: '' }, ...over }),
 }), {}).then(async (res) => ({ status: res.status, json: await res.json() }));
 {
@@ -126,6 +134,34 @@ const post = (over = {}, ip = '203.0.113.7') => R.handleSurveyResponse(new Reque
   const e = R.surveyEmail({ name: '<b>Pat</b>', email: '', subject: '', message: 'one\n<script>x</script>' }, true);
   ok('every word in the email is escaped, the line about the link included', e.html.includes('&lt;b&gt;Pat&lt;/b&gt;') && e.html.includes('&lt;script&gt;') && !e.html.includes('<script>') && e.html.includes('isn’t tied to a customer record'));
   ok('without the flag there is no such line', !R.surveyEmail({ name: 'Pat', email: '', subject: '', message: 'hi' }).html.includes('tied to a customer'));
+}
+
+// ═══ 6. the limits ═══
+{
+  const mine = await L.surveyLinkToken(CLIENT), other = await L.surveyLinkToken(LONELY);
+  let back = pinClock('2026-12-21T19:00:00Z');
+  const send = async (link, ip, n = 1) => { const got = []; for (let i = 0; i < n; i++) got.push((await post({ meta: { client_id: link } }, ip)).status); return got; };
+  const all = (got, status) => got.every((x) => x === status);
+  const later = (iso) => { back(); back = pinClock(iso); };
+
+  // five strangers use up the day between them: ten each, at 11 in the morning in Burbank
+  seed(); hits = new Map();
+  const strangers = [];
+  for (let i = 1; i <= 5; i++) strangers.push(...await send('', `198.51.100.${i}`, 10));
+  ok('five strangers may send fifty between them', strangers.length === 50 && all(strangers, 200));
+  ok('and the day is full for the sixth, and for an older or a forged link: what protects us stays', all([...await send('', '198.51.100.6'), ...await send(CLIENT, '198.51.100.7'), ...await send(mine.replace(CLIENT, LONELY), '198.51.100.8')], 429));
+  ok('a customer with their own link gets through all the same', all(await send(mine, '203.0.113.20'), 200) && db.tables.survey_responses.at(-1).client_id === CLIENT);
+  ok('from an address strangers have used up, too', all(await send(mine, '198.51.100.1'), 200));
+
+  // one link has limits of its own, the same two
+  seed(); hits = new Map();
+  ok('one link: ten an hour, wherever they are sent from', all([...await send(mine, '203.0.113.21', 5), ...await send(mine, '203.0.113.22', 5)], 200) && all(await send(mine, '203.0.113.23'), 429));
+  ok('another customer’s link is not held up by it, and nor is a stranger', all([...await send(other, '203.0.113.21'), ...await send('', '203.0.113.21')], 200));
+  for (let h = 20; h <= 23; h++) { later(`2026-12-21T${h}:00:00Z`); await send(mine, '203.0.113.21', 10); }
+  ok('fifty a day at the most', db.tables.survey_responses.filter((r) => r.client_id === CLIENT).length === 50);
+  later('2026-12-21T23:59:00Z'); hits = new Map([...hits].filter(([k]) => k.includes('day')));   // a fresh hour, the same day
+  ok('…and no more that day', all(await send(mine, '203.0.113.21'), 429));
+  back(); hits = null;
 }
 
 const passed = results.filter(Boolean).length;
