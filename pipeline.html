@@ -3688,16 +3688,23 @@ async function openDeal(id,opts){
           // both buttons guard the double-click
           const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};
           arm('resendOpen',async()=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);$('resendOpen').disabled=false;$('forceNew').disabled=false;}});
-          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true}));   // sales item 380: as crm.html
+          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:e.body.newest_id||undefined}));   // sales item 380: as crm.html
           return;
         }
-        toast(nice(e),true); ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
+        toast(nice(e),true); if(why==='amount_changed'){openDeal(id);return;}   // the form's number is old: open it again on today's
+        ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
       }
     }
     // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay
     // link and no email, sent later with its own Send. Enter saves the draft, the safe one.
-    const invBody=(v)=>{const body={purpose:'service'};if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);return body;};
-    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});
+    // Sales item 386: the total under the amount has the costs waiting in it, and that total is what is billed, or
+    // nothing. Left blank, it is what's left of what they accepted (the server's own sum).
+    const invShown=(dep)=>{const a=$('mf-amount'),t=a&&a.value?Math.round(parseFloat(a.value)*100)||0:0,w=data.costs_waiting_cents,job=t>0?t:dep?0:Number(data.left_to_bill_cents)||0;
+      return {all:job>=50?job+(Number(w)||0):0,say:w==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':w>0?`With the ${money(w)} in costs waiting on this deal, as its own lines.`:''};};
+    const invTotal=(dep)=>{const a=$('mf-amount');if(!a)return;a.insertAdjacentHTML('afterend','<p class="mut" id="inv-total" style="margin:6px 0 0"></p>');
+      const say=()=>{const s=invShown(dep);$('inv-total').innerHTML=(s.all?'Amount due <b>'+esc(money(s.all))+'</b>. ':'')+esc(s.say);};a.addEventListener('input',say);say();};
+    const invBody=(v)=>{const body={purpose:'service'},s=invShown();if(v.amount)body.amount_cents=Math.round(parseFloat(v.amount)*100);if(s.all)body.expect_cents=s.all;return body;};
+    const sendInv=$('sendInvoice'); if(sendInv) sendInv.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:'Amount (USD) — leave blank to bill what’s left of the accepted proposal',type:'number',step:'0.01',placeholder:'2500'}],async(v)=>{await sendMoney({...invBody(v),send:false});},{saveLabel:'Save without sending',alt:{label:'Send invoice',run:async(v)=>{await sendMoney(invBody(v));}}});invTotal();};
     // Retainer: ONE calm toggle — amount + monthly/annual, then the client
     // authorizes via Stripe (nothing charges until they do). NOT a plan-builder.
     // sales item 370 (money-r10): the plan they accepted fills it in, as the customer record's does; it opened empty with a 500 placeholder
@@ -3749,7 +3756,7 @@ async function openDeal(id,opts){
     // list uses too; a success re-opens the deal so the row re-renders from
     // fresh server state. [data-copy-pay] also covers the retainer links above.
     wireInvoiceActions($('detailInner'),()=>openDeal(id));
-    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'number',step:'0.01',placeholder:'500'}],async(v)=>{if(!v.amount){toast('Enter a deposit amount.',true);return;}await sendMoney({purpose:'deposit',amount_cents:Math.round(parseFloat(v.amount)*100),title:'Deposit'});},{saveLabel:'Request deposit'});
+    const sendDep=$('sendDeposit'); if(sendDep) sendDep.onclick=()=>{miniForm($('invForm'),[{name:'amount',label:'Deposit amount (USD)',type:'number',step:'0.01',placeholder:'500'}],async(v)=>{if(!v.amount){toast('Enter a deposit amount.',true);return;}await sendMoney({purpose:'deposit',amount_cents:Math.round(parseFloat(v.amount)*100),title:'Deposit',expect_cents:invShown(true).all||undefined});},{saveLabel:'Request deposit'});invTotal(true);};
     // Payment schedule builder: deposit + balance, or N installments. Previews the
     // staged invoices (labels · due dates · amounts · running total = deal total),
     // then mints them via /sales/deals/:id/schedule. The client math mirrors the

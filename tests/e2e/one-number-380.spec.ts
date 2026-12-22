@@ -24,7 +24,7 @@ async function route(page: Page, first: Record<string, unknown>) {
   const posted: Array<Record<string, unknown>> = [];
   await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/invoice`, (r) => {
     posted.push(r.request().postDataJSON());
-    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(posted.length === 1 ? { open_invoice: open, amount_cents: 51800, message: 'Said by the server.', ...first } : { error: 'amount_changed', amount_cents: 51900, message: 'This would bill $519.00 now.' }) });
+    return r.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify(posted.length === 1 ? { open_invoice: open, newest_id: open.id, amount_cents: 51800, message: 'Said by the server.', ...first } : { error: 'amount_changed', amount_cents: 51900, message: 'This would bill $519.00 now.' }) });
   });
   return posted;
 }
@@ -42,9 +42,9 @@ for (const p of PAGES) {
     await page.locator(p.force).click();
     await expect.poll(() => posted.length).toBe(2);
     expect(posted[1].amount_cents).toBeUndefined();
-    expect([posted[1].expect_cents, posted[1].force]).toEqual([51800, true]);
+    expect([posted[1].expect_cents, posted[1].force, posted[1].newest_id]).toEqual([51800, true, open.id]);   // sales item 387: and the newest invoice it was said about
     await expect(page.locator('.dds-toast').filter({ hasText: 'This would bill $519.00 now.' })).toBeVisible();
-    await expect(page.locator(p.force)).toBeEnabled();
+    await expect(page.locator(p.force)).toHaveCount(0);   // that number is old: the form opens again on today's
   });
   test(`${p.name}: a yes after money went back carries the number too`, async ({ page }) => {
     await installApp(page, { api: api() });
@@ -55,3 +55,41 @@ for (const p of PAGES) {
     expect([posted[1].amount_cents, posted[1].money_back_seen, posted[1].expect_cents]).toEqual([undefined, true, 51800]);
   });
 }
+
+// ── Sales item 386: the form's total has the costs waiting in it before the first press, and that number goes with it ──
+const waiting = (over: Record<string, unknown>) => { const a = api() as Record<string, { data: Record<string, unknown> }>; const k = `/sales/deals/${DEAL}`; a[k] = { data: { ...a[k].data, costs_waiting_cents: 1800, left_to_bill_cents: 50000, ...over } }; a[`${k}/costs`] = { data: { items: [], unbilled_cents: a[k].data.costs_waiting_cents } }; return a; };
+const FORMS = [
+  { name: 'the customer record', url: PAGES[0].url, open: async (page: Page) => { await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click(); }, total: '#bf-total', words: '#bf-costs', type: (page: Page, v: string) => page.locator('#bf-lines .dl-a').first().fill(v), send: (page: Page) => page.locator('#bf-go').click() },
+  { name: 'the deal', url: PAGES[1].url, open: (page: Page) => page.locator('#sendInvoice').click(), total: '#inv-total b', words: '#inv-total', type: (page: Page, v: string) => page.locator('#mf-amount').fill(v), send: (page: Page) => page.locator('#invForm').getByRole('button', { name: 'Send invoice' }).click() },
+];
+for (const f of FORMS) {
+  test(`${f.name}: the costs waiting are in the total, blank or typed, and the first press sends that total`, async ({ page }) => {
+    await installApp(page, { api: waiting({}) });
+    const posted = await route(page, { error: 'amount_changed', message: 'This would bill $519.00 now.' });
+    await page.goto(f.url); await f.open(page);
+    await expect(page.locator(f.total)).toHaveText(/^\$518(\.00)?$/);
+    await expect(page.locator(f.words)).toContainText(/With the \$18(\.00)? in costs waiting on this deal/);
+    await f.type(page, '300');
+    await expect(page.locator(f.total)).toHaveText(/^\$318(\.00)?$/);
+    await f.send(page);
+    await expect.poll(() => posted.length).toBe(1);
+    expect([posted[0].amount_cents, posted[0].expect_cents]).toEqual([30000, 31800]);
+  });
+  test(`${f.name}: costs that couldn’t be read are said beside the total`, async ({ page }) => {
+    const a = waiting({ costs_waiting_cents: null }); delete a[`/sales/deals/${DEAL}/costs`];
+    await installApp(page, { api: a });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/costs`, (r) => r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"read_failed"}' }));
+    await page.goto(f.url); await f.open(page); await f.type(page, '300');
+    await expect(page.locator(f.total)).toHaveText(/^\$300(\.00)?$/);
+    await expect(page.locator(f.words)).toContainText('We couldn’t read the costs waiting on this deal, so they aren’t in this total.');
+  });
+}
+test('the deal: a deposit’s total has them too', async ({ page }) => {
+  await installApp(page, { api: waiting({}) });
+  const posted = await route(page, { error: 'amount_changed' });
+  await page.goto(PAGES[1].url); await page.locator('#sendDeposit').click(); await page.locator('#mf-amount').fill('100');
+  await expect(page.locator('#inv-total b')).toHaveText(/^\$118(\.00)?$/);
+  await page.locator('#invForm').getByRole('button', { name: 'Request deposit' }).click();
+  await expect.poll(() => posted.length).toBe(1);
+  expect(posted[0].expect_cents).toBe(11800);
+});

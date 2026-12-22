@@ -2544,6 +2544,7 @@ function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
   const c=DEAL.contact||REC.header||{};
+  let shown=0,total=()=>{};   // the total the form shows, sent with the press (sales item 386)
   const who=[c.company,c.name].filter(Boolean).join(', ')||'the client';
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
@@ -2570,12 +2571,15 @@ function billingForm(kind){
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
       ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
-      <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>
+      <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
     host.innerHTML=html;
     const lines=$('bf-lines');
-    const total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),0);$('bf-total').textContent=fmtC(t);};
+    total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),0);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
+      // left blank, it bills what's left of what they accepted; the costs waiting ride on either
+      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,say=costsWords(w);
+      shown=job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
     $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
@@ -2616,6 +2620,7 @@ function billingForm(kind){
     if(!(amount>0)&&(dep||ls.length>1||!lp2||lp2.left<50)){toast(dep?'Enter a deposit amount.':'Enter the amount to bill.','err');go.disabled=false;return;}
     // item 107 (J2): left blank with an accepted proposal, the server bills what's left of it
     const body={purpose:dep?'deposit':'service'};
+    total();if(shown>0)body.expect_cents=shown;   // sales item 386: the total this form shows is what is billed, or nothing
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
     if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
@@ -2648,6 +2653,10 @@ function statementForm(host,d){
     const res=await apiAg('/sales/statement/email?tzo='+new Date().getTimezoneOffset()+'&today='+recTodayYmd(),'POST',{deal:d.id,from:r.f,to:r.t});
     if(res.ok){toast('Statement emailed to '+(((res.body||{}).data||{}).to_first||'the customer')+'.');host.innerHTML='';}else{err((res.body&&res.body.message)||'The statement didn’t send.');b.disabled=false;}});
 }
+// Sales item 386: what the costs waiting add to the next invoice, in its form's total before the press. Null: they
+// couldn't be read, and the form says so. The Costs card is newer than the deal once a cost is added on this page.
+function costsWaiting(){const c=COSTS&&COSTS.unbilled_cents!=null?COSTS.unbilled_cents:(DEAL||{}).costs_waiting_cents;return c==null?null:Number(c)||0;}
+const costsWords=(c)=>c==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':c?`With the ${fmtC(c)} in costs waiting on this deal, as its own lines.`:'';
 // ── sales item 176: costs paid for this customer ──
 let COSTS=null;
 async function loadCosts(dealId){
@@ -2754,10 +2763,11 @@ async function sendMoney(body,host){
     // click while the first is on its way would bill the client twice.
     const arm=(bid,fn)=>{$(bid).addEventListener('click',()=>{$('bf-resend').disabled=true;$('bf-force').disabled=true;fn();});};
     arm('bf-resend',async()=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else{$('bf-resend').disabled=false;$('bf-force').disabled=false;}});
-    arm('bf-force',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true},host));   // sales item 380: the same form again and the number shown, never that number as an amount
+    arm('bf-force',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:r.body.newest_id||undefined},host));   // sales item 380: the same form again and the number shown, never that number as an amount
     return;
   }
   toast((r.body&&r.body.message)||'That didn’t go through.','err');
+  if(why==='amount_changed'){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
   ['bf-go','bf-resend','bf-force'].forEach(k=>{const go=$(k);if(go)go.disabled=false;});
 }
 

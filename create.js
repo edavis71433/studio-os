@@ -541,6 +541,7 @@
       '<div class="cr-fill" id="cr-fill" hidden></div>' +
       '<span class="cr-l">Due</span>' + chips('due', 'When is it due?', [['receipt', 'On receipt'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']], '14') +
       '<div id="cr-late"></div>' +
+      '<p class="cr-sub" id="cr-costs" role="status" hidden></p>' +
       '<div class="cr-preview" id="cr-preview" aria-live="polite"></div>';
     if (kind === 'todo') return '<label class="cr-l" for="cr-what">What needs doing?</label>' +
       '<input id="cr-what" class="cr-in" maxlength="200" required placeholder="e.g. Call about the homepage photos">' +
@@ -835,9 +836,23 @@
       '<button type="button" class="cr-chip" data-amt="' + half + '" data-what="50% deposit">50% of the deal · ' + esc(crMoney(half)) + '</button>' +
       '<button type="button" class="cr-chip" data-amt="' + v + '" data-what="Full payment">Full · ' + esc(crMoney(v)) + '</button>';
   }
+  // Sales item 386: costs waiting on the deal ride on its next invoice, so they are in the number shown before the press,
+  // and that number is what is billed, or nothing. S.wait: null when they couldn't be read (said), 0 until they are.
+  function lookCosts() {
+    var c = S.pick, id = c && c.kind === 'deal' ? c.deal_id : '', mine = S;
+    if (S.waitOf === id) return;
+    S.waitOf = id; S.wait = 0;
+    if (id) api('/sales/deals/' + encodeURIComponent(id) + '/costs').then(function (r) {
+      return r.ok ? Number(((r.body || {}).data || {}).unbilled_cents) || 0 : r.status === 503 || r.status === 404 ? 0 : null;   // 503: before the costs table
+    }, function () { return null; }).then(function (w) { if (S === mine && S.waitOf === id) { S.wait = w; preview(); } });
+  }
   function preview() {
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
-    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value);
+    lookCosts();
+    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value), cs = dlg.querySelector('#cr-costs');
+    cs.textContent = S.wait === null ? 'We couldn’t read the costs waiting on this deal, so they aren’t in this total.' : S.wait ? 'With the ' + crMoney(S.wait) + ' in costs waiting on this deal, as its own lines.' : '';
+    cs.hidden = !cs.textContent;
+    if (amt) amt += S.wait || 0;
     var who = S.pick && S.pick.name ? S.pick.name : 'they';   // the email names the project; this names the person
     var due = crDue(S.due);
     var when = due ? new Date(due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
@@ -1035,11 +1050,16 @@
           var firstEl = dlg.querySelector('#cr-first');
           b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
         }
-        if (S.force) { b.force = true; if (S.costs != null) b.expect_cents = amt + S.costs; }   // sales item 380: with any costs waiting, the number the first answer named
+        b.expect_cents = amt + (mine.waitOf === id && mine.wait || 0);   // sales items 380, 386: the number this form shows
+        if (mine.force) { b.force = true; if (mine.newest) b.newest_id = mine.newest; }   // sales item 387: the invoices it was said about
         var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default
         return api('/sales/deals/' + encodeURIComponent(id) + '/invoice', { method: 'POST', body: b }).then(function (r) {
-          if (r.status === 409 && !S.force && r.body && r.body.error === 'amount_mismatch') {
-            S.offerSecond = true; S.costs = r.body.amount_cents > 0 ? r.body.amount_cents - amt : null;
+          var why = r.status === 409 && r.body && r.body.error;
+          // the server's number is today's: the form shows it, and the next press is about it
+          if ((why === 'amount_mismatch' || why === 'amount_changed' || why === 'already_open') && r.body.amount_cents > amt - 1) { mine.waitOf = id; mine.wait = r.body.amount_cents - amt; if (stillMine()) preview(); }
+          if (why === 'amount_changed') return Promise.reject('It comes to ' + crMoney(r.body.amount_cents) + ' now, not ' + crMoney(b.expect_cents) + ', so nothing was sent. Press Send invoice again if that’s right.');
+          if (why === 'amount_mismatch' || (why === 'already_open' && b.force)) {
+            mine.offerSecond = true; mine.newest = r.body.newest_id || '';
             return Promise.reject(msg(r, 'There’s already an open invoice for a different amount on this deal.'));
           }
           if (!r.ok) return Promise.reject(msg(r, r.status === 409 ? 'There’s already an open invoice for a different amount on this deal — open the deal to send or void it.' : 'That invoice didn’t send — please try again.'));

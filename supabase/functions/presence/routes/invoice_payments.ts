@@ -166,7 +166,7 @@ export async function handleInvoicePayment(req: Request, site: SiteRow, principa
       }
     } catch { /* the payment stands; the checklist and the stage are best-effort */ }
   }
-  const receipt = b.email_receipt === false ? false : await emailReceipt(site.id, payment || updated, inv, p.part ? p.left_cents : 0, payUrl).catch(() => false);
+  const receipt = b.email_receipt === false ? false : await emailReceipt(site.id, payment || updated, inv, p.part ? (wentOut ? p.left_cents : null) : 0, payUrl).catch(() => false);
   return json({ data: { invoice: updated, payment, part: p.part, left_cents: p.left_cents, link_deactivated: linkDeactivated, fresh_link: p.part && wentOut ? !!payUrl : null, ...(wentOut ? {} : { not_sent: true }), receipt_emailed: receipt, moved } }, 200, cors);
 }
 
@@ -246,7 +246,7 @@ async function undoDepositEffects(site: SiteRow, principal: Principal, row: any)
 
 /** The client's receipt for a payment recorded by hand: what, how much, when and how,
  *  with the receipt as a PDF. Sent only when the deal's person has an email. */
-async function emailReceipt(siteId: string, paidRow: any, inv: any, leftCents: number, payUrl: string | null = null): Promise<boolean> {
+async function emailReceipt(siteId: string, paidRow: any, inv: any, leftCents: number | null, payUrl: string | null = null): Promise<boolean> {
   if (!paidRow || !UUID_RE.test(String(inv?.deal_id || ''))) return false;
   const deal = rows(await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${siteId}&select=contact_id&limit=1`))[0];
   const contact = deal?.contact_id ? rows(await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${siteId}&select=name,email&limit=1`))[0] : null;
@@ -267,7 +267,7 @@ async function emailReceipt(siteId: string, paidRow: any, inv: any, leftCents: n
   try { pdf = documentPdf('invoice', data, brand, ctx); } catch { pdf = null; }
   const html = `<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p>`
     + `<p>Thank you. ${studio === 'your studio' ? 'We have' : studio + ' has'} recorded your payment of <strong>${usd(row.amount_cents)}</strong>${how ? ' ' + how : ''}${day ? ' on ' + day : ''} for ${what}.</p>`
-    + (leftCents > 0 ? `<p>${usd(leftCents)} is still due on it.</p>` + (payUrl && /^https:\/\//.test(payUrl) ? `<p class="cta"><a href="${escH(payUrl)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${usd(leftCents)} securely →</a></p>` : '') : `<p>${inv.purpose === 'deposit' ? 'Your deposit is in.' : 'The invoice is paid in full.'} Nothing else is needed from you.</p>`)
+    + (leftCents === null ? '' : leftCents > 0 ? `<p>${usd(leftCents)} is still due on it.</p>` + (payUrl && /^https:\/\//.test(payUrl) ? `<p class="cta"><a href="${escH(payUrl)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${usd(leftCents)} securely →</a></p>` : '') : `<p>${inv.purpose === 'deposit' ? 'Your deposit is in.' : 'The invoice is paid in full.'} Nothing else is needed from you.</p>`)
     + `<p style="margin-top:6px">Your receipt is attached as a PDF.${link ? ` <a href="${link}" style="color:${brand.accentDark}">View it online →</a>` : ''}</p>`;
   return await sendEmail(String(contact.email), `Receipt${no ? ' for ' + no : ''} — ${usd(row.amount_cents)} received, thank you`, html, brand,
     { critical: true, asBusiness: true, siteId, keep: 'money', about: { invoice_id: String(paidRow.id), status: 'paid' }, ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // their own payment = transactional; an answer lands in the Inbox; sales item 237: not if the payment was undone meanwhile
