@@ -654,68 +654,64 @@
   //   ddsAmount.soFar(box, how) → for a total that follows the typing: a half-typed "1,2" keeps the last amount it read
   //   ddsAmount.beside(box, 'Words', within) says something else there (the server's own no); '' takes it away
   //   ddsAmount.words({ mode, value }) → "10%" or "$60"
-  var ONE_PERCENT = 'Write one percent from 0 to 100, like 10 or 7.25', whyN = 0;
+  var whyN = 0;
+  function typed(text) { return String(text == null ? '' : text).trim(); }
   function typedCents(text, minus) {
-    var s = String(text == null ? '' : text).trim(); if (!s) return null;
-    var m = /^([-−]?)\s*\$?\s*([-−]?)\s*(\d{1,3}(?:,\d{3})+|\d*)(\.\d{0,2})?\s*(k?)$/i.exec(s), less = !!m && !!(m[1] || m[2]);
+    var s = typed(text), m = /^([-−]?)\s*\$?\s*([-−]?)\s*(\d{1,3}(?:,\d{3})+|\d*)(\.\d{0,2})?\s*(k?)$/i.exec(s), less = m && (m[1] || m[2]);
+    if (!s) return null;
     if (!m || !/\d/.test(s) || (less && !minus)) return undefined;
-    var n = Math.round((m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 100000 : 100));
-    return less ? -n : n;
+    return Math.round((m[3].replace(/,/g, '') + (m[4] || '')) * (m[5] ? 100000 : 100)) * (less ? -1 : 1);
   }
   function typedPercent(text) {
-    var s = String(text == null ? '' : text).trim(); if (!s) return null;
-    var m = /^(\d{1,3}(?:\.\d{0,4})?|\.\d{1,4})\s*%?$/.exec(s);
-    return m && Number(m[1]) <= 100 ? Number(m[1]) : undefined;
+    var s = typed(text), m = /^(\d{1,3}(?:\.\d{0,4})?|\.\d{1,4})\s*%?$/.exec(s);
+    return !s ? null : m && +m[1] <= 100 ? +m[1] : undefined;
   }
-  function isPercent(text, set) { var s = String(text == null ? '' : text).trim(); return /%$/.test(s) || (set === 'percent' && !/^\$|k$/i.test(s)); }
-  function typedEither(text, set) {
-    var pct = isPercent(text, set), v = pct ? typedPercent(text) : typedCents(text);
-    return v == null ? v : { mode: pct ? 'percent' : 'fixed', value: v };
-  }
+  function isPercent(text, set) { var s = typed(text); return /%$/.test(s) || (set === 'percent' && !/^\$|k$/i.test(s)); }
+  function typedEither(text, set) { return readAmount({ value: text }, { either: set, none: true, quiet: true }); }
   function readAmount(box, how) {
     how = how || {};
-    var pct = how.percent || (!!how.either && isPercent(box.value, how.either)), v = pct ? typedPercent(box.value) : typedCents(box.value, how.minus);
-    var over = !pct && how.most && v != null && Math.abs(v) > how.most, under = !pct && how.least && v !== undefined && !(v === null && how.none) && !(Math.abs(v || 0) >= how.least);
+    var none = how.none, pct = how.percent || (how.either && isPercent(box.value, how.either)), v = pct ? typedPercent(box.value) : typedCents(box.value, how.minus), size = Math.abs(v || 0);
+    var over = !pct && size > how.most, under = !pct && size < how.least && v !== undefined && !(v === null && none);
     var why = v === null && (how.need || !under) ? how.need || '' : v !== undefined && !over && !under ? ''
-      : (pct ? ONE_PERCENT : 'Write one amount' + (over ? ' up to ' + money(how.most) : under ? ' of at least ' + money(how.least) : '') + ', like 60 or ' + (how.most < 120000 ? '12.50' : '1,200')) + (how.none ? ', or leave it empty ' + (how.none === true ? 'for none' : how.none) + '.' : '.');
+      : (pct ? 'Write one percent from 0 to 100, like 10 or 7.25' : 'Write one amount' + (over ? ' up to ' + money(how.most) : under ? ' of at least ' + money(how.least) : '') + ', like 60 or ' + (how.most < 120000 ? '12.50' : '1,200')) + (none ? ', or leave it empty ' + (none === true ? 'for none' : none) : '') + '.';
     if (!how.quiet) { sayBeside(box, why, how.within); if (why && !how.still) backTo(box); }
     return why ? undefined : how.either && v !== null ? { mode: pct ? 'percent' : 'fixed', value: v } : v;
   }
   function readAll(list) {
-    var first = null, out = list.map(function (x) { var v = readAmount(x[0], Object.assign({}, x[1], { still: true })); if (v === undefined && !first) first = x[0]; return v; });
-    if (first) backTo(first);
-    return first ? null : out;
+    var out = list.map(function (x) { return readAmount(x[0], Object.assign({}, x[1], { still: true })); }), i = out.indexOf(undefined);
+    if (i < 0) return out;
+    backTo(list[i][0]); return null;
   }
   // the keyboard on the box, and its words on the screen: on a phone the bar at the foot may be over them
-  function backTo(box) { box.focus(); var n = document.getElementById(box.getAttribute('data-why')); if (n && n.scrollIntoView) n.scrollIntoView({ block: 'nearest' }); }
+  function backTo(box) { box.focus(); document.getElementById(box.getAttribute('data-why')).scrollIntoView({ block: 'nearest' }); }
   function soFar(box, how) {
     how = Object.assign({}, how, { quiet: true });
     var v = readAmount(box, how);
-    if (v === undefined) v = box.ddsLast !== undefined ? box.ddsLast : readAmount({ value: box.defaultValue }, how);   // never read yet: the amount the box was drawn with
+    if (v === undefined) v = box.ddsLast;
+    if (v === undefined) v = readAmount({ value: box.defaultValue }, how);   // never read yet: the amount the box was drawn with
     return (box.ddsLast = v === undefined ? null : v);
   }
   // under the box, outside its label (whose words are its name)
   function sayBeside(box, why, within) {
-    var n = box.getAttribute('data-why') && document.getElementById(box.getAttribute('data-why'));
+    var n = document.getElementById(box.getAttribute('data-why'));
     if (!n) {
       if (!why) return;
       n = document.createElement('div'); n.className = 'dds-why'; n.id = 'dds-why-' + (++whyN); n.setAttribute('role', 'alert');
-      var at = box.closest('label') || box, row = within && box.closest(within), line = row && box.getBoundingClientRect().bottom - 4, next;
+      var at = box.closest('label') || box, row = within && box.closest(within), next;
       if (row) {   // after the last of the row that stands on the box's own line: on a phone a row takes two
         if (at.contains(row)) at = box;
         while (at.parentNode !== row) at = at.parentNode;
-        while ((next = at.nextElementSibling) && next.getBoundingClientRect().top < line) at = next;
+        while ((next = at.nextElementSibling) && next.getBoundingClientRect().top < box.getBoundingClientRect().bottom - 4) at = next;
       }
-      at.insertAdjacentElement('afterend', n);
+      at.after(n);
       box.setAttribute('data-why', n.id);
-      box.setAttribute('aria-describedby', ((box.getAttribute('aria-describedby') || '') + ' ' + n.id).trim());
+      box.setAttribute('aria-describedby', (box.getAttribute('aria-describedby') || '') + ' ' + n.id);
       box.addEventListener('input', function () { sayBeside(box, ''); });
     }
-    n.textContent = why || ''; n.hidden = !why;
+    n.textContent = why; n.hidden = !why;
     if (why) box.setAttribute('aria-invalid', 'true'); else box.removeAttribute('aria-invalid');
   }
-  var AMOUNT = { cents: typedCents, percent: typedPercent, either: typedEither, read: readAmount, all: readAll, soFar: soFar, beside: sayBeside, words: function (v) { return !v ? '' : v.mode === 'percent' ? v.value + '%' : money(v.value); } };
-  window.ddsAmount = AMOUNT;
+  window.ddsAmount = { cents: typedCents, percent: typedPercent, either: typedEither, read: readAmount, all: readAll, soFar: soFar, beside: sayBeside, words: function (v) { return !v ? '' : v.mode === 'percent' ? v.value + '%' : money(v.value); } };
 
   // ── A date typed by hand (builder items 854 and 872) ─────────────────────────
   // A browser sends "change" at each digit, so 12242026 passes through the years 0002, 0020 and 0202, and typing
@@ -760,7 +756,7 @@
   }
   if (window.document) watchDays(window.document);   // the quick tests load this file with no page
 
-  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase, amount: AMOUNT };
+  window.ddsKit = { api: api, toast: toast, confirm: confirmBox, ask: askBox, money: money, date: DATE, askReminders: askReminders, theirVoice: theirVoice, apiBase: apiBase };
   window.ddsFillIn = fillIn;   // sales item 203
   window.ddsApi = api;
   window.ddsToast = toast;

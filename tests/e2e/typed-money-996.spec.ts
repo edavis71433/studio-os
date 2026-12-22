@@ -124,6 +124,7 @@ test.describe('a proposal on its page', () => {
     expect((await box.boundingBox())!.width, 'what is typed can be read on a phone too').toBeGreaterThan(110);
     await box.fill('600');
     await expect(total(page)).toHaveText('$3,300');
+    await expect.poll(() => last(saves).discount).toEqual({ mode: 'fixed', value: 60000 });   // saved by itself, the keyboard still in the box
     for (const typed of ['60 to 80', 'free', '1.200,50']) {
       await box.fill(typed);
       await box.press('Tab');
@@ -164,6 +165,7 @@ test.describe('a proposal on its page', () => {
     await expect(total(page)).toHaveText('$3,900');
     await price.fill('$4,100');
     await expect(total(page)).toHaveText('$4,100');
+    await expect.poll(() => last(saves).page?.price.packages[1].cents).toBe(410000);
     for (const typed of ['free', '40 to 60']) {
       await price.fill(typed);
       await price.press('Tab');
@@ -303,11 +305,11 @@ test.describe('the pipeline', () => {
     await page.locator('#setupPlan').click();
     const total = page.locator('#pl-total'), dep = page.locator('#pl-depval'), unit = page.locator('#pl-depunit'), view = page.locator('#pl-preview'), go = page.locator('#pl-create');
     await expect(total).toHaveValue('6000');
-    for (const [box, typed] of [[total, '5000 or 6000'], [dep, 'half']] as const) {
+    for (const [box, typed, words] of [[total, '5000 or 6000', SAY], [dep, 'half', 'Write one percent from 0 to 100, like 10 or 7.25.']] as const) {
       const was = await box.inputValue();
       await box.fill(typed);
       await press(page, go);
-      await saidBeside(page, box, SAY);
+      await saidBeside(page, box, words);
       await expect(box).toBeFocused();
       expect(sent).toEqual([]);
       await box.fill(was);
@@ -569,8 +571,16 @@ test.describe('it reads well', () => {
     const where = await open(page);
     await expect(page.locator('.dds-why').locator('visible=true').first()).toBeVisible();
     await animationsDone(page);
-    // nothing runs off the side
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    // the words push nothing off the side, on the page or in the form. The page is measured with and without them: on an iPad
+    // the Invoices page's own table is wider than its room
+    const wider = await page.evaluate((at) => {
+      const whys = [...document.querySelectorAll<HTMLElement>('.dds-why')], over = () => [document.documentElement, document.querySelector(at)!].map((e) => e.scrollWidth - e.clientWidth), withThem = over();
+      whys.forEach((w) => { w.style.display = 'none'; });
+      const without = over();
+      whys.forEach((w) => { w.style.display = ''; });
+      return withThem.map((n, i) => n - without[i]);
+    }, where);
+    expect(wider, 'the words push nothing off the side').toEqual([0, 0]);
     const { violations } = await new AxeBuilder({ page }).include(where).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`)).toEqual([]);
   });

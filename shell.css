@@ -132,7 +132,7 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
 #dds-ctxbar .lbl{opacity:.8;font-size:11px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
 #dds-ctxbar strong{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #dds-ctxbar .who{display:flex;align-items:center;gap:var(--dds-s2);min-width:0}
-#dds-ctxbar .av{display:none;width:28px;height:28px;border-radius:50%;background:var(--dds-p);color:#fff;font-size:11px;font-weight:700;letter-spacing:.02em;place-items:center;flex:0 0 auto}
+#dds-ctxbar .av{display:none;width:28px;height:28px;border-radius:50%;font-size:11px;font-weight:700;letter-spacing:.02em;place-items:center;flex:0 0 auto}
 /* Oct 2026 nav cut: the utility group (Your website · Settings · Get started) is
    drawn inside .dds-nav; on the top-bar layout the account menu lists them. */
 .dds-nav .dds-util{display:none}
@@ -180,7 +180,7 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
   display:flex;align-items:center;gap:10px;padding:0 var(--dds-s4)}
 #dds-shell *{box-sizing:border-box}
 .dds-brand{display:flex;align-items:center;gap:var(--dds-s2);font-weight:600;font-size:15px;color:var(--dds-ink);text-decoration:none;flex:0 0 auto}
-.dds-brand .mark{width:22px;height:22px;border-radius:var(--dds-r);background:var(--dds-p);color:#fff;display:grid;place-items:center;font-family:var(--dds-serif);font-size:14px;font-weight:500}
+.dds-brand .mark{width:22px;height:22px;display:grid;place-items:center;}
 .dds-brand .ctx{color:var(--dds-faint);font-weight:500}
 /* ── the Lightning context bar (slice 7, salesforce-reference §11.5) ─────────
    Each nav SECTION is ONE flat item: a plain link, or label+caret whose
@@ -199,7 +199,7 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
 .dds-nav .sec > .it:hover{color:var(--dds-p)}
 .dds-nav .sec > .it .car{font-size:10px;color:var(--dds-faint)}
 .dds-nav .sec.active > .it{color:var(--dds-p);border-bottom-color:var(--dds-p)}
-.dds-nav .sec .menu{position:absolute;top:calc(100% + 2px);left:0;min-width:190px;background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);padding:6px;display:none;flex-direction:column;gap:1px;z-index:2147483001}
+.dds-nav .sec .menu{position:absolute;top:calc(100% + 2px);left:0;min-width:190px;background:var(--dds-card);border:1px solid var(--dds-line);padding:6px;display:none;flex-direction:column;gap:1px;z-index:2147483001}
 .dds-nav .sec.open .menu{display:flex}
 .dds-nav .sec .menu a{font-size:13.5px;color:var(--dds-ink);text-decoration:none;padding:var(--dds-s2) 10px;border-radius:var(--dds-r);white-space:nowrap}
 .dds-nav .sec .menu a:hover{background:var(--dds-p-soft);color:var(--dds-p)}
@@ -213,12 +213,12 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
 .dds-ic{width:34px;height:34px;border-radius:var(--dds-r);border:none;background:none;color:var(--dds-soft);cursor:pointer;display:grid;place-items:center;font-size:16px;position:relative}
 .dds-ic:hover{background:var(--dds-p-soft);color:var(--dds-p)}
 .dds-ic .dot{position:absolute;top:7px;right:7px;min-width:15px;height:15px;padding:0 var(--dds-s1);border-radius:999px;background:var(--dds-warn);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;font-family:var(--dds-sans)}
-.dds-search{display:flex;align-items:center;gap:var(--dds-s2);background:var(--dds-bg);border:1px solid var(--dds-line);border-radius:var(--dds-r);padding:6px var(--dds-s3);color:var(--dds-faint);font-size:13px;cursor:text;min-width:150px}
+.dds-search{display:flex;align-items:center;gap:var(--dds-s2);background:var(--dds-bg);border:1px solid var(--dds-line);padding:6px var(--dds-s3);color:var(--dds-faint);font-size:13px;cursor:text;min-width:150px}
 .dds-search kbd{margin-left:auto;font-family:var(--dds-sans);font-size:11px;background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-sm);padding:1px var(--dds-s1);color:var(--dds-faint)}
 @media (max-width:900px){html:not(.dds-side) .dds-search span:not(:first-child),html:not(.dds-side) .dds-search kbd{display:none}html:not(.dds-side) .dds-search{min-width:0}}
 
 /* dropdown panels (notifications / profile) */
-.dds-pop{position:fixed;top:calc(var(--dds-shell-h) + 6px);right:12px;width:320px;max-width:calc(100vw - 24px);background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);padding:var(--dds-s2);z-index:2147483001;max-height:calc(100vh - var(--dds-shell-h) - 16px);max-height:calc(100dvh - var(--dds-shell-h) - 16px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:none}
+.dds-pop{position:fixed;top:calc(var(--dds-shell-h) + 6px);right:12px;width:320px;max-width:calc(100vw - 24px);background:var(--dds-card);border:1px solid var(--dds-line);padding:var(--dds-s2);z-index:2147483001;max-height:calc(100vh - var(--dds-shell-h) - 16px);max-height:calc(100dvh - var(--dds-shell-h) - 16px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:none}
 .dds-pop.open{display:block}
 .dds-pop h4{margin:6px var(--dds-s2) var(--dds-s2);font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--dds-faint)}
 .dds-pop .row{padding:var(--dds-s2) 10px;border-radius:var(--dds-r);font-size:13.5px;color:var(--dds-ink);display:block;text-decoration:none}
@@ -253,14 +253,13 @@ html.dds-has-shell.dds-has-ctxbar body{padding-top:calc(var(--dds-shell-h) + var
 /* command palette */
 .dds-palette{position:fixed;inset:0;background:rgba(27,21,37,.35);z-index:2147483002;display:none;padding-top:12vh}
 .dds-palette.open{display:block}
-.dds-palette .box{max-width:520px;margin:0 auto;background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);overflow:hidden}
-.dds-palette input{width:100%;border:none;border-bottom:1px solid var(--dds-line);background:none;color:var(--dds-ink);font-family:var(--dds-sans);font-size:16px;padding:var(--dds-s4) var(--dds-s5)}
+.dds-palette .box{margin:0 auto;background:var(--dds-card);border:1px solid var(--dds-line);overflow:hidden}
+.dds-palette input{width:100%;border:none;border-bottom:1px solid var(--dds-line);background:none;color:var(--dds-ink);font-family:var(--dds-sans);padding:var(--dds-s4) var(--dds-s5)}
 .dds-palette input:focus{outline:none}
-.dds-palette .results{max-height:52vh;overflow:auto;padding:6px}
-.dds-palette .res{display:flex;align-items:center;gap:10px;padding:var(--dds-s3) var(--dds-s3);border-radius:var(--dds-r-lg);cursor:pointer;text-decoration:none;color:var(--dds-ink)}
+.dds-palette .results{overflow:auto;}
+.dds-palette .res{display:flex;align-items:center;cursor:pointer;text-decoration:none;color:var(--dds-ink)}
 .dds-palette .res.sel,.dds-palette .res:hover{background:var(--dds-p-soft)}
-.dds-palette .res .s{margin-left:auto;font-size:11.5px;color:var(--dds-faint)}
-.dds-palette .none{padding:var(--dds-s6);text-align:center;color:var(--dds-soft);font-size:14px}
+.dds-palette .none{text-align:center;color:var(--dds-soft);font-size:14px}
 
 /* ── Menu: the sidebar's Menu button + its panel (slice 7; builder item 165) ──
    The button (CLICK-invoked, §11.5) replaced the burger; screen readers and the
@@ -314,7 +313,7 @@ html.dds-embed .dds-waffle{display:none!important}
 /* item 128: What's new's dot is a dot, not a count */
 .dds-ic .dot.wn-dot{min-width:0;width:8px;height:8px;padding:0;top:8px;right:8px}
 @media (max-width:420px){
-  a.dds-ic[href="/help.html"],#dds-settings{display:none}
+  a.dds-ic[href="/help.html"]{display:none}
 }
 /* Builder item 980 (Dec 22 2026): a to-do due puts a chip in the phone's bar, and nothing gave way: the search
    kept its 150px and the name its full width, so on a 390px phone Account ended at 452, off the screen, and with
@@ -343,7 +342,7 @@ html.dds-embed .dds-waffle{display:none!important}
 .dds-hint.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .dds-hint a{color:#c9b8f0;font-weight:600;text-decoration:none}
 .dds-hint a:hover{text-decoration:underline}
-.dds-hint .x{flex:0 0 auto;background:color-mix(in srgb,var(--dds-bg,#fff) 16%,transparent);color:var(--dds-bg,#fff);border:none;border-radius:999px;
+.dds-hint .x{flex:0 0 auto;background:color-mix(in srgb,var(--dds-bg,#fff) 16%,transparent);color:var(--dds-bg,#fff);border:none;
   padding:6px var(--dds-s4);font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background var(--dds-t-fast) var(--dds-ease)}
 .dds-hint .x:hover{background:color-mix(in srgb,var(--dds-bg,#fff) 30%,transparent)}
 .dds-hint .x:focus-visible{outline:2px solid var(--dds-bg,#fff);outline-offset:2px}
@@ -359,7 +358,7 @@ html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show
 
 /* ── PT-4: visual polish — a shared skeleton shimmer for loading states ────── */
 .dds-skeleton{background:linear-gradient(90deg,var(--dds-line,#eee) 25%,rgba(120,120,120,.14) 37%,var(--dds-line,#eee) 63%);
-  background-size:400% 100%;animation:dds-shim 1.4s ease infinite;border-radius:var(--dds-r-lg);min-height:14px}
+  background-size:400% 100%;animation:dds-shim 1.4s ease infinite;min-height:14px}
 .dds-skeleton+.dds-skeleton{margin-top:10px}
 @keyframes dds-shim{0%{background-position:100% 0}100%{background-position:0 0}}
 @media (prefers-reduced-motion:reduce){.dds-hint{transition:none}.dds-skeleton{animation:none}}
@@ -374,11 +373,10 @@ html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show
 .dds-empty h3{font-family:var(--dds-serif);font-weight:600;font-size:19px;color:var(--dds-ink);margin:0 0 6px;letter-spacing:-.01em}
 .dds-empty p{margin:0 auto;font-size:14px;line-height:1.55;max-width:34ch}
 .dds-empty .act{margin-top:var(--dds-s4);display:inline-flex;gap:var(--dds-s2);flex-wrap:wrap;justify-content:center}
-.dds-empty .act button,.dds-empty .act a{font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-decoration:none;
-  border-radius:999px;padding:var(--dds-s2) var(--dds-s4);border:1px solid var(--dds-line);background:var(--dds-card);color:var(--dds-ink)}
-.dds-empty .act .primary{background:var(--dds-p);border-color:var(--dds-p);color:#fff}
+.dds-empty .act button,.dds-empty .act a{font:inherit;font-size:13.5px;cursor:pointer;text-decoration:none;
+  padding:var(--dds-s2) var(--dds-s4);border:1px solid var(--dds-line);background:var(--dds-card);color:var(--dds-ink)}
 
-.dds-error{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:var(--dds-s3) var(--dds-s4);border-radius:var(--dds-r-xl);
+.dds-error{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:var(--dds-s3) var(--dds-s4);
   background:var(--dds-warn-soft);border:1px solid color-mix(in srgb,var(--dds-warn) 34%,transparent);
   color:var(--dds-ink);font-size:13.5px;line-height:1.5;font-family:var(--dds-sans)}
 .dds-error .ico{flex:0 0 auto;width:18px;height:18px;border-radius:999px;background:var(--dds-warn);color:#fff;
@@ -387,7 +385,7 @@ html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show
   background:none;border:none;color:var(--dds-p);text-decoration:underline;padding:0;white-space:nowrap}
 
 .dds-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(8px);
-  width:max-content;max-width:min(460px,calc(100vw - 32px));   /* max-content: from left:50% it otherwise had half the screen, a 195px column on a phone */padding:var(--dds-s3) var(--dds-s5);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);
+  width:max-content;max-width:min(460px,calc(100vw - 32px));   /* max-content: from left:50% it otherwise had half the screen, a 195px column on a phone */padding:var(--dds-s3) var(--dds-s5);
   font-family:var(--dds-sans);font-size:14px;font-weight:500;display:flex;align-items:center;gap:10px;
   opacity:0;transition:opacity var(--dds-t-base) var(--dds-ease),transform var(--dds-t-base) var(--dds-ease);z-index:2147483200;color:#fff}
 .dds-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -449,11 +447,10 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 @media (max-width:760.98px){
   /* Above the drawer (2147482999) so Menu can CLOSE what it opened; the drawer
      leaves the bottom strip usable. */
-  #dds-mbar{position:fixed;bottom:0;left:0;right:0;z-index:2147483000;display:flex;background:var(--dds-card,#fff);border-top:1px solid var(--dds-line,#eee9e0);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));box-shadow:0 -4px 16px rgba(27,21,37,.12)}
-  #dds-mbar a,#dds-mbar button{flex:1;text-align:center;font:inherit;font-size:13px;font-weight:600;color:var(--dds-ink,#1b1525);background:none;border:none;padding:12px 4px;border-radius:var(--dds-r-lg);text-decoration:none;cursor:pointer}
+  #dds-mbar{position:fixed;bottom:0;left:0;right:0;z-index:2147483000;display:flex;background:var(--dds-card,#fff);border-top:1px solid var(--dds-line,#eee9e0);}
+  #dds-mbar a,#dds-mbar button{flex:1;text-align:center;font:inherit;background:none;border:none;text-decoration:none;cursor:pointer}
   #dds-mbar a:active,#dds-mbar button:active{background:var(--dds-p-soft,#efeafa)}
-  #dds-mbar a[aria-current="page"]{color:var(--dds-p,#5b3fa0)}
-  #dds-mbar .mdot{display:inline-block;min-width:16px;padding:0 4px;border-radius:999px;background:var(--dds-p,#5b3fa0);color:#fff;font-size:10.5px;line-height:16px;vertical-align:2px}
+  #dds-mbar .mdot{display:inline-block;min-width:16px;padding:0 4px;border-radius:999px;color:#fff;font-size:10.5px;line-height:16px;vertical-align:2px}
   /* …and because it stays above, the drawer must END where the bar begins.
      With inset-bottom:0 the bar covered the sheet's LAST row: on a long nav
      that row is a real destination, un-tappable (the tap hits #dds-mbar).
@@ -479,19 +476,17 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
       NOTE: `button.approve` only — a BARE `.approve` also matches non-button cards
       (.card.approve, .item.approve) and would blacken their titles in dark mode. */
 @media (prefers-color-scheme:dark){
-  .btn.primary,button.primary,button.approve,.form-submit-btn,.btn-review{ color:#171320 !important; }
+  .btn.primary,button.primary,button.approve,.btn-review{ color:#171320 !important; }
 }
 :root[data-theme="dark"] .btn.primary,
 :root[data-theme="dark"] button.primary,
 :root[data-theme="dark"] button.approve,
-:root[data-theme="dark"] .form-submit-btn,
 :root[data-theme="dark"] .btn-review{ color:#171320 !important; }
 /* a forced LIGHT theme under an OS-dark preference must keep white text on the
    deep-plum light-mode button */
 :root[data-theme="light"] .btn.primary,
 :root[data-theme="light"] button.primary,
 :root[data-theme="light"] button.approve,
-:root[data-theme="light"] .form-submit-btn,
 :root[data-theme="light"] .btn-review{ color:#fff !important; }
 
 /* 2) iOS focus-zoom: any sub-16px form control zooms the page on focus. Floor
@@ -533,7 +528,7 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
   html.dds-app .thb,html.dds-app #viewBtn,html.dds-app input.search,html.dds-app .ti-head,html.dds-app .composer-row button,
   html.dds-app .dds-hint button,html.dds-app .trow a,html.dds-app .rrows a,html.dds-app .crow button,html.dds-app [role="tab"]{ min-height:44px; }
   /* links that sit in a header or a sentence: tall enough to hit, same look */
-  html.dds-app .hchip,html.dds-app .hgo,html.dds-app .nall,html.dds-app a.back,html.dds-app .link-btn,
+  html.dds-app .hgo,html.dds-app .nall,html.dds-app a.back,html.dds-app .link-btn,
   html.dds-app .ti-link,html.dds-app .rec-sub a,html.dds-app .dkv a{ display:inline-flex; align-items:center; min-height:44px; }
   /* Safari draws a native drop-down at its own height whatever min-height says
      (batch C found it on phones), so on touch screens the app draws its own */
@@ -558,7 +553,6 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
   /* a page's filled button, its link-buttons, Home's Snooze and This week rows, the header's overflow items */
   html.dds-app button.primary,html.dds-app .qlink,html.dds-app .dds-ph-more > *{ min-height:44px; }
   html.dds-app .linkbtn{ display:inline-flex; align-items:center; min-height:44px; }
-  html.dds-app .todaycard a{ min-height:44px; align-items:center; }
 }
 
 /* 4e) Builder item 611 (the phone pass of Nov 30): what block 4c's walk never opened
@@ -606,12 +600,12 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
    dialog focus-trap only sees the card while it's actually open. Theme-aware
    via the shell tokens; reduced motion turns the follow-transition off. */
 .dds-tour-ring{position:fixed;z-index:2147483004;pointer-events:none;display:none;
-  border:2px solid var(--dds-p);border-radius:var(--dds-r-xl);box-shadow:0 0 0 5px var(--dds-p-soft);
+  border:2px solid var(--dds-p);box-shadow:0 0 0 5px var(--dds-p-soft);
   transition:top var(--dds-t-base) var(--dds-ease),left var(--dds-t-base) var(--dds-ease),width var(--dds-t-base) var(--dds-ease),height var(--dds-t-base) var(--dds-ease)}
 .dds-tour-ring.open{display:block}
 .dds-tour-card{position:fixed;z-index:2147483005;display:none;width:min(330px,calc(100vw - 24px));
-  background:var(--dds-card);color:var(--dds-ink);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);
-  box-shadow:var(--dds-shadow);padding:var(--dds-s4) var(--dds-s4);font-family:var(--dds-sans);font-size:14px;line-height:1.5;
+  background:var(--dds-card);color:var(--dds-ink);border:1px solid var(--dds-line);
+  padding:var(--dds-s4) var(--dds-s4);font-family:var(--dds-sans);font-size:14px;line-height:1.5;
   transition:top var(--dds-t-base) var(--dds-ease),left var(--dds-t-base) var(--dds-ease)}
 .dds-tour-card.open{display:block}
 .dds-tour-card:focus{outline:none}
@@ -622,13 +616,12 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-tour-card .dots span.on{background:var(--dds-p)}
 .dds-tour-card .btns{display:flex;align-items:center;gap:var(--dds-s2);margin-top:var(--dds-s3)}
 .dds-tour-card .btns .grow{flex:1}
-.dds-tour-card button{font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-radius:999px;
+.dds-tour-card button{font:inherit;font-size:13px;font-weight:600;cursor:pointer;
   padding:var(--dds-s2) var(--dds-s4);border:1px solid var(--dds-line);background:var(--dds-card);color:var(--dds-ink)}
-.dds-tour-card button.next{background:var(--dds-p);border-color:var(--dds-p);color:#fff}
 .dds-tour-card button.skip{border:none;background:none;color:var(--dds-faint);padding:var(--dds-s2) var(--dds-s1);font-weight:500}
 .dds-tour-card button:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 /* dark mode: the accent lightens (#b79ceb), so the filled Next needs dark ink */
-@media (prefers-color-scheme:dark){.dds-tour-card button.next{color:#171320}}
+@media (prefers-color-scheme:dark){}
 :root[data-theme="dark"] .dds-tour-card button.next{color:#171320}
 :root[data-theme="light"] .dds-tour-card button.next{color:#fff}
 @media (prefers-reduced-motion:reduce){.dds-tour-ring,.dds-tour-card{transition:none}}
@@ -652,32 +645,30 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
    bar, the bottom bar and the drawer exactly as before. */
 @media (min-width:761px){
   html.dds-side{--dds-shell-h:0px}
-  html.dds-side body{padding-top:0;padding-left:var(--dds-side-w)}
+  html.dds-side body{padding-top:0;}
   html.dds-side.dds-has-ctxbar body{padding-top:0}
-  html.dds-side #dds-shell{top:0;left:0;bottom:0;right:auto;width:var(--dds-side-w);height:auto;
-    flex-direction:column;align-items:stretch;gap:2px;padding:var(--dds-s3) 10px 10px;
-    background:var(--dds-bg);backdrop-filter:none;border-bottom:none;border-right:1px solid var(--dds-line);overflow:visible}
+  html.dds-side #dds-shell{right:auto;width:var(--dds-side-w);height:auto;
+    flex-direction:column;align-items:stretch;
+    backdrop-filter:none;overflow:visible}
   html.dds-side #dds-shell *{box-sizing:border-box}
   /* header row: brand + the launcher waffle on the right */
-  html.dds-side .dds-brand{order:0;padding:2px 6px 10px;font-size:14px;gap:var(--dds-s2)}
-  html.dds-side .dds-brand .mark{width:24px;height:24px;border-radius:var(--dds-r-sm);font-size:14px}
+  html.dds-side .dds-brand{order:0;gap:var(--dds-s2)}
+  html.dds-side .dds-brand .mark{border-radius:var(--dds-r-sm);}
   /* the "· Customers" context label is redundant beside an expanded section and
      ran under the launcher button; the lit section row says where you are */
   html.dds-side .dds-brand .ctx{display:none}
   /* builder item 428: beside the sidebar the Menu button only repeated the sidebar's own links, so it
      shows nowhere the sidebar does (the editor already hid it, presence.css); a phone keeps the bar's Menu */
   html.dds-side #dds-waffle{display:none}
-  html.dds-side #dds-search{order:1;height:32px;margin:0 0 var(--dds-s2);border-radius:var(--dds-r);padding:0 10px;background:var(--dds-card)}
+  html.dds-side #dds-search{order:1;}
   html.dds-side #dds-search span:first-child{display:inline-flex}
   html.dds-side #dds-search kbd{display:inline-block}
   /* the list scrolls inside the column when it's taller than the window, so the bottom row stays put */
-  html.dds-side .dds-nav{order:2;flex:1 1 auto;min-height:0;flex-direction:column;align-items:stretch;align-self:auto;gap:1px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
-  html.dds-side .dds-nav .dds-util{display:flex;flex-direction:column;gap:1px;margin-top:var(--dds-s2);padding-top:var(--dds-s2);border-top:1px solid var(--dds-line)}
+  html.dds-side .dds-nav{order:2;flex:1 1 auto;min-height:0;flex-direction:column;align-items:stretch;align-self:auto;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin}
+  html.dds-side .dds-nav .dds-util{display:flex;flex-direction:column;gap:1px;border-top:1px solid var(--dds-line)}
   html.dds-side .dds-nav .sec{display:block}
-  html.dds-side .dds-nav .sec > .it{display:flex;align-items:center;gap:10px;width:100%;height:32px;padding:0 10px;
-    border:none;border-radius:var(--dds-r);font-size:13.5px;font-weight:500;color:var(--dds-soft);text-align:left}
-  html.dds-side .dds-nav .sec > .it:hover{background:color-mix(in srgb,var(--dds-ink) 6%,transparent);color:var(--dds-ink)}
-  html.dds-side .dds-nav .sec.active > .it{background:color-mix(in srgb,var(--dds-p) 12%,transparent);color:var(--dds-p)}
+  html.dds-side .dds-nav .sec > .it{display:flex;align-items:center;gap:10px;width:100%;padding:0 10px;
+    border:none;font-weight:500;text-align:left}
   html.dds-side .dds-nav .sec > .it .nic{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
   html.dds-side .dds-nav .sec > .it .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   html.dds-side .dds-nav .sec > .it .car{font-size:9px;color:var(--dds-faint)}
@@ -686,55 +677,49 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
      pins it) and the current page's row carrying the plum pill, as mocked.
      The DOM is unchanged: .sec > button[data-sec][aria-expanded] + .menu. */
   html.dds-side .dds-nav .sec .menu{position:static;min-width:0;background:transparent;border:0;box-shadow:none;border-radius:0;padding:1px 0 var(--dds-s1);margin:0;gap:1px}
-  html.dds-side .dds-nav .sec .menu a{font-size:13px;color:var(--dds-soft);padding:6px 10px 6px 37px;border-radius:var(--dds-r);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html.dds-side .dds-nav .sec .menu a{font-size:13px;color:var(--dds-soft);padding:6px 10px 6px 37px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   html.dds-side .dds-nav .sec .menu a:hover{background:color-mix(in srgb,var(--dds-ink) 6%,transparent);color:var(--dds-ink)}
-  html.dds-side .dds-nav .sec .menu a.here{background:color-mix(in srgb,var(--dds-p) 12%,transparent);color:var(--dds-p);font-weight:500}
   html.dds-side .dds-nav .sec .menu .grp{padding:var(--dds-s2) 10px 2px 37px;border-top:0;margin-top:2px;font-size:10.5px}
   html.dds-side .dds-nav .sec .menu a.rec,html.dds-side .dds-nav .sec .menu a.qa{max-width:none}
   html.dds-side .dds-nav .sec > .it .car{transition:transform var(--dds-t-fast) var(--dds-ease)}
   html.dds-side .dds-nav .sec.open > .it .car{transform:rotate(180deg)}
   /* expanded + a current child: the child wears the pill, the parent a quiet tint;
      expanded with no current child (a record page under Customers) keeps the pill on the parent */
-  html.dds-side .dds-nav .sec.active.open:has(.menu a.here) > .it{background:color-mix(in srgb,var(--dds-ink) 5%,transparent);color:var(--dds-ink)}
   @media (prefers-reduced-motion:reduce){html.dds-side .dds-nav .sec > .it .car{transition:none}}
   /* the client context card, inside the column ABOVE the client's menu (Oct 2026 nav cut) */
   html.dds-side #dds-ctxbar{order:1;position:static;height:auto;margin:0 0 10px;padding:10px;flex-direction:column;align-items:stretch;gap:6px;
-    background:var(--dds-card);color:var(--dds-ink);border:1px solid var(--dds-line);border-radius:var(--dds-r-lg);font-size:13px}
+    color:var(--dds-ink);border:1px solid var(--dds-line);font-size:13px}
   html.dds-side #dds-ctxbar .lbl{opacity:1;font-size:11px;letter-spacing:0;text-transform:none;font-weight:500;color:var(--dds-faint)}
   html.dds-side #dds-ctxbar strong{font-size:13px;line-height:1.25;white-space:normal}
   html.dds-side #dds-ctxbar .av{display:grid}
   html.dds-side #dds-ctxbar .acts{margin:var(--dds-s1) 0 0;flex-wrap:wrap;gap:var(--dds-s1);overflow:visible}
   html.dds-side #dds-ctxbar .acts .switch{color:var(--dds-p);background:var(--dds-p-soft);font-size:12px;font-weight:600;padding:var(--dds-s1) var(--dds-s2);border-radius:var(--dds-r-sm)}
   html.dds-side #dds-ctxbar .acts .switch:hover,html.dds-side #dds-ctxbar .acts .switch[aria-expanded="true"]{background:var(--dds-p);color:var(--dds-on-p,#fff)}
-  html.dds-side #dds-ctxbar .acts a{color:var(--dds-soft);font-size:12px;font-weight:500;padding:var(--dds-s1) var(--dds-s2);border-radius:var(--dds-r-sm);border:1px solid var(--dds-line);background:var(--dds-bg)}
+  html.dds-side #dds-ctxbar .acts a{color:var(--dds-soft);font-size:12px;font-weight:500;padding:var(--dds-s1) var(--dds-s2);border:1px solid var(--dds-line);}
   html.dds-side #dds-ctxbar .acts a:hover{background:var(--dds-card);color:var(--dds-ink);border-color:var(--dds-line-strong)}
   html.dds-side #dds-ctxbar .acts a.exit{border-color:var(--dds-line)}
   html.dds-side #dds-ctxbar a:focus-visible{outline-color:var(--dds-p)}
   /* bell · settings · help · account — the bottom row */
   html.dds-side .dds-right{order:4;margin-top:auto;padding-top:10px;border-top:1px solid var(--dds-line);justify-content:space-between}
-  html.dds-side .dds-ic{width:32px;height:32px;border-radius:var(--dds-r);font-size:15px}
+  html.dds-side .dds-ic{font-size:15px}
   html.dds-side .dds-ic .nic{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
   html.dds-side .dds-ic .dot{top:4px;right:4px}
   /* popovers hang off the column instead of the top-right corner */
-  html.dds-side .dds-pop{top:auto;bottom:12px;left:calc(var(--dds-side-w) + 8px);right:auto;border-radius:var(--dds-r-lg);box-shadow:var(--dds-shadow-pop);max-height:calc(100vh - 24px)}
-  html.dds-side .dds-drawer{top:52px;left:calc(var(--dds-side-w) + 8px);border-radius:var(--dds-r-lg);box-shadow:var(--dds-shadow-pop);max-height:calc(100vh - 64px)}
+  html.dds-side .dds-pop{top:auto;bottom:12px;right:auto;border-radius:var(--dds-r-lg);box-shadow:var(--dds-shadow-pop);max-height:calc(100vh - 24px)}
+  html.dds-side .dds-drawer{border-radius:var(--dds-r-lg);box-shadow:var(--dds-shadow-pop);max-height:calc(100vh - 64px)}
   html.dds-side #dds-offline{top:0}
 }
 /* refreshed chrome at every width: corners, borders, the dark-mode flip of the
    ctx card text happens in the sidebar block above (it is not a plum band there) */
-.dds-nav .sec .menu{border-radius:var(--dds-r-lg,10px)}
-.dds-pop{border-radius:var(--dds-r-lg,10px)}
-.dds-palette .box{border-radius:var(--dds-r-xl,14px);box-shadow:var(--dds-shadow-pop)}
+.dds-palette .box{box-shadow:var(--dds-shadow-pop)}
 .dds-palette .res{border-radius:var(--dds-r,8px)}
-.dds-search{border-radius:var(--dds-r,8px)}
 .dds-ic{border-radius:var(--dds-r,8px)}
 .dds-ic .nic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .dds-search .nic{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
 .dds-search span:first-child{display:inline-flex}
 .dds-nav .sec > .it .nic{display:none}
 @media (min-width:761px){html.dds-side .dds-nav .sec > .it .nic{display:block}}
-.dds-empty .act button,.dds-empty .act a{border-radius:var(--dds-r,8px);font-weight:500}
-.dds-tour-card button{border-radius:var(--dds-r,8px)}
+.dds-empty .act button,.dds-empty .act a{font-weight:500}
 .dds-hint .x{border-radius:var(--dds-r,8px)}
 .dds-toast{border-radius:var(--dds-r-lg,10px);box-shadow:var(--dds-shadow-pop)}
 .dds-error{border-radius:var(--dds-r-lg,10px)}
@@ -766,7 +751,6 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 :root[data-theme="dark"] .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}
 :root[data-theme="dark"] .dds-toast.ok .act:hover{background:rgba(23,19,32,.2)}
 :root[data-theme="dark"] .dds-toast.ok .act:focus-visible{outline-color:#171320}
-@media (max-width:760.98px){.dds-toast.has-act{pointer-events:auto}}
 
 /* ── What an invited member's role can't use ─────────────────────────────────
    shell.js names what the caller lacks on <html> (owners, a studio scoped in and
@@ -817,8 +801,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
 .dds-req{margin:0 0 var(--dds-s4,16px);padding:var(--dds-s3,12px) var(--dds-s4,16px);border:1px solid var(--dds-p);border-radius:var(--dds-r-lg,10px);background:var(--dds-p-soft);color:var(--dds-ink);font-size:14px;line-height:1.5}
 .dds-req p{margin:0 0 10px}
 .dds-req .acts{display:flex;flex-wrap:wrap;gap:8px}
-.dds-req button{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;border-radius:var(--dds-r,8px);cursor:pointer;border:1px solid var(--dds-line-strong,#d2d2db);background:var(--dds-card);color:var(--dds-ink)}
-.dds-req button.yes{background:var(--dds-p);border-color:var(--dds-p);color:#fff}
+.dds-req button{font:inherit;font-size:14px;font-weight:600;min-height:44px;padding:0 18px;cursor:pointer;border:1px solid var(--dds-line-strong,#d2d2db);background:var(--dds-card);color:var(--dds-ink)}
 .dds-req button:disabled{opacity:.6;cursor:default}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dds-req button.yes{color:#171320}}
 :root[data-theme="dark"] .dds-req button.yes{color:#171320}
@@ -1411,7 +1394,6 @@ html.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in s
 html.site-home.dds-side .dds-nav .sec.active.has-site-menu > .it{background:color-mix(in srgb,var(--dds-p) 12%,transparent);color:var(--dds-p)}
 
 /* Builder item 996: what is wrong with an amount, under its box (shell-kit.js ddsAmount). In a row of boxes it takes a line of its own;
-   the website page keeps its own amber */
-.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:12px 0}
-@media (max-width:760.98px){.dds-why{scroll-margin:64px 0 88px}}
+   the website page keeps its own amber. The margins are a phone's bars, at the top and at the foot */
+.dds-why{grid-column:1/-1;flex:1 1 100%;margin-top:4px;font-size:13px;line-height:1.4;font-weight:500;color:var(--amber-text,var(--dds-bad));scroll-margin:64px 0 88px}
 input[data-why][data-why][aria-invalid="true"]{border-color:var(--amber,var(--dds-bad));box-shadow:0 0 0 1px var(--amber,var(--dds-bad))}
