@@ -30,11 +30,11 @@ const id = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const STUDIO = id('a', 1), CAFE = id('a', 2), OWNER = id('d', 1), CAFE_CLIENT = id('d', 2), AGENCY = id('8', 1), ME = id('9', 1), UP = id('c', 1), UP2 = id('c', 2), LIST = 'list-0001';
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': STUDIO }, unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_broadcast_sends: [['broadcast_id', 'email']] } });
 const mail = [], inner = globalThis.fetch;
-let onMail = null, refuse = null;   // onMail: something else that happens while the emails go out; refuse: a request the database doesn't take
+let onMail = null, refuse = null, service = null; const tries = [];   // service: what the email service answers this address (a status), tries: each time it was asked   // onMail: something else that happens while the emails go out; refuse: a request the database doesn't take
 const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
   const u = String(typeof url === 'string' ? url : url.url);
-  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)); mail.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || '') }); if (onMail) await onMail(mail.length); return js({ id: `e${mail.length}` }); }
+  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)), who = [].concat(b.to || []).join(','), no = service?.(who, tries.length); tries.push({ to: who, key: new Headers(init.headers).get('Idempotency-Key'), body: String(init.body) }); if (no === 'lost') throw new TypeError('connection reset'); if (no) return js({ message: 'no' }, no); mail.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || '') }); if (onMail) await onMail(mail.length); return js({ id: `e${mail.length}` }); }
   if (u.includes('/rest/v1/rpc/')) return js(true);
   if (!u.includes('/rest/v1/') && !u.includes('/auth/v1/')) return js({ data: [] });
   if (refuse && refuse(u, init.method || 'GET', String(init.body || ''))) return js({ message: 'boom' }, 500);
@@ -59,7 +59,7 @@ const reset = (x = {}) => {
     presence_agency_clients: [{ site_id: CAFE, agency_id: AGENCY, status: 'active' }],
     presence_contacts: people(3), ...x,
   });
-  mail.length = 0; onMail = null; refuse = null; M.forgetMailing();
+  mail.length = 0; tries.length = 0; onMail = null; refuse = null; service = null; M.forgetMailing();
 };
 const T = (t) => db.tables[t] || [], row = (n = UP) => T('presence_broadcasts').find((b) => b.id === n);
 const held = () => T('presence_plan_notices').filter((n) => n.kind === 'update_held' && n.status === 'active');
@@ -218,6 +218,81 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   const { newsWords } = await import(`${P}/lib/site_notify.ts`), { noticeHrefFor } = await import(`${P}/routes/workspace.ts`);
   await hand(); const n = held()[0], w = newsWords('update_held', 'Corner Cafe', 1, n), two = newsWords('update_held', 'Corner Cafe', 2, n);
   ok('6: on Home and the bell: what it is, and a press that opens the updates', w.title === 'Corner Cafe: “Spring hours” is back in the drafts' && w.link === 'Read it over' && two.sub === 'The latest: “Spring hours”' && noticeHrefFor(n) === '/broadcasts.html', [w, two]);
+}
+
+// ═══ sales item 353: the page calls it an update, so its answers do too ═══
+{
+  const say = async (h, ...a) => { const r = await quiet(() => h(...a)); return [r.status, (await r.json()).message]; }, put = () => new Request('https://fn.test/x', { method: 'PATCH', body: '{}' });
+  reset(); const gone = [await say(R.handleBroadcastGet, site(), UP, {}), await say(R.handleBroadcastUpdate, put(), site(), UP, {}), await say(R.handleBroadcastTest, site(), me, UP, {}), await say(R.handleBroadcastSend, put(), site(), me, UP, {})];
+  ok('353: one that isn’t there: “That update isn’t here.”, from every door', gone.every((g) => String(g) === '404,That update isn’t here.'), gone);
+  const said = {};
+  for (const status of ['sent', 'sending']) { reset({ presence_broadcasts: [update(5, { status })] }); said[status] = [await say(R.handleBroadcastSend, put(), site(), me, UP, {}), await say(R.handleBroadcastCancel, site(), UP, {})]; }
+  ok('353: …one already sent, or on its way, says so in the same word', String(said.sent) === '409,This update has already been sent.,409,That update has already been sent or is sending.' && String(said.sending[0]) === '409,This update is already going out.', said);
+}
+
+// ═══ builder item 938 · the email service says no, or slow down, for a moment ═══
+{
+  const got = () => mail.map((m) => m.to.split('@')[0]).sort().join(), log = () => T('presence_broadcast_sends'), all3 = 'person1,person2,person3';
+  // "slow down" to the second one, once: asked again after a short wait, in the same run
+  reset({ presence_broadcasts: [update(5)] }); let n = 0; service = (to) => to.startsWith('person2') && n++ === 0 ? 429 : 0; await run();
+  ok('938: “slow down” once: the same person is asked again a moment later, and everyone has it', got() === all3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [got(), row()]);
+  for (const [what, no] of [['says slow down', 429], ['is down', 503], ['doesn’t take our key', 401], ['doesn’t answer', 'lost']]) {
+    reset({ presence_broadcasts: [update(5)] }); service = () => no; await run();
+    const waits = [row().status, row().scheduled_at, mail.length].join(), counted = log().filter((x) => x.status === 'sent').length; service = null; await run();
+    ok(`938: the service ${what}: nobody is counted as sent, the update waits with its own time, and the next run sends it to everyone, once`, waits === `scheduled,${ago(5)},0` && counted === 0 && got() === all3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [waits, counted, got(), row()]);
+    ok(`938: …with the same key and the same words each time, so one that did arrive is never doubled (${no})`, [1, 2, 3].every((k) => { const t = tries.filter((x) => x.to.startsWith(`person${k}`)); return t.length > 1 && t[0].key && new Set(t.map((x) => x.key + x.body)).size === 1; }), tries.map((t) => [t.to, t.key]));
+  }
+  // one of three misses it; the others don't wait for them, and aren't mailed again
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const first = [got(), row().status].join(' '); await run(); service = null; await run();
+  ok('938: one person missed: the others have it at once, and only that one is tried again', first === 'person1,person3 scheduled' && got() === 'person1,person2,person3' && mail.length === 3 && row().status === 'sent' && row().sent_count === 3, [first, got(), row()]);
+  // an address refused for good is as before: failed, not tried again
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 422 : 0; await run();
+  ok('938: an address refused for good fails, once, and the update is sent', row().status === 'sent' && row().sent_count === 2 && row().failed_count === 1 && tries.length === 3, [row(), tries.length]);
+  // never for ever
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; let runs = 0; while (row().status !== 'sent' && runs < 40) { await run(); runs++; }
+  ok('938: one that never gets through is given up after about five hours, and the update says so', row().status === 'sent' && row().sent_count === 2 && row().failed_count === 1 && runs > 15 && runs < 25, [runs, row()]);
+  // a long list in an outage: it stops asking after a few, and nobody is written down as had
+  reset({ presence_contacts: people(20), presence_broadcasts: [update(5)] }); service = () => 503; await run();
+  ok('938: a long list while the service is down: a few are asked, and the rest wait', tries.length < 5 && row().status === 'scheduled' && log().every((x) => x.status !== 'sent'), [tries.length, row().status]);
+  service = null; await run(); ok('938: …and all 20 get it in the next run', new Set(mail.map((m) => m.to)).size === 20 && mail.length === 20 && row().sent_count === 20, [mail.length, row()]);
+  // the page's Send now
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; const r = await press();
+  ok('938: Send now says who has it and that the rest go by themselves', r.status === 200 && r.data?.status === 'queued' && r.data?.sent_count === 2 && r.data?.waiting_count === 1 && /^2 people have it\. 1 more/.test(r.data?.note || '') && row().status === 'scheduled', [r, row().status]);
+  service = null; await run(); ok('938: …and they do', got() === all3 && mail.length === 3 && row().status === 'sent' && row().sent_count === 3, [got(), row()]);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = () => 503; const none = await press();
+  ok('938: Send now while the service is down says nobody has it yet', none.data?.status === 'queued' && none.data?.sent_count === 0 && /^Nobody has it yet\./.test(none.data?.note || ''), none);
+  // the reader of Dec 22, 1: in the run after a miss, who has it already can't be read
+  const unread = (u, m) => m === 'GET' && u.includes('/presence_broadcast_sends?');
+  for (const [what, no, had] of [['one of three was missed', (to) => to.startsWith('person2') ? 500 : 0, 2], ['all three were missed', () => 503, 0]]) {
+    reset({ presence_broadcasts: [update(5)] }); service = no; await run(); const one = mail.length; service = null; refuse = unread; await run(); const two = [mail.length, row().status].join(); refuse = null; await run();
+    ok(`938: ${what}, then who has it can’t be read: the update stays in the queue, and the next run reaches them, once`, one === had && two === `${had},scheduled` && got() === all3 && mail.length === 3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [one, two, got(), row()]);
+  }
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await press(); service = null; row().status = 'draft'; refuse = unread; const again = await press(); refuse = null;
+  ok('938: …Send now in that moment never says it was sent', again.error === 'send_failed' && row().status !== 'sent' && mail.length === 2, [again, row().status]);
+  // the reader's 5: the update's own row says how far it got, and Cancel says who has it
+  const far = () => [row().status, row().recipient_count, row().sent_count, row().failed_count].join(), cancel = async () => (await quiet(() => R.handleBroadcastCancel(site(), UP, {}))).json();
+  reset({ presence_broadcasts: [update(5, { recipient_count: 0, sent_count: 0, failed_count: 0 })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const swept = far(); await run();
+  ok('938: back in the queue, the row says that 2 of 3 have it, run after run', swept === 'scheduled,3,2,0' && far() === swept, [swept, far()]);
+  refuse = unread; service = null; await run(); const kept = far(); refuse = null;
+  ok('938: …and a run that can’t read who has it leaves those figures alone', kept === swept, kept);
+  let c = await cancel(); ok('938: canceled then: the answer and the row say that 2 people have it', c.data?.status === 'canceled' && c.data?.sent_count === 2 && row().status === 'canceled' && row().sent_count === 2, [c, row()]);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; await press();
+  ok('938: Send now leaves the same figures on the row', far() === 'scheduled,3,2,0', far());
+  reset({ presence_broadcasts: [update(-60)] }); c = await cancel(); ok('938: one that reached nobody is canceled with nothing more to say', c.data?.status === 'canceled' && c.data?.sent_count === 0, c);
+  reset({ presence_broadcasts: [update(-60)] }); refuse = (u) => u.includes('/presence_broadcast_sends?'); c = await cancel(); refuse = null;
+  ok('938: who has it can’t be read: it is canceled, and the answer doesn’t claim that nobody has it', c.data?.status === 'canceled' && c.data?.sent_count === null, c);
+  // the reader's 8: five pieces that nothing noticed when they were taken away
+  reset({ presence_contacts: people(6), presence_broadcasts: [update(5)] }); service = (to) => /^person[123]@/.test(to) ? 500 : 0; await run(); const held3 = got(); await run();
+  ok('938: three who can’t be reached at the top of the list hold up the other three for one run, never more', held3 === '' && got() === 'person4,person5,person6', [held3, got()]);
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const wasLine = log().find((x) => x.email.startsWith('person2')); const marked = [wasLine.status, wasLine.reason].join(); service = null; await run();
+  const line2 = log().find((x) => x.email.startsWith('person2')); ok('938: once a late person has it, their line says sent, with no reason left on it', marked === 'failed,again:1' && line2.status === 'sent' && line2.reason === '', [marked, line2]);
+  reset({ presence_broadcasts: [update(5)] }); onMail = (n) => { if (n === 1) db.tables.suppressed_emails.push({ email: 'person2@example.test', reason: 'unsubscribed' }); }; await run();
+  const l2 = log().find((x) => x.email.startsWith('person2')); ok('938: somebody who unsubscribes while it goes out isn’t waited for', got() === 'person1,person3' && row().status === 'sent' && !/^again/.test(l2?.reason || ''), [got(), row().status, l2]);
+  Deno.env.set('BROADCAST_DAILY_CAP', '3'); reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); service = null;
+  T('presence_broadcast_sends').push(...[1, 2, 3].map((k) => ({ id: id('6', k), broadcast_id: UP2, site_id: STUDIO, email: `other${k}@example.test`, status: 'sent', created_at: ago(30) }))); await run(); const full = [got(), row().status].join(' '); Deno.env.delete('BROADCAST_DAILY_CAP');
+  ok('938: with the day’s limit used up by another update, the one still waiting is not sent past it', full === 'person1,person3 scheduled', full);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person1') ? 500 : 0; refuse = (u, m, b) => m === 'POST' && u.includes('/presence_broadcast_sends') && b.includes('person2'); const cut = await press(); refuse = null;
+  ok('938: stopped by the database with one person waiting, Send now says that it stopped, not that the email service said no', cut.error === 'send_failed' && !cut.data && row().status === 'draft', [cut, row().status]);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

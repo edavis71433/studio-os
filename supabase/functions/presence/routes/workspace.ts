@@ -216,12 +216,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // of them, so Home greets the person and not their sign-in. Read beside the brand.
   // builder 729: a past client's portal (read-only, then closed), and a deleted customer's (closed at once); never for the studio inside
   // review of PR 705, S4: a Co-owner (a business_owner seat) sees the same closed or read-only page
-  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? import('../lib/portal_closing.ts').then(async (m) => {
-    const f = await m.portalPhaseFor(site);
-    if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
-    const w = await m.studioWords(f.studioSiteId);
-    return { ...f.phase, studio_name: w.name, studio_email: w.email };
-  }).catch(() => null) : Promise.resolve(null);
+  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? closingPhase(site) : Promise.resolve(null);
   const [studio, clientFirstName, portalSettings] = await Promise.all([
     studioSiteId ? import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null) : Promise.resolve(null),
     studioSiteId && site.client_id ? clientGreetingName(studioSiteId, String(site.client_id), site.id).catch(() => '') : Promise.resolve(''),
@@ -377,6 +372,13 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
 //    (client.html?preview=, drilled into the client with x-dds-preview). Only what the portal
 //    reads, built as the client's own context would be; nothing about the studio member, no
 //    bell, and nothing stamped as seen. The first preview ticks item 236's set-up list. ──
+/** Builder 729: a past client's portal, read-only and then closed, with the studio's name and email; null otherwise. */
+const closingPhase = (site: SiteRow) => import('../lib/portal_closing.ts').then(async (m) => {
+  const f = await m.portalPhaseFor(site);
+  if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
+  const w = await m.studioWords(f.studioSiteId);
+  return { ...f.phase, studio_name: w.name, studio_email: w.email };
+}).catch(() => null);
 export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id: string; name: string }, principal: Principal, cors: Record<string, string>) {
   const rows = (q: { ok?: boolean; json?: unknown }) => (q && q.ok !== false && Array.isArray(q.json) ? q.json as any[] : []);
   const [links, who] = site.client_id ? await Promise.all([
@@ -387,10 +389,10 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
   // builder item 451: say who and why, and send the name so the page keeps its strip and Back
   if (!studioSiteId) return json({ error: 'not_a_client', preview: { site_id: site.id, name: scope.name }, message: `${String(scope.name || '').trim() || 'This customer'} isn’t linked to a project with you yet, so there’s no portal to show. It opens once they have one.` }, 409, cors);
   const { readPortalSettings, resolveOff, markPreviewed, normalizePortal } = await import('../lib/portal_settings.ts');
-  const [studio, clientFirstName, ps] = await Promise.all([
+  const [studio, clientFirstName, ps, phase] = await Promise.all([
     import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null),
     clientGreetingName(studioSiteId, String(site.client_id), site.id).catch(() => ''),
-    readPortalSettings(studioSiteId),
+    readPortalSettings(studioSiteId), closingPhase(site),
   ]);
   if (!ps.previewed_at) runAfterResponse(updateReservedJson(studioSiteId, RESERVED_NAMES.portalSettings, (cur) => markPreviewed(normalizePortal(cur)), principal.email || 'studio').catch(() => null));
   return json({ data: {
@@ -400,6 +402,7 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     edition: site.edition, site_live: publishedOnce(site),
     is_agency: false, is_operator: false, is_managed_client: true, sees_full_workspace: siteCan('business_owner', 'view_all'), is_client_portal: false,
     landing: '/client.html', scope: null, attention_count: 0, attention_stale: false, studio_requests: [], businesses: [], business: null, nav: [],
+    portal_phase: phase,   // builder item 909: the closing words they see
     preview: { site_id: site.id, name: scope.name, email: String(who[0]?.email || who[0]?.contact_email || '') },
     platform_notice: await import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null),   // builder item 548: what the client sees at the top now
   } }, 200, cors);
@@ -430,11 +433,13 @@ const NOTICE_HREF: Record<string, string> = {
   domain_spend: '/sites.html',   // round eight (review 07 #1): a client spent the studio's money on a domain → that client's Domain card (noticeHrefFor)
   search_setup: '/presence.html#search',
   welcome_back: '/today.html',
-  // account/billing notices land where billing can actually be FIXED — the
-  // billing card in Settings (presence.html), which every edition's nav carries.
-  capacity: '/presence.html#settings', trial_ending: '/presence.html#settings', trial_ended: '/presence.html#settings',
-  payment_trouble: '/presence.html#settings', account_lapsed: '/presence.html#settings',
-  winddown_reminder: '/presence.html#settings', win_back: '/presence.html#settings', deletion_requested: '/presence.html#settings',
+  // about the plan (builder item 928: they opened the website's Business details) → Settings, Your plan
+  capacity: '/settings.html#billing', trial_ending: '/settings.html#billing', trial_ended: '/settings.html#billing',
+  payment_trouble: '/settings.html#billing', account_lapsed: '/settings.html#billing',
+  winddown_reminder: '/settings.html#billing', win_back: '/settings.html#billing', deletion_requested: '/settings.html#billing',
+  client_said_paid: '/invoices.html',   // builder item 928: a client says they paid → the invoice, with Confirm and Not received
+  agreement_renewal: '/documents.html',   // builder item 928: an agreement is about to end → the signed agreements
+  retainer_status: '/pipeline.html',   // its deal, when the line names one (noticeHrefFor)
   approval_decided: '/presence.html#activity',   // a reviewer/client decided something — the overview's Recent activity (timeline.html retired)
   new_booking: '/presence.html#bookings',   // a customer booked online → the Bookings desk (confirm/cancel)
   booking_followup: '/presence.html#bookings-past', // #164: how a past booking went; builder item 893: its two answers are there, and on Home's card
@@ -481,8 +486,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (step) return `/pipeline.html?deal=${step[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
-  const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
-  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && (billing[1] === 'estdeclined' || billing[1] === 'recurpause')) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
+  const billing = /^(estimate|estdeclined|recurnext|recurpause|recurlink|recuremail):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
+  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && /^(estdeclined|recurpause|recurlink|recuremail)$/i.test(billing[1])) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
     return `/pipeline.html?deal=${billing[2]}&dtab=billing`;
   }
   // sales item 128: a retainer's lines (approved, payment didn't go through, ended,
@@ -504,6 +509,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // builder item 905: an update whose time passed is in the drafts; a teammate's address is on the Team card
   if (n.kind === 'update_held' && heldUpdateOf(n.period)?.late) return '/broadcasts.html';
   if (n.kind === 'reminder_email_failed' && String(n.period || '').startsWith('matemail:')) return '/settings.html#team';
+  // sales item 421: what a hand-over leaves the studio to say is on the customer's record
+  const handed = n.kind === 'deal_followup' ? /^(?:new|old)owner:[0-9a-f-]{36}:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (handed) return `/crm.html?client_id=${handed[1]}`;
   if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
   return base;
 };

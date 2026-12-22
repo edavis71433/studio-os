@@ -36,7 +36,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { tableMissing } from './estimates.ts';
 import { studioBrandOf } from './studio_brand.ts';
 import { PAGE_WEIGHT_LIMIT_KB, TYPICAL_PAGE_KB } from '../lib/page_weight.ts';
-import { townOf } from '../lib/town.ts';
+import { townOf, addressParts } from '../lib/town.ts';
 import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';
 import { packNotes, ownAddress } from '../lib/pitch_notes.ts';
 import { parseUA } from '../lib/visits.ts';
@@ -119,7 +119,10 @@ async function pickRivals(site: SiteRow, p: any, town: string): Promise<Array<{ 
   const kept = rows(await svc(`presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&id=neq.${p.id}&website=not.is.null&select=business_name,website,address,search_query,industry,score&order=score.asc.nullslast&limit=200`).catch(() => null) || { json: [] });
   const townLc = town.toLowerCase();
   const sameTrade = (k: any) => (!!trade(p.industry) && trade(k.industry) === trade(p.industry)) || (!!trade(p.search_query) && trade(k.search_query) === trade(p.search_query));
-  const near = townLc ? kept.filter((k: any) => (townOf(k).toLowerCase() === townLc || String(k.address || '').toLowerCase().includes(townLc)) && sameTrade(k)) : [];
+  // sales item 385: the town itself. By its letters anywhere in the address, "Burbank Blvd, Van Nuys" was in Burbank
+  const state = addressParts(p.address).state;
+  const sameTown = (k: any) => { const s = addressParts(k.address).state; return townOf(k).toLowerCase() === townLc && (!state || !s || s === state); };
+  const near = townLc ? kept.filter((k: any) => sameTown(k) && sameTrade(k)) : [];
   const out: Array<{ name: string; website: string }> = [];
   const seen = new Set<string>(mine ? [mine] : []);
   for (const k of near) {

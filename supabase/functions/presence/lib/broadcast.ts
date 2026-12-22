@@ -22,7 +22,7 @@
 // Pure decision logic + copy up top (tested); the impure runner below.
 import { svc, svcPages, svcCount, ReadFailed } from './db.ts';
 import { renderMarkdown, safeHref } from './markdown.ts';
-import { sendEmail, validEmail } from '../commerce/account.ts';
+import { sendEmail, validEmail, type SendResult } from '../commerce/account.ts';
 import { openPixelTag, openPixelUrl } from './email_engagement.ts';
 import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
@@ -39,7 +39,7 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as 
 // deliberately excluded — they are studio/platform-global (no per-site key), so
 // including them could leak another tenant's audience. Everything here is scoped
 // by site_id, so a broadcast can only ever reach the sender's own people.
-export type SegmentKey = 'customers' | 'subscribers' | 'contacts' | 'enquiries' | 'enquiries_30d';
+export type SegmentKey = 'customers' | 'customers_all' | 'subscribers' | 'contacts' | 'enquiries' | 'enquiries_30d';
 
 export interface SegmentDef { key: SegmentKey; label: string; description: string }
 
@@ -47,7 +47,7 @@ export const SEGMENTS: SegmentDef[] = [
   // Second walk (Nov 8, item 56): a studio writing to the people it works for had
   // to pick them on Customers first. Only a studio has customers; the route hides
   // this list when it would reach no one.
-  { key: 'customers',     label: 'Your customers',            description: 'Everyone you work for — each customer on your Customers page.' },
+  { key: 'customers',     label: 'Your customers',            description: 'Everyone you work for now, from your Customers page.' },
   // Builder list item 146: the people who joined with the "Join our list" box on the website.
   { key: 'subscribers',   label: 'People who joined your list', description: 'Everyone who signed up with the “Join our list” box on your website.' },
   { key: 'contacts',      label: 'All contacts',              description: 'Everyone saved in your contacts.' },
@@ -55,10 +55,13 @@ export const SEGMENTS: SegmentDef[] = [
   { key: 'enquiries_30d', label: 'Recent enquiries (30 days)', description: 'People who enquired through your website in the last month.' },
 ];
 
+/** Builder item 909: "Your customers" with its box ticked, so past customers get it too. No card of its own in the picker. */
+export const WITH_PAST_CUSTOMERS = 'customers_all' as const;
 export function isSegmentKey(k: unknown): k is SegmentKey {
-  return typeof k === 'string' && SEGMENTS.some((s) => s.key === k);
+  return typeof k === 'string' && (k === WITH_PAST_CUSTOMERS || SEGMENTS.some((s) => s.key === k));
 }
 export function segmentLabel(k: string): string {
+  if (k === WITH_PAST_CUSTOMERS) return 'Your customers, past ones too';
   return SEGMENTS.find((s) => s.key === k)?.label || 'your audience';
 }
 // Sales review items 31 + 39: an audience is a fixed segment OR a list of people
@@ -260,10 +263,20 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
     // Strict: if they can't be read, this throws, so nothing goes to strangers.
     return keepKnown(l.people, await knownEmails(siteId)).kept.slice(0, RECIPIENT_CAP);
   }
-  if (key === 'customers') {
+  if (key === 'customers' || key === WITH_PAST_CUSTOMERS) {
     // the studio's active service links prove who is a customer of THIS site
     const links = await need(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&select=customer_client_id`);
-    const ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+    let ids = [...new Set(links.map((l: any) => String(l.customer_client_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
+    if (key === 'customers' && ids.length) {
+      // builder item 909: a customer whose last day has passed gets it only when ticked. When who has left can't be
+      // read, this throws, strict or not, so nothing goes to somebody who has left.
+      const { studioToday } = await import('./client_leaving.ts');
+      const today = await studioToday(new Date().toISOString(), siteId);
+      const gone = await audienceRead(`presence_customer_endings?studio_site_id=eq.${siteId}&stopped_at=is.null&last_day=lt.${today}&select=client_id`, 'started_at,id');
+      if (!gone) throw new ReadFailed('who has left');
+      const left = new Set(gone.map((g: any) => String(g.client_id)));
+      ids = ids.filter((x) => !left.has(x));
+    }
     if (!ids.length) return [];
     const out: Array<{ email?: string; name?: string }> = [];
     for (let i = 0; i < ids.length; i += 100) {   // a hundred to a read: thousands of ids don't fit in one address
@@ -290,7 +303,7 @@ export async function fetchAudienceRows(siteId: string, key: AudienceKey, opts: 
 export async function knownEmails(siteId: string): Promise<Set<string>> {
   // sales item 353: every contact, not the first 1,000 (past them, real people on a picked list were dropped as strangers)
   const contacts = audienceRead(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&select=email,name`).then((r) => { if (!r) throw new Error('audience_read_failed'); return r; });
-  const all = await Promise.all([contacts, ...(['enquiries', 'customers'] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
+  const all = await Promise.all([contacts, ...(['enquiries', WITH_PAST_CUSTOMERS] as const).map((k) => fetchAudienceRows(siteId, k, { strict: true }))]);
   return new Set(normalizeRecipients(all.flat()).map((r) => r.email));
 }
 
@@ -444,7 +457,7 @@ export interface BroadcastRow { id: string; site_id: string; subject: string; bo
 
 export interface DispatchDeps extends SendableDeps {
   loadBrand?: (siteId: string) => Promise<EmailBrand>;
-  sendFn?: (to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; headers?: Record<string, string> }) => Promise<boolean>;
+  sendFn?: (to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; headers?: Record<string, string>; result?: SendResult; key?: string }) => Promise<boolean>;
   // claim a per-recipient send slot: 'inserted' (or { id } — the new row, item 69's
   // open counter needs it) = go ahead, 'duplicate' = already sent (skip — the
   // send-once guard), 'error' = infra failure.
@@ -498,15 +511,26 @@ async function defaultRecordSkipped(broadcastId: string, siteId: string, email: 
 
 /** Builder item 738: who an update already went to, and how (status by address). */
 async function defaultAlready(broadcastId: string): Promise<Map<string, string> | null> {
-  const r = await svcPages(`presence_broadcast_sends?broadcast_id=eq.${broadcastId}&select=email,status`, 'id', 1000, 10).catch(() => null);
-  return r ? new Map(r.rows.map((x: any) => [String(x.email || '').toLowerCase(), String(x.status || '')])) : null;
+  const r = await svcPages(`presence_broadcast_sends?broadcast_id=eq.${broadcastId}&select=id,email,status,reason`, 'id', 1000, 10).catch(() => null);
+  return r ? new Map(r.rows.map((x: any) => [String(x.email || '').toLowerCase(), x.status === 'failed' && missedOf(x.reason) ? `${x.reason}:${x.id}` : String(x.status || '')])) : null;
 }
+
+// ── builder item 938: the email service said no for a moment (slow down, down, no answer) ──
+// That person's line stays "failed" with the reason `again:<tries>`, so they are never counted as sent, and the next
+// run asks for them again. The key is the line's own id and the words are the same, so one that did arrive is never doubled.
+const missedOf = (v: unknown): { tries: number; id: string } | null => { const m = /^again:(\d+)(?::(.+))?$/.exec(String(v || '')); return m ? { tries: Number(m[1]), id: m[2] || '' } : null; };
+/** Tried in this many runs (every 15 minutes: about five hours), a person is given up and counted as not reached. */
+const MISSED_TRIES = 20;
+/** This many people missed in a row: the service itself is out, so the rest wait for the next run. */
+const MISSED_IN_A_ROW = 3;
+const markLine = (id: string, patch: Record<string, string>) => svc(`presence_broadcast_sends?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r.ok, () => false);
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Send ONE approved broadcast to its (suppression-filtered) audience. Idempotent
  *  per recipient (the claim guard) so a retried dispatch never double-mails. Sends
  *  flow through the ONE send point, inheriting suppression + one-click unsubscribe.
  *  Deps injectable ⇒ fully unit-tested. */
-export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; sent_total: number; failed_total: number }> {
+export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; again: number; sent_total: number; failed_total: number; so_far: Record<string, number> | null }> {
   const loadBrand = deps.loadBrand || loadEmailBrand;
   const send = deps.sendFn || sendEmail;
   const claim = deps.claimFn || defaultClaim;
@@ -531,20 +555,25 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const before = await (deps.alreadyFn || (deps.claimFn ? async () => null : defaultAlready))(b.id).catch(() => null);
   const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
   // PR 707 review S1: the people it still has to reach, not everyone (most may have had it already)
-  const left = before ? recipients.filter((r) => !before.get(r.email.toLowerCase())).length : recipients.length;
+  const had = (r: Recipient) => before?.get(r.email.toLowerCase()), missed = (r: Recipient) => missedOf(had(r));
+  const left = recipients.filter((r) => !had(r) || missed(r)).length;
   if (overDailyCap(used, left, cap)) throw new DailyCapError(used, left, cap);
-  let sent = 0, failed = 0, already = 0, more = false;
-  for (const r of recipients) {
-    const was = before ? before.get(r.email.toLowerCase()) : undefined;
-    if (was) { already++; continue; }
+  let sent = 0, failed = 0, already = 0, more = false, again = 0, inARow = 0, gap = 0, stopped = false;
+  // builder item 938: those the service refused for a moment go last, so they never hold up the rest
+  for (const r of [...recipients.filter((x) => !missed(x)), ...recipients.filter(missed)]) {
+    const was = had(r), late = missed(r);
+    if (was && !late) { already++; continue; }
     // PR 707 review M1: a run always gets to at least one person, so an update never goes back in the queue
     // having sent nobody (it could, for ever, when reading its people took the whole run)
-    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed > 0) { more = true; break; }
-    const c = await claim(b.id, b.site_id, r.email);
-    if (c === 'duplicate') { already++; continue; }   // send-once guard: already mailed
+    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed + again > 0) { more = true; break; }
+    if (inARow >= MISSED_IN_A_ROW) { more = true; break; }
+    const c: Claim = late ? { id: late.id } : await claim(b.id, b.site_id, r.email);
+    // send-once guard: already mailed. With the log unread it may be somebody still waiting for it (builder item 938):
+    // the update stays in the queue, and a run that can read the log says which
+    if (c === 'duplicate') { already++; if (!before && !deps.claimFn) more = stopped = true; continue; }
     // PR 707 review S2: a claim that errors (a database blip) leaves the person for the next run, never
     // dropped with the update marked sent; nobody was claimed, so nobody can get it twice
-    if (c === 'error') { more = true; break; }
+    if (c === 'error') { more = stopped = true; break; }
     const tokens: MergeTokens = { firstName: r.firstName, businessName, bookingUrl: extras.bookingUrl };
     // Item 69: the open counter — a 1×1 image naming this send's row (lib/email_engagement.ts).
     const pixel = typeof c === 'object' ? openPixelTag(await (deps.pixelFn || openPixelUrl)(c.id).catch(() => '')) : '';
@@ -553,15 +582,24 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
     // R1: pass the broadcast's own site so a recipient's REPLY lands on that
     // site's inbound address (<siteId>@<inbound-domain>) → /email/inbound.
     // Sales item 78: an update comes from the business that wrote it (its name as the sender, its footer)
-    const ok = await send(r.email, renderSubject(b.subject, tokens), buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand?.accent }) + pixel, brand, { siteId: b.site_id, asBusiness: true });
-    if (ok) sent++;
-    else { failed++; await markFailed(b.id, r.email).catch(() => {}); }
+    const line = typeof c === 'object' ? c.id : '', result: SendResult = {};
+    const go = async () => { if (gap) await pause(gap); return await send(r.email, renderSubject(b.subject, tokens), buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand?.accent }) + pixel, brand, { siteId: b.site_id, asBusiness: true, result, ...(line ? { key: `update-${line}` } : {}) }); };
+    let ok = await go();
+    // builder item 938: "slow down": ask once more in a second, and leave a little time between the rest
+    if (!ok && line && result.status === 429) { await pause(1000); gap = 500; ok = await go(); }
+    if (ok) { sent++; inARow = 0; if (late) await markLine(line, { status: 'sent', reason: '' }); continue; }
+    const tries = (late?.tries || 0) + 1;
+    if (line && result.why && result.why !== 'suppressed' && !(await import('./email_outbox.ts')).refusedForGood(result.status || 0) && tries < MISSED_TRIES
+      && await markLine(line, { status: 'failed', reason: `again:${tries}` })) { again++; inARow++; continue; }
+    failed++; await markFailed(b.id, r.email).catch(() => {});
   }
   void recordSkipped;   // audit hook (skipped count is authoritative for the summary)
   // the whole update's figures, earlier runs included (an address that failed before counts as failed)
   let sentBefore = 0, failedBefore = 0;
   if (before) for (const r of recipients) { const was = before.get(r.email.toLowerCase()); if (was === 'sent') sentBefore++; else if (was === 'failed') failedBefore++; }
-  return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
+  // how far it got, for the row of one going back in the queue (builder item 938); not when who had it couldn't be read
+  const so_far = before ? { recipient_count: recipients.length, sent_count: sent + sentBefore, failed_count: failed + failedBefore, skipped_count: suppressed } : null;
+  return { so_far, sent, failed, already, skipped: suppressed, recipients: recipients.length, more: more || again > 0, again: stopped ? 0 : again, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
 }
 
 /** The address an update ends with. Builder item 905: "none" is always asked again, so an address saved
@@ -630,7 +668,7 @@ export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = 
   const now = () => new Date().toISOString();
   try {
     const res = await dispatchBroadcast(b, { deadlineMs: Date.now() + SEND_RUN_MS, ...deps });
-    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now() }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
+    if (res.more) { await setBroadcast(b, { status: 'scheduled', scheduled_at: b.scheduled_at || now(), ...res.so_far }); return { outcome: 'more', sent: res.sent, failed: res.failed }; }
     const done = await setBroadcast(b, { status: 'sent', sent_at: now(), recipient_count: res.recipients, sent_count: res.sent_total, skipped_count: res.skipped, failed_count: res.failed_total });
     if (!done) console.error(`[broadcast] ${b.id} went out but "sent" didn't save; the next run puts it right`);
     return { outcome: 'sent', sent: res.sent, failed: res.failed };

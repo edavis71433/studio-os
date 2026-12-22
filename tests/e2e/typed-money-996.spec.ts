@@ -336,7 +336,7 @@ test.describe('the pipeline', () => {
     await page.locator('#setupPlan').click();
     const total = page.locator('#pl-total'), dep = page.locator('#pl-depval'), unit = page.locator('#pl-depunit'), view = page.locator('#pl-preview'), go = page.locator('#pl-create');
     await expect(total).toHaveValue('6000');
-    for (const [box, typed, words] of [[total, '5000 or 6000', SAY], [dep, 'half', 'Write one percent from 0 to 100, like 10 or 7.25.']] as const) {
+    for (const [box, typed, words] of [[total, '5000 or 6000', 'Write one amount, like 60 or 1,200, or leave it empty to split $6,000.'], [dep, 'half', 'Write one percent from 0 to 100, like 10 or 7.25.']] as const) {
       const was = await box.inputValue();
       await box.fill(typed);
       await press(page, go);

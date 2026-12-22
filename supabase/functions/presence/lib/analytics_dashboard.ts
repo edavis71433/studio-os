@@ -7,6 +7,7 @@
 // The stage ladder itself stays in lib/sales_lifecycle.ts (summarizePipeline)
 // — this file never re-invents stage math.
 
+
 const DAY = 86_400_000;
 export const DASH_WEEKS = 12;                 // both line charts: weekly, last 12 weeks
 
@@ -191,25 +192,8 @@ export function invoiceBuckets(invoices: InvoiceRowForDash[], todayIsoDate: stri
   return out;
 }
 
-// ── recent wins (last 90 days, newest first, ≤6) ──
-export interface DealRowForWins { id?: string | null; title?: string | null; stage?: string | null; expected_value_cents?: number | null; converted_client_id?: string | null; converted_at?: string | null; updated_at?: string | null; }
-/** Won = converted OR stage 'won' (mirrors lib/sales_lifecycle.ts summaryIsWon);
- *  closed-at = its newest move into Won when known (`closedAt`, lib/deal_closes.ts, bug
- *  hunt H1), else converted_at, else updated_at (its last move, which any edit moves). */
-export function recentWins(deals: DealRowForWins[], nowMs: number, windowDays = 90, max = 6, closedAt: Record<string, string> = {}): Array<{ title: string; value_cents: number; closed_at: string }> {
-  const start = nowMs - windowDays * DAY;
-  const wins: Array<{ title: string; value_cents: number; closed_at: string; ms: number }> = [];
-  for (const d of deals || []) {
-    if (!d || typeof d !== 'object') continue;
-    const won = !!d.converted_client_id || !!d.converted_at || d.stage === 'won' || d.stage === 'converted';
-    if (!won) continue;
-    const at = String(closedAt[String(d.id || '')] || d.converted_at || d.updated_at || '');
-    const ms = Date.parse(at);
-    if (!Number.isFinite(ms) || ms < start || ms > nowMs + DAY) continue;
-    wins.push({ title: String(d.title || 'Deal'), value_cents: Math.max(0, Math.trunc(Number(d.expected_value_cents) || 0)), closed_at: at, ms });
-  }
-  return wins.sort((a, b) => b.ms - a.ms).slice(0, max).map(({ title, value_cents, closed_at }) => ({ title, value_cents, closed_at }));
-}
+// recent wins: lib/deal_closes.ts, beside the day a deal was won
+export { recentWins } from './deal_closes.ts';
 
 /** Age of the oldest open item in whole days (0 = today). Null when none. */
 export function oldestAgeDays(createdAts: Array<string | null | undefined>, nowMs: number): number | null {

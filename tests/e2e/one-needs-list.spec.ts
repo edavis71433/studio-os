@@ -36,7 +36,7 @@ const HOME_API = {
   '/agency/portfolio': { data: [] },
   '/agency/kits': { data: [] },
   '/studio/customers': { data: [] },
-  '/sales/summary': { data: { total: 1, open: { count: 0, value_cents: 0 }, won_month: { count: 1, value_cents: 195000 }, win_rate: { pct: 100, won: 1, lost: 0 }, by_stage: [], ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
+  '/sales/summary': { data: { total: 1, open: { count: 0, value_cents: 0 }, won_month: { count: 1, value_cents: 195000 }, recent_wins: [{ id: 'd9', title: 'Willow Day Spa', value_cents: 195000, closed_at: new Date(Date.now() - 3 * 86400000).toISOString() }], win_rate: { pct: 100, won: 1, lost: 0 }, by_stage: [], ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
   '/sales/deals': { data: [
     { id: 'd9', title: 'Willow Day Spa', stage: 'won', expected_value_cents: 195000, converted_client_id: null, updated_at: new Date(Date.now() - 3 * 86400000).toISOString() },
     { id: 'd8', title: 'An old win', stage: 'won', expected_value_cents: 50000, converted_client_id: 'c8', updated_at: '2025-01-01T00:00:00Z' },
@@ -128,7 +128,7 @@ test.describe('item 23 — one Home for a studio', () => {
     await page.goto('/agency.html');
     const wins = page.locator('#recent-wins');
     await expect(wins).toBeVisible();
-    await expect(wins.locator('a')).toHaveCount(1);                  // the 2025 win is past the window
+    await expect(wins.locator('a')).toHaveCount(1);
     await expect(wins.locator('a').first()).toContainText('Willow Day Spa');
     await expect(wins.locator('a').first()).toHaveAttribute('href', '/pipeline.html?deal=d9');
     const ask = page.locator('#askSec');

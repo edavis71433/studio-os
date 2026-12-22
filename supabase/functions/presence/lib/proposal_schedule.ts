@@ -129,6 +129,13 @@ export function stagesAfterSigning(parts: SchedulePart[], totalCents: number, si
   });
   return out;
 }
+/** Is this invoice a part of a payment plan? `all`: every invoice on its deal. No column says so, but the parts signing makes
+ *  are made by 'payment-plan'; the parts of one plan are saved in one go, so they share their moment; and a part goes by
+ *  itself, or has the name a plan gives it (its first part is the agreement's deposit, made alone). Pure. */
+export function isPlanPart(inv: { id?: unknown; created_by?: unknown; created_at?: unknown; send_on_due?: unknown; title?: unknown }, all: Array<{ id?: unknown; created_at?: unknown }>): boolean {
+  return inv.created_by === 'payment-plan' || inv.send_on_due === true || /^Part \d+ of \d+\b/.test(String(inv.title || ''))
+    || (!!inv.created_at && all.some((o) => String(o.id) !== String(inv.id) && String(o.created_at) === String(inv.created_at)));
+}
 /** The first part's amount when it is paid at signing (the deposit), else null. Pure. */
 export function signingPart(parts: SchedulePart[] | null | undefined, totalCents: number): { amount_cents: number; label: string } | null {
   if (!parts || !parts.length || parts[0].when !== 'sign') return null;

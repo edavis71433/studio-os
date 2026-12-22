@@ -1101,6 +1101,7 @@ async function renderSummary(gen){
   const plur=(n,w)=>n+' '+w+(n===1?'':'s');
   const open=s.open||{count:0,value_cents:0}, wm=s.won_month||{count:0,value_cents:0}, wr=s.win_rate||{pct:null,won:0,lost:0};
   SUM_COUNTS={total:Number(s.total)||0,open:Number(open.count)||0,lost:Number(wr.lost)||0};WON_FAILED=false;paintBoardOutcomes();   // item 121: the board's Won and Not a fit counts
+  if(s.won_month===null){WON_MONTH=null;WON_FAILED=true;const wv=$('wonV');if(wv)wv.textContent='—';}   // the server couldn't read when deals were won
   if(s.won_month){WON_MONTH=wm;const wc=$('wonCol');if(wc){wc.innerHTML=wonColInner();const sw=$('seeWon');if(sw)sw.addEventListener('click',()=>{FILTER='won';history.replaceState(null,'',listUrl());renderFilters();setView('list');});}}   // item 30: the Won column says the tile's number
   // visual refresh: four icon tiles (Open · Won this month · Win rate ·
   // Outstanding) in place of the one-line strip; the per-stage cells follow.
@@ -1115,7 +1116,7 @@ async function renderSummary(gen){
   const expSub=ex?`<span class="exp-sub"><span class="exp-sep"> · </span>${money(ex.value_cents)||'$0'} expected</span>`:'';
   const openT=open.count?tile('Open',money(open.value_cents)||'$0',`<span class="across">across ${plur(open.count,'deal')}</span>`+expSub,'open','','',ex?'has-exp':''):tile('Open','$0','nothing open right now','open','');   // item 173: the strip shows only when there are deals, so "yet" read wrong when all are closed
   const expT=ex?tile('Expected',money(ex.value_cents)||'$0','at each stage’s chance','rate','info','','st-exp'):'';
-  const wonT=wm.count?tile('Won this month',money(wm.value_cents)||'$0',plur(wm.count,'deal'),'won','good'):tile('Won this month','—','none yet','won','good');
+  const wonT=s.won_month===null?tile('Won this month','—','couldn’t be counted just now','won',''):wm.count?tile('Won this month',money(wm.value_cents)||'$0',plur(wm.count,'deal'),'won','good'):tile('Won this month','—','none yet','won','good');
   const winT=(wr.pct===null||wr.pct===undefined)?tile('Win rate','—','nothing won or ruled out yet','rate','info')
     :tile('Win rate',wr.pct+'%',`${wr.won} of ${wr.won+wr.lost}${(wr.window_days||0)>=3650?', all time':`, last ${wr.window_days||90} days`}`,'rate','info');
   STAGE_CHANCE={};(s.by_stage||[]).forEach(b=>{if(b&&b.stage&&b.chance!=null&&isFinite(Number(b.chance)))STAGE_CHANCE[b.stage]=Number(b.chance);});paintChances();
@@ -1258,7 +1259,7 @@ function wireInvoiceActions(root,refresh){
   root.querySelectorAll('[data-remind-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.remindInv+'/remind?today='+encodeURIComponent(new Date().toISOString().slice(0,10)),'POST',{});toast('Reminder emailed to '+((r.data&&r.data.to_first)||'the client')+'.');}catch(e){toast(nice(e),true);}b.disabled=false;});
   // sales item 162: change an unpaid invoice (title, due date, note; the amount while nothing was paid toward it); the number is kept
   root.querySelectorAll('[data-edit-inv]').forEach(b=>b.onclick=()=>{const v=JSON.parse(b.dataset.editInv);const host=b.closest('.lr')||b.parentElement;const old=document.getElementById('invEdit');if(old)old.remove();const f=document.createElement('div');f.id='invEdit';f.className='mut';f.style.margin='8px 0';host.insertAdjacentElement('afterend',f);
-    miniForm(f,[{name:'title',label:'Title',value:v.title||''},...(v.locked?[]:[{name:'amount',label:'Amount (USD)',type:'money',how:{need:'Enter the amount.',least:50},value:(v.amount_cents/100).toFixed(2)}]),{name:'due',label:'Due (blank = on receipt)',type:'date',value:v.due_date||''},{name:'note',label:'Note on the invoice (optional)',value:v.description||''}],async(x)=>{const body={title:x.title,due_date:x.due||null,description:x.note||'',resend:true};if(!v.locked)body.amount_cents=x.amount;const r=await api('/sales/invoices/'+v.id,'PATCH',body);let m=r.changed?'Changed '+(v.number?invNo(v.number):'the invoice')+': '+(r.words||[]).join('; ')+'.'+(r.resent?' Sent again as corrected.':''):'Nothing changed.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send to make one.';toast(m,r.fresh_link===false);refresh();},{saveLabel:'Save changes'});});
+    miniForm(f,[{name:'title',label:'Title',value:v.title||''},...(v.locked?[]:[{name:'amount',label:'Amount (USD)',type:'money',how:{need:'Enter the amount.',least:50},value:(v.amount_cents/100).toFixed(2)}]),{name:'due',label:'Due (blank = on receipt)',type:'date',value:v.due_date||''},{name:'note',label:'Note on the invoice (optional)',value:v.description||''}],async(x)=>{const body={title:x.title,due_date:x.due||null,description:x.note||'',resend:true,opened:{title:v.title||'',amount_cents:v.amount_cents}};if(!v.locked)body.amount_cents=x.amount;let r;try{r=await api('/sales/invoices/'+v.id,'PATCH',body);}catch(e){const n=e.body&&e.body.now;if(n)b.dataset.editInv=JSON.stringify({...v,title:n.title,amount_cents:n.amount_cents});throw e;}let m=r.changed?'Changed '+(v.number?invNo(v.number):'the invoice')+': '+(r.words||[]).join('; ')+'.'+(r.resent?' Sent again as corrected.':''):'Nothing changed.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send to make one.';toast(m,r.fresh_link===false);refresh();},{saveLabel:'Save changes'});});
   // Void an invoice raised in error — the only exit an unpaid invoice has other
   // than being paid. The button is only rendered on a NOT-paid row, and the
   // server refuses a paid one anyway (409): the UI mirrors the rule, it doesn't
@@ -2848,7 +2849,7 @@ async function openDeal(id,opts){
       const signed=k.status==='signed';
       const held=conHeld(k);   // sales item 269
       const chip=signed?`<span class="stage won">Signed ✓</span>`:k.status==='sent'?`<span class="stage">Sent — awaiting signature</span>`:k.status==='voided'?`<span class="stage lost">Withdrawn</span>`:held==='agreement_before_choice'?`<span class="stage lost">Out of date: make it again from their choice</span>`:`<span class="stage lost">Draft — not sent yet</span>`;   // sales item 181
-      const meta=signed&&k.signer_name?` — signed by ${esc(k.signer_name)}${k.countersigned_name?' and by '+esc(k.countersigned_name)+' for you':''}${k.signed_at?(' on '+esc(new Date(k.signed_at).toLocaleDateString())):''}`:'';   // sales item 88: both signatures
+      const meta=signed&&k.signer_name?` — signed by ${esc(k.signer_name)}${k.countersigned_name?' and by '+esc(k.countersigned_name)+' for you':''}${k.signed_at?(' on '+esc(k.signed_words||evtDate(k.signed_at))):''}`:'';   // sales item 88: both signatures
       const act=k.status==='draft'?(held==='choose_first'?`<span class="mut" data-con-wait="${k.id}">Written before they chose, so it waits. You’ll make it again after they accept.</span> `:held==='agreement_before_choice'?`<button class="${fillIf(BILL_PRIMARY==='con:'+k.id)}" data-needs="delete" data-remake-con="${k.id}">Make it again</button> `:SEND_BOTH?'':`<button class="${fillIf(BILL_PRIMARY==='con:'+k.id)}" data-send-contract="${k.id}">Send${forWhom} for signature →</button> `):k.status==='sent'?`<button class="btn ghost" data-link-contract="${k.id}">Copy signing link</button> <button class="btn ghost" data-needs="delete" data-withdraw-con="${k.id}" title="Take it back to change it: the client’s link says you’re updating it and it can’t be signed">Take it back</button> `:'';
       const docBtn=`<button class="btn ghost" data-doc-con="${k.id}" title="Open a branded, printable copy (save as PDF)">${signed?'View / print signed copy':'View / print'}</button>`;
       // Same rule as the proposal, and it matters more here: sent means someone
@@ -2918,7 +2919,7 @@ async function openDeal(id,opts){
     const moneyKv=[
       paidC?kv(IK.money,`Paid ${money(paidC)}${paidInv.length===1?(paidInv[0].purpose==='deposit'?' · deposit':' · invoice'):' · '+paidInv.length+' invoices'}${lastPaid?', '+esc(evtDate(lastPaid.paid_at)):''}`):kv(IK.money,'Nothing paid yet',true),
       openC?kv(IK.clock,`Outstanding ${money(openC)} · ${openInv.length===1?(openInv[0].purpose==='deposit'?'deposit':'invoice'):openInv.length+' invoices'}${openInv.every(v=>!v.stripe_url)?', not sent yet':openInv[0].due_date?', due '+esc(evtDate(openInv[0].due_date)):', due now'}${procC?` · ${money(procC)} processing`:''}`):procC?kv(IK.clock,`${money(procC)} processing — payment on its way`):kv(IK.clock,'Nothing outstanding',true),
-      signedK?kv(IK.check,`Agreement signed${signedK.signed_at?' '+esc(evtDate(signedK.signed_at)):''}`):sentK?kv(IK.check,'Agreement out — awaiting signature'):draftContract?kv(IK.check,'Agreement drafted, not sent',true):kv(IK.check,'No agreement yet',true),
+      signedK?kv(IK.check,`Agreement signed${signedK.signed_at?' '+esc(ddsDate.short(signedK.signed_on||signedK.signed_at)):''}`):sentK?kv(IK.check,'Agreement out — awaiting signature'):draftContract?kv(IK.check,'Agreement drafted, not sent',true):kv(IK.check,'No agreement yet',true),
       accP?kv(IK.doc,'Proposal accepted'):sentP?kv(IK.doc,'Proposal sent — awaiting their answer'):draftP?kv(IK.doc,'Proposal drafted, not sent',true):wdP?kv(IK.doc,'Proposal withdrawn',true):kv(IK.doc,'No proposal yet',true),
     ];
     if(openDsp.length){const due=openDsp.map(r=>r.due_by).filter(Boolean).sort()[0];moneyKv.splice(1,0,kv(IK.clock,`Disputed ${money(openDsp.reduce((a,r)=>a+(r.amount_cents||0),0))}${due?' · answer in Stripe by '+esc(evtDate(due)):''}`));}
@@ -3704,6 +3705,7 @@ async function openDeal(id,opts){
         const r=await api('/sales/deals/'+id+'/invoice','POST',body);
         const label=body.purpose==='deposit'?'Deposit request':'Invoice';
         if(r.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');openDeal(id);return;}   // sales item 278: Save without sending
+        {const old=ddsReplacedSay(r);if(old)toast(old,true);}
         if(r.warning==='link_failed'){toast(r.message||label+' saved, but the payment link didn’t generate — tap Send again.',true);openDeal(id);return;}
         toast(r.double_tap?label+' already sent a moment ago'+(r.url?' — link copied':''):r.emailed?((r.reused?label+' re-sent ('+money(r.amount_cents)+')':label+' sent')+' — emailed to the client')
           :(NO_EMAIL&&r.url?noEmailWhy(label,'payment link')
@@ -3719,19 +3721,13 @@ async function openDeal(id,opts){
         const why=e.status===409&&e.body&&e.body.error;
         // sales item 343: money went back on this deal (a refund, a lost dispute): said, then billed only on a yes
         if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:e.body.amount_cents});formAgain();return;}
+        if(why==='replace_check'){if(await ddsReplaceAsk(e.body))return sendMoney({...body,expect_cents:e.body.amount_cents});formAgain();return;}   // sales item 398
         if(why==='amount_mismatch'||why==='already_open'){
-          const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
-          $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>
-            <div class="row2"><button class="btn ghost" id="resendOpen">Resend the ${money(open.amount_cents)||'previous'} ${body.purpose==='deposit'?'deposit request':'invoice'}</button>
-            <button class="btn ghost" id="forceNew">${why==='already_open'?(body.send===false?'Save another':'Send another'):'Send another for '+(money(want)||'the new amount')}</button></div>`;
-          $('resendOpen').focus();
-          // both buttons guard the double-click
-          const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};
-          arm('resendOpen',async()=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);$('resendOpen').disabled=false;$('forceNew').disabled=false;}});
-          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:e.body.newest_id||undefined}));   // sales item 380: as crm.html
+          ddsOpenInvoice($('invForm'),{res:e.body,body,cls:'btn ghost',go:'btn',ids:['resendOpen','forceNew'],again:sendMoney,
+            resend:async(open)=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);formAgain();}}});
           return;
         }
-        toast(nice(e),true); if(why==='amount_changed'){openDeal(id);return;}   // the form's number is old: open it again on today's
+        toast(nice(e),true); if(why==='amount_changed'||(why==='conflict'&&body.replace_id)){openDeal(id);return;}   // the form's number is old: open it again on today's
         formAgain();
       }
     }
@@ -3787,7 +3783,7 @@ async function openDeal(id,opts){
       const later=host.querySelector('[data-rec-later]');later.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;later.disabled=true;try{await api('/sales/deals/'+id+'/recurring','POST',{...recBody(v),start:false});toast('Recurring invoice saved, not started. Nothing goes out until you press Start on it.');openDeal(id);}catch(e){toast(nice(e),true);later.disabled=false;}};
       const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!recCheck(v))return;
         go.disabled=true;try{const r=await api('/sales/deals/'+id+'/recurring','POST',recBody(v));const x=r.data||{};const out=x.sent&&x.sent.result;
-          toast(out==='sent'?('Recurring invoice started — the first one just went out'+(x.sent.emailed&&c&&c.name?' to '+c.name:'')):out==='paused'?'Recurring invoice started, but it paused itself — the deal says why.':out?'Recurring invoice started — the first one goes out in a few minutes.':('Recurring invoice started — the first one goes out '+niceDay(v.on)+'.'));openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
+          toast(out==='sent'?('Recurring invoice started — the first one just went out'+(x.sent.emailed&&c&&c.name?' to '+c.name:'')):out==='paused'?'Recurring invoice started, but it paused itself — the deal says why.':out?'Recurring invoice started — the first one goes out later today.':('Recurring invoice started — the first one goes out '+niceDay(v.on)+'.'));openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};};
     $('detailInner').querySelectorAll('[data-rec-change]').forEach(b=>b.onclick=()=>{const s=RECS.find(x=>x.id===b.dataset.recChange);const host=$('recForm-'+b.dataset.recChange);if(!s||!host)return;host.innerHTML=recFields(s);host.querySelector('[data-rec-cancel]').onclick=()=>host.innerHTML='';
       const go=host.querySelector('[data-rec-go]');go.onclick=async()=>{const v=recValues(host);if(!recAmt(v))return;const body={};if(v.title&&v.title!==s.title)body.title=v.title;if(v.cents!==s.amount_cents)body.amount_cents=v.cents;if(v.on&&v.on!==s.next_on)body.next_on=v.on;const t=v.times?Number(v.times):null;if(t!==(s.times||null))body.times=t;if(v.taxed!==!!s.taxed)body.taxed=v.taxed;
         if(!Object.keys(body).length){toast('Nothing changed.');host.innerHTML='';return;}go.disabled=true;try{await api('/sales/recurring/'+s.id,'PATCH',body);toast('Recurring invoice changed — it applies from the next one.');openDeal(id);}catch(e){toast(nice(e),true);go.disabled=false;}};});
@@ -3832,7 +3828,7 @@ async function openDeal(id,opts){
         return [{label:'Deposit',amount_cents:dep,due_date:spec.deposit_due||null,purpose:'deposit'},{label:'Balance',amount_cents:totalCents-dep,due_date:spec.balance_due||null,purpose:'service'}];
       };
       host.innerHTML='<div style="margin-top:8px">'
-        +'<label class="mut" for="pl-total" style="display:block">Total to schedule ($)</label><div class="row2" style="margin-bottom:8px"><input type="text" inputmode="decimal" autocomplete="off" id="pl-total" value="'+(startCents?(startCents%100?(startCents/100).toFixed(2):startCents/100):'')+'" style="max-width:140px" aria-describedby="pl-total-why"><span class="mut" id="pl-total-why">'+esc(totalWhy())+'</span></div>'
+        +'<label class="mut" for="pl-total" style="display:block">Total to schedule ($)</label><div class="row2" style="margin-bottom:8px"><input type="text" inputmode="decimal" autocomplete="off" id="pl-total" value="'+(startCents?(startCents%100?(startCents/100).toFixed(2):startCents/100):'')+'" placeholder="'+(startCents?(startCents/100).toFixed(2):'')+'" style="max-width:140px" aria-describedby="pl-total-why"><span class="mut" id="pl-total-why">'+esc(totalWhy())+'</span></div>'
         +'<div class="row2"><label><input type="radio" name="plkind" value="db" checked> Deposit + balance</label><label><input type="radio" name="plkind" value="inst"> Installments</label></div>'
         +'<div id="pl-db" style="margin-top:8px"><label class="mut">Deposit</label><div class="row2"><input type="text" inputmode="decimal" autocomplete="off" id="pl-depval" aria-label="Deposit" value="50" style="max-width:120px"><select id="pl-depunit" aria-label="Deposit as"><option value="percent">% of total</option><option value="fixed">$ amount</option></select></div><label class="mut" style="display:block;margin-top:8px">Balance due (optional)</label><input type="date" id="pl-baldue"></div>'
         +'<div id="pl-inst" style="margin-top:8px;display:none"><label class="mut">Number of payments</label><br><input type="number" id="pl-count" min="2" max="12" value="3" style="max-width:90px"><label class="mut" style="display:block;margin-top:8px">First payment due</label><input type="date" id="pl-firstdue"><label class="mut" style="display:block;margin-top:8px">Then every (days)</label><br><input type="number" id="pl-every" min="0" value="30" style="max-width:90px"></div>'
@@ -3849,9 +3845,11 @@ async function openDeal(id,opts){
       const toggle=()=>{const inst=host.querySelector('input[name=plkind]:checked').value==='inst';$('pl-db').style.display=inst?'none':'';$('pl-inst').style.display=inst?'':'none';doPreview();};
       host.querySelectorAll('input[name=plkind]').forEach(r=>r.onchange=toggle);
       ['pl-depval','pl-depunit','pl-baldue','pl-count','pl-firstdue','pl-every'].forEach(idn=>{const el=$(idn);if(el)el.oninput=doPreview;});
-      $('pl-total').oninput=()=>{totalCents=ddsAmount.soFar($('pl-total'))||0;$('pl-total-why').textContent=totalWhy();doPreview();};
+      // sales item 349: an emptied total goes back to the price they accepted (or the deal's value), as the line beside it says
+      const TOT={...(startCents>=50?{none:'to split '+money(startCents)}:{need:'Type the total first.'}),least:50,within:'.row2'};
+      $('pl-total').oninput=()=>{const t=ddsAmount.soFar($('pl-total'));totalCents=t===null?startCents:t;$('pl-total-why').textContent=totalWhy();doPreview();};
       doPreview();
-      $('pl-create').onclick=async()=>{if(!ddsAmount.all([[$('pl-total'),{need:'Type the total first.',least:50,within:'.row2'}],...(host.querySelector('input[name=plkind]:checked').value==='db'?[[$('pl-depval'),DEP()]]:[])]))return;const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
+      $('pl-create').onclick=async()=>{if(!ddsAmount.all([[$('pl-total'),TOT],...(host.querySelector('input[name=plkind]:checked').value==='db'?[[$('pl-depval'),DEP()]]:[])]))return;const stages=doPreview();if(!stages.length){toast('Add plan details first.',true);return;}$('pl-create').disabled=true;try{const r=await api('/sales/deals/'+id+'/schedule','POST',{total_cents:totalCents,stages,send_on_date:!!($('pl-auto')&&$('pl-auto').checked),send_first:!($('pl-first')&&!$('pl-first').checked)});toast('Payment plan created'+(($('pl-first')&&!$('pl-first').checked)?' — nothing was sent; send the first payment when you’re ready':(r.data&&r.data.emailed)?' — the deposit was emailed to the client':((r.data&&r.data.linked)?' — deposit link ready to send':'')));openDeal(id);}catch(e){toast(nice(e),true);$('pl-create').disabled=false;}};
     };
     // the record's "Payment schedule" link lands on #schedule (studio audit change 12): open the builder straight away, once
     if(WANT_SCHEDULE){WANT_SCHEDULE=false;if(setupPlanBtn)setupPlanBtn.click();}   // the replaceState above already dropped the hash

@@ -701,13 +701,15 @@ function editTaxSay(x){const p=$('editTax');p.hidden=!x;p.textContent=x?`Tax (${
 // down the wrong road (Waive is one), so it rides along as it is, and the form says where it comes off
 const feeKept=()=>EDITING&&EDITING.feeLine?Number(EDITING.feeLine.amount_cents)||0:0;
 function openEdit(i,back){
-  EDITING={i,back};
+  EDITING={i,back,opened:{title:i.title||'',amount_cents:Number(i.amount_cents)||0,lines:i.lines||null}};   // sales item 405: what the form opened with
   const parts=partsOf(i).reduce((a,p)=>a+(Number(p.amount_cents)||0),0);
   $('editWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))].filter(Boolean).join(' · ');
   $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;ddsAmount.beside($('editAmt'),'');
   // builder item 839: its own rate when it has tax, else the one in Settings; with a rate, one amount opens as one line to tick
-  const rate=ddsTax.own(i.lines)?0:ddsTax.rateOf(i.lines)||Number(DATA&&DATA.tax_rate)||0;EDITING.tax=parts>0?0:rate;EDITING.one=!(Array.isArray(i.lines)&&i.lines.length>1);
-  const all=Array.isArray(i.lines)&&i.lines.length>1?i.lines:EDITING.tax?[{label:i.title||'Invoice',qty:1,amount_cents:Number(i.amount_cents)||0}]:null, fee=Number(i.late_fee_cents)||0;
+  const rate=ddsTax.own(i.lines)?0:ddsTax.rateOf(i.lines)||Number(DATA&&DATA.tax_rate)||0;EDITING.tax=parts>0?0:rate;
+  // lines that don't add up to the amount never open (as in crm.html editForm): their sum would be saved as the amount
+  const its=Array.isArray(i.lines)?i.lines:[];EDITING.off=its.length>0&&!(parts>0)&&its.reduce((n,l)=>n+(Number(l.amount_cents)||0),0)!==Number(i.amount_cents);const had=EDITING.off?[]:its;EDITING.kept=had.length===1;EDITING.one=!had.length||(EDITING.kept&&had[0].label===i.title);   // sales item 392: one line is a line
+  const all=had.length?had:EDITING.tax?[{label:i.title||'Invoice',qty:1,amount_cents:Number(i.amount_cents)||0}]:null, fee=Number(i.late_fee_cents)||0;
   EDITING.feeLine=all&&fee>0?all.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
   const lines=all?ddsTax.bare(EDITING.feeLine?all.filter(l=>l!==EDITING.feeLine):all):null;
   $('editLinesWrap').hidden=!lines||parts>0;
@@ -732,16 +734,17 @@ $('editForm').addEventListener('submit',async(e)=>{
   e.preventDefault();if(!EDITING)return;
   const err=(m)=>{const x=$('editErr');x.textContent=m;x.hidden=false;};
   const i=EDITING.i;
-  const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
+  const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked,opened:EDITING.opened};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
-    if(!$('editLinesWrap').hidden){if(!ddsAmount.lines(document.querySelectorAll('#editLines .el-amt'),LINE,EDITING.feeLine))return;body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1){const w=ddsTax.one(body.title,i.title,body.lines[0].label);if(w===null)return err(ddsTax.ONE_LINE);body.title=w;if(!t)body.lines=null;}}
-    else{const cents=ddsAmount.read($('editAmt'),{need:'Enter the amount.',least:1});if(cents===undefined)return;body.amount_cents=cents;}
+    if(!$('editLinesWrap').hidden){if(!ddsAmount.lines(document.querySelectorAll('#editLines .el-amt'),LINE,EDITING.feeLine))return;body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1){const l=body.lines[0],w=ddsTax.one(body.title,i.title,l.label);if(w===null)return err(ddsTax.ONE_LINE);body.title=l.label=w;if(!t&&!EDITING.kept&&l.qty===1)body.lines=null;}}
+    else{const cents=ddsAmount.read($('editAmt'),{need:'Enter the amount.',least:1});if(cents===undefined)return;body.amount_cents=cents;if(EDITING.off)body.lines=null;}
+    if(EDITING.off&&!body.lines&&body.amount_cents===Number(i.amount_cents)){delete body.lines;delete body.amount_cents;}
   }
   const go=$('editGo');go.disabled=true;
   const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'?today='+ymd(),'PATCH',body);
   go.disabled=false;
-  if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save. Nothing changed. Try again.');
+  if(!r.ok){if(r.body&&r.body.now)Object.assign(i,r.body.now);return err((r.body&&r.body.message)||'That didn’t save. Nothing changed. Try again.');}
   $('editDlg').close();
   const b=r.body||{};
   if(!b.changed){toast('Nothing changed.');return;}

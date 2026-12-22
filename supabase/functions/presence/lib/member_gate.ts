@@ -24,6 +24,8 @@ export function reviewerAllowed(route: string, method: string): boolean {
   return false;
 }
 
+export const ROLE_REFUSED = 'Your role on this site doesn’t include that — ask the account owner.';
+
 /** A member's write gets what their role allows, or a 403 that says so. A write
  *  on no list is refused. Marks the seat cleared for a content write, which is what
  *  lets siteDb send it: a write contentWriteNeeds doesn't recognise is never cleared,
@@ -34,7 +36,7 @@ export async function memberWriteGate(req: Request, route: string, method: strin
   const needs = content ?? memberWriteNeeds(route, method);
   // builder item 220: the seat, not the role alone, says whether a Designer publishes (item 495: or a Developer)
   if (needs === 'publish' && websiteOnly(member.role) && !seatCan(member, 'publish')) return json({ error: 'forbidden', message: 'Your changes are saved in the draft. The owner or the studio publishes them.' }, 403, cors);
-  if (needs !== 'open' && (!needs || !seatCan(member, needs))) return json({ error: 'forbidden', message: 'Your role on this site doesn’t include that — ask the account owner.' }, 403, cors);
+  if (needs !== 'open' && (!needs || !seatCan(member, needs))) return json({ error: 'forbidden', message: ROLE_REFUSED }, 403, cors);
   member.cleared = !!content;
   return null;
 }

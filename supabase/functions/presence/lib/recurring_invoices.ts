@@ -239,6 +239,10 @@ export function pauseNoticeCopy(reason: PauseReason, dealTitle: string): { headl
       : 'Stripe isn’t connected, so the invoice couldn’t go out.';
   return { headline: `Recurring invoice paused — ${t}`, body: `${why} ${fix}` };
 }
+/** The Needs-you notice when its payment link can't be made, or can't be saved, for the second time. */
+export function noLinkCopy(invoiceTitle: string, who: string): { headline: string; body: string } {
+  return { headline: `${clean(invoiceTitle, 120)} hasn’t gone out to ${clean(who, 120) || 'the client'}`, body: 'Its payment link couldn’t be made, so nothing was sent. It’s tried again every hour. To send it now, open the deal and press Send on the invoice.' };
+}
 /** The Updates line three days before one goes out. */
 export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean }): { headline: string; body: string } {
   const on = dayLabel(o.on).replace(/, \d{4}$/, '');

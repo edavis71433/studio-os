@@ -351,7 +351,10 @@ async function load(after){
 // Whole amounts read "$4,800", the rest "$4,800.50" (the studio's own pages use the same rule)
 const money=(c)=>{const v=(Number(c)||0)/100;return '$'+v.toLocaleString('en-US',Number.isInteger(v)?{maximumFractionDigits:0}:{minimumFractionDigits:2,maximumFractionDigits:2});};
 const dayOf=(iso)=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
-const momentOf=(iso)=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'});};
+// when it was signed, as the server says it (lib/signed_time.ts): the studio's time with its zone named, the same for every reader.
+// A server from before says nothing of it, so the day alone: never a time without its zone
+const signedOnOf=(c)=>dayOf(c.signed_on?c.signed_on+'T12:00:00':c.signed_at||new Date().toISOString());
+const momentOf=(c,words)=>words||signedOnOf(c);
 const ymdWords=(s)=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||''));return m?new Date(+m[1],+m[2]-1,+m[3]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';};
 const andList=(a)=>a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
 // An agreement's headings are often typed in capitals ("SCOPE OF WORK"); the page shows
@@ -546,16 +549,15 @@ function payHtml(dep,rows,c,paid){
 }
 // Signed: the news with the copy to keep, both signatures, and what's next
 function signedHtml(c,o){
-  const when=c.signed_at||new Date().toISOString();
   const both=!!c.countersigned_name;
   const fresh=o.after&&o.after.kind==='signed';
   const em=c.signer_email||'';
   const sub=fresh?(o.after.copy_emailed?`Your signed copy is on its way to ${em||'your email'}, with the PDF attached.`:'Your signed agreement stays on this page. Keep a copy with the button here.'):'Your signed agreement stays on this page whenever you need it.';
   const keep=c.pdf_url?`<a class="btn-w" id="pdf" href="${esc(c.pdf_url)}">Download the PDF</a>`:`<button class="btn-w" type="button" data-print>Print / save a copy</button>`;
-  const banner=`<div class="banner"><span class="bc" aria-hidden="true">✓</span><div><h2 class="bt">${both?'Signed by both of you':'Signed'} on ${esc(dayOf(when))}</h2><p class="bs">${esc(sub)}</p></div>${keep}</div>`;
+  const banner=`<div class="banner"><span class="bc" aria-hidden="true">✓</span><div><h2 class="bt">${both?'Signed by both of you':'Signed'} on ${esc(signedOnOf(c))}</h2><p class="bs">${esc(sub)}</p></div>${keep}</div>`;
   const them=forWhom(o.client);
-  const you=`<div class="sig"><p class="eyebrow">${them?'For '+esc(them):'Your signature'}</p><p class="ink">${esc(c.signer_name||'')}</p><p class="who2">${esc(c.signer_name||'')} · ${esc(momentOf(when))}</p>${em?`<p class="who2">${esc(em)}</p>`:''}</div>`;
-  const studio=both?`<div class="sig"><p class="eyebrow">For ${esc(STUDIO||'the studio')}</p><p class="ink">${esc(c.countersigned_name)}</p><p class="who2">${esc(c.countersigned_name)}${c.countersigned_title?', '+esc(c.countersigned_title):''} · ${esc(momentOf(c.countersigned_at||when))}</p><p class="who2">Countersigned when ${esc(c.signer_name||'you')} signed.</p></div>`:'';
+  const you=`<div class="sig"><p class="eyebrow">${them?'For '+esc(them):'Your signature'}</p><p class="ink">${esc(c.signer_name||'')}</p><p class="who2">${esc(c.signer_name||'')} · ${esc(momentOf(c,c.signed_words))}</p>${em?`<p class="who2">${esc(em)}</p>`:''}</div>`;
+  const studio=both?`<div class="sig"><p class="eyebrow">For ${esc(STUDIO||'the studio')}</p><p class="ink">${esc(c.countersigned_name)}</p><p class="who2">${esc(c.countersigned_name)}${c.countersigned_title?', '+esc(c.countersigned_title):''} · ${esc(momentOf(c,c.countersigned_words||c.signed_words))}</p><p class="who2">Countersigned when ${esc(c.signer_name||'you')} signed.</p></div>`:'';
   const hash=String(c.content_hash||'');
   const fp=hash?`<p class="fp">Fingerprint of the signed text: <span title="${esc(hash)}">${esc(hash.length>14?hash.slice(0,6)+'…'+hash.slice(-4):hash)}</span>. It changes if even one character does.</p>`:'';
   const sigs=`<section class="card sigcard" aria-labelledby="sgT"><h2 class="sec-t" id="sgT">Signatures</h2><div class="sigrow">${you}${studio}</div>${fp}</section>`;
@@ -566,12 +568,11 @@ function signedHtml(c,o){
 function signedDocHtml(c){
   const blocks=agreementBlocks(c.body);
   const t=blocks.find(b=>b.t==='title');
-  const when=c.signed_at||new Date().toISOString();
   const counter=c.countersigned_name?`<div class="kv"><span>Countersigned by</span><span>${esc(c.countersigned_name)}${c.countersigned_title?', '+esc(c.countersigned_title):''}${STUDIO?' for '+esc(STUDIO):''}</span></div>`:'';
-  return `<details class="card done" id="step-sign"><summary>✓ ${esc(c.title||'Your agreement')}, signed ${esc(dayOf(when))}<span class="tog"></span></summary><div class="inner"><p class="eyebrow">${esc(t?t.text:'Agreement')}</p><div class="body agreement">${blocksHtml(blocks)}</div>
+  return `<details class="card done" id="step-sign"><summary>✓ ${esc(c.title||'Your agreement')}, signed ${esc(signedOnOf(c))}<span class="tog"></span></summary><div class="inner"><p class="eyebrow">${esc(t?t.text:'Agreement')}</p><div class="body agreement">${blocksHtml(blocks)}</div>
     <div class="cert"><p class="ct">Signature certificate</p>
       <div class="kv"><span>Signed by</span><span>${esc(c.signer_name||'')}</span></div>${counter}
-      <div class="kv"><span>Signed at</span><span>${esc(momentOf(when))}</span></div>
+      <div class="kv"><span>Signed at</span><span>${esc(momentOf(c,c.signed_words))}</span></div>
       <div class="kv"><span>Document fingerprint</span><span class="mono">${esc(c.content_hash||'')}</span></div>
       <p class="muted">The fingerprint identifies the exact text you signed — it changes if even one character does.</p>
       <div class="row"><button class="ghost" type="button" data-print>Print / save a copy</button></div></div></div></details>`;
@@ -684,7 +685,7 @@ function renderFlow(d,after){
     body=agreementStep(c,{signer:d.studio_signer,client,dep,rows,flow:true})+(p?acceptedHtml(p,T,rows):'');
   }else{
     // ── 3 · Pay, and after ──
-    hero=heroHtml({titleHtml:agreementTitle,meta:[betweenLine(client),c.signed_at?'Signed '+dayOf(c.signed_at):'']});
+    hero=heroHtml({titleHtml:agreementTitle,meta:[betweenLine(client),c.signed_at?'Signed '+signedOnOf(c):'']});
     body=signedHtml(c,{client,dep,rows,after,paid})+signedDocHtml(c)+(p?acceptedHtml(p,T,rows):'');
   }
   paint(hero+stripHtml(steps,note)+pageHtml(body)+footHtml());
@@ -839,19 +840,19 @@ function renderEstimate(e,o){
 // ── An old per-document link: the agreement on its own ──
 function renderContract(c){
   const o={signer:c.studio_signer||null,client:c.client||null};
-  const hero=(signedAt)=>heroHtml({eyebrow:'Agreement',title:c.title||'Your agreement',meta:[betweenLine(o.client),signedAt?'Signed '+dayOf(signedAt):'']});
-  if(c.status==='signed'){paint(hero(c.signed_at)+pageHtml(signedHtml(c,{client:o.client,payCard:false})+signedDocHtml(c))+footHtml());return;}
+  const hero=(k)=>heroHtml({eyebrow:'Agreement',title:c.title||'Your agreement',meta:[betweenLine(o.client),k?'Signed '+signedOnOf(k):'']});
+  if(c.status==='signed'){paint(hero(c)+pageHtml(signedHtml(c,{client:o.client,payCard:false})+signedDocHtml(c))+footHtml());return;}
   // sales item 181: taken back by the studio to update it, so it can't be signed
   if(c.status==='voided'){paint(hero(null)+pageHtml(`<div class="card notice" id="step-sign"><h2>Your studio is updating this agreement</h2><p class="muted">They took it back so they can update it, so it can’t be signed. ${ASK&&ASK.needs_email?'They’ll send you the link to the new one when it’s ready':'You’ll get an email when the new one is ready'}. Nothing to do now.</p></div>`)+footHtml());return;}
   paint(hero(null)+pageHtml(agreementStep(c,{signer:o.signer,client:o.client,dep:null,rows:null,flow:false}))+footHtml());
   watchRail();
   wireSign(c,async(r,name,em)=>{
     const data=(r.body&&r.body.data)||{};
-    const now=new Date().toISOString();
+    const now=data.signed_at||new Date().toISOString();
     // the signature stands; the page shows it from what it knows (this link reads no deposit)
-    const done={...c,status:'signed',signed_at:now,signer_name:name,signer_email:em,...(o.signer&&o.signer.name?{countersigned_name:o.signer.name,countersigned_title:o.signer.title||'',countersigned_at:now}:{})};
+    const done={...c,status:'signed',signed_at:now,signed_on:data.signed_on,signed_words:data.signed_words,countersigned_words:data.countersigned_words,signer_name:name,signer_email:em,...(o.signer&&o.signer.name?{countersigned_name:o.signer.name,countersigned_title:o.signer.title||'',countersigned_at:now}:{})};
     const dep=data.pay_url?{amount_cents:data.pay_amount_cents||0,status:'open',url:data.pay_url}:null;
-    paint(hero(now)+pageHtml(signedHtml(done,{client:o.client,dep,rows:null,after:{kind:'signed',copy_emailed:!!data.copy_emailed},paid:false,payCard:!!dep})+signedDocHtml(done))+footHtml());
+    paint(hero(done)+pageHtml(signedHtml(done,{client:o.client,dep,rows:null,after:{kind:'signed',copy_emailed:!!data.copy_emailed},paid:false,payCard:!!dep})+signedDocHtml(done))+footHtml());
     window.scrollTo({top:0,behavior:'smooth'});
     announce(dep?'Signed. Your deposit link is ready.':'Signed — welcome aboard');
   });

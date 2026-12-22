@@ -39,6 +39,11 @@ export async function unbilledCosts(siteId: string, dealId: string): Promise<Cos
   if (!r.ok) return tableMissing(r) ? [] : null;
   return costRows(rows(r));
 }
+/** The costs riding on one invoice (sales item 398: replaced, they go on the new one). Null when they couldn't be read. */
+export async function costsOn(siteId: string, invoiceId: string): Promise<CostRow[] | null> {
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&invoice_id=eq.${invoiceId}&deleted_at=is.null&select=id,label,amount_cents,spent_on&order=spent_on.asc,created_at.asc&limit=200`).catch(() => null);
+  return !r ? null : r.ok ? costRows(rows(r)) : tableMissing(r) ? [] : null;
+}
 /** A deal's costs for its own page, in one read: what waits for the next invoice, and what each invoice carries.
  *  Null when they couldn't be read (the page says so). */
 export async function dealCosts(siteId: string, dealId: string): Promise<{ waiting_cents: number; on: Map<string, number> } | null> {

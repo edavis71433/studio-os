@@ -30,6 +30,7 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { townOf, addressParts } from '../lib/town.ts';
+import { bareLetters } from '../../_shared/letters.ts';
 import { businessKey, onSharedHost, pageKey, savedAlready } from '../lib/prospect_keys.ts';   // sales item 354
 import { packNotes, ownAddress } from '../lib/pitch_notes.ts';
 import { firstEmail, fillEmail, healthWord, reasonsOf } from '../lib/first_email.ts';   // sales item 255
@@ -52,7 +53,8 @@ const STATUSES = new Set(['New', 'Contacted', 'In pipeline', 'Not a fit']);
 const COLS = 'id,business_name,phone,website,address,industry,site_health,score,status,search_query,source,notes,deal_id,created_at,updated_at';
 
 // dedupe keys: a business is the same business by normalized name or website host
-const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// sales item 426: the letters of every alphabet count, accents don't. A name with none at all ("★★★") is compared as it is
+const norm = (s: unknown) => bareLetters(s).replace(/[^\p{L}\p{M}\p{N}]/gu, '') || String(s || '').trim();
 // sales item 354: on a shared host (Facebook, Instagram, Yelp, Linktree…) the page is the business
 const host = (u: unknown) => businessKey(u);
 

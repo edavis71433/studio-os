@@ -6,9 +6,10 @@
 // the lines and totals, and for a signed agreement the signatures and the
 // certificate of record. Later pages carry a small running head. Pure: the caller (routes/sales.ts)
 // loads the row, the brand and the context; same input, same bytes.
+import { signedWords } from './signed_time.ts';
 import { PdfDoc, rgb, textWidth, wrapText, type PdfFont, type Rgb } from './pdf.ts';
 import {
-  money, utcStamp, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails, planOnlyOf,
+  money, invoiceNo, dayLabel, paidLine, partyLines, invoiceLines, invoiceDocLabel, mixHex, invoiceReturnWords, payOtherLines, signedFromLines, yesLine, estimateDetails, planOnlyOf,
   type DocBrand, type DocContext, type DocKind, replacedNote,
 } from './documents.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf } from './sales_lifecycle.ts';
@@ -318,9 +319,12 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     // both signatures, side by side: the client's as they typed it, the studio's added at the same moment
     const tz = ctx?.tz || null;
     const clientName = String(ctx?.billTo?.company || ctx?.billTo?.name || '').trim();
-    const cols: Array<{ k: string; name: string; who: string }> = [{ k: clientName ? `For ${clientName}` : 'For the client', name: String(c?.signer_name || ''), who: [c?.signer_email ? String(c.signer_email) : '', dayLabel(c?.signed_at, tz)].filter(Boolean).join(' · ') }];
-    if (c?.countersigned_name) cols.push({ k: `For ${brand.name}`, name: String(c.countersigned_name), who: [c?.countersigned_title ? String(c.countersigned_title) : '', `${dayLabel(c?.countersigned_at || c?.signed_at, tz)} (countersigned)`].filter(Boolean).join(' · ') });
-    f.need(84); f.rule(); f.gap(14);
+    const cols: Array<{ k: string; name: string; who: string[] }> = [{ k: clientName ? `For ${clientName}` : 'For the client', name: String(c?.signer_name || ''), who: [c?.signer_email ? String(c.signer_email) : '', signedWords(c?.signed_at, tz)] }];
+    if (c?.countersigned_name) cols.push({ k: `For ${brand.name}`, name: String(c.countersigned_name), who: [c?.countersigned_title ? String(c.countersigned_title) : '', signedWords(c?.countersigned_at || c?.signed_at, tz), 'Countersigned'] });
+    // each on a line of its own: the moment and its zone don't fit beside an email in half a page
+    const whos = cols.map((col) => col.who.filter(Boolean).flatMap((w) => wrapText(w, 'R', 8.5, (W - 24) / 2)));
+    const whoH = Math.max(...whos.map((w) => w.length)) * 11;
+    f.need(73 + whoH); f.rule(); f.gap(14);
     f.para('SIGNATURES', { font: 'B', size: 8.5, color: SOFT });
     f.gap(6);
     const colW = (W - 24) / 2, top = f.y;
@@ -329,14 +333,14 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
       pdf.text(x, top - 10, col.k.toUpperCase(), { font: 'B', size: 8, color: SOFT });
       pdf.text(x, top - 32, wrapText(col.name, 'B', 15, colW)[0] || '', { font: 'B', size: 15, color: accent });
       pdf.line(x, top - 38, x + colW, top - 38, INK, 0.75);
-      pdf.text(x, top - 50, wrapText(col.who, 'R', 8.5, colW)[0] || '', { size: 8.5, color: SOFT });
+      whos[i].forEach((w, n) => pdf.text(x, top - 50 - n * 11, w, { size: 8.5, color: SOFT }));
     });
-    f.y = top - 66;
+    f.y = top - 55 - whoH;
     const ev = (c?.signed_evidence && typeof c.signed_evidence === 'object') ? c.signed_evidence : {};
     const rows: string[] = [`Signed by: ${String(c?.signer_name || '')}`];
     if (c?.signer_email) rows.push(`Signer email: ${String(c.signer_email)}`);
     if (c?.countersigned_name) rows.push(`Countersigned by: ${String(c.countersigned_name)}${c?.countersigned_title ? ', ' + String(c.countersigned_title) : ''} for ${brand.name}`);
-    rows.push(`Signed at: ${utcStamp(c?.signed_at || ev?.at)}`);
+    rows.push(`Signed at: ${signedWords(c?.signed_at || ev?.at, tz)}`);
     rows.push(`Document fingerprint (SHA-256): ${String(c?.content_hash || ev?.hash || '')}`);
     for (const [k, v] of signedFromLines(c?.sign_evidence)) rows.push(`${k}: ${v}`);   // sales item 184
     // the certificate: a box in the studio's colour, a title, then its rows
