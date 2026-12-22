@@ -81,6 +81,14 @@ const nativeDialogs = (page: Page) => page.evaluate(() => (window as unknown as 
 
 test.describe('SS4 — broadcasts console', () => {
 
+  test('sales item 353: the foot of the page says when an update goes, not that nothing goes by itself (the welcome email does)', async ({ page }) => {
+    await installApp(page, { api: API });
+    await page.goto('/broadcasts.html');
+    const foot = page.locator('footer');
+    await expect(foot).toContainText('An update goes only when you send it or schedule it. Everyone can unsubscribe with one tap.');
+    await expect(foot).not.toContainText('on its own');
+  });
+
   test('the L bug — a saved draft reopens into the composer after a reload, and previews PATCH it (no duplicate POST)', async ({ page }) => {
     await installApp(page, { api: API });
     await page.goto('/broadcasts.html');
