@@ -91,7 +91,7 @@
     var tell = function (text, bad) { say.textContent = text || ''; say.classList.toggle('bad', !!bad); };
     var typed = function (r) { return r.box ? clean(r.box.value) : ''; };
     /** What Save would send: words for a photo that needs them, or changed words for one that has some. */
-    var unsaved = function () { return rows.filter(function (r) { var t = typed(r); return !r.skip && t && (r.p.needs || t !== clean(r.p.words)); }); };
+    var unsaved = function () { return rows.filter(function (r) { var t = typed(r); return !r.skip && !r.shut && t && (r.p.needs || t !== clean(r.p.words)); }); };
     var waiting = function () { return rows.filter(function (r) { return r.p.needs && !r.skip && !r.busy && !typed(r); }); };
 
     // ── one photo ──
@@ -107,7 +107,7 @@
       img.src = p.thumb; box.appendChild(img); return box;
     }
     function makeRow(p) {
-      var r = { p: p, skip: false, busy: false, drafts: [], before: '', box: null }, nth = ++made, id = 'phw' + nth;
+      var r = { p: p, skip: false, busy: false, turn: 0, drafts: [], before: '', box: null }, nth = ++made, id = 'phw' + nth;
       var li = r.li = el('li', 'phw-row'), top = el('div'), edit = r.edit = el('div', 'phw-edit');
       r.where = el('p', 'phw-where'); r.where.append(el('span', 'phw-sr', 'Photo ' + nth + ': '), place(p)); r.now = el('p', 'phw-now'); r.now.id = id + 'n';
       top.append(r.where, r.now); li.append(picture(p), top, edit);
@@ -128,6 +128,7 @@
       b.back.onclick = function () { box.value = r.before; r.before = ''; r.said = ''; paintRow(r); paint(); box.focus(); };
       b.keep.onclick = function () { box.value = clean(p.words); r.said = 'These words stay as they are once you press Save.'; r.bad = false; paintRow(r); paint(); box.focus(); };
       b.skip.onclick = function () {
+        letGo(r);
         if (!r.p.needs) { box.value = clean(r.p.words); r.shut = true; r.said = r.before = ''; paintRow(r); if (r.li.parentNode === list) { putAway(r); paint(); line.focus(); } else { paint(); b.change.focus(); } return; }
         r.skip = true; paintRow(r); paint(); b.undo.focus();
       };
@@ -194,16 +195,19 @@
     }
 
     // ── drafts ──
+    /** Skipped, left as it was, or sent in a Save: a draft still on its way for it is dropped when it comes. */
+    function letGo(r) { r.turn++; r.busy = false; }
     /** Ask for these photos' drafts: how many are there to check (n), and how many got none (none).
         What someone typed while a draft was on its way is kept, and counts as neither. */
     async function draft(some, over) {
-      some.forEach(function (r) { r.busy = true; r.said = ''; r.at = r.box.value; paintRow(r); });
+      var turns = some.map(function (r) { r.busy = true; r.said = ''; r.at = r.box.value; paintRow(r); return ++r.turn; });
       var res = await ask('POST', '/assets/words', over ? { ids: [some[0].p.id], again: true } : { ids: some.map(function (r) { return r.p.id; }) });
       if (closed) return null;
       var v = (res.ok && res.body && res.body.data) || {}, got = new Map(), miss = new Map();
       (v.drafts || []).forEach(function (one) { got.set(one.id, clean(one.words)); }); (v.missed || []).forEach(function (one) { miss.set(one.id, one.message); });
       var n = 0, none = 0;
-      some.forEach(function (r) {
+      some.forEach(function (r, i) {
+        if (r.turn !== turns[i]) return;
         var words = got.get(r.p.id), was = clean(r.at); r.busy = false; r.bad = false;
         if (words && r.box.value !== r.at) { r.drafts.push(words); r.said = 'You were typing, so your words stayed.'; }
         else if (words) {
@@ -253,7 +257,7 @@
     // ── the one Save ──
     async function save() {
       var todo = unsaved(); if (saving || !todo.length) return;
-      saving = true; tell('Saving…'); todo.forEach(function (r) { r.box.readOnly = true; }); rows.forEach(paintRow); paint();
+      saving = true; tell('Saving…'); todo.forEach(function (r) { letGo(r); r.box.readOnly = true; }); rows.forEach(paintRow); paint();
       var kept = 0, fresh = 0, left = 0, bad = '', posts = [];
       for (var i = 0; i < todo.length && !bad; i += perSave) {
         var some = todo.slice(i, i + perSave), by = new Map(some.map(function (r) { return [r.p.id, r]; }));

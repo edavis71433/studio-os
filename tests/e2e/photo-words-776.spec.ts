@@ -269,6 +269,36 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(screen(page).getByRole('button', { name: 'Write descriptions' })).toBeVisible();   // twelve are left
   });
 
+  test('a draft that comes after its photo was left as it was, or saved, is dropped: it never replaces words nobody saw go', async ({ page }) => {
+    const s = await files(page);
+    const one = held(), two = held(), three = held();
+    s.onDraft = (_sent, n) => [one, two, three][n - 1].gate;
+    await open(page);
+    // left as it was before the draft came
+    await screen(page).getByText('One photo already has a description').click();
+    await inRow(page, 6, 'Write again').click();
+    await inRow(page, 6, 'Leave it as it was').click();
+    one.go();
+    await expect(row(page, 6)).not.toHaveAttribute('aria-busy', 'true');
+    // saved before the draft came: their own words were typed, and the draft was only to compare
+    await box(page, 1).fill('My three chairs');
+    await inRow(page, 1, 'Write again').click();
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('Saved.');
+    two.go();
+    // skipped while it was being written: back again, it is as it was
+    await inRow(page, 2, 'Write this one').click();
+    await inRow(page, 2, 'Skip').click();
+    three.go();
+    await inRow(page, 2, 'Undo').click();
+    await expect(box(page, 2)).toHaveValue('');
+    await expect(row(page, 6)).toContainText('“A barber trims a beard with small scissors”');
+    await expect(row(page, 1)).toContainText('“My three chairs”');
+    await expect(screen(page).getByRole('button', { name: 'Save', exact: true }), 'nothing waits to be saved').toHaveAttribute('aria-disabled', 'true');
+    expect(s.drafts.length).toBe(3);
+    expect(s.saves).toEqual([{ items: [{ id: NAMED.id, words: 'My three chairs', was: 'IMG_2034', by: 'person' }] }]);
+  });
+
   test('a person’s own words are out of the way, and replaced only when they ask for that photo again', async ({ page }) => {
     const s = await files(page);
     await open(page);
