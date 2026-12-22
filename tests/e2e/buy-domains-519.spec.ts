@@ -95,6 +95,32 @@ test.describe('find and buy a domain (builder item 519)', () => {
     await settled(page);
   });
 
+  // builder item 996: "free" and "$" were saved as $0, "5 to 10" as $510, under "Saved. Prices now include it."
+  test('the studio’s price on top is read as it was typed, or said beside its box', async ({ page }) => {
+    const sent = await shop(page, true);
+    const panel = page.locator('[data-shop="on"]'), box = panel.getByLabel('Your price on top, dollars a year'), save = panel.getByRole('button', { name: 'Save your price on top' });
+    await panel.getByLabel('A name you’d like').fill('maple-lawn');
+    await panel.getByRole('button', { name: 'Look' }).click();
+    await expect(box).toHaveValue('5');
+    for (const [typed, words] of [['free', 'Write one amount, like 60 or 12.50, or leave it empty for none.'], ['5 to 10', 'Write one amount, like 60 or 12.50, or leave it empty for none.'], ['1,200', 'Write one amount up to $1,000, like 60 or 12.50, or leave it empty for none.']]) {
+      await box.fill(typed);
+      await save.click();
+      await expect(panel.locator('.shop-markup .dds-why')).toHaveText(words);
+      await expect(box).toBeFocused();
+      expect(sent, typed).toEqual([]);
+    }
+    for (const [typed, cents] of [['$7.50', 750], ['1,000', 100000], ['', 0]] as const) {
+      const n = sent.length;
+      await box.fill(typed);
+      await expect(panel.locator('.shop-markup .dds-why')).toBeHidden();
+      await save.click();
+      await expect.poll(() => sent.length, typed).toBe(n + 1);
+      expect(sent[n]).toEqual({ method: 'PUT', path: '/domains/shop/price', body: { markup_cents: cents } });
+      await expect(box).toHaveValue('5');   // looked up again: what the server says it is
+    }
+    await settled(page);
+  });
+
   test('a domain at another company moves here with its transfer code', async ({ page }) => {
     const sent = await shop(page, true);
     const move = page.getByRole('form', { name: 'Move a domain here' });

@@ -360,7 +360,7 @@ export async function runWindowExpiries(limit = 40): Promise<{ ok: true; run_typ
 export async function runReconcileStuckPublishes(limit = 50): Promise<{ ok: true; run_type: 'reconcile'; scanned: number; live: number; failed: number; abandoned: number; pending: number }> {
   const now = Date.now();
   const staleBefore = new Date(now - RECONCILE_STALE_MS).toISOString();
-  const q = await svc(`presence_publishes?status=in.(queued,deploying)&created_at=lte.${encodeURIComponent(staleBefore)}&select=id,site_id,netlify_deploy_id,created_at&order=created_at.asc&limit=${Math.max(1, Math.min(200, limit))}`);
+  const q = await svc(`presence_publishes?status=in.(queued,deploying)&created_at=lte.${encodeURIComponent(staleBefore)}&select=id,site_id,netlify_deploy_id,created_at,idempotency_key,snapshot_id,actor&order=created_at.asc&limit=${Math.max(1, Math.min(200, limit))}`);
   const rows: InflightPublish[] = Array.isArray(q.json) ? q.json : [];
   const tally = { ok: true as const, run_type: 'reconcile' as const, scanned: rows.length, live: 0, failed: 0, abandoned: 0, pending: 0 };
   for (const p of rows) {

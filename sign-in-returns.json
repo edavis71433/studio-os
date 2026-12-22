@@ -6,8 +6,8 @@
     { "path": "/portal.html?studio=<id>", "from": "portal.html, Continue with Google; lib/workspace.ts, a co-owner invite" },
     { "path": "/agency.html", "from": "agency/routes.ts, a team invite" },
     { "path": "/transfer.html?id=<id>", "from": "transfer.html and lib/site_transfer.ts, handing a site over" },
-    { "path": "/set-password.html", "from": "studio.html, Forgot your password" },
-    { "path": "/set-password.html?next=/portal.html", "from": "portal.html, Forgot your password; client.html, Change password" },
+    { "path": "/set-password.html", "from": "studio.html, Forgot your password; set-password.html, Send a new code" },
+    { "path": "/set-password.html?next=/portal.html", "from": "portal.html, Forgot your password; client.html, Change password; set-password.html, Send a new code" },
     { "path": "/set-password.html?next=/client.html", "from": "routes/sales.ts, the set-password fallback of the portal welcome" },
     { "path": "/set-password.html?next=/agency.html", "from": "routes/admin.ts, a new studio owner" }
   ]

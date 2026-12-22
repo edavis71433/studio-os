@@ -271,7 +271,7 @@ export function composeMerged(current: SnapshotContent, payload: WriterPayload, 
   return merged;
 }
 
-export interface AcceptResult { ok: boolean; applied_summary: string; error?: string; safety_snapshot_id?: string }
+export interface AcceptResult { ok: boolean; applied_summary: string; error?: string; safety_snapshot_id?: string; partial?: boolean }   // partial (builder item 677): it stopped with some of the words in the draft
 
 // Review Dec 13 (L16 #7): two presses both passed the "proposed" read and added everything twice. An
 // accept claims the draft first (resolved_at, set while unclaimed or claimed over two minutes ago), and lets
@@ -343,7 +343,7 @@ async function acceptClaimed(site: SiteRow, draftId: string, row: { kind: Writer
       { content: merged, media_manifest: mediaManifest, content_contract_version: snapshot.content_contract_version, template_slug: site.template_slug, template_version: site.template_version, dev_customization: snapshot.dev_customization ?? null },
       principal, summary, cur,
     );
-    if (!applied.ok) return { ok: false, applied_summary: '', error: applied.error || 'apply_failed' };
+    if (!applied.ok) return { ok: false, applied_summary: '', error: applied.error || 'apply_failed', partial: applied.partial };
     safetyId = applied.safety_snapshot_id;   // review Dec 13 (01 #4): the draft set aside, so Versions can keep it
   } else {
     summary = `Kept as a document: ${row.prompt_summary}`;

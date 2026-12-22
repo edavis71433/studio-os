@@ -41,6 +41,7 @@ const draw = (blocks) => renderSiteBlocks(validateBlocks(blocks), { esc, attr, s
   const fd = d || (def.ok && Object.values(def).find((x) => x && x.fields));
   const v = (day) => forms.validateFormValues(fd, { email: 'jo@customer.example', day });
   ok('L06 #14a: a form refuses Feb 31 and month 99', !!fd && v('2026-02-31').ok === false && v('2026-99-99').ok === false && v('2026-02-28').ok === true, JSON.stringify(v('2026-02-31')));
+  ok('992: 12/24/26 typed into a form arrives as the year 0026: it asks for the four digits and never guesses the century; a birthday in 1985 goes in', v('0026-12-24').ok === false && /four digits of the year/.test(v('0026-12-24').error) && v('0202-12-24').ok === false && v('1985-12-24').ok === true, JSON.stringify(v('0026-12-24')));
   const { getTemplate } = await import(`${P}/lib/render.ts`);
   const man = getTemplate('aurora', '1.0.0').manifest;
   const hours = (close) => { const c = structuredClone(fullFixture('aurora')); c.content.locations[0].hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => (day === 'mon' ? { day, closed: false, intervals: [{ open: '09:00', close }] } : { day, closed: true, intervals: [] })); return validateSnapshot(c, man); };

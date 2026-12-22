@@ -9,7 +9,7 @@ import { headerAction } from './helpers/page-header';
 //    asks nothing. An older copy is read again behind the page; sign out and a
 //    menu change drop it.
 //  - Settings, Files and Analytics no longer ask for it a second time themselves.
-//  - Settings runs its reads together and asks /agency/usage and /agency/nav once.
+//  - Settings runs its reads together and asks /agency/limits and /agency/nav once.
 //  - Home starts its own reads with /agency/me, not after it.
 //  - Files asks only for the list on a search or a filter click.
 //  - Projects keeps each card's facts through a Refresh.
@@ -27,7 +27,7 @@ const API = {
   '/sales/deals': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
   '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 3, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
   '/agency/members': { data: [] },
-  '/agency/usage': { data: { seats: { used: 1, limit: 3 }, clients: { used: 1, limit: 5 } } },
+  '/agency/limits': { data: { seats: { used: 1, limit: 3 }, sites: { used: 1, limit: 5 } } },
   '/agency/nav': { data: { hidden: [], choices: [{ key: 'projects', label: 'Projects', what: 'The work you are doing for each client.' }] } },
   '/identity': { data: { business_name: 'Bright Studio', email: 'hello@bright.example' } },
   '/settings': { data: { industry_key: 'generic' } },
@@ -134,7 +134,7 @@ test.describe('Settings: one round, and nothing asked twice', () => {
     await expect(page.locator('#menu')).toBeVisible();
     await expect(page.locator('#team')).toBeVisible();
     await settled(page);
-    expect(asked(seen, '/agency/usage')).toBe(1);
+    expect(asked(seen, '/agency/limits')).toBe(1);
     expect(asked(seen, '/agency/nav')).toBe(1);
     // an automation save repaints the section; the menu is not read again (finding C19)
     await page.locator('#sw-ack').click();
@@ -157,7 +157,7 @@ test.describe('Settings: one round, and nothing asked twice', () => {
     await expect.poll(() => order.includes('/identity') && order.includes('/settings')).toBe(true);   // not waiting on who-am-I
     expect(order).not.toContain('/commerce/subscription');
     release();
-    await expect.poll(() => ['/commerce/subscription', '/agency/members', '/agency/usage', '/sales/stages', '/agency/nav'].every((p) => order.includes(p))).toBe(true);
+    await expect.poll(() => ['/commerce/subscription', '/agency/members', '/agency/limits', '/sales/stages', '/agency/nav'].every((p) => order.includes(p))).toBe(true);
     await expect(page.locator('#f-name')).toHaveValue('Bright Studio');
   });
 });

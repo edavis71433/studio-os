@@ -171,7 +171,7 @@ test.describe('item 795: an Excel file goes in as it is', () => {
       [say('No email here'), say('Bo Lee')],
       [say('Northside Dental'), null, say('new@northside.example')],
     ], { zip: { streamed: true } }));
-    await expect(zone(page)).toContainText('2 customers found — first few: Harbor Lane Bakery & Co, Northside Dental');
+    await expect(zone(page)).toContainText('2 customers found. First few: Harbor Lane Bakery & Co, Northside Dental');
     await importAll(page, 2);
     expect(sent).toEqual([
       { mode: 'connect', email: 'ana@harbor.example', name: 'Ana Ruiz', business_name: 'Harbor Lane Bakery & Co' },
@@ -319,9 +319,9 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
     // the same with no amounts, then a file with nothing else in it
     await openSheet(page, '#importDeals');
     await pick(page, 'names.csv', 'Deal,Stage\r\nBig job,Won\r\nNew site,Proposal\r\n');
-    await expect(words).toContainText('1 deal to bring in, 1 won or lost skipped — first few: New site');
+    await expect(words).toContainText('1 deal to bring in, 1 won or lost skipped. First few: New site');
     await pick(page, 'done.csv', 'Deal,Stage,Value\r\nBig job,Won,"30,000"\r\nOld quote,Lost,"4,000"\r\n');
-    await expect(words).toHaveText('2 deals in the file, 2 won or lost skipped, so there is nothing to bring in.');
+    await expect(words).toHaveText('2 deals in the file, 2 won or lost skipped.');
     await expect(zone(page).getByRole('button', { name: /^Import/ })).toHaveCount(0);
   });
 
@@ -372,7 +372,7 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
   test('deals with no amounts are listed by name alone', async ({ page }) => {
     await pipeline(page);
     await pick(page, 'deals.csv', 'Deal\r\nWebsite rebuild\r\nPhoto day\r\n');
-    await expect(zone(page)).toContainText('2 deals found — first few: Website rebuild, Photo day');
+    await expect(zone(page)).toContainText('2 deals found. First few: Website rebuild, Photo day');
     await expect(zone(page)).not.toContainText('$');
   });
 });

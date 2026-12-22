@@ -177,7 +177,7 @@ export function cleanTextAnswers(questions: IntakeQuestion[], body: unknown): { 
   const words = new Set(questions.filter((x) => x.kind === 'words').map((x) => x.id));
   const changes: Record<string, string> = {};
   for (const [id, v] of Object.entries(raw)) {
-    if (!words.has(id)) return { ok: false, message: 'One of those answers isn’t on this form any more — reload the page.' };
+    if (!words.has(id)) return { ok: false, message: 'This question isn’t on the form any more, so your answer to it can’t be saved.' };
     if (typeof v !== 'string') return { ok: false, message: 'An answer has to be words.' };
     changes[id] = clean(v, TEXT_MAX);
   }

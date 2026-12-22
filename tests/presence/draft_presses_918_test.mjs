@@ -61,6 +61,7 @@ async function draftOf(over = {}) {
   await P.handleCheckpointSave(post('/publishes/checkpoints', { name: 'For the client' }), site, owner, {});
   const snapshot = db.tables.presence_snapshots.at(-1).id;
   db.tables.presence_site_preview = [{ site_id: SITE, token: TOKEN, snapshot_id: snapshot, password_hash: null }];
+  db.tables.presence_projects = [{ id: PROJECT, site_id: AGENCY, client_visible: true, deleted_at: null }];   // shown to the client, as a draft asks since builder 954
   db.tables.presence_approvals = [{ id: APPROVAL, site_id: AGENCY, project_id: PROJECT, subject_type: 'website', subject_id: snapshot, title: 'Your website draft', status: 'pending', content_hash: 'h', client_visible: true, deleted_at: null, created_at: '2026-12-21T12:00:00Z' }];
   const signed = await signPreviewToken({ site_id: SITE, exp: Math.floor(Date.now() / 1000) + 600, scope: 'preview' }, 'secret-918');
   const portal = async (page = '') => { const r = await CD.handleClientDraft(get(`/client/approvals/${APPROVAL}/draft?page=${encodeURIComponent(page)}`), site, owner, APPROVAL, {}); return { status: r.status, body: await r.json() }; };

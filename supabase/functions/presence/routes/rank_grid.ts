@@ -16,6 +16,8 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { studioZone, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
+import { utcToWall, wallToUtc } from '../lib/zoned_time.ts';
 import { actsForClient } from '../lib/actor_kind.ts';
 import {
   COORDS_KEEP_DAYS, GRID_FINDS_PER_DAY, GRID_NAME_ASKS_PER_DAY, GRID_NOW_PER_DAY, PLACE_ID_RE, PRICES,
@@ -53,7 +55,12 @@ export const SCAN_WORDS: Record<string, string> = {
 async function readBody(req: Request): Promise<Record<string, unknown>> {
   try { const b = await req.json(); return b && typeof b === 'object' && !Array.isArray(b) ? b : {}; } catch { return {}; }
 }
-const todayStartMs = (nowMs: number) => Math.floor(nowMs / DAY_MS) * DAY_MS;
+/** Builder item 735: when today began where this client is. It was London's midnight, so in Burbank the day's three came
+ *  back at 4 PM. */
+async function todayStartMs(siteId: string, nowMs: number): Promise<number> {
+  const tz = (await studioZone(siteId).catch(() => '')) || STUDIO_DEFAULT_TZ;
+  return wallToUtc(Math.floor(utcToWall(nowMs, tz) / DAY_MS) * DAY_MS, tz);
+}
 
 /** The setting as the studio's page reads it. Pure. */
 export function settingView(s: GridSetting, nowIso: string, tz: string) {
@@ -63,8 +70,6 @@ export function settingView(s: GridSetting, nowIso: string, tz: string) {
     last_result: s.last_result,
   };
 }
-/** Builder item 735: the client's own time zone ('' when it has none), whose month and day the scans go by. */
-const clockOf = async (siteId: string): Promise<string> => (await import('../lib/studio_clock.ts')).studioZone(siteId);
 
 /** One scan as the card shows it. The client's view leaves out who came up ahead, the
  *  place ids, where the spots are and the cost. Pure. */
@@ -121,7 +126,7 @@ export async function handleMapsGet(site: SiteRow, principal: Principal, cors: R
   const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
   const [s, tz, histQ] = await Promise.all([
     readGridSetting(site.id),
-    clockOf(site.id).catch(() => ''),
+    studioZone(site.id).catch(() => ''),
     svc(`presence_rank_grid_scans?site_id=eq.${site.id}&select=${HIST_COLS}&order=scanned_at.desc&limit=60`).catch(() => null),
   ]);
   const ready = !!(histQ && histQ.ok);
@@ -147,11 +152,11 @@ export async function handleMapsGet(site: SiteRow, principal: Principal, cors: R
     latest, history: hist.slice(0, 24).map((h) => histView(h, studio)),
   };
   if (studio) {
-    const since = todayStartMs(nowMs);
+    const [since, suggested] = await Promise.all([todayStartMs(site.id, nowMs), s.place ? null : suggestedPlace(site.id)]);
     Object.assign(data, {
       key: !!Deno.env.get('PLACES_KEY'),
       place: s.place ? { ...s.place, maps: mapsPlaceUrl(s.place.id) } : null,
-      suggested: s.place ? null : await suggestedPlace(site.id),
+      suggested,
       last_result: s.last_result,
       today: { used: hist.filter((h) => h.kind === 'now' && Date.parse(String(h.scanned_at)) >= since).length, cap: GRID_NOW_PER_DAY },
       prices: { as_of: PRICES.as_of, source: PRICES.source, scan_usd: scanCost({ location: 1 }), scan_words: costWords(scanCost({ location: 1 })), hidden_usd: scanCost({ location: 1, address: 1 }), hidden_words: costWords(scanCost({ location: 1, address: 1 })), name_usd: PRICES.name, find_usd: PRICES.find },
@@ -164,7 +169,7 @@ export async function handleMapsPut(req: Request, site: SiteRow, principal: Prin
   if (!isStudio(principal)) return studioOnly(cors);
   const b = await readBody(req);
   if (!['enabled', 'phrases', 'size', 'spacing'].some((k) => b[k] !== undefined)) return json({ error: 'bad_request', message: 'Say what to change: on or off, the searches, or the grid.' }, 400, cors);
-  const nowIso = new Date().toISOString(), tz = await clockOf(site.id).catch(() => null);
+  const nowIso = new Date().toISOString(), tz = await studioZone(site.id).catch(() => null);
   if (tz === null) return json({ error: 'read_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
   let refused = '';
   const saved = await updateReservedJson(site.id, RESERVED_NAMES.rankGrid, (cur) => {
@@ -184,7 +189,7 @@ export async function handleMapsPlace(req: Request, site: SiteRow, principal: Pr
   const save = (change: (s: GridSetting) => GridSetting) => updateReservedJson(site.id, RESERVED_NAMES.rankGrid, (cur) => change(normalizeGridSetting(cur)), who || 'studio').catch(() => null);
   if (b.place_id === null) {   // forget the business: the grid can't run without one, so it switches off
     const saved = await save((s) => ({ ...s, place: null, enabled: false, updated_by: who, updated_at: nowIso }));
-    return saved ? json({ data: settingView(saved, nowIso, await clockOf(site.id).catch(() => '')) }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
+    return saved ? json({ data: settingView(saved, nowIso, await studioZone(site.id).catch(() => '')) }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
   }
   const raw = clean(b.place_id, 600);
   const id = /^https?:\/\//i.test(raw) ? placeIdFromReviewUri(raw) || '' : raw;
@@ -198,7 +203,7 @@ export async function handleMapsPlace(req: Request, site: SiteRow, principal: Pr
     : json({ error: chk.reason, message: SCAN_WORDS[chk.reason] }, 502, cors);
   const saved = await save((s) => ({ ...s, place: { id: chk.id, source, confirmed_by: who, confirmed_at: nowIso }, updated_by: who, updated_at: nowIso }));
   if (!saved) return json({ error: 'write_failed', message: 'That didn’t save. Nothing changed; try again.' }, 502, cors);
-  return json({ data: settingView(saved, nowIso, await clockOf(site.id).catch(() => '')) }, 200, cors);
+  return json({ data: settingView(saved, nowIso, await studioZone(site.id).catch(() => '')) }, 200, cors);
 }
 
 /** The search to start from: the business's name and its address on file. */
@@ -245,13 +250,14 @@ export async function handleMapsScan(req: Request, site: SiteRow, principal: Pri
   const phrase = asked ? s.phrases.find((p) => p.toLowerCase() === asked) : s.phrases[0];
   if (!phrase) return json({ error: 'validation', message: 'Scan one of this client’s searches.' }, 400, cors);
   if (!Deno.env.get('PLACES_KEY')) return noKey(cors);
-  // three a day: counted from the scans kept today (UTC); the limiter stops a burst of clicks
-  const since = new Date(todayStartMs(Date.now())).toISOString();
+  // three a day: counted from the scans kept today, so a try that failed isn't one of them (review F316)
+  const since = new Date(await todayStartMs(site.id, Date.now())).toISOString();
   const usedQ = await svc(`presence_rank_grid_scans?site_id=eq.${site.id}&kind=eq.now&scanned_at=gte.${encodeURIComponent(since)}&select=id&limit=10`).catch(() => null);
   if (missing(usedQ)) return needsUpdate(cors);
-  if (rows(usedQ).length >= GRID_NOW_PER_DAY || !(await rateAllow(`rank_grid_now:${site.id}`, GRID_NOW_PER_DAY, 86_400))) {
-    return json({ error: 'too_many', message: `That’s ${GRID_NOW_PER_DAY} scans today for this client. The next can run tomorrow.` }, 429, cors);
-  }
+  if (!usedQ?.ok) return json({ error: 'read_failed', message: 'We couldn’t count today’s scans, so nothing was scanned. Try again in a minute.' }, 502, cors);
+  if (rows(usedQ).length >= GRID_NOW_PER_DAY) return json({ error: 'too_many', message: `That’s ${GRID_NOW_PER_DAY} scans today for this client. The next can run tomorrow.` }, 429, cors);
+  // …and the limiter stops a burst of clicks, or tries at a Google that isn't answering
+  if (!(await rateAllow(`rank_grid_now:${site.id}`, GRID_NOW_PER_DAY, 600))) return json({ error: 'too_many', message: `That’s ${GRID_NOW_PER_DAY} tries in ten minutes. Wait a few minutes, then try again.` }, 429, cors);
   const got = await scanAndKeep(site.id, s, phrase, 'now', principal.email || null);
   if (!got.ok) return json({ error: got.reason, message: SCAN_WORDS[got.reason] || 'The scan didn’t run. Try again in a few minutes.' }, got.reason === 'not_ready' ? 503 : got.reason === 'google_quota' ? 429 : 502, cors);
   return json({ data: scanView(got.row, true, Date.now(), null) }, 201, cors);

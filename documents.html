@@ -141,7 +141,7 @@ function stateOf(d){
     case 'out':return ['Out','wait',d.sent_at?'Sent '+niceDay(d.sent_at):''];
     case 'opened':return ['Opened','wait',d.opened_at?'Opened '+niceDay(d.opened_at):''];
     case 'accepted':return [est?'Approved':'Accepted','good',d.decided_at?niceDay(d.decided_at):''];
-    case 'signed':return ['Signed','good',d.decided_at?niceDay(d.decided_at):''];
+    case 'signed':return ['Signed','good',d.signed_on?ddsDate.short(d.signed_on):d.decided_at?niceDay(d.decided_at):''];
     case 'expired':return ['Expired','bad',d.expires_at?'Ended '+niceDay(d.expires_at):''];
     case 'declined':return [est?'Not now':'Declined','',d.decided_at?niceDay(d.decided_at):''];
     case 'withdrawn':return ['Withdrawn','',''];

@@ -58,6 +58,7 @@ T().presence_publishes.push({ id: uuid('9'), site_id: SITE, kind: 'publish', sta
 const set = await (await C.handleScheduleCreate(post('/schedule', { scheduled_for: '2026-12-16T12:00:00Z', kind: 'publish', note: '' }), site, owner, cors)).json();
 const WAITING = T().presence_scheduled_publishes.find((x) => x.id === set?.data?.id); if (WAITING) WAITING.status ??= 'pending';
 T().presence_site_preview = [{ site_id: SITE, token: TOKEN, snapshot_id: SNAP, password_hash: null }];
+T().presence_projects = [{ id: PROJECT, site_id: AGENCY, client_visible: true, deleted_at: null }];   // shown to the client, as a draft asks since builder 954
 T().presence_approvals = [{ id: APPROVAL, site_id: AGENCY, project_id: PROJECT, subject_type: 'website', subject_id: SNAP, title: 'Your website draft', status: 'pending', content_hash: 'h', client_visible: true, deleted_at: null, created_at: '2026-12-12T12:00:00Z' }];
 
 // ── what a drawn page holds ──

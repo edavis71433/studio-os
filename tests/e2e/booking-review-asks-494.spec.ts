@@ -30,6 +30,8 @@ test('the switch: off to begin with, saved on its own, and said back', async ({ 
   const card = page.locator('#bkReviewAsksCard');
   await expect(card).toBeVisible();
   await expect(card).toContainText('one reminder three days later if they haven’t opened it');
+  await expect(card).toContainText('even when you haven’t said how it went');   // builder item 893: a booking nobody marked is asked too
+  await expect(card).toContainText('No-show stops both.');
   const box = card.getByLabel('Ask for a review the day after a booking');
   await expect(box).not.toBeChecked();
   await box.check();

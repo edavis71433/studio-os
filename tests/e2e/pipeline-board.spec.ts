@@ -117,7 +117,7 @@ test.describe('Pipeline — the board first (bold redesign)', () => {
     await form.getByLabel('New deal in New lead: name').fill('Sunrise Yoga');
     await form.getByLabel('Value (optional)').fill('lots');
     await form.locator('.qa-go').click();
-    await expect(form.locator('.qa-err')).toHaveText('That value doesn’t look like an amount.');
+    await expect(form.locator('.dds-why')).toHaveText('Write one amount, like 60 or 1,200, or leave it empty for none.');   // builder item 996
     await expect(form.getByLabel('Value (optional)')).toBeFocused();
     expect(posted).toBe(0);
   });

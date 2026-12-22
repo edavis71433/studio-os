@@ -663,11 +663,12 @@ async function pickProperty(key,id,btn){
   problem(key, serverMsg(r,'That choice didn’t save — nothing changed. Try again in a moment.'), r.body);
 }
 async function askConcierge(){
-  const cq=$('cq'), box=$('cans'), btn=$('cask');
+  const cq=$('cq'), box=$('cans'), btn=$('cask'); if(btn.disabled) return;   // one at a time: Enter while one is out sends nothing
   const question=(cq.value||'').trim(); if(!question) return;
   btn.disabled=true; btn.textContent='…'; box.textContent='Thinking about your presence…';
   const r = await apiPost('/concierge/ask', { question });
-  box.textContent = (r.ok && r.body && r.body.data && r.body.data.text) || 'I don’t have anything measured on that yet — I’d rather say so than guess. “About” on a row answers the essentials.';
+  // builder item 677 (F220): the server's own answer (it says itself when it has nothing measured), or that the question didn't get there
+  box.textContent = (r.ok && r.body && r.body.data && r.body.data.answer) || serverMsg(r, 'That didn’t send. Try again.');
   btn.disabled=false; btn.textContent='Ask';
 }
 

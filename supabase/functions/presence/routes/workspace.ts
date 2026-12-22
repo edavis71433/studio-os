@@ -26,6 +26,8 @@ import { filterForRole, visibleTo } from '../lib/visibility.ts';
 import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
+import { shownProjects } from '../lib/service_bridge.ts';   // builder 954
+import { newsOnly } from '../lib/notifications.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
 import { clearNotice, heldUpdateOf } from '../lib/notice.ts';
@@ -42,6 +44,11 @@ import { supportActivityAt } from '../lib/support_activity.ts';
 // batched invoices read, only when a reminder exists; a failed read keeps every
 // reminder (never an under-count). Best-effort end to end.
 async function verifiedNotices(site: SiteRow, rows: any[]): Promise<any[]> {
+  // builder 954: "Still waiting on the client" is left out while its project is hidden from them or deleted. Left out,
+  // not cleared: shown or brought back, the project has it again. A read that fails keeps it.
+  const waits = rows.filter((n) => n && n.kind === 'approval_overdue' && projectIdOfApprovalPeriod(n.period));
+  const shown = waits.length ? await shownProjects(waits.map((n) => projectIdOfApprovalPeriod(n.period)), site.id).catch(() => null) : null;
+  if (shown) rows = rows.filter((n) => !waits.includes(n) || shown.includes(String(projectIdOfApprovalPeriod(n.period))));
   const ids = invoiceReminderIds(rows);
   let open: ReadonlySet<string> | null = null;
   if (ids.length) {
@@ -209,12 +216,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
   // of them, so Home greets the person and not their sign-in. Read beside the brand.
   // builder 729: a past client's portal (read-only, then closed), and a deleted customer's (closed at once); never for the studio inside
   // review of PR 705, S4: a Co-owner (a business_owner seat) sees the same closed or read-only page
-  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? import('../lib/portal_closing.ts').then(async (m) => {
-    const f = await m.portalPhaseFor(site);
-    if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
-    const w = await m.studioWords(f.studioSiteId);
-    return { ...f.phase, studio_name: w.name, studio_email: w.email };
-  }).catch(() => null) : Promise.resolve(null);
+  const phaseP = !isAgency && !isOperator && !scopedName && (!seat || seat.role === 'business_owner') && !worksOnSite && role === 'business_owner' && site.client_id ? closingPhase(site) : Promise.resolve(null);
   const [studio, clientFirstName, portalSettings] = await Promise.all([
     studioSiteId ? import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null) : Promise.resolve(null),
     studioSiteId && site.client_id ? clientGreetingName(studioSiteId, String(site.client_id), site.id).catch(() => '') : Promise.resolve(''),
@@ -305,10 +307,10 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
     if (!seesFull && site.client_id && !websiteOnly(role)) {   // builder items 220 and 495: a Designer's or Developer's bell counts nothing of the business
       const links = customerLinks ?? (((await svc(`presence_service_links?customer_client_id=eq.${site.client_id}&status=eq.active&select=project_id,agency_site_id&limit=50`)).json as any[]) || []);
       if (links.length) {
-        const s = links[0].agency_site_id; const ids = links.filter((l) => l.agency_site_id === s).map((l) => l.project_id);
+        const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at&order=created_at.desc&limit=50`) : Promise.resolve({ json: [] as any[] }),
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = (seen.json as any[])?.[0]?.last_seen_at || null;
         attention_count = (attention_count || 0) + ((ev.json as any[]) || []).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;
@@ -370,6 +372,13 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
 //    (client.html?preview=, drilled into the client with x-dds-preview). Only what the portal
 //    reads, built as the client's own context would be; nothing about the studio member, no
 //    bell, and nothing stamped as seen. The first preview ticks item 236's set-up list. ──
+/** Builder 729: a past client's portal, read-only and then closed, with the studio's name and email; null otherwise. */
+const closingPhase = (site: SiteRow) => import('../lib/portal_closing.ts').then(async (m) => {
+  const f = await m.portalPhaseFor(site);
+  if (f.phase.state !== 'closed' && f.phase.state !== 'read_only') return null;
+  const w = await m.studioWords(f.studioSiteId);
+  return { ...f.phase, studio_name: w.name, studio_email: w.email };
+}).catch(() => null);
 export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id: string; name: string }, principal: Principal, cors: Record<string, string>) {
   const rows = (q: { ok?: boolean; json?: unknown }) => (q && q.ok !== false && Array.isArray(q.json) ? q.json as any[] : []);
   const [links, who] = site.client_id ? await Promise.all([
@@ -380,10 +389,10 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
   // builder item 451: say who and why, and send the name so the page keeps its strip and Back
   if (!studioSiteId) return json({ error: 'not_a_client', preview: { site_id: site.id, name: scope.name }, message: `${String(scope.name || '').trim() || 'This customer'} isn’t linked to a project with you yet, so there’s no portal to show. It opens once they have one.` }, 409, cors);
   const { readPortalSettings, resolveOff, markPreviewed, normalizePortal } = await import('../lib/portal_settings.ts');
-  const [studio, clientFirstName, ps] = await Promise.all([
+  const [studio, clientFirstName, ps, phase] = await Promise.all([
     import('./studio_brand.ts').then((m) => m.studioBrandOf(studioSiteId)).catch(() => null),
     clientGreetingName(studioSiteId, String(site.client_id), site.id).catch(() => ''),
-    readPortalSettings(studioSiteId),
+    readPortalSettings(studioSiteId), closingPhase(site),
   ]);
   if (!ps.previewed_at) runAfterResponse(updateReservedJson(studioSiteId, RESERVED_NAMES.portalSettings, (cur) => markPreviewed(normalizePortal(cur)), principal.email || 'studio').catch(() => null));
   return json({ data: {
@@ -393,6 +402,7 @@ export async function handlePortalPreviewContext(site: SiteRow, scope: { site_id
     edition: site.edition, site_live: publishedOnce(site),
     is_agency: false, is_operator: false, is_managed_client: true, sees_full_workspace: siteCan('business_owner', 'view_all'), is_client_portal: false,
     landing: '/client.html', scope: null, attention_count: 0, attention_stale: false, studio_requests: [], businesses: [], business: null, nav: [],
+    portal_phase: phase,   // builder item 909: the closing words they see
     preview: { site_id: site.id, name: scope.name, email: String(who[0]?.email || who[0]?.contact_email || '') },
     platform_notice: await import('../lib/portal_notice.ts').then((m) => m.portalNoticeForClients()).catch(() => null),   // builder item 548: what the client sees at the top now
   } }, 200, cors);
@@ -423,11 +433,13 @@ const NOTICE_HREF: Record<string, string> = {
   domain_spend: '/sites.html',   // round eight (review 07 #1): a client spent the studio's money on a domain → that client's Domain card (noticeHrefFor)
   search_setup: '/presence.html#search',
   welcome_back: '/today.html',
-  // account/billing notices land where billing can actually be FIXED — the
-  // billing card in Settings (presence.html), which every edition's nav carries.
-  capacity: '/presence.html#settings', trial_ending: '/presence.html#settings', trial_ended: '/presence.html#settings',
-  payment_trouble: '/presence.html#settings', account_lapsed: '/presence.html#settings',
-  winddown_reminder: '/presence.html#settings', win_back: '/presence.html#settings', deletion_requested: '/presence.html#settings',
+  // about the plan (builder item 928: they opened the website's Business details) → Settings, Your plan
+  capacity: '/settings.html#billing', trial_ending: '/settings.html#billing', trial_ended: '/settings.html#billing',
+  payment_trouble: '/settings.html#billing', account_lapsed: '/settings.html#billing',
+  winddown_reminder: '/settings.html#billing', win_back: '/settings.html#billing', deletion_requested: '/settings.html#billing',
+  client_said_paid: '/invoices.html',   // builder item 928: a client says they paid → the invoice, with Confirm and Not received
+  agreement_renewal: '/documents.html',   // builder item 928: an agreement is about to end → the signed agreements
+  retainer_status: '/pipeline.html',   // its deal, when the line names one (noticeHrefFor)
   approval_decided: '/presence.html#activity',   // a reviewer/client decided something — the overview's Recent activity (timeline.html retired)
   new_booking: '/presence.html#bookings',   // a customer booked online → the Bookings desk (confirm/cancel)
   booking_followup: '/presence.html#bookings-past', // #164: how a past booking went; builder item 893: its two answers are there, and on Home's card
@@ -474,8 +486,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (step) return `/pipeline.html?deal=${step[1]}`;
   // item 47: an approved or passed-on estimate, a recurring invoice's heads-up or
   // its pause — each period starts <what>:<deal id>, so it opens that deal's Billing
-  const billing = /^(estimate|estdeclined|recurnext|recurpause):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
-  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && (billing[1] === 'estdeclined' || billing[1] === 'recurpause')) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
+  const billing = /^(estimate|estdeclined|recurnext|recurpause|recurlink|recuremail):([0-9a-f-]{36}):/i.exec(String(n.period || ''));
+  if (billing && ((n.kind === 'deal_signed' && billing[1] === 'estimate') || (n.kind === 'deal_followup' && /^(estdeclined|recurpause|recurlink|recuremail)$/i.test(billing[1])) || (n.kind === 'invoice_upcoming' && billing[1] === 'recurnext'))) {
     return `/pipeline.html?deal=${billing[2]}&dtab=billing`;
   }
   // sales item 128: a retainer's lines (approved, payment didn't go through, ended,
@@ -497,6 +509,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // builder item 905: an update whose time passed is in the drafts; a teammate's address is on the Team card
   if (n.kind === 'update_held' && heldUpdateOf(n.period)?.late) return '/broadcasts.html';
   if (n.kind === 'reminder_email_failed' && String(n.period || '').startsWith('matemail:')) return '/settings.html#team';
+  // sales item 421: what a hand-over leaves the studio to say is on the customer's record
+  const handed = n.kind === 'deal_followup' ? /^(?:new|old)owner:[0-9a-f-]{36}:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (handed) return `/crm.html?client_id=${handed[1]}`;
   if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
   return base;
 };
@@ -516,14 +531,15 @@ async function conversationMarksFor(siteId: string, reader: string, events: any[
   const pids = [...new Set(unseen.map((e) => String(e?.project_id || '')).filter((x) => /^[0-9a-f-]{36}$/i.test(x)))];
   const [marks, projQ, linkQ] = await Promise.all([
     loadThreadMarks(siteId, reader),
-    pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&select=id,client_id`).catch(() => null) : Promise.resolve(null),
+    pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&select=id,client_id,deleted_at`).catch(() => null) : Promise.resolve(null),
     pids.length ? svc(`presence_service_links?agency_site_id=eq.${siteId}&status=eq.active&project_id=in.(${pids.join(',')})&select=project_id,customer_client_id`).catch(() => null) : Promise.resolve(null),
   ]);
   if (!marks) return null;
   const clientOf: Record<string, string> = {};
-  for (const p of ((projQ?.json as any[]) || [])) if (p?.client_id) clientOf[String(p.id)] = String(p.client_id);
+  const deleted = new Set<string>();   // builder 954: the Inbox doesn't list its conversation, so the bell doesn't count it
+  for (const p of ((projQ?.json as any[]) || [])) { if (p?.client_id) clientOf[String(p.id)] = String(p.client_id); if (p?.deleted_at) deleted.add(String(p.id)); }
   for (const l of ((linkQ?.json as any[]) || [])) if (l?.customer_client_id && l?.project_id) clientOf[String(l.project_id)] = String(l.customer_client_id);   // the bridge wins, as in the feed
-  return (e) => { const pid = String(e?.project_id || ''); if (!pid) return null; const cid = clientOf[pid]; return marks[cid ? `client:${cid}` : `client:${pid}`] ?? null; };
+  return (e) => { const pid = String(e?.project_id || ''); if (!pid) return null; if (deleted.has(pid)) return '9999-12-31'; const cid = clientOf[pid]; return marks[cid ? `client:${cid}` : `client:${pid}`] ?? null; };
 }
 
 /** The client portal's read: only what's shared with the reviewer — shared
@@ -713,7 +729,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       const pids = [...new Set([...sup.filter((r) => r.project_id).map((r) => String(r.project_id)), ...convo.keys()])];
       const [mr0, projQ, owners] = await Promise.all([
         sup.length ? svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${sup.map((r) => String(r.id)).join(',')})&deleted_at=is.null&select=request_id,author_kind,created_at&order=created_at.desc&limit=500`).catch(() => null) : Promise.resolve(null),
-        pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id`) : Promise.resolve(null),
+        pids.length ? svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,client_id,client_visible`) : Promise.resolve(null),
         // Sales review B2 (Nov 2026): a request filed before the stamp existed, by a customer tied to
         // their workspace by email, matched nobody and read "Support request". Resolve and stamp it once
         // (lib/service_bridge.ts); one that still names no customer shows the sender's email instead.
@@ -746,8 +762,9 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       // project → { name, client_id }. client_id ties a project's messages back to the
       // CUSTOMER so the Inbox can group by client (tenant-safe: the project is fetched
       // on THIS studio's site).
-      const projById: Record<string, { name: string; client_id: string }> = {};
-      for (const p of ((projQ?.json as any[]) || [])) projById[String(p.id)] = { name: String(p.name || ''), client_id: p.client_id ? String(p.client_id) : '' };
+      const projById: Record<string, { name: string; client_id: string; hidden: boolean }> = {};
+      for (const p of ((projQ?.json as any[]) || [])) projById[String(p.id)] = { name: String(p.name || ''), client_id: p.client_id ? String(p.client_id) : '', hidden: p.client_visible === false };
+      const gone = (pid: string) => !!projQ?.ok && !projById[pid];   // builder 954: deleted; a read that failed is not that
       // Grouping-by-client enrichment. TWO cheap, batched lookups (never N+1):
       //  1) the Agency–Client Bridge (agencyLinksQ, read in the initial wave) — the
       //     authoritative "who are my customers" list + project→customer mapping.
@@ -805,8 +822,8 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
       // NAME. Stamping the id makes the lens whole. Purely additive: the page
       // falls back to matching a support row by project name when this is absent
       // (an older function build), so neither deploy order drops a row.
-      for (const r of sup) { const pid = r.project_id ? String(r.project_id) : ''; const c = clientFor(pid, String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}`, customer_site_id: (pid && projToSite[pid]) || (c.client_id && siteOfClient[c.client_id]) || null }); }
-      for (const [pid, cv] of convo) { const c = clientFor(pid, ''); const needsReply = cv.needsReply; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages`, asks: cv.asks, seen_at: markFor(tk), customer_site_id: projToSite[pid] || (c.client_id && siteOfClient[c.client_id]) || null }); }   // asks, seen_at, customer_site_id: builder 805 + 812 (round ten, home-r10): one count of what waits
+      for (const r of sup) { const pid = r.project_id && !gone(String(r.project_id)) ? String(r.project_id) : ''; const c = clientFor(pid || String(r.project_id || ''), String(r.requester || ''), r.client_id ? String(r.client_id) : ''); const profilePid = pid || (c.client_id ? clientToProject[c.client_id] || '' : ''); const tk = `support:${r.id}`; client_messages.push({ type: 'support', id: r.id, subject: String(r.subject || 'Support request').slice(0, 120), status: String(r.status || 'open'), priority: String(r.priority || 'normal'), assigned_to: r.assigned_to ? String(r.assigned_to) : null, project: pid ? (projById[pid]?.name || '') : '', project_id: pid, client_id: c.client_id, client: c.client || owners.nameOf[String(r.id)] || owners.emailOf[String(r.id)] || '', created_at: supWhen(r), thread_key: tk, unread: threadUnread(supLatestClient(r), markFor(tk), true), needs_reply: supNeedsReply(r), href: profilePid ? `/crm.html?project=${profilePid}&tab=messages` : `/projects.html?support=${r.id}`, customer_site_id: (pid && projToSite[pid]) || (c.client_id && siteOfClient[c.client_id]) || null }); }
+      for (const [pid, cv] of convo) { if (gone(pid)) continue; const c = clientFor(pid, ''); const needsReply = cv.needsReply && !projById[pid]?.hidden /* builder 954: nobody can answer on a project hidden from them */; const tk = c.client_id ? `client:${c.client_id}` : `client:${pid}`; client_messages.push({ type: 'message', project: projById[pid]?.name || '', project_id: pid, client_id: c.client_id, client: c.client, created_at: cv.latest.created_at, needs_reply: needsReply, count: cv.count, thread_key: tk, unread: threadUnread(cv.latestClientAt, markFor(tk), needsReply), href: `/crm.html?project=${pid}&tab=messages`, asks: cv.asks, seen_at: markFor(tk), customer_site_id: projToSite[pid] || (c.client_id && siteOfClient[c.client_id]) || null }); }   // asks, seen_at, customer_site_id: builder 805 + 812 (round ten, home-r10): one count of what waits
       client_messages.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
       client_messages_more = client_messages.length > FEED_CONVERSATIONS;   // C15: the Inbox says it shows the newest only
       client_messages = client_messages.slice(0, FEED_CONVERSATIONS).map((r) => ({ ...r, tier: (r.type === 'support' ? (r.status === 'open' || r.status === 'in_progress') : !!r.needs_reply) ? 'needs_you' : 'update', priority: false }));
@@ -878,10 +895,10 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
     try {
       const links = ((bridgeQ.json as any[]) || []);
       if (links.length) {
-        const s = links[0].agency_site_id; const ids = links.filter((l) => l.agency_site_id === s).map((l) => l.project_id);
+        const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at&order=created_at.desc&limit=50`) : Promise.resolve({ json: [] as any[] }),
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = ((seen.json as any[]) || [])[0]?.last_seen_at || null;
         const unread = (((ev.json as any[]) || [])).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;
@@ -1129,6 +1146,7 @@ export async function handleMemberRevoke(jwt: string, site: SiteRow, memberId: s
 export async function handleSharesList(jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   const g = await requireManager(jwt, site, principal, cors); if (g instanceof Response) return g;
   const m = await loadShares(site.id);
+  if (!m) return json({ error: 'read_failed', message: 'Your sharing choices couldn’t be read just now. Try again in a moment.' }, 502, cors);
   return json({ data: { shares: [...m.entries()].map(([k, shared]) => { const [surface, item] = k.split(':'); return { surface, item_id: item === '*' ? null : item, shared }; }) } }, 200, cors);
 }
 
@@ -1138,5 +1156,5 @@ export async function handleShareSet(req: Request, jwt: string, site: SiteRow, p
   const surface = String(body?.surface || '').trim();
   if (!surface) return json({ error: 'bad_request', message: 'Which kind of item?' }, 400, cors);
   const ok = await setShare(site.id, surface, body?.item_id ?? null, !!body?.shared, principal.userId || 'owner');
-  return ok ? json({ data: { ok: true, message: body?.shared ? 'Shared with your client.' : 'Kept internal.' } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+  return ok ? json({ data: { ok: true, message: body?.shared ? 'Shared with reviewers.' : 'Hidden from reviewers.' } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
 }

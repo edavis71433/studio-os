@@ -189,6 +189,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /people/erase',   // builder item 794: the same erase, found by their record or by an email alone
     `POST /people/erasures/${ID}/again`,   // builder item 794: erasing again the people a restore brought back
     `DELETE /projects/${ID}/deliverables/${ID}`,
+    `DELETE /projects/${ID}`,   // builder item 954: a project made by mistake leaves Projects and their portal (nothing on it is deleted)
     `DELETE /projects/templates/${ID}`,   // sales item 106: removing a saved project template, like a saved proposal template
     `DELETE /sales/todo-templates/${ID}`,   // sales item 106: removing a saved to-do list, the same
     `POST /comments/${ID}/delete`,
@@ -214,6 +215,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     '(POST|DELETE) /email/log-address',   // sales review item 69: the private log-this-email address is a setting too
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip is the studio's setting
+    'PUT /sales/auto-reminders',   // sales item 390: whether clients get the one reminder about a document out three days
     'PUT /sales/goal-ai',   // sales item 94: the month's goal is the studio's setting (the AI help switch in it is the owner's alone, said by the route)
     'PUT /sales/time/report',   // sales item 199: whether a customer's monthly report shows the time, a report setting
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58: the client's monthly report is a setting; its preview emails the caller
@@ -316,7 +318,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     `PATCH /sales/logs/${ID}`,   // sales item 186: correcting or removing a call, email, meeting or note you logged (only your own: the route checks)
     `POST /sales/(contacts|deals)/${ID}/restore`,   // sales item 83: bringing back a deleted deal loses nothing, like a contact
     `POST /sales/enquiries/${ID}/restore`,   // builder item 546: an enquiry back from Recently deleted, like a contact
-    `POST /sales/customers/${ID}/(restore|invite|website|people)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
+    `POST /sales/customers/${ID}/(restore|invite|website|people|owner)`,   // builder item 241: a deleted customer comes back; their portal invite, like the deal's resend-invite; the address of a site they keep elsewhere
     `(POST|DELETE) /sales/customers/${ID}/ending`,   // sales item 262: their last day, and They're staying; nothing is sent or cancelled by it
     `POST /sales/customers/${ID}/ending/(invoice|pack|site|portal)`,   // sales item 262: nothing more to bill, the hand-over pack email (like the record's own), the website's last day, the portal's 30 days
     'PUT /sales/services',
@@ -347,6 +349,7 @@ const MEMBER_WRITES: Array<[MemberWriteNeed, string[]]> = [
     'POST /sales/todo-templates',   // sales item 106: saving a deal's to-dos as a list
     `POST /sales/deals/${ID}/tasks/from-template`,   // sales item 106: adding a saved list's to-dos to a deal
     `PATCH /projects/${ID}`,
+    `POST /projects/${ID}/restore`,   // builder item 954: bringing a deleted project back, like a deal or a contact
     `POST /projects/${ID}/(status|tasks|checklist|milestones|approvals|surveys|deliverables|deliverables/upload-url|asks|wrap/review)`,   // builder item 810: Ask the client, and Wrap up's review ask (the same email as POST /reviews/request)
     `PATCH /projects/${ID}/(tasks|milestones|deliverables)/${ID}`,
     `POST /client/projects/${ID}/tasks/${ID}/done`,

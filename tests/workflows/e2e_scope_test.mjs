@@ -153,6 +153,17 @@ ok('…every file it names is there, so one that is renamed isn\'t dropped in si
 ok('…and it holds published pages, booking and forms', ['published-sites-nov-29', 'booking-471', 'forms-474'].every((n) => visitorSpecs.includes(n)));
 // Four workers were measured slower than two on the phone's WebKit, and timed out a test (item 419).
 ok('each machine runs two workers, the number measured fastest', /^ {2}workers: process\.env\.CI \? 2 : undefined,$/m.test(CONFIG));
+
+// Builder item 979: Linux gives the ports from 32768 to 60999 to connections of its own. The guard every browser goes
+// through picked its ports there, and when one was taken the whole machine ran nothing. Every pick now, for any process.
+{
+  const pick = CONFIG.match(/^if \(!process\.env\.LIVE_GUARD_PORT\) process\.env\.LIVE_GUARD_PORT = String\((.+)\);$/m)?.[1];
+  const slots = Number(Deno.readTextFileSync(new URL('tests/e2e/live-guard.setup.ts', ROOT)).match(/^export const SLOTS = (\d+);$/m)?.[1]);
+  const portOf = new Function('process', `return ${pick || 'NaN'};`), ports = Array.from({ length: 65536 }, (_, pid) => portOf({ pid: pid + 1 }));
+  const low = Math.min(...ports), high = Math.max(...ports) + slots - 1;
+  ok('the guard’s ports are never ones Linux gives away, nor the test server’s (item 979)', low > 4173 && high < 32768, `${low} to ${high}`);
+  ok('two runs side by side get ports of their own (item 979)', ports.slice(1).every((p, i) => Math.abs(p - ports[i]) >= slots));
+}
 // Two parts uploading under one name make the second upload fail, and that part with it.
 ok('each part uploads its report under a name of its own', /^ {10}name: playwright-report-\$\{\{ matrix\.project \}\}-\$\{\{ matrix\.shard \}\}-of-\$\{\{ matrix\.shards \}\}$/m.test(JOBS.devices || ''));
 ok('one device failing doesn\'t cancel the others', /^ {6}fail-fast: false$/m.test(JOBS.devices));

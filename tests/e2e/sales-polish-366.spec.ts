@@ -214,7 +214,7 @@ test.describe('sales item 366: links and words that say what they do', () => {
     await page.goto(`/crm.html?contact=${PRIYA}&tab=activity`);
     const tick = page.locator('#emBox').getByRole('checkbox', { name: 'Tell me when it’s opened' });
     await expect(tick).toBeVisible();
-    await expect(tick).toHaveAccessibleDescription('Some mail apps open every email by themselves, so an opened mark isn’t proof they read it.');
+    await expect(tick).toHaveAccessibleDescription('Some mail apps open every email by themselves, so it isn’t proof they read it.');
     await expect(page.locator('#emBox').getByText('Some mail apps open every email by themselves')).toBeVisible();
   });
 

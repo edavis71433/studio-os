@@ -195,7 +195,7 @@ ok('item 78: booking confirmation, cancellation and reminder come from the busin
 ok('item 78: the review request, the enquiry answer and the emailed-reply answer come from the business', biz(callAfter(src('routes/reviews.ts'), 'export async function sendReviewAsk')) && biz(callAfter(src('routes/commercial.ts'), 'async function acknowledgeEnquiry')) && biz(callAfter(src('routes/inbound_email.ts'), 'async function ackSender')));
 {
   const b = src('lib/broadcast.ts');
-  ok('item 78: an update (and its test send) comes from the business that wrote it', /\{ siteId: b\.site_id, asBusiness: true \}\);\n    if \(ok\) sent\+\+;/.test(b) && /'\[Test\] ' \+ renderSubject[^\n]*\{ siteId: b\.site_id, asBusiness: true \}\);/.test(b));
+  ok('item 78: an update (and its test send) comes from the business that wrote it', /const go = async[^\n]*\{ siteId: b\.site_id, asBusiness: true, result[^\n]*\n    let ok = await go\(\);/.test(b) && /'\[Test\] ' \+ renderSubject[^\n]*\{ siteId: b\.site_id, asBusiness: true \}\);/.test(b));
 }
 {
   const page = Deno.readTextFileSync(new URL('../../unsubscribe.html', import.meta.url));

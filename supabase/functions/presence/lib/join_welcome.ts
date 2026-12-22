@@ -19,7 +19,8 @@
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { renderSubject, buildEmailHtml, cleanBody, cleanSubject } from './broadcast.ts';
 import { loadUpdateExtras } from './update_media.ts';
-import { visitorBrand } from './email_brand.ts';
+import { svc } from './db.ts';
+import { visitorBrand, type EmailBrand } from './email_brand.ts';
 import { ownerReplyTo } from './service_bridge.ts';
 import { sendEmail } from '../commerce/account.ts';
 
@@ -92,11 +93,26 @@ export async function readWelcome(siteId: string): Promise<WelcomeSetting> {
   return normalizeWelcome(await readReservedJson(siteId, RESERVED_NAMES.joinWelcome));
 }
 
+/** Builder item 979: the business's name on its live site, where they joined. One typed since and not published yet is a
+ *  name they have never seen. '' before a first publish, or when it can't be read: its business details' name, as before. */
+export async function liveName(siteId: string): Promise<string> {
+  const first = async (path: string): Promise<any> => { const r = await svc(path).catch(() => null); return r?.ok && Array.isArray(r.json) ? r.json[0] : null; };
+  const live = await first(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`);
+  const kept = live && await first(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${siteId}&select=name:content->identity->>business_name&limit=1`);
+  return String(kept?.name || '').trim();
+}
+/** What the list's emails wear ("Yes, add me", and the welcome): the business's brand, under that name; with
+ *  no name anywhere, its website's address (builder item 860), never the platform's. */
+export async function listBrand(siteId: string): Promise<EmailBrand> {
+  const [brand, name] = await Promise.all([visitorBrand(siteId), liveName(siteId)]);
+  return name ? { ...brand, name } : brand;
+}
+
 /** Compose and send the welcome email to `to`, with these words. `test` marks the subject
  *  [Test] and counts nothing. True when it went. */
 export async function sendWelcomeTo(siteId: string, to: string, words: { subject: string; body: string }, opts: { firstName?: string; test?: boolean } = {}): Promise<boolean> {
   const [brand, extras, replyTo] = await Promise.all([
-    visitorBrand(siteId),
+    listBrand(siteId),
     loadUpdateExtras(siteId, words.body).catch(() => ({ bookingUrl: '', images: {} })),
     ownerReplyTo(siteId),
   ]);

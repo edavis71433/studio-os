@@ -165,6 +165,35 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     expect(errors).toEqual([]);
   });
 
+  // builder item 694: the new set is saved before the old one goes, and what isn't known or didn't go is said
+  test('Settings: a new set whose answer is lost is sent once more, the same one; codes that wouldn’t go are said', async ({ page }) => {
+    await installApp(page, { api: { '/auth/backup-codes': { data: { remaining: 9, total: 10, created_at: '2026-11-12T15:00:00Z' } } } });
+    await twoStep(page, { signedIn: true, aal: 'aal2', factors: [ON_FACTOR] });
+    const saves: Array<{ hashes: string[]; salt: string }> = [];
+    let lost = 1;
+    await page.route(/\/functions\/v1\/presence\/auth\/backup-codes$/, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      saves.push(route.request().postDataJSON());
+      if (saves.length <= lost) return route.abort();
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { count: 10, created_at: '2026-12-13T20:00:00Z', old_still_work: true } }) });
+    });
+    await page.goto('/settings.html');
+    const btn = page.locator('#security').getByRole('button', { name: 'Make new backup codes' });
+    const makeNew = async () => { await btn.click(); await page.getByRole('dialog', { name: 'Make new backup codes?' }).getByRole('button', { name: 'Make new codes' }).click(); };
+    await makeNew();
+    const sheet = page.getByRole('dialog', { name: 'Keep these somewhere safe.' });
+    await expect(sheet).toContainText('The codes you had before couldn’t be switched off just now, so they still work too. Make a new set in a few minutes to switch them off.');
+    expect(saves.length).toBe(2);
+    expect(saves[1]).toEqual(saves[0]);
+    await sheet.getByRole('button', { name: 'Done' }).click();
+    // both answers lost: no codes are shown as saved, and the words say what isn't known
+    saves.length = 0; lost = 2;
+    await makeNew();
+    await expect(page.locator('.dds-toast', { hasText: 'we can’t tell if your new codes were saved' })).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    expect(saves.length).toBe(2);
+  });
+
   test('studio sign-in: the password is step one, the app’s code step two; a wrong code says so, the right one opens the workspace', async ({ page }) => {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await installApp(page, {});
@@ -262,6 +291,25 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     await typeCode(page, '#stepState', GOOD);
     await expect(page.locator('#okBox')).toContainText('all set.');
     expect(await calls(page)).toEqual(['otp recovery', 'verify f-1 999999', `verify f-1 ${GOOD}`, 'password-set']);
+  });
+
+  test('a new password: Back from the app’s code, then again: the emailed code isn’t asked for twice (builder item 935)', async ({ page }) => {
+    await installApp(page, {});
+    await twoStep(page, { signedIn: false, aal: 'aal1', factors: [ON_FACTOR] });
+    await page.goto('/set-password.html?email=owner%40example.com');
+    await page.locator('#code').fill('135790');
+    await page.locator('#pw').fill('a much longer password');
+    await page.locator('#pw2').fill('a much longer password');
+    await page.locator('#saveBtn').click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    await page.locator('#spStepBack').click();
+    await expect(page.locator('#code')).toBeHidden();
+    await expect(page.locator('#saveBtn')).toHaveText('Set my password');
+    await page.locator('#saveBtn').click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    await typeCode(page, '#stepState', GOOD);
+    await expect(page.locator('#okBox')).toContainText('all set.');
+    expect(await calls(page)).toEqual(['otp recovery', `verify f-1 ${GOOD}`, 'password-set']);
   });
 
   test('closing the account asks for a fresh code by email: a wrong code says so, Send a new code, Cancel puts the button back', async ({ page }) => {
@@ -392,7 +440,7 @@ test.describe('Two-step sign-in (builder item 191)', () => {
   test('Settings, Team: an owner or admin seat with no second step is said beside the name', async ({ page }) => {
     await installApp(page, { api: {
       '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
-      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/limits': { data: { seats: { used: 3, limit: 5 } } },
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
       '/agency/members': { data: [
         { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', two_step: true },
@@ -412,7 +460,7 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     const sent: string[] = [];
     await installApp(page, { api: {
       '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, attention_stale: false, scope: null, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_NAV } },
-      '/agency/usage': { data: { seats: { used: 3, limit: 5 } } },
+      '/agency/limits': { data: { seats: { used: 3, limit: 5 } } },
       '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'owner@example.com', member_id: 'm1' } },
       '/agency/members': { data: [
         { id: 'm1', email: 'owner@example.com', role: 'owner', status: 'active', created_at: '2026-01-01T00:00:00Z', name: '', user_id: 'u1' },

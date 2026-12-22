@@ -6,6 +6,7 @@
 // pages and evidence the pipeline already observes. Nothing here migrates
 // anything; it prepares the honest answer to "what would it take?".
 // Customers read sentences (Law 13); the internal state word is for operators.
+import { metaSays, pageTitle } from '../evidence/page_tags.ts';
 
 export interface ExtPage { path: string; html: string }
 export interface EvidenceLite { category: string; type: string; severity: string; human: string }
@@ -27,7 +28,6 @@ export interface ReadinessReport {
   assessed_from: { pages: number; evidence_items: number };
 }
 
-const one = (h: string, re: RegExp) => (h.match(re) || [])[1] ?? '';
 const TEMPLATE_PATHS: Record<PageKind, string> = {
   home: '/', menu: '/menu/', about: '/about/', faq: '/faq/', contact: '/contact/', updates: '/updates/', other: '',
 };
@@ -59,7 +59,7 @@ const PLAN: Record<PageFit, (kind: PageKind) => string> = {
 
 export function assessMigrationReadiness(pages: ExtPage[], evidence: EvidenceLite[]): ReadinessReport {
   const pageRows = pages.map((p) => {
-    const title = one(p.html, /<title>([^<]*)<\/title>/i).trim();
+    const title = pageTitle(p.html) ?? '';
     const kind = classifyPage(p.path, title);
     const fit = pageFit(kind, p.path);
     return { path: p.path, title, kind, fit, plan: PLAN[fit](kind) };
@@ -68,7 +68,7 @@ export function assessMigrationReadiness(pages: ExtPage[], evidence: EvidenceLit
   // SEO preservation: titles/descriptions carry over; slugs that differ from
   // template paths get 301s through the existing redirects mechanism
   const titles = pageRows.filter((p) => p.title).length;
-  const descs = pages.filter((p) => /<meta\s+name="description"\s+content="[^"]+"/i.test(p.html)).length;
+  const descs = pages.filter((p) => metaSays(p.html, 'description')).length;
   const redirects = pageRows
     .filter((p) => p.fit !== 'manual' && p.kind !== 'other' && (p.path.replace(/\/$/, '') + '/') !== TEMPLATE_PATHS[p.kind] && p.path !== '/')
     .map((p) => p.path);

@@ -24,6 +24,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { raiseNotice, clearNotice } from '../lib/notice.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItems, proposalTotals, computeProposalTotals, type ProposalMeta } from '../lib/sales_lifecycle.ts';
+import { pricingSays } from '../lib/amount.ts';
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE, ESTIMATE_TTL_DAYS } from '../lib/estimates.ts';
@@ -96,6 +97,7 @@ export async function handleEstimateCreate(req: Request, site: SiteRow, principa
   const norm = normalizeLineItems(b.line_items);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   if (!norm.items.length) return json({ error: 'validation', message: 'Add at least one line — what it is and its price.' }, 422, cors);
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const m = normalizeProposalMeta(b);
   const meta: ProposalMeta = { discount: m.discount ?? null, tax_pct: m.tax_pct ?? null };
   const ins = await svc('presence_estimates', { method: 'POST', headers: { Prefer: 'return=representation' },
@@ -227,6 +229,7 @@ export async function handleEstimateEdit(req: Request, site: SiteRow, _principal
   const norm = normalizeLineItems(b.line_items !== undefined ? b.line_items : prior.items);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   if (!norm.items.length) return json({ error: 'validation', message: 'Keep at least one line.' }, 422, cors);
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const m = normalizeProposalMeta(b);
   const meta: ProposalMeta = { discount: b.discount !== undefined ? (m.discount ?? null) : (prior.meta.discount ?? null), tax_pct: b.tax_pct !== undefined ? (m.tax_pct ?? null) : (prior.meta.tax_pct ?? null), revised_from: prior.meta.revised_from ?? null };
   const patch: Record<string, unknown> = { line_items: packLineItems(norm.items, meta), subtotal_cents: norm.subtotal_cents };
@@ -255,6 +258,7 @@ export async function handleEstimateRevise(req: Request, site: SiteRow, principa
   const norm = normalizeLineItems(b.line_items !== undefined ? b.line_items : prior.items);
   if (!norm.ok) return json({ error: 'validation', message: norm.error }, 422, cors);
   if (!norm.items.length) return json({ error: 'validation', message: 'Keep at least one line.' }, 422, cors);
+  const no = pricingSays(b); if (no) return json(no, 422, cors);   // builder item 996
   const m = normalizeProposalMeta(b);
   const meta: ProposalMeta = { discount: b.discount !== undefined ? (m.discount ?? null) : (prior.meta.discount ?? null), tax_pct: b.tax_pct !== undefined ? (m.tax_pct ?? null) : (prior.meta.tax_pct ?? null), revised_from: id };
   const version = (Math.trunc(Number(e.version)) || 1) + 1;
@@ -392,7 +396,7 @@ export async function handleEstimateToInvoice(_req: Request, site: SiteRow, prin
   // sales item 81: the invoice carries the estimate's lines, its discount and tax (when they add up)
   const { items, meta } = splitLineItems(e.line_items);
   const lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, []);
-  if (lines.length > 1 && lines.reduce((n, l) => n + l.amount_cents, 0) === total) newRow.lines = lines;
+  if (lines.length && lines.reduce((n, l) => n + l.amount_cents, 0) === total) newRow.lines = lines;
   let ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(newRow) });
   if (!ins.ok && 'lines' in newRow && missingInsertColumns(ins.json, ins.text, ['lines']).length) {   // before APPLY-0167
     delete newRow.lines;

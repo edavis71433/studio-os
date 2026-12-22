@@ -53,6 +53,7 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   const cid = String(project.client_id || '');
   if (!UUID_RE.test(cid)) return json({ error: 'no_client', message: 'This project has no client to ask.' }, 422, cors);
+  if (!project.client_visible) return json({ error: 'hidden', message: 'This project is hidden from them, so no email about it goes to them. Show it to them first.' }, 409, cors);   // builder 954
   // the client is reached through this studio's own link to this project, as every email to them is (service_bridge.ts)
   const lq = await svc(`presence_service_links?project_id=eq.${id}&agency_site_id=eq.${site.id}&customer_client_id=eq.${cid}&status=eq.active&select=customer_site_id&limit=1`);
   if (!lq.ok || !Array.isArray(lq.json)) return json({ error: 'read_failed', message: 'Their details couldn’t be read just now, so nothing was sent. Try again.' }, 502, cors);

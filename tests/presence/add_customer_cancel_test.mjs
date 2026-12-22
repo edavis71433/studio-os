@@ -81,7 +81,7 @@ const saved = { saved: true, created: true, client_id: CID };
   p.cancel(); p.open(enquiry('Bob')); p.$('cu-name').value = 'Bobby';
   await p.let(SAVE, saved);
   same('D1 Cancel while she is being saved: she is saved, and nothing more is started or sent', p.writes(), ['POST ' + SAVE]);
-  same('D2 …the page says what there is', p.said, ['Erin had already been saved, so they’re on your Customers list. Nobody was emailed.']);
+  same('D2 …the page says what there is', p.said, ['Erin had already been saved. Nobody was emailed.']);
   same('D3 …Bob’s box keeps what was typed', [p.$('cu-name').value, p.$('cust-done').innerHTML], ['Bobby', '']);
   ok('D4 …and the page she was saved from is told', after === 1, String(after));
 }
@@ -94,7 +94,7 @@ const saved = { saved: true, created: true, client_id: CID };
 { // Cancel while the invitation is on its way
   const p = page(); p.open(enquiry('Erin')); await p.save(); await p.let(CHECK, { matches: [] }); await p.let(SAVE, saved); await p.let('/sales/contacts', { id: 'c1' }); await p.let('/sales/deals', { id: 'd1' });
   p.cancel(); await p.let(INVITE, { invited: true });
-  same('D6 an invitation already on its way is told, never “Nobody was emailed”', p.said, ['Erin had already been saved, so they’re on your Customers list. The invite went to erin@made-up.example.']);
+  same('D6 an invitation already on its way is told, never “Nobody was emailed”', p.said, ['Erin had already been saved. The invite went to erin@made-up.example.']);
 }
 { // the save is refused after Cancel
   const p = page(); p.open(enquiry('Erin')); await p.save(); await p.let(CHECK, { matches: [] }); p.cancel(); p.open(enquiry('Bob'));
@@ -106,7 +106,7 @@ const saved = { saved: true, created: true, client_id: CID };
   p.open(enquiry('Erin')); await p.save(); await p.let(CHECK, { matches: [twin] });
   same('F1 while the question is on its way it says Saving…', [p.$('cu-submit').textContent, p.said], ['Saving…', []]);
   await p.wait(10000);
-  same('F2 after ten seconds it says the question didn’t load, and nothing was saved', [p.said.length, /didn’t load\. Nothing was saved/.test(p.said[0] || ''), p.$('cu-submit').textContent, p.$('cu-submit').disabled, p.writes().length], [1, true, 'Save customer', false, 0]);
+  same('F2 after ten seconds it says they couldn’t be checked, and nothing was saved', [p.said.length, /We couldn’t check your customers just now, so nothing was saved\./.test(p.said[0] || ''), p.$('cu-submit').textContent, p.$('cu-submit').disabled, p.writes().length], [1, true, 'Save customer', false, 0]);
   p.askFile('comes'); await p.save(); await p.let(CHECK, { matches: [twin] });
   ok('F3 …and the next press asks it', p.$('cust-same').innerHTML.includes('Is this someone you already have?'), p.$('cust-same').innerHTML);
 }

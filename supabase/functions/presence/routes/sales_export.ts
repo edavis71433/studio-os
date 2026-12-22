@@ -38,6 +38,7 @@ import { CONNECT_INTENT_TAG } from './sales.ts';
 import { leadReplies, leadNote } from './commercial.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item 233: the studio's own day
 import { invoiceNo } from '../lib/documents.ts';
+import { readCloseDates, isWonDeal } from '../lib/deal_closes.ts';   // sales item 360: Won on
 import { invoiceNotSent } from '../lib/money_state.ts';
 import { surveyAnswersFor, surveyCells } from '../lib/survey_answers.ts';   // builder item 863
 import { PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
@@ -287,6 +288,11 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   const history = historyRows({ personLogs, dealNotes, recordNotes, enquiries, personName, clientName, dealContact: (dealId) => personName(dealById.get(s(dealId))?.contact_id), dealTitle, siteClientName: (site2) => clientName(siteClient.get(s(site2))), day });
   const messages = messageRows({ projectMsgs, supportMsgs, enquiries, projectName: (pid) => s(projectById.get(s(pid))?.name), requestSubject: (rid) => s(requestById.get(s(rid))?.subject), day });
 
+  // sales item 360 (F527): the day a deal was won is its move into Won, as Analytics dates it; one never made a
+  // customer had no day at all. A move that couldn't be read is said, never a blank.
+  const closes = deals ? await readCloseDates(deals, `site_id=eq.${id}`) : { closedAt: {} as Record<string, string>, partial: false };
+  const wonOn = (d: any) => { if (!isWonDeal(d)) return ''; const at = closes.closedAt[s(d.id)] || d.converted_at; return at ? day(at) : closes.partial ? 'couldn’t be read' : ''; };
+
   const files: Array<{ name: string; header: string[]; rows: unknown[][] | null }> = [
     { name: 'customers.csv', header: ['Customer', 'Email', 'Working together', 'Since'],
       rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, c.email || c.contact_email, l.status, day(l.created_at)]; }) : null },
@@ -294,7 +300,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     { name: 'contacts.csv', header: [...CONTACT_HEADER, ...fieldDefs.map((f) => f.label)],
       rows: contacts && contacts.map((c) => [...contactRow(c, day), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },
     { name: 'deals.csv', header: ['Deal', 'Stage', 'Value', 'Expected close', 'Where it came from', 'How they found you', 'Contact email', 'Not a fit because', 'Opened', 'Won on', 'Rounds of changes included'],
-      rows: deals && deals.map((d) => [d.title, stage(d.stage), dollars(d.expected_value_cents), d.expected_close, d.source, d.found_via, contactEmail(d.contact_id), d.lost_reason, day(d.created_at), day(d.converted_at), d.revision_rounds ?? '']) },
+      rows: deals && deals.map((d) => [d.title, stage(d.stage), dollars(d.expected_value_cents), d.expected_close, d.source, d.found_via, contactEmail(d.contact_id), d.lost_reason, day(d.created_at), wonOn(d), d.revision_rounds ?? '']) },
     { name: 'proposals.csv', header: ['Deal', 'Proposal', 'Version', 'Status', 'Total', 'Sent', 'Decided', 'Accepted by', 'Reminded'],
       rows: proposals && proposals.map((p) => [dealTitle(p.deal_id), p.title, p.version, p.status, dollars(proposalTotalCents(p)), day(p.sent_at), day(p.decided_at), p.decided_name, day(p.reminded_at)]) },
     { name: 'agreements.csv', header: ['Deal', 'Agreement', 'Status', 'Sent', 'Signed', 'Signed by', 'Reminded'],

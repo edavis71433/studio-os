@@ -451,6 +451,22 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('354: …while the same page again is still the same business', second.body.data.skipped === 1 && kept().length === 2);
 }
 
+// ═══ sales item 426: businesses whose names are in another alphabet ═══
+{
+  world();
+  const save = async (...names) => (await res(await PX.handleProspects(req('POST', '/sales/prospects', { prospects: names.map((business_name) => ({ business_name })) }), site, owner, cors))).body.data;
+  let d = await save('Անի Հացատուն', 'Արարատ Ռեստորան', '서울식당', '한마음약국');
+  ok('426: four businesses named in Armenian and Korean: all four are saved, none is "already saved"', d.saved.length === 4 && d.skipped === 0 && kept().length === 4, JSON.stringify(d));
+  d = await save('Անի հացատուն', '서울 식당', '부산식당');
+  ok('426: …the same ones again are skipped, and a new one is saved', d.skipped === 2 && d.saved.length === 1 && d.saved[0].business_name === '부산식당', JSON.stringify(d));
+  d = await save('Café Núñez', 'Cafe Nunez', '★★★', '♥♥♥');
+  ok('426: Café Núñez and Cafe Nunez are one business; two names with no letters at all are two', d.saved.length === 3 && d.skipped === 1, JSON.stringify(d));
+  placesAnswer = { places: [{ displayName: { text: '서울식당' } }, { displayName: { text: 'Գառնի Սրճարան' } }] };
+  const f = (await res(await PX.handleProspectDiscover(req('POST', '/sales/prospects/discover', { trade: 'restaurants', town: 'Glendale' }), site, owner, cors))).body.data;
+  const finds = Array.isArray(f) ? f : f.finds || f.prospects || [];
+  ok('426: a search marks only the one that is on the list', finds.length === 2 && finds.find((x) => x.business_name === '서울식당').already_saved === true && finds.find((x) => x.business_name === 'Գառնի Սրճարան').already_saved === false, JSON.stringify(f).slice(0, 300));
+}
+
 // ═══ sales item 255: a call-back opens its prospect, and a new day moves it ═══
 {
   const TD = await import('../../supabase/functions/presence/routes/todos.ts');

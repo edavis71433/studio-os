@@ -169,7 +169,7 @@ export interface SnapshotContent {
    *  from the site's lists, and the photos its text shows on lines of their own, by id
    *  (lib/blog.ts). A post without them is unchanged. */
   posts: Array<{ id: string; title: string; slug: string; body_md: string; excerpt?: string; hero?: MediaRef | null; published_at: string; noindex?: boolean; tags?: string[];
-    category?: { id: string; name: string }; author?: { id: string; name: string; bio?: string; photo?: MediaRef }; images?: Record<string, MediaRef> }>;
+    category?: { id: string; name: string }; author?: { id: string; name: string; bio?: string; photo?: MediaRef }; images?: Record<string, MediaRef>; changed_at?: string }>;   // changed_at: when its last change went live (lib/post_dates.ts, item 773)
   redirects: Array<{ from_path: string; to_path: string }>;
   // voice is present in the snapshot but marked private — the renderer MUST NOT read it.
 }

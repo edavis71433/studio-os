@@ -23,7 +23,9 @@ export async function handleContentLibraryList(site: SiteRow, cors: Record<strin
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,kind,payload,created_at&order=created_at.desc&limit=${MAX_ITEMS}`),
     svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`),
   ]);
-  const rows = Array.isArray(r.json) ? r.json : [];
+  // builder item 677 (F389): neither "none saved" nor "linked nowhere" when it couldn't be read
+  if (!r.ok || !Array.isArray(r.json) || !setQ.ok) return json({ error: 'read_failed', message: 'Your saved sections couldn’t load just now. Try again in a moment.' }, 502, cors);
+  const rows = r.json;
   const set = setQ.json?.[0] ?? {};
   const usage = linkedUsageMap(set.blocks, set.pages);
   return json({ data: rows.map((x: any) => ({ id: x.id, name: x.name, kind: x.kind, block: x.payload, created_at: x.created_at, used_on: usage[x.id] ?? [] })) }, 200, cors);

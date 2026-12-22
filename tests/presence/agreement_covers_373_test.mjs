@@ -222,5 +222,24 @@ const N = await import('../../supabase/functions/presence/lib/next_step.ts');
   const facts = { deal: { id: DEAL, stage: 'contract', expected_value_cents: 65000, retainer: { status: 'active', amount_cents: 2500, interval: 'month' } }, proposals: two, invoices: [inv(1, 60000, 4, { status: 'paid' })], today: '2026-11-20' };
   const step = (covers) => N.nextStep({ ...facts, contracts: [con(1, covers, 'signed', 7, { body: 'A deposit is due on signing.' })] })?.key;
   ok('the next job after signing reads what that agreement covers', step([P2]) !== 'deposit:missing' && step([P1, P2]) === 'deposit:missing', JSON.stringify([step([P2]), step([P1, P2])])); }
+// ── a first agreement beside an older open deposit (sales item 397) ──
+world([prop(P1, 60000, 3)]); invs().push(inv(1, 5000, 1, { title: 'Deposit', purpose: 'deposit' }));
+d = await deal(); await ask(d.deposit_next, '');
+ok('397: one new proposal, a $50 deposit open from before: the page asks, with both numbers', d.to_agree === null && d.deposit_next?.open?.amount_cents === 5000 && d.deposit_next.new_cents === 30000 && /\$50, goes with it as it is/.test(asked.at(-1)?.text || '') && /makes it \$300/.test(asked.at(-1).text), JSON.stringify([d.deposit_next, asked.at(-1)?.text]));
+ok('397: …as a first agreement, and it says a fresh one is made once the old one is voided', asked.at(-1)?.title === 'Send this agreement?' && NOT_NOW.test(asked.at(-1)?.text || ''), JSON.stringify(asked.at(-1)));
+await write({ proposal_id: P1 }); d = await deal(); let n397 = asked.length; await ask(d.deposit_next, cons()[0].id);
+ok('397: the same for one saved as a draft', asked.length === n397 + 1 && d.deposit_next?.contract_id === cons()[0].id, JSON.stringify(d.deposit_next));
+invs()[0].amount_cents = 30000; d = await deal(); n397 = asked.length; await ask(d.deposit_next, cons()[0].id);
+ok('397: an open deposit at the agreement’s own amount: nothing to ask', asked.length === n397, JSON.stringify(asked.at(-1)));
+invs()[0].amount_cents = 5000; invs()[0].processing_since = at(4); d = await deal(); n397 = asked.length; await ask(d.deposit_next, cons()[0].id);
+ok('397: one whose payment is on its way can’t be voided, so it isn’t asked', asked.length === n397, JSON.stringify(asked.at(-1)));
+world([prop(P1, 60000, 3)]); d = await deal();
+ok('397: no deposit open: as before, nothing', d.deposit_next === null, JSON.stringify(d.deposit_next));
+world([prop(P1, 60000, 3)]); cons().push(con(1, [P1], 'draft', 4, { body: 'Paid in full when it is done.' })); invs().push(inv(1, 5000, 1, { title: 'Deposit', purpose: 'deposit' }));
+d = await deal(); await ask(d.deposit_next, cons()[0].id);
+ok('397: an agreement that asks for no deposit says the open one stays, and is asked for at signing', /asks for no deposit/.test(asked.at(-1)?.text || '') && /\$50, stays open/.test(asked.at(-1).text), JSON.stringify([d.deposit_next, asked.at(-1)?.text]));
+world([prop(P1, 60000, 3)]); db.fail.add('presence_invoices'); plan = await S.depositPlanFor(site, con(1, [P1], 'draft', 4)); db.fail.clear();
+ok('397: deposits that can’t be read are never taken for none: no second one is made', plan.mint === false && plan.unread === true, JSON.stringify(plan));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

@@ -13,6 +13,7 @@
 // (tests/presence/recurring_invoices_test.mjs). routes/recurring_invoices.ts
 // does the reading, writing and sending.
 
+import { centsSent, amountSays } from './amount.ts';
 export type RecurringEvery = 'month' | 'quarter' | 'year';
 export type RecurringStatus = 'active' | 'paused' | 'stopped' | 'finished';
 export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'no_stripe' | 'no_tax_rate';
@@ -140,9 +141,9 @@ export interface RecurringStart { title: string; amount_cents: number; every: Re
 type Check<T> = { ok: true; value: T } | { ok: false; error: string };
 
 function checkAmount(v: unknown): Check<number> {
-  const n = Math.round(Number(v));
-  if (!Number.isFinite(n) || n < RECURRING_MIN_CENTS) return { ok: false, error: 'Enter an amount of at least $0.50.' };
-  if (n > RECURRING_MAX_CENTS) return { ok: false, error: 'That amount is over $1,000,000 — double-check it and try again.' };
+  const n = centsSent(v, RECURRING_MAX_CENTS);   // builder item 996
+  if (n === undefined) return { ok: false, error: amountSays(RECURRING_MAX_CENTS) };
+  if (n === null || n < RECURRING_MIN_CENTS) return { ok: false, error: 'Enter an amount of at least $0.50.' };
   return { ok: true, value: n };
 }
 function checkDate(v: unknown, localYmd: string, what: 'first' | 'next'): Check<string> {
@@ -237,6 +238,10 @@ export function pauseNoticeCopy(reason: PauseReason, dealTitle: string): { headl
     : reason === 'no_tax_rate' ? 'It adds tax, and there’s no tax rate in Settings now, so the invoice didn’t go out.'
       : 'Stripe isn’t connected, so the invoice couldn’t go out.';
   return { headline: `Recurring invoice paused — ${t}`, body: `${why} ${fix}` };
+}
+/** The Needs-you notice when its payment link can't be made, or can't be saved, for the second time. */
+export function noLinkCopy(invoiceTitle: string, who: string): { headline: string; body: string } {
+  return { headline: `${clean(invoiceTitle, 120)} hasn’t gone out to ${clean(who, 120) || 'the client'}`, body: 'Its payment link couldn’t be made, so nothing was sent. It’s tried again every hour. To send it now, open the deal and press Send on the invoice.' };
 }
 /** The Updates line three days before one goes out. */
 export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean }): { headline: string; body: string } {

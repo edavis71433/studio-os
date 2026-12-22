@@ -156,6 +156,28 @@ ok('an owner asking for a site that isn\'t theirs is refused twice', w1.status =
   ok('a subscription paused in this worker: the next write is refused', first.status === 200 && paused.status === 403 && paused.body?.error === 'entitlement_paused', `${first.status} ${paused.status} ${paused.text.slice(0, 80)}`);
 }
 
+// ═══ 3b. a read that failed is not a "no" (builder item 677, F301) ═══
+// Somebody invited owns no site: theirs is found through their place on it. When one of those two reads failed they were
+// told no site is set up for them (404), which the menu takes for a real no and never asks again.
+{
+  const without = async (read, ask) => {   // only this one read fails
+    const pg = globalThis.fetch;
+    globalThis.fetch = async (url, init) => (read.test(String(url)) ? new Response('{"message":"down"}', { status: 503 }) : pg(url, init));
+    return await ask().finally(() => { globalThis.fetch = pg; });
+  };
+  db.reset(world());
+  const lost = await without(/presence_site_members\?status=eq\.active&.*select=site_id,role,can_publish/, () => call('jwt-designer', '/identity')); await settle();
+  ok('somebody invited, and the read of their place fails: told it failed, not that no site is set up for them', lost.status === 502 && lost.body?.error === 'read_failed', `${lost.status} ${lost.text.slice(0, 120)}`);
+  const half = await without(/presence_sites\?id=eq\./, () => call('jwt-designer', '/identity')); await settle();
+  ok('…and the same when their place is read and the site isn’t', half.status === 502 && half.body?.error === 'read_failed', `${half.status} ${half.text.slice(0, 120)}`);
+  const back = await call('jwt-designer', '/identity'); await settle();
+  ok('…and the next try opens their site', back.status === 200 && back.body?.data?.business_name === 'Maple Bakery', `${back.status} ${back.text.slice(0, 120)}`);
+  db.tables.presence_site_members[0].status = 'revoked';
+  unpin(); NOW += 61_000; unpin = pinClock(NOW);
+  const gone = await call('jwt-designer', '/identity');
+  ok('…while somebody whose place was taken away is still turned away', gone.status === 401 || gone.status === 404, `${gone.status} ${gone.text.slice(0, 80)}`);
+}
+
 // ═══ 4. the numbers, and the time limit ═══
 console.log(`\nTRIPS before the route's own read — studio in a client: ${studioFirst - 1} cold, ${studioSecond - 1} warm; owner: ${ownerFirst - 1} cold; designer: ${designerFirst - 1} cold`);
 ok('the first call still needs its chain (at least 5 trips cold)', studioFirst - 1 >= 5, String(studioFirst - 1));

@@ -43,6 +43,7 @@ function installFetch(db = {}) {
     calls.push({ url, method, body });
     if (url.includes('rpc/rate_hit')) return jr(db.limited ? false : true);
     if (url.includes('presence_service_links')) return jr(db.noLink ? [] : [{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER, customer_site_id: SITE.id }]);
+    if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
     if (url.includes('presence_approvals') && method === 'GET') {
       if (url.includes('select=id,project_id&')) return jr([{ id: APPROVAL, project_id: PROJECT, site_id: AGENCY }]);   // linkForCustomerVia
       return jr([{ id: APPROVAL, project_id: PROJECT, subject_type: db.kind || 'website', subject_id: SNAP, title: 'Your website draft', status: db.status || 'pending', content_hash: 'h' }]);

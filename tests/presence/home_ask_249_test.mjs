@@ -118,9 +118,10 @@ const SUMMARY = { open: { count: 2, value_cents: 320000 }, won_month: { count: 1
     { label: 'Juniper website', sub: 'Quote sent · $3,200 · next: Call Ivy, overdue', href: `/pipeline.html?deal=${D1}`, late: true },
     { label: 'Harbor logo', sub: 'New lead · no value yet', href: `/pipeline.html?deal=${D2}`, late: false },
   ]]);
-  const w = P.haWon(DEALS, SUMMARY, { kind: 'won' }, x);
+  const w = P.haWon({ ...SUMMARY, recent_wins: [{ id: D3, title: 'Photo day', value_cents: 80000, closed_at: '2026-12-04T17:00:00Z' }, { id: D1, title: 'Old win', value_cents: 10000, closed_at: '2026-10-04T17:00:00Z' }] }, { kind: 'won' }, x);
   eq('249: won this month: Home\'s Won this month, and only this month\'s wins listed', [w.say, w.rows.map((r) => r.label + ' · ' + r.sub)], ['You won 1 deal this month, $800 in all.', ['Photo day · $800 · won Dec 4']]);
-  eq('249: nothing won yet, said plainly', P.haWon([], { won_month: { count: 0, value_cents: 0 } }, { kind: 'won' }, x).say, 'Nothing won yet this month.');
+  eq('249: nothing won yet, said plainly', P.haWon({ won_month: { count: 0, value_cents: 0 }, recent_wins: [] }, { kind: 'won' }, x).say, 'Nothing won yet this month.');
+  eq('360: the days couldn\'t be read: said, never "nothing won"', P.haWon({ won_month: null }, { kind: 'won' }, x).say, 'I couldn’t count what you won just now. Try again in a moment.');
   const p = P.haPaid(SUMMARY, RECV, { kind: 'paid' }, x);
   eq('249: money in: Home\'s own Money in against last month, and the invoices paid this month (a refund taken off)', [p.say, p.rows.map((r) => r.label + ' · ' + r.sub)],
     ['$460 came in this month, against $200 in November. 2 invoices were paid.', ['Refunded one · $60 · paid Dec 5', 'Juniper website · $500 · paid Dec 3']]);
@@ -150,7 +151,7 @@ const base = { recvPath: '/sales/receivables?today=2026-12-12&tzo=480', summaryP
   eq('249: "Which proposals are still out?" reads the Documents page\'s own read, on Home\'s day', d.asked, ['/sales/documents?today=2026-12-12']);
   const s = reads({ '/sales/summary': { status: 200, body: { data: SUMMARY } }, '/sales/deals': { status: 200, body: { data: DEALS } } });
   await HA.answer('What did I win this month?', { ...base, get: s.get });
-  eq('249: wins read Home\'s own two reads', s.asked.sort(), ['/sales/deals?limit=100&with=names', '/sales/summary?today=2026-12-12&tzo=480']);
+  eq('249: wins read Home\'s own numbers, which carry the wins', s.asked.sort(), ['/sales/summary?today=2026-12-12&tzo=480']);
   const c = reads({});
   const kept = await HA.answer('How many customers do I have?', { ...base, get: c.get, customers: () => ({ count: 2, list: [{ client_id: 'c1', name: 'Bakery' }] }) });
   eq('249: customers use the count and list Home already holds, reading nothing again', [c.asked, kept.say], [[], 'You have 2 customers.']);

@@ -400,6 +400,17 @@ test.describe('older moments', () => {
       await expect(moment(page, 'Changed a service')).toBeFocused();
     }
   });
+
+  test('Go to a date: typed with a year of two digits, Enter opens that day in this century (builder 992)', async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
+    await mount(page);
+    await pressButton(page.getByRole('button', { name: 'Go to a date' }));
+    await expect(page.locator('#verGotoDate')).toBeFocused();
+    await page.keyboard.type('112026', { delay: 40 });   // Nov 20, 26: it was read as 1926
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#verPicTitle')).toHaveText('Changed a service, and more');
+    await expect(page.locator('.dds-toast', { hasText: 'far back' })).toHaveCount(0);
+  });
 });
 
 test.describe('keyboard and names', () => {

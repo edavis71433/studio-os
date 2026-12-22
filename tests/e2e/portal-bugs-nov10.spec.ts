@@ -433,8 +433,10 @@ test.describe('the live walk — what a client sees', () => {
     } });
     await page.goto(`/client.html?project=${PID}`);
     const todos = page.locator('#sec-todos');
-    await todos.getByRole('button', { name: 'Review it' }).click();
-    await expect(page.locator('#sec-approvals [data-adec]')).toBeFocused();
+    // builder item 898: the draft itself opens, not the first thing that waits for an OK
+    await todos.getByRole('button', { name: 'See the draft' }).click();
+    await expect(page.locator('#main h1')).toHaveText('Homepage draft');
+    await page.locator('#sheetBack').click();
     await todos.getByRole('button', { name: 'Start' }).click();
     await expect(page.locator('#main h1')).toHaveText('Project questionnaire');
   });

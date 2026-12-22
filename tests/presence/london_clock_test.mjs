@@ -91,7 +91,7 @@ const KEEP = Object.fromEntries(Object.entries({
   [S + 'ops/limits_watch.ts']: [1, 'month'], [S + 'ops/monthly_report.ts']: [1, 'visits'], [S + 'ops/own_domain.ts']: [1, 'once'], [S + 'ops/rank_grid_scans.ts']: [1, 'month'],
   [S + 'ops/traffic_spikes.ts']: [1, 'visits'], [S + 'routes/booking.ts']: [1, 'itself'], [S + 'routes/client_retainers.ts']: [1, 'once'], [S + 'routes/customer_ending.ts']: [1, 'plain'],
   [S + 'routes/dispute_proof.ts']: [2, 'theirs'], [S + 'routes/domain_shop.ts']: [2, 'theirs'], [S + 'routes/foundations.ts']: [2, 'theirs'], [S + 'routes/health_page.ts']: [1, 'visits'],
-  [S + 'routes/invoice_changes.ts']: [1, 'plain'], [S + 'routes/prospects.ts']: [1, 'listed'], [S + 'routes/recurring_invoices.ts']: [1, 'wide'], [S + 'routes/sales.ts']: [1, 'shown'],
+  [S + 'routes/invoice_changes.ts']: [1, 'plain'], [S + 'routes/projects.ts']: [1, 'plain'], [S + 'routes/prospects.ts']: [1, 'listed'], [S + 'routes/recurring_invoices.ts']: [1, 'wide'], [S + 'routes/sales.ts']: [1, 'shown'],
   [S + 'routes/system.ts']: [1, 'month'], [S + 'routes/visit_source.ts']: [1, 'visits'],
   // the pages
   'admin-growth.html': [1, 'plain'], 'people.js': [1, 'near'], 'pipeline.html': [1, 'listed'], 'presence-core.js': [1, 'plain'], 'presence-edit.js': [1, 'near'],

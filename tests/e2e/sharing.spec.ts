@@ -58,12 +58,12 @@ test.describe('Sharing & access', () => {
     await expect(rows.locator('.t')).toHaveText([...ON, ...OFF].map((t) => new RegExp('^' + t)));
     for (const t of ON) {
       const row = rows.filter({ hasText: t }).first();
-      await expect(row.getByRole('switch', { name: `Share ${t} with clients` })).toHaveAttribute('aria-checked', 'true');
+      await expect(row.getByRole('switch', { name: `Share ${t} with reviewers` })).toHaveAttribute('aria-checked', 'true');
       await expect(row.locator('.state')).toHaveText('Visible');
     }
     for (const t of OFF) {
       const row = rows.filter({ hasText: t }).first();
-      await expect(row.getByRole('switch', { name: `Share ${t} with clients` })).toHaveAttribute('aria-checked', 'false');
+      await expect(row.getByRole('switch', { name: `Share ${t} with reviewers` })).toHaveAttribute('aria-checked', 'false');
       await expect(row.locator('.state')).toHaveText('Hidden');
     }
     await expect(rows.filter({ hasText: 'Internal notes' }).locator('.pill')).toHaveText('Private by default');
@@ -99,7 +99,7 @@ test.describe('Sharing & access', () => {
     expect((await posted).postDataJSON()).toEqual({ surface: 'drafts', shared: true });
     await expect(sw).toHaveAttribute('aria-checked', 'true');
     await expect(drafts.locator('.state')).toHaveText('Visible');
-    await expect(page.locator('.dds-toast').filter({ hasText: 'Shared with clients.' })).toBeVisible();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Shared with reviewers.' })).toBeVisible();
     // the second flip fails on the server → the switch and the word revert
     await sw.click();
     await expect(page.locator('.dds-toast').filter({ hasText: 'That didn’t save.' })).toBeVisible();

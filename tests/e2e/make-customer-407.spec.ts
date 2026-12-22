@@ -152,7 +152,7 @@ test.describe('sales 407: Make customer, for somebody already in Contacts', () =
     await page.route('**/customer-ask.js', (r) => (away ? r.abort() : r.continue()));
     await byHand(page, 'Proposal Tester', 'Tester Co');
     await save(page).click();
-    await expect(page.locator('.dds-toast').last()).toContainText('This may be someone you already have, and the question about it didn’t load. Nothing was saved. Check your connection and try again.');
+    await expect(page.locator('.dds-toast').last()).toContainText('We couldn’t check your customers just now, so nothing was saved. Try again in a moment.');
     await expect(save(page)).toBeEnabled();
     await expect(box(page).locator('#cu-biz')).toHaveValue('Tester Co');
     expect(names(calls)).toEqual(['check']);

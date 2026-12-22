@@ -26,6 +26,18 @@ const kept = db.tables.presence_launches.find((l) => l.snapshot_id === body.data
 ok('1: the accept lands', res.status === 200 && body.data?.ok === true, JSON.stringify(body).slice(0, 300));
 ok('2: the draft set aside is kept in Versions as a saved moment, named for what happened', !!kept && kept.name === 'Your draft before the AI’s words went in', JSON.stringify(db.tables.presence_launches));
 ok('3: the answer says where it is and offers Put my draft back', /kept as a safety copy in Versions, under Saved automatically/.test(body.data?.set_aside || '') && body.data?.put_back === 'Put my draft back' && body.data?.safety_checkpoint_id === kept?.id);
+// builder item 677 (F237): an accept that stops part-way isn't "your draft is unchanged"
+Object.assign(db.tables.presence_ai_drafts[0], { status: 'proposed', resolved_at: null });
+db.failMethod.set('presence_faqs', 'POST');
+const half = await W.handleWriterAccept(new Request(req.url, { method: 'POST', body: JSON.stringify({ option: 0 }), headers: { 'Content-Type': 'application/json' } }), site, DRAFT, owner, {});
+const said = (await half.json()).message;
+db.failMethod.clear();
+ok('4: an accept that stops part-way says so, and to look the draft over', half.status === 502 && /stopped part-way/.test(said) && !/unchanged/.test(said), said);
+Object.assign(db.tables.presence_ai_drafts[0], { status: 'proposed', resolved_at: null });
+db.failMethod.set('presence_snapshots', 'POST');
+const none = await W.handleWriterAccept(new Request(req.url, { method: 'POST', body: JSON.stringify({ option: 0 }), headers: { 'Content-Type': 'application/json' } }), site, DRAFT, owner, {});
+db.failMethod.clear();
+ok('5: one that stopped before anything was written still says the draft is unchanged', none.status === 502 && /your draft is unchanged/.test((await none.json()).message));
 restore();
 const failed = results.filter((x) => !x).length;
 console.log(`\n════ ACCEPT'S SAFETY COPY IN VERSIONS (01 #4): ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);

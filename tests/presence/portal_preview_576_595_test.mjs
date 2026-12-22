@@ -28,6 +28,7 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
 {
   const unpublished = { id: SITE, client_id: CLIENT, edition: 'presence', status: 'draft', last_published_at: null, template_slug: 'x', template_version: 1 };
   db.tables.presence_service_links = [{ id: 'l1', agency_site_id: STUDIO, project_id: PROJECT, customer_client_id: CLIENT, customer_site_id: SITE, status: 'active', created_at: '2026-11-01T00:00:00Z' }];
+  db.tables.presence_projects = [{ id: PROJECT, site_id: STUDIO, name: 'Bakery website', client_visible: true, deleted_at: null }];   // builder 954: a link is always to a real project, shown to its client
   db.tables.presence_approvals = [];
   db.tables.presence_snapshots = [{ id: SNAP, site_id: SITE }];
   const thumb = async (site) => { const r = await CD.handleClientWebsiteThumb(new Request('https://x/client/website-thumb'), site, P, {}); return { status: r.status, body: await r.json() }; };

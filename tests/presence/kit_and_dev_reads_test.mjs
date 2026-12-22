@@ -53,6 +53,15 @@ const req = (method, body) => new Request('http://stub.local/x', { method, heade
   const res2 = await quiet(() => dev.handleBrandKitApply('jwt-owner', site, owner(), {}));
   ok('brand kit Apply, read refused: "nothing was changed", and it wasn\'t', res2.status >= 500 && keptWork() && devRow()?.theme_tokens?.radius === '6px', `${res2.status} ${JSON.stringify(devRow())}`);
   db.failMethod.delete('presence_dev_customizations');
+  // builder item 979: and the card's own read. "No kit" took "Apply my brand" off the card without a word
+  db.failMethod.set('presence_settings', 'GET');
+  const unread = await quiet(() => ending(dev.handleBrandKitGet('jwt-owner', site, owner(), {}).then(async (r) => { throw { name: `${r.status} ${JSON.stringify((await r.json()).data)}` }; })));
+  ok('979: brand kit read refused: it isn\'t answered as "no kit" (index.ts answers a refused read 502, try again)', unread === 'ReadFailed', unread);
+  db.failMethod.delete('presence_settings');
+  const kitOf = async () => (await (await dev.handleBrandKitGet('jwt-owner', site, owner(), {})).json()).data.brand_kit;
+  const has = await kitOf(); db.tables.presence_settings = [{ site_id: SITE, brand_kit: null }]; const none = await kitOf(); db.tables.presence_settings = []; const noRow = await kitOf();
+  ok('979: read working: the kit, and "none" where there is none', JSON.stringify([has, none, noRow]) === JSON.stringify([{ primary: '#2f5d8a' }, null, null]), JSON.stringify([has, none, noRow]));
+  db.tables.presence_settings = [{ site_id: SITE, brand_kit: { primary: '#2f5d8a' } }];
   const res3 = await quiet(() => dev.handleBrandKitApply('jwt-owner', site, owner(), {}));
   ok('brand kit Apply, read working: the kit\'s colours land beside the others, the CSS and HTML stay', res3.status === 200 && devRow()?.theme_tokens?.radius === '6px' && keptWork(), `${res3.status} ${JSON.stringify(devRow())}`);
 }

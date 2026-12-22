@@ -365,7 +365,7 @@ globalThis.fetch = (url, init = {}) => {
     await asA(H.addTask(A, PA, { title: 'Dated task', due_date: '20-11-2026' })),
     await asA(H.addMilestone(A, PA, { title: 'Dated milestone', due_date: 'soon' })),
   ];
-  ok('a date that isn\'t YYYY-MM-DD is a 422 that says so (not a 502), for projects, tasks and milestones', badDates.every((r) => r.status === 422 && /YYYY-MM-DD/.test(r.body?.message || '')), badDates.map((r) => r.status).join(','));
+  ok('a date that isn\'t YYYY-MM-DD is a 422 that says so (not a 502), for projects, tasks and milestones', badDates.every((r) => r.status === 422 && /isn’t on the calendar/.test(r.body?.message || '')), badDates.map((r) => r.status).join(','));
   ok('…and nothing was written', writesTo('presence_projects', 'presence_tasks', 'presence_milestones').length === 0 && row('presence_projects', PA).target_date === null);
   const good = await asA(H.create(A, { name: 'Dated right', start_date: '2026-11-20', target_date: '' }));
   ok('a good date is kept, an empty one is no date', good.status === 201 && good.body?.data?.start_date === '2026-11-20' && good.body?.data?.target_date === null);

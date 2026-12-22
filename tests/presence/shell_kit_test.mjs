@@ -61,6 +61,30 @@ ok('the kit puts its helpers on the page', !!(ddsKit && ddsMoney && ddsDate && d
   setNow(at(16, 23, 30).getTime());
 }
 
+// ═══ 2b. "Updated 5 min ago" stays true while a page stays open (builder item 774, F485 and F491) ═══
+// Usage, Changes and Sites wrote the words once, so "Updated just now" stood for as long as the page did.
+{
+  const read = NOW, says = ddsDate.updated;
+  ok('updated: the words, with no page to keep them on', says(read) === 'Updated just now' && says(read - 5 * 60000) === 'Updated 5 min ago' && says(String(read - 2 * 3600000)) === 'Updated 2 hours ago');
+  const label = (at, text) => ({ writes: 0, words: text, getAttribute: () => String(at), get textContent() { return this.words; }, set textContent(v) { this.writes++; this.words = v; } });
+  const old = label(read, says(read)), newer = label(read + 4 * 60000, 'Updated just now'), heard = {}, timers = [], realEvery = globalThis.setInterval;
+  globalThis.document = { querySelectorAll: (q) => (q === '[data-updated]' ? [old, newer] : []), addEventListener: (name, fn) => { heard[name] = fn; } };
+  globalThis.setInterval = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  says(read); says(read);
+  ok('updated: one timer for the page, however often it draws, and it looks at least once a minute', timers.length === 1 && timers[0].ms <= 60000, JSON.stringify(timers));
+  setNow(read + 5 * 60000);
+  timers[0].fn();
+  ok('updated: five minutes on, each label says how long ago it was read', old.words === 'Updated 5 min ago' && newer.words === 'Updated 1 min ago', `${old.words} / ${newer.words}`);
+  timers[0].fn();
+  ok('updated: words that are still true are left alone', old.writes === 1 && newer.writes === 1);
+  setNow(read + 3 * 3600000);   // a tab left in the background: a browser slows its timers there
+  heard.visibilitychange();
+  ok('updated: back on the tab, it says so at once', old.words === 'Updated 3 hours ago' && newer.words === 'Updated 2 hours ago', `${old.words} / ${newer.words}`);
+  globalThis.setInterval = realEvery;
+  delete globalThis.document;
+  setNow(read);
+}
+
 // ═══ 3. the API helper ═══
 {
   const sent = [];

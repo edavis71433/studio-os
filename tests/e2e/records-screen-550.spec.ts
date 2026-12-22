@@ -45,14 +45,14 @@ const RECORDS = [
 ];
 const WORDS = FOUNDATIONS(RECORDS.map((r) => ({ type: r.type, name: r.name, value: r.value, plain: r.plain })));
 
-async function openSheet(page: Page, runs: boolean) {
+async function openSheet(page: Page, runs: boolean, answer: Record<string, unknown> = {}) {
   const sent: Array<Record<string, unknown>> = [];
   await installApp(page, { api: { ...BASE, '/foundations': WORDS, '/foundations/domain': ATTACHED } });
   await page.route(/\/functions\/v1\/presence\/foundations\/records$/, (route: Route) => {
     if (route.request().method() === 'GET') return route.fulfill(json(runs ? { data: { runs: true, domain: 'bistro.example', records: RECORDS } } : { data: { runs: false, why: 'not_here', domain: 'bistro.example' } }));
     const b = route.request().postDataJSON(); sent.push(b);
     if (b.action === 'remove' && b.record?.type === 'MX' && b.confirm !== true) return route.fulfill(json({ error: 'confirm', guarded: 'mx', message: 'This record delivers the domain’s email. Changed wrongly, email stops arriving.' }, 409));
-    return route.fulfill(json({ data: { ok: true, action: b.action } }));
+    return route.fulfill(json({ data: { ok: true, action: b.action, ...answer } }));
   });
   await page.goto('/presence.html#domain');
   return sent;
@@ -99,6 +99,21 @@ test.describe('the records screen (builder item 550)', () => {
     await form.getByRole('button', { name: 'Save the change' }).click();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1]).toEqual({ action: 'change', was: { type: 'CNAME', name: 'www', value: 'presence-s1.sites.studio.example', ttl: 3600 }, record: { type: 'CNAME', name: 'www', value: 'other.host.example' } });
+    await settled(page);
+  });
+
+  // Builder item 677 (finding F22): the change is live, but our own list of the domain's records couldn't be read or saved
+  test('a change that is live but isn’t on our own list says so, and isn’t called plain “Added.”', async ({ page }) => {
+    const said = 'Added, and it’s live. But we couldn’t save it to our list of this domain’s records. Add it again in a few minutes to put it there.';
+    const sent = await openSheet(page, true, { noted: false, message: said });
+    const form = page.locator('[data-records-screen="on"]').getByRole('form', { name: 'Add a record' });
+    await form.getByLabel('Kind of record').selectOption('TXT');
+    await form.getByLabel('Value').fill('google-site-verification=abc123');
+    await form.getByRole('button', { name: 'Add the record' }).click();
+    const toast = page.locator('.dds-toast .t');
+    await expect(toast).toHaveText([said]);
+    await expect(page.locator('.dds-toast.err')).toHaveCount(1);   // "!", and it stays up longer
+    expect(sent.length).toBe(1);
     await settled(page);
   });
 

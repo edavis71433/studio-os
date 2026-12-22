@@ -14,6 +14,7 @@ import { resolveSiteRoleCached } from '../lib/workspace.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { siteLive } from '../lib/site_live.ts';
 import { identityRead, EDITOR_IDENTITY_COLS } from './identity.ts';   // builder item 559
+import { siteVocab } from '../lib/industry_vocab.ts';
 
 // ── Phase CP-1 (FD-T8): template catalog + switch ───────────────────────────
 // Switching NEVER touches content — the same structured facts re-render through
@@ -33,9 +34,14 @@ export async function handlePutTemplate(req: Request, jwt: string, site: SiteRow
   const t = version ? getTemplate(slug, version) : null;
   if (!t) return json({ error: 'bad_template', message: 'That look isn’t available.' }, 400, cors);
   if (slug === site.template_slug) return json({ data: { ok: true, unchanged: true } }, 200, cors);
+  // builder item 963: one design has its menu at /menu/ whatever the kind of business, so a change to it or from it can move that page
+  const kind = await svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`);
+  if (!kind.ok) return json({ error: 'read_failed', message: 'We couldn’t check your kind of business just now. Nothing was changed.' }, 502, cors);
+  const offersAt = (design: string) => siteVocab(kind.json?.[0]?.industry_key, design).offeringPath;
   const w = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ template_slug: slug, template_version: version }) });
   if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t save.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed the site’s look to ${t.manifest.name}`, principal, provenance: 'human', fields: ['template_slug'] });
+  if (offersAt(site.template_slug) !== offersAt(slug)) await (await import('./content.ts')).offeringMoved(site, principal, offersAt(site.template_slug), offersAt(slug));
   return json({ data: { ok: true, slug, version, name: t.manifest.name } }, 200, cors);
 }
 

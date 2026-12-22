@@ -45,6 +45,10 @@ export async function writeChangeEvent(opts: {
   principal: Principal;
   provenance?: 'human' | 'ai_approved' | 'import';
   fields?: string[];    // changed field names only
+  /** When the publish this change is part of began (its created_at): the line is dated just before it. Home, Sites, the
+   *  bell, the coach and the next version's name take a line newer than the last publish for a change that waits, and a
+   *  post's line is written once its publish is live (builder item 701). Left out, the line is dated now. */
+  before?: string | null;
 }): Promise<boolean> {
   // audit change 2: 'operator' when an agency member acts inside a client's scope
   const actorKind = changeActorKind(opts.principal);
@@ -62,6 +66,7 @@ export async function writeChangeEvent(opts: {
       provenance: opts.provenance ?? 'human',
       // review Dec 13 (01 #7): the editor tab that made it, so its own late save is told from another tab's change
       detail: { ...(opts.fields && opts.fields.length ? { fields: opts.fields } : {}), ...(opts.principal.tab ? { tab: opts.principal.tab } : {}) },
+      ...(opts.before ? { created_at: new Date(Date.parse(opts.before) - 1).toISOString() } : {}),
     }),
   }).catch((e) => ({ ok: false, status: 0, json: null, text: String((e as Error)?.message || e) }));
   let r = await write(actorKind);

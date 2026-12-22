@@ -75,6 +75,7 @@ const seed = () => db.reset({
   presence_connections: [{ site_id: SITE, provider_key: 'google_business_profile', status: 'connected' }],
   presence_connected_data: [{ site_id: SITE, provider_key: 'google_business_profile', data: { location: { website: 'https://bakery.wixsite.com/home' } } }],
   presence_service_links: [{ id: 'l1', agency_site_id: STUDIO, customer_site_id: SITE, project_id: PROJECT, status: 'active', created_at: '2026-11-01T00:00:00Z' }],
+  presence_projects: [{ id: PROJECT, site_id: STUDIO, name: 'Willow Bakery website', client_visible: true, deleted_at: null }],   // builder 954: a link is always to a real project, shown to its client
   presence_identity: [{ site_id: SITE, business_name: 'Willow Bakery' }],
   presence_dev_customizations: [],
 });

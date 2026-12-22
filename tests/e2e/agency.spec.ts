@@ -557,6 +557,13 @@ test.describe('Agency home — one home, one roster', () => {
     const ids = await page.locator('#studio .stat').evaluateAll((els) => els.map((e) => e.id));
     expect(ids.indexOf('stat-in')).toBe(ids.indexOf('stat-won') + 1);
   });
+  test('sales item 403: Owed to you says when some invoices couldn’t be matched to a customer', async ({ page }) => {
+    const owed = { data: { items: [], paid: [], buckets: { paid: { count: 0, cents: 0 }, processing: { count: 0, cents: 0 }, upcoming: { count: 1, cents: 120000 }, overdue: { count: 0, cents: 0 } }, total_cents: 120000, overdue_cents: 0, processing_cents: 0, unsure: true } };
+    await installApp(page, { api: { ...homeApi, '/sales/receivables': owed } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#owed .ov')).toHaveText('$1,200');
+    await expect(page.locator('#owed')).toContainText('Some couldn’t be matched to a customer just now.');
+  });
   test('the studio strip: money tiles, This week and Key deals from the studio’s own site', async ({ page }) => {
     const owed = { data: { items: [{ id: 'i1', title: 'Deposit', amount_cents: 120000, due_date: ymd(5), status: 'open', state: 'upcoming', overdue: false, deal_id: DEAL, deal: 'Cedar Garage — new website', client_id: null, customer_site_id: null }],
       paid: [], buckets: { paid: { count: 0, cents: 0 }, processing: { count: 0, cents: 0 }, upcoming: { count: 1, cents: 120000 }, overdue: { count: 0, cents: 0 } }, total_cents: 120000, overdue_cents: 0, processing_cents: 0 } };
@@ -957,11 +964,8 @@ test.describe('Agency home — look refresh E', () => {
   const stage = (s: string, label: string, count: number, value_cents: number) => ({ stage: s, label, count, value_cents });
   const SUMMARY = (homeApi['/sales/summary'] as { data: Record<string, unknown> }).data;
   const withStages = { data: { ...SUMMARY, by_stage: [stage('lead', 'New lead', 0, 0), stage('qualified', 'Qualified', 0, 0), stage('proposal', 'Proposal sent', 1, 500000), stage('contract', 'Agreement out', 0, 0)] } };
-  const lastMonth = () => { const n = new Date(); return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() - 1, 12, 12)).toISOString(); };
   const DEALS = [
     { id: DEAL, title: 'Cedar Garage — new website', stage: 'proposal', expected_value_cents: 500000, converted_client_id: null, created_at: past(1), updated_at: past(1) },
-    { id: 'won-now', title: 'Bright Dental — redesign', stage: 'won', expected_value_cents: 800000, converted_client_id: 'c2', converted_at: new Date().toISOString(), updated_at: new Date().toISOString() },
-    { id: 'won-before', title: 'Marlow’s Kitchen — menu', stage: 'won', expected_value_cents: 300000, converted_client_id: 'c1', converted_at: lastMonth(), updated_at: lastMonth() },
   ];
 
   test('the greeting asks what you need to do; Go through them, in the list’s bar, opens the list one at a time', async ({ page }) => {
@@ -1005,19 +1009,19 @@ test.describe('Agency home — look refresh E', () => {
     await expect(page.locator('#key-deals')).toHaveCount(0);
   });
 
-  test('won: a trend line and "vs last month" from a complete deal list — and none from a cut-off one', async ({ page }) => {
-    await installApp(page, { api: { ...homeApi, '/sales/deals': { data: DEALS } } });
+  test('won: a trend line and "more than last month" from the server’s own months, and none without them', async ({ page }) => {
+    const months = ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'].map((month, i) => ({ month, value_cents: i === 4 ? 300000 : i === 5 ? 800000 : 0 }));
+    await installApp(page, { api: { ...homeApi, '/sales/summary': { data: { ...SUMMARY, won_months: months } } } });
     await page.goto('/agency.html');
     const won = page.locator('#stat-won');
     await expect(won).toContainText('$8,000');
-    await expect(won.locator('.dchip')).toContainText('$5,000 more than ');   // $8,000 this month (the summary's figure) vs $3,000 last month; sales item 333: in words
+    await expect(won.locator('.dchip')).toHaveText('$5,000 more than Nov');   // sales item 333: in words
     await expect(won.locator('svg.spark')).toHaveCount(1);
-    // 100 deals = the page Home asks for: the list may be cut off, so no line and no comparison
-    const full = Array.from({ length: 100 }, (_, i) => ({ id: `d${i}`, title: `Deal ${i}`, stage: 'lead', expected_value_cents: 1000, created_at: past(40), updated_at: past(40) }));
-    await installApp(page, { api: { ...homeApi, '/sales/deals': { data: full } } });
+    await installApp(page, { api: homeApi });
     await page.goto('/agency.html');
     await expect(page.locator('#stat-won')).toContainText('$8,000');
     await expect(page.locator('#stat-won .dchip')).toHaveCount(0);
     await expect(page.locator('#stat-won svg.spark')).toHaveCount(0);
   });
+
 });

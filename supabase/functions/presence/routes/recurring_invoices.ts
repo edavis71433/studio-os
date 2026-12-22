@@ -29,7 +29,7 @@ import { stampFirstSent, dropUnheldLink } from '../lib/pay_link.ts';
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
-  pauseNoticeCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
+  pauseNoticeCopy, noLinkCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
 } from '../lib/recurring_invoices.ts';
 import { dealEvent, loadDeal, emailInvoice } from './sales.ts';
 import { tableMissing } from './estimates.ts';
@@ -47,6 +47,7 @@ const needsUpdate = (cors: Record<string, string>) => json({ error: 'unavailable
 // so a later occurrence gets a key of its own.
 export const headsUpPeriod = (dealId: string, id: string, on: string) => `recurnext:${dealId}:${id}:${on}`;
 export const pausePeriod = (dealId: string, id: string, on: string) => `recurpause:${dealId}:${id}:${on}`;
+export const linkPeriod = (dealId: string, id: string, on: string) => `recurlink:${dealId}:${id}:${on}`;
 export const pausePeriodPrefix = (dealId: string, id: string) => `recurpause:${dealId}:${id}:`;
 
 async function loadSchedule(siteId: string, id: string): Promise<any | null> {
@@ -74,9 +75,10 @@ async function contactOf(siteId: string, deal: any): Promise<{ email: string; wh
 // The heads-up is news, not an ask: once it's wrong (sent, skipped, paused,
 // changed) it is removed outright rather than dismissed, so its key is free and
 // the sweep raises a fresh one if that date is still coming (after Resume or Change).
+// The line that says its payment link can't be made goes with it, for the same reasons.
 async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
   if (!clientId || !s?.next_on) return;
-  await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=eq.invoice_upcoming&period=eq.${encodeURIComponent(headsUpPeriod(s.deal_id, s.id, s.next_on))}`, { method: 'DELETE' }).catch(() => {});
+  await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=in.(invoice_upcoming,deal_followup)&period=in.(${encodeURIComponent(`"${headsUpPeriod(s.deal_id, s.id, s.next_on)}","${linkPeriod(s.deal_id, s.id, s.next_on)}"`)})`, { method: 'DELETE' }).catch(() => {});
 }
 
 // ═══ SEND ONE (the sweep, and Start with a first date of today) ═══
@@ -113,6 +115,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   const mine = await svc(`presence_invoices?recurring_id=eq.${s.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,created_at&order=recurring_on.desc&limit=6`);
   if (!mine.ok) return { result: 'failed' };
   let inv = rows(mine).find((v) => v.recurring_on === s.next_on) || null;
+  const again = !!inv;
   if (!inv && twoUnpaidInARow(rows(mine), ctx.localYmd, s.resumed_at)) return pause('unpaid');
   if (!inv) {
     const title = recurringInvoiceTitle(s.title, s.next_on);
@@ -135,18 +138,25 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     if (!inv) return { result: 'failed' };
   }
 
+  // no link to send it with: this date stays and the next run tries again. One miss often mends itself; from the second
+  // on (the invoice was already here) the studio is told, once for this date
+  const noLink = async (id: string): Promise<SendOutcome> => {
+    if (again && ctx.clientId) { const copy = noLinkCopy(String(inv.title), who); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
+    return { result: 'failed', invoice_id: id };
+  };
+
   // 3. its pay link and the email, exactly once
   let emailed = false, emailFailed = false;
   if (!inv.stripe_url && inv.status === 'open') {
     let link: { url: string; id: string };
     try {
       link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title), invoiceId: inv.id });
-    } catch { return { result: 'failed', invoice_id: inv.id }; }   // the row stands; the next tick finishes it under the same idempotency key
+    } catch { return noLink(inv.id); }   // the row stands; the next tick finishes it under the same idempotency key
     const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
     // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
     if (claim.ok && !rows(claim)[0]) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
     // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
-    if (!rows(claim)[0]) { const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=status,stripe_url&limit=1`); if (!v.ok || (rows(v)[0]?.status === 'open' && !rows(v)[0]?.stripe_url)) return { result: 'failed', invoice_id: inv.id }; }
+    if (!rows(claim)[0]) { const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=status,stripe_url&limit=1`); if (!v.ok || (rows(v)[0]?.status === 'open' && !rows(v)[0]?.stripe_url)) return noLink(inv.id); }
     if (rows(claim)[0]) {
       const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
       const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
