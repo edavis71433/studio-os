@@ -62,6 +62,8 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 // asked for now, as the monthly report already loaded it: 5.364 MB in 384 files, and 5.30 MB in 380 with the line above.
 // The figure stays 5.38 MB.
 LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
+// builder item 776: photo descriptions load when Files opens their screen or reads its health line
+LOADED_WHEN_NEEDED.push('routes/photo_words.ts', 'lib/photo_words.ts', 'lib/photo_look.ts');
 
 const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);

@@ -11,7 +11,7 @@
        onSaved(n)  after each Save that kept something, so the page can read its photos again
 
    GET /assets/words, POST /assets/words and POST /media/words (routes/photo_words.ts). Loaded on the
-   first press. Bump its ?v= whenever this file changes: browsers keep a .js file for a day. */
+   first press; _headers has browsers ask for a new copy each time, so it takes no ?v=. */
 (function () {
   'use strict';
   if (window.ddsPhotoWords) return;

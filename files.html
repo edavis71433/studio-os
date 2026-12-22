@@ -1081,12 +1081,11 @@ function attnBar(){
   return `<div class="fbar attnbar"><span>Showing the files that could use attention. Each says what it needs.</span>${attnFindings().some(f=>f.kind==='missing_alt')?describeBtn('btn'):''}<button class="btn" id="attnDone">Show all files</button></div>`;
 }
 // builder item 776: descriptions for the photos on the site, drafted from the pictures and checked by a person.
-// The screen is photo-words.js (the editor's Search tab opens the same one); a Save reads the files again.
-// Bump ?v= whenever it changes: browsers keep a .js file for a day.
+// The screen is photo-words.js; a Save reads the files again.
 const describeBtn=(cls)=>S.canEdit?`<button class="${cls}" id="describe">Describe photos</button>`:'';
 let WORDS_KIT=null;
 async function describePhotos(b){
-  if(!WORDS_KIT)WORDS_KIT=new Promise((res)=>{const s=document.createElement('script');s.src='/photo-words.js?v=1';s.onload=()=>res(!!window.ddsPhotoWords);s.onerror=()=>{WORDS_KIT=null;res(false);};document.head.appendChild(s);});
+  if(!WORDS_KIT)WORDS_KIT=new Promise((res)=>{const s=document.createElement('script');s.src='/photo-words.js';s.onload=()=>res(!!window.ddsPhotoWords);s.onerror=()=>{WORDS_KIT=null;res(false);};document.head.appendChild(s);});
   if(!await WORDS_KIT){toast('That didn’t open. Check your connection and try again.','err');return;}
   const back=()=>$('describe')||$('attnDone')||$('pagehead')||b;
   // closed before the files were read again: the redraw takes the button that had the focus, so it goes to the new one
