@@ -34,6 +34,8 @@ for (let i = 0; i < 400; i++) add(monthStart - 1 - Math.floor(i * span / 400), `
 for (let w = 6; w < 12; w++) for (let i = 0; i < 100; i++) add(NOW - w * 7 * DAY - (i + 1) * 60_000, `w${w}_${i}`);
 for (let i = 0; i < 40; i++) rows.push({ ...rows[i], kind: 'phone' });
 rows.push({ ...rows[0], site_id: OTHER, visitor_hash: 'elsewhere' });
+const BUSY = '00000000-0000-4000-8000-000000000854';   // builder item 854: a site found in seven places
+['google.com', '', 'instagram.com', 'yelp.com', 'facebook.com', 'bing.com', 'nextdoor.com'].forEach((ref_host, i) => { for (let n = 0; n < 8 - i; n++) rows.push({ ...rows[0], site_id: BUSY, ts: new RealDate(monthStart + 3_600_000 * (i + 1)).toISOString(), ref_host, visitor_hash: `s${i}_${n}` }); });
 
 // ── the stand-in database: 1,000 rows a read at most, like production ──
 const world = { hasFunction: true, seen: [], failVisits: false };
@@ -112,6 +114,8 @@ for (const hasFunction of [true, false]) {
   eq(`Analytics, ${when}: visitors, page views and the period before`, [t.visitors, t.pageviews, t.prior_visitors, t.truncated], [1500, 1800, 400, false]);
   eq(`Analytics, ${when}: the weekly line adds up past 1,000`, [t.weekly.length, weeks(t.weekly) > 1000, t.weekly[0]], [12, true, 100]);
   eq(`Analytics, ${when}: the portal and Analytics agree`, t.visitors, 1500);
+  const busy = (await (await AN.handleAnalyticsDashboard(new Request('https://fn.test/functions/v1/presence/analytics/dashboard?period=this_month&tzo=0'), { ...site, id: BUSY }, cors)).json()).data, b = busy.website?.traffic || busy.traffic || busy.website;
+  eq(`854: Analytics, ${when}: every source is sent when there are more than the five, and only then`, [t.sources, b.top_sources.length, (b.sources || []).map((x) => x.visits)], [undefined, 5, [8, 7, 6, 5, 4, 3, 2]]);
 }
 world.hasFunction = true;
 
@@ -154,7 +158,6 @@ world.hasFunction = true;
   const many = ['google.com', '', 'instagram.com', 'yelp.com', 'facebook.com', 'bing.com', 'nextdoor.com'].map((ref_host, i) => ({ ref_host, utm_source: '', visits: 70 - i * 10 }));
   const all = V.statsFromDb({ visitors: 280, pageviews: 300, prior_visitors: null, sources: many }).agg;
   eq('854: the five largest sources, as before, and every source beside them', [all.topSources.length, all.sources.length, all.sources.slice(0, 5), all.sources[6].visits], [5, 7, all.topSources, 10]);
-  ok('854: Analytics is sent the whole list only when there is more than the five', /\.\.\.\(agg\.sources\.length > agg\.topSources\.length \? \{ sources: sourceShares\(agg\.sources, agg\.visitors\) \} : \{\}\)/.test(read(`${P}/routes/analytics.ts`)));
   eq('shape: who the AI assistants were', s.agg.aiAssistants, [{ name: 'Perplexity', visits: 2 }, { name: 'ChatGPT', visits: 1 }]);
   eq('shape: devices as whole percents, largest first', s.agg.devices, [{ device: 'mobile', share: 75 }, { device: 'desktop', share: 25 }]);
   eq('shape: the rest', [s.agg.visitors, s.agg.pageviews, s.priorVisitors, s.agg.events, s.weekly, s.agg.topPages, s.agg.hasData, s.truncated], [10, 30, 4, { phone: 2, email: 0, cta: 1, download: 0 }, [1, 2, 3], [{ path: '/', views: 20 }, { path: '/a/', views: 10 }], true, false]);

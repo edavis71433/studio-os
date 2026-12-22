@@ -56,7 +56,7 @@ test.describe('a form’s Smart rules (builder item 833)', () => {
   test('set up on the page, saved whole, and followed by the live form', async ({ page }) => {
     const puts = await open(page);
     await page.locator('#formsCard').getByRole('button', { name: '+ Add rule' }).click();
-    await page.locator('#formsCard summary', { hasText: 'Smart rules' }).click();   // adding draws the card again, folded
+    await expect(box(page, 'What it does')).toBeVisible();   // builder item 858: adding draws the card again, and the rules stay open
     await box(page, 'What it does').selectOption({ label: 'hide it' });
     await box(page, 'Which question it changes').selectOption({ label: 'Tell us more' });
     await box(page, 'Which question it goes by').selectOption({ label: 'What do you need?' });
