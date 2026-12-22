@@ -268,7 +268,7 @@
     async function save() {
       var todo = unsaved(); if (saving || !todo.length) return;
       saving = true; tell('Saving…'); todo.forEach(function (r) { letGo(r); r.box.readOnly = true; }); rows.forEach(paintRow); paint();
-      var kept = 0, fresh = 0, left = 0, fail = null, posts = [], texts = [];
+      var kept = 0, fresh = 0, left = 0, maybe = false, fail = null, posts = [], texts = [];
       for (var i = 0; i < todo.length && !fail; i += perSave) {
         var some = todo.slice(i, i + perSave), by = new Map(some.map(function (r) { return [r.p.id, r]; }));
         var res = await ask('POST', '/media/words', { items: some.map(function (r) {
@@ -286,7 +286,7 @@
         });
         (v.left || []).forEach(function (one) {
           var r = by.get(one.id); if (!r) return;
-          left++; r.said = one.message || 'This one didn’t save. Press Save again.'; r.bad = true;
+          left++; maybe = maybe || one.reason === 'no_answer'; r.said = one.message || 'This one didn’t save. Press Save again.'; r.bad = true;
           if (one.reason === 'not_here') { rows = rows.filter(function (other) { return other !== r; }); r.edit.hidden = true; r.now.textContent = r.said; }
           // someone else wrote words for it: they are shown, and another press of Save is a choice made knowing them
           if (typeof one.words === 'string' && clean(one.words) !== clean(r.p.words)) { r.p.words = one.words; r.p.needs = false; r.p.why = ''; }
@@ -297,7 +297,7 @@
       todo.forEach(function (r) { r.box.readOnly = false; }); rows.forEach(paintRow); paint();
       var ok = kept ? count(kept, 'Saved.', 'Saved {n} descriptions.') + (fresh ? count(fresh, ' It goes live', ' They go live') + ' the next time this site is published.' : '') : '';
       if (posts.length) ok += ' ' + posts.join(' and ') + (posts.length === 1 ? ' still has' : ' still have') + ' the old words in the post itself. Change them there.';
-      tell([ok, fail ? unsaid(fail, kept ? todo.length - kept : 0) : left ? count(left, 'One didn’t save, and says why.', '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0);
+      tell([ok, fail ? unsaid(fail, kept ? todo.length - kept : 0) : left ? count(left, maybe ? 'One may not have saved, and says why.' : 'One didn’t save, and says why.', maybe ? '{n} may not have saved, and each says why.' : '{n} didn’t save, and each says why.') : ''].filter(Boolean).join(' '), !!fail || left > 0);
       if (kept && o.onSaved) o.onSaved(kept, texts);
     }
 

@@ -414,6 +414,19 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     expect(s.saves.map((x) => (x.items || []).length)).toEqual([25, 5, 5, 5, 5]);
   });
 
+  test('a photo the database never answered about may have saved, and is said that way', async ({ page }) => {
+    const s = await files(page, [NAMED, GUESS]);
+    s.onSave = (_sent, n) => (n > 1 ? null : { body: { data: { saved: [{ id: NAMED.id, words: 'Three black barber chairs' }], left: [{ id: GUESS.id, reason: 'no_answer', message: 'No answer came for this one, so it may not have saved. Press Save again.' }] } } });
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await box(page, 2).fill('A wooden counter with a till');
+    await press(page, 'Save 2 descriptions');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. One may not have saved, and says why.');
+    await expect(row(page, 2)).toContainText('No answer came for this one, so it may not have saved. Press Save again.');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+  });
+
   test('a list that won’t load says so and can be tried again; a site with nothing to do says that', async ({ page }) => {
     const s = await files(page);
     s.onList = (n) => (n === 1 ? { status: 502, body: { error: 'read_failed', message: 'x' } } : n === 2 ? null : { body: { data: { photos: n === 3 ? [DONE] : [], counts: {}, ai: { ready: true }, draft_max: 8, save_max: 25 } } });
