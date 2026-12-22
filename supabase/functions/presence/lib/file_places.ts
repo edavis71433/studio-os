@@ -60,12 +60,13 @@ async function find(siteId: string, id: string): Promise<Found[]> {
   const ask = async (path: string, what: string) => { const r = await svc(path); return !r.ok && tableMissing(r) ? [] : mustRows<any>(r, `where the file is used (${what})`); };
   // a message or a cost in Recently deleted comes last, so one that isn't is seen first
   const first = '&order=deleted_at.asc.nullsfirst&limit=1';
+  const says = (text: unknown, what: string) => String(text ?? '').toLowerCase().includes(what);   // the row itself says it, not only the search that found it
   const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs] = await Promise.all([
-    ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=created_at.desc&limit=500`, 'emails'),
-    ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings'),
+    ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=created_at.desc&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
+    ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings').then((r) => r.filter((t) => says(t.body, id))),
     ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=created_at.desc&limit=500`, 'proposals'),
     ask(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${id}&select=id,label,deleted_at&limit=500`, 'costs'),
-    ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject&order=created_at.desc&limit=500`, 'files sent with an email'),
+    ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject,files&order=created_at.desc&limit=500`, 'files sent with an email').then((r) => r.filter((m) => says(JSON.stringify(m.files), id))),
     ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,deleted_at${first}`, 'project messages'),
     ask(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,deleted_at${first}`, 'support messages'),
   ]);
@@ -93,7 +94,7 @@ async function find(siteId: string, id: string): Promise<Found[]> {
       // the welcome email's words move; the ones that went out keep their photo, and the setting says which (past_photos)
       const { pastPhotos } = await import('./join_welcome.ts');
       let w: Record<string, unknown> = {}; try { w = JSON.parse(String(t.body)) || {}; } catch { /* it names nothing we can move */ }
-      const now = String(w.body || '').toLowerCase().includes(`media:${id}`);
+      const now = says(w.body, `media:${id}`);
       if (now) add({ key: `setting ${t.id}`, surface: 'welcome', label: 'the welcome email', move: write((to) => { const next = { ...w, body: swapPostImage(w.body, id, to) }; return JSON.stringify({ ...next, ...pastPhotos(w, next) }); }) });
       if (!now || Number(w.sent) > 0) add({ key: `welcomed ${t.id}`, surface: 'welcome', label: 'the welcome emails already sent', sent: true, holds: false });
       continue;

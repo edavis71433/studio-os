@@ -310,8 +310,9 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   const p = await panel(), labels = (p.usage || []).map((u) => u.label);
   ok('1010: the panel names the email, the receipt, the portal and the proposal, each off the website (was: “Not used anywhere yet”)', ['“Holiday hours” (scheduled)', 'the receipt on the cost “Print run”', 'cover of your client portal', 'cover of the proposal “A new website” (already sent)'].every((x) => has(labels, x)) && p.usage.every((u) => u.site === false && u.live === false) && p.usage_complete === true, JSON.stringify(p.usage));
   ok('1010: …says which one went out and keeps its file, and leaves out an email already in people’s inboxes', p.usage.filter((u) => u.sent).length === 1 && !has(labels, 'Old news'));
+  T('presence_customer_costs').length = 0;   // Delete knew the receipt already
   const d = await del();
-  ok('1010: Delete is refused and says where (was: the photo left the email, the portal and the proposal at once)', d.status === 409 && /Holiday hours/.test(d.json?.message) && /client portal/.test(d.json?.message) && !row(OLD).deleted_at, JSON.stringify(d));
+  ok('1010: Delete is refused and says where (was: the photo left the email, the portal and the proposal at once)', d.status === 409 && /Holiday hours/.test(d.json?.message) && /client portal/.test(d.json?.message) && !row(OLD)?.deleted_at, JSON.stringify(d));
   const m = await del(OTHER);
   ok('1010: the drawn map can still be deleted: that is how it is taken off', m.status === 200 && !!row(OTHER).trashed_at, JSON.stringify(m));
   start({ presence_broadcasts: [email({ status: 'sent' })] });
