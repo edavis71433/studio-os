@@ -1,11 +1,11 @@
 // ── What a client presses in a draft stays in the draft, or says why it can't work yet (builder item 918) ──
-//   deno run --allow-read --allow-write --allow-env --allow-net tests/presence/draft_presses_918_test.mjs [--update-fixtures]
+//   deno run --allow-read --allow-write --allow-env --allow-net tests/presence/draft_presses_918_test.mjs
 // On the private link a menu item that goes to a part of a page ("/our-work/#prices") left the draft for the app's
 // own address, and a file to download was taken for a page. In the client portal, links to the pages every site has
 // (Services, About, FAQ, Updates, Contact) did nothing: the portal's list of the draft's pages held Home and the
 // owner's own pages, and dropped the rest. Send, Sign up and the search box lost the draft, and nothing said why.
 // Here a real site is opened through every door there is, on the in-memory database, by the real routes. The presses
-// themselves are tests/e2e/draft-presses-918.spec.ts, on the draft this test keeps for it (F, --update-fixtures).
+// themselves are tests/e2e/draft-presses-918.spec.ts, on the draft draft_scripts_879_test.mjs keeps for it (its part G).
 Deno.env.set('APP_URL', 'https://app.example.test');
 Deno.env.set('PREVIEW_LINK_SECRET', 'secret-918');
 import { installFakePostgrest } from './fake_pgrst.mjs';

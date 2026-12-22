@@ -120,7 +120,7 @@ jobs:
               supabase/functions/presence/lib/phone_bar.ts) run=true ;;
               # dev-html-clean.spec.ts hands this cleaner's result to a real browser (builder item 190).
               supabase/functions/presence/lib/dev_html.ts) run=true ;;
-              # draft-looks-879.spec.ts and portal-in-place-179.spec.ts put a draft's own files into its page with the first of these; the second draws the draft's badge, and reaches the third (builder item 879).
+              # draft-looks-879.spec.ts and draft-presses-918.spec.ts (both through helpers/draft.ts) and portal-in-place-179.spec.ts put a draft's own files into its page with the first of these; the second draws the draft's badge, and reaches the third (builder items 879 and 918).
               supabase/functions/presence/lib/page_in_one.ts) run=true ;;
               supabase/functions/presence/lib/preview_env.ts) run=true ;;
               supabase/functions/presence/lib/diff.ts) run=true ;;
