@@ -334,7 +334,7 @@ const pinned = (c, site) => c.query.includes(`site_id=eq.${site}`) || c.body?.si
   ok('seat: a site that is gone → none', await find('jwt-staff') === null);
   reset();
   failSeatReads = true;
-  ok('seat: a failed read → none', await find('jwt-staff') === null);
+  ok('seat: a failed read → stops, never "no seat" (builder 677)', await find('jwt-staff').then(() => false, (e) => e?.name === 'ReadFailed'));
   reset();
   T.presence_site_members.push({ id: 'seat-b', site_id: SITE_B, email: 'someone@example.com', user_id: uuid('2'), role: 'business_owner', status: 'active', created_at: '2020-01-01T00:00:00Z' });
   const other = await find('jwt-staff');
