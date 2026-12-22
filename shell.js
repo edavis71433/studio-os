@@ -513,8 +513,8 @@
     }
     // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
     // label(item)→string, noun, send(item)→Promise<'added'|'existed'|'skipped'|'failed'>, summary(counts)→string, done()}
-    // amounts(rows, keys, asks), a page's own (Pipeline), reads its columns of money first; an item's value_cents is shown beside its label
-    // before anything goes in. skip(item)→why, in words, for one that is never brought in: it is counted, and listed nowhere.
+    // own(rows, keys)→{rows, keep(item), say(box, found, items, left)}, a page's own (Pipeline): it reads its columns of money first, keep says
+    // which items are brought in (the others are counted, and listed nowhere), and say puts the page's own words in the preview.
     // Sales item 122: a page that can take the whole file at once gives sendAll(items, ctx)→Promise<counts> instead;
     // then the file goes in ONE request (Contacts), not five rows at a time. send stays for the pages without it.
     function importPanel(host, o) {
@@ -590,19 +590,16 @@
       function preview(rows, keys, how) {
           var why = o.ready(keys); if (why) { prev.innerHTML = '<p class="muted"></p>'; prev.firstChild.textContent = why; return; }
           // counted before the cut: an 800-row file said "500 found", finished "500 imported" and never named the other 300
-          var asks = [], plain = o.amounts ? o.amounts(rows, keys, asks) : rows;
-          var found = plain.slice(1).map(function (r) { return o.toItem(csvObject(keys, r), run.exact); }).filter(Boolean), kind = '';
-          var all = found.filter(function (it) { var w = o.skip && o.skip(it); kind = w || kind; return !w; }), out = found.length - all.length;
+          var own = o.own && o.own(rows, keys);
+          var found = (own ? own.rows : rows).slice(1).map(function (r) { return o.toItem(csvObject(keys, r), run.exact); }).filter(Boolean);
+          var all = own ? found.filter(own.keep) : found, out = found.length - all.length;
           var items = all.slice(0, IMPORT_MAX), left = all.length - items.length;
-          var many = function (n) { return n + ' ' + o.noun + (n === 1 ? '' : 's'); }, skipped = out ? ', ' + out + ' ' + kind + ' skipped' : '';
-          if (!items.length) { prev.innerHTML = '<p class="muted"></p>'; prev.firstChild.textContent = out ? many(out) + ' in the file' + skipped + '.' : 'None of the rows had what an import needs.'; return; }
+          if (!items.length) { prev.innerHTML = '<p class="muted">None of the rows had what an import needs.</p>'; if (out) own.say(prev, out, items, 0); return; }
+          var many = function (n) { return n + ' ' + o.noun + (n === 1 ? '' : 's'); };
           prev.innerHTML = '<p class="muted" style="margin:10px 0 6px"></p><button type="button" class="btn dds-csvgo"></button> <span class="muted dds-csvlive" role="status" aria-live="polite"></span>';
-          // builder item 860: the amounts as they were read, beside the names and in all, before anything goes in
-          var worth = items.reduce(function (n, it) { return n + (it.value_cents || 0); }, 0), sum = worth ? ', ' + window.ddsMoney(worth) + ' in all' : '';
-          prev.querySelector('p').textContent = (left ? many(found.length) + ' in the file' + skipped + ' — this imports the first ' + IMPORT_MAX + sum + '. Put the other ' + left + ' in a second file and import that. First few: '
-            : many(items.length) + (out ? ' to bring in' : ' found') + sum + skipped + '. First few: ')
-            + items.slice(0, 3).map(function (it) { return o.label(it) + (it.value_cents ? ' ' + window.ddsMoney(it.value_cents) : ''); }).join(worth ? ' · ' : ', ') + (items.length > 3 ? '…' : '');
-          asks.forEach(function (ask) { var p = document.createElement('p'); p.className = 'muted dds-csvask'; p.style.margin = '0 0 10px'; p.textContent = ask; prev.insertBefore(p, prev.querySelector('.dds-csvgo')); });
+          prev.querySelector('p').textContent = (left ? many(all.length) + ' in the file — this imports the first ' + IMPORT_MAX + '. Put the other ' + left + ' in a second file and import that. First few: ' : many(items.length) + ' found. First few: ')
+            + items.slice(0, 3).map(o.label).join(', ') + (items.length > 3 ? '…' : '');
+          if (own) own.say(prev, found.length, items, left);
           var go = prev.querySelector('.dds-csvgo'), live = prev.querySelector('.dds-csvlive');
           go.textContent = 'Import ' + items.length;
           go.addEventListener('click', function () {
