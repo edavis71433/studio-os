@@ -39,12 +39,17 @@ const ctx = (studio: boolean) => ({ data: {
   is_agency: studio, is_operator: false, scope: studio ? { site_id: 's1', name: 'Greenway Landscaping' } : null,
   sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'delete', 'use_developer_mode', 'view_all'], landing: '/presence.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null,
 } });
-type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean; moreCps?: boolean; sched?: unknown[] };
+// builder item 880: each version names its own pages. What waits still has a page today's draft has dropped, and not the one added since
+const PAGES_OF: Record<string, Array<[string, string]>> = {
+  'scheduled_id=sch1': [['/', 'Home'], ['/services/', 'What we do'], ['/about/', 'About'], ['/contact/', 'Contact'], ['/dates/', 'Dates (test)']],
+  'launch_id=cp1': [['/', 'Home'], ['/services/', 'Services'], ['/faq/', 'FAQ'], ['/contact/', 'Contact']],
+};
+type Opts = { studio?: boolean; locked?: boolean; morePubs?: boolean; moreCps?: boolean; sched?: unknown[]; pages?: unknown[]; hold?: Promise<void>; listFails?: () => boolean };
 async function mount(page: Page, o: Opts = {}) {
   await pinClock(page, NOW);
   await installApp(page, { api: {
     '/site': { data: { site: SITE, identity: { business_name: 'Greenway Landscaping' }, location: {} } },
-    '/settings': { data: { blocks: [{ type: 'title', title: 'Lawn care' }], section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} } } },
+    '/settings': { data: { blocks: [{ type: 'title', title: 'Lawn care' }], ...(o.pages ? { pages: o.pages } : {}), section_meta: { blocks: [{ sid: 'title', key: 'block_title', src_index: 0 }], pages: {} } } },
     '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/health': { data: {} }, '/notes': { data: [] }, '/moments': { data: [] },
     '/changes': { data: { count: 1, first_publish: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }], blockers: 0, warnings: 0, draft_hash: 'h' } },
     '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
@@ -73,17 +78,25 @@ async function mount(page: Page, o: Opts = {}) {
     writes.push({ method: req.method(), path, body });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { status: 'deploying', message: 'Done.', ...(body || {}) } }) });
   });
-  const pictures: string[] = [];
-  await page.route('**/functions/v1/presence/preview?**', (route: Route) => {
+  const pictures: string[] = [], lists: string[] = [];
+  await page.route('**/functions/v1/presence/preview?**', async (route: Route) => {
     const q = new URL(route.request().url()).searchParams;
     const door = q.get('publish_id') ? 'publish_id=' + q.get('publish_id') : q.get('launch_id') ? 'launch_id=' + q.get('launch_id') : q.get('scheduled_id') ? 'scheduled_id=' + q.get('scheduled_id') : 'version=' + q.get('version');
+    if (q.get('list') === '1') {
+      lists.push(door);
+      if (o.listFails?.()) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'no' }) });
+      const pages = (PAGES_OF[door] || [['/', 'Home']]).map(([path, name]) => ({ path, name, kind: 'page' })).concat([{ path: '/privacy/', name: 'Privacy', kind: 'small' }]);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { pages } }) });
+    }
     pictures.push(door);
-    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page$('Greenway at ' + door) });
+    const at = q.get('page') || '/';
+    if (o.hold && await page.locator('#stage.on').count()) await o.hold;
+    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page$('Greenway at ' + door + (at === '/' ? '' : ' ' + at)) });
   });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'edit-tap': 1, 'edit-doubleclick': 1, 'publish-atomic': 1 })); localStorage.setItem('dds-toured:agency_owner', '1'); } catch { /* storage may be denied */ } });
   await page.goto((o.studio !== false ? '/presence.html?client=s1' : '/presence.html') + '#history');
   await expect(page.locator('#pubList .ver-moment').first()).toBeVisible();
-  return { reads, writes, pictures };
+  return { reads, writes, pictures, lists };
 }
 const moments = (page: Page) => page.locator('#pubList .ver-moment');
 const moment = (page: Page, words: string) => page.locator('#pubList .ver-moment', { hasText: words });
@@ -200,6 +213,91 @@ test.describe('the picture beside the list', () => {
     // review Dec 13 (01 #2): what goes live is the copy kept when it was set, not today's draft
     await expect.poll(() => pictures.filter((d) => d === 'scheduled_id=sch1').length).toBeGreaterThanOrEqual(2);
     expect(pictures).not.toContain('version=draft');
+  });
+
+  // Builder item 880 (live check, Dec 21): Look on a waiting or an earlier version showed today's draft's row of pages
+  // (one the version still has couldn't be opened, one added since led nowhere), and "On my phone" opened the draft
+  test.describe('Look is about the version it opened (builder item 880)', () => {
+    const DRAFT = { pages: [{ slug: 'prices', title: 'Prices', blocks: [] }] };
+    const row = (page: Page) => page.locator('#pageWords button');
+    const h1 = (page: Page) => page.frameLocator('#previewFrame').locator('h1');
+    async function look(page: Page, words: string) {
+      if (await page.locator('#stage.on').count()) await pressButton(page.locator('#btnStageClose'));
+      await open(page, words);
+      await pressButton(btn(page, 'Look'));
+      await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
+    }
+    test('its row of pages is that version’s own, in its menu’s words, and each opens there', async ({ page }) => {
+      const { lists } = await mount(page, DRAFT);
+      await look(page, 'Spring prices go live');
+      await expect(row(page)).toHaveText(['Home', 'What we do', 'About', 'Contact', 'Dates (test)']);
+      await expect(h1(page)).toHaveText('Greenway at scheduled_id=sch1');
+      if (!phone()) {   // a phone has no row: pages are opened by the links on the page itself
+        await row(page).filter({ hasText: 'Dates (test)' }).click();
+        await expect(h1(page)).toHaveText('Greenway at scheduled_id=sch1 /dates/');
+        await expect(page.locator('#pageWords button.on')).toHaveText('Dates (test)');
+      }
+      // another version: its own pages, from its own Home, not the page the last one was left on
+      await look(page, 'Before the new photos');
+      await expect(row(page)).toHaveText(['Home', 'Services', 'FAQ', 'Contact']);
+      await expect(h1(page)).toHaveText('Greenway at launch_id=cp1');
+      await expect(page.locator('#pageWords button.on')).toHaveText('Home');
+      expect(lists).toEqual(['scheduled_id=sch1', 'launch_id=cp1']);   // asked once for each, not at every page
+    });
+    test('the draft keeps its own row: today’s pages, without one that has nothing on it yet', async ({ page }) => {
+      const { lists } = await mount(page, DRAFT);
+      await look(page, 'Before the new photos');
+      await expect(row(page)).toHaveText(['Home', 'Services', 'FAQ', 'Contact']);
+      await pressButton(page.locator('#btnStageClose'));
+      await page.evaluate(() => (window as any).openPreview('draft'));
+      await expect(row(page)).toHaveText(['Home', 'Services', 'About', 'Contact', 'Prices']);   // no questions and no updates: those two pages aren't drawn
+      expect(lists).toEqual(['launch_id=cp1']);
+    });
+    test('it covers the version under it down to the foot: no Publish again to press by mistake', async ({ page }) => {
+      const foot = () => page.evaluate(() => [0.5, 0.8].map((x) => { const e = document.elementFromPoint(innerWidth * x, innerHeight - 40); return e && e.closest('#stage') ? 'Look' : e && e.closest('#dock') ? 'the bar' : (e && (e.textContent || '').trim()) || 'nothing'; }));
+      await mount(page, DRAFT);
+      await look(page, 'Before the new photos');
+      expect(await foot()).toEqual(['Look', 'Look']);
+      // the draft's preview, with no version open under it, still leaves a phone its bar
+      await pressButton(page.locator('#btnStageClose'));
+      if (listFirst()) await pressButton(page.locator('#verPicBack'));
+      await page.evaluate(() => (window as any).openPreview('draft'));
+      await expect(page.locator('#stage')).toHaveClass(/\bon\b/);
+      expect(await foot()).toEqual(phone() ? ['the bar', 'the bar'] : ['Look', 'Look']);
+    });
+    test('On my phone is offered for the draft alone: its link opens the draft', async ({ page }) => {
+      await mount(page, DRAFT);
+      const b = page.locator('#btnOnPhone');
+      await look(page, 'Spring prices go live');
+      await expect(b).toBeHidden();
+      await look(page, 'Before the new photos');
+      await expect(b).toBeHidden();
+      await pressButton(page.locator('#btnStageClose'));
+      await page.evaluate(() => (window as any).openPreview('draft'));
+      await expect(b).toBeVisible();
+      await pressButton(page.locator('#verSeg [data-ver="live"]'));
+      await expect(b).toBeHidden();
+      await pressButton(page.locator('#verSeg [data-ver="draft"]'));
+      await expect(b).toBeVisible();
+    });
+    test('while it loads it says a saved version, not your draft', async ({ page }) => {
+      let go = () => {}; const hold = new Promise<void>((r) => { go = r; });
+      await mount(page, { ...DRAFT, hold });
+      await look(page, 'Before the new photos');
+      await expect(page.frameLocator('#previewFrame').getByText('Loading your saved version…')).toBeVisible();
+      go();
+      await expect(h1(page)).toHaveText('Greenway at launch_id=cp1');
+    });
+    test('when its pages can’t be read, Home alone is offered, and the next press asks again', async ({ page }) => {
+      let fails = true;
+      const { lists } = await mount(page, { ...DRAFT, listFails: () => fails });
+      await look(page, 'Spring prices go live');
+      await expect.poll(() => lists.length).toBe(1);
+      await expect(row(page)).toHaveText(['Home']);
+      fails = false;
+      await row(page).first().evaluate((b) => (b as HTMLElement).click());
+      await expect(row(page)).toHaveText(['Home', 'What we do', 'About', 'Contact', 'Dates (test)']);
+    });
   });
 
   test('Compare says what changed, against the draft or another moment', async ({ page }) => {

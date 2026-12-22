@@ -20,6 +20,7 @@
 // Builder item 794 (reports/data-requests-2026-12-19.md, option A, "finish the person's record"):
 //   GET  /people/data?contact=<id>, POST /people/data {contact | email}   Download what we keep: one zip (lib/person_copy.ts)
 //   POST /people/find {contact | email}           what is kept, as the erase would say it (Settings' Look them up)
+//     Builder item 867: `phone` too, on find, erase and data: the one person here who has the number (lib/person_by_phone.ts)
 //   GET  /people/erase?contact=<id>               what will go, as above
 //   POST /people/erase {contact | email, confirm, also}
 //   GET  /people/erasures                         each erase, dated, its counts and who; never who went
@@ -52,6 +53,8 @@ import { restoreEnquiry } from '../lib/deleted_rows.ts';
 import { forgetWhoWasAsked, removeSurveyAnswers, reviewAsksOf, surveyAnswersFor, type ReviewAsk, type SurveyAnswer } from '../lib/survey_answers.ts';
 import { ownNames, prospectsAbout, removeNamedPacks, removeProspects, stripDealFacts, withoutFacts, type NamedPack, type ProspectsOf } from '../lib/person_prospects.ts';   // builder item 871
 import { cleanEmail, copyZip, eraseMarks, erasureWords, markKeys, marked, emailValue as markEmail, phoneValue, type PersonCopy } from '../lib/person_copy.ts';
+import { byPhone } from '../lib/person_by_phone.ts';
+import { phoneWords } from '../lib/documents.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 /** Round eight, review L13 #1: an email as a PostgREST ilike value. The search may find more than
@@ -72,7 +75,7 @@ export const mayErase = (p: Pick<Principal, 'member'> & { member?: { role?: stri
  *  no seat on the studio's home and no way into a client (agency/auth.ts homeReach, lib/scope.ts). */
 export const mayCopy = (p: Pick<Principal, 'member'> & { member?: { role?: string } | null }): boolean => !p.member || p.member.role === 'business_owner' || p.member.role === 'business_staff';
 
-/** Who a request names: their record, or an email alone (builder item 794), or (Erase again only) a phone. */
+/** Who a request names: their record, or an email alone (builder item 794), or a phone number with no record (Erase again, and builder item 867). */
 export interface PersonKey { contactId?: string; email?: string; phone?: string; /** builder item 871, Erase again only: one business on the Prospects list */ prospectId?: string }
 interface Who { prospectId?: string; contact: any | null; merged: any[]; ids: string[]; email: string; phone: string; name: string }
 
@@ -80,7 +83,7 @@ export interface ErasePlan {
   name: string; email: string; merged_ids: string[];
   /** round eight, review 07 #4: every address they are known by here, their phone, and the rows the
    *  first erase left behind: other addresses, emails sent to them, email from them that didn't land */
-  emails: string[]; phone: string;
+  emails: string[]; phone: string; /** builder item 867: the numbers whose messages and bookings go, a second one too */ phones?: string[];
   enquiries: Array<{ id: string; fields: unknown }>; deleted_enquiries: Array<{ id: string; files: string[]; row_id?: string }>;
   bookings: string[]; reviews: string[]; todos: number; timeline: number; deals: number; invoices: number;
   sent_emails: string[]; held_emails: string[]; other_addresses: string[];
@@ -133,7 +136,7 @@ async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who |
     if (!r || !r.ok) return null;
     return rows(r)[0] ? { prospectId: key.prospectId, contact: null, merged: [], ids: [], email: '', phone: '', name: String(rows(r)[0].business_name || 'A business') } : 'not_found';
   }
-  if (key.phone) return { contact: null, merged: [], ids: [], email: '', phone: phoneDigits(key.phone), name: '' };
+  if (key.phone && !key.email) return { contact: null, merged: [], ids: [], email: '', phone: phoneDigits(key.phone), name: phoneWords(phoneDigits(key.phone)) };
   const e = cleanEmail(key.email);
   if (!e) return 'not_found';
   // their record, by its main address, or by the main address of a record merged into it (that one is the record).
@@ -163,11 +166,15 @@ export interface Gathered {
   todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[]; timeNotes: any[]; timeKept: boolean;
   timeLine: (x: any) => { id: string; day: string; customer: string; note: string };
   maybe: NonNullable<ErasePlan['maybe']>; more: boolean;
+  /** builder item 867: the numbers they were looked for under, and those left out because someone else here has them too, with what stays */
+  phones: string[]; sharedPhones: Array<{ phone: string; left: number }>;
 }
-/** `before`: Erase again's date bound (H2). `noPhone`: the copy leaves out a message or booking that only shares their
- *  phone, which may be someone else's (review of 794a, M4); the erase still takes them, as round eight decided.
+/** `before`: Erase again's date bound (H2). `phones`: what was left with a number of theirs and no email may be someone
+ *  else's. The erase takes what their main number left, as round eight decided, what the number they were looked up by
+ *  left (`typed`: theirs alone, or the look-up would have listed several), and what a second one left when nobody else here
+ *  has it (an erase can't be undone). The copy asks that of each number ('sure'), or takes 'none' (review of 794a, M4).
  *  `prospects`: the businesses on the Prospects list a person ticked as theirs, for the copy (builder item 871). */
-export async function gatherPerson(siteId: string, who: Who, opts: { before?: string; noPhone?: boolean; prospects?: string[] } = {}): Promise<Gathered | null> {
+export async function gatherPerson(siteId: string, who: Who, opts: { before?: string; phones?: 'sure' | 'none'; typed?: string; prospects?: string[] } = {}): Promise<Gathered | null> {
   const b = upTo(opts.before), bDel = upTo(opts.before, 'deleted_at');
   const none = Promise.resolve({ ok: true, json: [] as unknown[] });
   const lower = (xs: unknown[]) => [...new Set(xs.map((e) => String(e ?? '').trim().toLowerCase()).filter((e) => e.includes('@')))];
@@ -212,7 +219,11 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const emails = theirs.filter((e) => mains.includes(e) || !ownersMain.has(e));
   const ids = [...going].join(',');
   const byIds = (path: string): Promise<Rows> => (ids ? svc(path).catch(() => null) : none);
-  const phone = opts.noPhone ? '' : who.phone;
+  const numbers = opts.phones === 'none' ? [] : [...new Set([who.phone, phoneDigits(opts.typed), ...[who.contact, ...who.merged, ...otherRecords].flatMap((x) => [phoneDigits(x?.phone), phoneDigits(x?.phone2)])].filter(Boolean))];
+  const asked = numbers.filter((p) => who.contact && (opts.phones === 'sure' || ![who.phone, phoneDigits(opts.typed)].includes(p)));
+  const has = await Promise.all(asked.map((p) => byPhone(siteId, p)));
+  if (has.some((r) => !r)) return null;
+  const shared = asked.filter((_, i) => { const r = has[i]!; return !('contactId' in r && going.has(r.contactId)); }), phones = numbers.filter((p) => !shared.includes(p));
   const byEach = (path: (enc: string) => string): Array<Promise<Rows>> => emails.map((e) => svc(path(emailValue(e))).catch(() => null));
   const [td, tl, dl, bkC, rvC, seC] = await Promise.all([
     byIds(`presence_deal_tasks?site_id=eq.${siteId}&contact_id=in.(${ids})${b}&select=*&limit=1000`),
@@ -238,17 +249,16 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     Promise.all(byEach((v) => `presence_deleted_customers?studio_site_id=eq.${siteId}&email=ilike.${v}${bDel}&select=id,email&limit=50`)),
   ]);
   // a message or a booking left with a phone number and no email (07 #4): found by the phone's last four, kept by all its digits
-  const [enqP, bkP] = phone ? await Promise.all([
-    svc(`presence_form_submissions?site_id=eq.${siteId}&phone=ilike.*${phone.slice(-4)}${b}&select=*&limit=${LIST}`).catch(() => null),
-    svc(`presence_appointments?site_id=eq.${siteId}&customer_phone=ilike.*${phone.slice(-4)}${b}&select=*&limit=${LIST}`).catch(() => null),
-  ]) : [await none, await none];
-  const all = [td, tl, dl, bkC, rvC, seC, enqP, bkP, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
+  const leftWith = (of: string[]) => Promise.all(['presence_form_submissions?phone', 'presence_appointments?customer_phone'].map((at) =>
+    Promise.all(of.map((p) => svc(`${at}=ilike.*${p.slice(-4)}&site_id=eq.${siteId}${b}&select=*&limit=${LIST}`).catch(() => null)))));
+  const [[enqP, bkP], [enqS, bkS]] = await Promise.all([leftWith(phones), leftWith(shared)]);
+  const all = [td, tl, dl, bkC, rvC, seC, ...enqP, ...bkP, ...enqS, ...bkS, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
   const surveys = await surveysP, reviewAsks = await reviewAsksP;
   if (!surveys || !reviewAsks || !all.every((r) => r && r.ok)) return null;
   // before 0358 there are no kept enquiries to read, and the deleted-customers list is the studio's alone: those reads may fail without stopping the plan
   const exact = (lists: Rows[], col: string | ((r: any) => unknown)) =>
     lists.flatMap((l) => rows(l)).filter((r) => emails.some((e) => sameEmail(typeof col === 'string' ? r[col] : col(r), e)));
-  const noEmailSamePhone = (r: any, emailCol: string, phoneCol: string) => !String(r[emailCol] ?? '').trim() && phoneDigits(r[phoneCol]) === phone;
+  const noEmailSamePhone = (r: any, emailCol: string, phoneCol: string, of = phones) => !String(r[emailCol] ?? '').trim() && of.includes(phoneDigits(r[phoneCol]));
   const uniq = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
   const byId = (xs: any[]) => uniq(xs, (x) => String(x.id));
   const deals = rows(dl);
@@ -265,13 +275,14 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   if (!inv || !inv.ok || !notes || !notes.ok) return null;
   // sales item 199: notes on time logged that are surely about them (the time itself stays), and the ones that may be
   const theirCards = [who.contact, ...who.merged, ...otherRecords].filter(Boolean);
+  const numbersOf = [who.phone, ...theirCards.flatMap((x) => [String(x.phone || ''), String(x.phone2 || '')])].filter(Boolean);   // a second one too (builder item 867)
   const { timeNotesAbout } = await import('../lib/customer_time.ts');
   const time = await timeNotesAbout(siteId, [...theirCards.map((x) => String(x.client_id || '')), ...deals.map((d) => String(d.converted_client_id || ''))],
-    { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails, mains, phones: theirCards.map((x) => String(x.phone || '')) }, b);
+    { ids: [...going], names: theirCards.map((x) => String(x.name || '')), emails, mains, phones: numbersOf }, b);
   if (!time) return null;
   // builder item 871: the businesses on the Prospects list that are theirs, and the ones that may be
   const prospects = await prospectsAbout(siteId, { prospectId: who.prospectId, names: theirCards.map((x) => String(x.name || '')), own: ownNames(theirCards, deals.map((d) => d.title)), companies: theirCards.map((x) => String(x.company || '')), addresses: theirCards.map((x) => x.address),
-    phones: [who.phone, ...theirCards.map((x) => String(x.phone || ''))], emails, dealIds }, b, opts.prospects || []);
+    phones: numbersOf, emails, dealIds }, b, opts.prospects || []);
   if (!prospects) return null;
   if (opts.before) { prospects.maybe = []; prospects.namedIn = []; }
   const mayBe = time.maybe;   // Erase again takes none of these: it only says they are there
@@ -287,13 +298,15 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     svc(`presence_google_reviews?site_id=eq.${siteId}&reviewer=ilike.${asName}&select=id,reviewer,comment&limit=20`).catch(() => null),
   ]) : [null, null];
   const sameName = (v: unknown) => String(v ?? '').trim().toLowerCase() === nm.toLowerCase();
-  const lists = [enqE, goneE, bkE, rvE, seE, heldE, nlE, thE, obE];
-  const full = lists.some((ls) => ls.some((l) => rows(l).length >= LIST)) || [dl, bkC, rvC, seC, pe, enqP, bkP].some((l) => rows(l).length >= LIST);
+  const lists = [enqE, goneE, bkE, rvE, seE, heldE, nlE, thE, obE, enqP, bkP];
+  const full = lists.some((ls) => ls.some((l) => rows(l).length >= LIST)) || [dl, bkC, rvC, seC, pe].some((l) => rows(l).length >= LIST);
+  const byNo = (ls: Rows[], emailCol: string, phoneCol: string, of = phones) => byId(ls.flatMap((l) => rows(l)).filter((r) => noEmailSamePhone(r, emailCol, phoneCol, of)));
   return {
+    phones, sharedPhones: shared.map((p) => ({ phone: p, left: byNo(enqS, 'email', 'phone', [p]).length + byNo(bkS, 'customer_email', 'customer_phone', [p]).filter((r) => !going.has(String(r.contact_id))).length })),
     who, emails, addresses: [...rows(pe), ...takenOff], otherRecords, stays, takenFrom: rows(held).filter((x) => takenOff.some((t) => String(t.contact_id) === String(x.id))),
-    enquiries: byId([...exact(enqE, 'email'), ...rows(enqP).filter((r) => noEmailSamePhone(r, 'email', 'phone'))]),
+    enquiries: byId([...exact(enqE, 'email'), ...byNo(enqP, 'email', 'phone')]),
     deletedEnquiries: uniq(exact(goneE.filter((g) => g && g.ok), (r) => r.email ?? r.row?.email), (g) => String(g.id)),
-    bookings: byId([...rows(bkC), ...exact(bkE, 'customer_email'), ...rows(bkP).filter((r) => noEmailSamePhone(r, 'customer_email', 'customer_phone'))]),
+    bookings: byId([...rows(bkC), ...exact(bkE, 'customer_email'), ...byNo(bkP, 'customer_email', 'customer_phone')]),
     reviews: byId([...rows(rvC), ...exact(rvE, 'reviewer_email')]),
     sentEmails: byId([...rows(seC), ...exact(seE, 'to_email')]),
     heldEmails: byId(exact(heldE, 'from_email')),
@@ -319,11 +332,12 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
 /** A record in a line of the dialog: its name and address, or its phone, and that it's already deleted. */
 const recordName = (x: any): string => `${[String(x.name || '').trim(), String(x.email || '').trim()].filter(Boolean).join(', ') || String(x.phone || '').trim() || 'A record with no name'}${x.deleted_at ? ', already deleted' : ''}`;
 const planOf = (g: Gathered): ErasePlan => ({
-  name: g.who.name || g.who.email || 'This person', email: g.who.email, merged_ids: g.who.merged.map((x) => String(x.id)), emails: g.emails, phone: g.who.phone,
+  name: g.who.name || g.who.email || 'This person', email: g.who.email, merged_ids: g.who.merged.map((x) => String(x.id)), emails: g.emails, phone: g.who.phone, phones: g.phones,
   has_record: !!g.who.contact, contact_id: g.who.contact && UUID_RE.test(String(g.who.contact.id)) ? String(g.who.contact.id) : '',
   other_records: g.otherRecords.map((x) => String(x.id)),
   other_names: g.otherRecords.map(recordName), taken_from: g.takenFrom.map(recordName),
-  stay_lines: g.stays.map((x) => `${recordName(x)}, shares an address with them${x.mail ? ', so its record and what was sent from that address stay' : ''}. If that record is theirs too, erase it from its own page.`),
+  stay_lines: [...g.stays.map((x) => `${recordName(x)}, shares an address with them${x.mail ? ', so its record and what was sent from that address stay' : ''}. If that record is theirs too, erase it from its own page.`),
+    ...g.sharedPhones.filter((x) => x.left).map((x) => `${x.left === 1 ? '1 message or booking' : `${x.left} messages and bookings`} left with ${phoneWords(x.phone)} and no email ${x.left === 1 ? 'stays' : 'stay'}: someone else here has that number too`)],
   mark_emails: g.emails,   // their main address first; never a staying record's main address (gatherPerson leaves it out)
   enquiries: g.enquiries.map((e) => ({ id: String(e.id), fields: e.fields })),
   deleted_enquiries: g.deletedEnquiries.map((x) => ({ id: String(x.id), files: Array.isArray(x.files) ? x.files.map(String) : [], row_id: UUID_RE.test(String(x.row_id || '')) ? String(x.row_id) : undefined })),
@@ -345,7 +359,7 @@ const nothingKept = (p: ErasePlan) => !p.has_record && ![p.other_addresses, p.en
 export async function erasePlanFor(siteId: string, key: PersonKey, opts: { before?: string } = {}): Promise<ErasePlan | 'not_found' | null> {
   const who = await whoIs(siteId, key, opts.before || '');
   if (!who || who === 'not_found') return who;
-  const g = await gatherPerson(siteId, who, { before: opts.before });
+  const g = await gatherPerson(siteId, who, { before: opts.before, typed: key.phone });
   return g ? planOf(g) : null;
 }
 /** The plan for a person's record (builder item 546's way in). */
@@ -602,7 +616,7 @@ async function withoutTimeWords(p: ErasePlan, site: SiteRow, principal: Principa
 }
 /** Nothing is surely theirs, but a business on the Prospects list (builder item 871) or a note on time logged may be. */
 const onlyMaybe = (p: ErasePlan) => nothingKept(p) && !!(p.maybe?.prospects?.length || p.maybe?.time?.length || p.time_hidden);
-const keyWords = (key: PersonKey) => (key.email ? 'Nothing is kept about that address here.' : 'That person isn’t here any more.');
+const keyWords = (key: PersonKey) => (key.phone ? 'Nothing is kept about that number here.' : key.email ? 'Nothing is kept about that address here.' : 'That person isn’t here any more.');
 /** GET: what goes and what stays (review of 794a, M2: whoever may download may look). POST: the erase, once their
  *  email (or the word erase) is typed, by the owner, a co-owner or the studio. */
 async function eraseFor(req: Request, method: string, site: SiteRow, principal: Principal, key: PersonKey, cors: Record<string, string>, body: Record<string, unknown> = {}): Promise<Response> {
@@ -632,7 +646,7 @@ async function eraseFor(req: Request, method: string, site: SiteRow, principal: 
     return json({ error: 'pick', message: biz && notes ? 'Nothing was erased. Tick what is theirs, or press Cancel.' : biz ? 'Nothing was erased. Tick the business that is theirs, or press Cancel.' : notes ? 'Nothing was erased. Tick the notes that are about them, or press Cancel.'
       : 'Nothing was erased. Only this studio’s team can read the notes that may be about them, so ask someone on it to do this.' }, 400, cors);
   }
-  const person = { emails: plan.mark_emails || plan.emails, phone: plan.phone, phones: shops.map((x) => x.phone) };
+  const person = { emails: plan.mark_emails || plan.emails, phone: plan.phone, phones: [...(plan.phones || []), ...shops.map((x) => x.phone)] };
   const run = await eraseRounds(site.id, key, plan, also);
   if (!run.ok) {
     if (erasedSome(run.counts)) await logErasure(site.id, principal, { ...run.counts, partial: 1 }, person);
@@ -650,35 +664,49 @@ export async function handleErasePerson(req: Request, method: string, site: Site
   return eraseFor(req, method, site, principal, { contactId: id }, cors, b);
 }
 
-/** Builder item 794: who /people/... names: `contact` (their record) or `email` (found by it, record or none). */
+/** Builder item 794: who /people/... names: `contact` (their record), `email` (found by it, record or none) or `phone` (settled). */
 function keyOf(src: { get(k: string): string | null | undefined }): PersonKey | null {
   const c = String(src.get('contact') || '').trim();
   if (c) return UUID_RE.test(c) ? { contactId: c.toLowerCase() } : null;
   const e = cleanEmail(src.get('email'));
-  return e ? { email: e } : null;
+  const d = e ? '' : phoneDigits(src.get('phone'));
+  return e ? { email: e } : d ? { phone: d } : null;
 }
-const askedFor = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Type the email address they use, like name@example.com.' }, 400, cors);
+const askedFor = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Type the email address or phone number they use, like name@example.com or (818) 555-0142.' }, 400, cors);
+/** Builder item 867: a phone number as the one person who has it here, or, when nobody does, as what was left with it and
+ *  no email. Several people: the look-up lists them to pick from (`list`), and an erase or a download takes nobody.
+ *  Whoever may not look (mayCopy) learns no name: their key goes on as it came, and the caller refuses them. */
+async function settled(site: SiteRow, principal: Principal, key: PersonKey, cors: Record<string, string>, list = false): Promise<PersonKey | Response> {
+  if (!key.phone || !mayCopy(principal as never)) return key;
+  const r = await byPhone(site.id, key.phone);
+  if (!r) return json({ error: 'read_failed', message: 'We couldn’t look that number up just now. Try again in a moment.' }, 502, cors);
+  if (!('several' in r)) return { ...r, phone: key.phone };   // the number goes along: what was left with it and no email is theirs too
+  if (list) return json({ data: { several: r.several, number: phoneWords(key.phone) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  return json({ error: 'several', message: 'More than one person here has that number. Look them up again and pick one.' }, 409, cors);
+}
 /** Review of 794a (L7): an address travels in a request's body, never its address, so request logs don't keep it. */
 async function keyFrom(req: Request, method: string): Promise<{ key: PersonKey | null; body: Record<string, unknown>; inUrl: boolean }> {
-  if (method !== 'POST') { const sp = new URL(req.url).searchParams; return { key: sp.get('email') ? null : keyOf(sp), body: {}, inUrl: !!sp.get('email') }; }
+  if (method !== 'POST') { const sp = new URL(req.url).searchParams, inUrl = !!(sp.get('email') || sp.get('phone')); return { key: inUrl ? null : keyOf(sp), body: {}, inUrl }; }
   let b: Record<string, unknown> = {};
   try { b = await req.json(); } catch { /* answered by the caller */ }
   return { key: keyOf({ get: (k) => (b[k] === undefined || b[k] === null ? null : String(b[k])) }), body: b, inUrl: false };
 }
-const inUrlRefused = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Send the address in the request’s body, so it stays out of the logs.' }, 400, cors);
+const inUrlRefused = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Send the address or number in the request’s body, so it stays out of the logs.' }, 400, cors);
 
-/** GET /people/erase?contact=, POST /people/erase {contact | email, confirm, also}. */
+/** GET /people/erase?contact=, POST /people/erase {contact | email | phone, confirm, also}. */
 export async function handlePeopleErase(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const k = await keyFrom(req, method);
   if (k.inUrl) return inUrlRefused(cors);
   if (!k.key) return askedFor(cors);
-  return eraseFor(req, method, site, principal, k.key, cors, k.body);
+  const key = await settled(site, principal, k.key, cors);
+  return key instanceof Response ? key : eraseFor(req, method, site, principal, key, cors, k.body);
 }
-/** POST /people/find {email | contact}: what is kept about them, as Erase this person would say it (Settings' Look them up). */
+/** POST /people/find {email | contact | phone}: what is kept about them, as Erase this person would say it (Settings' Look them up). */
 export async function handlePeopleFind(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const k = await keyFrom(req, 'POST');
   if (!k.key) return askedFor(cors);
-  return eraseFor(req, 'GET', site, principal, k.key, cors);
+  const key = await settled(site, principal, k.key, cors, true);
+  return key instanceof Response ? key : eraseFor(req, 'GET', site, principal, key, cors);
 }
 
 /** GET /people/data?contact=, POST /people/data {email | contact, also: ['p:<prospect ticked as theirs>']}: Download what we keep, one zip (lib/person_copy.ts). */
@@ -694,11 +722,15 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   }
   const k = await keyFrom(req, method);
   if (k.inUrl) return inUrlRefused(cors);
-  const key = k.key;
-  if (!key) return askedFor(cors);
+  if (!k.key) return askedFor(cors);
+  const key = await settled(site, principal, k.key, cors);
+  if (key instanceof Response) return key;
   const who = await whoIs(site.id, key);
   if (who === 'not_found') return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
-  const g = who ? await gatherPerson(site.id, who, { noPhone: true, prospects: ticksOf(k.body.also).prospects }) : null;
+  // builder item 867: what was left with a number and no email is in the copy when the number is how they are known: no
+  // record has it, or theirs has no address and is the only one here with it. The READ-ME says to check it is theirs
+  const alone = !!who && !!who.contact && !who.email && !who.merged.some((x) => cleanEmail(x.email));
+  const g = who ? await gatherPerson(site.id, who, { phones: alone || (!who.contact && !who.email) ? 'sure' : 'none', prospects: ticksOf(k.body.also).prospects }) : null;
   if (!who || !g) return json({ error: 'read_failed', message: 'We couldn’t gather what is kept about them just now. Try again in a moment.' }, 502, cors);
   const seen = await withoutTimeWords(planOf(g), site, principal);
   if (onlyMaybe(seen)) return json({ error: 'not_found', message: seen.maybe?.prospects?.length ? 'Nothing here is surely theirs yet. Tick the business on your Prospects list that is theirs, then download.' : 'Nothing here is surely theirs. A note on time logged may be about them: Erase this person says how many.' }, 404, cors);
@@ -738,7 +770,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     newsletters: g.newsletters.map((x) => ({ ...x, subject: subj.get(String(x.broadcast_id)) || '' })),
     threads: g.threads.map((t) => ({ ...t, messages: rows(msgs).filter((m) => String(m.request_id) === String(t.id)) })),
     outbox: g.outbox, timeline: g.timeline, todos: [...new Map([...g.todos, ...g.prospects.todos].map((x) => [String(x.id), x])).values()], deals: g.deals, dealNotes: g.dealNotes, timeNotes: seen.time_hidden === undefined ? g.timeNotes : [], timeLeft: { maybe: seen.maybe?.time?.length || 0, hidden: timeHidden }, invoices: g.invoices, agreements,
-    signing, surveys: g.surveys.map((a) => ({ ...a, project: projName.get(a.project_id || '') || '' })), reviewAsks: g.reviewAsks.map((a) => ({ at: a.at, project: projName.get(a.project_id) || '' })), doNotEmail, more: g.more,
+    signing, surveys: g.surveys.map((a) => ({ ...a, project: projName.get(a.project_id || '') || '' })), reviewAsks: g.reviewAsks.map((a) => ({ at: a.at, project: projName.get(a.project_id) || '' })), doNotEmail, more: g.more, byNumber: g.phones.length > 0, numberLeftOut: g.sharedPhones.length > 0,
     prospects: g.prospects.sure.map((x) => ({ ...x, pitch_pack: g.prospects.packs.find((k) => String(k.prospect_id) === String(x.id)) || null })),
   };
   const zip = copyZip(copy);
@@ -767,6 +799,7 @@ export async function findMarked(siteId: string, marks: string[], before: string
     ['presence_contacts', 'email', 'e', ''], ['presence_person_emails', 'email', 'e', ''], ['presence_form_submissions', 'email', 'e', ''], ['presence_appointments', 'customer_email', 'e', ''],
     ['presence_reviews', 'reviewer_email', 'e', ''], ['presence_sent_emails', 'to_email', 'e', ''], ['presence_inbound_held', 'from_email', 'e', ''], ['presence_broadcast_sends', 'email', 'e', ''],
     ['presence_support_requests', 'requester', 'e', ''], ['presence_contacts', 'phone', 'p', ''], ['presence_form_submissions', 'phone', 'p', 'email'], ['presence_appointments', 'customer_phone', 'p', 'customer_email'],
+    ['presence_contacts', 'phone2', 'p', ''],   // builder item 867
     ['presence_prospects', 'phone', 'p', ''],   // builder item 871
   ];
   const read = await Promise.all(cols.map(([t, c, , also]) => svcPages(`${t}?site_id=eq.${siteId}${upTo(before)}&select=id,${c}${also ? ',' + also : ''}`, 'id', 1000, 50)));
@@ -835,11 +868,11 @@ export async function handleEraseAgain(req: Request, method: string, site: SiteR
   const covered = new Set<string>();
   const turn = (k: PersonKey) => (k.contactId ? 0 : k.prospectId ? 2 : 1);
   for (const f of [...found].sort((x, y) => turn(x.key) - turn(y.key))) {
-    if ((f.key.contactId && covered.has(f.key.contactId)) || (f.key.email && covered.has(`e:${f.key.email}`)) || (f.key.prospectId && covered.has(`b:${f.key.prospectId}`))) continue;
+    if ((f.key.contactId && covered.has(f.key.contactId)) || (f.key.email && covered.has(`e:${f.key.email}`)) || (f.key.phone && covered.has(`p:${f.key.phone}`)) || (f.key.prospectId && covered.has(`b:${f.key.prospectId}`))) continue;
     const plan = await erasePlanFor(site.id, f.key, { before });
     if (!plan) return json({ error: 'read_failed', message: 'We couldn’t gather what came back just now. Nothing was erased.' }, 502, cors);
     if (plan === 'not_found' || nothingKept(plan)) continue;
-    [plan.contact_id || '', ...plan.merged_ids, ...(plan.other_records || []), ...plan.emails.map((e) => `e:${e}`), ...(plan.prospects || []).map((x) => `b:${x.id}`)].filter(Boolean).forEach((x) => covered.add(x));
+    [plan.contact_id || '', ...plan.merged_ids, ...(plan.other_records || []), ...plan.emails.map((e) => `e:${e}`), ...(plan.phones || []).map((p) => `p:${p}`), ...(plan.prospects || []).map((x) => `b:${x.id}`)].filter(Boolean).forEach((x) => covered.add(x));
     people.push({ id: keyId(f.key), how: f.how, key: f.key, plan });
   }
   // a note ticked by hand the first time comes back with a restore, and only a person can say it is about them

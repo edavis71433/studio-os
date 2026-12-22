@@ -148,13 +148,15 @@ const OPENTABLE = /^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie
 
 /** A page here only ever links to https://, so an older http:// link goes there too, as a browser takes it today. */
 const secure = (at: string) => at.replace(/^(?:http:)?\/\//i, 'https://');
-/** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one
- *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script).
- *  Nobody else's script is read: what it holds is computer code, not a page (TikTok's, Instagram's, Wistia's). */
+/** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one inside a
+ *  company's own code for a page (YouTube's or Google's iframe, Calendly's data-url or the url its pop-up opens,
+ *  OpenTable's script). Nobody else's script is read: what it holds is computer code, not a page (TikTok's,
+ *  Instagram's, Wistia's). The editor's forms read a paste the same way (presence-edit.js pastedLink). */
 export function pastedAddress(raw: unknown): string {
   const text = String(raw ?? '').slice(0, 4000).trim();
-  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : secure(text), LONGEST);
-  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text)
+  if (!/<[a-z!]/i.test(text)) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : secure(text), LONGEST);
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(text)
+    || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text)
     || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(text);
   return m ? s(secure(m[1].replace(/&amp;/g, '&')), LONGEST) : '';
 }

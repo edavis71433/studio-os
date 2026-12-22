@@ -56,7 +56,7 @@ nav.primary a[aria-current="page"]{color:var(--accent)}
 .strip a{color:var(--accent);text-decoration:none}
 .open-now{font-weight:700}.open-now.yes{color:#2e6b45}.open-now.no{color:#9b3a26}
 .block{padding-top:calc(62px * var(--spacing-scale,1));padding-bottom:calc(62px * var(--spacing-scale,1))}
-.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:56px;border-top:2px solid var(--accent);margin:0 0 18px}
+.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:56px;border-top:2px solid var(--accent);margin:0 var(--mark-r,0) 18px var(--mark-l,0)}
 .block.alt{background:var(--card);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:0 40px;margin-top:8px}
 .svc{border-top:1px solid var(--line);padding:20px 0}
@@ -79,7 +79,7 @@ table.hours caption{text-align:left;font-family:var(--font-display,Georgia,serif
 table.hours th{text-align:left;font-weight:400;padding:8px 14px 8px 0;color:var(--soft)}
 table.hours td{padding:8px 0;font-variant-numeric:tabular-nums}
 table.hours tr{border-bottom:1px solid var(--line)}
-.holiday{margin-top:16px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:16px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card{border-top:2px solid var(--ink);padding-top:24px}
 form.card label{font-weight:600;font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}

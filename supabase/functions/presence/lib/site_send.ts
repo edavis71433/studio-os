@@ -234,6 +234,10 @@ export function withBookingData(html: string, data: unknown): string {
 // no check (the server reads the same JSON), and a send that got no answer at all is tried once more
 // by itself, SEND_RETRY_MS later. A retry can't book twice: the same person on the same time in the
 // last ten minutes hears it went through (routes/booking.ts sameBookingAgain).
+// Builder item 867: with online booking off, Book a visit still said "Pick a time that suits you." and "Choose a time"
+// above the words that booking is off. The ready-made words (lib/page_layouts.ts, and the section's usual heading) follow
+// the switch, and the line that introduces the picker goes with it; a heading or a line the owner wrote stays.
+export const BOOKING_READY_WORDS = { heads: ['Choose a time', 'Book an appointment'], under: 'Pick a time that suits you.' };
 export const BOOKING_JS = `(function(){
 var W=document.querySelector('.booking-widget[data-book]');if(!W)return;
 var EP=W.getAttribute('data-book');var stage=W.querySelector('.bk-stage');
@@ -258,7 +262,9 @@ function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';
 function fdate(d){var p=d.split('-');return MO[(+p[1])-1]+' '+(+p[2]);}
 function fday(d){var p=d.split('-');return ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(Date.UTC(+p[0],+p[1]-1,+p[2])).getUTCDay()]+', '+fdate(d);}
 function back(fn){var b=el('button','bk-back','← Back');b.type='button';b.addEventListener('click',fn);return b;}
-function off(){var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
+function quiet(){var sec=W.closest('.block-booking'),h=sec&&sec.querySelector('h2'),ip=W.querySelector('.bk-intro');if(ip)ip.remove();if(h&&${JSON.stringify(BOOKING_READY_WORDS.heads)}.indexOf(h.textContent)>-1)h.textContent='How to book';
+[].forEach.call(document.querySelectorAll('.title-sub'),function(u){if(u.textContent===${JSON.stringify(BOOKING_READY_WORDS.under)})u.remove();});}
+function off(){quiet();var p=msg('Online booking is off right now.'),n=p.childNodes.length;reach(p,'To book,');if(location.pathname!=='/contact/'){p.appendChild(document.createTextNode(p.childNodes.length>n?' Or send a message from the ':' To book, send a message from the '));var a=el('a',null,'contact page');a.href='/contact/';p.appendChild(a);p.appendChild(document.createTextNode('.'));}return p;}
 function use(d){if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
 var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
 if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}

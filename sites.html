@@ -170,6 +170,9 @@
   .saddr{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;font-size:13px;min-width:0}
   .saddr a{color:var(--soft);text-decoration:none;overflow-wrap:anywhere}
   .saddr a:hover{color:var(--p);text-decoration:underline}
+  .saddr .plink{font:inherit;font-size:12.5px;font-weight:600;color:var(--p);background:none;border:none;padding:4px 0;cursor:pointer;flex:0 0 auto;min-height:32px}   /* builder item 867: Change and Add their address were plain browser buttons */
+  .saddr .plink:hover{text-decoration:underline}
+  @media (max-width:767px){.saddr .plink{min-height:44px}}
   /* builder item 492: a client who owes the studio */
   .sunpaid{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap;font-size:13px;margin-top:4px;color:var(--bad)}
   .sunpaid a{color:inherit;text-decoration:underline;text-underline-offset:3px}
@@ -2069,6 +2072,8 @@ function openAddress(id){
   const had=s.domain||(s.address?hostOf(s.address):'');   // builder item 649: a saved one comes in the box, and can be taken off
   ADDR_FOR=id;$('addrHead').textContent=(s.name||'Their')+'’s website address';$('addrIn').value=had;$('addrErr').hidden=true;$('addr-go').disabled=false;
   const rm=$('addr-remove');rm.hidden=!had;rm.disabled=false;
+  // builder item 867: an address that came with the customer is on the card, and joins the daily renewal watch once it is saved here
+  $('addrNote').textContent='Their website stays where it is. '+(had&&!s.domain?'We check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t. Its domain’s renewal date isn’t watched yet: press Save and it will be.':'With its address here, its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t.');
   $('addrProof').hidden=!(had&&s.recorded);   // PR 718 review: Remove takes the watched-site record and its ownership proof too
   $('addrDlg').showModal();$('addrIn').focus();
 }

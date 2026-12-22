@@ -112,15 +112,15 @@ test.describe('the editor (item 554)', () => {
     await card.getByRole('button', { name: 'Add this tool' }).click();
     await expect.poll(() => sets.length).toBe(1);
     expect(sets[0].outside_tools).toEqual([{ name: 'Example Tables', url: 'https://tables.example.com/widget?venue=42' }]);
-    await card.getByLabel('The tool', { exact: true }).selectOption({ label: 'Example Tables' });
+    await card.getByLabel('Or a tool you named for this site').selectOption({ label: 'Example Tables' });
     await expect.poll(() => puts.some((b) => Array.isArray(b.blocks) && (b.blocks as any[]).some((x) => x.type === 'tool' && x.name === 'Example Tables' && x.url === 'https://tables.example.com/widget?venue=42'))).toBe(true);
   });
 
-  test('an owner is told the studio names the tools', async ({ page }) => {
+  test('an owner is told to ask the studio for any other tool', async ({ page }) => {
     await mountCanvas(page, { settings: { ...SETTINGS, outside_tools: [] } });
     await run(page, 'dcAddAt("tool", 0)');
     const card = page.locator('#blocksCard');
-    await expect(card).toContainText('Your studio names the outside tools this site may show.');
+    await expect(card).toContainText('For any other tool, ask your studio. Once they add it, you choose it here.');
     await expect(card).not.toContainText('only the studio sees this');
   });
 

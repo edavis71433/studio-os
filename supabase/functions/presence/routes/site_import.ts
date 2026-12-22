@@ -1,5 +1,6 @@
 // ── Bringing in an old website (builder item 535, Nov 30 2026; polish, item 617, Dec 2026) ─
 //   POST /import/old-site/plan  {from}         read the old site's page list; each address the home page, a page, a post or neither
+//     Builder item 878: with no page list (no sitemap), the old home page and the pages it links to are the list
 //   POST /import/old-site/bring {from, urls}   bring up to three of them in: words, photos, Google's words, dates
 // A page becomes a draft page of this site's own (hidden from the menu until the studio places
 // it), with its Google headline and description; its photos go into Files. A post becomes a post
@@ -28,7 +29,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
 import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
-import { classifyOldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
+import { classifyOldAddress, homePageLinks, oldAddress, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
 import { sameSiteName } from '../lib/old_addresses.ts';
 import { PAGES_MAX } from '../lib/site_limits.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
@@ -78,9 +79,13 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
   if ('error' in o) return json(o, 422, cors);
   if (!(await rateAllow(`siteimport-plan:${site.id}`, 30, 3600))) return json({ error: 'rate_limited', message: 'That was read a lot just now. Try again in an hour.' }, 429, cors);
   const get = (u: string) => fetchPublic(u, guard, { ua: UA, accept: 'application/xml,text/xml,*/*;q=0.5', timeoutMs: 6000, maxBytes: 3 * 1024 * 1024 });
-  const robots = await fetchPublic(o.origin + '/robots.txt', guard, { ua: UA, accept: 'text/plain,*/*;q=0.5', timeoutMs: 5000, maxBytes: 256 * 1024 }).catch(() => null);
+  const robotsAt = (at: string) => fetchPublic(at + '/robots.txt', guard, { ua: UA, accept: 'text/plain,*/*;q=0.5', timeoutMs: 5000, maxBytes: 256 * 1024 }).catch(() => null);
+  // builder item 878: an old site with no padlock answers only over http; an address typed with https:// is read as typed
+  const unsafe = /^\s*https?:/i.test(String(b.from || '')) ? '' : o.origin.replace(/^https:/, 'http:');
+  const [safe, open] = await Promise.all([robotsAt(o.origin), unsafe ? robotsAt(unsafe) : null]);
+  const robots = safe || open, origin = !safe && open ? unsafe : o.origin;
   const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
-  const tries = [...new Set([...declared.filter((u) => { try { return sameSite(new URL(u).hostname, o.host); } catch { return false; } }), o.origin + '/sitemap.xml'])].slice(0, 3);
+  const tries = [...new Set([...declared.filter((u) => { try { return sameSite(new URL(u).hostname, o.host); } catch { return false; } }), origin + '/sitemap.xml'])].slice(0, 3);
   const found = new Map<string, { url: string; path: string; list: string; lastmod: string | null }>();
   for (const url of tries) {
     const r = await get(url).catch(() => null);
@@ -91,18 +96,26 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
       for (const m of l.xml.matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
         const loc = (/<loc>\s*([^<\s]+)\s*<\/loc>/i.exec(m[1]) || [])[1]; if (!loc) continue;
         const lastmod = (/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i.exec(m[1]) || [])[1] || null;
-        try { const u = new URL(loc.replace(/&amp;/g, '&')); if (sameSite(u.hostname, o.host) && found.size < PLAN_MAX && !found.has(u.pathname)) found.set(u.pathname, { url: u.href, path: u.pathname, list: l.name.split('/').pop() || '', lastmod }); } catch { /* not an address */ }
+        try { const u = new URL(loc.replace(/&amp;/g, '&')), path = oldAddress(u.pathname + u.search); if (sameSite(u.hostname, o.host) && found.size < PLAN_MAX && !found.has(path)) found.set(path, { url: u.href, path, list: l.name.split('/').pop() || '', lastmod }); } catch { /* not an address */ }
       }
     }
     if (found.size) break;
   }
-  if (!found.size) return json({ error: 'no_sitemap', message: `We couldn’t find a list of pages on ${o.host}. Its pages can be added one at a time by address.` }, 422, cors);
+  const room = await roomLeft(site), fromHome = !found.size;
+  if (fromHome) {
+    const home = await fetchPublic(origin + '/', guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
+    const at = home ? new URL(home.url).hostname.toLowerCase() : o.host;
+    if (!sameSite(at, o.host)) return json({ error: 'moved', message: `That address sends visitors to ${at}. Type that one instead.` }, 422, cors);
+    // the editor's box then takes a page's address, one at a time: what it needs for that comes with the answer
+    if (!home || home.status !== 200 || !looksLikeHtml(home.text)) return json({ error: 'no_sitemap', host: o.host, origin, room, batch: IMPORT_BATCH,
+      message: home ? `We couldn’t find a list of pages on ${o.host}. Its pages can be added one at a time by address.` : `Nothing answered at ${o.host} just now. Check the address, or add its pages one at a time by address.` }, 422, cors);
+    for (const url of [origin + '/', ...homePageLinks(home.text, home.url)].slice(0, PLAN_MAX)) { const u = new URL(url), path = u.pathname + u.search; found.set(path, { url, path, list: '', lastmod: null }); }
+  }
   const state = (await readReservedJson(site.id, RESERVED_NAMES.siteImport).catch(() => null)) as ImportState | null;
   const done = (state && sameSiteName(state.host, o.host) && state.done) || {};   // item 626: with or without www
   const items = [...found.values()].map((f) => ({ ...f, kind: classifyOldAddress(f.path, f.list), done: !!done[f.path] }))
     .sort((a, b) => (a.kind === 'home' ? 0 : 1) - (b.kind === 'home' ? 0 : 1));
-  const room = await roomLeft(site);
-  return json({ data: { host: o.host, items: items.filter((i) => i.kind !== 'skip'), left_out: items.filter((i) => i.kind === 'skip').length, room, batch: IMPORT_BATCH } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  return json({ data: { host: o.host, origin, ...(fromHome ? { from_home: true } : {}), items: items.filter((i) => i.kind !== 'skip'), left_out: items.filter((i) => i.kind === 'skip').length, room, batch: IMPORT_BATCH } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
 /** Builder item 731 (review Dec 13, L15 #9): a photo's bytes, stopping at `max`: refused at once when
@@ -170,15 +183,19 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     return { host: o.host, done: { ...(sameSiteName(c.host, o.host) && c.done ? c.done : {}), ...done } };
   }, principal.email || principal.userId || 'studio').catch(() => null);
   for (const url of urls) {
-    const path = new URL(url).pathname;
+    const at = new URL(url), path = oldAddress(at.pathname + at.search);
+    // item 878: a page named after the "?" gets no forward: the host can't tell /?p=12 from /?p=13, so it would take both.
+    // Its name here comes from its title
+    const named = path.includes('?'), forward = (to: string) => (named || path.replace(/\/?$/, '/') === to ? [] : [`${path}  ${to}`]);
     if (done[path]) {
       // PR 703 review S1: a press cut off between a page's done mark and its forward left the old address
       // with none; its forward is offered again (addForwards never adds one twice)
       const d = done[path], to = d.kind === 'post' ? `/updates/${d.slug}/` : d.kind === 'home' ? '/' : `/${d.slug}/`;
-      if (d.kind === 'post' || path.replace(/\/?$/, '/') !== to) forwards.push(`${path}  ${to}`);
+      forwards.push(...forward(to));
       results.push({ url, path, state: 'already', kind: d.kind, slug: d.slug }); continue;
     }
     const page = await fetchPublic(url, guard, { ua: UA, accept: 'text/html,*/*;q=0.5', timeoutMs: 8000, maxBytes: 2 * 1024 * 1024 }).catch(() => null);
+    if (page && (page.status === 404 || page.status === 410)) { results.push({ url, path, state: 'unread', gone: true, message: 'There is no page at that address.' }); continue; }   // item 878: an address typed wrong
     if (!page || page.status !== 200 || !looksLikeHtml(page.text)) { results.push({ url, path, state: 'unread', message: 'That page didn’t answer just now.' }); continue; }
     const read = readOldPage(page.text, page.url || url);
     const ck = classifyOldAddress(path);
@@ -210,14 +227,14 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
     }
     if (kind !== 'post') {
       const title = kind === 'home' ? OLD_HOME_TITLE : (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Page').slice(0, 120);
-      const saved = await addDraftPage(site.id, kind === 'home' ? '/home' : path, path, title, read, (src) => ids.get(src) || null, o.host, known, kind === 'home');
+      const saved = await addDraftPage(site.id, kind === 'home' ? '/home' : named ? '' : path, path, title, read, (src) => ids.get(src) || null, o.host, known, kind === 'home');
       if (!saved) { results.push({ url, path, state: 'failed', kind, message: 'That page didn’t save. Try it again.' }); continue; }
       // the old address forwards to its page here whenever the two differ: a folder (/work/x),
       // a capital letter, a built-in page's name taken; the old home page's to Home
       const to = kind === 'home' ? '/' : `/${saved.slug}/`;
       // PR 703 review S1: the forward is saved before the page is marked done, so a cut-off press never
       // keeps a page whose old address forwards nowhere
-      if (path.replace(/\/?$/, '/') !== to) fwSaved += await addForwards(site, [`${path}  ${to}`]);
+      if (forward(to).length) fwSaved += await addForwards(site, forward(to));
       done[path] = { kind, slug: saved.slug, at: new Date().toISOString() };
       await saveDone();
       known.set(knownKey(path), saved.slug);
@@ -227,14 +244,14 @@ export async function handleImportBring(req: Request, site: SiteRow, principal: 
       const title = (read.title || read.seoTitle || path.split('/').filter(Boolean).pop() || 'Post').slice(0, 120);
       const text = oldPostText(read.nodes, title);
       const taken = new Set(rows(await svc(`presence_posts?site_id=eq.${site.id}&select=slug&limit=1000`).catch(() => null)).map((r) => String(r.slug)));
-      const slug = importedPostSlug(path, title, taken);
+      const slug = importedPostSlug(named ? '' : path, title, taken);
       const hero = text.firstPhoto ? ids.get(text.firstPhoto) || null : null;
       const w = await svc('presence_posts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
         site_id: site.id, title, slug, body_md: text.body || title, excerpt: (read.seoDescription || text.excerpt).slice(0, 300),
         status: 'published', published_at: read.date || new Date().toISOString(), noindex: false, ...(hero ? { hero_media_id: hero } : {}),
       }) }).catch(() => null);
       if (!w || !w.ok || !rows(w)[0]) { results.push({ url, path, state: 'failed', kind, message: 'That post didn’t save. Try it again.' }); continue; }
-      fwSaved += await addForwards(site, [`${path}  /updates/${slug}/`]);   // S1: before the done mark
+      if (!named) fwSaved += await addForwards(site, [`${path}  /updates/${slug}/`]);   // S1: before the done mark
       done[path] = { kind, slug, at: new Date().toISOString() };
       await saveDone();
       room = { ...room, posts: room.posts - 1 };

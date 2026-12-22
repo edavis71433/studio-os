@@ -167,6 +167,7 @@ jobs:
               supabase/functions/presence/lib/section_changes.ts) run=true ;;
               supabase/functions/presence/lib/section_words.ts) run=true ;;
               supabase/functions/presence/lib/page_access.ts) run=true ;;
+              supabase/functions/presence/lib/place_map_core.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

@@ -7,6 +7,7 @@ import { placeMapShown } from './place_map_core.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
+import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
 
@@ -26,13 +27,7 @@ export interface ChangeSet { count: number; changes: Change[]; first_publish: bo
 
 const DAY: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
-function fmtT(t: string): string {
-  const [h, m] = t.split(':').map(Number);
-  const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
-  return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
-}
-const dayText = (d: HoursDay | undefined): string =>
-  !d || d.closed || !d.intervals?.length ? 'Closed' : d.intervals.map((i) => `${fmtT(i.open)}–${fmtT(i.close)}`).join(', ');
+const dayText = (d: HoursDay | undefined): string => (!d || d.closed ? 'Closed' : hoursWords(d.intervals));   // builder item 867: said as the site says it
 const q = (s: string, max = 48): string => `“${s.length > max ? s.slice(0, max - 1) + '…' : s}”`;
 // builder item 643: the owner's own words, quoted at the end of a sentence; words that already
 // end with a full stop keep it inside the quote, and no second one is added after it

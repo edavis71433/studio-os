@@ -19,11 +19,12 @@ import * as walk from 'https://cdn.jsdelivr.net/npm/acorn-walk@8.3.4/dist/walk.m
 const ROOT = new URL('../../', import.meta.url);
 const core = Deno.readTextFileSync(new URL('presence-core.js', ROOT));
 const edit = Deno.readTextFileSync(new URL('presence-edit.js', ROOT));
+const oldSite = Deno.readTextFileSync(new URL('presence-import.js', ROOT));
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 
 const parse = (s) => acorn.parse(s, { ecmaVersion: 2023, sourceType: 'script', locations: true });
-const C = parse(core), E = parse(edit);
+const C = parse(core), E = parse(edit), I = parse(oldSite);
 const R = parse(Deno.readTextFileSync(new URL('presence-reviews.js', ROOT)));   // the Reviews page, which the core loads when it's opened
 const idsIn = (node) => { const out = []; walk.full(node, (x) => { if (x.type === 'Identifier') out.push(x.name); }); return out; };
 const declared = (ast) => {
@@ -146,6 +147,23 @@ ok('…with its last statement, after all of it has run', !!last && last.type ==
   again.listens.click(); loads[1].yes(); await new Promise((r) => setTimeout(r, 0));
   ok('…which brings it, and opens the page as it was asked for', loads.length === 2 && JSON.stringify(opened) === '[true]' && given.length === 1, JSON.stringify([opened, given]));
 }
+
+// ═══ presence-import.js, the box for an old website, which presence-core.js loads when it's opened (item 878) ═══
+const iMarks = [];
+walk.simple(I, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression' && x.left.computed && x.left.property.value === 'import' && x.right.value === true) iMarks.push(x); } });
+const iLast = I.body[I.body.length - 1];
+ok('the old website part marks itself in once, with its last statement', iMarks.length === 1 && iLast.type === 'ExpressionStatement' && iLast.expression === iMarks[0]);
+ok('…and declares nothing in the scope the parts share', declared(I).all.size === 0 && I.body.length === 2, [...declared(I).all].join(', '));
+const iGiven = [], iTaken = [];   // what it hands out (window.ddsSiteImport = { … }), and what the editor asks of it
+walk.simple(I, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression' && x.left.object.name === 'window' && x.left.property.name === 'ddsSiteImport') iGiven.push(...x.right.properties.map((p) => p.key.name)); } });
+for (const ast of [C, E]) walk.simple(ast, { MemberExpression(n) { if (n.object.type === 'Identifier' && n.object.name === 'ddsSiteImport') iTaken.push(n.property.name); } });
+ok('…the editor uses only what it hands out, and all of it', iGiven.length > 0 && iTaken.length > 0 && iTaken.every((n) => iGiven.includes(n)) && iGiven.every((n) => iTaken.includes(n)), JSON.stringify({ iGiven, iTaken }));
+const iBrowser = new Set(['window', 'document', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Promise', 'Map', 'Set', 'Array', 'Object', 'JSON', 'Date', 'Math', 'String', 'Number', 'Error', 'RegExp', 'Boolean', 'URL', 'undefined']);
+const iStrangers = new Set();
+walk.ancestor(I, { Identifier(n, _s, anc) {
+  if (!iBrowser.has(n.name) && !dc.all.has(n.name) && !shadowed(anc, n.name)) iStrangers.add(`${n.name}:${n.loc.start.line}`);
+} });
+ok('…and every name it takes is the core’s, never Edit mode’s, which may not be in yet', iStrangers.size === 0, [...iStrangers].slice(0, 12).join(', '));
 
 // ═══ the core's loader and stand-ins, run against a pretend page ═══
 const nodeText = (n) => core.slice(n.start, n.end);

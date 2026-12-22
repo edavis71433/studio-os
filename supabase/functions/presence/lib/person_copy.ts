@@ -96,6 +96,11 @@ export interface PersonCopy {
   reviewAsks: Array<{ at: string; project: string }>;
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
+  /** builder item 867: they are known here by their number, so what was left with it and no email is in the copy */
+  byNumber?: boolean;
+  /** a number of theirs somebody else here has too: what was left with it is not in the copy, and the copy, which goes to
+   *  the person who asked, doesn't say that somebody else has it */
+  numberLeftOut?: boolean;
 }
 
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
@@ -167,7 +172,8 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
-    'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
+    c.byNumber ? `Messages and bookings left with ${c.numberLeftOut ? 'one of their phone numbers' : 'their phone number'} and no email are in it. Check they are theirs: people can share a number.${c.numberLeftOut ? ' What was left with another number of theirs is left out: it may be someone else’s.' : ''}`
+      : 'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
     // sales item 199
     ...(c.timeLeft?.maybe ? [`${n(c.timeLeft.maybe, 'note on time logged may be about them and is left out', 'notes on time logged may be about them and are left out')}. Erase this person shows ${c.timeLeft.maybe === 1 ? 'it' : 'them'}.`] : []),
     ...(c.timeLeft?.hidden ? [`${n(c.timeLeft.hidden, 'note on time logged is about them, or may be, and is left out', 'notes on time logged are about them, or may be, and are left out')}: only the studio’s own team can read ${c.timeLeft.hidden === 1 ? 'it' : 'them'}. Ask someone on it to download this copy.`] : []),

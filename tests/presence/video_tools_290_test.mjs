@@ -61,6 +61,9 @@ let CODES = [];
     ['<!-- Calendly inline widget begin -->\n<div class="calendly-inline-widget" data-url="https://calendly.com/example-studio/30min" style="min-width:320px;height:700px;"></div>\n<script type="text/javascript" src="https://assets.calendly.com/assets/external/widget.js" async></script>', 'https://calendly.com/example-studio/30min'],
     [`<iframe src="${MAP}" width="600" height="450" style="border:0;" allowfullscreen="" loading="lazy"></iframe>`, MAP],
     ['<script type="text/javascript" src="//www.opentable.com/widget/reservation/loader?rid=100000&type=standard&theme=standard&iframe=true&domain=com&lang=en-US&newtab=false"></script>', 'https://www.opentable.com/widget/reservation/loader?rid=100000&type=standard&theme=standard&iframe=true&domain=com&lang=en-US&newtab=false'],
+    // Calendly's pop-up codes name the page to open inside their own script; and a person may copy the words before the code
+    ['<link href="https://assets.calendly.com/assets/external/widget.css" rel="stylesheet">\n<script src="https://assets.calendly.com/assets/external/widget.js" async></script>\n<a href="" onclick="Calendly.initPopupWidget({url: \'https://calendly.com/example-studio/30min\'});return false;">Schedule time with me</a>', 'https://calendly.com/example-studio/30min'],
+    ['Here is our map:\n' + `<iframe src="${MAP}" width="600"></iframe>`, MAP],
     ['calendly.com/example-studio/30min', 'https://calendly.com/example-studio/30min'], [`youtu.be/${BUNNY}`, `https://youtu.be/${BUNNY}`], ['  https://vimeo.com/76979871  ', VIMEO], ['<b>nothing here</b>', ''], [null, '']];
   ok('the address is found in a company’s own code for a page, and a link’s missing https:// is put back', pasted.every(([raw, at]) => T.pastedAddress(raw) === at), JSON.stringify(pasted.map(([raw, at]) => [T.pastedAddress(raw), at]).find(([a, b]) => a !== b)));
   CODES = pasted.slice(0, 5).map(([code]) => code);
@@ -120,6 +123,11 @@ let CODES = [];
   const raw = [{ type: 'tool', url: 'https://calendly.com/example-studio/30min' }, { type: 'tool', url: 'https://www.opentable.com/r/example-bistro-burbank', title: 'Dinner' }, { type: 'tool', url: `<iframe src="${MAP}"></iframe>` }, { type: 'tool', name: 'Not On The List', url: 'https://tool.example.org/x' }];
   const stored = validateBlocks(raw), drawn = resolveBlockMedia(stored, pic, { tools: [] });
   ok('an owner’s pasted link needs nobody to name it; any other company’s still does', drawn.map((b) => b.name).join() === 'Calendly,OpenTable,Google Maps', JSON.stringify(drawn));
+  ok('an http:// link to one of the three is kept, at its https:// address', validateBlocks([{ type: 'tool', url: 'http://calendly.com/example-studio/30min' }])[0]?.url === 'https://calendly.com/example-studio/30min' && drawBlocks([{ type: 'tool', url: 'http://tool.example.org/x', name: 'Not On The List' }]) === '', JSON.stringify(validateBlocks([{ type: 'tool', url: 'http://calendly.com/example-studio/30min' }])));
+  // the studio may name a tool of the same company: its own link stays its own, and an owner's pasted one still works
+  const ours = [{ id: 'cal', name: 'Our calendar', url: 'https://calendly.com/example-studio/60min' }], whose = (b) => { const [d] = resolveBlockMedia(validateBlocks([{ type: 'tool', ...b }]), pic, { tools: ours }); return `${d?.name} ${!!d?.short}`; };
+  ok('a pasted link goes by its maker’s name, even when the studio named another of the same company’s', whose({ url: 'https://calendly.com/example-studio/30min' }) === 'Calendly true', whose({ url: 'https://calendly.com/example-studio/30min' }));
+  ok('…and the studio’s own link, or one under a name of its own, stays the studio’s', whose({ name: 'Our calendar', url: ours[0].url }) === 'Our calendar false' && whose({ name: 'Our calendar', url: 'https://calendly.com/example-studio/30min' }) === 'Our calendar false');
   ok('nothing worked out is stored: it goes back as the link it was', JSON.stringify(unresolveBlockMedia(drawn).map((b) => [b.url, 'short' in b])) === JSON.stringify(stored.slice(0, 3).map((b) => [b.url, false])), JSON.stringify(unresolveBlockMedia(drawn)));
   ok('…and a version holds its link once, so a list of what changed says “the link” and nothing more', drawn.every((b) => Object.values(b).filter((x) => /^https:/.test(x)).length === 1), JSON.stringify(drawn));
   const html = drawBlocks(raw);

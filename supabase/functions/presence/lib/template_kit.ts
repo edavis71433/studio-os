@@ -29,10 +29,10 @@ import { seoHead } from './seo_emit.ts';
 import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from './legal_pages.ts';
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
-import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
+import { contactPlace, footerPlace, ldPlaces, ldTimes, PLACE_CSS } from './place_render.ts';
 import { townLine } from './second_location.ts';
 import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
-import { dialable, dialNumber } from './phone_bar.ts';
+import { dialable, dialNumber, fmtTime, hoursWords, isAllDay } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
 import { shareCard, CARD_W, CARD_H, SHARE_CARD_VERSION } from './share_card.ts';
@@ -186,12 +186,6 @@ const ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const bySort = <T extends { sort_order?: number; id?: string }>(arr: T[]): T[] =>
   [...arr].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
 
-function fmtTime(t: string): string {
-  const [h, m] = t.split(':').map(Number);
-  const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
-  return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
-}
-
 // AVIF variants sit beside WebP at the same widths (self-hosted; the path differs
 // only by extension — see serializer.variantPath), so derive the AVIF srcset here.
 const avifOf = (webpPath: string): string => webpPath.replace(/\.webp$/, '.avif');
@@ -265,14 +259,13 @@ function hoursTable(c: SnapshotContent, caption: string): string {
   const byDay = new Map(loc.hours.map((d) => [d.day, d]));
   const rows = ORDER.map((k) => {
     const d = byDay.get(k) as HoursDay | undefined;
-    const val = !d || d.closed || !d.intervals?.length ? 'Closed'
-      : d.intervals.map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = !d || d.closed ? 'Closed' : hoursWords(d.intervals);   // builder item 867: midnight to midnight is "Open 24 hours"
     return `<tr data-day="${k}"><th scope="row">${DAY_LABEL[k]}</th><td>${esc(val)}</td></tr>`;
   }).join('');
   // Item 432: each special date still to come (lib/special_dates.ts left out the ones gone by), the
   // date and its hours first and the owner's note on its own line; SPECIAL_JS takes one away once it's over
   const special = (loc.holiday_exceptions || []).map((e: HolidayException) => {
-    const val = e.closed || !(e.intervals || []).length ? 'Closed' : (e.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = e.closed ? 'Closed' : hoursWords(e.intervals);
     return `<li><time datetime="${attr(e.date)}">${esc(dayDate(e.date))}</time>: ${esc(val)}${e.label ? `<br>${esc(e.label)}` : ''}</li>`;
   }).join('');
   // builder item 472: by appointment, or open 24 hours, the week is one line in place of the table
@@ -376,23 +369,18 @@ export function priceRange(c: SnapshotContent): string | undefined {
 export function areaServedOf(area: unknown): string {
   return String(area ?? '').replace(/\s+/g, ' ').trim().replace(/^(?:proudly\s+)?(?:serving|we\s+serve|we\s+work\s+in|covering)\s+(?:the\s+)?/i, '').trim();
 }
-/** Builder item 723 (review Dec 13, 02 #11e): a time that opens and closes at the same minute is the
- *  whole day ("midnight to midnight"). Google reads opens 00:00, closes 00:00 as closed all day, while
- *  the page said Open now; it reads 00:00 to 23:59 as open 24 hours. Pure. */
-const allDay = (i: { open: string; close: string }): { opens: string; closes: string } => (i.open === i.close && i.open === '00:00' ? { opens: '00:00', closes: '23:59' } : { opens: i.open, closes: i.close });   // PR 703 review S11: only midnight to midnight
-
 function ldBusiness(c: SnapshotContent, site: SiteConfig, v: IndustryVocab, reservations: boolean, picture = ''): object {
   const l = loc0(c);   // may be null on a brand-new/empty draft — must not crash the render
   // builder item 472: open 24 hours is every day from 00:00 to 23:59, as Google reads it; by appointment, no hours
   const spec = l?.hours_mode === 'always' ? ORDER.map((k) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[k], opens: '00:00', closes: '23:59' }))
     : l?.hours_mode === 'appointment' ? []
     : (l?.hours || []).filter((d) => !d.closed && d.intervals?.length).flatMap((d) =>
-      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...allDay(i) })));
+      d.intervals.map((i) => ({ '@type': 'OpeningHoursSpecification', dayOfWeek: DAY_LABEL[d.day], ...ldTimes(i) })));
   // item 447: one entry for each opening of a special date (9 to 12 and 2 to 5 is two), so Google
   // doesn't read the first as the whole day; a date closed, or with no time left, is 00:00 to 00:00
   const special = (l?.holiday_exceptions || []).flatMap((e) => e.closed || !(e.intervals || []).length
     ? [{ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, opens: '00:00', closes: '00:00' }]
-    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...allDay(i) })));
+    : (e.intervals || []).map((i) => ({ '@type': 'OpeningHoursSpecification', validFrom: e.date, validThrough: e.date, ...ldTimes(i) })));
   return {
     '@context': 'https://schema.org', '@type': v.schemaType,
     name: c.identity.business_name, description: c.identity.short_description || c.identity.description, url: site.baseUrl,
@@ -705,7 +693,7 @@ function bookWords(c: SnapshotContent, v: IndustryVocab): string {
 function todayHours(c: SnapshotContent): string {
   const l = loc0(c);
   if (!l || !hasOpenHours(c)) return '';   // builder item 472: not by appointment
-  const span = (iv: Array<{ open: string; close: string }> | undefined) => (iv || []).map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
+  const span = (iv: Array<{ open: string; close: string }>) => iv.some(isAllDay) ? '24 hours' : iv.map((i) => `${fmtTime(i.open)} to ${fmtTime(i.close)}`).join(' and ');
   const byDay = new Map(l.hours.map((d) => [d.day, d]));
   const days = ORDER.map((k) => {
     const d = byDay.get(k) as HoursDay | undefined;
@@ -714,7 +702,7 @@ function todayHours(c: SnapshotContent): string {
   }).join('');
   // item 432: the day's state first, then the owner's note ("Closed for Thanksgiving") on its own line
   const holidays = (l.holiday_exceptions || []).map((e: HolidayException) =>
-    `<p class="hc-when" data-date="${attr(e.date)}" hidden>${e.closed || !(e.intervals || []).length ? 'Closed today' : `Open ${esc(span(e.intervals))}`}${e.label ? `<br>${esc(e.label)}` : ''}</p>`).join('');
+    `<p class="hc-when" data-date="${attr(e.date)}" hidden>${e.closed || !e.intervals?.length ? 'Closed today' : `Open ${esc(span(e.intervals))}`}${e.label ? `<br>${esc(e.label)}` : ''}</p>`).join('');
   return days + holidays;
 }
 function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site: SiteConfig): string {
@@ -1019,7 +1007,7 @@ ${c.faqs.length === 0 ? '<p>Questions? Get in touch — we answer fast.</p>' : '
 // time to call, with no box to type in, and "Please don't include medical details" (lib/health_practice.ts).
 // It posts as the built-in call back form (lib/forms.ts CALL_BACK_FORM), which the form route checks it against.
 // Drawn like the page's usual form, so each template's own field styles fit it; the times are radio buttons,
-// as a template styles no select box.
+// as a template styles no select box, in the rounded box a form's choices sit in (lib/forms.ts .ff-group, builder item 867).
 function callBackForm(endpoint: string, br: string, fs: string): string {
   const times = CALL_TIMES.map((t, i) => `<label for="f-time-${i}" style="display:inline-flex;align-items:center;gap:6px;margin:6px 16px 0 0;font-weight:400"><input type="radio" id="f-time-${i}" name="best_time" value="${attr(t)}" style="width:auto;margin:0"> ${esc(t)}</label>`).join('');
   return `<form method="post" action="${attr(endpoint)}" class="card presence-form" style="margin-top:24px">
@@ -1031,7 +1019,7 @@ function callBackForm(endpoint: string, br: string, fs: string): string {
 <p>Leave your name and number and we’ll call you back.</p>
 <p><label for="f-name">Your name</label>${br}<input id="f-name" name="name" required maxlength="120" autocomplete="name"${fs}></p>
 <p><label for="f-phone">Phone</label>${br}<input id="f-phone" type="tel" name="phone" required maxlength="40" autocomplete="tel" inputmode="tel"${fs}></p>
-<fieldset style="border:0;padding:0;margin:0 0 1em"><legend style="font-weight:600;padding:0">Best time to call <span class="f-opt">(optional)</span></legend>${times}</fieldset>
+<fieldset style="border:1px solid var(--line,#ddd);border-radius:9px;padding:12px 14px;margin:0 0 14px"><legend style="font-weight:600;font-size:.94rem;padding:0 6px">Best time to call <span class="f-opt">(optional)</span></legend>${times}</fieldset>
 <p style="font-size:.85rem;color:var(--soft)">${HEALTH_LINE}</p>
 <button class="btn" type="submit">Call me back</button>
 <noscript><p class="ff-noscript">Please call us; this form needs scripts turned on.</p></noscript></form>`;

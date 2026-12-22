@@ -98,12 +98,20 @@ export function phoneBarButtons(c: Details | null | undefined): BarButton[] {
 }
 
 // 9am, 5:30pm: the way the templates write a time
-function fmtTime(t: string): string {
+export function fmtTime(t: string): string {
   const [h, m] = String(t).split(':').map(Number);
   if (!Number.isFinite(h)) return esc(t);
   const am = h < 12 || h === 24; const hr = ((h + 11) % 12) + 1;
   return `${hr}${m ? ':' + String(m).padStart(2, '0') : ''}${am ? 'am' : 'pm'}`;
 }
+
+// Builder item 867: a day open from midnight to midnight read "12am–12am" on the page, in this bar's tray and in the
+// change list. It is the whole day (so is midnight to 11:59pm), and Google wants it as 00:00 to 23:59 (item 723).
+/** Pure: is this opening the whole day? Only from midnight: 9am to 9am isn't one. */
+export const isAllDay = (i: Interval): boolean => i.open === '00:00' && (i.close === '00:00' || i.close === '23:59');
+/** One day's openings in words: "9am–12pm, 1pm–5pm", "Open 24 hours", "Closed" with none. Pure. */
+export const hoursWords = (iv: Interval[] | null | undefined): string =>
+  !iv || !iv.length ? 'Closed' : iv.some(isAllDay) ? 'Open 24 hours' : iv.map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
 
 // "Thu Nov 26", the way the templates write a special date (template_kit.ts dayDate); this file imports nothing
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -126,14 +134,14 @@ function hoursTray(c: Details | null | undefined): string {
   const byDay = new Map((loc.hours || []).map((d) => [d.day, d]));
   const rows = DAYS.map(([k, name]) => {
     const d = byDay.get(k);
-    const val = loc.hours_mode === 'always' ? 'Open 24 hours' : !d || d.closed || !(d.intervals || []).length ? 'Closed' : (d.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = loc.hours_mode === 'always' ? 'Open 24 hours' : !d || d.closed ? 'Closed' : hoursWords(d.intervals);
     return `<tr data-day="${k}"><th scope="row">${name}</th><td>${esc(val)}</td></tr>`;
   }).join('');
   const tz = String(loc.timezone || '').trim();
   const special = (loc.holiday_exceptions || []).map((e) => {
     const when = dateWords(String(e?.date || ''));
     if (!when) return '';
-    const val = e.closed || !(e.intervals || []).length ? 'Closed' : (e.intervals || []).map((i) => `${fmtTime(i.open)}–${fmtTime(i.close)}`).join(', ');
+    const val = e.closed ? 'Closed' : hoursWords(e.intervals);
     const note = String(e.label || '').trim();
     return `<tr data-date="${esc(e.date)}"><th scope="row">${when}${note ? `<span class="dds-pb-note">${esc(note)}</span>` : ''}</th><td>${esc(val)}</td></tr>`;
   }).join('');
