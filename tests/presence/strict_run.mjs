@@ -19,13 +19,14 @@ export async function holdEveryStandIn() {
     try { return new Response(JSON.stringify(some(await r.clone().json())), { status: r.status, headers: r.headers }); } catch { return r; }   // no rows in it
   };
   const held = (answer) => (answer?.strict || typeof answer !== 'function' ? answer : Object.assign(function (url, init = {}) {
-    const to = String(url?.url || url);
-    if (to.includes('/rest/v1/')) {
+    const to = new URL(String(url?.url || url), 'https://db.test');   // a suite may give its database no address
+    const toDb = to.pathname.startsWith('/rest/v1/');
+    if (toDb) {
       const headers = new Headers(init.headers); headers.set('Authorization', 'Bearer svc-key');   // a person's own sign-in is held to the same
-      db.reset(); const said = ask(to, { ...init, headers }); said.catch(() => {});
+      db.reset(); const said = ask(to.href, { ...init, headers }); said.catch(() => {});
       if (db.refused.length) return said;
     }
-    const given = answer.call(this, url, init), cols = to.includes('/rest/v1/') && columnsOf(new URL(to).searchParams.get('select'));
+    const given = answer.call(this, url, init), cols = toDb && columnsOf(to.searchParams.get('select'));
     return cols ? cut(given, cols) : given;
   }, { strict: true }));
   let now = held(first);

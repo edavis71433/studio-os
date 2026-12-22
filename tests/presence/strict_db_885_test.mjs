@@ -168,9 +168,11 @@ is('a NOT NULL column left empty is refused when the suite asks, or FAKE_PGRST_N
   const rows = [{ id: 'own', status: 'live' }], given = async (answer, path) => { globalThis.fetch = answer; const x = await fetch(`https://other.test/${path}`), y = await fetch(`https://other.test/${path}`); return [x.status, await x.json(), JSON.parse(await y.text())]; };
   const real1 = async () => new Response(JSON.stringify(rows), { status: 200 }), plain = () => ({ ok: true, status: 200, json: async () => rows, text: async () => JSON.stringify(rows) });
   is('…and its rows come back with the columns asked for, a real answer or a made-up one', [await given(real1, 'rest/v1/presence_sites?select=id'), await given(plain, 'rest/v1/presence_sites?select=id')], Array(2).fill([200, [{ id: 'own' }], [{ id: 'own' }]]));
+  globalThis.fetch = real1; const bare = async (path) => { try { const x = await fetch(path); return [x.status, await x.json()]; } catch (e) { return String(e); } };
+  is('…and the same in a suite that gives its database no address', [await bare('/rest/v1/presence_sites?select=id'), (await bare('/rest/v1/presence_sites?select=made_up'))[0]], [[200, [{ id: 'own' }]], 400]);
   is('…whole when all of it is asked for, and what isn’t rows is left alone', [(await given(real1, 'rest/v1/presence_sites?select=*'))[1], (await given(real1, 'v1/messages?select=id'))[1], (await given(async () => new Response('{"message":"boom"}', { status: 500 }), 'rest/v1/presence_sites?select=id'))], [rows, rows, [500, { message: 'boom' }, { message: 'boom' }]]);
-  db = installFakePostgrest(); await ask('presence_project_events', 'POST', { ...mine, kind: 'made_up_kind' });
-  is('one that uses fake_pgrst.mjs is not held twice', [db.refused.length, said.length], [1, 3]);
+  said.length = 0; db = installFakePostgrest(); await ask('presence_project_events', 'POST', { ...mine, kind: 'made_up_kind' });
+  is('one that uses fake_pgrst.mjs is not held twice', [db.refused.length, said.length], [1, 1]);
   Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: real });
 }
 
