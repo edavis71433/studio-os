@@ -3061,7 +3061,10 @@
   var drawer, drawerOpener = '';
   function ensureDrawer() {
     if (drawer) return;
-    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><div class="dlist"></div></div></div>');
+    // builder item 980: Account is in Menu too. Sign out, Switch studio, notifications, light or dark and the rest
+    // had one way in, a button at the bar's far end, and a phone could lose it; this one opens the same box
+    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><button type="button" class="dacct">' + icon('account') + 'Account</button><div class="dlist"></div></div></div>');
+    drawer.querySelector('.dacct').addEventListener('click', function () { toggleProfile(true); });   // closes this sheet as it opens
     // clicks INSIDE the panel (links navigate) must not bubble to the
     // document-level outside-click closer; the dimmed page around the phone's
     // sheet is the panel's own box, and a tap there closes it without reaching
@@ -3073,7 +3076,7 @@
     // slice-2 popup contract: arrows move between the panel's links
     drawer.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      var links = [].slice.call(drawer.querySelectorAll('a'));
+      var links = [].slice.call(drawer.querySelectorAll('a,button'));
       var i = links.indexOf(document.activeElement);
       e.preventDefault();
       if (links.length) links[e.key === 'ArrowDown' ? Math.min(i + 1, links.length - 1) : Math.max(i - 1, 0)].focus();

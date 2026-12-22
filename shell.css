@@ -285,7 +285,7 @@ html.dds-embed .dds-waffle{display:none!important}
 .dds-drawer .g{margin-bottom:var(--dds-s4)}
 .dds-drawer .g .t{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--dds-faint);margin:0 0 6px}
 .dds-drawer .g a{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--dds-ink);text-decoration:none;padding:var(--dds-s3) var(--dds-s2);border-radius:var(--dds-r)}
-.dds-drawer .g a .nic{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.dds-drawer .nic{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .dds-drawer .g a .dl{min-width:0}
 .dds-drawer .g a.here{color:var(--dds-p);font-weight:600;background:var(--dds-p-soft)}
 /* section-level active (same split as the bar): the group heading gets the
@@ -301,7 +301,7 @@ html.dds-embed .dds-waffle{display:none!important}
     background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);
     padding:var(--dds-s4) var(--dds-s4);z-index:2147483001;overscroll-behavior:contain}
   .dds-drawer.open .dlist{columns:3 190px;column-gap:var(--dds-s5)}
-  .dds-drawer .dh{display:none}   /* the popover sits under its own button; the phone sheet carries the title */
+  .dds-drawer .dh,.dds-drawer .dacct{display:none}   /* the popover sits under its own button; the phone sheet carries the title */
   .dds-drawer .g{break-inside:avoid;margin-bottom:var(--dds-s4)}
   .dds-drawer .g a{font-size:13.5px;padding:var(--dds-s2) var(--dds-s2)}
 }
@@ -1009,6 +1009,7 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
   .dds-drawer .dsheet{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 48px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;
     background:var(--dds-bg);border-radius:var(--dds-r-xl,20px) var(--dds-r-xl,20px) 0 0;padding:18px 16px 14px;box-shadow:0 -10px 30px -12px rgba(15,13,24,.4);animation:dds-sheet-up var(--dds-t-base) var(--dds-ease)}
   .dds-drawer .dh{margin:0 0 6px;padding:0 2px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
+  .dds-drawer .dacct{position:absolute;top:11px;right:12px;display:flex;align-items:center;gap:6px;min-height:44px;padding:0 6px;border:0;background:none;color:var(--dds-p);font:600 14.5px var(--dds-sans);cursor:pointer}   /* builder item 980: beside the title, so the tiles keep their room */
   .dds-drawer .g{margin-bottom:10px}
   .dds-drawer .g .t{margin:0;padding:2px 2px 6px;font-size:13.5px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--dds-soft)}
   .dds-drawer .g.active .t{color:var(--dds-p)}
