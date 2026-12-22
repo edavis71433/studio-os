@@ -205,6 +205,116 @@ test.describe('item 795: an Excel file goes in as it is', () => {
   });
 });
 
+// Builder item 860: 298.375 in a CSV came in as $298,375, and in an Excel file as $298.38. A point with exactly
+// three digits after it can be a decimal point or a thousands mark, and only its whole column can tell.
+test.describe('item 860: an amount reads the same from a CSV as from an Excel file, and the sheet shows it first', () => {
+  type Row = [string, Cell];
+  /** Pipeline with its import sheet open; the deals it sends, by name. */
+  async function pipeline(page: Page) {
+    const sent: Record<string, number> = {};
+    await installApp(page, { api: { '/sales/deals': { data: [] }, '/sales/summary': { data: { total: 0 } } } });
+    await page.route('**/functions/v1/presence/sales/deals', (route) => { if (route.request().method() !== 'POST') return route.fallback(); const b = route.request().postDataJSON(); sent[b.title] = b.expected_value_cents; return route.fulfill(json({ data: {} }, 201)); });
+    await page.goto('/pipeline.html');
+    await openSheet(page, '#importDeals');
+    return sent;
+  }
+  const book = (rows: Row[]) => workbook([['Deal', 'Amount'], ...rows]);
+  const csv = (rows: Array<[string, string]>) => ['Deal,Amount', ...rows.map(([t, v]) => `${t},${/[",]/.test(v) ? `"${v}"` : v}`)].join('\r\n');
+  /** The same list as an Excel file, then as the CSV saved from it. What the sheet says, and what is sent, both times. */
+  async function bothWays(page: Page, rows: Row[], saved: Array<[string, string]>) {
+    const out: Array<{ says: string; sent: Record<string, number> }> = [];
+    for (const [name, file] of [['deals.xlsx', book(rows)], ['deals.csv', csv(saved)]] as const) {
+      const sent = await pipeline(page);
+      await pick(page, name, file);
+      await expect(zone(page).getByRole('button', { name: `Import ${rows.length}`, exact: true })).toBeVisible();
+      const says = (await zone(page).locator('.dds-csvprev').innerText()).replace(/\s+/g, ' ').trim();
+      expect(sent, 'nothing goes in before Import is pressed').toEqual({});
+      await importAll(page, rows.length);
+      out.push({ says, sent: { ...sent } });
+    }
+    return out;
+  }
+
+  test('298.375 is $298.38 in both, and the sheet says so before anything is sent', async ({ page }) => {
+    const [excel, saved] = await bothWays(page,
+      [['Website rebuild', 2400], ['Photo day', { v: '298.375', f: 'B2*0.12' }], ['Sign', 950]],
+      [['Website rebuild', '2400'], ['Photo day', '298.375'], ['Sign', '950']]);
+    expect(saved.sent).toEqual({ 'Website rebuild': 240000, 'Photo day': 29838, Sign: 95000 });
+    expect(excel.sent).toEqual(saved.sent);
+    for (const s of [excel.says, saved.says]) expect(s).toContain('3 deals found, $3,648.38 in all. First few: Website rebuild $2,400 · Photo day $298.38 · Sign $950');
+    expect(saved.says).toContain('Amounts like 298.375 are read as $298.38. If yours means $298,375, write it as 298375 in the file and choose it again.');
+    expect(excel.says, 'an Excel number is its own, so there is nothing to ask').not.toContain('Amounts like');
+  });
+
+  test('1.200 typed as words is $1,200 in both, beside amounts whose point is a decimal one', async ({ page }) => {
+    const [excel, saved] = await bothWays(page,
+      [['Website rebuild', 2400], ['Photo day', { v: '298.375', f: 'B2*0.12' }], ['Sign', '$1,250.50'], ['Mural', '1.200']],
+      [['Website rebuild', '2400'], ['Photo day', '298.375'], ['Sign', '$1,250.50'], ['Mural', '1.200']]);
+    expect(saved.sent).toEqual({ 'Website rebuild': 240000, 'Photo day': 29838, Sign: 125050, Mural: 120000 });
+    expect(excel.sent).toEqual(saved.sent);
+    for (const s of [excel.says, saved.says]) expect(s).toContain('4 deals found, $5,148.88 in all. First few: Website rebuild $2,400 · Photo day $298.38 · Sign $1,250.50…');
+    for (const s of [excel.says, saved.says]) {
+      expect(s).toContain('Amounts like 1.200 are read as $1,200. If yours means $1.20, write it as 1.20 in the file and choose it again.');
+      expect(s, '$1,250.50 settles what the point in 298.375 is').not.toContain('298.375');
+    }
+  });
+
+  test('a file that writes every amount with three decimals: 1200.000 is $1,200, and so 1.200 beside it is $1.20', async ({ page }) => {
+    const rows: Array<[string, string]> = [['Website rebuild', '1200.000'], ['Photo day', '298.375'], ['Print', '1.200'], ['Stamp', '0.500'], ['Sign', '1,250.500']];
+    const [excel, saved] = await bothWays(page, rows, rows);
+    expect(saved.sent).toEqual({ 'Website rebuild': 120000, 'Photo day': 29838, Print: 120, Stamp: 50, Sign: 125050 });
+    expect(excel.sent).toEqual(saved.sent);
+    expect(saved.says, 'the column settles it, so nothing is asked').not.toContain('Amounts like');
+  });
+
+  test('a file that marks its thousands with a point keeps them, 1.234 as well as 1.200', async ({ page }) => {
+    for (const [asks, rows] of [
+      [true, [['Website rebuild', '1.200'], ['Photo day', '1.234'], ['Sign', '950'], ['Fair', '12.500']]],
+      [false, [['Website rebuild', '1.200,00'], ['Photo day', '1.234'], ['Sign', '950,00'], ['Fair', '12.500']]],
+    ] as Array<[boolean, Array<[string, string]>]>) {
+      const [excel, saved] = await bothWays(page, rows, rows);
+      expect(saved.sent).toEqual({ 'Website rebuild': 120000, 'Photo day': 123400, Sign: 95000, Fair: 1250000 });
+      expect(excel.sent).toEqual(saved.sent);
+      for (const s of [excel.says, saved.says]) expect(s.includes('Amounts like 1.200 are read as $1,200.'), 'asked only when nothing in the column settles it').toBe(asks);
+    }
+  });
+
+  test('two columns of amounts: the first with a value is used, and an Excel number in either is its own', async ({ page }) => {
+    const sent = await pipeline(page);
+    await pick(page, 'deals.xlsx', workbook([['Deal', 'Budget', 'Amount'], ['Website rebuild', '1.200', { v: '450.125' }], ['Photo day', null, { v: '298.375' }], ['Sign', null, '3.500'], ['Stamp', '05.500', null]]));
+    await expect(zone(page).getByRole('button', { name: 'Import 4', exact: true })).toBeVisible();
+    await importAll(page, 4);
+    // "05.500" can only be five and a half, so Budget's points are decimal ones; Amount's two words and numbers go by their own column
+    expect(sent).toEqual({ 'Website rebuild': 120, 'Photo day': 29838, Sign: 350000, Stamp: 550 });
+  });
+
+  test('2.375k is $2,375, never two million', async ({ page }) => {
+    const rows: Array<[string, string]> = [['Website rebuild', '2.375k'], ['Photo day', '$1.5k'], ['Sign', '1.250 K']];
+    const [excel, saved] = await bothWays(page, rows, rows);
+    expect(saved.sent).toEqual({ 'Website rebuild': 237500, 'Photo day': 150000, Sign: 125000 });
+    expect(excel.sent).toEqual(saved.sent);
+  });
+
+  test('read wrong? The sheet says how to write it, and the file chosen again comes in right', async ({ page }) => {
+    const sent = await pipeline(page);
+    await pick(page, 'deals.csv', csv([['Website rebuild', '€1.234']]));
+    await expect(zone(page)).toContainText('1 deal found, $1.23 in all. First few: Website rebuild $1.23');
+    await expect(zone(page)).toContainText('Amounts like €1.234 are read as $1.23. If yours means $1,234, write it as 1234 in the file and choose it again.');
+    await pick(page, 'deals.csv', csv([['Website rebuild', '1234']]));
+    await expect(zone(page)).toContainText('1 deal found, $1,234 in all. First few: Website rebuild $1,234');
+    await expect(zone(page)).not.toContainText('Amounts like');
+    await importAll(page, 1);
+    expect(sent).toEqual({ 'Website rebuild': 123400 });
+  });
+
+  test('deals with no amounts are listed by name alone', async ({ page }) => {
+    await pipeline(page);
+    await pick(page, 'deals.csv', 'Deal\r\nWebsite rebuild\r\nPhoto day\r\n');
+    await expect(zone(page)).toContainText('2 deals found — first few: Website rebuild, Photo day');
+    await expect(zone(page)).not.toContainText('$');
+  });
+});
+
 test.describe('item 795: every kind of cell comes out as it was typed', () => {
   // each column is one case: its heading, the cell as the file holds it, and what must be shown
   const read = async (page: Page, cases: Array<[string, Cell, string]>, how: BookHow = {}) => {
