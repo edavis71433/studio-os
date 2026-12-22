@@ -942,9 +942,10 @@ function renderNewOwner(){
   const host=$('newowner'),c=CUST;if(!host)return;
   if(!c||!c.new_owner){host.innerHTML='';return;}
   if(!OWNER_JS)OWNER_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/new-owner.js';s.async=true;s.onload=res;s.onerror=()=>{OWNER_JS=null;s.remove();rej();};document.head.appendChild(s);});
-  OWNER_JS.then(()=>{if(!host.isConnected||CUST!==c)return;
+  OWNER_JS.then(()=>{if(!host.isConnected||CUST!==c)return;const had=host.contains(document.activeElement);   // drawn again: a keyboard keeps its place
     window.ddsNewOwner.draw(host,{data:c.new_owner,business:c.business_name||'This customer',day:fmtDay,send:(b)=>apiAg('/sales/customers/'+encodeURIComponent(c.client_id)+'/owner','POST',b),
       changed:(next,words)=>{c.new_owner=next;renderNewOwner();toast(words,'ok');const t=$('noT')||$('pagehead');if(t)t.focus();loadPanels();}});
+    if(had&&!host.contains(document.activeElement)){const t=$('noT');if(t)t.focus();}
   },()=>{if(host.isConnected)host.innerHTML='<p class="muted">We couldn’t load who gets the invoices now. Refresh this page to try again.</p>';});
 }
 
