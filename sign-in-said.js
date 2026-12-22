@@ -12,7 +12,7 @@
 // Now a page says one is on its way only when the service took the request, and says so when it
 // didn't. No answer at all is never a verdict on a code or a password either.
 //
-// What the words never give away is whether an address has an account. The service refuses one
+// An address without an account reads the same as one that was just sent a code. The service refuses one
 // that can't sign in, and asks only one that can to wait when an email went to it in the last
 // minute (the code in that email still works, for signing in and for a new password). Here both
 // read as a code that went, with the same minute until the next.
