@@ -97,6 +97,7 @@ async function openCheck(page: Page) {
   await expect(sheet(page).locator('#ueChips')).toBeVisible();
 }
 const titles = (page: Page) => sheet(page).locator('.ue-row b').allTextContents();
+const chips = (page: Page) => sheet(page).locator('#ueChips .hb-chip');
 
 test.describe('Usable by everyone: the fix list (builder item 150)', () => {
   test('the Page menu opens it: what to fix on every page, worst first, each with where it is', async ({ page }, info) => {
@@ -266,6 +267,7 @@ test.describe('Usable by everyone: the fix list (builder item 150)', () => {
     expect(await titles(page)).not.toContain('Words too faint for their background');
     await expect(sheet(page)).not.toContainText('on any page');
     await expect(sheet(page).locator('.ue-when').first()).toContainText(': 2 of 6 pages.');
+    await expect(chips(page)).toHaveText(['3 to fix', '2 of 6 pages read', '3 for you to check', '10 passed']);
     expect(asks).toEqual(['draft 0', 'draft 2']);
     await expect.poll(() => saves.find((s) => s.last)?.last).toMatchObject({ read: 2, pages: 6 });
   });
@@ -274,9 +276,47 @@ test.describe('Usable by everyone: the fix list (builder item 150)', () => {
     await mount(page, { stopsAt: 2, drawn: () => drawn().filter((p) => p.name !== 'New page').map((p) => ({ ...p, html: plainPage(p.name) })) });
     await openCheck(page);
     await expect(sheet(page).locator('.ue-none')).toHaveText('Nothing to fix on the 2 pages that were read.');
+    // review of item 864 (Dec 22): a green “Nothing to fix” stood over pages nobody had read
+    await expect(chips(page)).toHaveText(['2 of 5 pages read', '3 for you to check', '12 passed']);
+    await expect(sheet(page).locator('#ueChips .good')).toHaveCount(0);
     await sheet(page).getByRole('button', { name: 'Done' }).click();
     await page.locator('#dcBtnPublish:visible, #btnPublish:visible, #dockPublish:visible').first().click();
     await expect(page.locator('#ueRit small')).toHaveText('Nothing to fix on 2 of 5 pages · 3 to check yourself');
+    await expect(page.locator('#ueRit .ue-rit-ic')).toBeVisible();
+    await expect(page.locator('#ueRit .ue-rit-ic')).not.toHaveClass(/\bok\b/);
+  });
+
+  test('the Publish card’s mark is green only once every page was read and nothing is left', async ({ page }) => {
+    const plain = () => drawn().filter((p) => p.name !== 'New page').map((p) => ({ ...p, html: plainPage(p.name) }));
+    await mount(page, { drawn: plain });
+    const mark = page.locator('#ueRit .ue-rit-ic'), says = page.locator('#ueRit small'), publish = page.locator('#dcBtnPublish:visible, #btnPublish:visible, #dockPublish:visible').first();
+    const green = /\bok\b/, shut = async () => { await page.evaluate(() => (window as any).closeRitual()); await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/); };
+    // while it reads, and when it doesn't finish
+    let answer = () => {}; const held = new Promise<void>((go) => { answer = go; });
+    await page.route(/\/preview\?.*list=1/, async (route) => { await held; await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'no' }) }); });
+    await publish.click();
+    await expect(says).toHaveText('Checking your draft…');
+    await expect(mark).not.toHaveClass(green);
+    answer();
+    await expect(says).toHaveText('The check didn’t finish. Review runs it again.');
+    await expect(mark).not.toHaveClass(green);
+    await shut(); await page.unroute(/\/preview\?.*list=1/);
+    // the pages came and none could be read
+    await page.evaluate(() => { const a = (window as any).DDSA11Y; a.kept = a.checkDocument; a.checkDocument = () => { throw new Error('no'); }; });
+    await publish.click();
+    await expect(says).toHaveText('No pages could be read just now · 3 to check yourself');
+    await expect(mark).not.toHaveClass(green);
+    await page.locator('#ueRit').getByRole('button', { name: /^Review/ }).click();
+    await expect(chips(page)).toHaveText(['0 of 5 pages read', '3 for you to check']);
+    // and once they all are
+    await page.evaluate(() => { const a = (window as any).DDSA11Y; a.checkDocument = a.kept; });
+    await sheet(page).getByRole('button', { name: 'Check again' }).click();
+    await expect(chips(page)).toHaveText(['Nothing to fix', '3 for you to check', '30 passed']);
+    await expect(sheet(page).locator('#ueChips .good')).toHaveCount(2);
+    await sheet(page).getByRole('button', { name: 'Done' }).click();
+    await publish.click();
+    await expect(says).toHaveText('Nothing to fix · 3 to check yourself');
+    await expect(mark).toHaveClass(green);
   });
 
   test('the Publish card says how many are left, never waits on them, and Review opens the list', async ({ page }) => {

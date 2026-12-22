@@ -192,7 +192,7 @@
       const page = { slug: p.slug || '', title: clean(p.title) || 'Home', own: clean(p.own), path: p.path, of: p.of };
       const found = Array.isArray(p.findings) ? p.findings : null;
       const newName = !!p.slug && NEW_PAGE.test(page.own || page.title);
-      if (newName) rows.push(rowFor(page, { kind: 'name' })); else passed++;
+      if (newName) rows.push(rowFor(page, { kind: 'name' })); else if (found) passed++;
       if (!found) { missed.push(page.title); return; }
       read++;
       found.forEach((f) => {
@@ -217,7 +217,7 @@
   ];
   /** The Publish card's line under "Usable by everyone"; with some pages not read, it says how many were. */
   function publishLine(fix, toCheck, read, pages) {
-    const a = (fix ? fix + (fix === 1 ? ' thing to fix' : ' things to fix') : 'Nothing to fix') + (read < pages ? ' on ' + read + ' of ' + pages + ' pages' : '');
+    const a = read === 0 && pages && !fix ? 'No pages could be read just now' : (fix ? fix + (fix === 1 ? ' thing to fix' : ' things to fix') : 'Nothing to fix') + (read < pages ? ' on ' + read + ' of ' + pages + ' pages' : '');
     return toCheck ? a + ' · ' + toCheck + ' to check yourself' : a;
   }
 
