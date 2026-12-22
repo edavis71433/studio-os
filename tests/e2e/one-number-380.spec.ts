@@ -173,3 +173,18 @@ test('the deal: left blank when the costs couldn’t be read, nothing is sent an
   await expect.poll(() => posted.length).toBe(1);
   await expect(send).toBeEnabled(); await expect(save).toBeEnabled();
 });
+
+// Sales item 388: "1 overdue · $220 on their other deals" was cut to "1 overdue · $220 on …" at every width
+test('the line under Outstanding shows whole, on a phone and a wide screen', async ({ page }) => {
+  const a = api() as unknown as Record<string, { data: Record<string, unknown> }>;
+  a[`/sales/deals/${DEAL}`] = { data: { ...a[`/sales/deals/${DEAL}`].data, invoices: [{ ...open, due_date: '2026-11-15' }] } };
+  a['/crm/record'] = { data: { ...a['/crm/record'].data, highlights: { ...(a['/crm/record'].data.highlights as object), other_owed_cents: 22000 } } };
+  await installApp(page, { api: a });
+  await page.goto(PAGES[0].url);
+  const line = page.locator('.hl', { hasText: 'Outstanding' }).locator('.hl-s');
+  for (const width of [390, 820, 1280, 1600]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(line).toHaveText(/^1 overdue · \$220(\.00)? on their other deals$/);
+    expect(await line.evaluate((e) => [e.scrollWidth <= e.clientWidth, getComputedStyle(e).textOverflow]), `at ${width}`).toEqual([true, 'clip']);
+  }
+});

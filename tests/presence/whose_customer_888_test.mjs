@@ -24,7 +24,7 @@ globalThis.fetch = async (input, init = {}) => {
 };
 const P = '../../supabase/functions/presence';
 const { isReadFailed } = await import(`${P}/lib/db.ts`);
-const [S, D, CP, ASK, CR, CRM] = await Promise.all(['sales', 'client_delivery', 'client_pages', 'portal_ask', 'connect_requests', 'crm'].map((f) => import(`${P}/routes/${f}.ts`)));
+const [S, D, CP, ASK, CR, CRM, END] = await Promise.all(['sales', 'client_delivery', 'client_pages', 'portal_ask', 'connect_requests', 'crm', 'customer_ending'].map((f) => import(`${P}/routes/${f}.ts`)));
 const { handleAgency } = await import(`${P}/agency/routes.ts`);
 const { portalOffFor, forgetPortalOff } = await import(`${P}/lib/portal_settings.ts`);
 let pass = 0, fail = 0;
@@ -68,6 +68,9 @@ seed(); fails('presence_service_links', 9);
 let r = await add({ mode: 'provision', name: 'New Person', business_name: 'Fern Cafe', email: 'fern@example.com', plan: 'presence' });
 ok('a brand new customer has no links to read, so a bad moment doesn’t leave them half set up', r.status < 300 && T('presence_service_links').length === 2, r);
 
+seed(); fails('presence_service_links', 9); r = await add({ mode: 'save', name: 'New Person', email: 'fern@example.com' });
+ok('…nor is one who is only saved taken back for links they can’t have', r.status < 300 && r.data?.created !== false && T('presence_service_links').length === 2, r);
+
 const ag = (path, b) => run(() => handleAgency(rq(path, 'POST', b), path, 'POST', member, owner, {}));
 seed(); fails('presence_service_links', 9); r = await ag(`/agency/portal/sites/${WS}/link`, {});
 ok('Link: try again, and no second project', again(r) && live() === 1, r);
@@ -75,6 +78,7 @@ ok('Link: try again, and no second project', again(r) && live() === 1, r);
 seed({ presence_service_links: [link(1, LONE, LONEWS, PROJ)], presence_customer_agency: [{ customer_client_id: LONE, agency_site_id: STUDIO }] });
 fails('presence_service_links', 9); r = await ag(`/agency/sites/${LONEWS}/invite`, { email: 'pine@example.com', name: 'Pine' });
 ok('Invite the owner: it stops before a sign-in is made or anybody is emailed, so it can be pressed again', again(r) && !logins.length && !mails.length && T('presence_projects').length === 1, { r, logins, mails });
+ok('…and says so in plain words', /again/i.test(r.message || '') && !/read their links|\(\d+\)/.test(r.message || ''), r);
 blip = null; r = await ag(`/agency/sites/${LONEWS}/invite`, { email: 'pine@example.com', name: 'Pine' });
 ok('…and the second press invites them, on the project they have', r.status === 200 && T('presence_projects').length === 1 && logins.length === 1, r);
 
@@ -116,6 +120,11 @@ r = await sendOn();
 ok('…and the next press sends it to the studio, once', r.status === 200 && !r.data?.already && T('presence_support_requests').length === 1 && !!T('presence_portal_asks')[0].sent_at, [r, T('presence_support_requests').length]);
 
 // ═══ the studio's record of them ═══
+const ending = () => run(() => END.handleCustomerEnding(rq(`/sales/customers/${ROSA}/ending`), `/sales/customers/${ROSA}/ending`, 'GET', site, owner, {}));
+seed({ presence_customer_endings: [] }); fails('presence_service_links', 9); r = await ending();
+ok('End our work together: try again, never "isn’t one of yours"', again(r), r);
+blip = null; r = await ending();
+ok('…and it opens once it can be read', r.status === 200, r);
 seed(); fails('presence_service_links', 9, 0);
 r = await run(() => CRM.handleCrmActivity(rq(`/crm/activity?client_id=${ROSA}`), 'jwt-o', site, owner, {}));
 ok('the record’s conversation says it couldn’t load, not that nothing was said', again(r), r);

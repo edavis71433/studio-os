@@ -26,7 +26,7 @@
 // Before migration 0395 there's nowhere to keep it, and it says so.
 import { json } from '../../_shared/http.ts';
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';
-import { svc } from '../lib/db.ts';
+import { mustRows, svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { can, studioMember } from '../agency/auth.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
@@ -115,9 +115,11 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   if (unread.invoice) out.push(view('invoice', false, false, UNREAD));
   else {
     const since = f.invoices.filter((i) => i.first_sent_at && String(i.first_sent_at) >= String(e.started_at)).sort((a, b) => String(b.first_sent_at).localeCompare(String(a.first_sent_at)))[0];
-    const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i));
+    // sales item 393: a payment on its way isn't waiting to be paid; it is said on its own, as the portal does
+    const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i) && !i.processing_since);
+    const way = f.invoices.filter((i) => String(i.status || 'open') === 'open' && i.processing_since).reduce((n, i) => n + (Number(i.amount_cents) || 0), 0);
     const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
-    const owed = open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0))}; its reminders keep going until it’s paid.`.replace(/its reminders keep going until it’s paid/, open.length === 1 ? 'its reminders keep going until it’s paid' : 'their reminders keep going until they’re paid') : '';
+    const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0))}; its reminders keep going until it’s paid.`.replace(/its reminders keep going until it’s paid/, open.length === 1 ? 'its reminders keep going until it’s paid' : 'their reminders keep going until they’re paid') : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
     if (since) out.push(view('invoice', true, false, `${invName(since)} went ${shortDay(String(since.first_sent_at).slice(0, 10))}.${owed}`));
     else if (marks.invoice?.how === 'nothing') out.push(view('invoice', true, false, `You said there’s nothing more to bill.${owed}`));
     else {
@@ -222,7 +224,8 @@ const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable
 
 async function isStudioCustomer(studioSiteId: string, clientId: string): Promise<boolean> {
   if (!UUID_RE.test(String(studioSiteId)) || !UUID_RE.test(String(clientId))) return false;
-  return rows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id&limit=1`)).length > 0;
+  // builder 888: unread isn't "not yours"; it stops, and index.ts says try again
+  return mustRows(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id&limit=1`), 'their links').length > 0;
 }
 /** The open list for a customer, or null; `missing` before 0395, `failed` when it couldn't be read. */
 export async function openEnding(studioSiteId: string, clientId: string): Promise<{ row: EndingRow | null; missing: boolean; failed: boolean }> {

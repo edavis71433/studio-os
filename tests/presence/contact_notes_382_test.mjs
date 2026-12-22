@@ -30,6 +30,12 @@ seed('Likes mornings.'); db.failMethod.set('presence_contacts', 'PATCH');
 r = await post({ email: 'rosa@example.com', notes: 'Enquiry: wants a new menu', keep_note: true });
 ok('6: a save that didn’t go through is said too', r.data?.id === P1 && r.note_kept === false, JSON.stringify(r));
 
+const save = async (notes) => { const r = await S.handleSalesContact(new Request('https://fn.test/sales/contacts/' + P1, { method: 'PATCH', body: JSON.stringify({ notes }) }), site, who, P1, {}); return { status: r.status, ...(await r.json()) }; };
+db.failMethod.clear(); seed('x'.repeat(3037)); r = await save('y'.repeat(3000));
+ok('7: a note over 2,000 letters is said to be too long, never cut', r.status === 422 && /too long/.test(r.message || '') && row().notes === 'x'.repeat(3037), JSON.stringify([r, row().notes.length]));
+r = await save('y'.repeat(2000));
+ok('8: one of exactly 2,000 is kept whole', r.status === 200 && row().notes === 'y'.repeat(2000), JSON.stringify(r));
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ A PERSON'S NOTES (sales 382): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

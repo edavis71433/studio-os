@@ -113,7 +113,7 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   const undo = () => svc(`clients?id=eq.${clientId}`, { method: 'DELETE' }).catch(() => null);   // the link and project go with it (cascade)
   // the studio's project and link: this is what puts them on Customers with a profile
   const { bridgeCustomerToStudio } = await import('./sales.ts');
-  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
+  const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label, links: [] }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
   if (!br.bridged || !br.projectId) { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Please try again.' }, 502, cors); }
   // the person, linked to the customer (their business name on the contact, when it has none)
   if (!person) {

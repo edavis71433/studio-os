@@ -1032,7 +1032,11 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     if (b.name !== undefined) patch.name = clean(b.name, 120);
     if (b.phone !== undefined) patch.phone = clean(b.phone, 40);
     if (b.company !== undefined) patch.company = clean(b.company, 120);
-    if (b.notes !== undefined) patch.notes = clean(b.notes, 2000);
+    if (b.notes !== undefined) {
+      const note = clean(b.notes, 100_000);   // sales item 382: said, never cut
+      if (note.length > 2000) return json({ error: 'validation', message: `That note is too long: it’s ${note.length.toLocaleString('en-US')} characters, and a note holds 2,000. Shorten it, then save.` }, 422, cors);
+      patch.notes = note;
+    }
     if (b.found_via !== undefined) patch.found_via = normalizeFoundVia(b.found_via);   // item 69
     // sales item 211: "Good to know about them", the note AI help reads (APPLY-0287)
     if (b.good_to_know !== undefined) {

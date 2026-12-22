@@ -465,6 +465,7 @@
   #hlpanel .hl-k{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
   #hlpanel .hl-v{font-size:20px;margin-top:4px}
   #hlpanel .hl-s{font-size:12px;color:var(--soft);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #hlpanel .hl-s.all{white-space:normal;text-overflow:clip}   /* sales item 388: the words that explain the number read whole */
   @media (max-width:760px){#hlpanel .hl-panel{grid-template-columns:1fr 1fr}#hlpanel .hl{border-right:0;border-bottom:1px solid var(--line);padding:12px 14px}#hlpanel .hl:nth-child(odd){border-right:1px solid var(--line)}#hlpanel .hl:last-child:nth-child(odd){grid-column:1/-1;border-right:0}#hlpanel .hl:last-child,#hlpanel .hl:nth-last-child(2):nth-child(odd){border-bottom:0}}
   /* sales item 242: one short row of figures. The tiles were about 270px tall: the next step's value carries the
      class "wrap", and the page's .wrap padding (32px over, 90px under) landed on it; and at narrower widths the five
@@ -1285,7 +1286,7 @@ function renderHighlights(){
     tiles.push({k:'Paid',v:esc(fmtC(got+rp.cents)),ico:'paid',tone:'good',s:sub?esc(sub):'Nothing yet'});}
   const owedSub=owed?[mb.upcoming.count?mb.upcoming.count+' upcoming':'',mb.overdue.count?mb.overdue.count+' overdue':'',mb.processing.count?fmtC(mb.processing.cents)+' processing':''].filter(Boolean).join(' · ')||'1 invoice':(mb.processing.count?fmtC(mb.processing.cents)+' processing':((()=>{const lb=leftToBill();return lb&&lb.unclear?'Check what’s left to bill':lb&&lb.left>=50?fmtC(lb.left)+' not billed yet':(planWaitWords()||'All paid up');})()));   /* sales item 328: it said All paid up with $499 of $500 never billed */
   const moreSub=more?(owed?owedSub+' · ':'')+fmtC(more)+' on their other deals':hl.owed_unread?owedSub+' · other deals couldn’t load':owedSub;
-  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed+more)),ico:'owed',tone:owed+more?'warn':(mb.processing.count?'info':''),s:esc(moreSub)});
+  if(d.id||owed)tiles.push({k:'Outstanding',v:esc(fmtC(owed+more)),ico:'owed',tone:owed+more?'warn':(mb.processing.count?'info':''),s:esc(moreSub),all:true});
   const ns=(d.id?liveNextStep(d):hl.next_step)||'';
   // Phase 3 (stage-aware): with no next step set, the tile suggests the stage's
   // own "do next" (a won deal says "open their project", never a blank dash)
@@ -1303,7 +1304,7 @@ function renderHighlights(){
   if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
   if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';

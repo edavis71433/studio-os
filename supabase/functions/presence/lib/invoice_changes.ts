@@ -13,6 +13,7 @@
 //      comes off the month it went back, and shows on the receipt.
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
+import { dayLabel } from './documents.ts';
 import { invoiceNotSent } from './money_state.ts';   // sales item 238
 import { withTax, taxOn, taxRate, taxRateOf, isTaxLine, NO_RATE, RATE_MOVED } from './invoice_tax.ts';   // builder item 839
 
@@ -159,7 +160,7 @@ export function changeWords(changes: InvoiceChange[], currency = 'usd'): string[
   return changes.map((c) => {
     if (c.field === 'title') return `title: “${c.from}” to “${c.to}”`;
     if (c.field === 'description') return c.to ? `note changed` : 'note removed';
-    if (c.field === 'due_date') return `due ${c.from ? c.from : 'on receipt'} to ${c.to ? c.to : 'on receipt'}`;
+    if (c.field === 'due_date') return `due ${c.from ? dayLabel(c.from) : 'on receipt'} to ${c.to ? dayLabel(c.to) : 'on receipt'}`;
     if (c.field === 'amount_cents') return `amount ${money(c.from)} to ${money(c.to)}`;
     if (c.field === 'send_on_due') return c.to ? 'set to go by itself a few days before its date' : 'set to wait for your Send';   // sales item 238
     if (c.field === 'late_fee_cents') return c.to ? `late fee ${money(c.from)} to ${money(c.to)}` : `late fee of ${money(c.from)} taken off`;   // 04 #4
