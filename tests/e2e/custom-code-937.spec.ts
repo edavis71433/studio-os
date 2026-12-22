@@ -76,8 +76,9 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
     await settled(page);
     await expect(evergreen(page)).toHaveCount(0);
     await expect(card.getByRole('button')).toHaveText(['Try again']);
-    // still refused: still said, and the button still has the keyboard
-    await card.getByRole('button', { name: 'Try again' }).click();
+    // still refused: still said, and the button still has the keyboard (pressed with it: Safari gives a clicked button no focus)
+    await card.getByRole('button', { name: 'Try again' }).focus();
+    await page.keyboard.press('Enter');
     await settled(page);
     await expect(card.getByRole('button', { name: 'Try again' })).toBeFocused();
     site.refuse = false;
