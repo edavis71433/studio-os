@@ -921,9 +921,13 @@ const meanwhile = async (id, change, items) => {
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(64).fill(1)]);
   const page = '<html><head><title>About us</title></head><body><main><h1>About us</h1><p>We bake every morning, and the shop opens at seven.</p><img src="/img/one.png"><h2>The team</h2><p>Five of us work here most days.</p><img src="/img/two.png" alt="Loaves on a rack"></main></body></html>';
   const wallet = '<html><head><title>Brown leather wallet</title></head><body><main><h1>Brown leather wallet</h1><p>Stitched by hand, with room for six cards and a few notes.</p><img src="/img/wallet.png" alt="Brown leather wallet"><h2>About us</h2><p>We have made these at the same bench since the start.</p><img src="/img/bench.png" alt="About us"></main></body></html>';
+  // a blog post's picture is often given the post's own headline for words, by the old website's theme
+  const LONG = 'Five ways to keep a loaf of sourdough fresh through a long, hot week without ever putting it in the fridge';
+  const news = { '/blog/a': ['Dave’s five ways to keep a loaf fresh', 'Dave&#039;s five ways to keep a loaf fresh'], '/blog/b': ['Our oven is back', 'Featured image for “Our oven is back”'], '/blog/c': [LONG, LONG], '/blog/d': ['Bread for the weekend', 'A cut loaf on a wooden board'], '/blog/e': ['Sourdough', 'Sourdough starter in a glass jar'] };
+  const post = ([title, alt], at) => `<html><head><title>${title} | Old Bakery</title><meta property="og:type" content="article"><meta property="article:published_time" content="2024-03-05"></head><body><main><article><h1>${title}</h1><img src="/img${at}.png" alt="${alt}"><p>Keep it cut side down on a board, and never in the fridge, or it goes stale in a day.</p></article></main></body></html>`;
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
-    if (u.hostname === HOST) return /\.png$/.test(u.pathname) ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : new Response(u.pathname === '/wallet' ? wallet : page, { headers: { 'content-type': 'text/html' } });
+    if (u.hostname === HOST) return /\.png$/.test(u.pathname) ? new Response(PNG, { headers: { 'content-type': 'image/png' } }) : new Response(news[u.pathname] ? post(news[u.pathname], u.pathname) : u.pathname === '/wallet' ? wallet : page, { headers: { 'content-type': 'text/html' } });
     if (u.pathname.includes('/upload/sign/')) return reply({ url: '/object/upload/sign/x?token=t' });
     if (u.pathname.startsWith('/storage/v1/object/upload')) return reply({});
     return was(url, init);
@@ -931,13 +935,19 @@ const meanwhile = async (id, change, items) => {
   fresh((w) => { w.presence_settings[0].page_seo = {}; Object.assign(w, { presence_redirects: [], presence_dev_customizations: [], presence_sales_templates: [], presence_sites: [{ ...site }] }); });
   const had = new Set(db.tables.presence_media.map((m) => m.id));
   const b = await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/about-us`] }), site, owner, {}));
-  await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/wallet`] }), site, owner, {})); globalThis.fetch = was;
-  const l = await list(), all = db.tables.presence_media.filter((m) => !had.has(m.id)), shop = all.filter((m) => /wallet$/.test(m.metadata.page)), came = all.filter((m) => !shop.includes(m)), kinds = Object.fromEntries(came.map((m) => [m.alt_text, of(l, m.id)?.kind ?? null]));
+  await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}/wallet`] }), site, owner, {}));
+  const blog = [];
+  for (const at of Object.keys(news)) blog.push(await call(() => I.handleImportBring(req({ from: HOST, urls: [`https://${HOST}${at}`] }), site, owner, {})));
+  globalThis.fetch = was;
+  const l = await list(), everything = db.tables.presence_media.filter((m) => !had.has(m.id)), all = everything.filter((m) => !/\/blog\//.test(m.metadata.page)), shop = all.filter((m) => /wallet$/.test(m.metadata.page)), came = all.filter((m) => !shop.includes(m)), kinds = Object.fromEntries(came.map((m) => [m.alt_text, of(l, m.id)?.kind ?? null]));
   ok('a photo an old website said nothing about has only its page’s title: it still needs a description', came.length === 2 && kinds['About us'] === 'place', `${JSON.stringify(b.json).slice(0, 200)} ${JSON.stringify(kinds)}`);
   ok('…and one it described is described', [undefined, null, 'described'].includes(kinds['Loaves on a rack']) && came.find((m) => m.alt_text === 'Loaves on a rack')?.metadata?.words_were === 'described', JSON.stringify(kinds));
   const sold = Object.fromEntries(shop.map((m) => [m.alt_text, [of(l, m.id)?.kind ?? null, m.metadata.words_were]]));
   ok('…also when it is what its page is called: a product’s photo, in the old website’s own words', shop.length === 2 && same(sold['Brown leather wallet'], ['described', 'described']), JSON.stringify(sold));
   ok('…but a page’s usual name says nothing about a photo, whoever gave it', sold['About us']?.[0] === 'place', JSON.stringify(sold));
+  const posted = Object.fromEntries(everything.filter((m) => /\/blog\//.test(m.metadata.page)).map((m) => [m.metadata.page.slice(-1), [of(l, m.id)?.kind ?? null, m.alt_text, of(l, m.id)?.why]]));
+  ok('a blog post’s picture with only the post’s headline for words still needs a description', ['a', 'b', 'c'].every((x) => posted[x]?.[0] === 'place' && /title from the old website/.test(posted[x][2])), `${JSON.stringify(posted)} ${JSON.stringify(blog[0].json).slice(0, 200)}`);
+  ok('…its words are kept as they were, and one that says what the photo shows is a description', posted.b?.[1] === 'Featured image for “Our oven is back”' && posted.d?.[0] === 'described' && posted.e?.[0] === 'described', JSON.stringify(posted));
   // brought in before that was marked: the words are the title of a page here
   const old = { collection: 'import', metadata: { source: 'old_site', from: `https://${HOST}/img/x.png`, page: `https://${HOST}/team` } };
   fresh((w) => { Object.assign(w.presence_media.find((m) => m.id === NAMED), { alt_text: 'Team', ...old }); Object.assign(w.presence_media.find((m) => m.id === HOLDER), { alt_text: 'Loaves on a rack', ...old }); w.presence_media.find((m) => m.id === MINE).alt_text = 'Team'; });

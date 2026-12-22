@@ -24,7 +24,7 @@ function bareName(words: string): { name: string; ended: boolean } {
 const HOLDERS = new Set(['placeholder', 'placeholder image', 'placeholder photo', 'placeholder picture', 'image placeholder', 'photo placeholder',
   'photo', 'image', 'picture', 'pic', 'img', 'photograph', 'stock photo', 'stock image', 'file', 'upload', 'untitled', 'untitled photo', 'untitled image',
   'unnamed', 'description', 'no description', 'photo description', 'image description', 'alt', 'alt text', 'none', 'n/a', 'null', 'undefined', 'test', 'tbd',
-  'hero', 'hero image', 'hero photo', 'cover', 'cover image', 'cover photo', 'banner', 'banner image', 'background', 'background image', 'header image', 'thumbnail',
+  'hero', 'hero image', 'hero photo', 'cover', 'cover image', 'cover photo', 'banner', 'banner image', 'background', 'background image', 'header image', 'header photo', 'featured image', 'featured photo', 'thumbnail',
   'photo from the old website']);
 const CAMERA = /^(?:img|dsc[nf]?|pxl|mvimg|imgp|dji|gopr|inshot|vsco|fb[\s_-]?img|received)[\s_.-]*\d/i;
 const SHORT_CODE = /^[a-z]{1,4}\d{4,}$/i;               // P1010001, SAM1234
