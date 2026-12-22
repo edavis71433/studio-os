@@ -12,7 +12,6 @@ import { getTemplate, renderSnapshot } from '../lib/render.ts';
 import { publishedCspFor, siteHomes } from '../lib/site_csp.ts';
 import { toolOrigins } from '../lib/outside_tools.ts';   // builder item 554
 import { normalizeOwnFonts, ownFontsIn, sitePath, FONT_WEIGHTS } from '../lib/own_fonts.ts';   // builder item 554
-import { fontBytes } from '../lib/own_fonts_store.ts';
 import { liveContent, lockIdsIn, lockPages } from '../lib/page_access.ts';
 import { readPageLocks } from './page_locks.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -295,7 +294,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   const own = ownFontsIn(snapshotArg.snapshot?.dev_customization?.theme_tokens, normalizeOwnFonts((snapshotArg.snapshot?.content as { settings?: { own_fonts?: unknown } })?.settings?.own_fonts));
   for (const f of own) for (const w of FONT_WEIGHTS) {
     if (!f.files[w]) continue;
-    const bytes = await fontBytes(f.files[w]!.path);
+    const bytes = await (await import('../lib/own_fonts_store.ts')).fontBytes(f.files[w]!.path);   // loaded when a site has fonts of its own
     if (bytes) files[sitePath(f, w)] = bytes; else console.warn(`[publish] own font not copied, the fallback font shows: ${f.files[w]!.path}`);
   }
   at('fonts');

@@ -46,8 +46,11 @@
 // (16 kB) loads when first used, by a save that has those words, the drawing and the publish check of a site with them,
 // so a wake gains only the few lines that carry them, about 4.8 kB: 5.358 MB in 384 files against main 50eece2c's 5.353
 // (with the file loaded at every wake it was 22.5 kB). The figure stays 5.38 MB.
+// Dec 21, first-site fixes: main with PRs 731, 732 and 733 was 1 kB under the figure, and builder item 852's guard on two
+// fonts added at once put 1.8 kB in lib/own_fonts_store.ts, which loaded at every wake. It loads now when a site has
+// fonts of its own or someone manages them: 5.371 MB in 385 files. The figure stays 5.38 MB, 9 kB over what loads.
 const MAX_COLD_START_BYTES = 5_380_000;
-const LOADED_WHEN_NEEDED = ['lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
+const LOADED_WHEN_NEEDED = ['lib/own_fonts_store.ts', 'lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
