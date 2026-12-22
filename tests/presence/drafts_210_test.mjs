@@ -640,13 +640,21 @@ for (const [what, change] of [
   const s = await press('enquiry');
   ok(`C1a an enquiry with ${what}: still drafted, and it goes to the address they wrote from`, s.status === 200 && mail.out.length === 1 && mail.out[0].to === 'lena@ortiz.example', JSON.stringify([s.status, s.message || s.error]));
 }
+{
+  // a form that asked for no name: the greeting takes the one on their record, and the app's own empty contact has none
+  start({ presence_form_submissions: [enquiry(EL, '', 'lena@ortiz.example')] }); merged({}, false); db.tables.presence_contacts.push(contact(CL3, '', 'lena@ortiz.example', { created_at: day(-6) }));
+  const d = of(await list(), 'enquiry');
+  ok('C1h an enquiry with no name on it greets them by the name on their record', d?.to.name === 'Lena Ortiz' && /^Hi Lena,/.test(d.body), JSON.stringify([d?.to, d?.body.slice(0, 30)]));
+}
 // a message from someone the studio already works with isn't drafted. That is said, so it can't just vanish
 for (const [what, change] of [
   ['has an open deal, whose contact was taken off the list long before they wrote', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
   ['has an open deal, whose contact was taken off the list since they wrote', () => { aside(CL, 'lena@ortiz.example', 1); db.tables.presence_deals.push(deal(uuid('8'), CL)); }],
   ['is a customer through a deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); }],
+  ['was a customer the studio deleted long before they wrote, with a deal still open', () => { aside(CL, 'lena@ortiz.example', 50, { client_id: CLIENT_A }); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL)); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 50)); }],
   ['has a won deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won' })); }],
   ['is on the contact list with a won deal, though the customer record it made was deleted', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'office@juniper.example', 60)); }],
+  ['is a customer through a deal, though another record of a customer with their address was deleted since', () => { aside(CL, 'lena@ortiz.example', 20); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'won', converted_client_id: CLIENT_A })); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_B, 'lena@ortiz.example', 1)); }],
   ['is a customer with no deal, whose contact was taken off the list', () => { aside(CL, 'lena@ortiz.example', 20, { client_id: CLIENT_A }); filed(); }],
   ['was merged into a customer’s record before the app kept old addresses, and has a new one since', () => { merged({ client_id: CLIENT_A }, false); filed(); }],
   ['was merged into the record of someone with a deal before the app kept old addresses, and has a new one since', () => { merged({}, false); filed(); db.tables.presence_deals.push(deal(uuid('8'), CL2)); }],
@@ -661,6 +669,8 @@ for (const [what, change] of [
   // one the studio has answered since, somewhere else, isn't waiting: nor is one whose deal was made from it. Neither is on the list
   for (const [what, change] of [['a customer the studio answered in the Inbox since', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example', { client_id: CLIENT_A })); talk('lena@ortiz.example', [[owner.userId, day(-1)]]); }], ['someone whose enquiry was made into a deal', () => db.tables.presence_deals.push(deal(uuid('8'), null, { source_submission_id: EL, stage: 'lead' }))],
     ['someone the studio turned down since they wrote', () => { db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(uuid('8'), CL, { stage: 'lost', updated_at: day(-1) })); db.tables.presence_deal_events.push({ id: uuid('9'), deal_id: uuid('8'), site_id: STUDIO, kind: 'stage_change', actor: 'x', actor_kind: 'client', created_at: day(-1), from_stage: 'proposal', to_stage: 'lost', detail: {} }); }],
+    ['someone whose customer was deleted since they wrote, on file under another address of theirs', () => { merged({ client_id: CLIENT_A, deleted_at: day(-1) }, false); filed(); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, HOME, 1)); }],
+    ['someone whose customer was deleted since they wrote, known only by the number on their record', () => { merged({ client_id: CLIENT_A, deleted_at: day(-1) }, false); filed(); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'office@juniper.example', 1)); }],
     ['someone whose customer record was deleted since they wrote, with a deal still open', () => { aside(CL, 'lena@ortiz.example', 1, { client_id: CLIENT_A }); db.tables.presence_deals.push(deal(uuid('8'), CL)); db.tables.presence_deleted_customers.push(deletedCustomer(CLIENT_A, 'lena@ortiz.example', 1)); }]]) {
     start(); change(); const r = await list();
     ok(`C1d ${what}: no draft, and nothing on the list to look at`, r.status === 200 && !of(r, 'enquiry') && !left(r, 'enquiry'), JSON.stringify([!!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
@@ -679,6 +689,38 @@ for (const [what, change] of [
   // …but an email of theirs that waits in Didn't land may never have been seen, so it counts whenever it came
   start({ presence_form_submissions: [one(A, -12, replied(-6))], presence_inbound_held: [held('lena@ortiz.example', day(-9))] });
   ok('C1g …unless it still waits in Didn’t land, where nobody may have seen it', !of(await list(), 'enquiry'));
+}
+// The same through the app's own doors, with nothing put in the tables by hand: the contact is taken off the list the way the
+// Contacts page does it, they write through the website's form, the app thanks them and files its own empty contact, and six days pass
+const SALES = await import(`${P}/routes/sales.ts`), LENA_DEAL = uuid('8');
+const json = async (fn) => { const r = await quiet(fn); return { status: r.status, ...(await r.json().catch(() => ({}))) }; };
+const writesIn = async () => {
+  const r = await quiet(() => COM.handleFormSubmit(new Request('https://x.test/public/form', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ form_kind: 'contact', name: 'Lena Ortiz', email: 'lena@ortiz.example', phone: '', message: 'Could we add online booking to the site too?', _hp: '', _tk: '' }) }), STUDIO, {}));
+  for (let i = 0; i < 400 && !mail.out.some((m) => m.to === 'lena@ortiz.example'); i++) await new Promise((x) => setTimeout(x, 5));   // the thank-you goes on after the answer does
+  const live = db.tables.presence_contacts.filter((c) => c.email === 'lena@ortiz.example' && !c.deleted_at);
+  Object.assign(db.tables.presence_form_submissions[0], { status: 'read' }); const thanked = mail.out.splice(0).some((m) => m.to === 'lena@ortiz.example');
+  return r.status === 200 && thanked && live.length === 1;
+};
+const known = (at, stage) => { start({ presence_form_submissions: [] }, at); settings({ auto_ack_enquiries: true }); db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(LENA_DEAL, CL, { stage })); };
+{
+  known(day(-20), 'proposal');
+  const off = await json(() => SALES.handleSalesContact(new Request('https://x.test/c?confirm=1', { method: 'DELETE' }), studio, owner, CL, {})); moveTo(day(-6));
+  const wrote = await writesIn(), filedNew = db.tables.presence_contacts.some((c) => c.email === 'lena@ortiz.example' && c.id !== CL && !c.deleted_at); moveTo(NOW);
+  const r = await list();
+  ok('C1i someone with an open deal, taken off the contact list and writing in again, through the app’s own doors: no draft, and the list says why', off.status === 200 && wrote && filedNew && !of(r, 'enquiry') && /^They have a deal/.test(left(r, 'enquiry')?.why || ''), JSON.stringify([off.status, wrote, filedNew, !!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
+}
+{
+  known(day(-6), 'proposal');
+  const wrote = await writesIn(); moveTo(day(-3));
+  const no = await json(() => SALES.handleSalesDealStage(new Request('https://x.test/s', { method: 'POST', body: JSON.stringify({ to: 'lost', reason: 'Too small for us' }) }), studio, owner, LENA_DEAL, {})); moveTo(NOW);
+  const r = await list();
+  ok('C1j someone the studio then turned down, through the app’s own doors: no draft, and nothing on the list to look at', wrote && no.status === 200 && rowIn('presence_deals', LENA_DEAL).stage === 'lost' && !of(r, 'enquiry') && !left(r, 'enquiry'), JSON.stringify([wrote, no.status, !!of(r, 'enquiry'), left(r, 'enquiry')?.why]));
+}
+{
+  // and what they owe: the contact goes the same way, and the invoice stays open
+  start(); const off = await json(() => SALES.handleSalesContact(new Request('https://x.test/c?confirm=1', { method: 'DELETE' }), studio, owner, CA, {})), r = await list();
+  ok('D1b a customer taken off the contact list through the app’s own door: their overdue invoice is open still, so the list says to look', off.status === 200 && rowIn('presence_invoices', IA).status === 'open' && !of(r, 'invoice') && /^The contact on this deal isn’t in your contacts any more\./.test(left(r, 'invoice')?.why || ''), JSON.stringify([off.status, rowIn('presence_invoices', IA).status, left(r, 'invoice')?.why]));
 }
 {
   // two people gone quiet, and one of them answered from another address: only that one is left alone

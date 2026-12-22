@@ -389,14 +389,16 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     const filing = filed.find((f) => normEmail(f.email) === email), them = whose(book, email, filing), theirs = [...them.values()], live = theirs.filter((p) => !p.deleted_at);
     const all = new Set([email, ...[...theirs, ...book.mails.filter((m) => them.has(String(m.contact_id)))].map((x) => normEmail(x.email)).filter(Boolean)]), hers = (list: string[] | null) => !!list?.some((a) => all.has(a));
     const others = asked.filter((r) => String(r.id) !== id && hers([normEmail(r.email)])), deals = book.deals.filter((d) => them.has(String(d.contact_id)));
-    // the customer they are on file for, or that they were, until the studio deleted it. Someone who wrote again since, or was added again, is here
-    const client = String(filing?.client_id || ''), left = Math.max(ms(gone.since.get(email)), ms(gone.since.get(client)));
+    // every customer they are or were: on file for their address, on a record of theirs, or made by a deal. And when the studio last deleted
+    // one of those, or one with this address. Someone added again since is here
+    const customers = [filing?.client_id, ...theirs.map((p) => p.client_id), ...deals.map((d) => d.converted_client_id)].map((k) => String(k || ''));
+    const left = Math.max(0, ...[...customers, email].map((k) => ms(gone.since.get(k))));
     const cut = left > at && !live.some((p) => ms(p.created_at) > left), let_go = cut || (!live.length && theirs.some((p) => ms(p.deleted_at) > at));
     // The app files an empty contact for whoever writes in (lib/lead_contact.ts), so one with this address doesn't say who they are: all
     // their records do. Merging someone, or taking them off the contact list, leaves their customer and their deals where they were
     // (sales.ts). A deal lost before they wrote is over, and a won one is once the customer it made was deleted and their contact with it
     const lost = (d: Row) => dealOutcome(d) === 'lost', closedOn = (d: Row) => closes.closedAt[String(d.id)];
-    const counts = (d: Row) => { const p = them.get(String(d.contact_id))!, k = d.converted_client_id || p.client_id; return lost(d) ? !closedOn(d) && ms(d.updated_at) > at : !dealOutcome(d) || !p.deleted_at || !k || there(k); };
+    const counts = (d: Row) => { const p = them.get(String(d.contact_id))!; return lost(d) ? !closedOn(d) && ms(d.updated_at) > at : !dealOutcome(d) || !p.deleted_at || !(d.converted_client_id || p.client_id); };
     const touched = Math.max(0, ...book.logs.filter((t) => them.has(String(t.contact_id))).map((t) => ms(t.occurred_at)), ...onDeals.filter((t) => !t.unsure && deals.some((d) => String(d.id) === t.deal)).map((t) => ms(t.at)),
       ...said.filter((l) => hers(l.to) && !hers(l.by)).map((l) => l.at), ...others.map((r) => lastWord(r as never)).map((w) => (w?.ours ? w.at : 0)));
     const hand = marks.find((m) => m.period === `enqfollow:${id}:hand`);
@@ -406,7 +408,7 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
       unchecked: said.some((l) => l.at > word && (!l.by || !l.to)),
       booked: booked.some((b) => ms(b.created_at) > at && hers([normEmail(b.customer_email)])),
       made_deal: bySource.some((d) => String(d.source_submission_id) === id),
-      customer: there(client) || theirs.some((p) => there(p.client_id)) || (!cut && deals.some(counts)),
+      customer: customers.some(there) || (!cut && deals.some(counts)),
       closed: deals.some((d) => lost(d) && ms(closedOn(d)) > at),
       auto: marks.filter((m) => !ours(m)).map((m) => ({ n: [1, 2].find((n) => m.period === `enqfollow:${id}:${n}`) || 0, at: String(m.created_at) })).filter((m) => m.n),
       hand: hand ? { at: String(hand.created_at), unsure: unsure(hand) } : null,
