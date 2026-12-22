@@ -12,6 +12,7 @@ import { json } from '../../_shared/http.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { registeredPacks, resolvePack, resolveIndustryKey } from '../industry/registry.ts';
+import '../industry/compose.ts';   // puts the kinds of business on the registry's list as it loads; this route is the only one that reads the list, so it must ask for it (builder item 761)
 import { planMarketplaceOperation, customerFeatures, updateAvailable, MARKETPLACE_OPS } from '../industry/marketplace_ops.ts';
 import type { MarketplaceOp } from '../industry/marketplace_ops.ts';
 import {
