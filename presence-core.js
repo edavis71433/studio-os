@@ -9660,7 +9660,7 @@ function renderSearchPreview() {
   if (!SRP_HOME) SRP_HOME = { fav: $("srpFav"), name: $("srpName"), url: $("srpUrl"), title: $("srpTitle"), desc: $("srpDesc") };
   const w = seoHomeWords();
   srpFill(SRP_HOME, { name: w.name, host: srpHost(), hostMuted: !srpHostKnown(), title: w.title, description: w.description });
-  $("srpHint").textContent = googleWaits() ? "What Google will show for your home page once your own domain is connected. It changes as you type below." : "What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.";
+  if ($("srpHint")) $("srpHint").textContent = googleWaits() ? "What Google will show for your home page once your own domain is connected. It changes as you type below." : "What Google shows for your home page. It changes as you type below; the wording reaches Google when you publish.";
   seoCounterInto("cnt-seo_title", "title", $("f-seo_title").value, "Empty — Google shows your business name");
   seoCounterInto("cnt-seo_description", "description", $("f-seo_description").value, w.short ? "Empty — Google shows your short description" : w.description ? "Empty — Google shows your description" : "Empty — and so is your description, so add one here");
   if (!$("seoSetup").hidden) renderSeoSetupOut();
