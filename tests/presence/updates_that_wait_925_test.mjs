@@ -110,5 +110,12 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   ok('2: Send now says it couldn’t check, never that everyone is unsubscribed', r.error === 'read_failed' && row().status === 'draft' && !mail.length, r);
 }
 
+// ═══ 3 · moved to another day while the run is going ═══
+{
+  reset({ presence_broadcasts: [update(5), update(4, { id: UP2, subject: 'Summer hours', updated_at: ago(400) })] });
+  let said = null; onMail = async (n) => { if (n === 1) said = await press(UP2, THURSDAY); }; await run();
+  ok('3: moved to Thursday while the first is going out: it stays set for Thursday, and nobody gets it today', said?.data?.status === 'scheduled' && row().status === 'sent' && row(UP2).status === 'scheduled' && row(UP2).scheduled_at === THURSDAY && !mail.some((m) => m.subject === 'Summer hours'), [said, row(UP2), mail]);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

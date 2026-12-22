@@ -658,9 +658,10 @@ export async function sendBroadcastTest(b: BroadcastRow, to: string, deps: Pick<
 
 /** Atomically CLAIM a scheduled broadcast for dispatch: flip scheduled→sending and
  *  return the row ONLY to the caller that won the flip (so two ticks never both
- *  dispatch the same send). */
+ *  dispatch the same send). Only while its time has still passed (builder item 926): one its
+ *  owner moved to Thursday while this run was sending another stays set for Thursday. */
 export async function claimScheduledBroadcast(id: string): Promise<BroadcastRow | null> {
-  const r = await svc(`presence_broadcasts?id=eq.${id}&status=eq.scheduled`, {
+  const r = await svc(`presence_broadcasts?id=eq.${id}&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(new Date().toISOString())}`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: 'sending', updated_at: new Date().toISOString() }),
   });
