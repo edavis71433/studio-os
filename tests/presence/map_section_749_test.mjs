@@ -24,7 +24,11 @@ const IMG = { alt: 'Map of 123 Olive Ave, Burbank, CA 91502', variants: { w400: 
 const PLACE = { name: 'Bread & Butter', address: '123 Olive Ave, Burbank, CA 91502' };
 // the lookup's answer, in its own shape (map_lookup_749_test.mjs holds the lookup itself)
 const CENSUS = 'https://geocoding.geo.census.gov/';
-const found = (lat, lon) => new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: lon, y: lat }, addressComponents: { zip: '91502' } }] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+// the lookup's answer, in its own shape, for the address it was asked about
+const found = (lat, lon, asked = 'https://x/?address=123 Olive Ave') => {
+  const [, number, streetName, suffixType] = /^(\d+) (\w+) (\w+)/.exec(new URL(String(asked)).searchParams.get('address').toUpperCase());
+  return new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: lon, y: lat }, matchedAddress: `${number} ${streetName} ${suffixType}, BURBANK, CA, 91502`, addressComponents: { zip: '91502', city: 'BURBANK', state: 'CA', streetName, suffixType } }] } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+};
 const nowhere = () => new Response(JSON.stringify({ result: { addressMatches: [] } }), { status: 200 });
 const draw = (blocks, ctx = {}) => renderSiteBlocks(resolveBlockMedia(validateBlocks(blocks), () => null, ctx.place ? { hasPlace: true } : undefined), { esc, attr, safeHref, ...ctx }).map((x) => x.html).join('');
 
@@ -104,7 +108,7 @@ else {
   const red = px(384, 182), dot = px(384, 191);
   ok('the map is drawn: 768 by 432, the red pin over the spot, a white dot in its head', !!pic && pic.width === 768 && pic.height === 432 && red[0] > 180 && red[1] < 120 && dot[0] > 240 && dot[1] > 240, JSON.stringify({ red, dot }));
   ok('one address lookup and the tiles, each saying who asks', asked.filter((a) => a.u.startsWith(CENSUS)).length === 1 && asked.filter((a) => /tile\.openstreetmap/.test(a.u)).length === f.tiles.length && asked.every((a) => /StudioOS-Map/.test(a.ua)), JSON.stringify(asked.length));
-  ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('nowhere at all', async () => nowhere())).error === 'not_found');
+  ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('1 Nowhere At All, Burbank, CA 91502', async () => nowhere())).error === 'not_found');
   // a live site's own note, Dec 21: a lookup the map service turned away was kept as "not found", and left for a day
   const why = async (answer) => (await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', answer)).error;
   ok('a lookup the map service turns away is kept as that, with its number, never as "not found"', (await why(async () => new Response('Access blocked', { status: 403 }))) === 'lookup_403' && (await why(async () => new Response('', { status: 429 }))) === 'lookup_429');
@@ -133,7 +137,7 @@ else {
   };
   const tile = await encodePng(256, 256, new Uint8Array(256 * 256 * 4).fill(230));
   let lookups = 0, tilesDown = false;
-  const fetcher = async (url) => { const u = String(url); if (u.startsWith(CENSUS)) { lookups++; return found(34.18, -118.31); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
+  const fetcher = async (url) => { const u = String(url); if (u.startsWith(CENSUS)) { lookups++; return found(34.18, -118.31, u); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
   const loc = { site_id: SITE, address_line1: '123 Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: '2026-01-01T00:00:00Z' };
   db.reset({ presence_locations: [loc], presence_media: [], presence_sales_templates: [], presence_sites: [{ id: SITE, client_id: 'c1', template_slug: 'aurora', template_version: '1.0.0' }] });
   const now = Date.parse('2026-12-13T20:00:00Z');

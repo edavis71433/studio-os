@@ -60,7 +60,7 @@ const px = (img, x, y) => [...img.rgba.subarray((y * img.width + x) * 4, (y * im
   const asked = [];
   const fetcher = async (url) => {
     const u = String(url); asked.push(u);
-    if (u.startsWith('https://geocoding.geo.census.gov/')) return new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: -118.2551, y: 34.0505 }, addressComponents: { zip: '91502' } }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    if (u.startsWith('https://geocoding.geo.census.gov/')) return new Response(JSON.stringify({ result: { addressMatches: [{ coordinates: { x: -118.2551, y: 34.0505 }, matchedAddress: '12 ELM ST, BURBANK, CA, 91502', addressComponents: { zip: '91502', city: 'BURBANK', state: 'CA', streetName: 'ELM', suffixType: 'ST' } }] } }), { status: 200, headers: { 'content-type': 'application/json' } });
     const m = /\/16\/(\d+)\/(\d+)\.png$/.exec(u);
     if (m) return new Response((+m[1] + +m[2]) % 2 ? quiet : busy, { status: 200, headers: { 'content-type': 'image/png' } });
     return new Response('', { status: 404 });

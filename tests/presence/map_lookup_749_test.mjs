@@ -37,8 +37,8 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
   ok('…asked once, of that lookup alone', asked.length === 1 && url.origin + '/' === CENSUS && url.pathname === '/geocoder/locations/onelineaddress', asked.map((a) => a.url.href).join(' '));
   ok('…sending the business’s public address and nothing else', !!url && [...url.searchParams.keys()].sort().join() === 'address,benchmark,format' && url.searchParams.get('address') === ADDRESS && url.searchParams.get('benchmark') === 'Public_AR_Current' && url.searchParams.get('format') === 'json'
     && (init.method || 'GET') === 'GET' && !init.body && Object.keys(init.headers || {}).sort().join() === 'Accept,User-Agent' && init.headers['User-Agent'] === 'StudioOS-Map/1.0', JSON.stringify([url?.search, init?.headers]));
-  const hosts = async (country) => { const seen = []; await M.findAddress('123 Main St, Townsville', async (u) => { seen.push(String(u)); return String(u).startsWith(CENSUS) ? answer() : json([{ lat: '43.65', lon: '-79.38' }]); }, country); return seen; };
-  const [ca, none, pr] = [await hosts('CA'), await hosts(''), await hosts('PR')];
+  const hosts = async (country, address = '123 Main St, Townsville') => { const seen = []; await M.findAddress(address, async (u) => { seen.push(String(u)); return String(u).startsWith(CENSUS) ? answer() : json([{ lat: '43.65', lon: '-79.38' }]); }, country); return seen; };
+  const [ca, none, pr] = [await hosts('CA'), await hosts('', '123 Main St, Townsville, CA 91502'), await hosts('PR', '123 Calle Uno, San Juan, PR 00901')];
   ok('outside the US, OpenStreetMap’s lookup is asked, for that country', ca.length === 1 && ca[0].startsWith(OSM) && /[?&]countrycodes=ca&/.test(ca[0]), ca.join(' '));
   ok('…and never for a US address, one with no country named, or one in Puerto Rico', [none, pr].every((s) => s.length === 1 && s[0].startsWith(CENSUS)), JSON.stringify([none, pr]));
 }
@@ -49,7 +49,7 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
   ok('no match is “not found”', (await why(() => answer())) === 'not_found');
   ok('a refusal is kept with its number', (await why(() => new Response('Forbidden', { status: 403 }))) === 'lookup_403' && (await why(() => new Response('', { status: 429 }))) === 'lookup_429' && (await why(() => new Response('', { status: 500 }))) === 'lookup_500');
   ok('an address it can’t read (it answers 400 to a very long one) is “not found”: asking again wouldn’t help', (await why(() => json({ errors: ['too long'] }, 400))) === 'not_found' && (await why(() => new Response('', { status: 400 }), '1 High St', 'GB')) === 'lookup_400');
-  ok('an answer it can’t make sense of is a failed lookup, never “not found”', (await why(() => new Response('<html>', { status: 200 }))) === 'lookup_failed' && (await why(() => json({ result: null }))) === 'lookup_failed' && (await why(() => answer({ matchedAddress: 'x' }))) === 'lookup_failed');
+  ok('an answer it can’t make sense of is a failed lookup, never “not found”', (await why(() => new Response('<html>', { status: 200 }))) === 'lookup_failed' && (await why(() => json({ result: null }))) === 'lookup_failed' && (await why(() => answer({ ...EAST, coordinates: {} }))) === 'lookup_failed' && (await why(() => answer({ matchedAddress: 'x' }))) === 'lookup_failed');
   // no answer: given up at our limit
   const real = AbortSignal.timeout, limits = [];
   AbortSignal.timeout = (ms) => { limits.push(ms); return real.call(AbortSignal, 20); };
@@ -72,24 +72,95 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
 
 // ═══ C2 · an answer for another address is no answer ═══
 {
-  // the lookup gives the nearest thing it knows, and doesn't say so: real answers, Dec 21 (public buildings)
-  const match = (matchedAddress, c, x = -118.2455, y = 34.0516) => ({ coordinates: { x, y }, addressComponents: { preDirection: '', suffixDirection: '', ...c }, matchedAddress });
-  const spring = match('200 S SPRING ST, LOS ANGELES, CA, 90012', { zip: '90012', city: 'LOS ANGELES', state: 'CA', preDirection: 'S' });
-  ok('200 N Spring St answered with 200 S Spring St, 300 metres off, is “not found”: no pin on the wrong door', (await find(() => answer(spring), '200 N Spring St, Los Angeles, CA 90012')).error === 'not_found' && (await find(() => answer(spring), '200 North Spring Street, Los Angeles, CA 90012')).error === 'not_found');
-  ok('…and the same place asked for as South, S. or with no direction is found', (await Promise.all(['200 South Spring St', '200 S. Spring St.', '200 Spring St'].map((a) => find(() => answer(spring), `${a}, Los Angeles, CA 90012`)))).every((r) => r.lat === 34.0516));
-  const library = match('630 W 5TH ST, LOS ANGELES, CA, 90012', { zip: '90012', city: 'LOS ANGELES', state: 'CA', preDirection: 'W' });
-  ok('a ZIP code of a building’s own, in the right town, is fine', (await find(() => answer(library), '630 W 5th St, Los Angeles, CA 90071')).lat === 34.0516);
-  const said = (address, m) => M.sameAddress(m, address);
-  ok('a building’s name or a suite before the street changes nothing', said('City Hall, 200 S Spring St, Suite 5, Los Angeles, CA 90012', spring) && !said('City Hall, 200 N Spring St, Los Angeles, CA 90012', spring));
-  ok('another house number, another state, or another town and ZIP code is another address', !said('210 S Spring St, Los Angeles, CA 90012', spring) && !said('200 S Spring St, Los Angeles, NV 90012', spring) && !said('200 S Spring St, Glendale, CA 91204', spring) && said('200 S Spring St, Downtown, CA 90012', spring));
-  const nw = match('901 G ST NW, WASHINGTON, DC, 20001', { zip: '20001', city: 'WASHINGTON', state: 'DC', suffixDirection: 'NW' });
-  ok('a direction after the street counts the same way (901 G St NW)', said('901 G St NW, Washington, DC 20001', nw) && said('901 G Street Northwest, Washington, DC 20001', nw) && !said('901 G St SE, Washington, DC 20001', nw));
-  // eight more public buildings, as the lookup really answered on Dec 21: each is the address asked for
-  const REAL = [['400 S State St, Chicago, IL 60605', '400 S STATE ST, CHICAGO, IL, 60605', 'S'], ['476 5th Ave, New York, NY 10018', '476 5TH AVE, NEW YORK, NY, 10018', ''], ['1000 4th Ave, Seattle, WA 98104', '1000 4TH AVE, SEATTLE, WA, 98104', ''], ['710 W Cesar Chavez St, Austin, TX 78701', '710 W CESAR CHAVEZ ST, AUSTIN, TX, 78701', 'W'],
-    ['100 N Garfield Ave, Pasadena, CA 91101', '100 N GARFIELD AVE, PASADENA, CA, 91101', 'N'], ['613 E Broadway, Glendale, CA 91206', '613 E BROADWAY, GLENDALE, CA, 91206', 'E'], ['1685 Main St, Santa Monica, CA 90401', '1685 MAIN ST, SANTA MONICA, CA, 90401', ''], ['377 W Line St, Bishop, CA 93514', '377 W LINE ST, BISHOP, CA, 93514', 'W']];
-  const no = REAL.filter(([asked, matched, preDirection]) => { const [, city, state, zip] = matched.split(', '); return !said(asked, match(matched, { zip, city, state, preDirection })); });
-  ok('eight public buildings across the country, as the lookup really answered, are each taken as what was asked', !no.length, no.join(' | '));
-  ok('a street named for a direction isn’t taken for one', said('5 West End Ave, New York, NY 10023', match('5 WEST END AVE, NEW YORK, NY, 10023', { zip: '10023', city: 'NEW YORK', state: 'NY' })) && said('100 W North Ave, Chicago, IL 60610', match('100 W NORTH AVE, CHICAGO, IL, 60610', { zip: '60610', city: 'CHICAGO', state: 'IL', preDirection: 'W' })));
+  // The lookup gives the nearest thing it knows, and doesn't say so. Every row is what it really answered on Dec 21 and 22,
+  // asked about public buildings and made-up numbers: the address, its answer, and the street as it took it apart
+  // (name | before | kind | N or S before | after).
+  const real = (matchedAddress, parts, x = -118.2455, y = 34.0516) => {
+    const [, city, state, zip] = matchedAddress.split(', '), [streetName, preType = '', suffixType = '', preDirection = '', suffixDirection = ''] = parts.split('|');
+    return { coordinates: { x, y }, addressComponents: { zip, city, state, streetName, preType, suffixType, preDirection, suffixDirection, preQualifier: '', suffixQualifier: '', fromAddress: '1', toAddress: '9999' }, matchedAddress };
+  };
+  const RIGHT = [
+    ['400 S State St, Chicago, IL 60605', '400 S STATE ST, CHICAGO, IL, 60605', 'STATE||ST|S'],
+    ['476 5th Ave, New York, NY 10018', '476 5TH AVE, NEW YORK, NY, 10018', '5TH||AVE'],
+    ['1000 4th Ave, Seattle, WA 98104', '1000 4TH AVE, SEATTLE, WA, 98104', '4TH||AVE'],
+    ['710 W Cesar Chavez St, Austin, TX 78701', '710 W CESAR CHAVEZ ST, AUSTIN, TX, 78701', 'CESAR CHAVEZ||ST|W'],
+    ['100 N Garfield Ave, Pasadena, CA 91101', '100 N GARFIELD AVE, PASADENA, CA, 91101', 'GARFIELD||AVE|N'],
+    ['100-110 N Garfield Ave, Pasadena, CA 91101', '110 N GARFIELD AVE, PASADENA, CA, 91101', 'GARFIELD||AVE|N'],
+    ['41-17 Main St, Flushing, NY 11355', '41-17 MAIN ST, FLUSHING, NY, 11355', 'MAIN||ST'],
+    ['613 E Broadway, Glendale, CA 91206', '613 E BROADWAY, GLENDALE, CA, 91206', 'BROADWAY|||E'],
+    ['613 E Broadway St, Glendale, CA 91206', '613 E BROADWAY, GLENDALE, CA, 91206', 'BROADWAY|||E'],
+    ['1685 Main St, Santa Monica, CA 90401', '1685 MAIN ST, SANTA MONICA, CA, 90401', 'MAIN||ST'],
+    ['377 W Line St, Bishop, CA 93514', '377 W LINE ST, BISHOP, CA, 93514', 'LINE||ST|W'],
+    ['200 South Spring Street, Los Angeles, CA 90012', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    ['200 S Spring St Suite 5, Los Angeles, CA 90012', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    ['City Hall, 200 S. Spring St., Suite 5, Los Angeles, CA 90012', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    ['200 S Spring, Los Angeles, CA', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    ['200 Spring St, Los Angeles, CA 90012', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+    ['630 W 5th St, Los Angeles, CA 90071', '630 W 5TH ST, LOS ANGELES, CA, 90012', '5TH||ST|W'],   // a ZIP code of the building's own
+    ['901 G Street Northwest, Washington, DC 20001', '901 G ST NW, WASHINGTON, DC, 20001', 'G||ST||NW'],
+    ['1600 Pennsylvania Avenue Northwest, Washington, DC 20500', '1600 PENNSYLVANIA AVE NW, WASHINGTON, DC, 20500', 'PENNSYLVANIA||AVE||NW'],
+    ['191 N First St, San Jose, CA 95113', '191 N 1ST ST, SAN JOSE, CA, 95113', '1ST||ST|N'],
+    ['15 Kellogg Blvd W, Saint Paul, MN 55102', '15 W KELLOGG BLVD, SAINT PAUL, MN, 55102', 'KELLOGG||BLVD|W'],
+    ['2134 MLK Jr Way, Berkeley, CA 94704', '2134 MARTIN LUTHER KING JR WAY, BERKELEY, CA, 94704', 'MARTIN LUTHER KING JR||WAY'],
+    ['2134 Dr. Martin Luther King Way, Berkeley, CA 94704', '2134 MARTIN LUTHER KING JR WAY, BERKELEY, CA, 94704', 'MARTIN LUTHER KING JR||WAY'],
+    ['One Market St, San Francisco, CA 94105', '1 MARKET ST, SAN FRANCISCO, CA, 94105', 'MARKET||ST'],
+    ['1 The Embarcadero, San Francisco, CA 94107', '1 THE EMBARCADERO, SAN FRANCISCO, CA, 94107', 'THE EMBARCADERO'],
+    ['123 O’Farrell St, San Francisco, CA 94102', '123 OFARRELL ST, SAN FRANCISCO, CA, 94102', 'OFARRELL||ST'],
+    ['4549 Chevy Chase Dr, La Cañada Flintridge, CA', '4549 CHEVY CHASE DR, LA CANADA FLINTRIDGE, CA, 91011', 'CHEVY CHASE||DR'],
+    ['5 West End Ave, New York, NY 10023', '5 W END AVE, NEW YORK, NY, 10023', 'END||AVE|W'],   // streets named for a direction
+    ['100 W North Ave, Chicago, IL 60610', '100 W NORTH AVE, CHICAGO, IL, 60610', 'NORTH||AVE|W'],
+    ['100 North Ave, Chicago, IL 60610', '100 W NORTH AVE, CHICAGO, IL, 60610', 'NORTH||AVE|W'],
+    ['1230 Avenue of the Americas, New York, NY 10020', '1230 AVE OF THE AMERICAS, NEW YORK, NY, 10020', 'OF THE AMERICAS|AVE'],
+    ['200 N Avenue 50, Los Angeles, CA 90042', '200 N AVE 50, LOS ANGELES, CA, 90042', '50|AVE||N'],
+    ['4165 N Highway 101, Tillamook, OR 97141', '4165 US HWY 101 N, TILLAMOOK, OR, 97141', '101|US HWY|||N'],
+    ['4165 US-101, Tillamook, OR 97141', '4165 HWY 101 N, TILLAMOOK, OR, 97141', '101|HWY|||N'],
+    ['23200 Pacific Coast Highway, Malibu, CA 90265', '23200 PACIFIC COAST HWY, MALIBU, CA, 90265', 'PACIFIC COAST||HWY'],
+    ['100 State Route 35, Eatontown, NJ 07724', '100 STATE RTE 35, EATONTOWN, NJ, 07724', '35|STATE RTE'],
+    ['500 FM 1960 Rd W, Houston, TX 77090', '500 FM 1960 RD W, HOUSTON, TX, 77090', 'FM 1960||RD||W'],
+    ['242 Avenida Del Mar, San Clemente, CA 92672', '242 AVE DEL MAR, SAN CLEMENTE, CA, 92672', 'DEL MAR|AVE'],
+    ['31495 El Camino Real, San Juan Capistrano, CA 92675', '31495 EL CAMINO REAL, SAN JUAN CAPISTRANO, CA, 92675', 'EL CAMINO REAL'],
+    ['151 Calle de San Francisco, San Juan, PR 00901', '151 CLL SAN FRANCISCO, SAN JUAN, PR, 00901', 'SAN FRANCISCO|CLL'],
+    ['1120 SW 5th Ave, Portland, Oregon', '1120 SW 5TH AVE, PORTLAND, OR, 97204', '5TH||AVE|SW'],
+    ['200 S Spring St, Los Angeles CA', '200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'],
+  ];
+  const got = async (asked, ...ms) => find(() => answer(...ms), asked), no = [];
+  for (const [asked, said, parts] of RIGHT) if ((await got(asked, real(said, parts))).lat !== 34.0516) no.push(`${asked} ← ${said}`);
+  ok(`the right place, however the lookup writes it, has its pin (${RIGHT.length} it really answered)`, !no.length, no.join(' | '));
+
+  // …and what isn't the address asked for: the first three really answered so, the rest are the nine the review found
+  const SPRING = ['200 S SPRING ST, LOS ANGELES, CA, 90012', 'SPRING||ST|S'], OLIVE = ['275 E OLIVE AVE, BURBANK, CA, 91502', 'OLIVE||AVE|E'];
+  const WRONG = [
+    ['200 N Spring St, Los Angeles, CA 90012', ...SPRING, 'N for S, 300 metres off'],
+    ['100 Garfield Pl, Pasadena, CA 91101', '100 N GARFIELD AVE, PASADENA, CA, 91101', 'GARFIELD||AVE|N', 'Place for Avenue'],
+    ['1 Broadway Plaza, Walnut Creek, CA 94596', '1 BROADWAY LN, WALNUT CREEK, CA, 94596', 'BROADWAY||LN', 'Plaza for Lane'],
+    ['275 E Olive Ave, Burbank, CA 91502', '275 E ORANGE GROVE AVE, BURBANK, CA, 91502', 'ORANGE GROVE||AVE|E', 'another street'],
+    ['275 E Olive Ave, Burbank, CA 91502', '275 E OLIVIA ST, BURBANK, CA, 91502', 'OLIVIA||ST|E', 'a street spelt like it'],
+    ['275 E Olive Grove Ave, Burbank, CA 91502', ...OLIVE, 'a longer name'],
+    ['275 E Olive Ave Suite 200, Burbank, CA 91502', '200 E OLIVE AVE, BURBANK, CA, 91502', 'OLIVE||AVE|E', 'the suite for the house number'],
+    ['PO Box 100, Burbank, CA 91503', '100 E OLIVE AVE, BURBANK, CA, 91502', 'OLIVE||AVE|E', 'a PO box'],
+    ['4500 Highway 101 N, Seaside, OR 97138', '101 N HOLLADAY DR, SEASIDE, OR, 97138', 'HOLLADAY||DR|N', 'a road’s number for the house number'],
+    ['277 E Olive Ave, Burbank, CA 91502', ...OLIVE, 'another house number'],
+    ['300 S 7th St, Springfield, IL', '300 S 7TH ST, RIVERTON, IL, 62561', '7TH||ST|S', 'another town, no ZIP code typed'],
+    ['1120 SW 5th Ave, Portland, Oregon 97204', '1120 5TH AVE, PORTLAND, ME, 04101', '5TH||AVE', 'another state'],
+    ['100 Queen St W, Toronto, ON M5H 2N2', '100 QUEEN ST, TORONTO, OH, 43964', 'QUEEN||ST', 'another country'],
+    ['200 S Spring St, Los Angeles, NV 89101', ...SPRING, 'another state and ZIP code'],
+    ['200 S Spring St, Glendale, CA 91204', ...SPRING, 'another town and ZIP code'],
+    ['200 S Spring St, Los Angeles, CA 91402', ...SPRING, 'the same town, a ZIP code from another part of it'],
+    ['901 G St SE, Washington, DC 20003', '901 G ST NW, WASHINGTON, DC, 20001', 'G||ST||NW', 'SE for NW'],
+  ];
+  const wrong = [];
+  for (const [asked, said, parts, what] of WRONG) if ((await got(asked, real(said, parts))).error !== 'not_found') wrong.push(`${what}: ${asked} ← ${said}`);
+  ok(`the wrong place never has a pin, however near it is spelt (${WRONG.length} ways)`, !wrong.length, wrong.join(' | '));
+  ok('the right one among wrong ones is found', (await got('275 E Olive Ave, Burbank, CA 91502', real('275 E ORANGE GROVE AVE, BURBANK, CA, 91502', 'ORANGE GROVE||AVE|E', -118.1, 34.9), real(...OLIVE))).lat === 34.0516);
+  ok('a road whose whole name comes as one, US HWY 101, is still that road', M.sameAddress(real('4500 US HWY 101 N, SEASIDE, OR, 97138', 'US HWY 101||||N'), '4500 Highway 101 N, Seaside, OR 97138') && !M.sameAddress(real('4500 US HWY 26, SEASIDE, OR, 97138', 'US HWY 26'), '4500 Highway 101 N, Seaside, OR 97138'));
+
+  ok('a town that ends like a state is still that town: Rocky Mount isn’t in Montana', M.sameAddress(real('331 S FRANKLIN ST, ROCKY MOUNT, NC, 27804', 'FRANKLIN||ST|S'), '331 S Franklin St, Rocky Mount, NC') && !M.sameAddress(real('331 S FRANKLIN ST, ROCKY MOUNT, NC, 27804', 'FRANKLIN||ST|S'), '331 S Franklin St, Rocky Mount'));
+
+  // no ZIP code and no state: no answer could be trusted, so nothing is asked
+  let asks = 0;
+  const bare = async (address) => (await M.findAddress(address, async () => { asks++; return answer(real(...OLIVE)); }, 'US')).error;
+  ok('an address with no ZIP code and no state fits several places (there is a Main St in every state): it isn’t asked for', (await Promise.all(['275 E Olive Ave', '275 E Olive Ave, Burbank', '275 E Olive Ave, Rocky Mount'].map(bare))).every((x) => x === 'several') && asks === 0, String(asks));
+  ok('…and a postcode that isn’t a US one is an address it doesn’t know', (await bare('100 Queen St W, Toronto, Ontario M5H 2N2')) === 'not_found' && asks === 0, String(asks));
 }
 
 // ═══ D · the address guard, on every ask ═══

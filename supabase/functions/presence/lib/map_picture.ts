@@ -191,26 +191,87 @@ const spotOf = (lat: unknown, lon: unknown): Spot | null => {
   return Number.isFinite(at.lat) && Number.isFinite(at.lon) && Math.abs(at.lat) <= 85 && Math.abs(at.lon) <= 180 ? at : null;
 };
 
-interface CensusMatch { matchedAddress?: unknown; coordinates?: { x?: unknown; y?: unknown }; addressComponents?: { zip?: unknown; city?: unknown; state?: unknown; preDirection?: unknown; suffixDirection?: unknown } }
-const WAYS: Record<string, string> = { NORTH: 'N', SOUTH: 'S', EAST: 'E', WEST: 'W', NORTHEAST: 'NE', NORTHWEST: 'NW', SOUTHEAST: 'SE', SOUTHWEST: 'SW' };
-const wordsOf = (x: unknown) => String(x ?? '').toUpperCase().replace(/\./g, '').split(/[^A-Z0-9-]+/).filter(Boolean);
-const waysIn = (words: string[]) => words.map((w) => WAYS[w] || (/^(?:[NS][EW]?|[EW])$/.test(w) ? w : '')).filter(Boolean);
+interface CensusMatch { matchedAddress?: unknown; coordinates?: { x?: unknown; y?: unknown }; addressComponents?: { zip?: unknown; city?: unknown; state?: unknown; preDirection?: unknown; suffixDirection?: unknown; preType?: unknown; suffixType?: unknown; streetName?: unknown } }
+
+// ── Is what the lookup found the address that was asked for? ──
+// It answers with the nearest thing it knows and doesn't say so (asked of public buildings, Dec 21 and 22): 200 S Spring St
+// for 200 N Spring St, 300 metres off; 100 N Garfield Ave for 100 Garfield Pl; 1 Broadway Ln for 1 Broadway Plaza. It also
+// writes a street its own way: First as 1ST, Calle as CLL, MLK in full, 15 Kellogg Blvd W as 15 W KELLOGG BLVD. So both are
+// put in the same words and compared part by part. A pin on the wrong door is worse than none.
+const pairs = (list: string): Record<string, string> => Object.fromEntries(list.split(',').map((x) => x.split(':')));
+const SHORT = pairs('NORTH:N,SOUTH:S,EAST:E,WEST:W,NORTHEAST:NE,NORTHWEST:NW,SOUTHEAST:SE,SOUTHWEST:SW,'
+  + 'STREET:ST,STR:ST,AVENUE:AVE,AV:AVE,AVENIDA:AVE,BOULEVARD:BLVD,DRIVE:DR,ROAD:RD,LANE:LN,COURT:CT,PLACE:PL,PARKWAY:PKWY,PKY:PKWY,CIRCLE:CIR,TERRACE:TER,TERR:TER,'
+  + 'TRAIL:TRL,SQUARE:SQ,PLAZA:PLZ,ALLEY:ALY,EXPRESSWAY:EXPY,FREEWAY:FWY,TURNPIKE:TPKE,CROSSING:XING,CENTER:CTR,CENTRE:CTR,COVE:CV,GROVE:GRV,POINT:PT,RIDGE:RDG,CAUSEWAY:CSWY,CALLE:CLL,'
+  + 'HIGHWAY:HWY,ROUTE:HWY,RTE:HWY,RT:HWY,SR:HWY,CR:RD,SAINT:ST,MOUNT:MT,FORT:FT,'
+  + 'ONE:1,FIRST:1ST,SECOND:2ND,THIRD:3RD,FOURTH:4TH,FIFTH:5TH,SIXTH:6TH,SEVENTH:7TH,EIGHTH:8TH,NINTH:9TH,TENTH:10TH,ELEVENTH:11TH,TWELFTH:12TH');
+const KINDS = new Set('ST AVE BLVD DR RD LN CT PL PKWY CIR TER TRL SQ PLZ ALY EXPY FWY TPKE XING CTR CV GRV PT RDG CSWY CLL HWY WAY LOOP PIKE ROW WALK PATH RUN PASS VIA'.split(' '));
+const IN_FRONT = new Set('US STATE COUNTY CO I THE DE DEL'.split(' '));   // words before a street's name that the lookup may leave out
+const WAY = /^(?:[NS][EW]?|[EW])$/, UNIT = /^(?:SUITE|STE|UNIT|APT|APARTMENT|FL|FLOOR|RM|ROOM|BLDG|BUILDING|SPC|SPACE|LOT|NO|SHOP|STALL|BOOTH|LEVEL|LOWER|UPPER|REAR|PMB|\d+[A-Z]?|[A-Z])$/;
+const STATES = pairs('ALABAMA:AL,ALASKA:AK,ARIZONA:AZ,ARKANSAS:AR,CALIFORNIA:CA,CALIF:CA,COLORADO:CO,CONNECTICUT:CT,DELAWARE:DE,FLORIDA:FL,GEORGIA:GA,HAWAII:HI,IDAHO:ID,ILLINOIS:IL,INDIANA:IN,IOWA:IA,KANSAS:KS,KENTUCKY:KY,'
+  + 'LOUISIANA:LA,MAINE:ME,MARYLAND:MD,MASSACHUSETTS:MA,MICHIGAN:MI,MINNESOTA:MN,MISSISSIPPI:MS,MISSOURI:MO,MONTANA:MT,NEBRASKA:NE,NEVADA:NV,NEW HAMPSHIRE:NH,NEW JERSEY:NJ,NEW MEXICO:NM,NEW YORK:NY,N CAROLINA:NC,N DAKOTA:ND,'
+  + 'OHIO:OH,OKLAHOMA:OK,OREGON:OR,PENNSYLVANIA:PA,RHODE ISLAND:RI,S CAROLINA:SC,S DAKOTA:SD,TENNESSEE:TN,TEXAS:TX,UTAH:UT,VERMONT:VT,VIRGINIA:VA,WASHINGTON:WA,W VIRGINIA:WV,WISCONSIN:WI,WYOMING:WY,'
+  + 'DISTRICT OF COLUMBIA:DC,PUERTO RICO:PR,GUAM:GU,VIRGIN ISLANDS:VI,AMERICAN SAMOA:AS,NORTHERN MARIANA ISLANDS:MP');
+const CODES = new Set(Object.values(STATES));
+
+/** Words as the lookup writes them: capitals, no accents, dots or apostrophes, its own short forms. */
+const wordsOf = (x: unknown) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f.'’]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ')
+  .replace(/\b(?:DR )?(?:MARTIN LUTHER KING|M ?L ?K|M ?L KING)(?: JR)?\b/g, 'MLK').split(' ').filter(Boolean).map((w) => SHORT[w] || w);
+const digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
 const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
 
-/** Is what the lookup found the address that was asked for? It answers with the nearest thing it knows and doesn't
- *  say so: 200 S Spring St for 200 N Spring St, 300 metres off. The house number, the North or South, East or West
- *  of the street, and the state must not differ, nor the ZIP code and the town both. Pure. */
+/** The two letters of the state a line ends with, as they were typed: Rocky Mount isn't in Montana. */
+const codeAt = (line: string) => { const end = (line.split(/\s+/).pop() || '').replace(/\./g, '').toUpperCase(); return CODES.has(end) ? end : ''; };
+/** The state a line ends with, or '' when there is none that can be read. */
+function stateAt(line: string): string {
+  const w = wordsOf(line);
+  return codeAt(line) || [3, 2, 1].map((n) => STATES[w.slice(-n).join(' ')]).find(Boolean) || '';
+}
+/** What the address says of its town, its state and its ZIP code; a town may be any part after the street. */
+function whereIn(address: string): { towns: string[]; state: string; zip: string } {
+  const zip = zipOf(address), parts = address.replace(/\s*\b\d{5}(?:-\d{4})?$/, '').split(',').map((x) => x.trim()).filter(Boolean);
+  const state = parts.length > 1 ? stateAt(parts[parts.length - 1]) : '';
+  const town = (x: string) => wordsOf(codeAt(x) ? x.replace(/\S+$/, '') : x).join('');
+  return { towns: parts.slice(1).map(town), state, zip };
+}
+
+/** Do the words after a house number, as asked, name the street the lookup answered with? Its name must be the same, and
+ *  its kind (Street, Avenue) and its North or South when both have one. A suite, or a building's name, may come after. */
+function onStreet(w: string[], c: NonNullable<CensusMatch['addressComponents']>): boolean {
+  const front = wordsOf(c.preType), its = wordsOf(c.streetName), road = its.findIndex((x) => !KINDS.has(x) && !IN_FRONT.has(x));
+  if (road > 0 && /^\d/.test(its[road])) front.push(...its.splice(0, road));   // US Hwy 101, given whole as the name
+  const name = its.filter((x, i) => i || x !== 'THE').join(''), kind = wordsOf(c.suffixType).pop() || front[front.length - 1] || '';
+  const ways: string[] = [];
+  for (let i = 0; name && i < w.length; i++) {
+    let j = i, said = '';
+    while (j < w.length && said.length < name.length) said += w[j++];
+    if (said === name) {
+      const asked = KINDS.has(w[j]) ? w[j++] : i && KINDS.has(w[i - 1]) ? w[i - 1] : '';   // Olive Ave, or Highway 101
+      if (asked && KINDS.has(kind) && asked !== kind) return false;
+      if (WAY.test(w[j] || '')) ways.push(w[j++]);
+      if (w[j] && (KINDS.has(w[j]) || (!asked && !UNIT.test(w[j])))) return false;   // Olive Grove Ave isn't Olive
+      return !ways.length || [...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)].every((x) => ways.includes(x));
+    }
+    if (WAY.test(w[i])) ways.push(w[i]);
+    else if (!KINDS.has(w[i]) && !IN_FRONT.has(w[i]) && !front.includes(w[i])) return false;
+  }
+  return false;
+}
+
+/** Is it the same address: the house number, the street, and the place? The ZIP code settles the place. With another ZIP
+ *  code, or none typed, the town and the state must both be the same; and a ZIP code from another part of the state (its
+ *  first three numbers) is another place: big towns have the same street twice. Pure. */
 export function sameAddress(m: CensusMatch, address: string): boolean {
-  const parts = address.split(','), c = m?.addressComponents || {}, digits = (w: string) => w.replace(/\D/g, '');
-  const street = wordsOf((parts.length > 2 ? parts.slice(0, -2) : parts.slice(0, 1)).join(' '));
-  const numbers = street.map(digits).filter(Boolean), number = digits(wordsOf(m?.matchedAddress)[0] || '');
-  if (number && numbers.length && !numbers.includes(number)) return false;
-  const asked = waysIn(street);
-  if (asked.length && waysIn([...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)]).some((w) => !asked.includes(w))) return false;
-  const state = parts.length > 1 ? wordsOf(parts[parts.length - 1]).find((w) => /^[A-Z]{2}$/.test(w)) : '';
-  if (state && c.state && String(c.state).toUpperCase() !== state) return false;
-  const zip = zipOf(address), town = parts.length > 2 ? wordsOf(parts[parts.length - 2]).join(' ') : '';
-  return !zip || !c.zip || String(c.zip) === zip || !town || wordsOf(c.city).join(' ') === town;
+  const c = m?.addressComponents || {}, number = digits(String(m?.matchedAddress ?? '').trim().split(/\s/)[0]);
+  // a range (123-125 E Olive Ave) is answered with either end; 41-17 Main St is one house in Queens
+  const isIt = (x: string) => { const [a, b] = x.split('-').map(digits); return !!number && (digits(x) === number || (!!b && a.length === b.length && +a <= +number && +number <= +b)); };
+  const street = address.split(',').some((line) => {
+    const said = line.toUpperCase().replace(/(\d)\s*[-–—]\s*(?=\d)/g, '$1-').replace(/\bONE\b/, '1').split(/\s+/).filter(Boolean);
+    return said.some((x, i) => /\d/.test(x) && isIt(x) && onStreet(wordsOf(said.slice(i + 1).join(' ').replace(/^\d\/\d /, '')), c));
+  });
+  if (!street) return false;
+  const { towns, state, zip } = whereIn(address), theirs = String(c.zip || ''), town = wordsOf(c.city).join('');
+  if (zip && zip === theirs) return true;
+  return !!state && state === String(c.state || '').toUpperCase() && !!town && towns.includes(town) && (!zip || zip.slice(0, 3) === theirs.slice(0, 3));
 }
 
 /** The Census lookup's answer. An address with no East or West in it, where the street has both, comes back
@@ -218,7 +279,7 @@ export function sameAddress(m: CensusMatch, address: string): boolean {
  *  unless the ZIP code settles it. */
 function censusSpot(answer: { result?: { addressMatches?: unknown } } | null, address: string): Spot | { error: string } {
   const matches = answer?.result?.addressMatches as CensusMatch[] | undefined;
-  if (!Array.isArray(matches)) return { error: 'lookup_failed' };
+  if (!Array.isArray(matches) || matches.some((m) => !m?.matchedAddress || !m.addressComponents)) return { error: 'lookup_failed' };
   const all = matches.filter((m) => sameAddress(m, address)), zip = zipOf(address);
   if (!all.length) return { error: 'not_found' };
   const inZip = all.filter((m) => zip && String(m?.addressComponents?.zip || '') === zip);
@@ -239,8 +300,11 @@ export async function findAddress(address: string, fetcher: typeof fetch = guard
   // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there. None named is the US (lib/serializer.ts)
   const cc = String(country || 'US').trim().toUpperCase(), census = CENSUS_KNOWS.test(cc);
   const ask = census
-    ? `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&format=json`
+    ? `https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=${encodeURIComponent(q.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))}&benchmark=Public_AR_Current&format=json`
     : `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${/^[A-Z]{2}$/.test(cc) ? `&countrycodes=${cc.toLowerCase()}` : ''}&q=${encodeURIComponent(q)}`;
+  // With no ZIP code and no state in it, no answer could be trusted (there is a Main St in every state), so it isn't asked for:
+  // several places fit. Something typed there that isn't a US one (Ontario M5H 2N2) is an address it doesn't know.
+  if (census && !whereIn(q).zip && !whereIn(q).state) return { error: /,[^,]*\d[^,]*$/.test(q) ? 'not_found' : 'several' };
   try {
     const r = await fetcher(ask, { headers: { 'User-Agent': census ? WHO : UA, Accept: 'application/json' }, signal: AbortSignal.timeout(LIMIT_MS) });
     if (!r.ok) {
