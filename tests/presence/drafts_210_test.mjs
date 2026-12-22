@@ -295,6 +295,10 @@ for (const [kind, words, anas] of [
   start({ presence_deals: [deal(DA, CA), deal(DB, CA, { stage: 'proposal' })], presence_proposals: [proposal(PB, DB, { expires_at: day(1) })] });
   const note = await press('proposal'); moveTo(day(1, 20)); const later = left(await list(), 'invoice')?.why || '';
   ok('B37d …and a note about a proposal that has run out since', note.status === 200 && /^They had an email from you about something else on November 20\. This can go from November 22\./.test(later), JSON.stringify([note.status, note.message, later]));
+  // the last day an enquiry can be drafted is its 60th. The day after, it's too old to draft, and its email still counts
+  start({ presence_deals: [deal(DA, CA, { stage: 'lost', created_at: day(-200), updated_at: day(-100) }), deal(DB, CB, { stage: 'proposal' })], presence_form_submissions: [enquiry(EL, 'Ana Ruiz', 'ana@juniper.example', { created_at: day(-60, 9), status: 'replied', fields: { __studio_replies: [{ body: 'x', at: day(-10) }] } })], presence_invoices: [invoice(IA, DA, { due_date: ymd(-1) })] });
+  const old = await press('enquiry'); moveTo(day(1)); const after = left(await list(), 'invoice')?.why || '';
+  ok('B37e …and one about an enquiry on the last day it could go', old.status === 200 && /^They had an email from you about something else on November 20\./.test(after), JSON.stringify([old.status, old.message || old.error, after]));
 }
 // the other way round: a draft sent, then every switch turned on
 for (const kind of ['invoice', 'proposal', 'enquiry']) {

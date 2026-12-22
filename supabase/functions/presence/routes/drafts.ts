@@ -346,8 +346,8 @@ function whose(b: Book, email: string, filing: Row | undefined): Map<string, Row
 const ENQUIRY_COLS = 'id,form_kind,name,email,message,status,spam,created_at,fields';
 async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
   const site = `site_id=eq.${siteId}`, S = `presence_form_submissions?${site}`;
-  // one day either side: the rule counts the studio's own days, the read counts hours
-  const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + 1))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
+  // days either side: the rule counts the studio's own days, the read counts hours, and one followed up on its last day is read on
+  const [c, lately] = await Promise.all([ctx, readAll<Row>(`${S}&spam=is.false&status=in.(new,read,replied)&created_at=gte.${encodeURIComponent(isoAgo(nowMs, QUIET_WROTE_DAYS + JUST_OVER_DAYS))}&created_at=lte.${encodeURIComponent(isoAgo(nowMs, 1))}&select=${ENQUIRY_COLS}`, { order: 'created_at.asc', what: 'enquiries' })]);
   const { day } = c, answered = (e: Row) => { const w = lastWord(e as never); return !!w?.ours && w.at > nowMs - JUST_OVER_DAYS * DAY_MS; };
   const quiet = lately.rows.filter((e) => !enquiryState(e as never, day) || answered(e));
   if (!quiet.length) return [];
