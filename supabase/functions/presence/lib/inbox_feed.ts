@@ -401,9 +401,12 @@ export function invoiceIdOfPeriod(period: string): string {
 export function noticeHeadline(n: { period?: unknown; headline?: unknown; body?: unknown } | null | undefined): string {
   const own = String(n?.headline ?? '').replace(/^Agreement signed — ready to convert /, 'Agreement signed — ready to start building ');
   const due = /^invremind:[^:]+:draft:(\d{4}-\d{2}-\d{2})$/.exec(String(n?.period ?? ''));
+  // one raised before Dec 21 named the invoice first, and the row cut off before the amount
+  const first = due ? /^Send your invoice: (.+), (\$[\d,]+(?:\.\d{2})?), written but not sent yet(?:, due (.+))?$/.exec(own) : null;
+  if (first) { const w = notSentWords({ amount: first[2], name: first[1], due: first[3] || null }); return w.charAt(0).toUpperCase() + w.slice(1); }
   const was = due && own.endsWith(' Send it?') ? /^(.+) \((\$[\d,]+(?:\.\d{2})?)\) was never sent/.exec(String(n?.body ?? '')) : null;
   if (!due || !was) return own;
-  const words = notSentWords({ amount: was[2].replace(/\.00$/, ''), name: /^(an )?invoice$/i.test(was[1]) ? null : was[1], due: shortDate(due[1]) });
+  const words = notSentWords({ amount: was[2].replace(/\.00$/, ''), name: was[1], due: shortDate(due[1]) });
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 /** The invoice ids that the reminder notices in `rows` point at (UUIDs only). */

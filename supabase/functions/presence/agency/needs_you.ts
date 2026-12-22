@@ -108,6 +108,8 @@ export interface NeedsInput {
   approvalTitles?: Record<string, string>;
   /** builder 806 (round ten): each open deal's next job that is the studio's move (lib/next_step.ts, the rule the
    *  client's page shows; routes.ts keeps the ones on something that happened). Absent when it couldn't be read. */
+  /** sales item 374: retainers that bill less than the plans they accepted */
+  plansShort?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; client_id?: string | null; site_id?: string | null; key: string; agreed: string; bills: string; status: string; at?: string | null }>;
   nextJobs?: Array<{ deal_id: string; deal_title?: string | null; contact_name?: string | null; key: string; title: string; verb: string; href: string; at?: string | null }>;
   /** review of PR 719, S7: false for a Home that doesn't read the studio's book (builder 783c reach website or none): no
    *  to-dos, money or deals were read, so an empty list never says they are all done */
@@ -218,6 +220,7 @@ const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' 
 
 /** Builder 812: a clean approval the studio hasn't seen stays on the list this many days at most. */
 export const APPROVAL_NEW_DAYS = 14;
+type OwnMessage = NonNullable<NonNullable<NeedsInput['own']>['messages']>[number];
 /** Builder 805 + 812: what the client sent since the studio's last word, in a few words after their name:
  *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Builder 837: a file
  *  goes by its name, "sent you a message and “menu.pdf”"; past two, the newest two and how many more. Pure. */
@@ -316,7 +319,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const siteId = siteFor(v.customer_site_id, v.customer_client_id);
     push({ key: `unsent:${v.id}`, kind: 'unsent', site_id: siteId, client_id: v.customer_client_id || (siteId ? clientOfSite.get(siteId) || null : null),
       name: nameOf(siteId, v.customer_client_id, String(v.contact_name || v.deal || '').trim() || 'A customer'),
-      what: notSentWords({ amount: money(v.amount_cents), due: v.due_date ? shortDate(v.due_date) : null }),   // builder 818: with its due day, as the Inbox says it
+      what: notSentWords({ amount: money(v.amount_cents), name: v.title, due: v.due_date ? shortDate(v.due_date) : null }),   // builder 818: with its name and due day, as the Inbox says it
       when: v.created_at ? `Written ${shortDate(v.created_at)}` : '',
       verb: 'Send', href: v.deal_id ? `/crm.html?deal=${encodeURIComponent(String(v.deal_id))}&tab=billing` : '/invoices.html',
       at: v.created_at || null, since: v.created_at || null });
@@ -406,13 +409,35 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // builder 837: a client's projects share one row (the key below), so a file opens from it only when nothing waits on another project
   const threadOf = (m: { thread_key?: string | null; client_id?: string | null; project?: string | null }) => String(m.thread_key || m.client_id || m.project || '');
   const waitingOn = new Map<string, number>();
+  // builder 847: and so does the line. It worded the newest project's only, though the Inbox adds them all up.
+  const allOf = new Map<string, { asks: NonNullable<OwnMessage['asks']>; approved: Array<{ approval_id?: string; at?: string }>; first: OwnMessage }>();
+  const newestFirst = (a: { at?: string }, b: { at?: string }) => (Date.parse(String(b.at || '')) || 0) - (Date.parse(String(a.at || '')) || 0);
+  const approvedNewOf = (m: OwnMessage) => {
+    const seenMs = m.seen_at ? Date.parse(String(m.seen_at)) : NaN;   // review N1: moments compared as moments (+00:00 and Z alike)
+    return (m.asks?.decisions || []).filter((d) => { const t = Date.parse(String(d?.at || '')); return !!d && d.decision === 'approved' && Number.isFinite(t) && (!Number.isFinite(seenMs) || t > seenMs) && t >= nowMs - APPROVAL_NEW_DAYS * 86_400_000; });
+  };
+  for (const m of (i.own?.messages || [])) {
+    if (String(m.type || '') !== 'message' || !m.asks || typeof m.asks !== 'object') continue;
+    const waits = m.tier === 'needs_you', approved = approvedNewOf(m), a = m.asks;
+    if (!waits && !approved.length) continue;
+    const g = allOf.get(threadOf(m)) || { asks: { messages: 0, files: 0, waiting: 0, decisions: [], sent_files: [] }, approved: [], first: m };
+    if (waits) {
+      g.asks.messages = (Number(g.asks.messages) || 0) + (Number(a.messages) || 0); g.asks.files = (Number(g.asks.files) || 0) + (Number(a.files) || 0); g.asks.waiting = (Number(g.asks.waiting) || 0) + (Number(a.waiting) || 0);
+      g.asks.sent_files = [...(g.asks.sent_files || []), ...(a.sent_files || [])];
+      g.asks.decisions = [...(g.asks.decisions || []), ...(a.decisions || [])].sort(newestFirst);
+      if (String(a.newest || '') > String(g.asks.newest || '')) g.asks.newest = a.newest;
+      if (g.first.tier !== 'needs_you') g.first = m;   // the row is the one that waits for a reply
+    }
+    g.approved = [...g.approved, ...approved].sort(newestFirst);
+    allOf.set(threadOf(m), g);
+  }
   for (const m of (i.own?.messages || [])) if (String(m.type || '') === 'message' && m.tier === 'needs_you') waitingOn.set(threadOf(m), (waitingOn.get(threadOf(m)) || 0) + 1);
   for (const m of (i.own?.messages || [])) {
     if (String(m.type || '') !== 'message') continue;
-    const asks = m.asks && typeof m.asks === 'object' ? m.asks : null;
-    const seenAt = String(m.seen_at || '');
-    const seenMs = seenAt ? Date.parse(seenAt) : NaN;   // review N1: moments compared as moments (+00:00 and Z alike)
-    const approvedNew = (asks?.decisions || []).filter((d) => { const t = Date.parse(String(d?.at || '')); return !!d && d.decision === 'approved' && Number.isFinite(t) && (!Number.isFinite(seenMs) || t > seenMs) && t >= nowMs - APPROVAL_NEW_DAYS * 86_400_000; });
+    const all = m.asks && typeof m.asks === 'object' ? allOf.get(threadOf(m)) : undefined;
+    if (all && all.first !== m) continue;   // builder 847: one row a client, worded from every project
+    const asks = all ? all.asks : null;
+    const approvedNew = all ? all.approved : [];
     const replyWaits = m.tier === 'needs_you';
     if (!replyWaits && !approvedNew.length) continue;
     const tk = threadOf(m);
@@ -499,6 +524,17 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       what: String(j.title || '').replace(/^\w/, (c) => c.toLowerCase()),
       when: [who ? title : '', plan !== undefined && j.key.startsWith('agreement:') ? `Set up the ${plan ? plan + ' ' : ''}retainer too` : ''].filter(Boolean).join(' · '),
       verb: String(j.verb || 'Open'), href: String(j.href || `/crm.html?deal=${encodeURIComponent(j.deal_id)}`), since: j.at || null });
+  }
+  // sales item 374: a plan accepted while a retainer runs is never billed by itself. The deal says what to do about it;
+  // keyed on the figures, so a snoozed row comes back when either changes
+  for (const p of i.plansShort || []) {
+    if (!p || !p.deal_id || (p.site_id && archivedSites.has(p.site_id))) continue;
+    const siteId = siteFor(p.site_id, p.client_id), title = String(p.deal_title || '').trim() || 'A deal';
+    const name = nameOf(siteId, p.client_id, String(p.contact_name || '').trim() || title);
+    push({ key: `planshort:${p.deal_id}:${p.key}`, kind: 'deal', site_id: siteId, client_id: p.client_id || null, name,
+      what: `agreed to ${p.agreed}, and the retainer bills ${p.bills}`, when: name === title ? 'Change the amount on their deal' : title,
+      verb: p.status === 'active' || p.status === 'trialing' ? 'Change it' : 'Open deal',
+      href: `/pipeline.html?deal=${encodeURIComponent(p.deal_id)}&dtab=billing`, since: p.at || null });
   }
   for (const n of ownNotices(i)) {
     const kind = String(n.kind || ''); const p = String(n.period || ''); const head = String(n.headline || '').trim();

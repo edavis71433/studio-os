@@ -155,7 +155,7 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
       && /\nDavis Digital Studio +\[Client Name \/ Title\]/.test(dds));
   }
   ok('an empty agreement form prefers their accepted proposal, then a SAVED template, then the CHOSEN package’s agreement (sales item 277)',
-    /api\('\/sales\/templates\?with_body=contract'\)/.test(pipe) && /bodyEl\.value=fillDocPlaceholders\(withParts\(bodyOf\(PKG\)\),vals\)/.test(pipe) && /let PKG=ACC\?'accepted':DDS_PACKAGE_KEYS\[0\]/.test(pipe));
+    /api\('\/sales\/templates\?with_body=contract'\)/.test(pipe) && /bodyEl\.value=fillDocPlaceholders\(W\.withParts\(W\.bodyOf\(PKG\)\),vals\)/.test(pipe) && /let PKG=ACC\?'accepted':DDS_PACKAGE_KEYS\[0\]/.test(pipe));
   ok('the unreachable starterAgreement’s dead branch is gone', !/starterAgreement/.test(pipe));
   ok('the stale DDS-Contract-Custom-Package-SAMPLE.docx is gone from the repo root', (() => {
     try { Deno.statSync(new URL('../../DDS-Contract-Custom-Package-SAMPLE.docx', import.meta.url)); return false; } catch { return true; }

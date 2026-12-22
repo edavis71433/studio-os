@@ -1860,7 +1860,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
 // up on the deal are all made unsent, and nothing ever sent them: no email on the
 // date, no reminder (reminders skip an invoice with no link) and no word to the
 // studio until it read Overdue. Three days before such an invoice's date the studio
-// gets one line: "Send your invoice: Part 2 of 3, $1,000, written but not sent yet, due Nov 20".
+// gets one line: "Send your invoice: $1,000, Part 2 of 3, written but not sent yet, due Nov 20".
 // The line is keyed by the invoice and its date, so it is raised once; sending or
 // voiding the invoice takes its reminder prefix down like every other invoice line.
 export const DRAFT_NUDGE_DAYS = 3;
@@ -1881,8 +1881,7 @@ export function draftDueDay(dueYmd: string, localYmd: string): string {
 export const draftNudgePeriod = (invoiceId: string, dueYmd: string): string => `invremind:${invoiceId}:draft:${dueYmd}`;
 /** What the studio reads: the sentence Home and Plan my week use for it (builder item 818). Pure. */
 export function draftNudgeCopy(title: string, amount: string, dueYmd: string, localYmd: string): { headline: string; body: string } {
-  const own = (title || '').trim();
-  const words = notSentWords({ amount, name: /^invoice$/i.test(own) ? null : own || null, due: draftDueDay(dueYmd, localYmd) });   // a plain "Invoice" names nothing
+  const words = notSentWords({ amount, name: title, due: draftDueDay(dueYmd, localYmd) });
   return {
     headline: words.charAt(0).toUpperCase() + words.slice(1),
     body: 'It has no pay link yet and the client hasn’t seen it. Open the deal and press Send on it, or void it if it isn’t needed.',

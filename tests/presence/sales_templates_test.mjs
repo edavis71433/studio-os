@@ -15,7 +15,7 @@ ok('routes: GET/POST /sales/templates + DELETE /sales/templates/:id', /route ===
 ok('templates: list is site-scoped', /presence_sales_templates\?site_id=eq\.\$\{site\.id\}&deleted_at=is\.null/.test(sales));
 ok('save-from: an existing proposal or contract can become the template (site-scoped load)', /from_proposal_id[\s\S]*?presence_proposals\?id=eq\.\$\{b\.from_proposal_id\}&site_id=eq\.\$\{site\.id\}/.test(sales) && /from_contract_id[\s\S]*?presence_contracts\?id=eq\.\$\{b\.from_contract_id\}&site_id=eq\.\$\{site\.id\}/.test(sales));
 ok('use: proposal create accepts template_id (site+kind-scoped lookup)', /loadTemplate\(site\.id, String\(b\.template_id\), 'proposal'\)/.test(sales));
-ok('use: contract create accepts template_id + fills placeholders from the deal', /loadTemplate\(site\.id, String\(b\.template_id\), 'contract'\)/.test(sales) && /fillPlaceholders\(site\.id, deal, String\(t\.body \|\| ''\)\)/.test(sales));
+ok('use: contract create accepts template_id + fills placeholders from the deal', /loadTemplate\(site\.id, String\(b\.template_id\), 'contract'\)/.test(sales) && /fillPlaceholders\(site\.id, deal, String\(t\.body \|\| ''\), covers\)/.test(sales));
 // Substitution moved into the PURE lib/doc_placeholders.ts (unit-tested there,
 // incl. what every token degrades to when the deal lacks the data). sales.ts now
 // does the two site-scoped reads and delegates — so assert the seam, not a copy

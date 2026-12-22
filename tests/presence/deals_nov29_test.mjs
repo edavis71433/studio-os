@@ -156,7 +156,7 @@ corrected({ presence_contracts: [{ id: CON2, site_id: SITE, deal_id: DEAL, propo
 corrected({ presence_invoices: [{ id: DEP, site_id: SITE, deal_id: DEAL, title: 'Deposit', amount_cents: 150000, currency: 'usd', purpose: 'deposit', status: 'open', stripe_url: 'https://pay.example.test/old', first_sent_at: ago(10), deleted_at: null, created_at: ago(10) }] });
 {
   const view = await res(await SALES.handleSalesDeal(req('GET', `/sales/deals/${DEAL}`), site, owner, DEAL, cors));
-  eq('228: a kept deposit goes as it is, and the read names both amounts for the question', view.body?.data?.deposit_next, { contract_id: CON2, mint: false, open: { id: DEP, amount_cents: 150000 }, new_cents: 200000 });
+  eq('228: a kept deposit goes as it is, and the read names both amounts for the question', view.body?.data?.deposit_next, { contract_id: CON2, mint: false, open: { id: DEP, amount_cents: 150000 }, new_cents: 200000, fresh_after_void: true });
   const r = await res(await SALES.handleSalesContractSend(req('POST', `/sales/contracts/${CON2}/send`), site, owner, CON2, cors));
   ok('228: …and the send makes no second one', r.status === 200 && r.body?.deposit?.minted === false && T('presence_invoices').length === 1);
 }

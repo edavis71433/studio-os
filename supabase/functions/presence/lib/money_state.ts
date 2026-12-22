@@ -98,10 +98,12 @@ export function invoiceNotSent(i: { status?: unknown; stripe_url?: unknown; firs
 }
 /** Builder item 818: the one sentence about such an invoice, on Home, Plan my week, the bell and the Inbox. Home
  *  said "send your invoice: $2,600, written but not sent yet", Plan my week "an invoice to send" and the Inbox
- *  "Week of Dec 7 to 11 is due Wednesday. Send it?". `name` is the invoice's own title, for a place that doesn't
- *  say whose it is; `due` is its date in words ("Dec 23"), so the sentence stays true on a later day. Pure. */
+ *  "Week of Dec 7 to 11 is due Wednesday. Send it?". `name` is the invoice's own title; a plain "Invoice" names
+ *  nothing. The amount comes first, so a row that cuts the sentence short still shows it. `due` is its date in words
+ *  ("Dec 23"), so the sentence stays true on a later day. Pure. */
 export function notSentWords(v: { amount: string; name?: string | null; due?: string | null }): string {
-  return `send your invoice: ${v.name ? v.name + ', ' : ''}${v.amount}, written but not sent yet${v.due ? `, due ${v.due}` : ''}`;
+  const name = String(v.name ?? '').trim();
+  return `send your invoice: ${v.amount}${name && !/^(an )?invoice$/i.test(name) ? `, ${name}` : ''}, written but not sent yet${v.due ? `, due ${v.due}` : ''}`;
 }
 /** Sales item 234: what the part payments recorded toward each invoice came to, by the invoice's id,
  *  from a list holding both (a part payment is a paid row whose payment_for names its invoice). The
