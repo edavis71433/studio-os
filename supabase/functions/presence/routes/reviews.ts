@@ -40,7 +40,9 @@ import { linkStudioOf, type LinkStudio } from './studio_brand.ts';   // builder 
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { validateReviewInput, cleanOwnerReply, aggregateApproved, aggregateText, starString } from '../lib/reviews.ts';
+import { validateReviewInput, cleanOwnerReply, aggregateApproved, aggregateText, starString, shapeReviewsForDisplay, wallsOn, type DisplayReview, type ReviewRow } from '../lib/reviews.ts';
+import { linkedRefIds } from '../lib/linked_sections.ts';
+import { publishedOnce } from '../lib/site_live.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { scopeOf } from '../../_shared/email_scope.ts';   // builder item 638: the business's own unsubscribe list
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
@@ -300,16 +302,48 @@ async function recentlyPaidContacts(siteId: string): Promise<Array<{ contact_id:
   } catch { return []; }
 }
 
+// ── Builder item 915: where an approved review shows ──
+// It shows where a page has a Reviews wall, from the next publish on. The page said "Showing on your site" of every one.
+// Now it is told which pages have the wall, in the draft (`on`) and on the live site (`live_on`), and which reviews a
+// visitor reads there. Null when that can't be told, or the website is hosted elsewhere: the page then claims nothing.
+async function whereTheyShow(site: SiteRow): Promise<{ wall: { on: string[]; live_on: string[]; max: number; published: boolean }; held: Map<string, DisplayReview> } | null> {
+  if (site.edition === 'monitor') return null;
+  const published = publishedOnce(site);
+  const [draftQ, sentQ] = await Promise.all([
+    svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`),
+    published ? svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id&order=created_at.desc&limit=1`) : null,
+  ]);
+  if (!draftQ.ok || (sentQ && !sentQ.ok)) return null;
+  const draft = rows(draftQ)[0] || {}, kept = sentQ ? rows(sentQ)[0]?.snapshot_id : null;
+  const links = [...new Set([draft.blocks, ...(Array.isArray(draft.pages) ? draft.pages : []).map((p: any) => p?.blocks)].flatMap(linkedRefIds))];
+  const [savedQ, liveQ] = await Promise.all([
+    links.length ? svc(`presence_content_library?site_id=eq.${site.id}&id=in.(${links.join(',')})&select=id,payload`) : null,
+    kept ? svc(`presence_snapshots?id=eq.${kept}&site_id=eq.${site.id}&select=content&limit=1`) : null,
+  ]);
+  if ((savedQ && !savedQ.ok) || (liveQ && !liveQ.ok)) return null;
+  const saved = new Map(savedQ ? rows(savedQ).map((x) => [String(x.id), x.payload]) : []);
+  const now = wallsOn(draft.blocks, draft.pages, (id) => saved.get(id)), s = (liveQ && rows(liveQ)[0]?.content?.settings) || {}, live = wallsOn(s.blocks, s.pages);
+  return { wall: { on: now.on, live_on: live.on, max: now.max, published }, held: new Map(live.reviews.map((x) => [saysOf(x), x])) };
+}
+/** A review as a visitor reads it, without its day: one hidden and approved again is the same review. */
+const saysOf = (x: DisplayReview): string => JSON.stringify([x.author, x.rating, x.body]);
+/** What the live site has of it: that it is there, and the reply under it. Nothing for one that isn't. */
+function onTheSite(x: ReviewRow, held: Map<string, DisplayReview> | undefined): { on_site?: true; site_reply?: string } {
+  const [shown] = held?.size ? shapeReviewsForDisplay([{ ...x, status: 'approved' }], 1) : [], there = shown && held!.get(saysOf(shown));
+  return there ? { on_site: true, site_reply: there.reply || '' } : {};
+}
+
 /** The moderation queue: pending first (what needs the owner), then approved + hidden,
  *  plus the HONEST aggregate over approved rows (mirrors what the site displays). */
 export async function handleReviewsList(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const u = new URL(req.url);
   const filter = u.searchParams.get('status');   // optional: pending|approved|hidden
   const scope = (filter === 'pending' || filter === 'approved' || filter === 'hidden') ? `&status=eq.${filter}` : '';
-  const [r, google, recentlyPaid] = await Promise.all([
+  const [r, google, recentlyPaid, places] = await Promise.all([
     svc(`presence_reviews?site_id=eq.${site.id}${scope}&select=id,reviewer_name,reviewer_email,rating,body,status,owner_reply,source,created_at,approved_at&order=created_at.desc&limit=300`),
     googleReviewFacts(site.id),
     recentlyPaidContacts(site.id),
+    whereTheyShow(site).catch(() => null),
   ]);
   if (!r.ok) return unavailable(cors);
   const all = rows(r);
@@ -335,7 +369,8 @@ export async function handleReviewsList(req: Request, site: SiteRow, cors: Recor
     }
   }
   return json({ data: {
-    reviews: all,
+    reviews: all.map((x) => ({ ...x, ...onTheSite(x, places?.held) })),
+    wall: places?.wall ?? null,
     counts,
     more,
     aggregate: agg,

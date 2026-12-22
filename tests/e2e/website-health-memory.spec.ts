@@ -23,10 +23,10 @@ const MEMORY = {
   then: { day: day(28), n: 5 },
   since: { day: day(7),
     fixed: [{ type: 'links.internal_broken', title: 'Links to pages that aren’t there', n: 1, resources: ['/team/'] }, { type: 'seo.description_missing', title: 'Pages without a search description', n: 1, resources: ['/about/'] }],
-    added: [{ type: 'performance.image_oversized', title: 'Photos bigger than they need to be', n: 1, resources: ['hero.jpg'] }] },
+    added: [{ type: 'performance.image_oversized', title: 'Photos that are heavy to load', n: 1, resources: ['/ “The front window”'] }] },
   headings: [],
   issues: [
-    { type: 'performance.image_oversized', title: 'Photos bigger than they need to be', severity: 'warning', heading: 'speed', n: 1, resources: ['hero.jpg'], human: 'A photo is 4 MB.', next_action: 'Replace with a smaller photograph.' },
+    { type: 'performance.image_oversized', title: 'Photos that are heavy to load', severity: 'warning', heading: 'speed', n: 1, resources: ['/ “The front window”'], human: 'A photo on / is 812 KB when a visitor opens the page.', next_action: 'In the website editor, crop it shorter or choose another photo.' },
     { type: 'seo.description_missing', title: 'Pages without a search description', severity: 'warning', heading: 'google', n: 3, resources: ['/', '/listings/', '/sell/'], human: 'No description.', next_action: 'Write a one-sentence description for this page.' },
   ],
 };
@@ -70,7 +70,7 @@ test.describe('Website health with a memory (builder list item 183)', () => {
     await expect(since.locator('.k.fixed')).toHaveText('2 FIXED');
     await expect(since.locator('.k.new')).toHaveText('1 NEW');
     await expect(since).toContainText('✓ Links to pages that aren’t there · /team/');
-    await expect(since).toContainText('! Photos bigger than they need to be · hero.jpg');
+    await expect(since).toContainText('! Photos that are heavy to load · / “The front window”');
     expect(errors).toEqual([]);
   });
 

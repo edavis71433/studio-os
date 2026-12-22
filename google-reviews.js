@@ -17,6 +17,11 @@
 
   function mount(host, deps) {
     var api = deps.api, toast = deps.toast, nice = deps.nice;
+    // builder item 915: a tick shows nothing while no page has the wall, or before it is published
+    function ticked() {
+      var w = deps.wall;
+      return w && !w.on.length ? 'Ticked. It shows once a page has a Reviews wall' : w && !w.published ? 'Ticked. It shows once your site is published' : w && !w.live_on.length ? 'Ticked. It shows after your next publish' : 'Shown on your reviews wall, marked From Google';
+    }
     host.innerHTML = '';
     var note = el('p', 'hint grv-note', 'Tick a review to show it on your website’s reviews wall, marked From Google. The first one needs a publish; after that, ticks show on your live site within minutes. A reply you send here is public on Google, under the review.');
     note.style.cssText = 'margin:12px 0 8px;font-size:12.5px';
@@ -60,7 +65,7 @@
           var want = cb.checked; cb.disabled = true;
           api('POST', '/reviews/google/' + encodeURIComponent(r.id) + '/show', { show: want }).then(function () {
             r.shown = want; state.shownCount += want ? 1 : -1;
-            toast(want ? 'Shown on your reviews wall, marked From Google' : 'Taken off your reviews wall');
+            toast(want ? ticked() : 'Taken off your reviews wall');
           }, function (err) { cb.checked = !want; toast(nice(err), true); }).then(function () { cb.disabled = false; });
         });
         acts.appendChild(lab);

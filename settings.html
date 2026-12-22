@@ -1131,7 +1131,7 @@ const CARDS = [
   // builder item 427 (Nov 22): the parts on this page first, in the order the page shows them, then
   // the rows that open another page; each with its own picture (IC)
   // builder item 202: a business owner who isn't a studio reads "Business profile"; a studio keeps "Studio profile"
-  { key: 'studio', href: '#studio', title: 'Business profile', agencyTitle: 'Studio profile', desc: 'Name, email, phone, where you work from, and the kind of business — it drives the nudges on Today.', words: 'name email phone address location business industry kind studio profile',
+  { key: 'studio', href: '#studio', title: 'Business profile', agencyTitle: 'Studio profile', desc: 'Name, email, phone, where you work from, and the kind of business — it drives the nudges on Today.', words: 'name email phone mailing address location business industry kind studio profile',
     scopedTitle: (who) => possessive(who) + ' profile', scopedDesc: 'Their name, email, phone, where they work from, and the kind of business — it drives their nudges.' },
   // the studio's own switches — never a client's (the invoices and deals are the studio's book)
   // Bold redesign (Nov 2026): the deal stages are a section of their own (the studio's book, like Automations)
@@ -1707,8 +1707,8 @@ async function loadStudioLook() {
   $('studioLookMark').style.display = hasLogo ? 'none' : 'grid'; $('studioLookMark').textContent = d.name.charAt(0).toUpperCase();
   if (d.accent) $('studioLookMark').style.background = d.accent;
   $('studioLookHow').innerHTML = hasLogo
-    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/files.html">Files</a>, pick the new one and choose Set as logo.'
-    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/files.html">Files</a>: upload it, then choose Set as logo.';
+    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/presence.html#media">Files</a>, pick the new one and choose Set as logo.'
+    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/presence.html#media">Files</a>: upload it, press it, then choose Set as logo.';
   $('studioLook').hidden = false;
 }
 async function loadProfile() {

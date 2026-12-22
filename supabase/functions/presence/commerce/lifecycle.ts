@@ -2056,8 +2056,8 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
     const siteId = siteQ.json?.[0]?.id;
     if (!siteId) continue;
-    const pubQ = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=id&limit=200`);
-    const published = Array.isArray(pubQ.json) ? pubQ.json.length : 0;
+    // builder item 929: the past year's updates, as the note says; every one ever published was counted
+    const published = (await svcCount(`presence_publishes?site_id=eq.${siteId}&status=eq.live&created_at=gte.${encodeURIComponent(new Date(Date.now() - 365 * 86400_000).toISOString())}`)) ?? 0;
     const planName = planWords(e.plan) || 'your';   // item 426: "Your Website + tools plan renews", the words Sites uses
     const copy = renewalReminderCopy(planName, e.current_period_end, win, published);
     const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind: 'renewal_reminder', period: renewalNoticePeriod(e.current_period_end, win), headline: copy.headline, body: copy.body });

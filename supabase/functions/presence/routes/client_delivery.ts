@@ -397,12 +397,12 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = ctx.siteId; const now = nowIso();
   const [ms, ts, ev, dl, ap, sv, mine] = await Promise.all([
-    svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at&order=sort_order.asc`),
+    svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at,created_at&order=sort_order.asc`),
     // `source` rides along so the portal knows which to-dos are ITS OWN to tick
     // and which the studio settles (clientMayTick) — the button is drawn from
     // this, the refusal is enforced in handleClientTaskDone. Nothing else about
     // the payload changed; source is free text the studio never types by hand.
-    svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,detail,status,priority,client_action_required,source,due_date,sort_order,completed_at&order=sort_order.asc&limit=500`),
+    svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,detail,status,priority,client_action_required,source,due_date,sort_order,completed_at,created_at&order=sort_order.asc&limit=500`),
     svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${s}&client_visible=is.true&select=kind,detail,created_at&order=created_at.desc&limit=50`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=id,title,note,created_at&order=created_at.desc&limit=200`),
     // subject_id + due_date (audit change 8): the portal draws the approval on

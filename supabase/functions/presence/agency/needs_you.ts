@@ -28,6 +28,7 @@
 // rows (fixed query count) and calls needsYouPayload().
 import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
+import { publishedOnce } from '../lib/site_live.ts';   // builder item 914
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
@@ -693,6 +694,11 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (at && String(set!.created_at || '') >= lc) {
       push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
         what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish-scheduled`, since: lc });   // builder item 642: the scheduled box, its Cancel in reach
+      continue;
+    }
+    // Builder item 914: a site that has never been live has no changes waiting; it isn't live yet, and Review shows what's left
+    if (!publishedOnce(s)) {
+      push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null), what: 'the website isn’t live yet', when: last, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
       continue;
     }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
