@@ -23,16 +23,21 @@ import { UUID_RE } from '../lib/uuid.ts';
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any)?.json) ? (r as any).json : []) as any[];
 const usd = (c: unknown) => '$' + ((Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** The retainers of one client account, newest first, each with its charges. [] on any
- *  failed read: the invoices above it must never blank because this did. */
-export async function clientRetainers(clientId: string): Promise<Array<Record<string, unknown>>> {
+/** The retainers of one client account, newest first, each with its charges. Sales item 346: null when
+ *  they couldn't be read, never [] ("none"); a retainer whose charges couldn't be read says so on its
+ *  own (`charges_unread`). It never throws: the invoices above it must not blank because this did. */
+export async function clientRetainers(clientId: string): Promise<Array<Record<string, unknown>> | null> {
   try {
     if (!UUID_RE.test(clientId)) return [];
-    const deals = ((await dealsOfCustomer(clientId, { select: 'title,retainer,created_at', filter: 'retainer=not.is.null' })) || []).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 20);
+    const read = await dealsOfCustomer(clientId, { select: 'title,retainer,created_at', filter: 'retainer=not.is.null' });
+    if (!read) return null;
+    const deals = read.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 20);
     if (!deals.length) return [];
     const er = await svc(`presence_deal_events?deal_id=in.(${deals.map((d) => d.id).join(',')})&kind=eq.invoice_paid&select=id,deal_id,site_id,detail,created_at&order=created_at.desc&limit=500`);
     // sales item 174: a charge refunded in Stripe (presence_money_returns, applies_to retainer, by its Stripe invoice) says so
     const rr = await svc(`presence_money_returns?deal_id=in.(${deals.map((d) => d.id).join(',')})&applies_to=eq.retainer&counted_cents=gt.0&select=stripe_invoice,counted_cents,counted_at&limit=500`).catch(() => ({ ok: false, json: null }));
+    // without the refunds a charge given back would read as paid, so neither list is shown without the other
+    const unread = !er.ok || !rr.ok;
     const back = new Map<string, { cents: number; at: string }>();
     for (const x of rr.ok ? rows(rr) : []) { const k = String(x.stripe_invoice || ''); if (!k) continue; const prev = back.get(k); back.set(k, { cents: (prev?.cents || 0) + (Number(x.counted_cents) || 0), at: String(x.counted_at || prev?.at || '') }); }
     // sales item 163: each charge's receipt is its own page (lib/documents.ts kind 'charge'), linked for 30 days
@@ -41,7 +46,7 @@ export async function clientRetainers(clientId: string): Promise<Array<Record<st
     const secret = linkSecret();
     const exp = Math.floor(Date.now() / 1000) + 30 * 86400;
     const charges = new Map<string, RetainerCharge[]>();
-    for (const e of er.ok ? rows(er) : []) {
+    for (const e of unread ? [] : rows(er)) {
       if (e?.detail?.retainer !== true) continue;
       const list = charges.get(String(e.deal_id)) || [];
       const b = back.get(String(e.detail.stripe_invoice || ''));
@@ -52,8 +57,8 @@ export async function clientRetainers(clientId: string): Promise<Array<Record<st
     // L15 #6: the retainer is named for the client by the work (sales item 273), never by the deal's title
     const { clientWorkName } = await import('../lib/client_words.ts');
     const works = await Promise.all(deals.map((d) => clientWorkName(String(d.site_id), d.id).catch(() => '')));
-    return deals.map((d, i) => retainerPortalView({ ...d, title: works[i] || 'Retainer' }, charges.get(String(d.id)) || [])).filter((x): x is Record<string, unknown> => !!x);
-  } catch { return []; }
+    return deals.map((d, i) => retainerPortalView({ ...d, title: works[i] || 'Retainer' }, charges.get(String(d.id)) || [], unread)).filter((x): x is Record<string, unknown> => !!x);
+  } catch { return null; }
 }
 
 /** POST /client/retainers/:deal/cancel — the client stops their own retainer. */

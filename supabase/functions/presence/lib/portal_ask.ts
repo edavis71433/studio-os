@@ -277,7 +277,7 @@ export function factsFrom(i: {
     // the portal's retainer card says each day as the date part of what it is sent (client.html
     // retainerCardHtml), so the facts say the same day; sales item 262: one set to end says when
     const retDay = (v: unknown) => dayWords(String(v ?? '').slice(0, 10));
-    retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
+    if (!(i.billing as any).retainers_unread) retainers = (Array.isArray(i.billing.retainers) ? i.billing.retainers : []).slice(0, 10).map((r: any) => ({
       name: words(r.name, 120) || 'Retainer', amount_cents: centsOf(r.amount), interval: r.interval === 'year' ? 'year' : 'month', status: statusWords(r.status).replace(/^past due$/, 'a payment didn’t go through'),
       next_charge: r.ends_at ? '' : retDay(r.next_charge), since: retDay(r.since), canceled_on: retDay(r.canceled_at),
       ends_on: r.ends_at && (r.status === 'active' || r.status === 'past_due') ? retDay(r.ends_at) : '',
@@ -333,6 +333,7 @@ export function factsText(f: AskFacts, budget = FACTS_CHARS): string {
     out.push('', `RETAINERS (${f.retainers.length})`);
     for (const r of f.retainers) out.push(`- ${r.name}: ${usd(r.amount_cents)} a ${r.interval}, ${r.status}${r.since ? `, since ${r.since}` : ''}${r.ends_on ? `, ends ${r.ends_on} and won’t charge again` : r.next_charge ? `, next charge ${r.next_charge}` : ''}${r.canceled_on ? `, cancelled ${r.canceled_on}` : ''}${r.change ? `, ${r.change}` : ''}.`);
   }
+  if (f.invoices && !f.retainers) out.push('', 'RETAINERS: these couldn’t be read just now. Say so if asked; never say there are none.');   // sales item 346
   if (f.papers) {
     out.push('', `PAPERS: proposals, estimates and agreements (${f.papers.length})`);
     if (!f.papers.length) out.push('- None.');

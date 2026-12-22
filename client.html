@@ -3021,10 +3021,11 @@ function retainerCardHtml(r){
   const charges=Array.isArray(r.charges)?r.charges:[];
   // sales items 163, 174: each charge links its receipt; one refunded in Stripe says so
   const list=charges.length?`<ul class="retcharges" aria-label="Charges so far">${charges.slice(0,12).map(c=>`<li><span>${esc(day(c.at))}${c.refunded>0?` <span class="fst">${c.refunded>=c.amount?'Refunded':'Refunded '+esc(fmtMoney(c.refunded))}${c.refunded_at?' '+esc(day(c.refunded_at)):''}</span>`:''}</span><span>${esc(fmtMoney(c.amount))}${c.receipt_url&&/^https:\/\//.test(c.receipt_url)?` <a href="${esc(c.receipt_url)}" target="_blank" rel="noopener" aria-label="Receipt for the ${esc(fmtMoney(c.amount))} charge on ${esc(day(c.at))}">Receipt</a>`:''}</span></li>`).join('')}</ul>`+(charges.length>12?`<p class="muted" style="margin:6px 0 0">And ${charges.length-12} earlier.</p>`:''):(st==='pending'?'':'<p class="muted" style="margin:8px 0 0">No charges yet.</p>');
+  const unread=r.charges_unread?'<p class="muted fload">We couldn’t load its charges just now — please try again in a moment.</p>':'';
   const approve=st==='pending'&&r.approve_url&&/^https:\/\//.test(r.approve_url)?`<a class="fbtn pay" href="${esc(r.approve_url)}">Set it up →</a>`:'';
   const card=r.can_update_card?`<button type="button" class="fbtn${st==='past_due'?' pay':''}" data-ret-card="${esc(r.id)}">Update your card</button>`:'';
   const cancel=r.can_cancel?`<div class="retact" data-ret="${esc(r.id)}"><button type="button" class="fbtn" data-ret-ask>Cancel retainer</button></div>`:'';
-  return `<div class="card retcard"><div class="rethead"><div><h3 class="fname">${esc(r.name||'Retainer')}</h3><span class="fmeta">${esc(fmtMoney(r.amount))} every ${per}${when?' · '+esc(when):''}</span></div><span class="fst${cls}">${esc(word)}</span></div>${failed}${list}${approve}${card||cancel?`<div class="retrow">${card}${cancel}</div>`:''}</div>`;
+  return `<div class="card retcard"><div class="rethead"><div><h3 class="fname">${esc(r.name||'Retainer')}</h3><span class="fmeta">${esc(fmtMoney(r.amount))} every ${per}${when?' · '+esc(when):''}</span></div><span class="fst${cls}">${esc(word)}</span></div>${failed}${list}${unread}${approve}${card||cancel?`<div class="retrow">${card}${cancel}</div>`:''}</div>`;
 }
 function wireRetainers(){
   // sales item 129: Update your card opens Stripe's own page for a new card (a fresh one each press)
@@ -3102,6 +3103,8 @@ function paintShelf(){
   if(rets.length)html+=`<section class="retwrap" aria-label="Your retainer">${rets.map(retainerCardHtml).join('')}</section>`;
   // a failed read says so, on the filters it feeds — never the empty story
   if(shows('invoices')&&billFailed)html+=`<p class="muted fload">We couldn’t load your invoices just now — please try again in a moment.</p>`;
+  const retFailed=!billFailed&&!!(d.b&&d.b.retainers_unread);   // sales item 346: couldn't be read, which isn't none
+  if(shows('invoices')&&retFailed)html+=`<p class="muted fload">We couldn’t check for a retainer just now — please try again in a moment.</p>`;
   if((shows('proposals')||shows('agreements'))&&docsFailed)html+=`<p class="muted fload">We couldn’t load your documents just now — please try again in a moment.</p>`;
   if(shows('reports')&&repFailed)html+=`<p class="muted fload">We couldn’t load your monthly reports just now — please try again in a moment.</p>`;
   if(shows('files')&&partOn('files')){
@@ -3111,7 +3114,7 @@ function paintShelf(){
   const list=rows.filter(r=>shows(r.cat));
   for(const g of shelfGroups(list,now))html+=`<section class="shelfgroup"><h2 class="shelfmonth">${esc(g.month)}</h2><div class="flv" role="list">${g.rows.map(r=>shelfRowHtml(r,now)).join('')}</div></section>`;
   if(cat==='invoices'&&!billFailed&&list.length)html+=`<p class="muted shelfnote">Your website subscription is billed separately.</p>`;
-  const failed=billFailed||docsFailed||repFailed||PORTAL.projectsFailed||(d.snaps||[]).some(x=>x&&x.failed);
+  const failed=billFailed||retFailed||docsFailed||repFailed||PORTAL.projectsFailed||(d.snaps||[]).some(x=>x&&x.failed);
   if(!list.length&&!failed&&!rets.length)html+=emptyCard(({
     invoices:'No invoices yet. When your studio bills you for project or service work, it’ll show up here. (Your website subscription is billed separately.)',
     proposals:'No proposals or estimates yet.',agreements:'No agreements yet.',reports:'No monthly reports yet.',
@@ -5116,7 +5119,8 @@ function papersStart(){
 // true: something there; false: nothing; null: no answer (counts as something, never remembered)
 function papersSeen(res,pick){
   if(res===undefined||(res&&!res.ok&&res.status!==403&&res.status!==404))return null;
-  return !!(res&&res.ok&&pick((res.body&&res.body.data)||{}));
+  const d=(res&&res.ok&&res.body&&res.body.data)||{};
+  return pick(d)?true:d.retainers_unread?null:false;
 }
 function filesSeen(sn){
   if(sn===undefined)return null;
