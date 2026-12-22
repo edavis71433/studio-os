@@ -9,7 +9,8 @@
 // with their to-dos and timeline (the database takes those with the contact), and any older
 // record of theirs merged into this one. Round eight (review 07 #4): also their other addresses,
 // the emails sent to them from their record, email from them that didn't land, and a message or
-// booking left with their phone number and no email; matched under every address of theirs, and
+// booking left with their phone number and no email (not what is, or may be, somebody else's on a shared number: review
+// of item 867, Dec 22); matched under every address of theirs, and
 // exactly (review L13 #1: an underscore in an address found nothing of theirs). Kept: deals and invoices, which are the business's own
 // money records (the deal stays, without them on it), and an unsubscribe, so they are never
 // emailed again. Each step is safe to repeat; the first that fails stops the run and says which.
@@ -47,6 +48,8 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { filePathsOf, removeFormFiles } from '../lib/form_files.ts';
 import { restoreEnquiry } from '../lib/deleted_rows.ts';
 import { cleanEmail, copyZip, eraseMarks, erasureWords, markKeys, marked, emailValue as markEmail, phoneValue, type PersonCopy } from '../lib/person_copy.ts';
+import { phoneHas, phonePattern } from '../lib/record_search.ts';
+import { phoneWords } from '../lib/documents.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 /** Round eight, review L13 #1: an email as a PostgREST ilike value. The search may find more than
@@ -139,9 +142,12 @@ export interface Gathered {
   newsletters: any[]; threads: any[]; outbox: any[]; deletedCustomers: any[];
   todos: any[]; timeline: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; summaries: any[];
   maybe: NonNullable<ErasePlan['maybe']>; more: boolean;
+  /** left with their number and no email, and somebody else's or maybe so: how many messages and bookings stay */
+  numberLeft: number;
 }
 /** `before`: Erase again's date bound (H2). `noPhone`: the copy leaves out a message or booking that only shares their
- *  phone, which may be someone else's (review of 794a, M4); the erase still takes them, as round eight decided. */
+ *  phone, which may be someone else's (review of 794a, M4); the erase still takes them, as round eight decided, but for
+ *  what is somebody else's, or may be, on a number two people here have (isTheirs below). */
 export async function gatherPerson(siteId: string, who: Who, opts: { before?: string; noPhone?: boolean } = {}): Promise<Gathered | null> {
   const b = upTo(opts.before), bDel = upTo(opts.before, 'deleted_at');
   const none = Promise.resolve({ ok: true, json: [] as unknown[] });
@@ -212,16 +218,35 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
     Promise.all(byEach((v) => `presence_deleted_customers?studio_site_id=eq.${siteId}&email=ilike.${v}${bDel}&select=id,email&limit=50`)),
   ]);
   // a message or a booking left with a phone number and no email (07 #4): found by the phone's last four, kept by all its digits
-  const [enqP, bkP] = phone ? await Promise.all([
+  const [enqP, bkP, hasIt] = phone ? await Promise.all([
     svc(`presence_form_submissions?site_id=eq.${siteId}&phone=ilike.*${phone.slice(-4)}${b}&select=*&limit=${LIST}`).catch(() => null),
     svc(`presence_appointments?site_id=eq.${siteId}&customer_phone=ilike.*${phone.slice(-4)}${b}&select=*&limit=${LIST}`).catch(() => null),
-  ]) : [await none, await none];
-  const all = [td, tl, dl, bkC, rvC, seC, enqP, bkP, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
+    svc(`presence_contacts?site_id=eq.${siteId}&or=(phone.ilike.${phonePattern(phone)},phone2.ilike.${phonePattern(phone)})&select=id,name,phone,phone2&limit=${LIST}`).catch(() => null),
+  ]) : [await none, await none, await none];
+  const all = [td, tl, dl, bkC, rvC, seC, enqP, bkP, hasIt, ...enqE, ...bkE, ...rvE, ...seE, ...heldE, ...nlE, ...thE, ...obE];
   if (!all.every((r) => r && r.ok)) return null;
   // before 0358 there are no kept enquiries to read, and the deleted-customers list is the studio's alone: those reads may fail without stopping the plan
   const exact = (lists: Rows[], col: string | ((r: any) => unknown)) =>
     lists.flatMap((l) => rows(l)).filter((r) => emails.some((e) => sameEmail(typeof col === 'string' ? r[col] : col(r), e)));
   const noEmailSamePhone = (r: any, emailCol: string, phoneCol: string) => !String(r[emailCol] ?? '').trim() && phoneDigits(r[phoneCol]) === phone;
+  // Review of builder item 867 (Dec 22): two people can have one number, a household or an office, and an erase can't be
+  // undone. What is on somebody else's record is never this person's. And once anybody else here is known by the number
+  // (it is on their record, or was left with a booking on it or beside an email of theirs), what was left with it and no
+  // email is this person's only when it is signed with their name, and nobody else with the number has that name on a
+  // record. The rest stays, and the window says how much (numberLeft). A number with no record of its own (Erase again)
+  // is whoever left it, but for what somebody with a record signed.
+  const signed = (v: unknown) => String(v ?? '').trim().toLowerCase();
+  const names = [who.contact, ...who.merged, ...otherRecords].map((x) => signed(x?.name)).filter(Boolean);
+  const sharers = rows(hasIt).filter((x) => fresh(x) && (phoneHas(x.phone, phone) || phoneHas(x.phone2, phone)));
+  const besideIt = [...rows(enqP).map((r) => [r.phone, r.email, null]), ...rows(bkP).map((r) => [r.customer_phone, r.customer_email, r.contact_id])]
+    .some(([p, e, on]) => phoneDigits(p) === phone && ((!!on && !going.has(String(on))) || (!!String(e ?? '').trim() && !emails.some((x) => sameEmail(e, x)))));
+  const isTheirs = (r: any, name: unknown): boolean => {
+    if (r.contact_id) return going.has(String(r.contact_id));
+    const n = signed(name);
+    if (n && sharers.some((x) => signed(x.name) === n)) return false;
+    return !who.contact || (!!n && names.includes(n)) || !(sharers.length || besideIt);
+  };
+  const enqNo = rows(enqP).filter((r) => noEmailSamePhone(r, 'email', 'phone')), bkNo = rows(bkP).filter((r) => noEmailSamePhone(r, 'customer_email', 'customer_phone'));
   const uniq = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
   const byId = (xs: any[]) => uniq(xs, (x) => String(x.id));
   const deals = rows(dl);
@@ -248,9 +273,10 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const full = lists.some((ls) => ls.some((l) => rows(l).length >= LIST)) || [dl, bkC, rvC, seC, pe, enqP, bkP].some((l) => rows(l).length >= LIST);
   return {
     who, emails, addresses: [...rows(pe), ...takenOff], otherRecords, stays, takenFrom: rows(held).filter((x) => takenOff.some((t) => String(t.contact_id) === String(x.id))),
-    enquiries: byId([...exact(enqE, 'email'), ...rows(enqP).filter((r) => noEmailSamePhone(r, 'email', 'phone'))]),
+    enquiries: byId([...exact(enqE, 'email'), ...enqNo.filter((r) => isTheirs(r, r.name))]),
+    numberLeft: enqNo.filter((r) => !isTheirs(r, r.name)).length + bkNo.filter((r) => !isTheirs(r, r.customer_name)).length,
     deletedEnquiries: uniq(exact(goneE.filter((g) => g && g.ok), (r) => r.email ?? r.row?.email), (g) => String(g.id)),
-    bookings: byId([...rows(bkC), ...exact(bkE, 'customer_email'), ...rows(bkP).filter((r) => noEmailSamePhone(r, 'customer_email', 'customer_phone'))]),
+    bookings: byId([...rows(bkC), ...exact(bkE, 'customer_email'), ...bkNo.filter((r) => isTheirs(r, r.customer_name))]),
     reviews: byId([...rows(rvC), ...exact(rvE, 'reviewer_email')]),
     sentEmails: byId([...rows(seC), ...exact(seE, 'to_email')]),
     heldEmails: byId(exact(heldE, 'from_email')),
@@ -274,7 +300,8 @@ const planOf = (g: Gathered): ErasePlan => ({
   has_record: !!g.who.contact, contact_id: g.who.contact && UUID_RE.test(String(g.who.contact.id)) ? String(g.who.contact.id) : '',
   other_records: g.otherRecords.map((x) => String(x.id)),
   other_names: g.otherRecords.map(recordName), taken_from: g.takenFrom.map(recordName),
-  stay_lines: g.stays.map((x) => `${recordName(x)}, shares an address with them${x.mail ? ', so its record and what was sent from that address stay' : ''}. If that record is theirs too, erase it from its own page.`),
+  stay_lines: [...g.stays.map((x) => `${recordName(x)}, shares an address with them${x.mail ? ', so its record and what was sent from that address stay' : ''}. If that record is theirs too, erase it from its own page.`),
+    ...(g.numberLeft ? [`${g.numberLeft === 1 ? '1 message or booking' : `${g.numberLeft} messages and bookings`} left with ${phoneWords(g.who.phone)} and no email ${g.numberLeft === 1 ? 'stays' : 'stay'}: someone else here has that number too`] : [])],
   mark_emails: g.emails,   // their main address first; never a staying record's main address (gatherPerson leaves it out)
   enquiries: g.enquiries.map((e) => ({ id: String(e.id), fields: e.fields })),
   deleted_enquiries: g.deletedEnquiries.map((x) => ({ id: String(x.id), files: Array.isArray(x.files) ? x.files.map(String) : [], row_id: UUID_RE.test(String(x.row_id || '')) ? String(x.row_id) : undefined })),
