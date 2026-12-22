@@ -319,8 +319,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const home = q.get('home') === '1' ? await import('../lib/studio_home.ts').then((m) => m.homeFor(member, req.headers.get('x-dds-user-jwt') || '', principal)).catch(() => null) : undefined;
     // builder 784a: ?studios=1 adds the studios this person works in, for Switch studio (two or more; else [])
     const studios = q.get('studios') === '1' ? await import('../lib/studio_home.ts').then((m) => m.studiosOf(req.headers.get('x-dds-user-jwt') || '', member.agency_id)).catch(() => []) : undefined;
+    // builder 935: ?name=1 adds the name on their own seat, so the set-password page can say whose password it sets ("" when none is known)
+    const name = q.get('name') === '1' ? await svc(`presence_agency_members?id=eq.${member.member_id}&select=display_name&limit=1`).then((r) => String((r.ok && Array.isArray(r.json) && r.json[0]?.display_name) || '').trim()).catch(() => '') : undefined;
     // review of PR 719, S7: `reach` (783c), so a page says "on Home's list" only where Home lists it
-    return json({ data: { agency: member.agency_name, agency_id: member.agency_id, role: member.role, reach: homeReach(member.role), plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}), ...(studios !== undefined ? { studios } : {}) } }, 200, cors);
+    return json({ data: { agency: member.agency_name, agency_id: member.agency_id, role: member.role, reach: homeReach(member.role), plan: member.plan, branding: member.branding, email: member.email, member_id: member.member_id, ...(home !== undefined ? { home } : {}), ...(studios !== undefined ? { studios } : {}), ...(name !== undefined ? { name } : {}) } }, 200, cors);
   }
 
   // ── item 54: the menu areas this studio hides (Settings › Your menu). Kept once per
