@@ -1063,11 +1063,11 @@
           if (t0 && t0.checked) b.lines[0].taxed = true;
           b.tax_pct = TAX;
         }
-        if (S.force) b.force = true;
+        if (S.force) { b.force = true; if (S.costs != null) b.expect_cents = amt + S.costs; }   // sales item 380: with any costs waiting, the number the first answer named
         var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default
         return api('/sales/deals/' + encodeURIComponent(id) + '/invoice', { method: 'POST', body: b }).then(function (r) {
           if (r.status === 409 && !S.force && r.body && r.body.error === 'amount_mismatch') {
-            S.offerSecond = true;
+            S.offerSecond = true; S.costs = r.body.amount_cents > 0 ? r.body.amount_cents - amt : null;
             return Promise.reject(msg(r, 'There’s already an open invoice for a different amount on this deal.'));
           }
           if (!r.ok) return Promise.reject(msg(r, r.status === 409 ? 'There’s already an open invoice for a different amount on this deal — open the deal to send or void it.' : 'That invoice didn’t send — please try again.'));

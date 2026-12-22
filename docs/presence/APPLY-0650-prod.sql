@@ -12,7 +12,10 @@
 --
 --  Who can read it: the same as the rest of the list, only through the server.
 --
---  Rollback (only if ever needed):
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from
+--  the release before builder item 629, check it is live, and only then run this. The
+--  new server asks for this column by name, so with the column gone and the new server
+--  still up, Home, Sites and Client portal can't load.
 --    alter table public.presence_agency_clients drop column if exists studio_own;
 --
 --  Covers: supabase/migrations/0650_studio_own_site.sql

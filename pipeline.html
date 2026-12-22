@@ -3678,7 +3678,7 @@ async function openDeal(id,opts){
         // send route, which never makes a new one) or send another (force).
         const why=e.status===409&&e.body&&e.body.error;
         // sales item 343: money went back on this deal (a refund, a lost dispute): said, then billed only on a yes
-        if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true});return;}
+        if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:e.body.message||'',yes:'Bill '+money(e.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:e.body.amount_cents});return;}
         if(why==='amount_mismatch'||why==='already_open'){
           const open=e.body.open_invoice||{}; const want=Number(e.body.amount_cents)||body.amount_cents||0;
           $('invForm').innerHTML=`<div class="mut" style="margin:8px 0" role="alert">${esc(e.body.message||'An open one already exists.')} <span class="mut">If you send another, both links stay payable until one is paid.</span></div>
@@ -3688,10 +3688,10 @@ async function openDeal(id,opts){
           // both buttons guard the double-click
           const arm=(id,fn)=>{const b=$(id);b.onclick=()=>{$('resendOpen').disabled=true;$('forceNew').disabled=true;fn();};};
           arm('resendOpen',async()=>{try{const r=await api('/sales/invoices/'+open.id+'/send','POST',{});toast((r.double_tap?'Already sent a moment ago':'Re-sent')+(r.emailed?' — emailed to the client':(r.url?' — link copied':'')));if(r.url&&navigator.clipboard)navigator.clipboard.writeText(r.url).catch(()=>{});openDeal(id);}catch(x){toast(nice(x),true);$('resendOpen').disabled=false;$('forceNew').disabled=false;}});
-          arm('forceNew',()=>sendMoney({...body,...(want&&!body.amount_cents?{amount_cents:want}:{}),force:true}));
+          arm('forceNew',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true}));   // sales item 380: as crm.html
           return;
         }
-        toast(nice(e),true);
+        toast(nice(e),true); ['resendOpen','forceNew'].forEach(k=>{const b=$(k);if(b)b.disabled=false;});
       }
     }
     // sales item 278: Save without sending here too (only the customer record had it): a draft with no pay

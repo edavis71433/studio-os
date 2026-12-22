@@ -829,12 +829,13 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     // sales item 335: an alert about a deal can name the deal, and its owner is read here
     const ownerId = opts?.owner || (opts?.deal ? (await svc(`presence_deals?id=eq.${encodeURIComponent(String(opts.deal))}&site_id=eq.${encodeURIComponent(agencySiteId)}&select=assigned_to&limit=1`).catch(() => ({ json: null as any }))).json?.[0]?.assigned_to : null);
     // sales item 214: an alert about a teammate's own deal, to-do or request goes to them, not to the
-    // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before)
+    // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before). One that
+    // names its deal is about a deal or money, so it goes to them only when their role opens those
     const [{ to: business }, { sendEmail }, { loadEmailBrand }, mate] = await Promise.all([
       studioRecipient(agencySiteId),
       import('../commerce/account.ts'),
       import('./email_brand.ts'),
-      ownerId ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, ownerId)).catch(() => null) : Promise.resolve(null),
+      ownerId ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, ownerId, { money: !!(opts?.deal || opts?.business) })).catch(() => null) : Promise.resolve(null),
     ]);
     // `business`: what can only be answered in Stripe goes to the business's address whoever owns the deal (a teammate
     // has no Stripe sign-in, and a dispute has a deadline); the teammate gets a copy

@@ -57,7 +57,7 @@ test.describe('375: small slips with customers', () => {
     await expect(page.locator('#subj')).toHaveValue('Holiday hours');
     await page.getByRole('button', { name: 'Delete the draft “Holiday hours”' }).click();
     const ask = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ hasText: 'Delete this saved update?' });
-    await expect(ask).toContainText('“Holiday hours” was never sent. It can’t be brought back.');
+    await expect(ask).toContainText('“Holiday hours” goes from your saved updates. It can’t be brought back.');
     expect(gone).toEqual([]);
     await ask.getByRole('button', { name: 'Delete it' }).click();
     await expect(page.getByRole('button', { name: 'Edit draft' })).toHaveCount(0);

@@ -983,10 +983,10 @@ async function doSend(id){
   await load();
 }
 
-// sales item 375: a saved update can go (nobody was sent it); open in the composer, the composer empties with it
+// sales item 375: a saved update can go (one that reached someone before a send broke stays: the server says how many); open in the composer, the composer empties with it
 async function deleteDraft(id){
   const b=BROADCASTS.find(x=>x.id===id)||{};
-  if(!(await ddsConfirm('Delete this saved update?',(b.subject?'“'+b.subject+'” was':'It was')+' never sent. It can’t be brought back.','Delete it',{danger:true})))return;
+  if(!(await ddsConfirm('Delete this saved update?',(b.subject?'“'+b.subject+'”':'It')+' goes from your saved updates. It can’t be brought back.','Delete it',{danger:true})))return;
   const r=await api('/broadcasts/'+id,'DELETE');
   if(!r.ok){toast(r.body&&r.body.message||'That didn’t delete just now. Please try again.','err');return;}
   if(DRAFT&&DRAFT.id===id){DRAFT=null;SEL='';FROM_POST='';const s=$('subj'),t=$('bodytx');if(s)s.value='';if(t)t.value='';$('stage').innerHTML='';PV=null;}
