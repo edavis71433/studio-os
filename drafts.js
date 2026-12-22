@@ -1,0 +1,266 @@
+// ── Drafts for your OK (sales item 210, Dec 2026) ─────────────────────────────────────
+// Home's row opens this: every follow-up that is written and ready, each with who it goes to,
+// why it is here today and the whole message. Send, Edit and Skip work on the one message they
+// sit under; nothing here sends more than one.
+//   window.ddsDrafts.open({ req(method, path, body), toast(message, bad), done(changed) })
+// GET /sales/drafts lists them. POST /sales/drafts/send checks the record again, then sends one
+// (routes/drafts.ts). Skip is Home's Snooze on that draft's key, so it is the studio's own.
+// Write it warmer is sales-ai.js's control on the words in the box, and only on a press.
+//
+// What was sent or skipped keeps its place, with what happened where its buttons were. If the
+// next one moved up, a second click would land on its Send. For the same reason the page never
+// puts the focus on a Send.
+(function () {
+  if (window.ddsDrafts) return;
+  // the chip, its colour, the link to the record, and the kind as a list names it
+  const KIND = {
+    proposal: ['Proposal running out', 'warn', 'See the proposal', 'proposals about to run out'],
+    invoice: ['Overdue invoice', 'bad', 'See the invoice', 'overdue invoices'],
+    enquiry: ['Quiet enquiry', 'violet', 'See the enquiry', 'quiet enquiries'],
+  };
+  const EDITS = new Map();   // words changed and not sent yet, by draft: closing the list loses nothing while Home is open
+  const X = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => (Array.from(w)[0] || '').toUpperCase()).join('') || '?';
+  const and = (l) => (l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0] || '');
+  const dayWords = (iso) => { const t = new Date(iso); return isNaN(t) ? 'later' : 'on ' + t.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }); };
+
+  let styled = false;
+  function style() {
+    if (styled) return; styled = true;
+    const st = document.createElement('style');
+    st.textContent = `
+#draftsDlg{width:min(720px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dds-r-xl,20px);background:var(--dds-card,#fff);color:var(--dds-ink,#171522);box-shadow:var(--dds-shadow-pop,0 20px 48px -12px rgba(23,21,34,.24));overflow:hidden}
+#draftsDlg[open]{display:flex;flex-direction:column}
+#draftsDlg::backdrop{background:rgba(23,21,34,.42)}
+#draftsDlg [hidden]{display:none!important}
+#draftsDlg p{margin:0}
+#draftsDlg .btn{min-height:44px;text-decoration:none}
+#draftsDlg .btn:disabled{opacity:.6;cursor:default}
+.dr-top{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:20px 14px 14px 24px;border-bottom:1px solid var(--dds-line,#e7e6ef)}
+.dr-top h2{font-family:var(--dds-serif,Georgia,serif);font-weight:600;font-size:22px;line-height:1.25;margin:0}
+.dr-top h2:focus,.dr-card h3:focus,.dr-done:focus,.dr-err:focus{outline:none}
+.dr-sub{font-size:13.5px;line-height:1.5;color:var(--dds-soft,#55526a);padding-top:4px}
+.dr-x{flex:0 0 auto;width:44px;height:44px;border:0;border-radius:999px;background:none;color:var(--dds-soft,#55526a);display:grid;place-items:center;cursor:pointer}
+.dr-x:hover{background:var(--dds-up,#f7f6fb)}
+.dr-in{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 24px 24px;display:grid;gap:16px;align-content:start}
+.dr-card{min-width:0;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:var(--dds-r-lg,16px);padding:16px 18px;display:grid;gap:12px;align-content:start;overflow-wrap:anywhere}
+.dr-who{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.dr-who>div{flex:1 1 180px;min-width:0}
+.dr-who h3{font-size:16px;font-weight:650;line-height:1.3;margin:0}
+.dr-who p{font-size:13.5px;color:var(--dds-soft,#55526a)}
+.dr-av{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--dds-grad-brand,#6d3fd4);color:#fff;font-size:14px;font-weight:700}
+.dr-why{font-size:14px;line-height:1.5}
+.dr-msg{background:var(--dds-up,#f7f6fb);border-radius:var(--dds-r,12px);padding:14px 16px;display:grid;gap:10px;font-size:14.5px;line-height:1.55}
+.dr-subj{font-weight:600;padding-bottom:10px;border-bottom:1px solid var(--dds-line,#e7e6ef)}
+.dr-subj span,.dr-edit label{font-weight:600;font-size:12.5px;color:var(--dds-soft,#55526a)}
+.dr-body{white-space:pre-wrap}
+.dr-edit{display:grid;gap:8px}
+.dr-edit textarea{width:100%;box-sizing:border-box;min-height:180px;max-height:55vh;resize:vertical;font:inherit;font-size:16px;line-height:1.5;border:1px solid var(--dds-line-strong,#d6d4e2);border-radius:var(--dds-r,12px);padding:10px 12px;background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}
+.dr-ai{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px}
+.dr-small{font-size:13px;line-height:1.5;color:var(--dds-soft,#55526a)}
+.dr-msg blockquote{margin:6px 0 0;padding:0 0 0 12px;border-left:3px solid var(--dds-line-strong,#d6d4e2);white-space:pre-wrap;font-size:13.5px;color:var(--dds-soft,#55526a)}
+.dr-link{font:inherit;font-size:13.5px;font-weight:600;color:var(--dds-p,#6d3fd4);background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
+.dr-link:hover{text-decoration:underline}
+.dr-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.dr-acts .dr-rec{margin-left:auto;display:inline-flex;align-items:center;min-height:44px}
+.dr-err{font-size:14px;line-height:1.5;color:var(--dds-bad,#bf3535)}
+.dr-done{border-radius:var(--dds-r,12px);box-sizing:border-box;padding:11px 14px;font-size:14px;line-height:1.5;background:var(--dds-up,#f7f6fb);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.dr-done.good{background:var(--dds-good-soft,#e2f4ea);color:var(--dds-good,#11744a);font-weight:600}
+.dr-done.warn,.dr-note{background:var(--dds-warn-soft,#fcefdb)}
+.dr-note{border-radius:var(--dds-r,12px);padding:12px 14px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:14px;line-height:1.5}
+.dr-note p{flex:1 1 240px}
+.dr-none{font-size:15px;line-height:1.5}
+.dr-left{border-top:1px solid var(--dds-line,#e7e6ef);padding-top:8px}
+.dr-left summary,.dr-msg summary{cursor:pointer;font-size:13.5px;font-weight:600;color:var(--dds-soft,#55526a);min-height:44px;display:list-item;line-height:44px}
+.dr-left ul{list-style:none;margin:0;padding:0}
+.dr-left li{padding:10px 0;border-top:1px solid var(--dds-line,#e7e6ef);font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.dr-left li .dr-acts{gap:0 18px}
+.dr-left li .dr-link{display:inline-flex;align-items:center;min-height:44px}
+.dr-foot{display:flex;justify-content:flex-end}
+@media (max-width:640px){#draftsDlg{width:100%;margin:auto 0 0;border-radius:20px 20px 0 0;max-height:calc(100dvh - 20px)}.dr-top{padding:16px 8px 12px 16px}.dr-in{padding:14px 12px 24px}.dr-card{padding:14px}.dr-acts .dr-send{flex:1 1 100%}.dr-acts .btn.ghost{flex:1 1 0}.dr-acts .dr-rec{margin:0 auto}.dr-foot .btn{flex:1}}`;
+    document.head.appendChild(st);
+  }
+
+  // the AI control, loaded when someone first opens a box to change its words
+  let AI = null;
+  function aiKit() {
+    if (window.ddsSalesAi) return Promise.resolve(window.ddsSalesAi);
+    if (!AI) AI = new Promise((yes, no) => {
+      const s = document.createElement('script'); s.src = '/sales-ai.js'; s.async = true;
+      const bad = () => { AI = null; s.remove(); no(new Error('ai')); };
+      s.onload = () => (window.ddsSalesAi ? yes(window.ddsSalesAi) : bad()); s.onerror = bad;
+      document.head.appendChild(s);
+    });
+    return AI;
+  }
+
+  function open(o) {
+    if (document.getElementById('draftsDlg')) return;
+    style();
+    const d = document.createElement('dialog'); d.id = 'draftsDlg'; d.setAttribute('aria-labelledby', 'drH');
+    d.innerHTML = `<div class="dr-top"><div><h2 id="drH" tabindex="-1">Drafts for your OK</h2><p class="dr-sub" aria-live="polite"></p></div><button type="button" class="dr-x" aria-label="Close">${X}</button></div><div class="dr-in"></div>`;
+    document.body.appendChild(d);
+    const sub = d.querySelector('.dr-sub'), box = d.querySelector('.dr-in');
+    let cards = [], failed = [], limits = { days: 14, max: 4000 }, changed = false, going = 0, closed = false;
+
+    // a call never throws here: no answer is { ok: false, status: 0 }
+    const ask = (method, path, body) => Promise.resolve().then(() => o.req(method, path, body)).catch(() => null).then((r) => ({ ok: !!(r && r.ok), status: (r && r.status) || 0, body: (r && r.body) || {} }));
+    const said = (r, or) => (r.body && r.body.message) || or;
+    const shut = () => d.close();
+    d.addEventListener('close', () => { closed = true; d.remove(); o.done(changed); });
+    d.querySelector('.dr-x').onclick = shut;
+
+    function count(did) {
+      const n = cards.filter((c) => !c.over).length;
+      sub.textContent = n ? `${n === 1 ? '1 message, written from your record. It goes' : n + ' messages, written from your records. Each one goes'} only when you press its Send.`
+        : !did ? '' : failed.length ? 'That’s all of the ones we could read.' : 'That’s all of them. Nothing else is waiting for your OK.';
+    }
+
+    // ── the list ──
+    async function read() {
+      sub.textContent = 'Reading your records…'; box.innerHTML = '';
+      const r = await ask('GET', '/sales/drafts'), x = r.ok && r.body.data;
+      if (closed) return;
+      if (!x || !Array.isArray(x.drafts)) {   // never shown as "nothing to send"
+        sub.textContent = '';
+        box.innerHTML = `<div class="dr-note" role="alert"><p>${esc(said(r, 'Your drafts couldn’t be read just now. That doesn’t mean there are none.'))}</p>${r.status === 403 ? '' : '<button type="button" class="btn ghost" data-dr="again">Try again</button>'}</div>`;
+        wire(); return;
+      }
+      limits = { days: x.skip_days || 14, max: x.body_max || 4000 };
+      failed = (x.failed || []).map((k) => (KIND[k] || [])[3] || 'others');
+      cards = x.drafts.map((v) => ({ d: v, text: EDITS.has(v.key) ? EDITS.get(v.key) : v.body }));
+      const left = x.left_out || [];
+      box.innerHTML = (failed.length ? `<div class="dr-note" role="alert"><p>Your ${esc(and(failed))} couldn’t be read just now, so there may be more than you see here.</p><button type="button" class="btn ghost" data-dr="again">Try again</button></div>` : '')
+        + (cards.length ? '' : `<p class="dr-none">${failed.length ? 'None of the ones we could read is waiting for your OK.' : 'Nothing is waiting for your OK.'}</p>`)
+        + cards.map((c, i) => `<article class="dr-card" data-card="${i}" aria-labelledby="dr${i}h"></article>`).join('')
+        + (left.length ? `<details class="dr-left"><summary>${left.length} left out today, and why</summary><ul>${left.map((l) => `<li><b>${esc(l.who)}</b> · ${esc(l.what)}<br>${esc(l.why)}<div class="dr-acts"><a class="dr-link" href="${esc(l.href)}" data-noscope="1" aria-label="${esc(((KIND[l.kind] || [])[2] || 'See the record') + ': ' + l.who)}">${esc((KIND[l.kind] || [])[2] || 'See the record')}</a>${l.key ? `<button type="button" class="dr-link" data-back="${esc(l.key)}" aria-label="${esc('Bring it back: ' + l.who)}">Bring it back</button>` : ''}</div></li>`).join('')}</ul></details>` : '')
+        + '<div class="dr-foot"><button type="button" class="btn ghost" data-dr="close">Close</button></div>';
+      cards.forEach((c, i) => { c.el = box.querySelector(`[data-card="${i}"]`); c.i = i; paint(c); });
+      count(false); wire();
+    }
+    function wire() {
+      box.querySelectorAll('[data-dr="again"]').forEach((b) => { b.onclick = () => { top(); read(); }; });
+      box.querySelectorAll('[data-dr="close"]').forEach((b) => { b.onclick = shut; });
+      box.querySelectorAll('[data-back]').forEach((b) => { b.onclick = async () => {
+        b.disabled = true;
+        const r = await ask('POST', '/agency/needs-you/wake', { key: b.getAttribute('data-back') });
+        if (closed) return;
+        if (!r.ok) { b.disabled = false; b.textContent = 'That didn’t save. Try again'; return; }
+        changed = true; top(); read();
+      }; });
+    }
+    const top = () => { const h = d.querySelector('#drH'); h.focus({ preventScroll: true }); box.scrollTop = 0; };
+
+    // ── one message ──
+    function paint(c) {
+      c.el.style.minHeight = '';
+      const v = c.d, k = KIND[v.kind] || ['', '', 'See the record'], who = v.to.name || v.to.email, q = v.quote ? `<blockquote>${esc(v.quote)}</blockquote>` : '';
+      c.el.innerHTML = `<div class="dr-who"><span class="dr-av" aria-hidden="true">${esc(initials(who))}</span><div><h3 id="dr${c.i}h" tabindex="-1">${esc(who)}</h3>${who === v.to.email ? '' : `<p>${esc(v.to.email)}</p>`}</div><span class="kchip ${k[1]}">${esc(k[0])}</span></div>
+<p class="dr-why">${esc(v.why)}</p>
+<div class="dr-msg"><p class="dr-subj"><span>Subject</span> ${esc(v.subject)}</p>
+<div class="dr-body"></div>
+<div class="dr-edit" hidden><label for="dr${c.i}t">The words</label><textarea id="dr${c.i}t" maxlength="${limits.max}"></textarea><p class="dr-small dr-room" hidden></p><div class="dr-ai"></div></div>
+<p class="dr-small dr-mine" hidden>You changed the words. <button type="button" class="dr-link">Put the first draft back</button></p>
+${v.button ? `<p class="dr-small">With it goes a “${esc(v.button)}” button with their own link${v.link ? `, and “${esc(v.link)}” under it` : ''}.</p>` : ''}
+${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</summary>${q}</details>` : `<div class="dr-small">What they wrote goes under it:${q}</div>`) : ''}</div>
+<p class="dr-err" role="alert" tabindex="-1" hidden></p>
+<div class="dr-acts"><button type="button" class="btn dr-send" aria-label="${esc('Send this message to ' + who)}">Send</button><button type="button" class="btn ghost dr-ed" aria-label="${esc('Edit the message to ' + who)}">Edit</button><button type="button" class="btn ghost dr-skip" aria-label="${esc('Skip the message to ' + who)}">Skip</button><a class="dr-link dr-rec" href="${esc(v.href)}" data-noscope="1" aria-label="${esc(k[2] + ': ' + who)}">${esc(k[2])}</a></div>`;
+      const $ = (s) => c.el.querySelector(s), ta = $('textarea');
+      c.$ = $; c.send = $('.dr-send'); c.ed = $('.dr-ed'); c.skip = $('.dr-skip'); c.who = who; c.ai = false;
+      ta.value = c.text;
+      ta.oninput = () => { c.text = ta.value; if (c.text === c.d.body) EDITS.delete(c.d.key); else EDITS.set(c.d.key, c.text); err(c, ''); words(c); };
+      $('.dr-mine button').onclick = () => { ta.value = c.d.body; ta.oninput(); (c.editing ? ta : c.ed).focus(); };
+      c.send.onclick = () => send(c); c.skip.onclick = () => skip(c); c.ed.onclick = () => edit(c, !c.editing);
+      if (c.editing) edit(c, true, true); else words(c);
+    }
+    function words(c) {
+      const left = limits.max - c.text.length, room = c.$('.dr-room');
+      c.$('.dr-body').textContent = c.text; c.$('.dr-mine').hidden = c.text === c.d.body || !!c.over;
+      room.hidden = left > 400; room.textContent = left > 0 ? `Room for ${left} more character${left === 1 ? '' : 's'}.` : 'That’s as long as it can be.';
+    }
+    function edit(c, on, still) {
+      c.editing = on; c.$('.dr-edit').hidden = !on; c.$('.dr-body').hidden = on; words(c);
+      c.ed.textContent = on ? 'Done editing' : 'Edit'; c.ed.setAttribute('aria-label', (on ? 'Done editing the message to ' : 'Edit the message to ') + c.who);
+      if (!on) { if (!still) c.ed.focus(); return; }
+      const ta = c.$('textarea');
+      ta.style.height = Math.min(ta.scrollHeight + 4, Math.round(window.innerHeight * .55)) + 'px';
+      if (!still) ta.focus({ preventScroll: true });
+      if (!c.ai) warmer(c);
+    }
+    function warmer(c) {
+      const row = c.$('.dr-ai'); c.ai = true;
+      aiKit().then((kit) => {
+        if (!row.isConnected) return;
+        row.innerHTML = '';
+        // Send, Done editing and Skip wait while it writes; it goes into the box, and only Send sends it
+        kit.pill(row, { req: (path, method, body) => ask(method, path, body), ta: c.$('textarea'), go: [c.send, c.ed, c.skip], after: row, label: 'Write it warmer', hint: 'AI help · about 1¢',
+          payload: () => ({ kind: 'warmer', draft: c.d.kind }), writing: () => 'Writing it warmer, from the words in the box…' });
+      }, () => {
+        if (!row.isConnected) return;
+        row.innerHTML = '<span class="dr-small">Write it warmer didn’t load.</span> <button type="button" class="dr-link">Try again</button>';
+        row.querySelector('button').onclick = () => warmer(c);
+      });
+    }
+    /** Is the focus this card's to move? Not when they have gone on to another one while it worked. */
+    const mine = (c) => { const a = document.activeElement; return !a || a === document.body || a === d || c.el.contains(a); };
+    function err(c, text) { const e = c.$('.dr-err'); e.textContent = text; e.hidden = !text; }
+    function busy(c, on, label) { [c.send, c.ed, c.skip, c.$('textarea')].forEach((b) => { b.disabled = on; }); c.busy = on; if (label) c.send.textContent = on ? label : 'Send'; }
+    /** It's dealt with: what happened takes the buttons' place, and the words stay as they were. */
+    function over(c, tone, text, undo) {
+      const here = mine(c), room = c.$('.dr-acts').offsetHeight;
+      c.el.style.minHeight = c.el.offsetHeight + 'px';   // the card keeps its height, whatever leaves it
+      c.over = true; if (c.editing) edit(c, false, true); words(c); err(c, '');
+      c.$('.dr-acts').outerHTML = `<div class="dr-done dr-acts ${tone}" tabindex="-1"><span>${esc(text)}</span>${undo ? '<button type="button" class="dr-link">Undo</button>' : ''}</div>`;
+      const now = c.$('.dr-done'); now.style.minHeight = room + 'px';
+      if (undo) now.querySelector('button').onclick = (e) => undo(e.currentTarget);
+      if (here) now.focus({ preventScroll: true });   // read out, and never the next one's Send
+      count(true);
+    }
+    async function send(c) {
+      if (c.busy || c.over) return;
+      const body = c.text.trim();
+      if (!body) { err(c, 'The message is empty. Write something first, or press Skip.'); return; }
+      const key = c.d.key;
+      busy(c, true, 'Sending…'); err(c, ''); going++;
+      const r = await ask('POST', '/sales/drafts/send', { key, body }), b = r.body, code = String(b.error || '');
+      going--;
+      const settled = r.ok || code === 'stopped' || code === 'already_sent' || code === 'may_have_gone';
+      if (settled) { changed = true; EDITS.delete(key); }
+      const text = r.ok ? (b.data && b.data.saved ? `Sent to ${b.data.to}. It’s on their record.` : said(r, 'Sent.')) : r.status === 0 ? 'We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.' : said(r, 'That didn’t go out. Try again in a moment.');
+      if (closed) { o.toast(`${c.who}: ${text}`, !r.ok); if (settled) o.done(true); return; }   // they closed the list while it went
+      busy(c, false, 'Sending…');
+      if (settled) over(c, r.ok ? 'good' : code === 'may_have_gone' ? 'warn' : '', text);
+      else if (code === 'changed' && b.draft) fresh(c, b.draft, text);
+      else { err(c, text); if (mine(c)) c.$('.dr-err').focus({ preventScroll: true }); }
+    }
+    /** The record moved on: the new words, and theirs kept beside them, since theirs may hold the old amount. */
+    function fresh(c, now, text) {
+      const theirs = c.text === c.d.body ? '' : c.text;
+      EDITS.delete(c.d.key); c.d = now; c.text = now.body; c.editing = false; paint(c); err(c, text);
+      if (theirs) { const p = document.createElement('div'); p.className = 'dr-small'; p.innerHTML = `What you had written, to copy from:<blockquote>${esc(theirs)}</blockquote>`; c.$('.dr-msg').appendChild(p); }
+      c.$('h3').focus({ preventScroll: true });
+    }
+    async function skip(c) {
+      if (c.busy || c.over) return;
+      const wake = async (b) => {
+        b.disabled = true;
+        const r = await ask('POST', '/agency/needs-you/wake', { key: c.d.key });
+        if (closed) return;
+        if (!r.ok) { b.disabled = false; b.textContent = 'That didn’t save. Try again'; return; }
+        c.over = false; paint(c); count(true); c.$('h3').focus({ preventScroll: true });
+      };
+      busy(c, true); err(c, '');
+      const r = await ask('POST', '/agency/needs-you/snooze', { key: c.d.key, days: limits.days });
+      const until = r.ok && r.body.data && r.body.data.until;
+      if (until) changed = true;
+      if (closed) { if (until) o.done(true); else o.toast(`${c.who}: that didn’t save, so it’s still here.`, true); return; }
+      busy(c, false);
+      if (!until) { err(c, said(r, 'That didn’t save, so it’s still here. Try again in a moment.')); return; }
+      over(c, '', `Skipped. It comes back ${dayWords(until)}, or sooner if something changes.`, wake);
+    }
+
+    d.showModal(); top(); read();
+  }
+  window.ddsDrafts = { open };
+})();

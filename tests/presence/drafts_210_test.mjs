@@ -38,7 +38,7 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 
 // the email service: takes it, refuses it, or never answers. `before` runs as a send arrives.
 const mail = { mode: 'ok', out: [] };
-const gate = { before: null, slow: null };
+const gate = { before: null, slow: null };   // before: runs as each request lands, for another window's write in between
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url);
@@ -53,6 +53,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname === '/rest/v1/rpc/rate_hit') return jres(200, true);
   if (gate.slow && u.pathname.endsWith(gate.slow)) await new Promise((r) => setTimeout(r, 5));
   const method = String(init.method || 'GET').toUpperCase(), table = u.pathname.replace('/rest/v1/', '');
+  if (gate.before) gate.before(method, table);
   if (method === 'GET' || method === 'HEAD' || !db.tables[table]) return pg(url, init);
   // The stand-in stamps what is written from a clock of its own (noon on Nov 8, then on by a second). The real tables
   // stamp it with now(), and presence_invoices has no trigger that moves updated_at: only what the code writes does
@@ -116,7 +117,7 @@ const world = (more = {}) => ({
   presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_estimates: [],
   ...more,
 });
-const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); mail.mode = 'ok'; mail.out = []; gate.slow = null; db.reset(world(more)); db.honourSelect = true; };
+const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; gate.slow = null; gate.before = null; db.reset(world(more)); db.honourSelect = true; };
 const call = async (method, route, body, as = owner, site = studio) => {
   if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
   const req = new Request('https://x.test' + route, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -215,6 +216,16 @@ start();
   const r = await list();
   eq('B6 …and then none of the three is drafted', (r.data?.drafts || []).map((d) => d.kind), []);
 }
+// …and one that went before its switch was turned off still counts
+for (const [kind, row, words] of [
+  ['invoice', notice(`invremind:${IA}:after`, day(-3), { status: 'active' }), /went on November 17/],
+  ['proposal', notice(`expiry:${PB}`, day(-1)), /had this follow-up already, on November 19/],
+  ['enquiry', notice(`enqfollow:${EL}:1`, day(-2), { kind: 'lead_followup' }), /automatic follow-up went on November 18/],
+]) {
+  start({ presence_plan_notices: [notice(`remind:${PB}`, day(-22)), row] });
+  const r = await list();
+  ok(`B6a ${kind}: one the recipe sent before it was switched off isn’t sent again as a draft`, r.status === 200 && !of(r, kind) && words.test(left(r, kind)?.why || ''), JSON.stringify(left(r, kind)));
+}
 // the other way round: a draft sent, then every switch turned on
 for (const kind of ['invoice', 'proposal', 'enquiry']) {
   start();
@@ -306,6 +317,16 @@ start();
   const s = await send(d?.key, d?.body);
   db.failMethod.clear();
   ok('B21 a proposal whose own reminder count can’t be written sends nothing, and gives the mark back', s.status === 502 && mail.out.length === 0 && !db.tables.presence_plan_notices.some((n) => n.period === `expiry:${PB}`) && !!of(await list(), 'proposal'), JSON.stringify([s.status, mail.out.length]));
+}
+
+start();
+{
+  // someone presses Remind on the Documents page between this press's check and its email
+  const d = of(await list(), 'proposal');
+  let once = false;
+  gate.before = (method, table) => { if (!once && method === 'PATCH' && table === 'presence_proposals') { once = true; Object.assign(rowIn('presence_proposals', PB), { remind_count: 1, reminded_at: NOW }); } };
+  const s = await send(d?.key, d?.body);
+  ok('B22 Remind pressed on the Documents page at the same moment: one of the two goes, never both', once && s.status === 409 && mail.out.length === 0 && rowIn('presence_proposals', PB).remind_count === 1 && !db.tables.presence_plan_notices.some((n) => n.period === `expiry:${PB}`), JSON.stringify([once, s.status, s.message, mail.out.length]));
 }
 
 // ═══ C. Send reads the record again first ═══
@@ -444,12 +465,25 @@ for (const k of ['designer', 'writer', 'developer', 'helper', 'reader', 'strange
   ok(`D10 a ${k} is refused, with no names in the answer`, r.status === 403 && s.status === 403 && mail.out.length === 0 && !/Ana|juniper|650/.test(JSON.stringify([r, s])), JSON.stringify([r.status, s.status]));
 }
 start();
-ok('D11 an account manager, who already sees the book, sees the drafts and can send one', (await list(who('manager'))).data?.drafts.length === 3 && (await press('invoice', who('manager'))).status === 200);
+ok('D11 an account manager, who already sees the book, sees the drafts and can send one', (await list(who('manager'))).data?.drafts.length === 3 && (await press('invoice', who('manager'))).status === 200 && (await press('proposal', who('manager'))).status === 200 && (await press('enquiry', who('manager'))).status === 200 && mail.out.length === 3);
 start();
 {
   const inside = { ...owner, scope: { site_id: SITE_A, name: 'Ana Ruiz' } };
   ok('D12 inside a client’s workspace there are none: they are the studio’s own', (await list(inside, { id: SITE_A, client_id: CLIENT_A, status: 'live' })).status === 403);
   ok('D13 nor on any site that isn’t the studio’s home', (await list(owner, { id: OTHER, client_id: OTHER_CLIENT, status: 'live' })).status === 403);
+}
+{
+  // a studio with no home site on record: only the one site its first Owner owns, the rule Home goes by, never a client's
+  const homeless = () => { for (const a of db.tables.presence_agencies) a.home_site_id = null; for (const m of db.tables.presence_agency_members) m.agency.home_site_id = null; };
+  start(); homeless();
+  ok('D13 …the studio in this one has no home on record', db.tables.presence_agencies.every((a) => !a.home_site_id));
+  const client = { id: SITE_A, client_id: CLIENT_A, status: 'live' };
+  const [seat, inside] = [await list(owner, client), await list({ ...owner, scope: { site_id: SITE_A, name: 'Ana Ruiz' } }, client)];
+  ok('D13a with no home site on record, a client’s site never opens as the studio’s own', seat.status === 403 && inside.status === 403, JSON.stringify([seat.status, inside.status]));
+  Object.assign(rowIn('clients', STUDIO_CLIENT), { user_id: owner.userId, email: owner.email });
+  ok('D13b …and the one its first Owner owns does', (await list()).status === 200, JSON.stringify(await list()).slice(0, 200));
+  AUTH.forgetAgencyMembers(); db.fail.add('presence_agency_members');
+  ok('D13c …and when who works here can’t be read, it says so rather than no', (await list()).status === 502);
 }
 start({ presence_invoices: [invoice(IA, DA), invoice(uuid('8'), uuid('9'), { site_id: OTHER, title: 'Not yours' })], presence_form_submissions: [enquiry(uuid('8'), 'Someone Else', 'else@else.example', { site_id: OTHER })], presence_proposals: [proposal(PB, DB, { site_id: OTHER })] });
 {
@@ -517,6 +551,35 @@ start(); db.fail.add('presence_proposals');
   const r = await list();
   ok('E15 proposals that can’t be read are named, and the other two still wait', JSON.stringify(r.data?.failed) === '["proposal"]' && r.data.drafts.length === 2, JSON.stringify(r.data?.failed));
 }
+// the first day and the last of each case, on the studio's own calendar
+{
+  const inv = (more) => ({ presence_invoices: [invoice(IA, DA, more)] }), pro = (more, notes) => ({ presence_proposals: [proposal(PB, DB, more)], ...(notes ? { presence_plan_notices: notes } : {}) });
+  const enq = (more) => ({ presence_form_submissions: [enquiry(EL, 'Lena Ortiz', 'lena@ortiz.example', more)] }), said = (n) => ({ status: 'replied', fields: { __studio_replies: [{ body: 'x', at: day(n) }] } });
+  const went = (n) => [notice(`remind:${PB}`, day(n), { headline: 'Reminder sent: Proposal' })];
+  for (const [what, more, kind, there] of [
+    ['an invoice one day late, when the studio waits two', inv({ due_date: ymd(-1) }), 'invoice', false],
+    ['an invoice two days late', inv({ due_date: ymd(-2) }), 'invoice', true],
+    ['an invoice with an old date that only went out yesterday', inv({ first_sent_at: day(-1), updated_at: day(-1) }), 'invoice', false],
+    ['an invoice with no due date, eight days after it went', inv({ due_date: null, first_sent_at: day(-8), updated_at: day(-8) }), 'invoice', false],
+    ['an invoice with no due date, nine days after it went', inv({ due_date: null, first_sent_at: day(-9), updated_at: day(-9) }), 'invoice', true],
+    ['a proposal with eight days left', pro({ expires_at: day(8) }), 'proposal', false],
+    ['a proposal with seven days left', pro({ expires_at: day(7) }), 'proposal', true],
+    ['a proposal with no end date', pro({ expires_at: null }), 'proposal', false],
+    ['a proposal whose automatic note can still go', pro({ sent_at: day(-10) }, []), 'proposal', false],
+    ['a proposal whose automatic note went two days ago', pro({ sent_at: day(-10) }, went(-2)), 'proposal', false],
+    ['a proposal whose automatic note went three days ago', pro({ sent_at: day(-10) }, went(-3)), 'proposal', true],
+    ['a proposal reminded by hand six days ago', pro({ remind_count: 1, reminded_at: day(-6) }), 'proposal', false],
+    ['a proposal reminded by hand eight days ago', pro({ remind_count: 1, reminded_at: day(-8) }), 'proposal', true],
+    ['a proposal reminded twice already', pro({ remind_count: 2, reminded_at: day(-9) }), 'proposal', false],
+    ['an enquiry from two days ago', enq({ created_at: day(-2) }), 'enquiry', false],
+    ['an enquiry from three days ago', enq({ created_at: day(-3) }), 'enquiry', true],
+    ['an enquiry from thirty days ago', enq({ created_at: day(-30) }), 'enquiry', true],
+    ['an enquiry from thirty-one days ago', enq({ created_at: day(-31) }), 'enquiry', false],
+    ['an enquiry the studio answered four days ago', enq({ created_at: day(-9), ...said(-4) }), 'enquiry', false],
+    ['an enquiry the studio answered five days ago', enq({ created_at: day(-9), ...said(-5) }), 'enquiry', true],
+    ['an old enquiry answered lately, sixty-one days after they wrote', enq({ created_at: day(-61), ...said(-8) }), 'enquiry', false],
+  ]) { start(more); const r = await list(); ok(`E18 ${what} ${there ? 'has a draft' : 'has none'}`, r.status === 200 && !!of(r, kind) === there, JSON.stringify([of(r, kind)?.why, left(r, kind)?.why])); }
+}
 
 // ═══ F. on the record, Skip, and Home's row ═══
 start();
@@ -573,7 +636,9 @@ start();
 start({ presence_invoices: [], presence_proposals: [], presence_form_submissions: [] });
 { const h = await home(); ok('F17 nothing to OK: no row', h.status === 200 && h.row.length === 0); }
 start(); db.fail.add('presence_proposals');
-{ const h = await home(); ok('F18 a read that failed: Home says part of its list couldn’t be read', h.status === 200 && h.data?.partial === true && !/3 messages/.test(h.row[0]?.what || ''), JSON.stringify([h.data?.partial, h.row])); }
+{ const h = await home(); start(); const well = await home(); start(); db.fail.add('suppressed_emails'); const only = await home();
+  ok('F18a …and says it for a list only the drafts need, never “nothing” (all well, it doesn’t)', well.data?.partial === false && well.row.length === 1 && only.data?.partial === true && only.row.length === 0, JSON.stringify([well.data?.partial, well.row.length, only.data?.partial, only.row.length]));
+  ok('F18 a read that failed: Home says part of its list couldn’t be read', h.status === 200 && h.data?.partial === true && !/3 messages/.test(h.row[0]?.what || ''), JSON.stringify([h.data?.partial, h.row])); }
 start();
 {
   await agency('POST', '/agency/needs-you/snooze', { key: 'drafts:own', days: 7 });
@@ -589,6 +654,41 @@ start();
 }
 start();
 { const h = await home('designer', 'designer'); ok('F19 a designer’s Home has no such row', h.status === 200 && h.row.length === 0); }
+
+// ═══ G. the browser tests (tests/e2e/drafts-210.spec.ts) answer the page with this route's own words, never made-up ones ═══
+{
+  const DS = uuid('8'), CS = uuid('9'), IS = '11111111-2222-4333-8444-555555555507', DP = '11111111-2222-4333-8444-555555555508', CP = '11111111-2222-4333-8444-555555555509', IP = '11111111-2222-4333-8444-555555555510';
+  // Ana, Ben and Lena each have one ready. Cy says they've paid, and Dee's was skipped yesterday
+  const full = async () => {
+    start({ presence_deals: [deal(DA, CA), deal(DB, CB, { stage: 'proposal' }), deal(DS, CS), deal(DP, CP)],
+      presence_contacts: [contact(CA, 'Ana Ruiz', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example'), contact(CS, 'Cy Park', 'cy@park.example'), contact(CP, 'Dee Fox', 'dee@fox.example')],
+      presence_invoices: [invoice(IA, DA), invoice(IS, DS, { number: 50, client_says_paid: { at: day(-1) } }), invoice(IP, DP, { number: 51, amount_cents: 120000 })] });
+    const dee = (await list()).data?.drafts.find((d) => d.id === IP);
+    db.tables.presence_needs_snoozes.push({ agency_id: AG, row_key: dee?.key, until: day(13), created_by: 'owner@studio.test', created_at: day(-1) });
+    return await list();
+  };
+  const asSent = ({ status, ...body }) => ({ status, body });
+  const say = async (kind, body, first) => { const d = of(await full(), kind); if (first) await first(); return asSent(await send(d.key, body || d.body)); };
+  const out = { now: NOW, list: asSent(await full()), home: (await home()).row[0], sent: {}, stopped: {} };
+  for (const k of ['proposal', 'invoice', 'enquiry']) out.sent[k] = await say(k);
+  out.stopped.paid = await say('invoice', '', () => Object.assign(rowIn('presence_invoices', IA), { status: 'paid', paid_at: NOW }));
+  out.stopped.accepted = await say('proposal', '', () => Object.assign(rowIn('presence_proposals', PB), { status: 'accepted', decided_at: NOW }));
+  out.changed = await say('invoice', '', () => Object.assign(rowIn('presence_invoices', IA), { amount_cents: 80000 }));
+  out.may_have_gone = await say('enquiry', '', () => { mail.mode = 'no_answer'; });
+  out.not_sent = await say('invoice', '', () => { mail.mode = 'refused'; });
+  out.skip = asSent(await (async () => { const d = of(await full(), 'proposal'); return await agency('POST', '/agency/needs-you/snooze', { key: d.key, days: L.SKIP_DAYS }); })());
+  await full(); db.fail.add('presence_proposals'); out.some_failed = asSent(await list());
+  await full(); db.fail.add('presence_settings'); out.list_failed = asSent(await list());
+  start({ presence_invoices: [], presence_proposals: [], presence_form_submissions: [] }); out.none = asSent(await list());
+  start(); out.designer = asSent(await list(who('designer')));
+  const text = JSON.stringify(out, null, 1) + '\n', file = new URL('../e2e/helpers/drafts-210.json', import.meta.url);
+  if (Deno.args.includes('--update')) await Deno.writeTextFile(file, text);
+  ok('G1 the browser tests’ answers are what this route says now (run this suite with --update and --allow-write after a change to its words)', (await Deno.readTextFile(file).catch(() => '')) === text);
+  ok('G2 …and they cover what the screen shows', out.list.body.data.drafts.length === 3 && out.list.body.data.left_out.length === 2 && out.list.body.data.left_out.filter((l) => l.key).length === 1
+    && Object.values(out.sent).every((x) => x.status === 200) && Object.values(out.stopped).every((x) => x.body.error === 'stopped') && out.changed.body.draft && out.may_have_gone.body.error === 'may_have_gone' && out.not_sent.body.error === 'not_sent'
+    && out.skip.body.data.until && out.some_failed.body.data.failed.length === 1 && out.list_failed.status === 502 && out.none.body.data.drafts.length === 0 && out.designer.status === 403 && out.home?.href === '/agency.html#drafts',
+    JSON.stringify([out.list.body.data.left_out, out.may_have_gone, out.not_sent, out.some_failed.body.data?.failed]).slice(0, 700));
+}
 void AUTH; void COM;
 
 restore();

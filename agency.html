@@ -1396,9 +1396,17 @@ function openFromHash(){
   // an old link to #kits: starter kits live on Templates (item 166), and a kit starts a website from New site
   // there, not from Add a customer, which saves the customer and nothing else (builder item 241)
   if(location.hash==='#kits'){location.replace('/templates.html');return;}
-  if(location.hash!=='#add')return;
+  const h=location.hash;if(h!=='#add'&&h!=='#drafts')return;
   try{history.replaceState(null,'',location.pathname+location.search);}catch(_){/* */}
-  if(ME)openAddCustomer();
+  if(ME)(h==='#drafts'?openDrafts:openAddCustomer)();
+}
+// sales item 210: Needs you's row "Drafts for your OK" opens its list here (drafts.js, loaded on the first press)
+let DRAFTS=null;
+function openDrafts(){
+  closeFocus();   // from "Go through them", which shows the same row
+  const back=()=>{const a=document.activeElement;if(a&&a!==document.body)return;const f=document.querySelector('[data-need="drafts:own"] a.rowact')||$('qt-needs');if(f)f.focus({preventScroll:true});};
+  if(!DRAFTS)DRAFTS=new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='/drafts.js';s.async=true;s.onload=()=>window.ddsDrafts?resolve():s.onerror();s.onerror=()=>{DRAFTS=null;s.remove();reject(new Error('drafts'));};document.head.appendChild(s);});
+  DRAFTS.then(()=>window.ddsDrafts.open({req:(m,p,b)=>m==='GET'?apiNow(p):apiSend(m,p,b),toast,done:async(changed)=>{back();if(changed){await mountNeeds(true);back();}}}),()=>toast('Your drafts didn’t open. Check your connection and press it again.',true));
 }
 window.addEventListener('hashchange',openFromHash);
 

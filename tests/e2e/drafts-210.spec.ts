@@ -1,0 +1,277 @@
+import AxeBuilder from '@axe-core/playwright';
+import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { installApp, animationsDone, pressButton, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
+import FX from './helpers/drafts-210.json';
+
+// Sales item 210: "Drafts for your OK", one row on Home and the list it opens. Every answer the page gets here is
+// the route's own (helpers/drafts-210.json, written by tests/presence/drafts_210_test.mjs), and that suite holds the
+// rules. These hold the screen: one press sends one message, nothing says "nothing to send" when a read failed, and
+// no press lands on the next message by accident. Every name is made up. Runs at all three sizes.
+type Answer = { status: number; body: unknown; wait?: Promise<void>; drop?: boolean };
+type Asked = { path: string; body: Record<string, unknown> };
+const STUDIO_CTX = { data: {
+  site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
+  capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all', 'delete', 'export'],
+  landing: '/agency.html', attention_count: 1, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
+} };
+const TASK = { key: 'support:s1', kind: 'support', site_id: null, client_id: null, name: 'Maple Street Studio', what: 'support request: can you update our hours', when: 'Opened Nov 18', verb: 'Reply', href: '/inbox.html#support?sel=sup:s1' };
+const needs = (rows: unknown[]) => ({ data: { rows, more: 0, rest: [], total: rows.length, empty_line: 'Everything is paid and published.', partial: false, own_site: true, next_by_site: {}, next_by_client: {}, snoozed: [], snooze_ready: true, reach: 'full' } });
+const HOME_API = {
+  '/portal/context': STUDIO_CTX, '/agency/me': { data: { agency: 'Pine Studio', role: 'owner', plan: 'agency', branding: {} } }, '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] },
+  '/studio/customers': { data: [] }, '/sales/deals': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
+  '/sales/summary': { data: { total: 1, open: { count: 0, value_cents: 0 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: 0, won: 0, lost: 0 }, by_stage: [], ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
+};
+const [PRO, INV, ENQ] = FX.list.body.data.drafts;
+const presence = (path: string) => (u: URL) => u.pathname.endsWith('/functions/v1/presence' + path);
+
+/** Home with the row on it. `lists` answers each read of the list in turn, `sends` each press of Send; the last repeats. */
+async function home(page: Page, o: { lists?: Answer[]; sends?: Answer[]; skips?: Answer[] } = {}) {
+  const posts: Asked[] = [], reads: string[] = [];
+  await pinClock(page, FX.now);
+  await installApp(page, { api: HOME_API });
+  const say = async (route: Route, a: Answer) => { if (a.wait) await a.wait; return a.drop ? route.abort() : route.fulfill({ status: a.status, contentType: 'application/json', body: JSON.stringify(a.body) }).catch(() => {}); };
+  const turn = (list: Answer[]) => { let n = 0; return () => list[Math.min(n++, list.length - 1)]; };
+  const [nextList, nextSend, nextSkip] = [turn(o.lists || [FX.list]), turn(o.sends || [FX.sent.proposal]), turn(o.skips || [FX.skip])];
+  await page.route(presence('/agency/needs-you'), (r) => { reads.push(new URL(r.request().url()).search); return say(r, { status: 200, body: needs([FX.home, TASK]) }); });
+  await page.route(presence('/sales/drafts'), (r) => { reads.push('list'); return say(r, nextList()); });
+  const post = (path: string, next: () => Answer) => page.route(presence(path), (r) => { posts.push({ path, body: r.request().postDataJSON() }); return say(r, next()); });
+  await post('/sales/drafts/send', nextSend);
+  await post('/agency/needs-you/snooze', nextSkip);
+  await post('/agency/needs-you/wake', () => ({ status: 200, body: { data: { key: 'x', until: null } } }));
+  await page.goto('/agency.html');
+  const row = page.locator('[data-need="drafts:own"]');
+  await expect(row).toContainText('Drafts for your OK');
+  return { posts, reads, row, dlg: page.getByRole('dialog', { name: 'Drafts for your OK' }) };
+}
+async function open(page: Page, o: Parameters<typeof home>[1] = {}) {
+  const h = await home(page, o);
+  await pressButton(h.row.getByRole('link', { name: 'Read them' }));
+  await expect(h.dlg).toBeVisible();
+  return { ...h, card: (who: string) => h.dlg.getByRole('article', { name: who }) };
+}
+const btn = (card: Locator, name: string) => card.getByRole('button', { name });
+const focused = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a ? `${a.id || a.className} ${a.textContent || ''}`.trim() : ''; });
+const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll('#draftsDlg, #draftsDlg .dr-in, #draftsDlg .dr-card')].every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(true);
+const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+
+test.describe('sales item 210: Drafts for your OK', () => {
+  test('Home’s one row says how many; it opens each message whole, with who and why, and what was left out', async ({ page }) => {
+    const { row, dlg, card, posts } = await open(page);
+    await expect(row).toContainText('3 messages are written and ready to send · 1 proposal running out, 1 overdue invoice and 1 quiet enquiry');
+    await expect(dlg).toContainText('3 messages, written from your records. Each one goes only when you press its Send.');
+    await expect(dlg.getByRole('article')).toHaveCount(3);
+    for (const d of [PRO, INV, ENQ]) {
+      const c = card(d.to.name);
+      await expect(c).toContainText(d.to.email); await expect(c).toContainText(d.why); await expect(c).toContainText(d.subject);
+      expect(words(await c.locator('.dr-body').innerText())).toBe(words(d.body));
+      for (const name of ['Send', 'Edit', 'Skip']) await expect(btn(c, name)).toBeVisible();
+    }
+    await expect(card('Ana Ruiz')).toContainText('With it goes a “Pay $650.00 securely” button with their own link, and “View the invoice” under it.');
+    await expect(card('Lena Ortiz')).toContainText(ENQ.quote!);
+    await expect(card('Ana Ruiz').getByRole('link', { name: 'See the invoice: Ana Ruiz' })).toHaveAttribute('href', INV.href);
+    await dlg.getByText('2 left out today, and why').click();
+    await expect(dlg.getByRole('listitem').filter({ hasText: 'Cy Park' })).toContainText('They say they’ve paid this one.');
+    await expect(dlg.getByRole('listitem').filter({ hasText: 'Dee Fox' })).toContainText('You skipped this one. It comes back December 3, or sooner if something changes.');
+    await expect(dlg.getByRole('button', { name: /send all|send them/i })).toHaveCount(0);
+    await noOverflow(page);
+    expect(new URL(page.url()).hash).toBe('');   // so Back or a reload never opens it again
+    expect(posts).toEqual([]);
+  });
+
+  test('Send sends that one message once, a second click lands on nothing, and Home’s list is read again after', async ({ page }) => {
+    let go = () => {}; const wait = new Promise<void>((r) => { go = r; });
+    const { dlg, card, posts, reads } = await open(page, { sends: [{ ...FX.sent.proposal, wait }] });
+    await expect.poll(() => focused(page)).toContain('Drafts for your OK');   // the heading: Enter on it sends nothing
+    await page.keyboard.press('Enter');
+    const ben = card('Ben Cole'), send = btn(ben, 'Send'), ana = btn(card('Ana Ruiz'), 'Send');
+    await send.scrollIntoViewIfNeeded();
+    const at = (await send.boundingBox())!, was = await ana.evaluate((e) => (e as HTMLElement).closest('article')!.offsetTop);
+    await send.dblclick();
+    await expect(send).toBeDisabled();
+    go();
+    await expect(ben).toContainText('Sent to ben@cole.example. It’s on their record.');
+    await expect(btn(ben, 'Send')).toHaveCount(0);
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: PRO.key, body: PRO.body } }]);
+    expect(await focused(page)).toContain('Sent to ben@cole.example');
+    await page.keyboard.press('Enter');
+    // an impatient click where Send was: the next message never moved up under it
+    expect(await ana.evaluate((e) => (e as HTMLElement).closest('article')!.offsetTop)).toBeGreaterThanOrEqual(was - 1);
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(dlg).toContainText('2 messages, written from your records.');
+    expect(posts).toHaveLength(1);
+    const before = reads.filter((r) => r.includes('fresh=1')).length;
+    await pressButton(dlg.locator('.dr-x'));
+    await expect(dlg).toBeHidden();
+    await expect.poll(() => reads.filter((r) => r.includes('fresh=1')).length).toBe(before + 1);
+    await expect.poll(() => focused(page)).toContain('Read them');   // back on the row
+    expect(posts).toHaveLength(1);
+  });
+
+  test('Edit changes the words that go, keeps them if the list is closed, and can put the first draft back', async ({ page }) => {
+    const { dlg, card, posts, row } = await open(page, { sends: [FX.sent.enquiry] });
+    let c = card('Lena Ortiz');
+    await btn(c, 'Edit').click();
+    const box = c.getByRole('textbox', { name: 'The words' });
+    await expect(box).toHaveValue(ENQ.body);
+    await expect(box).toBeFocused();
+    await box.fill('Hi Lena,\n\nIs Tuesday any good for a call?\n\nPine Studio');
+    await expect(c).toContainText('You changed the words.');
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    await pressButton(row.getByRole('link', { name: 'Read them' }));
+    c = card('Lena Ortiz');
+    await expect(c.locator('.dr-body')).toContainText('Is Tuesday any good for a call?');
+    await btn(c, 'Edit').click();
+    await c.getByRole('button', { name: 'Put the first draft back' }).click();
+    await expect(c.getByRole('textbox')).toHaveValue(ENQ.body);
+    await c.getByRole('textbox').fill('   ');
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('The message is empty. Write something first, or press Skip.');
+    expect(posts).toEqual([]);
+    await c.getByRole('textbox').fill('Is Tuesday any good?');
+    await btn(c, 'Done editing').click();
+    await expect(c.locator('.dr-body')).toHaveText('Is Tuesday any good?');
+    await noOverflow(page);
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('Sent to lena@ortiz.example.');
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: ENQ.key, body: 'Is Tuesday any good?' } }]);
+  });
+
+  test('Skip says when it comes back, Undo brings it back, and a skipped one can be brought back from the foot', async ({ page }) => {
+    const { dlg, card, posts, reads } = await open(page);
+    const c = card('Ben Cole');
+    await btn(c, 'Skip').click();
+    await expect(c).toContainText('Skipped. It comes back on Friday, December 4, or sooner if something changes.');
+    expect(posts).toEqual([{ path: '/agency/needs-you/snooze', body: { key: PRO.key, days: 14 } }]);
+    await btn(c, 'Undo').click();
+    await expect(btn(c, 'Send')).toBeVisible();
+    expect(posts[1]).toEqual({ path: '/agency/needs-you/wake', body: { key: PRO.key } });
+    await expect(dlg).toContainText('3 messages');
+    await dlg.getByText('2 left out today, and why').click();
+    const lists = reads.filter((r) => r === 'list').length;
+    await dlg.getByRole('button', { name: 'Bring it back: Dee Fox' }).click();
+    await expect.poll(() => reads.filter((r) => r === 'list').length).toBe(lists + 1);
+    expect(posts[2].path).toBe('/agency/needs-you/wake');
+    expect(posts.some((p) => p.path.includes('send'))).toBe(false);
+  });
+
+  test('a skip that didn’t save says so and stays', async ({ page }) => {
+    const { card } = await open(page, { skips: [{ status: 502, body: { error: 'write_failed', message: 'That didn’t save — please try again.' } }] });
+    await btn(card('Ben Cole'), 'Skip').click();
+    await expect(card('Ben Cole').getByRole('alert')).toContainText('That didn’t save');
+    await expect(btn(card('Ben Cole'), 'Send')).toBeEnabled();
+  });
+
+  test('a record that moved on is not chased, and says why; one that may have gone is not offered again', async ({ page }) => {
+    const { card, dlg } = await open(page, { sends: [FX.stopped.accepted, FX.stopped.paid, FX.may_have_gone] });
+    for (const [who, text] of [['Ben Cole', FX.stopped.accepted.body.message], ['Ana Ruiz', FX.stopped.paid.body.message], ['Lena Ortiz', FX.may_have_gone.body.message]]) {
+      await btn(card(who), 'Send').click();
+      await expect(card(who)).toContainText(text);
+      await expect(btn(card(who), 'Send')).toHaveCount(0);
+    }
+    await expect(dlg).toContainText('That’s all of them. Nothing else is waiting for your OK.');
+  });
+
+  test('an amount that changed sends nothing: the new words come up, and yours are kept to copy from', async ({ page }) => {
+    const { card, posts } = await open(page, { sends: [FX.changed, FX.sent.invoice] });
+    const c = card('Ana Ruiz');
+    await btn(c, 'Edit').click();
+    await c.getByRole('textbox').fill('Hi Ana, a nudge about the $650.00.');
+    await btn(c, 'Send').click();
+    await expect(c.getByRole('alert')).toContainText('This changed since you opened it, so nothing was sent.');
+    await expect(c.locator('.dr-body')).toContainText('$800.00');
+    await expect(c).toContainText('What you had written, to copy from:');
+    await expect(c).toContainText('a nudge about the $650.00.');
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('Sent to ana@juniper.example.');
+    expect(posts[1].body).toEqual({ key: FX.changed.body.draft.key, body: FX.changed.body.draft.body });
+  });
+
+  test('a send that failed, or never answered, says which, and can be pressed again', async ({ page }) => {
+    const { card, posts } = await open(page, { sends: [FX.not_sent, { status: 0, body: {}, drop: true }, FX.sent.invoice] });
+    const c = card('Ana Ruiz');
+    await btn(c, 'Send').click();
+    await expect(c.getByRole('alert')).toContainText('That didn’t go out, and nothing changed.');
+    expect(await focused(page)).toContain('That didn’t go out');   // read out, and Enter doesn't send it again
+    await btn(c, 'Send').click();
+    await expect(c.getByRole('alert')).toContainText('We didn’t hear back, so we can’t tell if it went. Press Send again: if it did go, it won’t go twice.');
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('Sent to ana@juniper.example.');
+    expect(posts).toHaveLength(3);
+  });
+
+  test('a list that couldn’t be read never says there is nothing; a part that couldn’t is named; Try again reads it again', async ({ page }) => {
+    const { dlg } = await open(page, { lists: [FX.list_failed, { status: 0, body: {}, drop: true }, FX.some_failed, FX.list] });
+    await expect(dlg.getByRole('alert')).toContainText('Your drafts couldn’t be read just now. That doesn’t mean there are none.');
+    await expect(dlg).not.toContainText('Nothing is waiting');
+    await btn(dlg, 'Try again').click();
+    await expect(dlg.getByRole('alert')).toContainText('Check your connection');
+    await btn(dlg, 'Try again').click();
+    await expect(dlg.getByRole('alert')).toContainText('Your proposals about to run out couldn’t be read just now, so there may be more than you see here.');
+    await expect(dlg.getByRole('article')).toHaveCount(2);
+    await btn(dlg, 'Try again').click();
+    await expect(dlg.getByRole('article')).toHaveCount(3);
+    await expect(dlg.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('nothing to OK says so, and someone who may not see them is told that', async ({ page }) => {
+    const { dlg, row } = await open(page, { lists: [FX.none, FX.designer] });
+    await expect(dlg).toContainText('Nothing is waiting for your OK.');
+    await btn(dlg.locator('.dr-foot'), 'Close').click();
+    await expect(dlg).toBeHidden();
+    await pressButton(row.getByRole('link', { name: 'Read them' }));
+    await expect(dlg.getByRole('alert')).toContainText(FX.designer.body.message);
+    await expect(btn(dlg, 'Try again')).toHaveCount(0);
+  });
+
+  test('closing the list while one is going out still says how it went', async ({ page }) => {
+    let go = () => {}; const wait = new Promise<void>((r) => { go = r; });
+    const { dlg, card } = await open(page, { sends: [{ ...FX.stopped.paid, wait }] });
+    await btn(card('Ana Ruiz'), 'Send').click();
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    go();
+    await expect(page.locator('.dds-toast')).toContainText('Ana Ruiz: This invoice has been paid. Nothing was sent.');
+  });
+
+  test('the bell’s link opens it from another page, and “Go through them” steps aside for it', async ({ page }) => {
+    const { dlg } = await home(page);
+    await page.goto('/agency.html#drafts');
+    await expect(dlg.getByRole('article')).toHaveCount(3);
+    await page.keyboard.press('Escape');
+    await pressButton(page.locator('#goThrough'));
+    await page.locator('#focusDlg a.fgo').click();
+    await expect(dlg.getByRole('article')).toHaveCount(3);
+    await expect(page.locator('#focusDlg')).toBeHidden();
+  });
+
+  // the shared AI control is 44px where a finger presses it
+  test('taps are 44px and on screen', async ({ page }) => {
+    const { dlg, card } = await open(page);
+    await btn(card('Ana Ruiz'), 'Edit').click();
+    await dlg.getByText('2 left out today, and why').click();
+    const small = await dlg.locator('button:visible, a:visible, summary:visible').evaluateAll((all) => all.filter((e) => !e.closest('.ai-slot, .dr-mine') && (matchMedia('(pointer:coarse)').matches || !e.matches('.ai-pill'))).map((e) => { const b = e.getBoundingClientRect(); return { t: (e.textContent || e.getAttribute('aria-label') || '').trim(), h: Math.round(b.height), x: b.left, r: b.right }; }).filter((b) => b.h < 44 || b.x < 0 || b.r > window.innerWidth));
+    expect(small).toEqual([]);
+    await noOverflow(page);
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`no serious axe violations, in every state a card can be in (${scheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      const { card, dlg } = await open(page, { lists: [FX.some_failed, FX.list], sends: [FX.sent.proposal, FX.not_sent] });
+      const bad = async () => (await animationsDone(page), (await new AxeBuilder({ page }).include('#draftsDlg').withTags(['wcag2a', 'wcag2aa']).analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`));
+      await expect(dlg.getByRole('article')).toHaveCount(2);
+      expect(await bad()).toEqual([]);
+      await btn(dlg, 'Try again').click();
+      await btn(card('Ben Cole'), 'Send').click();
+      await expect(card('Ben Cole')).toContainText('Sent to');
+      await btn(card('Ana Ruiz'), 'Send').click();
+      await expect(card('Ana Ruiz').getByRole('alert')).toBeVisible();
+      await btn(card('Lena Ortiz'), 'Edit').click();
+      await dlg.getByText('2 left out today, and why').click();
+      expect(await bad()).toEqual([]);
+    });
+  }
+});

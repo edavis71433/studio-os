@@ -22,7 +22,7 @@
 import { json } from '../../_shared/http.ts';
 import { suppressionFor } from '../../_shared/email_infra.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { svc, mustRows, readAll } from '../lib/db.ts';
+import { svc, mustRows, readAll, ReadFailed } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { normEmail, emailsMatch } from '../lib/contact_email.ts';
@@ -35,6 +35,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { sendEmail, type SendResult } from '../commerce/account.ts';
 import { automationSettings, followupSettingsOf, lateFeeDue, saidPaidPauses, AUTOMATION_COLS_0451, type AutomationSettings, type LateFeeSetting } from '../commerce/lifecycle.ts';
 import { studioMember, homeReach, type AgencyMember } from '../agency/auth.ts';
+import { studioOwnSite } from '../lib/studio_home.ts';
 import { replacedBy, canRemind, remindCount, nextRemindAt } from './documents_list.ts';
 import { flowLink, docLinkFor } from './sales.ts';
 import {
@@ -245,6 +246,15 @@ export async function draftsForHome(site: SiteRow, agencyId: string): Promise<{ 
 }
 
 // ── the door ──────────────────────────────────────────────────────────────────────────
+/** The studio's own site, by the rule Home goes by (agency/routes.ts ownSiteOf): its home on record, else the one site
+ *  its first Owner owns. Never a client's, and a studio whose own site can't be told for certain has no drafts. */
+async function isOwnSite(member: AgencyMember, siteId: string): Promise<boolean> {
+  if (member.home_site_id) return member.home_site_id === siteId;
+  const own = await studioOwnSite(member.agency_id);
+  if (!own.ok) throw new ReadFailed('which site is the studio’s own');
+  return own.certain && own.site?.id === siteId;
+}
+
 export async function handleDrafts(req: Request, route: string, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const sending = route === '/sales/drafts/send';
   if (req.method !== (sending ? 'POST' : 'GET')) return json({ error: 'method_not_allowed' }, 405, cors);
@@ -252,7 +262,7 @@ export async function handleDrafts(req: Request, route: string, jwt: string, sit
   if (principal.scope) return nope();
   try {
     const member: AgencyMember | null = await studioMember(principal, { stopOnFail: true });
-    if (!member || homeReach(member.role) !== 'full' || (member.home_site_id && member.home_site_id !== String(site.id))) return nope();
+    if (!member || homeReach(member.role) !== 'full' || !(await isOwnSite(member, String(site.id)))) return nope();
     return sending ? await sendDraft(req, jwt, site, member, principal, cors) : await listDrafts(site, member, cors);
   } catch (e) {
     console.error(`[drafts] stopped: ${String((e as Error)?.message || e)}`);
