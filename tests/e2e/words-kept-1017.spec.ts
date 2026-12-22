@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock, daysFrom, PINNED_NOW } from './helpers/clock';
 
 // ── A long blog post keeps its end (builder item 1017) ──
 // The writing screen cut a post at 20,000 characters as it saved, and said nothing. Now it cuts nothing: a post past the
@@ -22,7 +23,7 @@ async function open(page: Page, post: string): Promise<World> {
   const base = { excerpt: '', hero_media_id: null, tags: [], noindex: false, category: '', author: '', updated_at: '2026-11-10T17:00:00Z' };
   const w: World = { calls: [], posts: [
     { ...base, id: LIVE, title: 'Summer patio is open', slug: 'summer-patio', body_md: 'Our patio opens Friday.', status: 'published', published_at: '2026-06-01T17:00:00Z' },
-    { ...base, id: WAITING, title: 'Wine dinner', slug: 'wine-dinner', body_md: 'Five courses.', status: 'scheduled', published_at: new Date(Date.now() + 6 * 86_400_000).toISOString() },
+    { ...base, id: WAITING, title: 'Wine dinner', slug: 'wine-dinner', body_md: 'Five courses.', status: 'scheduled', published_at: daysFrom(PINNED_NOW, 6) },
     { ...base, id: DRAFT, title: 'Our whole story', slug: 'our-whole-story', body_md: longPost(30_000), status: 'draft', published_at: null },
   ] };
   await page.addInitScript(() => {
@@ -44,9 +45,10 @@ async function open(page: Page, post: string): Promise<World> {
       if (typeof body?.body_md === 'string' && body.body_md.length > LIMIT) return json(422, { error: 'invalid_fields', message: 'This post is too long to save.' });
       Object.assign(row, body); return json(200, { data: row });
     }
-    if (path.endsWith('/publish')) { Object.assign(row, { status: 'published', published_at: new Date().toISOString() }); return json(200, { data: { status: 'live', live: true, url: 'https://marlows.example/updates/x/' } }); }
+    if (path.endsWith('/publish')) { Object.assign(row, { status: 'published', published_at: PINNED_NOW }); return json(200, { data: { status: 'live', live: true, url: 'https://marlows.example/updates/x/' } }); }
     return json(200, { data: {} });
   });
+  await pinClock(page);
   await page.goto('/presence.html#updates');
   await expect(page.locator('.bl-card')).toHaveCount(3);
   await page.locator('.bl-card', { hasText: String(w.posts.find((p) => p.id === post)!.title) }).locator('.bl-title button').click();
