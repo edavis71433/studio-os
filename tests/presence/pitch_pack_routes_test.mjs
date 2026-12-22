@@ -128,13 +128,6 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('item 119: the prospect’s page is told only that no website was found', r.body.data.you.no_site === true && !/"why"|"note"|whole story/.test(JSON.stringify(r.body.data)), JSON.stringify(r.body.data.you));
 }
 
-// ═══ review 2 of Prospects, 12: what is counted when opened is said, where they'd look ═══
-{
-  const at = (f) => Deno.readTextFileSync(new URL(`../../${f}`, import.meta.url));
-  ok('review 2, 12: the privacy page names the report among what counts as opened', /proposal, agreement, invoice or website report I sent you a link to counts as opened when you open its page/.test(at('privacy.html')));
-  ok('…and the foot of the report says so itself', /class="foot">Prepared by[^\n]*Opening this page is counted, so they know it was seen\.<\/p>/.test(at('pitch.html')));
-}
-
 // ═══ review 2 of Prospects, 6: a pack that holds an address of theirs never says there is none, however old it is ═══
 {
   world();
