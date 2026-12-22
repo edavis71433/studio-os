@@ -41,7 +41,7 @@ const ON_PURPOSE = {
 const migrations = [...Deno.readDirSync(new URL('supabase/migrations/', ROOT))].map((e) => e.name).filter((n) => /^\d{4}_.*\.sql$/.test(n)).sort();
 const packs = new Set([...Deno.readDirSync(new URL('docs/presence/', ROOT))].map((e) => e.name));
 let checked = 0;
-const missing = [], notNoted = [];
+const missing = [], notNoted = [], undo = [], button = [];
 for (const file of migrations) {
   const n = file.slice(0, 4);
   if (Number(n) < 260) continue;
@@ -52,6 +52,14 @@ for (const file of migrations) {
   const P = norm(p);
   // the pack writes its own number into the ledger, which the release gate reads
   if (!new RegExp(`select\\s+(public\\.)?presence_ledger_note\\(\\s*${Number(n)}\\s*,`, 'i').test(p) && Number(n) >= 293) notNoted.push(n);
+  // Dec 21: an undo run while the new server is still up breaks it, and one that leaves its number in the ledger lets
+  // a later release go out thinking the change is there. From 0650 on both are said, in the pack and the migration.
+  if (Number(n) >= 650) for (const [name, sql] of [['pack', p], ['migration', read(`supabase/migrations/${file}`)]]) {
+    const words = sql.replace(/\n--/g, ' ').replace(/\s+/g, ' ');
+    if (!/old server back|server from before [^.]{1,60} goes back first/i.test(words) || !words.includes(`delete from public.presence_change_ledger where number = ${Number(n)};`)) undo.push(`${n} ${name}`);
+    // Dec 22: deploy.yml ships main and nothing else, so an old server can't go back with it. The button is Rollback Functions
+    if (/run deploy\.yml from/i.test(words) || !/rollback\.yml/.test(words) || !/rollback-production/.test(words)) button.push(`${n} ${name}`);
+  }
   for (const st of statements(norm(read(`supabase/migrations/${file}`)))) {
     if (ON_PURPOSE[n]?.skip(st)) continue;
     if (!P.includes(st)) missing.push(`${n}: ${st.slice(0, 140)}`);
@@ -59,6 +67,8 @@ for (const file of migrations) {
 }
 ok(`every apply pack from 0260 on carries every statement of its migration (${checked} packs)`, checked >= 60 && missing.length === 0, missing.slice(0, 6).join(' | '));
 ok('every pack from 0293 on writes its own number into the change ledger', notNoted.length === 0, notNoted.join(', '));
+ok('every undo from 0650 on says to put the old server back first, and takes its number out of the ledger', undo.length === 0, undo.join(', '));
+ok('…and names the button that can: Rollback Functions (rollback.yml), with rollback-production typed', button.length === 0, button.join(', '));
 const stale = Object.keys(ON_PURPOSE).filter((n) => !packs.has(`APPLY-${n}-prod.sql`));
 ok('each difference kept on purpose still has its pack', stale.length === 0, stale.join(', '));
 

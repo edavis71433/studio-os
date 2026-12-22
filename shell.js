@@ -2633,7 +2633,9 @@
         '<div class="tabs" role="tablist" aria-label="Notification views"><button type="button" role="tab" data-tab="all" aria-selected="true">All</button><button type="button" role="tab" data-tab="needs_you" aria-selected="false">Needs you</button><button type="button" role="tab" data-tab="update" aria-selected="false">Updates</button></div>' +
         '<div class="body"><div class="muted">Loading…</div></div>' +
         '<div class="acts"><button type="button" id="dds-bell-read" disabled>Mark read</button><button type="button" id="dds-bell-clear" disabled>Clear</button></div></div>');
-      document.body.appendChild(notif); notif.addEventListener('click', function (e) { e.stopPropagation(); });
+      document.body.appendChild(notif);
+      // a line that opens a place on this very page left the bell open over it (builder item 905)
+      notif.addEventListener('click', function (e) { e.stopPropagation(); if (e.target.closest('a') && !e.metaKey && !e.ctrlKey) closeNotifications(); });
       Array.prototype.forEach.call(notif.querySelectorAll('.tabs [role=tab]'), function (t) {
         t.addEventListener('click', function () { bellTab = t.getAttribute('data-tab'); paintBellRows(); t.focus(); });
       });

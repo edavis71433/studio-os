@@ -21,7 +21,8 @@ const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.l
  *  `changes` ({ field: { before, after } }) to keep for Undo. A field the file
  *  leaves empty never blanks one that has a value; tags are added, not replaced;
  *  notes are added under the ones there; your own fields fill in key by key. */
-export function importChanges(existing: Record<string, any>, incoming: Record<string, any>): { patch: Record<string, unknown>; changes: Record<string, { before: unknown; after: unknown }> } {
+export function importChanges(existing: Record<string, any>, incoming: Record<string, any>): { patch: Record<string, unknown>; changes: Record<string, { before: unknown; after: unknown }>; noteCut: boolean } {
+  let noteCut = false;   // the file's note isn't all there: cut, or no room for it
   const patch: Record<string, unknown> = {}, changes: Record<string, { before: unknown; after: unknown }> = {};
   const put = (k: string, after: unknown) => { const before = existing[k] ?? (k === 'tags' ? [] : k === 'address' || k === 'custom' ? {} : ''); if (same(before, after)) return; patch[k] = after; changes[k] = { before, after }; };
   for (const k of ['name', 'phone', 'company', 'job_title', 'phone2', 'found_via']) {
@@ -36,7 +37,13 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   if (typeof incoming.notes === 'string' && incoming.notes.trim()) {
     const cur = String(existing.notes || '');
     const add = incoming.notes.trim();
-    if (!cur.includes(add)) put('notes', (cur.trim() ? cur.trim() + '\n\n' : '') + add);
+    // sales item 382: only what fits is added, cut at a word and marked "…" as a merge does, so what was there is never cut
+    // (a longer note lost its end at the next Edit). The same file again finds its cut part and adds nothing.
+    const old = cur.trim() ? cur.trim() + '\n\n' : '', room = MERGE_NOTES_MAX - old.length;
+    const from = cur.trim().endsWith('…') ? cur.lastIndexOf(add.slice(0, 12)) : -1;
+    const there = cur.includes(add) || (from >= 0 && add.startsWith(cur.trim().slice(from, -1)));
+    if (!there && (add.length <= room || room >= 60)) put('notes', old + cutNotes(add, room).text);
+    noteCut = !cur.includes(add) && add.length > room;
   }
   if (incoming.custom && typeof incoming.custom === 'object') {
     const cur = existing.custom && typeof existing.custom === 'object' ? existing.custom : {};
@@ -44,7 +51,7 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
     for (const [k, v] of Object.entries(incoming.custom)) if (v != null && String(v).trim() !== '') next[k] = v;
     put('custom', next);
   }
-  return { patch, changes };
+  return { patch, changes, noteCut };
 }
 
 /** Sales item 268: Add a contact with an email someone already has, then "Add these details to

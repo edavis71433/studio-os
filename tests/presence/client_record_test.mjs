@@ -196,7 +196,7 @@ const sameId = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const r = byKey['a deal'].body?.data || {};
   ok('the record says which parts exist: all five for a customer with a deal, a project and a website', sameId(r.sections, { overview: true, messages: true, deal: true, delivery: true, details: true }), JSON.stringify(r.sections));
   ok('…it opens on the project, and its address is the customer\'s website (the most stable key)', r.default_tab === 'delivery' && sameId(r.canonical, { key: 'client', value: SITE_CUST }), JSON.stringify([r.default_tab, r.canonical]));
-  ok('…its header names the customer, and the highlights carry the deal\'s value, stage, next step and what is owed', /Harbor/.test(String(r.header?.name)) && r.header?.status === 'customer' && r.highlights?.value_cents === 320000 && r.highlights?.stage === 'won' && r.highlights?.next_step === 'Kickoff call' && r.highlights?.owed_cents === 200000, JSON.stringify([r.header, r.highlights]));
+  ok('…its header names the customer, and the highlights carry the deal\'s value, stage, next step and what is owed (a payment on its way isn\'t, as on Customers: sales item 388)', /Harbor/.test(String(r.header?.name)) && r.header?.status === 'customer' && r.highlights?.value_cents === 320000 && r.highlights?.stage === 'won' && r.highlights?.next_step === 'Kickoff call' && r.highlights?.owed_cents === 160000, JSON.stringify([r.header, r.highlights]));
   ok('…and it lists the customer\'s projects and deals on this studio\'s site only', sameId((r.related_projects || []).map((p) => p.id), [P1]) && sameId((r.related_deals || []).map((d) => d.id), [D1]), JSON.stringify([r.related_projects, r.related_deals]));
 
   const lead = (await studio(`?contact=${C2}`)).body?.data || {};
