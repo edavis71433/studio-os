@@ -31,6 +31,7 @@ import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: t
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
+import { whereToGo } from '../lib/rdap.ts';   // builder item 944: who a domain is with, and its sign-in page
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
 import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf, dayFor } from './needs_dates.ts';
 
@@ -76,6 +77,8 @@ export interface NeedsRow {
   task?: { kind: 'deal_task' | 'project_task'; id: string; parent_id: string };
   /** builder 812: a decision that only needs seeing is put away by marking its conversation seen */
   seen?: { thread_key: string };
+  /** builder 944: a way straight to the company that can put it right, beside the row's own button */
+  out?: { href: string; words: string };
 }
 
 export interface NeedsInput {
@@ -579,6 +582,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       if (!cur || String(p.created_at || '') > String(cur.created_at || '')) latestPublish.set(p.site_id, p);
     }
     for (const s of sites) {
+      // builder item 944: a website on its own host has no domain to connect here, so its Fix opens that domain on Domains,
+      // which says who it is with. The sheet that gives records to add is for the ones hosted here.
+      const away = s.edition === 'monitor', theirs = `/domains.html?domain=${s.id}`;
       const p = latestPublish.get(s.id);
       if (p && p.status === 'failed') {
         // builder item 358: plain words, never the host's raw error; out of credits says what to do
@@ -596,7 +602,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       if (s.custom_domain && regWhat) {
         push({ key: `broken:registry:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: `${s.custom_domain} ${regWhat}`, when: s.domain_registrar ? `At ${s.domain_registrar}` : 'At the registry',
-          verb: 'Fix', href: `/domains.html` });
+          verb: 'Fix', href: away ? theirs : `/domains.html` });
       }
       // item 134 (review findings 3): the domain answers, but not with this site
       if (s.custom_domain && s.edition !== 'monitor' && (s.domain_serving === 'old_copy' || s.domain_serving === 'other')) {
@@ -609,22 +615,23 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
       // or ending within two weeks without renewing (what happens when records drift)
       const stuckH = s.cert_pending_since ? (Date.parse(i.nowIso) - Date.parse(s.cert_pending_since)) / 3600_000 : null;
       const pe = daysBetween(today, dayFor(s.cert_expires_at, i.tzo));   // builder item 860: the reader's own day on both sides, here and for the two ends below
-      if (s.custom_domain && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) {
+      if (!away && s.custom_domain && stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: `the padlock for ${s.custom_domain} hasn’t come on`, when: s.cert_blocked_by || `Records right since ${shortDate(s.cert_pending_since)} · asked again each day`,   // builder item 553: who to ask, when a record is the cause
           verb: 'Fix', href: `/presence.html${sc(s.id)}#domain`, since: s.cert_pending_since || null });
       } else if (s.custom_domain && pe !== null && pe <= PADLOCK_SOON_DAYS) {
         push({ key: `broken:padlock:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: pe < 0 ? `the padlock for ${s.custom_domain} has ended` : `the padlock for ${s.custom_domain} ends ${pe === 0 ? 'today' : `in ${plural(pe, 'day')}`}`,
-          when: 'It renews by itself while the domain points here; a renewal that hasn’t happened usually means the records changed',
-          verb: 'Fix', href: `/presence.html${sc(s.id)}#domain`, since: s.cert_expires_at || null });
+          when: away ? 'The company that hosts the website renews it' : 'It renews by itself while the domain points here; a renewal that hasn’t happened usually means the records changed',
+          verb: 'Fix', href: away ? theirs : `/presence.html${sc(s.id)}#domain`, since: s.cert_expires_at || null });
       }
       const de = daysBetween(today, dayFor(s.domain_expires_at, i.tzo));
       if (de !== null && de <= DOMAIN_SOON_DAYS) {
-        const dom = s.custom_domain || 'the domain';
+        const dom = s.custom_domain || 'the domain', at = away ? whereToGo(s.domain_registrar, '').renew_at : null;
         push({ key: `broken:domain:${s.id}`, kind: 'broken', site_id: s.id, client_id: null, name: nameOf(s.id, null),
           what: de < 0 ? `${dom} expired ${plural(-de, 'day')} ago` : de === 0 ? `${dom} expires today` : `${dom} expires in ${plural(de, 'day')}`,
-          when: s.domain_registrar ? `Registrar: ${s.domain_registrar}` : 'Domain', verb: 'Fix', href: `/presence.html${sc(s.id)}#domain` });
+          when: at ? `It’s with ${at.company}` : away ? 'Renew it where it was bought' : s.domain_registrar ? `Registrar: ${s.domain_registrar}` : 'Domain', verb: 'Fix', href: away ? theirs : `/presence.html${sc(s.id)}#domain`,
+          ...(at?.sign_in ? { out: { href: at.sign_in, words: `Sign in to ${at.company}` } } : {}) });
       }
       // builder item 553: each domain that forwards here, as the daily round saw it: one about to lapse
       // (old links to it stop) and one whose padlock hasn't come on after a day, with the record that
@@ -667,7 +674,8 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
 
   // ── f. approved plans not finished yet. Nov 12 review, finding 13: the row said "Apply" and
   //    opened a sheet with no such button; the sheet now has "Mark as done" for the studio ──
-  for (const p of (i.plans || []).filter((p) => p.status === 'approved' && active.has(p.site_id))) {
+  const onOwnHost = new Set((i.sites || []).filter((s) => s.edition === 'monitor').map((s) => s.id));   // builder item 944: nothing connects those here
+  for (const p of (i.plans || []).filter((p) => p.status === 'approved' && active.has(p.site_id) && !((p as { kind?: string }).kind === 'connect_domain' && onOwnHost.has(p.site_id)))) {
     push({ key: `plan:${p.id || p.site_id + ':' + p.title}`, kind: 'plan', site_id: p.site_id, client_id: null, name: nameOf(p.site_id, null),
       what: `approved “${p.title}”: mark it done once the work is finished`, when: 'Approved plan', verb: 'Finish', href: `/presence.html${sc(p.site_id)}#foundations` });
   }

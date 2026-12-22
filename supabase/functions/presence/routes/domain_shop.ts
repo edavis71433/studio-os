@@ -238,6 +238,7 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
  *  name on the studio's domain (builder item 550), and says nothing about records to add. Then its
  *  own records point at the site: the root and www, at that name once it is ready, else at the host. */
 export async function connectBought(site: SiteRow, domain: string, principal: Principal, cors: Record<string, string>): Promise<{ ok: boolean; why?: string }> {
+  if (site.edition === 'monitor') return { ok: false, why: 'It’s kept on your studio’s Name.com account. There’s no website here to connect it to.' };   // builder item 944
   if (!site.netlify_site_id) return { ok: false, why: 'Publish the site first, then connect the domain from its Domain card.' };
   const nf = await getSite(site.netlify_site_id).catch(() => null);
   const hostName = nf && nf.ok && nf.site ? nf.site.default_domain : null;

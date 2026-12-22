@@ -25,6 +25,8 @@ import { clearFoundPlans } from '../platform/plan_found.ts';
 import { diffZones, planDnsRepair } from '../platform/zone.ts';
 import { registrarFor, hostFor, dnsFor } from '../platform/contract.ts';
 import { applyRecords, applyableRecords, mergeDesired } from '../platform/managed_dns.ts';
+import { elsewhereDomain, notConnectedHere } from '../lib/domain_elsewhere.ts';   // builder item 944
+import { whereWatched } from '../ops/report_watched.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';   // builder item 550
 import { findHostedZone } from '../lib/route53.ts';
 import type { DnsRecord } from '../platform/dns.ts';
@@ -36,8 +38,14 @@ import type { Principal } from '../../_shared/auth.ts';
 
 const PLAN_SELECT = 'id,kind,title,summary,steps,risk,reversible,rollback_note,requires_approval,status,extra,decided_at,applied_at,created_at';
 
-/** The domain this site lives on (custom domain, or the verified monitor domain). */
+/** The domain this site lives on (custom domain, or the verified monitor domain). Builder item 944: a website on its own
+ *  host is where its address says, typed in either place; one that couldn't be read is never "no domain", so it throws. */
 async function siteDomain(site: SiteRow): Promise<string | null> {
+  if (site.edition === 'monitor') {
+    const { host } = await whereWatched(site);
+    if (host === null) throw new Error('address_unreadable');
+    return host || null;
+  }
   if (site.custom_domain) return site.custom_domain;
   const c = await svc(`presence_monitor_connections?site_id=eq.${site.id}&status=eq.verified&select=domain&limit=1`);
   return c.json?.[0]?.domain ?? null;
@@ -52,7 +60,8 @@ export function plainDate(iso: string | null | undefined): string {
 
 export async function handleFoundationsGet(site: SiteRow, cors: Record<string, string>) {
   const now = new Date().toISOString();
-  const domain = await siteDomain(site);
+  const away = site.edition === 'monitor' ? await elsewhereDomain(site, now) : null;   // builder item 944: on its own host, so nothing here connects it
+  const domain = away ? away.host || null : await siteDomain(site);
   // Nov 12 review, finding 15: the records and the email check are read on the bare name. With
   // "www." as the main name the read used to ask about www.x.com, where mail never lives.
   const bare = domain ? bareDomain(domain) : null;
@@ -70,7 +79,7 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
   const host = hostFor('netlify');
   // builder item 650: a site with no domain of its own answers on its included address, which always
   // has a padlock. Asked about a certificate anyway, the host's answer read "being switched on".
-  const ssl = site.netlify_site_id && domain ? await host.ssl(site.netlify_site_id) : null;
+  const ssl = !away && site.netlify_site_id && domain ? await host.ssl(site.netlify_site_id) : null;
   const mail = emailFacts(zone?.records ?? [], bare || '');
   const spf = mail.hasSpf, dmarc = mail.hasDmarc;
   // finding 13: an approved plan whose records now answer is finished, here and at the daily check
@@ -79,25 +88,26 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
   return json({ data: {
     domain: domain ? {
       name: domain,
-      sentence: await (async () => {
+      sentence: away ? away.lines.join(' ') : await (async () => {
         const dQ = await svc(`presence_sites?id=eq.${site.id}&select=domain_registrar,domain_expires_at&limit=1`);
         const reg = String(dQ.json?.[0]?.domain_registrar || '');
         const exp = dQ.json?.[0]?.domain_expires_at ? new Date(dQ.json[0].domain_expires_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : '';
         const tip = registrarTip(reg);
         return `Your address is ${domain}${reg ? `, registered at ${reg}` : ''}${exp ? ` — renews ${exp}` : ''}. Keeping auto-renew on is the one thing that matters.${tip ? ' ' + tip : ''}`;
       })(),
-    } : { name: null, sentence: 'No custom domain yet — the site answers on its included address. A domain of your own can be connected any time.' },
+    } : { name: null, sentence: away ? away.lines.join(' ') : 'No custom domain yet — the site answers on its included address. A domain of your own can be connected any time.' },
     dns: zone ? {
       record_count: zone.records.length,
       records: zone.records.map((r) => ({ ...r, plain: explainRecord(r) })),
       sentence: `${zone.records.length} records answer for ${bare} right now, each said below in plain words. Changes always arrive as steps you approve first.`,
-    } : { record_count: 0, records: [], sentence: 'Nothing to read yet. The domain’s records show here once a domain is connected.' },
+    } : { record_count: 0, records: [], sentence: away ? 'There’s no website address to read records for.' : 'Nothing to read yet. The domain’s records show here once a domain is connected.' },
     ssl: ssl ? {
       state: ssl.state,
       sentence: ssl.state === 'issued' || ssl.state === 'renewed'
         ? `The padlock is on${plainDate(ssl.expires_at) ? ` and renews itself before ${plainDate(ssl.expires_at)}` : ' and renews itself'}. Nothing for you to do.`
         : 'The padlock is being switched on. It comes by itself once the domain’s records point here.',
-    } : { state: 'n/a', sentence: site.edition === 'monitor' ? 'The company that hosts your site looks after the padlock. We check it stays on.'
+    } : { state: 'n/a', sentence: away && !domain ? 'There’s no website address to check a padlock on.'
+      : away ? 'The company that hosts your site looks after the padlock. We check it stays on.'
       : !domain && site.netlify_site_id ? 'The padlock is on: the site’s included address always has one. Nothing for you to do.'
       : 'The padlock comes by itself once your site is set up here.' },
     email: {
@@ -106,28 +116,33 @@ export async function handleFoundationsGet(site: SiteRow, cors: Record<string, s
       provider: mail.provider ? mail.provider.name : null,
       // finding 23: the card names the missing record
       missing: !mail.hasMail ? [] : [...(spf ? [] : ['sender']), ...(dmarc ? [] : ['fakes'])],
-      sentence: !mail.hasMail ? 'No email runs on this domain, so there is nothing to protect.'
+      sentence: away && !domain ? 'There’s no domain on record, so there’s no email to look at.'
+        : !mail.hasMail ? 'No email runs on this domain, so there is nothing to protect.'
         : spf && dmarc ? 'Email from your domain is protected. Inboxes can trust it.'
         : !spf && !dmarc ? 'Email runs on this domain, and two records are missing: the one that lists who may send as you, and the one that tells inboxes what to do with fakes.'
         : !spf ? 'Email runs on this domain, and one record is missing: the one that lists who may send as you.'
         : 'Email runs on this domain, and one record is missing: the one that tells inboxes what to do with fakes.',
     },
     hosting: {
-      managed: !!site.netlify_site_id,
-      sentence: site.netlify_site_id
+      managed: !away && !!site.netlify_site_id,
+      sentence: away && !away.host ? (away.host === null ? away.lines[0] : 'There’s no website on record to look after.')
+        : !away && site.netlify_site_id
         ? 'Your site is hosted here. Every published version is kept, and any of them can be put back.'
         : site.edition === 'monitor'
           ? 'Your website stays where it is hosted now. We watch it and tell you what we find.'
           : 'Your site is hosted here once it is set up.',
     },
     cleared_plans: cleared,
+    ...(away ? { elsewhere: away } : {}),
   } }, 200, cors);
 }
 
 export async function handleFoundationsPrepare(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   let body: { goal?: string; deploy_id?: string; deploy_title?: string; provider?: string; preview?: boolean } = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json', message: 'That didn’t read right.' }, 400, cors); }
-  const domain = await siteDomain(site);
+  if (body.goal === 'connect_domain' && site.edition === 'monitor') return notConnectedHere(cors);   // builder item 944: those records would take a working website off its host
+  const domain = await siteDomain(site).catch(() => undefined);
+  if (domain === undefined) return json({ error: 'read_failed', message: 'We couldn’t read the website’s address just now. Try again in a moment.' }, 502, cors);
   const now = new Date().toISOString();
   let plan: InfraPlan;
   let extra: Record<string, unknown> = {};
@@ -227,7 +242,8 @@ export async function handleFoundationsPrepare(req: Request, site: SiteRow, prin
 export async function handleFoundationsPlans(db: SiteDb, site: SiteRow, cors: Record<string, string>) {
   const r = await db(`presence_infra_plans?site_id=eq.${site.id}&select=${PLAN_SELECT}&order=created_at.desc&limit=20`);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t open the plans just now.' }, 502, cors);
-  return json({ data: r.json ?? [] }, 200, cors);
+  const rows = (r.json ?? []) as Array<{ kind?: string }>;
+  return json({ data: site.edition === 'monitor' ? rows.filter((p) => p.kind !== 'connect_domain') : rows }, 200, cors);   // builder item 944: steps to connect it here, made before, are put to nobody
 }
 
 export async function handleFoundationsDecide(req: Request, site: SiteRow, planId: string, principal: Principal, cors: Record<string, string>) {
@@ -268,6 +284,7 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
   if (plan.status !== 'approved') {
     return json({ error: 'not_approved', message: 'Plans apply only after explicit approval — that is a law, not a setting.' }, 409, cors);
   }
+  if (plan.kind === 'connect_domain' && site.edition === 'monitor') return notConnectedHere(cors);   // builder item 944
   // L4.5: the SHARED atomic claim (lib/approved_plan.ts) — the same guarantee the
   // connected write executor uses. Only one caller applies an approved plan; a
   // concurrent apply is refused; an interrupted apply self-recovers after the
@@ -288,7 +305,7 @@ export async function applyPlan(site: SiteRow, planId: string, principal: Princi
   let dnsZoneId: string | null = null;
   let planDomain: string | null = null;
   if (dnsFor().capabilities.write === 'automatic' && DNS_PLAN_KINDS.has(plan.kind)) {
-    planDomain = await siteDomain(site);
+    try { planDomain = await siteDomain(site); } catch { await release(); return json({ error: 'read_failed', message: 'We couldn’t read the website’s address just now, so nothing was applied. Try again in a moment.' }, 502, cors); }
     if (planDomain) {
       const z = await findHostedZone(planDomain);
       dnsZoneId = z.ok && z.zone ? z.zone.id : null;

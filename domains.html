@@ -400,16 +400,18 @@ function paintPanel(){
     ['Transfer lock',d.lock===true?'On':d.lock===false?'Off':'Not known yet'],
     ['Registry says',(d.statuses||[]).length?(d.statuses||[]).join(', '):'Nothing unusual'],
     ['Registered',d.registered_at?day(d.registered_at):'Not known yet'],
-    ['Padlock until',d.padlock_until?day(d.padlock_until):'Not known yet'],
+    ['Padlock until',d.padlock_until?day(d.padlock_until):d.hosted?'Not known yet':'Their host looks after it'],
     ['Last checked',d.checked_at?ago(d.checked_at):'Not yet'],
   ].map(([k,v,html])=>`<dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd>`).join('');
+  // builder item 944: about to run out, and it can't be renewed from here: where to do that comes first
+  const ending=!d.hosted&&n!=null&&n<=30?`<section class="dp-sec" id="dpRenewAt"><p style="margin:0">${wr.renew_at?`Renew it at ${esc(wr.renew_at.company)}${wr.renew_at.path?`, under ${esc(wr.renew_at.path)}`:''}.${signIn(wr.renew_at)}`:'Renew it at the company it was bought from.'}</p></section>`:'';
   const hist=(d.history||[]).length?`<ul class="dp-hist">${d.history.map(h=>`<li><span class="when">${esc(day(h.at))}</span>${esc(h.words)}</li>`).join('')}</ul>`:'<p class="muted">Nothing recorded for this domain yet.</p>';
   const recs=(d.records||[]).length?`<table class="dp-rec" aria-label="Records"><tbody>${d.records.map(x=>`<tr><td>${esc(x.name)}</td><td class="t">${esc(x.type)}</td><td>${esc(x.value)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No records answered just now.</p>';
   const nt=d.notes||{};
   const sel=(v)=>['yes','no','unknown'].map(o=>`<option value="${o}"${(nt.renews||'unknown')===o?' selected':''}>${o==='yes'?'Yes':o==='no'?'No':'Don’t know'}</option>`).join('');
   $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></div>
     <p class="muted" id="dpMsg" role="status" style="margin:6px 0 0;font-size:13px">${d.can_manage===false?'Checking a domain can email the client, so it’s for a manager. Your role reads the last check.':''}</p>
-    ${accessHtml(d)}
+    ${ending}${accessHtml(d)}
     <section class="dp-sec" aria-labelledby="dpChecksH"><h3 id="dpChecksH">What we checked</h3>${checks.length?`<ul class="dp-list">${checks.join('')}</ul>`:'<p class="muted">Checked once a day. Press Check now to look again.</p>'}
       <div class="dp-acts">${d.hosted?`<a class="rowact" href="${esc(where(d,'#domain'))}">Open the client’s domain steps</a>`:''}<a class="rowact" href="${esc(where(d,''))}">Open ${esc(d.name||'the site')}</a><a class="rowact" href="https://${esc(d.domain)}" target="_blank" rel="noopener">Visit ${esc(d.domain)} ↗</a></div></section>
     ${helpHtml(d)}
@@ -617,6 +619,9 @@ function trouble(){
   $('main').innerHTML=`<div class="center"><h2>We couldn’t load your domains just now.</h2><p class="muted" style="margin-bottom:16px">A brief hiccup — it usually passes.</p><button id="retry" class="btn">Try again</button></div>`;
   const rt=$('retry');if(rt)rt.addEventListener('click',()=>boot());
 }
+// builder item 944: Home's Fix names one domain (?domain= and its site): that one's panel opens by itself, once
+let ASKED=new URLSearchParams(location.search).get('domain')||'';
+function openAsked(){const id=ASKED;ASKED='';if(id&&DOMAINS.some(d=>d.site_id===id))openPanel(id,null);}
 async function load(soft){
   const gen=++REQ_SEQ;
   let r;try{r=await api('/agency/domains');}catch(_){r={ok:false,status:0,body:{}};}
@@ -629,7 +634,7 @@ async function load(soft){
   }
   const d=(r.body&&r.body.data)||{};
   DOMAINS=Array.isArray(d.domains)?d.domains:[];BUILTIN=Array.isArray(d.builtin)?d.builtin:[];PARTIAL=!!r.body.partial;
-  LOADED_AT=Date.now();render();
+  LOADED_AT=Date.now();render();openAsked();
 }
 async function boot(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";

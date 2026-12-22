@@ -3224,7 +3224,7 @@ async function domainShop(panel) {
   if (!p || !p.set_up || !panel.isConnected) return;   // not set up: the panel stays as it was
   panel.replaceChildren();
   panel.dataset.shop = "on";
-  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year, and connected to this site in the same step."));
+  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account" + (S.site && S.site.edition === "monitor" ? " and renewed each year." : ", renewed each year, and connected to this site in the same step.")));
   if (p.sandbox) panel.appendChild(shopLine("This is Name.com’s sandbox: nothing is really bought or charged."));
   const row = el("form", "recs-add"); row.setAttribute("aria-label", "Find a domain");
   const q = el("input"); q.type = "text"; q.placeholder = "yourbusiness"; q.setAttribute("aria-label", "A name you’d like"); q.autocomplete = "off";
@@ -3462,13 +3462,15 @@ function renderFoundations(f, plans, dom) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   // Nov 12 review, finding 13: plans the server finished on this very open (their records were found)
   const clearedPlans = Array.isArray(f.cleared_plans) ? f.cleared_plans : [];
+  // builder item 944: a website on its own host. Nothing here connects it, so the card says who its domain is with and links there
+  const away = f.elsewhere || null;
 
   const section = (label, sentence) => {
     const card = el("div", "deskopt");
     card.appendChild(el("div", "dol", label));
     const p = el("p", "aihint", sentence); p.style.marginTop = "6px";
     card.appendChild(p);
-    wrap.appendChild(card);
+    if (!away || away.host) wrap.appendChild(card);   // no website address, so nothing to say about its records, padlock or email
     return card;
   };
   // ── Your domain — a plain-language, step-by-step wizard (no AI, just clear steps).
@@ -3476,7 +3478,7 @@ function renderFoundations(f, plans, dom) {
   //    a client gets the same card, so it serves both.
   const domCard = el("div", "deskopt");
   domCard.appendChild(el("div", "dol", "your domain"));
-  const dstat = (dom && dom.custom_domain) ? dom : null;
+  const dstat = (dom && dom.custom_domain) ? dom : null, named = dstat ? dstat.custom_domain : (away && away.host) || "";
   const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   // item 163 (review domains finding 11): taking the site off its address asks for the name typed
   // back, not one yes (the server checks it too); the owner and the studio are emailed
@@ -3498,7 +3500,13 @@ function renderFoundations(f, plans, dom) {
     try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); domainMoved(); openFoundationsDesk(); }
     catch (err) { toast(nice(err), true); } }); return b; };
 
-  if (dstat && dstat.health === "ok") {
+  if (away) {
+    DESK_DOMAIN_INTENT = false; DESK_DOMAIN_NAME = "";
+    away.lines.forEach((t, i) => { const l = stepLine(t); l.dataset.away = i; if (!i) l.style.fontWeight = "600"; domCard.appendChild(l); });
+    if (away.sign_in) { const a = el("a", null, away.sign_in.words + " ↗"), l = stepLine(""); a.href = away.sign_in.href; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;text-decoration:underline"; l.appendChild(a); domCard.appendChild(l); }
+    if (away.host === "") { const shop = el("div"); shop.dataset.needs = "configure"; domCard.appendChild(shop); domainShop(shop); }   // a name can still be bought for them
+    domainKept(domCard);
+  } else if (dstat && dstat.health === "ok") {
     // item 134 (Nov 2026 review, domains findings 3 and 5): "live and secure" only when every
     // check passes (both names point here, nothing old left over, the padlock covers both, and
     // the domain shows THIS site); otherwise say what's left. No checklist, no claim.
@@ -3657,11 +3665,11 @@ function renderFoundations(f, plans, dom) {
   }
   // item 162, part two (review domains finding 8): the ready-made guides had no button anywhere.
   // Each press prepares the plan; it lands at the bottom, under "Waiting for your OK".
-  if (dstat) {
+  if (named) {
     const mh = el("div"); mh.dataset.needs = "configure"; mh.dataset.help = "more"; mh.style.marginTop = "12px";
     const h = stepLine("More help with this domain"); h.style.fontWeight = "600"; mh.appendChild(h);
     const acts = el("div", "doa"); acts.style.cssText = "gap:8px;flex-wrap:wrap;margin-top:4px";
-    [["registrar_care", "Make sure it renews by itself"], ["connect_domain", "The records my site needs"], ["transfer_out", "Move my domain"]].forEach(([goal, label]) => {
+    [["registrar_care", "Make sure it renews by itself"], ["connect_domain", "The records my site needs"], ["transfer_out", "Move my domain"]].filter(([g]) => dstat || g !== "connect_domain").forEach(([goal, label]) => {
       const b = el("button", "textact", label); b.dataset.goal = goal;
       b.addEventListener("click", async () => {
         b.disabled = true;
@@ -3702,10 +3710,10 @@ function renderFoundations(f, plans, dom) {
   // ── Email — the same step-by-step treatment as the domain wizard. Four states,
   //    each with a plain next step (never a dead end).
   const emailCard = section("email", f.email.sentence);
-  if (!dstat) {
+  if (!named) {
     const p = el("p", "aihint", "Once your domain is connected above, everything email lives here too — a business address and spam protection."); p.style.marginTop = "5px"; emailCard.appendChild(p);
   } else if (!f.email.has_mail) {
-    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
+    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + named.replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
     const s1 = el("p", "aihint", "1. The company you bought your domain from usually sells email for a few dollars a month — or Google Workspace works with any domain."); s1.style.marginTop = "4px"; emailCard.appendChild(s1);
     const s2 = el("p", "aihint", "2. Once it’s set up, come back here — we’ll notice it automatically and help you protect it so your mail never lands in spam."); s2.style.marginTop = "4px"; emailCard.appendChild(s2);
     // item 174 (Squarespace's one pick that fills every record): Gmail's records, all of them, ready to copy
@@ -3795,7 +3803,7 @@ function renderFoundations(f, plans, dom) {
         card.appendChild(st);
         (s.records || []).forEach((r) => {
           // the same row as the domain steps, with the name the way the provider's form wants it
-          card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, dstat && dstat.custom_domain), r.value));
+          card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, named), r.value));
         });
       });
       if (p.status === "proposed") {
@@ -6622,7 +6630,7 @@ const TAB_ASKED = {};
 let EDIT_CARDS = false;
 function renderDomainCard() {
   const card = $("domainCard"); if (!card) return;
-  if (HB_DOMAIN === undefined) { card.hidden = true; return; }
+  if (HB_DOMAIN === undefined || (HB_DOMAIN && HB_DOMAIN.hosted_elsewhere)) { card.hidden = true; return; }   // builder item 944: on its own host there is no domain to connect here
   const d = HB_DOMAIN && HB_DOMAIN.custom_domain ? HB_DOMAIN : null;
   card.innerHTML = ""; card.hidden = false;
   const head = el("div", "hb-card-h"); head.appendChild(el("h2", null, "Your domain")); card.appendChild(head);
