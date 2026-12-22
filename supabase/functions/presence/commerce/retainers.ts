@@ -216,7 +216,7 @@ export function retainerTwiceCopy(dealTitle: string, amountCents: number, interv
   const amt = '$' + ((Number(amountCents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   const per = interval === 'year' ? 'year' : 'month';
   return afterCancel
-    ? { headline: `Retainer approved after you cancelled it: ${name}`, body: `The client approved the ${amt} a ${per} retainer through its old link after it was cancelled, and Stripe is charging them. Cancel retainer on the deal stops it. Refund what was taken in Stripe.` }
+    ? { headline: `Retainer approved after you canceled it: ${name}`, body: `The client approved the ${amt} a ${per} retainer through its old link after it was canceled, and Stripe is charging them. Cancel retainer on the deal stops it. Refund what was taken in Stripe.` }
     : { headline: `Retainer approved twice: ${name}`, body: `The client approved the ${amt} a ${per} retainer a second time, so two charges are running. Stop the extra one in Stripe and refund its charge. Cancel retainer on the deal stops both.` };
 }
 

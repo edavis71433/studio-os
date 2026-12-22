@@ -89,7 +89,7 @@ export async function handlePageFromSaved(req: Request, site: SiteRow, principal
     const ins = await svc('presence_media', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       site_id: site.id, storage_path: path, alt_text: String(m.alt_text || '').trim().length >= 3 ? m.alt_text : 'Photo', mime: m.mime || '', bytes: m.bytes ?? null,
       width: m.width ?? null, height: m.height ?? null, focal_x: m.focal_x ?? null, focal_y: m.focal_y ?? null,
-      metadata: { copied_from: label }, asset_status: 'approved',
+      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}) }, asset_status: 'approved',
     }) });
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (!id) return null;

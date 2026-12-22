@@ -211,8 +211,11 @@ export async function applySnapshotToDraft(
     }
   } catch { safetyId = ''; }
   if (!safetyId) return { ok: false, error: 'safety_copy_failed' };
+  // Builder item 914: the kept count of what stands in the way of a publish (lib/unfinished.ts) is of the draft as it was. The
+  // database empties it for every line in the history but a restore's (0229), so this does, also when it stops part way
+  const recount = () => svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ unfinished_sections: null }) }).catch(() => null);
   // a refusal from here on leaves the draft part-way, and names the copy to put it back from
-  const partWay = (error: string): ApplyResult => ({ ok: false, error, partial: true, safety_snapshot_id: safetyId });
+  const partWay = async (error: string): Promise<ApplyResult> => { await recount(); return { ok: false, error, partial: true, safety_snapshot_id: safetyId }; };
 
   // 3. identity (singleton upsert)
   const i = c.identity || ({} as SnapshotContent['identity']);
@@ -361,6 +364,8 @@ export async function applySnapshotToDraft(
     });
     if (!dw.ok) return partWay(`style: ${dw.status}`);   // round eight: checked like every step before it
   }
+
+  await recount();
 
   // 8. provenance — one event, names only
   await writeChangeEvent({ siteId: site.id, entityType: 'restore', entityId: null, action: 'restore', summary, principal, provenance: 'human' });

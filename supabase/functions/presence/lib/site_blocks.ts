@@ -41,6 +41,7 @@ import { parseWindow, isVisibleNow, boundAt } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
+import { notWords } from './not_words.ts';   // builder item 776: a file's name in a section gives way to the photo's own words
 import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
 import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
@@ -1119,7 +1120,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
           if (el.kind === 'image' && el.image) {
             const m = ref(el.image.image_id);
             if (!m) continue;
-            const media = el.image.alt ? { ...m, alt: el.image.alt } : m;
+            const media = notWords(el.image.alt) ? m : { ...m, alt: el.image.alt! };
             elements.push({ ...base, kind: 'image', image: { image: media, ...(el.image.decorative ? { decorative: true as const } : {}) } });
           } else if (el.kind === 'text' && el.text) {
             elements.push({ ...base, kind: 'text', text: el.text });
@@ -1133,7 +1134,7 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
       case 'stack':   // item 57: each photo resolves through the same ref(); one that can't
         // leaves its block empty, in its place, so the blocks never renumber. A photo's own
         // description folds into it, the free-form way, and stays on the block for the way back.
-        out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => {
+        out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => { if (it.kind === 'image' && notWords(it.alt)) { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
           if (it.kind === 'image') { const { image_id, ...rest } = it; const m = image_id ? ref(image_id) : null; return { ...rest, image: m && it.alt ? { ...m, alt: it.alt } : m }; }
           if (it.kind === 'video') { const { poster_id, ...rest } = it; return { ...rest, poster: poster_id ? ref(poster_id) : null }; }
           if (it.kind === 'map') { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
@@ -2081,7 +2082,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
           // builder item 585: the words typed in the section's "Describe the image" win over the file's own, as a stacked item's do
           const tall = !!(b.image.width && b.image.height && b.image.height > b.image.width);
           const figCls = `img-fig${b.size === 's' || b.size === 'm' ? ` img-${b.size}` : ''}${tall ? ' img-tall' : ''}`;
-          const fig = `<figure class="${figCls}">${blockImg(String(b.alt || '').trim() ? { ...b.image, alt: String(b.alt).trim() } : b.image, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
+          const fig = `<figure class="${figCls}">${blockImg(notWords(b.alt) ? b.image : { ...b.image, alt: String(b.alt).trim() }, esc, attr, '(max-width:900px) 100vw, 820px', b.decorative ? { decorative: true } : undefined)}${b.caption ? `<figcaption${dds('caption')}>${esc(b.caption)}</figcaption>` : ''}</figure>`;
           const href = b.link ? safeHref(b.link) : null;
           const inner = href ? `<a class="img-link" href="${attr(href)}" rel="noopener">${fig}</a>` : fig;
           html = `<section class="block wrap block-image">${b.title ? h2(b.title, '', 'title') : ''}${inner}</section>`;

@@ -25,7 +25,7 @@ async function open(page: Page, path: string, right: string, over: Record<string
   await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/do-next(\/decide)?(\?|$)/, (route) => {
     const on = say(route), done = route.request().method() === 'POST';
     const items = [{ key: 'message:1', source: 'needs', title: 'Sent you a message', sub: on ? 'Today' : 'Yesterday', verb: 'Reply', href: '/inbox.html', home: true },
-      ...(done ? [] : [{ key: 'reviews:pending', source: 'reviews', title: 'Approve a new review', sub: 'They show on the site once approved.', verb: 'Review', href: `/presence.html?client=${CLIENT}#reviews` }])];
+      ...(done ? [] : [{ key: 'reviews:pending', source: 'reviews', title: 'Approve a new review', sub: 'None shows on their site until you do.', verb: 'Review', href: `/presence.html?client=${CLIENT}#reviews` }])];
     return route.fulfill(json({ data: { items, more: 0, needs: 1, decided: [] } }));
   });
   await page.route(/\/functions\/v1\/presence\/agency\/week(\?|$)/, (route) => {

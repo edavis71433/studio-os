@@ -30,6 +30,7 @@ good_to_know_248_test.mjs
 call_notes_250_test.mjs
 didnt_land_202_test.mjs
 notice_recurrence_test.mjs
+drafts_210_test.mjs
 weekly_sites_493_test.mjs
 # Bookings
 booking_471_test.mjs

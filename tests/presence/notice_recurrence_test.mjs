@@ -70,8 +70,10 @@ const dynamicKinds = raises.filter((r) => !r.kind);
 // lib/notice: notifyOwnerOfReviewerDecision (approval_decided, no teardown).
 // lifecycle: the LifecycleKind loop (`kind, period: dedupe` — trial/lapse/
 // win-back comms; none of those kinds has a teardown anywhere).
+// routes/drafts: Send's marks (sales item 210) are written on the automatic reminders' own keys, each justified in
+// TERMINAL_OK below. drafts_210_test B28 presses Send for all three kinds and holds every key it writes to that list.
 ok('A0: every dynamic-kind raise site is a known wrapper, not an escape hatch',
-  dynamicKinds.every((r) => /service_bridge\.ts|lib\/notice\.ts/.test(r.file) || (/commerce\/lifecycle\.ts/.test(r.file) && r.period.includes('dedupe'))),
+  dynamicKinds.every((r) => /service_bridge\.ts|lib\/notice\.ts|routes\/drafts\.ts/.test(r.file) || (/commerce\/lifecycle\.ts/.test(r.file) && r.period.includes('dedupe'))),
   dynamicKinds.map((r) => `${r.file} (${r.period})`).join(', '));
 
 // 2) every kind that has a teardown anywhere (shared helpers or raw PATCH)
@@ -133,7 +135,7 @@ const TERMINAL_OK = [
   { kind: 'deal_followup', marker: 'estdeclined:', why: 'estdeclined:<deal>:<estimate> — an estimate gets one answer; a fresh estimate mints a new id' },
   { kind: 'deal_followup', marker: 'pausePeriod(', why: 'recurpause:<deal>:<schedule>:<date> — one row per send date that could not go out; resuming clears it, and a later pause is on a later date' },
   // sales item 87: the recipes, each a silent ledger row that gates ONE email
-  { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2> — each of an enquiry\'s two follow-ups goes once, ever, by design; a new enquiry mints a new id' },
+  { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2|hand> — each of an enquiry\'s two follow-ups goes once, ever, by design, and so does one sent from Drafts for your OK (item 210); a new enquiry mints a new id' },
   { kind: 'deal_followup', marker: 'expiry:', why: 'expiry:<proposal or estimate> — one note a week before it runs out, once per document; a revised proposal is a new document with a new id' },
   { kind: 'deal_followup', marker: 'reviewAskPeriod(', why: 'reviewask:<project id> — list item 29 asks a finished project\'s client for a review once, ever, by design (a silent ledger row); a reopened and re-finished project is not asked twice' },
   // builder item 494: the review ask after a booking, its one reminder, and the note that its link was opened

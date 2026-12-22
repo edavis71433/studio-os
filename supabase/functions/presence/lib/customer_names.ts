@@ -84,6 +84,15 @@ export async function loadCustomerNames(agencySiteId: string, seeds: NameSeed[],
   return out;
 }
 
+/** The first name for "Hi …," in an email to a customer (builder item 972): the person on their record, as the record's own
+ *  emails greet (routes/record_email.ts), never the first word of the business ("Hi Oak," to Oak Street Bakery). '' when
+ *  only the business is known, no studio is, or the names can't be read: the email says Hello then. */
+export async function personToGreet(studioSiteId: string | null | undefined, seed: NameSeed, read: (path: string) => Promise<any[]>): Promise<string> {
+  if (!studioSiteId || !seed.clientId) return '';
+  const known = (await loadCustomerNames(studioSiteId, [seed], read).catch(() => ({} as Record<string, NamedCustomer>)))[seed.clientId];
+  return known?.person_name ? greetingName({ person_name: known.person_name }) : '';
+}
+
 // ── One name per customer site, for any page that names one (sales item 285) ──
 // Home, Customers, Notifications and the Client portal page named a customer by the rule
 // above (the business first); Changes and Monthly reports read the site's own business name,
