@@ -1140,11 +1140,14 @@ document.addEventListener("keydown", (e) => {
 const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
 document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
 document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
-document.addEventListener("focusout", (e) => {
-  const t = e.target, y = yearTyped(t); if (yearWhole(t)) return;
-  if (y < 10 || y > 99) { t.value = t.__held || ""; return; }
-  t.value = "20" + t.value.slice(2); t.dispatchEvent(new Event("change", { bubbles: true }));
-});
+function yearDone(t) {
+  if (yearWhole(t)) return;
+  const two = yearTyped(t) > 9 && yearTyped(t) < 100;
+  t.value = two ? "20" + t.value.slice(2) : t.__held || "";
+  t.dispatchEvent(new Event("input", { bubbles: true }));   // as a browser sends them: the special dates form listens to this one
+  if (two) t.dispatchEvent(new Event("change", { bubbles: true }));
+}
+document.addEventListener("focusout", (e) => yearDone(e.target));
 
 /* ── whispers & autosave (identical PUTs) ── */
 const debounces = {}, debounceFns = {};
@@ -1667,7 +1670,10 @@ function sdFormState(fromTick) {
   const day = $("sdDate").value, ok = sdIsDay(day);
   $("sdWd").textContent = ok ? SD_WEEKDAYS[sdUtc(day).getUTCDay()] : "";
   const saved = ok ? specialFromState().find((x) => x.date === day) : null;
-  if (saved && $("sdForm").dataset.filled !== day) sdFill(saved);   // item 578: its saved hours, not the typed ones
+  if (saved && $("sdForm").dataset.filled !== day) {   // item 578: its saved hours, not the typed ones
+    sdFill(saved); SD_FRESH = true;
+    sdSay(sdWords(day) + " is already on your list. Here’s how it’s set now. Change what you like, then save.", null, true);
+  }
   const closed = $("sdClosed").checked;
   if (fromTick && !closed && ok) {
     const wk = hoursFromState().find((d) => d.day === ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][sdUtc(day).getUTCDay()]);
@@ -1680,14 +1686,20 @@ function sdFormState(fromTick) {
   [$("sdOpen"), $("sdClose"), ...sdMore().querySelectorAll("input")].forEach((x) => { x.disabled = closed; });
   sdMore().querySelectorAll(".sd-rm-iv").forEach((b) => { b.hidden = closed; });
   $("sdAddIv").hidden = closed || sdIntervals().length >= HOURS_MAX_OPENINGS;
-  const have = !!saved;
+  const have = !!saved, b = $("btnSdSave"), words = have ? "Save this date" : "Add this date";
   $("sdFormH").textContent = have ? "Change " + sdWords(day) : "Add a date";
-  $("btnSdSave").textContent = have ? "Save this date" : "Add this date";
+  if (b.textContent !== words) b.textContent = words;   // left alone under a press: Safari drops the press of a button redrawn meanwhile
 }
 function sdCloseForm() { $("sdForm").hidden = true; $("btnSdAdd").hidden = false; }
-function sdSay(msg, focus) { const m = $("sdMsg"); m.textContent = msg; m.hidden = false; if (focus) focus.focus(); }
+function sdSay(msg, focus, info) { const m = $("sdMsg"); m.textContent = msg; m.classList.toggle("sd-info", !!info); m.hidden = false; if (focus) focus.focus(); }
+// A two-digit year is finished as the box is left, by the very press on Add or by Enter in the box. A day that turns out
+// to be on the list has only then brought in its hours and note: that press shows them, and never saves.
+let SD_FRESH = false;
+["pointerdown", "keydown"].forEach((k) => $("sdForm").addEventListener(k, () => { SD_FRESH = false; }, true));
 async function sdSubmit(ev) {
   ev.preventDefault();
+  yearDone($("sdDate"));
+  if (SD_FRESH) { SD_FRESH = false; return; }
   const day = $("sdDate").value, today = sdToday(), closed = $("sdClosed").checked;
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
@@ -1709,7 +1721,7 @@ async function sdSubmit(ev) {
 $("btnSdAdd").addEventListener("click", () => sdOpenForm(""));
 $("btnSdCancel").addEventListener("click", () => { sdCloseForm(); $("btnSdAdd").focus(); });
 $("sdForm").addEventListener("submit", sdSubmit);
-$("sdDate").addEventListener("input", () => sdFormState());
+$("sdDate").addEventListener("input", () => { $("sdMsg").hidden = true; sdFormState(); });
 $("sdClosed").addEventListener("change", () => sdFormState(true));
 // The Do next line's "Thanksgiving is Thursday: are you open?" (#hours-2026-11-26): the form,
 // that date filled in, focus on Closed all day

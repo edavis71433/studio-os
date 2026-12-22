@@ -174,6 +174,88 @@ test.describe('Special dates (builder item 432)', () => {
   });
 });
 
+// Builder item 854: a year typed as two digits is this century's once the box is left. The form has to hear of it, or a
+// day already on the list keeps "Add a date" and Closed all day, and Add saves that over its hours and its note.
+test.describe('a special date typed with a two-digit year', () => {
+  test.beforeEach(({ browserName }, info) => { test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer'); });
+  const type = async (page: Page, digits: string) => {
+    await page.getByRole('button', { name: 'Add a date' }).click();
+    await expect(page.locator('#sdDate')).toBeFocused();
+    await page.keyboard.type(digits, { delay: 40 });
+  };
+  const asItIs = async (page: Page) => {
+    await expect(page.locator('#sdDate')).toHaveValue('2026-12-24');
+    await expect(page.locator('#sdFormH')).toHaveText('Change Thursday, Dec 24');
+    await expect(page.locator('#sdWd')).toHaveText('Thursday');
+    await expect(page.locator('#sdClosed')).not.toBeChecked();
+    await expect(page.locator('#sdOpen')).toHaveValue('09:00');
+    await expect(page.locator('#sdClose')).toHaveValue('14:00');
+    await expect(page.locator('#sdNote')).toHaveValue('Closing early for Christmas Eve');
+  };
+  const TOLD = 'Thursday, Dec 24 is already on your list. Here’s how it’s set now. Change what you like, then save.';
+
+  test('a day already on the list comes with its hours and note', async ({ page }) => {
+    const saves = await open(page);
+    await type(page, '122426');
+    await page.locator('#sdNote').focus();
+    await asItIs(page);
+    await expect(page.locator('#sdMsg')).toHaveText(TOLD);
+    await expect(page.locator('#sdMsg')).toHaveClass(/\bsd-info\b/);   // a word, not a mistake
+    await page.locator('#sdNote').fill('Open until 2');
+    await page.getByRole('button', { name: 'Save this date' }).click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0]).toEqual([THANKSGIVING, { ...XMAS_EVE, label: 'Open until 2' }]);
+  });
+  for (const [how, press] of [
+    ['the button pressed straight away', (page: Page) => page.locator('#btnSdSave').click()],
+    ['Enter pressed in the box', (page: Page) => page.keyboard.press('Enter')],
+  ] as const) test(`${how}: the day shows as it is first, and nothing is saved over it`, async ({ page }) => {
+    const saves = await open(page);
+    await type(page, '122426');
+    await press(page);
+    await expect(page.locator('#sdMsg')).toHaveText(TOLD);
+    await asItIs(page);
+    await expect(page.locator('#sdMsg')).toBeInViewport();
+    await settled(page);
+    expect(saves).toEqual([]);
+    await page.getByRole('button', { name: 'Save this date' }).click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0]).toEqual([THANKSGIVING, XMAS_EVE]);
+    await expect(page.locator('#sdForm')).toBeHidden();
+  });
+  test('another day picked after that takes the sentence off, and is added with one press', async ({ page }) => {
+    const saves = await open(page);
+    await type(page, '122426');
+    await page.locator('#sdNote').focus();
+    await expect(page.locator('#sdMsg')).toBeVisible();
+    await page.locator('#sdDate').fill('2026-12-31');
+    await expect(page.locator('#sdMsg')).toBeHidden();
+    await expect(page.locator('#sdFormH')).toHaveText('Add a date');
+    await page.getByRole('button', { name: 'Add this date' }).click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0].map((e) => e.date)).toEqual(['2026-11-26', '2026-12-24', '2026-12-31']);
+    expect(saves[0][1]).toEqual(XMAS_EVE);
+  });
+  test('a day that isn’t on the list is added with the one press', async ({ page }) => {
+    const saves = await open(page);
+    await type(page, '123126');
+    await page.getByRole('button', { name: 'Add this date' }).click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0]).toEqual([THANKSGIVING, XMAS_EVE, { date: '2026-12-31', label: '', closed: true, intervals: [] }]);
+  });
+  test('a year left unfinished goes back to the date it was, and the form’s words with it', async ({ page }) => {
+    await open(page);
+    await page.getByRole('button', { name: 'Change Thursday, Dec 24' }).click();
+    await page.locator('#sdDate').focus();
+    await page.keyboard.type('1126202', { delay: 40 });   // Nov 26, a whole date of its own until the year is begun
+    await expect(page.locator('#sdFormH')).toHaveText('Add a date');
+    await page.locator('#sdNote').focus();
+    await expect(page.locator('#sdDate')).toHaveValue('2026-11-26');
+    await expect(page.locator('#sdFormH')).toHaveText('Change Thursday, Nov 26');
+    await expect(page.locator('#sdNote')).toHaveValue('Closed for Thanksgiving');
+  });
+});
+
 test.describe('the week on one line (the Nov 5 phone line) @layout', () => {
   for (const width of [0, 375]) {
     test(`each day’s name, times and Closed share one line${width ? ` at ${width}px` : ''}`, async ({ page }, info) => {
