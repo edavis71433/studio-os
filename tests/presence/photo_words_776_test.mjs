@@ -479,7 +479,26 @@ for (const mode of ['down', 'busy', 'limit']) {
   ok('…a health practice’s too', h.status === 502 && !h.json?.data && /yourself/.test(h.json?.message || ''), JSON.stringify(h.json));
 }
 
-// ═══ 9. who may, and what an open editor is told ═══
+// ═══ 9. the editor's Search tab counts what the screen counts ═══
+// Its to-do list took the number from Site health, which counts a picture with no words at all: "IMG_2034" passed.
+{
+  const Search = await import(`${P}/routes/search_tab.ts`);
+  const hosted = { ...site, edition: 'presence', status: 'live', last_published_at: T(1), custom_domain: 'maple-main.example' };
+  const todo = async (over = {}) => (await quiet(() => Search.searchTabExtras({ ...hosted, ...over }, { address: { url: 'https://maple-main.example' }, consoleConnected: false, listingConnected: false, period: null, review: null })))
+    .tasks.find((t) => t.key === 'health:accessibility.img_alt_missing');
+  fresh();
+  const need = (await list()).json.data.counts.need, t = await todo();
+  ok('the Search tab says how many photos the screen lists', !!t && !t.done && t.title === `Describe ${need} photos for Google` && t.go === 'files', JSON.stringify(t));
+  fresh((w) => { w.presence_settings[0] = { ...w.presence_settings[0], cover_media_id: MINE, blocks: [], pages: [], post_authors: [] }; w.presence_posts = []; });
+  ok('…and nothing once every photo has words', (await list()).json.data.counts.need === 0 && !(await todo()), JSON.stringify(await todo()));
+  const alt = [{ type: 'accessibility.img_alt_missing', severity: 'warning', n: 3 }], today = { site_id: SITE, day: '2026-12-21', issues: alt, created_at: T(21) };
+  fresh((w) => { w.presence_health_days = [today]; }); db.fail.add('presence_change_events');
+  ok('…a count it couldn’t make falls back to what Site health saw', (await todo())?.title === 'Describe 3 photos for Google', JSON.stringify(await todo()));
+  fresh((w) => { w.presence_health_days = [today]; });
+  ok('…and a site we only watch keeps Site health’s number: its photos aren’t here', (await todo({ edition: 'monitor' }))?.title === 'Describe 3 photos for Google', JSON.stringify(await todo({ edition: 'monitor' })));
+}
+
+// ═══ 10. who may, and what an open editor is told ═══
 {
   ok('writing and saving need edit, as changing one description does', memberWriteNeeds('/assets/words', 'POST') === 'edit' && memberWriteNeeds('/media/words', 'POST') === 'edit', `${memberWriteNeeds('/assets/words', 'POST')} ${memberWriteNeeds('/media/words', 'POST')}`);
   ok('a Designer may use all three', designerAllowed('/assets/words', 'GET') && designerAllowed('/assets/words', 'POST') && designerAllowed('/media/words', 'POST'));
