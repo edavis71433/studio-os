@@ -2250,11 +2250,16 @@ function textToBlock(def, title, text) {
 }
 // A stable, unique id for a MULTI-INSTANCE block (columns/cards), unique among
 // the current working blocks so its render key (block_<type>_<id>) never collides.
-function uniqueBlockId(prefix) {
-  const taken = new Set((BLOCKS_WORK || []).map((b) => b && b.id).filter(Boolean));
+function uniqueBlockId(prefix, taken = new Set((BLOCKS_WORK || []).map((b) => b && b.id).filter(Boolean))) {
   let id = prefix, n = 1;
   while (taken.has(id)) id = prefix + "_" + (++n);
   return id;
+}
+// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too.
+function blockIdsInUse() {
+  const lists = [BLOCKS_WORK, DC_PAGE ? S.settings && S.settings.blocks : null, ...dcPagesArr().filter((p) => p && p.slug !== DC_PAGE).map((p) => p.blocks)];
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  return new Set(lists.flatMap((l) => arr(l).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
 }
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just
@@ -7335,8 +7340,8 @@ async function dcDelete(bi) {
 }
 // ── Copy / Cut / Paste a section (AEM parity) — a section clipboard ─────────────
 // The clipboard holds ONE section (deep copy), persisted to sessionStorage so it
-// survives navigation within the studio. Pasting deep-copies again and gives any
-// MULTI-instance block (columns/cards/form/tabs id-keyed) a fresh unique id so its
+// survives navigation within the studio. Pasting deep-copies again and gives a copy of
+// any MULTI-instance block (columns/cards/form/tabs id-keyed) a fresh unique id so its
 // render key never collides. Structured blocks only — never raw HTML.
 const DC_CLIP_KEY = "dds-section-clip";
 function dcClipGet() { try { return JSON.parse(sessionStorage.getItem(DC_CLIP_KEY) || "null"); } catch (_) { return null; } }
@@ -7363,7 +7368,10 @@ function dcPasteAt(gap) {
   dcSoloEnd();
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
   const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock;
-  if (blk.id) blk.id = uniqueBlockId(blk.type + "_" + blk.id);   // MULTI blocks get a fresh render key
+  // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
+  // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
+  const used = blockIdsInUse();
+  if (used.has(blk.id)) blk.id = uniqueBlockId(blk.type + "_" + blk.id, used);
   const at = Math.max(0, Math.min(gap == null ? BLOCKS_WORK.length : gap, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(at);
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.

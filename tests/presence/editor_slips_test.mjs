@@ -314,5 +314,37 @@ const lift = (file, name, ctx = {}) => {
   ok('859: words the owner wrote are never changed, nor a card with none of ours', same(await after([{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }], [booked, null, { ...booked, price_cents: 1 }, null]), [{ heading: 'Leak repair', text: 'Same day.' }, { heading: 'Leaks', text: '1 hour · $95' }]));
 }
 
+// ── the second read of PR 739: a form cut and put straight back ──
+{
+  // the form's id is on the live page and its messages come in under it, so a new one is a change the live site needs
+  const ASK = { type: 'form', id: 'contact', title: 'Contact us', kind: 'contact', submit_label: 'Send', fields: [{ key: 'name', label: 'Your name', type: 'text' }, { key: 'email', label: 'Email', type: 'email' }] };
+  const TEXT = { type: 'richtext', title: 'Our story', body: 'We plant gardens.' }, home = (...blocks) => draft({ blocks });
+  ok('857: a form that lost its id is on the list, with the button', ...only(home(TEXT, { ...ASK, id: 'form_contact' }), home(TEXT, ASK), ['The settings of “Contact us” change on your home page.']));
+  ok('857: moved too, it is both', ...only(home({ ...ASK, id: 'form_contact' }, TEXT), home(TEXT, ASK), ['The settings of “Contact us” change on your home page.', '“Contact us” moves to another place on your home page.']));
+  const stack = (id) => ({ type: 'stack', items: [{ kind: 'heading', text: 'Write to us' }, { kind: 'form', form: { ...ASK, id } }] });
+  ok('857: a form inside a Blocks section is said too', ...only(home(stack('form_contact')), home(stack('contact')), ['“Write to us” on your home page: 1 block changed.']));
+  const cards = (id) => ({ type: 'cards', id, title: 'Our work', cards: [{ heading: 'Lawns', text: 'Cut weekly.' }] });
+  ok('857: any other section’s id is still nothing anybody sees', ...only(home(cards('cards_2')), home(cards('cards')), []));
+
+  // Paste: the section the owner cut comes back as itself, and only a copy is a new one
+  const paste = (clip, o = {}) => {
+    const work = structuredClone(o.work || []), DC_PAGE = o.page || '', none = () => {};
+    const S = { settings: { blocks: DC_PAGE ? o.home || [] : o.saved || [], pages: (o.pages || []).map((p) => (p.slug === DC_PAGE ? { ...p, blocks: o.saved || [] } : p)) } };
+    const ctx = { BLOCKS_WORK: work, S, DC_PAGE, dcPagesArr: () => S.settings.pages, dcSoloEnd: none, dcClipGet: () => clip, toast: none, dcCanvasSlot: none, dcCaptureScroll: none, dcComposeSrcMap: none, dcShiftIndex: none, renderBlocksCard: none, dcCanvasAdded: none, saveBlocks: none, BLOCK_FOCUS: 0, DC_FOCUS_BI: 0 };
+    ctx.uniqueBlockId = lift('edit', 'uniqueBlockId', ctx);
+    if (/^function blockIdsInUse\(/m.test(FILES.edit)) ctx.blockIdsInUse = lift('edit', 'blockIdsInUse', ctx);
+    lift('edit', 'dcPasteAt', ctx)(o.at ?? null);
+    return work.map((b) => b.id || b.type);
+  };
+  const same = (a, b) => [JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a)];
+  ok('857: a form cut and pasted back keeps its id (was: a new one, and the live form refused every message)', ...same(paste(ASK, { work: [TEXT], saved: [TEXT, ASK] }), ['richtext', 'contact']));
+  ok('857: so do the cards of “What you can book”, which are known by it', ...same(paste(cards('cards_bookable'), { work: [TEXT] }), ['richtext', 'cards_bookable']));
+  ok('857: cut from Home, pasted on another page, it is still itself', ...same(paste(ASK, { page: 'team', home: [TEXT], pages: [{ slug: 'team', blocks: [] }] }), ['contact']));
+  ok('857: a copy is a new one, and so is a second paste of what was cut', ...same([paste(ASK, { work: [ASK] }), paste(ASK, { work: [ASK, { ...ASK, id: 'form_contact' }] })], [['contact', 'form_contact'], ['contact', 'form_contact', 'form_contact_2']]));
+  ok('857: a copy put on another page is one too: that id is in use on Home, or on a page of its own', ...same([paste(ASK, { page: 'team', home: [ASK], pages: [{ slug: 'team', blocks: [] }] }), paste(ASK, { pages: [{ slug: 'team', blocks: [ASK] }] })], [['form_contact'], ['form_contact']]));
+  ok('857: an id a form inside Blocks has is in use as well', ...same(paste(ASK, { work: [stack('contact')] }), ['stack', 'form_contact']));
+  ok('857: a section with no id pastes as it always did', ...same(paste(TEXT, { work: [ASK], at: 0 }), ['richtext', 'contact']));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

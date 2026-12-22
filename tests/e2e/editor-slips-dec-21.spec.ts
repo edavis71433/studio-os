@@ -641,3 +641,31 @@ test.describe('builder 889: what is done to a page’s place waits on the publis
     await waits(page, sentence);
   });
 });
+
+// the second read of PR 739: Paste gave a form a new id, so one cut and put straight back stopped the live form's messages
+test.describe('builder 857: a form cut and put back', () => {
+  const form = { type: 'form', id: 'contact', title: 'Contact us', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text' }, { key: 'email', label: 'Email', type: 'email' }] };
+  const blocks: Block[] = [{ type: 'title', title: 'Our story' }, form], html = PAGE_HTML(section('title', 0, '<h2 data-dds-field="title">Our story</h2>') + section('form', 1, '<h2 data-dds-field="title">Contact us</h2>', 'form:contact'));
+  const does = (page: Page, what: string) => page.evaluate((w) => { (0, eval)(w); }, what);
+  test('is the same form, so nothing waits to be published; a second one is a new form', async ({ page }) => {
+    const settings: Block = { blocks, pages: [{ slug: 'team', title: 'Our team', blocks: [] }], section_meta: metaOf(['title', 'form:contact']) };
+    const { puts } = await mountCanvas(page, { html, settings, beforeGoto: (p) => p.route('**/functions/v1/presence/settings**', (r) => { if (r.request().method() === 'PUT') Object.assign(settings, r.request().postDataJSON()); return r.fallback(); }) });   // each save is kept, as the server does
+    const ids = () => lastBlocks(puts)?.map((b) => b.id || b.type), team = () => ([...puts].reverse().find((p) => Array.isArray(p.pages))?.pages as Block[] | undefined)?.[0].blocks.map((b: Block) => b.id);
+    await does(page, 'dcCutBlock(1)');
+    await expect.poll(ids).toEqual(['title']);
+    await does(page, 'dcPasteAt(1)');
+    await expect.poll(ids).toEqual(['title', 'contact']);
+    const words = (b: unknown) => ({ identity: { business_name: 'Fern Hill Gardens' }, settings: { blocks: b } }) as any;
+    expect(describeChanges(words(lastBlocks(puts)), words(blocks)).count).toBe(0);
+    await does(page, 'dcPasteAt(2)');
+    await expect.poll(ids).toEqual(['title', 'contact', 'form_contact']);
+    // cut here and put on another page, it is still itself, and what is left on Home keeps its own
+    await does(page, 'dcCutBlock(1)');
+    await expect.poll(ids).toEqual(['title', 'form_contact']);
+    await page.evaluate(() => (window as any).dcSwitchPage('team'));
+    await does(page, 'dcPasteAt(0)');
+    await expect.poll(team).toEqual(['contact']);
+    await does(page, 'dcPasteAt(1)');
+    await expect.poll(team).toEqual(['contact', 'form_contact_2']);   // the one on Home has the next name
+  });
+});

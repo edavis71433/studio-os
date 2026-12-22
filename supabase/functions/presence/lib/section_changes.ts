@@ -30,7 +30,7 @@ function inOrder(a: string[], b: string[]): Array<[number, number]> {
  *  (its id, its heading, its place or, with no heading to go by, its kind), and what is left on each side.
  *  `key` writes a value the same way whatever order its keys were saved in (lib/diff.ts canon). */
 export function sectionChanges(live: Sec[], draft: Sec[], off: { live?: OffSection[]; draft?: OffSection[] }, key: (v: unknown) => string): SectionChanges {
-  const same = (b: Sec) => key({ ...b, id: undefined });   // an id says which one it is, never what it shows
+  const same = (b: Sec) => key(kind(b) === 'form' ? b : { ...b, id: undefined });   // an id says which one it is, never what it shows, but for a form's: its messages come in under it
   const a = live.map(same), b = draft.map(same), kept = inOrder(a, b);
   const was = new Set(live.keys()), now = new Set(draft.keys());
   for (const [i, j] of kept) { was.delete(i); now.delete(j); }
@@ -83,6 +83,7 @@ export function sectionParts(a: Sec, b: Sec, key: (v: unknown) => string): Map<s
   };
   for (const n of new Set([...Object.keys(a), ...Object.keys(b)])) if (!['id', 'type', 'title', 'show_from', 'show_until'].includes(n)) walk(a[n], b[n], n);
   if (!sectionTitle(a) !== !sectionTitle(b)) add('words');   // a heading given or taken; one put in another's words is a new name
+  if (kind(b) === 'form' && a.id !== b.id) add('settings');
   return out;
 }
 
