@@ -260,7 +260,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
   // Nov 30 hands-on test: nothing goes out, now or later, until the studio picks who gets it
   if (!isAudienceKey(b.audience)) return json({ error: 'no_audience', message: 'Pick who gets it first.' }, 400, cors);
-  // Builder item 926: a website that is off (the Trash, paused, its plan ended) emails nobody, now or later
+  // Builder item 925: a website that is off (the Trash, paused, its plan ended) emails nobody, now or later
   const off = await siteOff(site.id);
   if (off === null) return json({ error: 'site_unchecked', message: SITE_OFF_UNREAD }, 503, cors);
   if (off) return json({ error: 'site_off', message: SITE_OFF_WORDS }, 409, cors);
@@ -286,7 +286,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   }
 
   // ── SEND NOW. Resolve the honest (suppression-filtered) audience first.
-  const sendable = await resolveSendable(site.id, b.audience as AudienceKey, { strict: true }).catch(() => null);   // builder 926: unread is never "no one"
+  const sendable = await resolveSendable(site.id, b.audience as AudienceKey, { strict: true }).catch(() => null);   // builder 925: unread is never "no one"
   // PR 707 review: who it can go to couldn't be checked (who unsubscribed, say): nothing is sent, said plainly
   if (!sendable) return json({ error: 'read_failed', message: 'We couldn’t check who gets this update just now, so nothing was sent. Try again in a moment.' }, 502, cors);
   if (sendable.recipients.length === 0) {
@@ -303,7 +303,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   // Inline dispatch: atomically claim (draft/scheduled → sending) so a double-tap
   // can't send twice, then run the ONE shared dispatch path.
   const claim = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
-    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', scheduled_at: nowIso(), updated_at: nowIso() }),   // builder 926: its own time, or the rest of a long list waits for the day it was set for
+    method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', scheduled_at: nowIso(), updated_at: nowIso() }),   // builder 925: its own time, or the rest of a long list waits for the day it was set for
   });
   if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This broadcast is already going out.' }, 409, cors);
   const row = rows(claim)[0] as BroadcastRow;

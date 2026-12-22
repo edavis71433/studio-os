@@ -154,7 +154,7 @@ export function newsWords(kind: string, name: string, count: number, newest: { h
     return count > 1 ? { title: `${name} was published ${count} times`, sub: `The latest: ${head || 'Published'}`, link }
       : { title: `${head || 'Published'} on ${name}`, sub: String(newest.body || ''), link };
   }
-  if (kind === 'update_held') {   // builder items 905, 926: “Spring hours” didn’t go out: an address to add, or a draft to read over
+  if (kind === 'update_held') {   // builder items 905, 925: “Spring hours” didn’t go out: an address to add, or a draft to read over
     const what = head.replace(/ (?:didn’t go out|is back in the drafts).*$/, ''), press = / (?:on time|in the drafts)$/.test(head) ? 'Read it over' : 'Add the address';
     return count > 1 ? { title: `${count} updates on ${name} didn’t go out`, sub: `The latest: ${what}`, link: press }
       : { title: `${name}: ${head}`, sub: String(newest.body || ''), link: press };

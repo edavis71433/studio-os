@@ -1,4 +1,4 @@
-// ── A website that is off emails nobody (builder item 926) ────────────────────────────────
+// ── A website that is off emails nobody (builder item 925) ────────────────────────────────
 // An update set for next week still went to a client's customers after their website had gone to the Trash:
 // nothing asked about the site. Now it is asked twice. The moment a site goes off (the Trash, paused, archived,
 // its plan paused or ended) its waiting updates go back to the drafts and its owner is told, on the same line

@@ -384,7 +384,7 @@ export async function sentInLastDay(siteId: string, nowMs = Date.now(), notId = 
 }
 
 export interface SendableDeps {
-  /** builder item 926: when sending, people who can't be read are never "nobody" (the update was marked sent, to no one) */
+  /** builder item 925: when sending, people who can't be read are never "nobody" (the update was marked sent, to no one) */
   strict?: boolean;
   fetchRows?: (key: AudienceKey) => Promise<Array<{ email?: string; name?: string }>>;
   // builder item 532: asked with the sending site, so only this business's unsubscribes (and
@@ -593,7 +593,7 @@ const HELD: Record<'address' | 'late' | OffWhy, { head: string; body: string }> 
 };
 
 /** Builder item 738: put an update back in the drafts and tell the owner why (HELD). One line for each update, and one
- *  held a second time is told again on the same line. Builder item 926: when that line can't be written, the update goes
+ *  held a second time is told again on the same line. Builder item 925: when that line can't be written, the update goes
  *  back in the queue with its own time, so the next run does both and nobody is left unaware. One of a site's old owner
  *  stays a draft whatever happens: nothing would stop it later. */
 export async function holdBroadcast(b: BroadcastRow, why: keyof typeof HELD, from: 'sending' | 'scheduled' = 'sending'): Promise<void> {
@@ -625,7 +625,7 @@ export async function holdBroadcast(b: BroadcastRow, why: keyof typeof HELD, fro
  *  address: back to drafts, and the owner is told once (it was tried every 15 minutes for ever).
  *  Anything else: back in the queue. A final write that fails leaves it "sending", and the next
  *  run's look for old "sending" updates puts it back. Back in the queue it keeps the time its owner
- *  chose (builder item 926): "now" written over it let a 40-day-old one past the 12-hour rule. */
+ *  chose (builder item 925): "now" written over it let a 40-day-old one past the 12-hour rule. */
 export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ outcome: RunOutcome; sent: number; failed: number }> {
   const now = () => new Date().toISOString();
   try {
@@ -649,7 +649,7 @@ export async function runClaimedBroadcast(b: BroadcastRow, deps: DispatchDeps = 
 /** Builder item 738: updates left "sending" by a run that was cut off (the host's time limit, a
  *  restart) go back in the queue, so the next run finishes them. Nothing looked for them: the owner
  *  couldn't send, cancel or edit it, and the people not reached never got it. Each keeps its own time
- *  (builder item 926); one with none is due now. */
+ *  (builder item 925); one with none is due now. */
 export async function releaseStaleSending(nowMs = Date.now()): Promise<number> {
   const before = new Date(nowMs - STALE_SENDING_MS).toISOString();
   const at = new Date(nowMs).toISOString(), put = (which: string, body: Record<string, string>) => svc(`presence_broadcasts?status=eq.sending&updated_at=lt.${encodeURIComponent(before)}&scheduled_at=${which}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
@@ -674,7 +674,7 @@ export async function sendBroadcastTest(b: BroadcastRow, to: string, deps: Pick<
 
 /** Atomically CLAIM a scheduled broadcast for dispatch: flip scheduled→sending and
  *  return the row ONLY to the caller that won the flip (so two ticks never both
- *  dispatch the same send). Only while its time has still passed (builder item 926): one its
+ *  dispatch the same send). Only while its time has still passed (builder item 925): one its
  *  owner moved to Thursday while this run was sending another stays set for Thursday. */
 export async function claimScheduledBroadcast(id: string): Promise<BroadcastRow | null> {
   const r = await svc(`presence_broadcasts?id=eq.${id}&status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(new Date().toISOString())}`, {
@@ -693,7 +693,7 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
   // builder item 738: first, updates a cut-off run left "sending" go back in the queue
   const released = await releaseStaleSending();
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status,scheduled_at&order=updated_at.asc&limit=${limit}`);   // builder item 905: scheduled_at too, or broadcastDue refuses every one (no update set for later ever went); 926: the one tried longest ago first, so a long list never holds up another studio's
+  const q = await svc(`presence_broadcasts?status=eq.scheduled&scheduled_at=lte.${encodeURIComponent(nowIso)}&select=id,site_id,subject,body,audience,status,scheduled_at&order=updated_at.asc&limit=${limit}`);   // builder item 905: scheduled_at too, or broadcastDue refuses every one (no update set for later ever went); 925: the one tried longest ago first, so a long list never holds up another studio's
   if (!q.ok) return { dispatched: 0, sent: 0, failures: 0, released };   // pre-0098 → clean no-op
   let dispatched = 0, sent = 0, failures = 0;
   const stopAt = Date.now() + SEND_RUN_MS;   // one run's time for all of them together
@@ -702,7 +702,7 @@ export async function runScheduledBroadcasts(limit = 25, deps: DispatchDeps = {}
     if (!broadcastDue(row, nowIso)) continue;           // pure guard (defends the SQL window)
     const claimed = await claimScheduledBroadcast(row.id);
     if (!claimed) continue;                              // another tick took it
-    // builder item 926: a website that is off emails nobody; one that couldn't be asked about waits, with its own time
+    // builder item 925: a website that is off emails nobody; one that couldn't be asked about waits, with its own time
     const off = await siteOff(claimed.site_id);
     if (off === null) { await setBroadcast(claimed, { status: 'scheduled' }); continue; }
     if (off) { await holdBroadcast(claimed, off); continue; }

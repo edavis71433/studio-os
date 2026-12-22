@@ -262,7 +262,7 @@ export async function handOver(t: TransferRow, caller: { userId: string; email: 
     }).catch(() => null);
   }
   await svc(`presence_agency_clients?site_id=eq.${t.site_id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ owner_email: me }) }).catch(() => null);
-  // Builder item 926: what the old owner had waiting to go never goes in the new owner's name unseen. An email can't be taken back.
+  // Builder item 925: what the old owner had waiting to go never goes in the new owner's name unseen. An email can't be taken back.
   await (await import('./update_wait.ts')).holdWaitingUpdates(t.site_id, 'owner');
   // Builder item 907: the old owner is no longer this customer's person, kept as Co-owner or not. Start building on their
   // next deal joined it to the business they had handed over, and the new owner saw it. What the customer already has stays.

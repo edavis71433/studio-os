@@ -1335,7 +1335,7 @@ export async function trashClientSite(siteId: string, member: AgencyMember, prin
   }
   // builder item 534: a site in the Trash pauses its client's plan (and its Stripe collection), so nobody
   // pays for it there; Restore resumes it (lib/plan_pause.ts)
-  await (await import('../lib/update_wait.ts')).holdWaitingUpdates(siteId, 'site');   // builder item 926: and it emails nobody
+  await (await import('../lib/update_wait.ts')).holdWaitingUpdates(siteId, 'site');   // builder item 925: and it emails nobody
   const plan = await pausePlanForTrash((site as { client_id?: string | null }).client_id, siteId, own?.id || null);   // L07 #2: the studio hears it if Stripe keeps charging
   if (own) await writeChangeEvent({ siteId: own.id, entityType: 'site', entityId: siteId, action: 'update', summary: `Moved a client site to the trash${wasLive ? ' and took it offline' : ''}${plan.plan === 'paused' ? ', and paused its plan' : ''}`, principal, provenance: 'human' }).catch(() => {});
   // item 204: a site with an owner is theirs, so they hear it from us, and it shows in their history too
