@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // ── Dec 21 live-check fixes (people, data and Home). Hermetic; names made up. ──
 const AGENCY_CTX = { data: {
@@ -80,6 +81,7 @@ test.describe('builder 837: a file a client sends is a line in the conversation,
     '/crm/activity': { data: { upcoming: [], items: [{ id: 'conv:client_file:e1', kind: 'client_file', type: 'message', title: 'The client sent a file: menu.pdf', body: null, at: '2026-12-21T18:00:00Z', meta: 'File', href: `/files.html?focus=${FILE}` }], reply_to: `/projects/${PID}/messages`, reply_support_to: null } },
   };
   test('the list names the file, and its line in the conversation opens it in Files', async ({ page }) => {
+    await pinClock(page, '2026-12-21T19:00:00Z');   // an hour after the file came
     await installApp(page, { api: api as never });
     await page.goto('/inbox.html');
     const item = page.locator('#rows [role=option]').filter({ hasText: 'Jordan Ellis' }).first();
