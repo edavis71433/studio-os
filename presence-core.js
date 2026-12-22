@@ -811,8 +811,7 @@ function go(view, early) {
   // builder item 220: a Designer never opens a business tab, even from its address or a link
   if (isBusinessTab(view) && window.ddsLacks && window.ddsLacks("business")) view = "today";
   const stays = $("view-" + view) && $("view-" + view).classList.contains("on");
-  // builder item 319: the publish card never stays over the next page opened from the sidebar
-  if (!stays && $("ritualWrap") && $("ritualWrap").classList.contains("on") && typeof closeRitual === "function") closeRitual();
+  ritualAway(!stays);   // builder item 319: the publish card never stays over the next page opened from the sidebar
   if (!stays && view !== "history") verCloseSheet(true);   // builder item 321: a phone's open moment goes with its page
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
   const target = $("view-" + view); if (!target) return;
@@ -1110,6 +1109,7 @@ function mountSiteNav() {
 /* ── sheets (focus returns to where you were — keyboard users never get lost) ── */
 let lastFocus = null;
 function openSheet(id) {
+  if (id === "deskScrim") ritualAway();   // it would open under the publish card, out of sight
   lastFocus = document.activeElement;
   const s = $(id); s.classList.add("on");
   const first = s.querySelector("button, input, textarea, [href]");
@@ -7966,6 +7966,9 @@ function renderRitualLive() {
 }
 function closeRitual() { $("ritualWrap").classList.remove("on"); $("ritualWrap").classList.remove("as-card"); document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } loadToday(); }
 $("btnRitualBack").addEventListener("click", closeRitual);
+// builder item 771 (F428): what's asked for is what shows. A link to the page already behind the publish card, or its name in
+// the sidebar, puts the card away too. Edit mode's card sits beside its page, and stays until another page opens.
+function ritualAway(another) { const r = $("ritualWrap"); if (r && r.classList.contains("on") && (another || !r.classList.contains("as-card"))) closeRitual(); }
 $("btnPublish").addEventListener("click", openRitual);
 async function loadRitual(toSchedule) {
   $("ritTitle").textContent = "One moment.";
