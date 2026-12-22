@@ -13,7 +13,7 @@
 // tag filter and the Open now line. Every interpolation is escaped, markdown goes
 // through the sanitizer, links through safeHref. The site's kind of business picks
 // the words, paths and schema.org types (lib/industry_vocab.ts).
-import { siteZone, dayEndIn } from './content_window.ts';   // builder items 851, 735
+import { siteZone, barEnd } from './content_window.ts';   // builder items 851, 735, 1007
 import { todayIn } from './special_dates.ts';
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
 import { esc, attr, safeHref, renderMarkdown, SHORT_FROM } from './markdown.ts';
@@ -1173,9 +1173,8 @@ export function makeRender(look: TemplateLook): RenderFn {
 
     // The announcement bar, with its expiry read against the snapshot's own time
     // …and up through the whole of its last day where the business is (builder item 735: it came off at 4 PM in Burbank)
-    const bar = c.settings?.announcement, last = /^\d{4}-\d\d-\d\d/.exec(String(bar?.expires_at || ''))?.[0];
-    const ann = bar && last ? { ...bar, expires_at: dayEndIn(last, siteZone(c.locations)) } : bar;
-    const annLive = ann && ann.text && (!ann.expires_at || String(ann.expires_at) > snapshot.created_at);
+    const ann = c.settings?.announcement, annEnds = barEnd(ann, c.locations);   // item 1007: the job that sends a site again reads the same moment
+    const annLive = ann && ann.text && (!annEnds || annEnds > snapshot.created_at);
     const annHref = annLive && ann!.url ? safeHref(ann!.url) : '';
     const announce = annLive
       ? `<div class="annbar" role="status">${annHref ? `<a href="${attr(annHref)}">${esc(ann!.text)}</a>` : esc(ann!.text)}</div>` : '';
