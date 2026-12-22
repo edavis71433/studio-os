@@ -117,3 +117,13 @@ test('the Invoices page: the same', async ({ page }) => {
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toMatchObject({ amount_cents: 45000, lines: null });
 });
+test('the Invoices page: an invoice’s one line is sent as a line too', async ({ page }) => {
+  const COST = { label: 'Cost: Domain renewal', qty: 1, amount_cents: 1323 };
+  await installApp(page, { api: { '/sales/invoices': { data: { today: '2026-12-13', partial: false, repeating: [], items: [{ ...LIST, id: INV, number_label: '#0014', title: COST.label, amount_cents: 1323, lines: [COST] }] } } } as never });
+  const sent = await moved(page);
+  await page.goto('/invoices.html');
+  const dlg = await change(page, '#0014');
+  await dlg.locator('#editLines .el-amt').first().fill('15'); await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ title: COST.label, amount_cents: 1500, lines: [{ label: COST.label, qty: 1, amount_cents: 1500 }] });
+});

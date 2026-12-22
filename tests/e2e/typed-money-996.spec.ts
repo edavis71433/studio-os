@@ -433,6 +433,12 @@ test.describe('a customer’s record', () => {
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ how: 'PATCH /sales/invoices/:id', body: { amount_cents: 160000, lines: [{ label: 'Website', amount_cents: 160000 }, { label: 'Hosting', amount_cents: 0 }] } });
   });
+  test('Change on the record: a wrong price is said on its line and nothing goes; put right, it goes with what the form opened with', async ({ page }) => {
+    const sent = await sales(page, RECORD, { invoices: [INVOICES[1]] });
+    await page.locator(`#tabbody tr[data-inv-row="${LINED}"] [data-edit-inv]`).click();
+    await saidThenSent(page, sent, page.locator('#ef-lines .dl-a').first(), page.locator('#ef-go'), 'PATCH /sales/invoices/:id',
+      { amount_cents: 170000, lines: [{ label: 'Website', amount_cents: 120000 }, { label: 'Hosting', amount_cents: 50000 }], opened: { title: 'Website and hosting', amount_cents: 200000 } });
+  });
   test('an amount left empty bills what’s left of the accepted proposal; “free” or a 0 doesn’t', async ({ page }) => {
     const accepted = { id: PAGE_ID, deal_id: DEAL, status: 'accepted', title: 'Corner Café site', total_cents: 600000, subtotal_cents: 600000, line_items: [{ label: 'Website', qty: 1, unit_cents: 600000 }], decided_at: at, deleted_at: null, created_at: at, updated_at: at };
     const sent = await sales(page, RECORD, { proposals: [accepted] });
