@@ -7,7 +7,9 @@
 //   "…name, address, phone … differ from place to place"  though it has no address, on purpose
 // This drives the code behind each; wave2_bets_test drives the whole feed. Every name is made up.
 import { pinClock } from './clock.mjs';
+import { installFakePostgrest } from './fake_pgrst.mjs';
 pinClock('2026-12-20T18:00:00Z');
+const db = installFakePostgrest();   // builder item 914: "ready when you are" asks how much is still in the way
 const P = '../../supabase/functions/presence';
 const F = await import(`${P}/lib/inbox_feed.ts`);
 const M = await import(`${P}/routes/moments.ts`);
@@ -46,7 +48,10 @@ const eq = (n, got, want) => ok(n, JSON.stringify(got) === JSON.stringify(want),
     { id: 'm2', moment_key: 'add_photos', moment_type: 'opportunity', headline: 'Your site could use some photographs.', summary: 's', tone: 'encouraging', dismissable: true, importance: 2, created_at: '2026-12-20T10:00:00Z', expires_at: '2027-01-03T00:00:00Z' },
   ];
   const list = async (site) => { const r = await M.handleMomentsList(async () => ({ ok: true, json: rows }), { id: 's1', ...site }, {}); return (await r.json()).data; };
-  eq('before the first publish it is said', (await list({ status: 'ready', last_published_at: null })).map((m) => m.id), ['m1', 'm2']);
+  db.reset({ presence_sites: [{ id: 's1', unfinished_sections: 0, last_change_at: null }] });
+  eq('before the first publish, with nothing in its way, it is said', (await list({ status: 'ready', last_published_at: null })).map((m) => m.id), ['m1', 'm2']);
+  db.tables.presence_sites[0].unfinished_sections = 2;
+  eq('…while something is, it isn’t (item 914, owner_words_914_test)', (await list({ status: 'ready', last_published_at: null })).map((m) => m.id), ['m2']);
   const live = await list({ status: 'live', last_published_at: '2026-12-20T17:00:00Z' });
   eq('the moment the site is live it is gone, the rest stay', live.map((m) => m.id), ['m2']);
   ok('…and what the page gets holds nothing of the engine’s own', !('moment_key' in live[0]) && !('importance' in live[0]), JSON.stringify(live[0]));

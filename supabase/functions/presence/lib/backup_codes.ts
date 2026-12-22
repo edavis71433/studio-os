@@ -115,18 +115,12 @@ export function setSummary(rows: Array<{ used_at?: string | null; created_at?: s
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-/** How to say when it happened, in UTC, plainly. Pure. */
-export function whenText(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toUTCString().replace(/:\d\d GMT$/, ' UTC');
-}
-
 /** The email the person gets when two-step sign-in is turned off. Critical mail (an
  *  unsubscribe never stops it). `by` is 'code' (they used a backup code) or 'studio' (their
- *  studio turned it off for them). Pure. */
-export function offEmail(by: 'code' | 'studio', f: { at: string; studio?: string; signInUrl?: string }): { subject: string; html: string } {
-  const when = whenText(f.at);
+ *  studio turned it off for them). `when` is the time in words, on the business's own clock
+ *  (alertWhen in lib/security_alerts.ts; builder item 972: it was in UTC, eight hours off). Pure. */
+export function offEmail(by: 'code' | 'studio', f: { when: string; studio?: string; signInUrl?: string }): { subject: string; html: string } {
+  const when = String(f.when || '').trim();
   const studio = String(f.studio || '').trim();
   const subject = by === 'code' ? 'Two-step sign-in was turned off with a backup code' : `${studio || 'Your studio'} turned off your two-step sign-in`;
   const lead = by === 'code'

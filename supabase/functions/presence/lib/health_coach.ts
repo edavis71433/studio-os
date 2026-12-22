@@ -32,7 +32,7 @@ export function coachRead(s: HealthSignals, _nowIso: string): HealthCoachRead {
   if (s.domainExpiringDays !== null && s.domainExpiringDays <= 30) suggestions.push({ text: s.domainExpiringDays <= 0 ? 'Your web address has lapsed — renew it at your registrar.' : `Your web address renews in ${s.domainExpiringDays} day${s.domainExpiringDays === 1 ? '' : 's'} — auto-renew is the calm option.`, href: '/presence.html#business' });
   if (s.connectedNeedingAttention > 0) suggestions.push({ text: s.connectedNeedingAttention === 1 ? 'A connected service needs a quick look.' : `${s.connectedNeedingAttention} connected services need a look.`, href: '/connections.html' });
   if (s.searchIssues > 0) suggestions.push({ text: s.searchIssues === 1 ? 'One thing could help how you show up in search.' : `${s.searchIssues} things could help how you show up in search.`, href: '/presence.html#search' });
-  if (s.unpublishedChanges) suggestions.push({ text: 'You have edits that aren’t published yet.', href: '/presence.html#publish' });
+  if (s.unpublishedChanges && (s.live || s.lastPublishedAt)) suggestions.push({ text: 'You have edits that aren’t published yet.', href: '/presence.html#publish' });
 
   // status + headline — a word and a sentence, never a number
   if (!s.live && !s.lastPublishedAt) {

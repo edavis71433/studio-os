@@ -14,6 +14,8 @@
 // site shows it, its site's uses couldn't be read, or deleting it failed) is stamped
 // (presence_media.trash_looked_at, migration 0425), and the queue reads the files never looked at
 // first, then the ones looked at longest ago. A kept file waits its turn behind the others.
+// Builder item 674: one put back a moment before its turn is left alone, and isn't a failure; and a live site that
+// couldn't be read keeps its files, where it read as showing none of them.
 import { svc } from '../lib/db.ts';
 import { FILE_TRASH_DAYS, deleteFromTrash, putBackUsed } from '../lib/media_trash.ts';
 
@@ -31,7 +33,7 @@ export async function runFileTrashPurge(limit = 100): Promise<{ due: number; del
   const due = rowsOf<Due>(q);
   if (!due.length) return { due: 0, deleted: 0, kept_live: 0, put_back: 0, failed: 0 };
   // the Files routes' own reads of what a site uses, loaded only when something is due
-  const { liveMediaIds, draftUses } = await import('../routes/assets.ts');
+  const { liveMediaIdsIfRead, draftUses } = await import('../routes/assets.ts');
   const bySite = new Map<string, Due[]>();
   for (const d of due) bySite.set(d.site_id, [...(bySite.get(d.site_id) || []), d]);
   let deleted = 0, kept_live = 0, put_back = 0, failed = 0;
@@ -39,17 +41,18 @@ export async function runFileTrashPurge(limit = 100): Promise<{ due: number; del
   for (const [siteId, files] of bySite) {
     const keep: string[] = [];   // item 491: looked at and kept, so it goes to the back of the line
     try {
-      const [live, uses] = await Promise.all([liveMediaIds({ id: siteId }), draftUses({ id: siteId })]);
-      if (!uses.complete) { failed++; keep.push(...files.map((f) => f.id)); continue; }   // a use we couldn't see may be one of these: keep them all for now
+      const [live, uses] = await Promise.all([liveMediaIdsIfRead({ id: siteId }), draftUses({ id: siteId })]);
+      if (!uses.complete || !live) { failed++; keep.push(...files.map((f) => f.id)); continue; }   // a use, or a photo on the live site, that we couldn't see may be one of these: keep them all for now
       const again = files.filter((f) => uses.ids.has(f.id.toLowerCase()));
       if (again.length) put_back += (await putBackUsed(siteId, again.map((f) => f.id), null, 'the draft uses it again')).length;
       for (const f of files) {
         if (again.includes(f)) continue;
         if (live.has(f.id)) { kept_live++; keep.push(f.id); continue; }
-        if (await deleteFromTrash(siteId, f)) {
+        const done = await deleteFromTrash(siteId, f);
+        if (done === 'deleted') {
           deleted++;
           console.log(JSON.stringify({ evt: 'file_trash_deleted', site_id: siteId, media_id: f.id, trashed_at: f.trashed_at }));
-        } else { failed++; keep.push(f.id); }
+        } else if (done === 'failed') { failed++; keep.push(f.id); }
       }
     } catch (e) {
       failed++;

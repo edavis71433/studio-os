@@ -305,7 +305,7 @@ const subEvent = (id, over = {}) => ({ id, object: 'subscription', status: 'acti
   ok('Cancel retainer stops BOTH charges', c.status === 200 && stopped.includes('/v1/subscriptions/sub_first') && stopped.includes('/v1/subscriptions/sub_second') && world.deals[0].retainer.status === 'canceled' && world.deals[0].retainer.extra_subscription_ids.length === 0, JSON.stringify(stopped));
   // approved through an old link AFTER the cancel
   const late = await applyRetainerSync('customer.subscription.created', subEvent('sub_late'));
-  ok('approved after a cancel: remembered, the studio told, the retainer still cancelled', late.reason === 'second_approval' && world.deals[0].retainer.status === 'canceled' && world.deals[0].retainer.extra_subscription_ids.includes('sub_late') && world.notices.some((x) => /^Retainer approved after you cancelled it/.test(x.headline)));
+  ok('approved after a cancel: remembered, the studio told, the retainer still cancelled', late.reason === 'second_approval' && world.deals[0].retainer.status === 'canceled' && world.deals[0].retainer.extra_subscription_ids.includes('sub_late') && world.notices.some((x) => /^Retainer approved after you canceled it/.test(x.headline)));
   await applyRetainerSync('customer.subscription.deleted', subEvent('sub_late', { status: 'canceled' }));
   ok('an extra that ends is forgotten', !world.deals[0].retainer.extra_subscription_ids.includes('sub_late'));
 }
@@ -331,7 +331,7 @@ const subEvent = (id, over = {}) => ({ id, object: 'subscription', status: 'acti
   const yes = await handleClientRetainerCancel(req('/x', {}), CUSTOMER, PRINCIPAL, DEAL, CORS);
   ok('cancel: the client’s own cancel stops the charges at Stripe and marks it cancelled', yes.status === 200 && world.stripe.some((x) => x.method === 'DELETE' && x.path === '/v1/subscriptions/sub_first') && world.deals[0].retainer.status === 'canceled' && !!world.deals[0].retainer.canceled_at);
   const nt = world.notices.find((x) => /clientcancel/.test(x.period));
-  ok('cancel: the studio is told who cancelled, and that nothing was refunded', !!nt && nt.kind === 'retainer_status' && nt.client_id === STUDIO.client_id && /^The client cancelled their retainer: Website refresh$/.test(nt.headline) && /Nothing was refunded/.test(nt.body));
+  ok('cancel: the studio is told who cancelled, and that nothing was refunded', !!nt && nt.kind === 'retainer_status' && nt.client_id === STUDIO.client_id && /^The client canceled their retainer: Website refresh$/.test(nt.headline) && /Nothing was refunded/.test(nt.body));
   const again = await handleClientRetainerCancel(req('/x', {}), CUSTOMER, PRINCIPAL, DEAL, CORS);
   ok('cancel: twice is once', again.status === 200 && (await again.json()).data.already === true);
   ok('roles: cancelling the business’s retainer is the owner’s call', memberWriteNeeds(`/client/retainers/${DEAL}/cancel`, 'POST') === 'delete');

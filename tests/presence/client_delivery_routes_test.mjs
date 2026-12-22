@@ -162,15 +162,22 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
   ok('F5: NO portal/client-reachable module passes the opt-in flag',
     ['routes/client_delivery.ts', 'routes/workspace.ts', 'routes/project_comms.ts', 'lib/service_bridge.ts']
       .every((p) => !/fromAltText/.test(read(`supabase/functions/presence/${p}`))));
-  ok('F5: routes/assets.ts is the ONLY module in the whole function that opts in',
+  // Sales item 391: the Email box's own file list is the second one (lib/file_owners.ts). It names files to the studio's
+  // people only, so it is held to that: nothing but the /sales/email route may use it, and a reviewer can't reach that route.
+  const { reviewerAllowed } = await import('../../supabase/functions/presence/routes/workspace.ts');
+  ok('F5: routes/assets.ts and the Email box’s file list are the ONLY modules in the whole function that opt in, and only /sales/email reads that list',
     (() => {
       const dir = 'supabase/functions/presence';
       const files = [];
       const walk = (d) => { for (const e of Deno.readDirSync(new URL(`${d}/`, ROOT))) { if (e.isDirectory) walk(`${d}/${e.name}`); else if (e.name.endsWith('.ts')) files.push(`${d}/${e.name}`); } };
       walk(dir);
       const optIn = files.filter((f) => /fromAltText: true/.test(read(f)));
-      return optIn.length === 1 && optIn[0] === `${dir}/routes/assets.ts`;
+      const readers = files.filter((f) => /(?:from|import\()\s*['"][^'"]*file_owners\.ts['"]/.test(read(f).replace(/^import type .*$/gm, '')));
+      return JSON.stringify(optIn.sort()) === JSON.stringify([`${dir}/lib/file_owners.ts`, `${dir}/routes/assets.ts`])
+        && JSON.stringify(readers) === JSON.stringify([`${dir}/routes/record_email.ts`]);
     })());
+  ok('F5: a client_reviewer reaches neither of the two (GET /assets, GET and POST /sales/email)',
+    !reviewerAllowed('/assets', 'GET') && !reviewerAllowed('/sales/email', 'GET') && !reviewerAllowed('/sales/email', 'POST'));
   ok('F4: every OTHER presence_service_links read still filters status=eq.active (the access-gating convention is intact)',
     ['lib/service_bridge.ts', 'routes/workspace.ts', 'routes/crm.ts', 'routes/client_delivery.ts', 'routes/project_comms.ts', 'routes/inbound_email.ts']
       .every((p) => (read(`supabase/functions/presence/${p}`).match(/presence_service_links\?[^`]*/g) || [])

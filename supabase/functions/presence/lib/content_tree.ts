@@ -125,7 +125,7 @@ const AREAS: Record<string, AreaDef> = {
   location: {
     key: 'location', tab: 'business', required: true,
     label: () => 'Location & hours',
-    fields: ['location'],
+    fields: ['location', 'identity.service_area'],   // builder item 914: a business that goes to its customers says where it works
     changeSections: ['business'],
     present: (c) => !!(c.locations?.[0]),
   },
@@ -204,6 +204,10 @@ function pageLabel(kind: string, v: ReturnType<typeof vocabFor>): string {
 function fieldOwned(field: string, prefixes: string[]): boolean {
   return prefixes.some((p) => field === p || field.startsWith(p + '.'));
 }
+
+/** Builder item 914: is this place of the publish check one of the sections above? What isn't (a section's own words on a
+ *  page, a page with no password) is counted beside them (lib/unfinished.ts). Pure. */
+export const inASection = (field: string): boolean => Object.values(AREAS).some((a) => fieldOwned(field, a.fields));
 
 function sectionStatus(area: AreaDef, input: ContentTreeInput): { status: SectionStatus; issues: number } {
   const { validation, changes, draft, publish } = input;

@@ -222,6 +222,15 @@ test.describe('Files basics — where a file is used, and its alt text', () => {
     await expect(page.locator('#f-alt-hint')).toHaveCount(0);
   });
 
+  test('a description a person typed as the photo’s name too is theirs, not “the file name” (builder item 776)', async ({ page }) => {
+    await pinTable(page);
+    await installApp(page, { api: api({ ['/assets/' + PATIO.id]: detail({ ...PATIO, metadata: { ...PATIO.metadata, alt_ok: PATIO.alt_text } }, { usage: [] }) }) });
+    await page.goto('/files.html');
+    await page.locator(`tr[data-open="${PATIO.id}"]`).click();
+    await expect(page.locator('#f-alt')).toHaveValue(PATIO.alt_text);
+    await expect(page.locator('#f-alt-hint')).toHaveCount(0);
+  });
+
   test('another copy of the same photo is named, and opens', async ({ page }) => {
     await pinTable(page);
     await installApp(page, { api: api({

@@ -270,13 +270,15 @@ export async function healUnstampedSupport(agencySiteId: string): Promise<void> 
  *  message, an approval request). Without this, the delivery loop stalls unless
  *  the client habitually opens the portal — an approval could sit unseen forever.
  *  Best-effort: resolves project → bridge → customer email; never throws. */
-export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string; optional?: boolean }): Promise<boolean> {
+export async function emailBridgedCustomer(agencySiteId: string, projectId: string, subject: string, bodyHtml: string, open?: { approval?: string; optional?: boolean; once?: import('./reminder_once.ts').Once }): Promise<boolean> {
   try {
-    const link = rows(await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_client_id,customer_site_id&limit=1`))[0];
-    if (!link?.customer_client_id) return false;
-    const client = rows(await svc(`clients?id=eq.${link.customer_client_id}&select=email&limit=1`))[0];
+    // builder item 697: a reminder (open.once) goes once and says what became of it; a read that failed is not "no address"
+    const nobody = (read: { ok: boolean }) => { if (open?.once && read.ok) open.once.came = 'nobody'; return false; };
+    const linkQ = await svc(`presence_service_links?project_id=eq.${projectId}&agency_site_id=eq.${agencySiteId}&status=eq.active&select=customer_client_id,customer_site_id&limit=1`), link = rows(linkQ)[0];
+    if (!link?.customer_client_id) return nobody(linkQ);
+    const clientQ = await svc(`clients?id=eq.${link.customer_client_id}&select=email&limit=1`), client = rows(clientQ)[0];
     const email = client?.email ? String(client.email) : '';
-    if (!email) return false;
+    if (!email) return nobody(clientQ);
     // builder item 339: everyone on the client's account hears (the co-owners they added), not one address;
     // item 340: and a tap on the phone that said yes to alerts (best-effort, after the email)
     const others = await accountPeople(String(link.customer_site_id || ''), email);
@@ -284,7 +286,8 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     const { loadEmailBrand } = await import('./email_brand.ts');
     const brand = await loadEmailBrand(agencySiteId);
     // builder item 488: the tap is titled with the studio's name and says what the email's subject says
-    if (link.customer_site_id) pushAccount(String(link.customer_site_id), pushTitle(brand.name), subject, `/client.html?project=${encodeURIComponent(projectId)}`, open?.approval ? 'portal:needs-you' : 'portal:message');
+    const tap = () => { if (link.customer_site_id) pushAccount(String(link.customer_site_id), pushTitle(brand.name), subject, `/client.html?project=${encodeURIComponent(projectId)}`, open?.approval ? 'portal:needs-you' : 'portal:message'); };
+    if (!open?.once) tap();   // a reminder's tap waits until it went: one that is tried again taps once
     // Deep-link straight to the project (client.html honors ?project=) — landing
     // on Home and hunting for the approval was the #1 seam in the email loop.
     // Builder list item 179: an ask for an OK opens that approval itself (the portal
@@ -295,6 +298,11 @@ export async function emailBridgedCustomer(agencySiteId: string, projectId: stri
     // approval/message must still reach them (bounces still suppress). Builder item 437: a
     // reminder about it (open.optional) is ordinary mail, which an unsubscribe stops.
     const critical = open?.optional !== true;
+    if (open?.once) {
+      const went = await (await import('./reminder_once.ts')).sendOnce(open.once, [email, ...others], (person, more) => sendEmail(person, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId, ...more }));
+      if (went) tap();
+      return went;
+    }
     const sent = await sendEmail(email, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId });
     for (const o of others) sendEmail(o, subject, `${bodyHtml}<p class="cta">${btn}</p>`, brand, { critical, asBusiness: true, siteId: agencySiteId }).catch(() => false);
     return sent;

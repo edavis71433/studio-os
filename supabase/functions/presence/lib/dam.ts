@@ -134,8 +134,9 @@ export function fileKind(mime: string | null | undefined): FileKind {
  *  invited to that site could enumerate the studio's other customers from
  *  filenames alone. Recovering the real name is an OPERATOR affordance; the
  *  privacy-preserving name is therefore the DEFAULT, and a surface that wants the
- *  real one has to ask. Opted in by routes/assets.ts only (GET /assets is not in
- *  reviewerAllowed). No /portal/* or /client/* caller may pass it — pinned by
+ *  real one has to ask. Opted in by routes/assets.ts and by the Email box's
+ *  file list (lib/file_owners.ts, sales item 391) only: neither GET /assets nor
+ *  /sales/email is in reviewerAllowed. No /portal/* or /client/* caller may pass it — pinned by
  *  tests/presence/client_delivery_routes_test.mjs. */
 export interface NameOptions {
   /** the deliverable's title — the LAST name rung before a kind label */
@@ -273,7 +274,7 @@ export function mediaIdsIn(v: unknown, out: Set<string> = new Set(), depth = 0):
 
 export interface SettingsMedia {
   logo_media_id?: string | null; og_media_id?: string | null; cover_media_id?: string | null; icon_media_id?: string | null;
-  blocks?: unknown; pages?: unknown; page_seo?: unknown; brand_kit?: unknown;
+  blocks?: unknown; pages?: unknown; page_seo?: unknown; brand_kit?: unknown; post_authors?: unknown;
 }
 export interface LibraryItem { id: string; name?: string | null; payload?: unknown }
 
@@ -300,6 +301,11 @@ export function settingsMediaUses(s: SettingsMedia | null | undefined, opts: { l
   if (og) add(og, { surface: 'seo', label: 'your social share image', live: false });
   const icon = oneId(s.icon_media_id);   // builder list item 158
   if (icon) add(icon, { surface: 'brand', label: 'your site icon (in the browser tab)', live: false });
+  // builder item 927: each blog author's own photo (post_authors, lib/blog.ts)
+  for (const a of Array.isArray(s.post_authors) ? s.post_authors as Array<Record<string, unknown> | null> : []) {
+    const photo = oneId(a?.photo_media_id);
+    if (photo) add(photo, { surface: 'blog', label: `${clip(a?.name) || 'an author'}’s photo on your blog`, live: false });
+  }
 
   const sections = (blocks: unknown, where: string) => {
     if (!Array.isArray(blocks)) return;
@@ -367,7 +373,7 @@ export function repointSettingsMedia(s: SettingsMedia | null | undefined, fromId
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, swap(x, depth + 1)]));
     return v;
   };
-  for (const col of ['logo_media_id', 'og_media_id', 'cover_media_id', 'icon_media_id', 'blocks', 'pages', 'page_seo', 'brand_kit'] as const) {
+  for (const col of ['logo_media_id', 'og_media_id', 'cover_media_id', 'icon_media_id', 'blocks', 'pages', 'page_seo', 'brand_kit', 'post_authors'] as const) {
     const cur = s[col];
     if (cur == null) continue;
     if (!mediaIdsIn(cur).has(from)) continue;
@@ -478,16 +484,19 @@ export function canDelete(asset: Asset, inUse: boolean): { ok: boolean; reason?:
 
 // ── DAM-13: asset health — plain findings, no scores ──────────────────────────
 export interface HealthFinding { kind: string; asset_id: string; detail: string }
-export function assetHealth(assets: Asset[], referencedIds: Iterable<string>): HealthFinding[] {
+/** `needWords`: the photos on the site that need a description (routes/photo_words.ts, builder item 776),
+ *  or null when that couldn't be worked out, so nothing is said about it. */
+export function assetHealth(assets: Asset[], referencedIds: Iterable<string>, needWords?: ReadonlySet<string> | null): HealthFinding[] {
   const used = new Set(referencedIds);
   const findings: HealthFinding[] = [];
   const dups = detectDuplicates(assets);
   const dupIds = new Set(dups.flatMap((d) => d.ids.slice(1))); // flag all but the first of each group
   for (const a of assets) {
-    const alt = (a.alt_text || '').trim();
-    if (alt.length < 3) findings.push({ kind: 'missing_alt', asset_id: a.id, detail: 'No description — needed for accessibility and search.' });
+    const missing = needWords === undefined ? (a.alt_text || '').trim().length < 3 : !!needWords?.has(a.id);
+    if (missing) findings.push({ kind: 'missing_alt', asset_id: a.id, detail: 'No description — needed for accessibility and search.' });
     if (!used.has(a.id) && a.asset_status !== 'archived') findings.push({ kind: 'unused', asset_id: a.id, detail: 'Not used on the site yet.' });
-    if ((a.bytes || 0) > 3_000_000) findings.push({ kind: 'oversized', asset_id: a.id, detail: 'Large file — could slow the page; a smaller version would help.' });
+    // builder item 912: a photo goes out as small copies, however big it was uploaded; a document goes out as it is
+    if ((a.bytes || 0) > 3_000_000 && used.has(a.id) && fileKind(a.mime) !== 'image') findings.push({ kind: 'oversized', asset_id: a.id, detail: 'Large file. It takes a while to open, so a smaller one would help.' });
     if (dupIds.has(a.id)) findings.push({ kind: 'duplicate', asset_id: a.id, detail: 'Looks like a duplicate of another asset.' });
     if (used.has(a.id) && a.asset_status === 'pending') findings.push({ kind: 'used_unapproved', asset_id: a.id, detail: 'In use but still awaiting approval.' });
   }

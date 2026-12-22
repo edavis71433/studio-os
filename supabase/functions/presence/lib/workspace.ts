@@ -236,7 +236,7 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
     const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
     const sent = await sendEmail(email, opts.subject,
-      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
+      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#6b6478;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
     return sent !== false;
   }
   const link = await mintSignInLink(email, opts.next);
@@ -251,7 +251,7 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
   const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
   const sent = await sendEmail(email, opts.subject,
-    `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${link}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">No code to type — this button signs you straight in. It works once, for a short while. After that, go to <a href="${door}" style="color:#938ba3">${door.replace(/^https:\/\//, '')}</a>, enter this email address, and tap “Email me a code”: we’ll email you a code to type in. You can sign in that way any time, with no password.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);   // builder item 393: kept until it goes   // an invited member’s ONLY door in = transactional
+    `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${link}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#6b6478;font-size:13px;margin-top:10px">No code to type — this button signs you straight in. It works once, for a short while. After that, go to <a href="${door}" style="color:#6b6478">${door.replace(/^https:\/\//, '')}</a>, enter this email address, and tap “Email me a code”: we’ll email you a code to type in. You can sign in that way any time, with no password.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);   // builder item 393: kept until it goes   // an invited member’s ONLY door in = transactional
   return sent !== false;
 }
 
@@ -262,7 +262,8 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
 async function sendSiteInvite(email: string, siteId: string, role: SiteRole, canPublish = false): Promise<boolean> {
   const { loadEmailBrand } = await import('./email_brand.ts');
   const bn = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`);
-  const name = String(bn.json?.[0]?.business_name || 'a business');   // never "Studio OS" — this reaches a client
+  const known = String(bn.json?.[0]?.business_name || '').trim();
+  const name = known || 'a business';   // never "Studio OS" — this reaches a client
   const brand = await loadEmailBrand(siteId);   // BR-1: a client's first touch, on the business brand (never the platform name)
   const safe = name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));   // the name is the owner's own text, and this is HTML
   // Nov 10 review (G10): "help run" is wrong for a reviewer, who can only look and
@@ -271,7 +272,7 @@ async function sendSiteInvite(email: string, siteId: string, role: SiteRole, can
   // builder item 495: so is a Developer
   const named = SEAT_WORDS[role]?.name || 'a member';
   const words = role === 'client_reviewer'
-    ? { subject: `${name} has shared work for you to review`, intro: `<strong>${safe}</strong> has shared work for you to look over and approve.` }
+    ? { subject: `${known || 'A business'} has shared work for you to review`, intro: `<strong>${known ? safe : 'A business'}</strong> has shared work for you to look over and approve.` }   // builder item 972: a capital where the sentence starts
     : websiteOnly(role)
       ? { subject: `You’re invited to work on ${name}’s website`, intro: `You’ve been invited to work on <strong>${safe}</strong>’s website as a ${named}.` }
       : { subject: `You’ve been invited to help run ${name}`, intro: `You’ve been invited to help run <strong>${safe}</strong> as ${named}.` };

@@ -15,13 +15,14 @@ const RECORD = { data: { identity: { contact_id: CID, deal_id: null, client_id: 
   highlights: {}, sections: { overview: false, details: true, deal: false, delivery: false }, default_tab: 'details', canonical: { key: 'contact', value: CID } } };
 const INFO = { data: { to: { name: 'Jordan Ellis', email: 'jordan@example.com' }, business: 'Larkspur Kitchen', first_name: 'Jordan', files_max: 5, track_opens: true, stopped: null, unsubscribed: false, as: 'Bright Pixel Studio', from: 'hello@example.test', replies: 'inbox', reply_to: 'site@reply.example.test' } };
 const REPLIES = { data: { replies: [{ id: 'r1', title: 'Welcome', body: 'Hi {first name}, welcome aboard. Everything for {business} is in your portal.' }] } };
-const ASSETS = { data: { assets: [
-  { id: F1, name: 'Quote for Larkspur', kind: 'document', mime: 'application/pdf', bytes: 245760, client_private: false },
-  { id: 'f1111111-0000-4000-8000-000000000002', name: 'Logo', kind: 'image', mime: 'image/png', bytes: 2048, client_private: false },
-] } };
+// sales item 391: From Files asks the same address with files=1, and the answer says whose each file is
+const FILES = { files: [
+  { id: F1, name: 'Quote for Larkspur', bytes: 245760, whose: 'studio' },
+  { id: 'f1111111-0000-4000-8000-000000000002', name: 'Logo', bytes: 2048, whose: 'studio' },
+], more: false };
 
 async function openRecord(page: Page, sent: Array<Record<string, unknown>>, info: unknown = INFO) {
-  await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } }, '/sales/email': info, '/service/saved-replies': REPLIES, '/assets': ASSETS,
+  await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } }, '/sales/email': { data: { ...(info as typeof INFO).data, ...FILES } }, '/service/saved-replies': REPLIES,
     'POST /media/upload-url': { data: { upload_url: 'https://storage.example.test/upload/abc', media_id: UP } }, [`PATCH /assets/${UP}`]: { data: { ok: true } } } as never });
   await page.route('https://storage.example.test/**', (r: Route) => r.fulfill({ status: 200, body: '' }));
   await page.route((u) => u.pathname.endsWith('/functions/v1/presence/sales/email'), (route: Route) => {

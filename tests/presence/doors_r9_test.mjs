@@ -86,6 +86,12 @@ const lead = async (b) => {
   await lead({ name: 'http://win.example/now please call' });
   const odd = mails.find((m) => [].concat(m.to)[0] === 'dana@customer.example');
   ok('a "name" that isn’t one is never put in the greeting', !!odd && /Thanks for reaching out/.test(odd.html) && !/Thanks for reaching out,/.test(odd.html) && !/win\.example/.test(odd.html), odd ? odd.html.slice(0, 300) : 'no thank-you');
+  mails.length = 0;
+  const map = 'https://www.google.com/maps/place/Made+Up+Bakery/@34.1808392,-118.3089661,17z/data=!3m1!4b1!4m6!3m5';
+  await lead({ message: `Here is where we are: ${map}` });
+  const told = mails.find((m) => [].concat(m.to)[0] !== 'dana@customer.example');
+  ok('a map link in the message may break, so the alert is no wider than a phone (builder item 972)', !!told && /<html lang="en">/.test(told.html) && new RegExp(`<div style="[^"]*overflow-wrap:anywhere;word-break:break-word;[^"]*">[\\s\\S]*${map.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(told.html), told ? told.html.slice(0, 700) : 'no alert');
+  leads.pop();   // the counts below are of the enquiries above
   dayOk = false;
   const many = await lead({});
   dayOk = true;

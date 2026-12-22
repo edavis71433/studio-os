@@ -23,6 +23,7 @@ import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/res
 import { runAfterResponse } from '../lib/after_response.ts';
 import { siteOrigin, type SiteRow } from '../lib/site.ts';
 import { readSearchPages } from './analytics.ts';
+import { photosNeedingWords } from './photo_words.ts';
 import { searchTasks, pageMovers, normalizeFollowed, applyFollow, followedSeries, draftLlmsTxt, FOLLOW_MAX, LLMS_TXT_MAX, type SearchTask } from '../lib/search_tools.ts';
 import { applyPhrases, normalizePhrases, pageHeadlines, phraseFoundIn, phraseIdeas, PHRASES_MAX } from '../lib/search_phrases.ts';
 import { phraseTasks } from '../lib/search_tools.ts';
@@ -83,7 +84,7 @@ export async function handlePhrasesGet(site: SiteRow, cors: Record<string, strin
 
 /** What GET /visibility adds for the new Search tab. */
 export async function searchTabExtras(site: SiteRow, i: { address: { url: string } | null; consoleConnected: boolean; listingConnected: boolean; period: string | null; review: { issues?: Array<{ title: string; priority: string; fix?: string }> } | null }) {
-  const [set, identQ, redirQ, followRaw, healthQ, nowPages, priorPages, phrases, nearMiss, drop, seenPages] = await Promise.all([
+  const [set, identQ, redirQ, followRaw, healthQ, nowPages, priorPages, phrases, nearMiss, drop, seenPages, wordless] = await Promise.all([
     searchSettings(site.id),
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=seo_title,seo_description&limit=1`)),
     safe(svcCount(`presence_redirects?site_id=eq.${site.id}`)),   // item 732: the real count (a read of 50 said "50 forwarded")
@@ -95,6 +96,7 @@ export async function searchTabExtras(site: SiteRow, i: { address: { url: string
     i.period ? safe(nearMissView(site, i.period, i.address ? i.address.url : '')) : Promise.resolve(null),
     safe(dropView(site)),
     i.period ? safe(readSearchPages(site.client_id, i.period, 50, 'impressions')) : Promise.resolve(null),
+    site.edition !== 'monitor' ? safe(photosNeedingWords(site.id)) : Promise.resolve(null),   // item 776
   ]);
   const s = set.row, ident = rows(identQ)[0] || {};
   const followed = normalizeFollowed(followRaw).terms;
@@ -106,6 +108,7 @@ export async function searchTabExtras(site: SiteRow, i: { address: { url: string
     title: !!String(ident.seo_title || '').trim(), description: !!String(ident.seo_description || '').trim(),
     llms: !!llms, followed: followed.length, issues, review: i.review?.issues || null,
     phrases: phrases.list.map((p) => ({ phrase: p.phrase, found: !!p.found })),
+    photos: wordless ? wordless.size : null,
   });
   const movers = i.period && nowPages && priorPages && priorPages.length ? { period: i.period, prior_period: monthBefore(i.period), ...pageMovers(nowPages, priorPages) } : null;
   const origin = i.address ? i.address.url.replace(/\/$/, '') : '';

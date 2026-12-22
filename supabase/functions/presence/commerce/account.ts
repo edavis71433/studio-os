@@ -364,8 +364,8 @@ export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sal
 /** Sales item 350 (review L02 #19f): what became of a send, for a caller whose words depend on it. `true`
  *  from a kept email means taken OR waiting to be tried again; `state` tells them apart: 'sent' (the sending
  *  service took it), 'queued' (kept, tried again every 15 minutes for a day), 'refused' (it didn't go). */
-export type SendResult = { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service' };   // why: PR 712 review M3, for a refused one
-export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; result?: SendResult }): Promise<boolean> {
+export type SendResult = { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service'; status?: number; said?: string };   // why: PR 712 review M3, for a refused one; status and said: the service's own answer (builder item 697)
+export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; result?: SendResult; key?: string }): Promise<boolean> {
   const said = (ok: boolean): boolean => { if (opts?.result && !opts.result.state) opts.result.state = ok ? 'sent' : 'refused'; return ok; };
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return said(false); }
   try {
@@ -442,11 +442,11 @@ export async function sendEmail(to: string, subject: string, html: string, brand
         return said(kept);
       }
     }
-    const r = await postToResend(payload);
+    const r = await postToResend(payload, opts?.key);   // builder item 697: with a key of the caller's, a second try of the same email sends nothing more
     // Log failures (mirrors clever-api) so a Resend outage isn't invisible.
     if (!r.ok) console.error(`[email] Resend ${r.status || 'gave no answer'} to ${maskEmail(to)}: ${r.said}`);
     else await countEmailSent(kind, countSite);   // item 533: the month's count against the email plan; item 373: and the website's
-    if (!r.ok && opts?.result) opts.result.why = r.status ? 'service' : 'no_answer';   // PR 712 review M3: no answer may still have gone
+    if (!r.ok && opts?.result) Object.assign(opts.result, { why: r.status && ![502, 504, 520, 522, 524].includes(r.status) ? 'service' : 'no_answer', status: r.status, said: r.said });   // PR 712 review M3: no answer may still have gone. Sales item 210: these five are a gateway's words, for a service that didn't answer it
     return said(r.ok);
-  } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); return said(false); }
+  } catch (e) { console.error(`[email] send threw: ${String((e as Error)?.message || e)}`); if (opts?.result) opts.result.why ||= 'no_answer'; return said(false); }
 }
