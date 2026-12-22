@@ -400,12 +400,14 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
   // client whether the client is emailed too; item 268: the client's address from wherever their record keeps it
   const [studioSite, reach] = await Promise.all([studioSiteFor(site.id), clientReach(site.client_id)]);
   const tellClient = await tellsClientDown(studioSite, site.id);
-  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); if (await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false)) await keepTold(site.id, true); }
+  let told = false;
+  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); told = await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false); if (told) await keepTold(site.id, true); }
   // customer email, on their brand (reuses the ONE branded send path)
   const email = tellClient ? reach.email : null;
+  let wrote = false;
   if (email) {
     const brand = await loadEmailBrand(site.id).catch(() => undefined);
-    await sendEmail(email, DOWN_HEADLINE, `<p>${DOWN_BODY}</p>`, brand, { critical: true }).catch(() => {});
+    wrote = await sendEmail(email, DOWN_HEADLINE, `<p>${DOWN_BODY}</p>`, brand, { critical: true }).catch(() => false);
   }
   // operator heads-up too — a customer outage is worth an ops eye. critical:true
   // for the same reason the customer's copy above carries it: this is
@@ -413,7 +415,8 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
   // marketing opt-out must not be able to silence "a site is down". (A
   // bounce/complaint still suppresses it — account.ts:112-116.)
   const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
-  if (ops) sendEmail(ops, `[Studio OS ops] Site down: ${url}`, `<p>${url} failed ${DOWN_THRESHOLD} consecutive uptime probes. The studio has been told${tellClient ? ', and the owner' : '; the owner was not, by the studio’s choice'}; we clear it automatically on recovery.</p>`, undefined, { critical: true }).catch(() => {});
+  // builder item 678: waited for, as the two above, so a run that ends can't cut it off; and it says who was told only when they were
+  if (ops) await sendEmail(ops, `[Studio OS ops] Site down: ${url}`, `<p>${url} failed ${DOWN_THRESHOLD} consecutive uptime probes. ${told ? 'The studio has been told' : 'No studio could be told'}${wrote ? ', and the owner was emailed' : email ? '; the email to the owner didn’t go' : tellClient ? '; there is no email address for the owner' : '; the owner was not, by the studio’s choice'}; we clear it automatically on recovery.</p>`, undefined, { critical: true }).catch(() => {});
 }
 
 // Recovery → clear the down notice (idempotent) + one calm "back online" email.

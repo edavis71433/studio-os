@@ -18,7 +18,7 @@
 // that writes only the month mark, so two ticks can't both send and a switch
 // flipped mid-run stays flipped; switching on marks last month as handled, so the
 // first report really is next month's; the visits are read in full pages.
-import { svc, svcCount, svcPages, svcPaged } from '../lib/db.ts';
+import { svc, svcCount, svcPages, svcPaged, ReadFailed } from '../lib/db.ts';
 import { aggregateVisits, reportSpeed, speedWords } from '../lib/visits.ts';
 import { reportScore, speedReportLine, type SpeedScore } from '../lib/speed_score.ts';   // builder item 380
 import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
@@ -48,6 +48,8 @@ import { watchedMonth, whereWatched } from './report_watched.ts';   // builder i
 import { theTrash } from '../lib/trash_quiet.ts';   // builder item 750
 import { addressTag, claimFrom, keyForgotten, leftOver, mayHaveGone, wentBefore, type MonthClaim } from '../lib/month_claim.ts';   // builder item 701
 import { watchedHtml, type WatchedMonth } from '../lib/report_watched.ts';
+import { LISTING_FRESH_DAYS } from '../lib/google_reviews.ts';
+import { VISITS_DAYS } from './retention.ts';
 
 export const REPORT_NOTE_MAX = 600;
 // Builder list item 266 (full review of Nov 22, 2026): the report used to go on the 1st to
@@ -77,7 +79,7 @@ export const REPORT_KEEP_MONTHS = 24;   // item 179: the months the client's Doc
 // before, an older month was drawn from today's reads: 0 visits once visits were deleted after
 // six months, and this month's AI and review lines under an old month's name. A month sent
 // before copies were kept gets one at the next run (backfillCopies), while its visits are kept.
-export const LISTING_FRESH_DAYS = 3;
+export { LISTING_FRESH_DAYS };
 /** Was the listing copy read for the month ending at `monthEndMs`: in the LISTING_FRESH_DAYS
  *  before it, or by the last day its report goes out? No date: no. Pure. */
 export function listingFresh(fetchedAt: string | null | undefined, monthEndMs: number): boolean {
@@ -191,6 +193,8 @@ export interface ReportData {
   drop?: VisitDrop | null;
   /** item 699: a kept copy that was too long to keep whole (trimReportCopy); the PDF says so */
   trimmed?: boolean;
+  /** item 699: the month is older than visits are kept, so how many came isn't known; the PDF says so */
+  visits_gone?: true;
   /** Builder item 943: the month of a website on its own host, in place of what isn't counted there. */
   watched?: WatchedMonth;
 }
@@ -591,12 +595,15 @@ const VISITS_PAGE = 1000, VISITS_PAGES = 50;   // every page or none (lib/db.ts 
 export async function loadReportData(site: SiteRow, win: { month: string; startIso: string; endIso: string; label: string }, timeZone?: string, opts: { historic?: boolean } = {}): Promise<ReportData> {
   // builder item 943: nothing counts a website on its own host, so what would only ever read 0 there isn't read at all
   const theirs = site.edition === 'monitor' ? await whereWatched(site) : null;
+  // builder item 699 (F447): visits are deleted after VISITS_DAYS, so of a month that began before that a part is left, or
+  // nothing. Its count, and what is made of it, isn't known any more: never 0, and never the part
+  const keptFrom = opts.historic ? Date.now() - VISITS_DAYS * 86_400_000 : 0, gone = !theirs && Date.parse(win.startIso) < keptFrom;
   const [vq, enq, pq, sq] = await Promise.all([
-    theirs ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
+    theirs || gone ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=not.in.(button,leave)&select=ts,kind,path,ref_host,utm_source,device,country,visitor_hash`, 'ts', VISITS_PAGE, VISITS_PAGES)),
     theirs ? null : safe(svcCount(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}`)),
     theirs ? null : safe(svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&created_at=gte.${win.startIso}&created_at=lt.${win.endIso}&select=created_at&limit=500`)),
     // builder list item 211: how fast pages showed, from the speed each visitor's browser reported as they left (0160)
-    theirs ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)),
+    theirs || gone ? null : safe(svcPages(`presence_visits?site_id=eq.${site.id}&ts=gte.${win.startIso}&ts=lt.${win.endIso}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms`, 'ts', VISITS_PAGE, 5)),
   ]);
   const rows = <T,>(q: unknown): T[] | null => (q && (q as { ok?: boolean }).ok && Array.isArray((q as { json?: unknown }).json)) ? (q as { json: T[] }).json : null;
   const visits = vq ? (vq.rows as VisitRow[]) : null;
@@ -604,11 +611,11 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   // builder list item 184: Google, the searches followed, AI answers, reviews and health, each best-effort
   // the month before, on the same clock as the report's (bug hunt D7), so the change compares like with like
   const zone = reportZone(timeZone, 'UTC');
-  const priorWin = lastMonth(win.startIso, zone), prior = priorWin.month;
+  const priorWin = lastMonth(win.startIso, zone), prior = priorWin.month, priorGone = Date.parse(priorWin.startIso) < keptFrom;
   const cid = encodeURIComponent(String(site.client_id || ''));
   const [identQ, pvQ, sigQ, folRaw, aiQ, gbpQ, ownQ, hQ, psiQ] = await Promise.all([
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`)),
-    theirs ? null : safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
+    theirs || priorGone ? null : safe(svc('rpc/presence_month_visitors', { method: 'POST', body: JSON.stringify({ p_site_ids: [site.id], p_since: priorWin.startIso, p_tz: zone }) })),
     site.client_id ? safe(svc(`signals?client_id=eq.${cid}&source=eq.gsc&metric=in.(search_clicks,search_impressions)&period=in.(${win.month},${prior})&select=metric,period,value&limit=20`)) : Promise.resolve(null),
     safe(readReservedJson(site.id, RESERVED_NAMES.followedSearches)),
     // item 699: the report's own month's check and the one before, never a newer month's
@@ -635,7 +642,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   // builder list item 219: the month before's presses, and why visits fell when they did (the
   // sources of this month's visits come from the rows already read, unless they were cut short)
   const [priorPresses, drop] = await Promise.all([
-    base.contacts ? safe(svcCount(`presence_visits?site_id=eq.${site.id}&kind=in.(phone,email)&ts=gte.${priorWin.startIso}&ts=lt.${win.startIso}`)) : Promise.resolve(null),
+    base.contacts && !priorGone ? safe(svcCount(`presence_visits?site_id=eq.${site.id}&kind=in.(phone,email)&ts=gte.${priorWin.startIso}&ts=lt.${win.startIso}`)) : Promise.resolve(null),
     base.visitors !== null && extras.priorVisitors !== null
       ? safe(readVisitDrop(site, { startIso: win.startIso, endIso: win.endIso, priorStartIso: priorWin.startIso, month: win.month, prior, wasLabel: priorWin.label.replace(/ \d{4}$/, ''), name: siteName, now: base.visitors, was: extras.priorVisitors, sourcesNow: visits && !vq?.truncated ? sourcesFromRows(visits) : null }))
       : Promise.resolve(null),
@@ -645,7 +652,7 @@ export async function loadReportData(site: SiteRow, win: { month: string; startI
   const grid = await safe(readGridSetting(site.id));
   const mq = grid && grid.enabled && grid.phrases.length ? await safe(svc(`presence_rank_grid_scans?site_id=eq.${site.id}&scanned_at=gte.${encodeURIComponent(priorWin.startIso)}&scanned_at=lt.${encodeURIComponent(win.endIso)}&select=phrase,kind,scanned_at,size,spacing_mi,ranks,top3,total&order=scanned_at.desc&limit=60`)) : null;
   const maps = grid && mq ? foldMaps({ phrases: grid.phrases, now: [Date.parse(win.startIso), Date.parse(win.endIso)], prior: [Date.parse(priorWin.startIso), Date.parse(win.startIso)], scans: rows<any>(mq) }) : null;
-  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), googleSpeed: reportScore(rows<{ phones: number | null; computers: number | null; measured_at: string }>(psiQ), win.startIso, win.endIso), contacts, drop, ...(theirs ? { watched: await watchedMonth(site, theirs, win.month, opts.historic) } : {}) };
+  return { ...base, ...extras, maps, siteName, priorLabel: priorWin.label.replace(/ \d{4}$/, ''), speed: reportSpeed(sq ? sq.rows as SpeedRow[] : null), googleSpeed: reportScore(rows<{ phones: number | null; computers: number | null; measured_at: string }>(psiQ), win.startIso, win.endIso), contacts, drop, ...(gone ? { visits_gone: true as const } : {}), ...(theirs ? { watched: await watchedMonth(site, theirs, win.month, opts.historic) } : {}) };
 }
 
 /** Item 266: is Google connected for this site, and when was its `month` last read (the
@@ -996,7 +1003,9 @@ export async function handleClientReportPdf(site: SiteRow, month: string, cors: 
   if (!s.sent_months.includes(month)) return json({ error: 'not_found', message: 'There’s no report for that month.' }, 404, cors);
   const [studio, tz] = await Promise.all([studioSiteOf(site.id), zoneOfSite(site.id)]);
   const win = monthWindow(month, tz) as NonNullable<ReturnType<typeof monthWindow>>;   // the month on the site's clock, as the email had it
-  const copy = normalizeReportCopies(await readReservedJson(site.id, REPORT_COPIES_NAME)).months[month] || null;   // item 699
+  // item 699: a copy that can't be read just now is asked for again, never replaced by what today's records say of that month
+  const copies = await readReservedJsonOrThrow(site.id, REPORT_COPIES_NAME).catch(() => { throw new ReadFailed('the reports that went out'); });
+  const copy = normalizeReportCopies(copies).months[month] || null;
   // builder item 943: a month kept before then for a website nothing counts ("0 visits") is drawn afresh, from what was watched
   const kept = copy && site.edition === 'monitor' && !copy.watched && !copy.visitors ? null : copy;
   const [data, brand, client] = await Promise.all([kept ? Promise.resolve(kept) : loadReportData(site, win, tz, { historic: true }), studio ? loadEmailBrand(studio, { logoTtl: 600 }) : Promise.resolve(EMAIL_BRAND_DEFAULT), clientOf(site).catch(() => ({ email: null, name: null }))]);

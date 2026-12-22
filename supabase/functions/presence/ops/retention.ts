@@ -8,7 +8,7 @@
 import { svc } from '../lib/db.ts';
 import { clearOldSpam, SPAM_KEEP_DAYS } from '../lib/form_files.ts';
 
-const VISITS_DAYS = 180;        // presence_visits — 6 months of first-party traffic
+export const VISITS_DAYS = 180; // presence_visits — 6 months of first-party traffic (a report older than this says so: ops/monthly_report.ts)
 const SEARCH_TERM_MONTHS = 13;  // presence_search_terms — 13 months (year-over-year headroom)
 const SCHEDULED_RUNS_DAYS = 90; // presence_scheduled_runs — ops forensics window
 const OPS_ERRORS_DAYS = 90;     // ops_errors — request-path error ledger

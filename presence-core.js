@@ -10047,8 +10047,11 @@ function renderSvListing() {
     tile(d.direction_requests != null ? svNum(d.direction_requests) : null, "direction requests");
     tile(d.website_clicks != null ? svNum(d.website_clicks) : null, "website clicks");
     host.appendChild(nums);
-    if (d.calls != null || d.direction_requests != null) host.appendChild(el("p", "hint", "Google counts these calls, direction requests and website clicks from your listing, over the last 30 days."));
-    if (d.unreplied_reviews) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${d.unreplied_reviews === 1 ? "has" : "have"} no reply yet.`));
+    // builder item 699: once the connection stops, the last copy stays up to three weeks. It says its own day, not today's (three days: LISTING_FRESH_DAYS)
+    const old = Date.now() - Date.parse(d.as_of || "") > 3 * 86400000 ? svWhen(d.as_of) : "";
+    if (old) host.appendChild(el("p", "sv-why", `These are from ${old}, the last time we could read your listing.`));
+    if (d.calls != null || d.direction_requests != null) host.appendChild(el("p", "hint", `Google counts these calls, direction requests and website clicks from your listing, over the ${old ? "30 days before that" : "last 30 days"}.`));
+    if (d.unreplied_reviews) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${old ? "had no reply then" : d.unreplied_reviews === 1 ? "has no reply yet" : "have no reply yet"}.`));
     if (d.hours_set === false) host.appendChild(el("p", "sv-why", "Your listing has no opening hours. People often check those first."));
     if (d.listing_maps_uri) { const a = el("a", null, "Open on Google Maps"); a.href = d.listing_maps_uri; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "font-size:13px;color:var(--plum)"; host.appendChild(a); }
   }

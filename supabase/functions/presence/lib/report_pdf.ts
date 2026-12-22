@@ -83,6 +83,7 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
     y -= 66;
   }
   if (watched.length) { head('What we watched'); for (const l of watched) para(`${l.label}: ${l.say}`); }
+  if (d.visits_gone && on('visits')) { para(`We keep visits for six months, so how many people came in ${d.monthLabel.replace(/\s\d{4}$/, '')} isn’t known any more.`, 9.5, 'R', SOFT); y -= 4; }   // builder item 699
   // builder list item 219: why visits fell, under the numbers, when they did
   if (d.drop && d.drop.short && on('visits')) { para(`Why visits fell: ${d.drop.sentence}`, 9.5, 'R', SOFT); y -= 4; }
   if (d.search && on('google')) {

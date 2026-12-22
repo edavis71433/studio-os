@@ -164,7 +164,7 @@ visits = [{ ts: '2026-03-10T18:00:00.000Z', kind: 'pageview', path: '/', visitor
   const res = await quiet(() => MR.handleClientReportPdf({ id: CLIENT_SITE, client_id: CLIENT_ID }, '2026-03', {}));
   const pdf = new TextDecoder().decode(new Uint8Array(await res.arrayBuffer()));
   ok('an old month is still drawn', res.status === 200 && pdf.startsWith('%PDF'));
-  ok('…its visits from March, on the studio’s clock', visitReads.some((q) => q.includes('ts=gte.2026-03-01T08:00:00.000Z') && q.includes('ts=lt.2026-04-01T07:00:00.000Z')), visitReads.join(' | ').slice(0, 300));
+  ok('…its visits, deleted six months on, aren’t counted, and it says so (report_leftovers_699_test.mjs)', !visitReads.length && pdf.includes('We keep visits for six months'), visitReads.join(' | ').slice(0, 300));
   ok('…not today’s Google review numbers', !pdf.includes('Google review'));
   ok('…and the AI part reads March and before', aiReads.length === 1 && /month=lte\.2026-03/.test(aiReads[0]), aiReads.join(' | '));
 }

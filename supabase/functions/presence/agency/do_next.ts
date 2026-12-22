@@ -18,6 +18,7 @@ import { leftForDoNext } from '../lib/site_left.ts';
 import { decideOpportunity } from '../coach/engine.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { normalizeFromTemplate, stillWaiting, SETUP_SWITCHES } from '../lib/kit_setup.ts';   // builder item 512
+import { LISTING_FRESH_DAYS } from '../lib/google_reviews.ts';
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
@@ -32,7 +33,7 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
     // builder item 809: the website's rows are the site's one list of what's left (the same rows its Set up your site
     // shows, routes/room.ts siteLeftFor), in place of the Google tab's whole list
     safe(siteLeftFor(site)),
-    safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`)),
+    safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data,fetched_at&limit=1`)),
     safe(svc(`presence_reviews?site_id=eq.${site.id}&status=eq.pending&select=id&limit=50`)),
     safe(svc(`presence_ai_checks?site_id=eq.${site.id}&select=results&order=month.desc&limit=1`)),
     safe(svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open&select=id,opportunity,suggested_next_step,timing_phrase&order=created_at.desc&limit=5`)),
@@ -47,7 +48,8 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
   const waiting = fromTpl ? stillWaiting(fromTpl, { settings: okRead(swQ) ? (rows(swQ)[0] || {}) : null, bookingOn: okRead(bookQ) ? rows(bookQ)[0]?.enabled === true : null }) : [];
   const special = locQ && (locQ as { ok?: boolean }).ok ? (Array.isArray(rows(locQ)[0]?.holiday_exceptions) ? rows(locQ)[0].holiday_exceptions : []).map((e: { date?: unknown }) => String(e?.date || '')) : null;
   const allNeeds = [...(needsD?.rows || []), ...(needsD?.rest || [])].filter((r) => r && r.site_id === site.id);
-  const gbp = rows(gbpQ)[0]?.data || null;
+  // builder item 699 (F172): only a copy read lately says what waits for a reply now; one outlives its connection by weeks
+  const listing = rows(gbpQ)[0], gbp = listing && Date.now() - Date.parse(listing.fetched_at || '') < LISTING_FRESH_DAYS * 86_400_000 ? listing.data : null;
   return {
     siteId: site.id,
     needs: allNeeds.map((r) => ({ key: String(r.key), what: String(r.what || ''), when: String(r.when || ''), verb: String(r.verb || 'Open'), href: String(r.href || '') })),

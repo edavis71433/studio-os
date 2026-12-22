@@ -27,6 +27,9 @@
  *  is 30, and Supabase keeps its own daily backups 7 days (Pro plan, docs/RUN-SHEET.md "Backups"),
  *  so no copy anywhere outlives 28 days. If point-in-time recovery is ever kept longer, lower this. */
 export const GOOGLE_COPY_DAYS = 21;
+/** A copy of the listing read longer ago than this no longer speaks for now (builder item 699): its "last 30 days" are
+ *  other days, and what waited for a reply then may not. The page keeps the same three days (presence-core.js renderSvListing). */
+export const LISTING_FRESH_DAYS = 3;
 /** How many pages of 50 the list read goes through to find ticked reviews and their replies' state:
  *  the daily read, and a tick (which shows the review's reply at once when it is among the newest). */
 export const LIST_PAGES_DAILY = 10;
