@@ -2189,7 +2189,7 @@ async function billingSend(path,okLabel,body){
 }
 async function reloadDeal(){
   const ids=idParams(); if(!ids.deal)return;
-  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};
+  const r=await apiAg('/sales/deals/'+encodeURIComponent(ids.deal)); DEAL=r.ok?(r.body.data||null):{error:true};COSTS=null;   // the deal just read is the newer of the two
   renderHighlights();renderPath();renderActions();renderSummaryCards();   // B12: the Money card missed the invoice just sent
   if(TAB==='billing'||TAB==='deal'||TAB==='files')showTab(TAB,true);
   loadActivity();
@@ -2298,8 +2298,9 @@ function leftOfProposal(){
   if(!acc.length)return null;
   const total=acc.reduce((n,p)=>n+(p.total_cents!=null?Number(p.total_cents)||0:Number(p.subtotal_cents)||0),0);
   if(DEAL.tax_unclear)return {total,billed:0,left:0,count:acc.length,unclear:DEAL.tax_unclear};   // builder item 839: what's left can't be told, and the words say why
-  const billed=billedOnDeal();
-  return {total,billed,left:Math.max(0,total-billed),count:acc.length};
+  // the server's own sum when it sent one: the number a blank invoice bills
+  const billed=billedOnDeal(),left=(DEAL||{}).left_to_bill_cents;
+  return {total,billed,left:left!=null?Number(left)||0:Math.max(0,total-billed),count:acc.length};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
 // costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
@@ -2308,7 +2309,9 @@ function leftOfProposal(){
 // moneyBackWords (tests/presence/money_r9_test.mjs runs both on one table).
 function billedGroupsOnDeal(){
   const all=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&!v.recurring_id&&!v.deleted_at),live=v=>v.status==='open'||v.status==='paid',toward=new Set(all.filter(v=>live(v)&&v.payment_for).map(v=>v.payment_for)),inv=all.filter(v=>live(v)||(v.status==='void'&&toward.has(v.id)));   // a voided one that part was paid toward says what of the part was tax or a late fee
-  const costOn={};((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
+  // each invoice says what it carried in costs; the Costs card, read after, only for a server that doesn't say
+  const costOn={};inv.forEach(v=>{if(v.cost_cents!=null)costOn[v.id]=Number(v.cost_cents)||0;});
+  if(!inv.some(v=>v.cost_cents!=null))((COSTS&&COSTS.items)||[]).forEach(c=>{if(c.invoice_id)costOn[c.invoice_id]=(costOn[c.invoice_id]||0)+(Number(c.amount_cents)||0);});
   const c=(x)=>Math.max(0,Math.round(Number(x)||0)),rets=((DEAL&&DEAL.returns)||[]).filter(r=>r&&r.kind==='dispute'&&r.invoice_id);
   const disputed=(v,st,f)=>{const mine=rets.filter(r=>String(r.invoice_id)===String(v.id)&&r.status===st);const left=Math.max(0,c(v.amount_cents)-c(v.refunded_cents));if(mine.length)return Math.min(left,mine.reduce((a,r)=>a+c(r[f]),0));return v.dispute_status===st?left:0;};
   const ids=new Set(inv.map(v=>v.id)),grp={},order=[];
@@ -2558,7 +2561,7 @@ function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
   const c=DEAL.contact||REC.header||{};
-  let shown=0,total=()=>{};   // the total the form shows, sent with the press (sales item 386)
+  let shown=0,total=()=>{};BILL_TOTAL=null;   // the total the form shows, sent with the press (sales item 386)
   const who=[c.company,c.name].filter(Boolean).join(', ')||'the client';
   if(kind==='statement'){statementForm(host,d);return;}
   if(kind==='cost'){costForm(host,d);return;}
@@ -2593,12 +2596,12 @@ function billingForm(kind){
     const lines=$('bf-lines');
     total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
       // left blank, it bills what's left of what they accepted; the costs waiting ride on either
-      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,say=costsWords(w);
-      shown=job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
+      const w=costsWaiting(),job=t>0?t:!dep&&lines.children.length<2&&lp&&lp.left>=50?lp.left:0,fin=finishing(dep?'deposit':'service',job,w),say=fin?fin.say:costsWords(w);
+      shown=fin?fin.cents:job>0?job+(w||0):0;$('bf-total').textContent=fmtC(shown);$('bf-costs').textContent=say;$('bf-costs').hidden=!say;};
     $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length,false,tax));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
-    total();
+    total();if(!prop&&!est)BILL_TOTAL=()=>{if(lines.isConnected)total();};
     const save=$('bf-save'); if(save)save.addEventListener('click',()=>$('bf-go').dispatchEvent(new CustomEvent('click',{detail:{save:true}})));
   }
   host.scrollIntoView({block:'center',behavior:'smooth'});
@@ -2638,7 +2641,7 @@ function billingForm(kind){
     if(taxed&&!(amount>0)){toast('Type the amount to add tax to it.','err');go.disabled=false;return;}
     const body={purpose:dep?'deposit':'service'};
     if(taxed)body.tax_pct=Number(DEAL.tax_rate);   // builder item 839: the rate this form showed; the server does the sum
-    total();if(shown>0)body.expect_cents=shown;   // sales item 386: the total this form shows is what is billed, or nothing
+    if(shown>0)body.expect_cents=shown;   // sales item 386: the total on the screen is what is billed, or nothing; never one worked out at the press
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
     if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
@@ -2674,10 +2677,15 @@ function statementForm(host,d){
 // Sales item 386: what the costs waiting add to the next invoice, in its form's total before the press. Null: they
 // couldn't be read, and the form says so. The Costs card is newer than the deal once a cost is added on this page.
 function costsWaiting(){const c=COSTS&&COSTS.unbilled_cents!=null?COSTS.unbilled_cents:(DEAL||{}).costs_waiting_cents;return c==null?null:Number(c)||0;}
+// An invoice whose pay link failed was saved with its costs on it: typing its amount again finishes that one, so the form
+// shows what that one comes to (routes/sales.ts, sales item 362).
+function finishing(purpose,job,w){const o=((DEAL&&DEAL.invoices)||[]).filter(v=>v&&v.status==='open'&&(v.purpose||'service')===purpose).sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')))[0],c=Number((o||{}).cost_cents)||0;
+  return o&&!o.stripe_url&&c&&w===0&&job>0&&Number(o.amount_cents)===job+c?{cents:job+c,say:`This finishes the ${fmtC(job+c)} ${purpose==='deposit'?'deposit request':'invoice'} already saved, with its ${fmtC(c)} in costs on it.`}:null;}
 const costsWords=(c)=>c==null?'We couldn’t read the costs waiting on this deal, so they aren’t in this total.':c?`With the ${fmtC(c)} in costs waiting on this deal, as its own lines.`:'';
 // ── sales item 176: costs paid for this customer ──
-let COSTS=null;
-async function loadCosts(dealId){
+let COSTS=null,BILL_TOTAL=null;   // BILL_TOTAL: the open invoice form's total, redrawn when the costs change
+async function loadCosts(dealId){await readCosts(dealId);if(BILL_TOTAL)BILL_TOTAL();}
+async function readCosts(dealId){
   const sec=$('bCosts'),card=$('costsCard'); if(!sec||!card||!dealId)return;
   const r=await apiAg('/sales/deals/'+encodeURIComponent(dealId)+'/costs');
   if(r.status===503||r.status===404){sec.hidden=true;COSTS=null;return;}   // before the database update: nothing to show

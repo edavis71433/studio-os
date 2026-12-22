@@ -1780,7 +1780,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
-    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}), ...(costs ? { cost_cents: costs.on.get(String(i.id)) || 0 } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
     const tax_unclear = taxOnTop(agreedProposals(rows(proposals)).map((p: any) => proposalTotals(p.line_items).tax_cents > 0), invoiceRows as any[]) || null;
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
@@ -1813,7 +1813,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 386: and what a blank "+ Invoice" would bill of them, from the sum that bills it. Null: nothing accepted, or a read failed
     const agreedNow = agreedProposals(proposalRows as any[]);
     const left_to_bill_cents = agreedNow.length && costs && !tax_unclear && (invoices as { ok?: boolean })?.ok !== false
-      ? leftToBill(agreedNow.reduce((n: number, p: any) => n + (Number(p.total_cents) || 0), 0), invoiceRows.map((i: any) => ({ ...i, cost_cents: costs.on.get(String(i.id)) || 0 })), returned).left_cents : null;
+      ? leftToBill(agreedNow.reduce((n: number, p: any) => n + (Number(p.total_cents) || 0), 0), invoiceRows, returned).left_cents : null;
     const notJustNewest = (list: any[]) => list.length > 1 || (list.length === 1 && list[0].id !== agreedNow[0]?.id);
     const openNow = (proposals as { ok?: boolean })?.ok !== false && (contracts as { ok?: boolean })?.ok !== false ? proposalsToAgree(proposalRows as any[], conRows) : [];
     // with two or more to agree, which ones is the studio's pick: work billed since its yes starts unticked
@@ -2572,7 +2572,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   const rode = inv && !inv.stripe_url && !costs.length ? (await (await import('./costs.ts')).costsByInvoice(site.id, dealId).catch(() => null))?.get(String(inv.id)) || 0 : 0;
   const finishes = rode > 0 && Math.round(Number(inv.amount_cents) || 0) === amountCents + rode;
   // sales item 380: the number they said yes to, or nothing
-  if (seen !== null && seen !== amountCents && !(finishes && b.force !== true && seen === amountCents + rode)) return json({ error: 'amount_changed', amount_cents: amountCents, message: `This would bill ${usd2(amountCents)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
+  // (a press that finishes an invoice saved without its pay link bills that one, its costs with it)
+  const bills = finishes && b.force !== true ? amountCents + rode : amountCents;
+  if (seen !== null && seen !== bills) return json({ error: 'amount_changed', amount_cents: bills, message: `This would bill ${usd2(bills)} now, not the ${usd2(seen)} you were shown, so nothing was sent. Open the form again to check it.` }, 409, cors);
   if (amountCents > 100000000) return json({ error: 'validation', message: 'That amount is over $1,000,000 — double-check it and try again.' }, 422, cors);
   // what's left after a deposit reads as the balance it is
   const title = clean(b.title, 200) || (purpose === 'deposit' ? 'Deposit' : (fromProposal && fromProposal.billed_cents > 0 ? 'Balance' : 'Invoice'));

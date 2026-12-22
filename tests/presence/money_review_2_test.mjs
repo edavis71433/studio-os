@@ -53,6 +53,10 @@ reset({ proposal: false }); linkDown = true;
 r = await bill({ amount_cents: 50000, expect_cents: 51800 });
 ok('a pay link that fails keeps the $518.00 invoice', r.body?.warning === 'link_failed' && JSON.stringify(made()) === '[51800]', show(r));
 linkDown = false;
+d = await deal();
+ok('…and the deal says what that invoice carries in costs, so the form can show its amount', d?.invoices?.[0]?.cost_cents === 1800, JSON.stringify(d?.invoices?.[0]?.cost_cents));
+r = await bill({ amount_cents: 50000, expect_cents: 50000 });
+ok('…a form that shows $500.00 finishes nothing: it says $518.00', r.status === 409 && r.body?.error === 'amount_changed' && r.body?.amount_cents === 51800 && !mails.length, show(r));
 r = await bill({ amount_cents: 50000, expect_cents: 51800 });
 ok('…the same press again, from a form that still shows $518.00, finishes that one', r.status === 200 && JSON.stringify(made()) === '[51800]' && mails.length === 1, show(r));
 
