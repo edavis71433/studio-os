@@ -20,6 +20,7 @@
 // without it, discover answers places_not_configured and the page says who to ask.
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { clearNotice } from '../lib/notice.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { toCsv } from '../lib/zip_csv.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -156,12 +157,13 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
     const packs = new Map<string, any>();
     const backs = new Map<string, any>();   // sales item 255: the open call-back about each (before APPLY-0650, none)
     const [pk, cb] = await Promise.all([
-      svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`).catch(() => null),
+      svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces,views,last_viewed_at&limit=1000`)   // sales item 253: its looks (APPLY-0650)
+        .then((r) => r.ok ? r : svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`)).catch(() => null),
       svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=not.is.null&status=eq.open&deleted_at=is.null&select=id,prospect_id,due_date&order=created_at.asc&limit=1000`).catch(() => null),
     ]);
     if (cb && (cb as any).ok) for (const t of rows(cb)) backs.set(String(t.prospect_id), { id: t.id, due: t.due_date || null });
     if (pk && (pk as any).ok) for (const row of rows(pk)) packs.set(String(row.prospect_id), row);
-    return json({ data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), call_back: backs.get(String(p.id)) || null, pack_status: k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
+    return json({ data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), call_back: backs.get(String(p.id)) || null, pack_status: k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_views: Number(k?.views) || 0, pack_last_viewed_at: k?.last_viewed_at || null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -226,6 +228,7 @@ export async function handleProspect(req: Request, site: SiteRow, _principal: Pr
   if (req.method === 'DELETE') {
     const r = await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: new Date().toISOString() }) }).catch(() => null);
     if (!r || !(r as any).ok) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+    await clearNotice(site.client_id, 'pack_looked', `pack:${p.id}`);   // sales item 253: “looked at their preview” goes with them
     return json({ data: { removed: true } }, 200, cors);
   }
   if (req.method === 'PATCH') {

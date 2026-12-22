@@ -471,6 +471,7 @@ const NOTICE_HREF: Record<string, string> = {
   approval_overdue: '/projects.html',   // audit change 8: a client approval passed its due date → the project (noticeHrefFor deep-links it)
   care_month: '/care.html',   // sales item 261: the monthly care round
   reminder_email_failed: '/settings.html#notify',   // PR 707 review M2: to-do reminders that couldn't be emailed → where alerts go
+  pack_looked: '/prospects.html',   // sales item 253: a prospect opened their pitch pack → that prospect (noticeHrefFor)
   deal_task_due: '/todos.html',   // sales item 222: a to-do's reminder opened the retired Today page; a next step's opens its deal (noticeHrefFor)
 };
 export const noticeHref = (k: string): string => NOTICE_HREF[k] || '/today.html';
@@ -511,6 +512,8 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   if (back) return `/pipeline.html?deal=${back[2]}&dtab=billing`;
   // round eight (review 07 #1): money a client spent on the studio's Name.com account (buy, renew or
   // move:<client site>:<domain>:<when>) opens that client's Domain card
+  const looked = n.kind === 'pack_looked' ? /^pack:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (looked) return `/prospects.html?prospect=${looked[1]}`;
   const spend = n.kind === 'domain_spend' ? /^(?:buy|renew|move):([0-9a-f-]{36}):/i.exec(String(n.period || '')) : null;
   if (spend) return `/presence.html?client=${spend[1]}#domain`;
   return base;

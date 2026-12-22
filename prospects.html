@@ -85,6 +85,8 @@
   :root[data-theme="dark"] .acts .main{color:#171320}
   .already{font-size:12.5px;color:var(--faint);font-weight:600}
   /* item 119: the studio's own notes on a pitch pack (never on the public pack) */
+  .plook{grid-column:1 / -1;font-size:13.5px;font-weight:600;color:var(--ink)}
+  .plook span{font-weight:400;color:var(--soft)}
   .saved-row.here{outline:2px solid var(--p);outline-offset:3px;border-radius:var(--dds-r,8px)}
   .pnotes{grid-column:1 / -1;font-size:13px;color:var(--soft);background:var(--p-soft);border-radius:var(--dds-r,8px);padding:8px 12px}
   .pnotes b{color:var(--ink);font-weight:600}
@@ -197,6 +199,12 @@ const heat=(p)=>p.site_health==='no_website'||p.site_health==='unreachable'?'hot
 const badge=(p)=>`<span class="badge ${heat(p)}">${esc(p.health_word||'Not checked')}</span>`;
 // sales item 189 (item 89's rule): a phone number is a tap to call
 const telOf=(ph)=>{const d=String(ph||'').trim().replace(/[^\d+]/g,'').replace(/(?!^)\+/g,'');return d.replace(/\D/g,'').length>=3?'tel:'+d:'';};
+// sales item 253: how often the prospect opened their pitch pack, and when last
+const looksHtml=(p)=>{
+  const n=Number(p.pack_views)||0;if(!n)return '';
+  const at=new Date(p.pack_last_viewed_at||NaN),day=isNaN(at)?'':at.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  return `<div class="plook">Looked at their preview, ${n===1?'once':n===2?'twice':n+' times'}${day?`<span> · ${n===1?'on':'last on'} ${esc(day)}</span>`:''}</div>`;
+};
 const factsHtml=(p)=>{
   const bits=[];
   if(p.phone){const h=telOf(p.phone);bits.push(h?`<a class="pcall" href="${esc(h)}"${p.id?` data-pcall="${esc(p.id)}"`:''} aria-label="Call ${esc(p.business_name||'them')} on ${esc(p.phone)}">${esc(p.phone)}</a>`:`<span>${esc(p.phone)}</span>`);}
@@ -319,6 +327,7 @@ function render(){
               <button data-needs="delete" data-remove="${esc(p.id)}" aria-label="Remove ${esc(p.business_name)}">Remove</button>
             </div>
             <div class="facts">${factsHtml(p)}</div>
+            ${looksHtml(p)}
             ${BACK&&BACK.id===p.id?`<div class="pback" role="group" aria-label="Back from your call"><span>Back from your call with ${esc(p.business_name)}?</span><button type="button" data-pback="talked" id="pbackFirst">We talked</button><button type="button" data-pback="none">No answer</button><button type="button" data-pback="x" aria-label="Not now">Not now</button></div>`:''}
             <div class="pwork"><label class="sr-only" for="pn-${esc(p.id)}">Notes on ${esc(p.business_name)}</label><textarea id="pn-${esc(p.id)}" rows="1" maxlength="2000" data-pnote="${esc(p.id)}" placeholder="Add a note: who you spoke to, what they said">${esc(p.notes||'')}</textarea>
               <label class="cb">Call back on <input type="date" data-pcb="${esc(p.id)}" value="${esc(cbDay(p))}" aria-label="Call ${esc(p.business_name)} back on (on your To-dos)"></label></div>
@@ -530,6 +539,7 @@ async function buildPack(){
 }
 // sales item 255: a to-do or a Needs you row opens this page at the prospect it is about (?prospect=)
 let GONE_TO=false;
+try{localStorage.setItem('dds-studio-here','1');}catch(_){}   // sales item 253: pitch.html leaves this browser's looks out of the count
 function goTo(){
   const id=new URLSearchParams(location.search).get('prospect')||'';if(!id)return;
   const row=[...document.querySelectorAll('.saved-row[data-id]')].find(x=>x.dataset.id===id);

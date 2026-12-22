@@ -11,7 +11,7 @@ const saved = (over: Record<string, unknown> = {}) => ({
   id: P1, business_name: 'Old Diner', phone: '(818) 555-0101', website: 'https://old-diner.example',
   address: '2 Main St, Burbank, CA 91501', industry: 'Diner', site_health: 'dated', score: 65,
   status: 'New', search_query: 'diners in Burbank', source: 'Google Maps', notes: null, deal_id: null,
-  created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z', health_word: 'Dated site',
+  created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z', health_word: 'Not made for phones',
   pack_status: null, pack_url: null, ...over,
 });
 
@@ -160,6 +160,47 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     const plain = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'How fast it shows on a phone' }) });
     await expect(plain).toContainText('A page we build weighs about 30 kB');
     await expect(plain).not.toContainText('seconds to show');
+  });
+
+  // sales item 253: a look is counted after a couple of seconds in front of someone, never the studio's own
+  const looks = async (page: Page, before?: () => void) => {
+    const seen: string[] = [];
+    await page.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
+    if (before) await page.addInitScript(before);
+    await page.clock.install();
+    await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}**`, (r) => {
+      if (r.request().method() === 'POST') { seen.push(new URL(r.request().url()).pathname.replace(/^.*\/presence/, '') + '|' + (r.request().postData() || '')); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":{}}' }); }
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: PACK }) });
+    });
+    await page.goto(`/pitch.html?t=${TOKEN}`);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Old Diner');
+    return seen;
+  };
+  test('sales item 253: a real look tells the studio once, and sends nothing about the visitor', async ({ page }) => {
+    const seen = await looks(page);
+    await page.clock.runFor(1000);
+    expect(seen).toEqual([]);   // closed straight away is not a look
+    await page.clock.runFor(1500);
+    await expect.poll(() => seen).toEqual([`/sales/pack/${TOKEN}/seen|`]);
+    await page.clock.runFor(60_000);
+    expect(seen.length).toBe(1);
+  });
+  test('sales item 253: the studio’s own look isn’t counted, signed in or on a browser it has used', async ({ page }) => {
+    const seen = await looks(page, () => localStorage.setItem('dds-studio-here', '1'));
+    await page.clock.runFor(10_000);
+    await page.evaluate(() => { localStorage.removeItem('dds-studio-here'); });
+    expect(seen).toEqual([]);
+  });
+  test('sales item 253: the prospect’s row says how often they looked, and marks this browser as the studio’s', async ({ page }) => {
+    await installApp(page, { api: { '/sales/prospects': { data: [
+      saved({ pack_status: 'ready', pack_url: `/pitch.html?t=${TOKEN}`, pack_views: 2, pack_last_viewed_at: '2026-12-18T20:00:00Z' }),
+      saved({ id: P2, business_name: 'Fresh Fades', pack_status: 'ready', pack_url: `/pitch.html?t=${TOKEN}`, pack_views: 0, pack_last_viewed_at: null }),
+    ] } } });
+    await page.goto('/prospects.html');
+    await expect(page.locator(`.saved-row[data-id="${P1}"]`)).toContainText('Looked at their preview, twice');
+    await expect(page.locator(`.saved-row[data-id="${P1}"]`)).toContainText('Dec 18');
+    await expect(page.locator(`.saved-row[data-id="${P2}"]`)).not.toContainText('Looked at');
+    expect(await page.evaluate(() => localStorage.getItem('dds-studio-here'))).toBe('1');
   });
 
   test('a dead or rebuilt link says so kindly, and what to do', async ({ page }) => {

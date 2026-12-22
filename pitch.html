@@ -110,6 +110,20 @@ function cantLoad(){
 function deadLink(){
   $('#main').innerHTML='<div class="center" role="alert"><h1>This link doesn’t work any more</h1><p class="sub">The report may have been rebuilt or taken down. Reply to the email it came with and ask for a fresh link.</p></div>';
 }
+// sales item 253: tell the studio someone looked, once the page has been in front of them for two seconds. A count and
+// the time are all that's kept. Not a robot's, and not the studio's own look (a browser signed in to Studio OS, or one
+// the Prospects page has been open in).
+let COUNTED=false;
+function countLook(t){
+  try{if(navigator.webdriver||localStorage.getItem('dds-portal-auth')||localStorage.getItem('dds-studio-here'))return;}catch(_){}
+  let timer=0;
+  const watch=()=>{
+    clearTimeout(timer);
+    if(COUNTED||document.visibilityState!=='visible')return;
+    timer=setTimeout(()=>{COUNTED=true;fetch(FN+'/sales/pack/'+encodeURIComponent(t)+'/seen',{method:'POST',keepalive:true}).catch(()=>{});},2000);
+  };
+  document.addEventListener('visibilitychange',watch);watch();
+}
 async function load(){
   const t=new URLSearchParams(location.search).get('t')||'';
   let r=null;
@@ -141,6 +155,7 @@ async function load(){
     <div class="cta"><p>This took us a few minutes to run, and it’s yours to keep. If you’d like the fixes handled, reply to the email this came with — a short note back, not a sales call.</p></div>
     <p class="foot">Prepared by ${esc(d.brand?d.brand.name:'your local web studio')}${d.built_at?` · ${esc(dayWords(d.built_at))}`:''} · Scores from a standard automated review; details gladly shared.</p>
     <button class="printbtn" onclick="print()">Print / save as PDF</button>`;
+  countLook(t);
 }
 load();
 </script>
