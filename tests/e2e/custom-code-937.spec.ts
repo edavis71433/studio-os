@@ -223,6 +223,24 @@ test.describe('Developer tools: only what you change is saved (builder item 937)
     expect(site.stored).toEqual({ theme_tokens: EVERGREEN, custom_css: '.hero h1 { color: red; }', custom_html: '<p>Closed Mondays.</p>' });
   });
 
+  test('the pages that carry the HTML, chosen in an old tab, leave the colors picked meanwhile (builder item 979)', async ({ page }) => {
+    await installApp(page, { api: { '/dev/files': FILES } });
+    const site = await lookServer(page);
+    await page.goto('/developer.html');
+    await expect(page.locator('[data-tok="accent"]')).toHaveValue('#225588');
+    await pressButton(page.locator('[data-path="blocks/custom.html"]'));
+    site.stored.theme_tokens = { ...EVERGREEN };   // picked in another tab, after this one read
+    await page.getByLabel('Which pages carry the HTML block').selectOption('home');
+    await expect(page.locator('#devSaved')).toHaveText('Saved');
+    expect(site.stored).toEqual({ theme_tokens: { ...EVERGREEN, html_pages: 'home' }, custom_css: CSS, custom_html: HTML });
+    // the colors' own boxes show them too, so the next change here doesn't put the old ones back either
+    await pressButton(page.locator('[data-path="theme/tokens.json"]'));
+    await expect(page.locator('[data-tok="accent"]')).toHaveValue(EVERGREEN.accent);
+    await page.locator('[data-tok="radius"]').fill('10px');
+    await page.locator('[data-tok="radius"]').blur();
+    await expect.poll(() => site.stored.theme_tokens).toEqual({ ...EVERGREEN, html_pages: 'home', radius: '10px' });
+  });
+
   test('words typed while a save is on its way are saved after it, even when that file has been left', async ({ page }) => {
     await installApp(page, { api: { '/dev/files': FILES } });
     const site = await lookServer(page);

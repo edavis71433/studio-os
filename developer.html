@@ -281,6 +281,20 @@ function said(ok,words){
   if(ok===true){slot.className='fs ok';slot.textContent=words||'Saved';slot._t=setTimeout(()=>{if(slot.classList.contains('ok')){slot.className='fs';slot.textContent='';SAID=null;}},5000);}
   else if(ok===false){slot.className='fs bad';slot.textContent='Couldn’t save · ';const b=document.createElement('button');b.type='button';b.className='again';b.textContent='Try again';b.addEventListener('click',()=>{save();});slot.appendChild(b);}
 }
+// Builder item 979: the colors, the type and "Which pages carry it" are one set where they are kept. This page may have been
+// open a while, so what was changed here goes on top of what the site has now: choosing the pages put older colors back.
+const onto=(now,was,mine)=>{const t={...now};Object.keys({...was,...mine}).forEach((k)=>{if(was[k]!==mine[k]){if(mine[k]===undefined)delete t[k];else t[k]=mine[k];}});return t;};
+// and what the site had is shown, in every box nobody touched: left as it was, it would be sent as a change next time
+function follow(was,had,got){
+  let moved=false;
+  document.querySelectorAll('[data-tok]').forEach((i)=>{
+    const k=i.getAttribute('data-tok'),old=had[k]||'',v=got[k]||'';
+    if(was[k]!==had[k]||i.value.trim()!==old||v===old)return;
+    i.value=v;moved=true;const c=document.querySelector(`[data-tokcolor="${k}"]`);if(c&&/^#[0-9a-fA-F]{6}$/.test(v))c.value=v;
+  });
+  STATE.cust.theme_tokens=onto(got,had,STATE.cust.theme_tokens);
+  if(moved)refreshPreview();
+}
 // One save at a time; a change made while one is out goes next, with everything as it stands.
 // The boxes keep what you typed whatever the answer: nothing is redrawn under you.
 async function save(){
@@ -290,13 +304,20 @@ async function save(){
   if(!keys.length){if(SAID&&!SAID.ok)said(null);return true;}   // nothing changed since the last save, or it was typed back as it was
   SAVING=(async()=>{
     said(null);
+    const had={...STATE.cust},was=JSON.parse(KEPT.theme_tokens||'{}');
+    if(body.theme_tokens){
+      const now=await api('/dev/customization');
+      if(!now.ok){said(false);return false;}
+      body.theme_tokens=onto((now.body.data||{}).theme_tokens||{},was,had.theme_tokens);
+    }
     const r=await api('/dev/customization','PUT',body);
     if(!r.ok){said(false);return false;}
     const d=r.body.data||{};
     // what the server kept, for the preview and the next save (a box being typed in keeps its words)
     for(const k of keys){
-      const got=d.saved&&d.saved[k]!=null?d.saved[k]:body[k],still=JSON.stringify(STATE.cust[k])===JSON.stringify(body[k]);
-      KEPT[k]=JSON.stringify(got);if(still)STATE.cust[k]=got;   // changed again while it was out: that goes next, also from a file you've left
+      const got=d.saved&&d.saved[k]!=null?d.saved[k]:body[k];
+      KEPT[k]=JSON.stringify(got);   // changed again while it was out: that goes next, also from a file you've left
+      if(k==='theme_tokens')follow(was,had[k],got);else if(STATE.cust[k]===had[k])STATE.cust[k]=got;
     }
     const adj=[];
     if(d.rejected_tokens&&d.rejected_tokens.length)adj.push(`${d.rejected_tokens.length} color or type value${d.rejected_tokens.length>1?'s weren’t':' wasn’t'} allowed`);
