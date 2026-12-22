@@ -20,6 +20,8 @@
 // Studio-gated and site-scoped like every authed /sales/* route (lib/invoice_changes.ts holds
 // the pure rules). Money words come from lib/money_state.ts as before: a part refund still
 // reads Paid, a whole one Refunded.
+import { taxRateOf } from '../lib/invoice_tax.ts';   // builder item 839
+import { studioTaxRate } from '../lib/tax_rate.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -183,7 +185,14 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   const parts = await partsPaid(site.id, id);
   if (parts === null) return json({ error: 'read_failed', message: 'We couldn’t check what was paid toward it, so nothing changed. Try again.' }, 502, cors);
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
-  const v = validateInvoiceEdit(b, inv, parts, today);
+  // builder item 839: a ticked line is taxed at the invoice's own rate, or, when it has none yet, the one in Settings
+  let rate: number | null = null;
+  if (Array.isArray(b?.lines) && b.lines.some((l: any) => l?.taxed === true) && !taxRateOf(inv.lines)) {
+    const got2 = await studioTaxRate(site.id);
+    if (!got2.ok) return json({ error: 'read_failed', message: 'We couldn’t read your tax rate, so nothing changed. Try again.' }, 502, cors);
+    rate = got2.rate;
+  }
+  const v = validateInvoiceEdit(b, inv, parts, today, rate);
   if (!v.ok) return json({ error: v.error, message: v.message }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
   if (!v.changes.length) return json({ data: inv, changed: false, changes: [] }, 200, cors);
   const amountChanges = 'amount_cents' in v.patch;
@@ -366,7 +375,7 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
     if (!gone && /^late fee\b/i.test(String(l.label || '').trim()) && Math.round(Number(l.amount_cents) || 0) === feeCents) { gone = true; return false; }
     return true;
   });
-  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}) })) : null;   // sales item 236: a price each stays
+  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);

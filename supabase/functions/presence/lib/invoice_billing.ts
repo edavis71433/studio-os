@@ -13,7 +13,8 @@
  *  "already billed". A $3,000 job whose $1,500 deposit picked up a $75 late fee used to
  *  leave a balance of $1,425. An invoice and its part payments count as one (a part
  *  payment is its own paid row, payment_for = the invoice), so the fee and the costs
- *  come off their sum once. */
+ *  come off their sum once. Builder item 839: `tax_extra_cents` is tax added to an invoice made by
+ *  hand when the proposal has none; it is on top of the price too. */
 export function leftToBill(proposalTotalCents: unknown, invoices: unknown, returns: unknown = []): { total_cents: number; billed_cents: number; left_cents: number; back_cents: number; at_stake_cents: number } {
   const total = Math.max(0, Math.round(Number(proposalTotalCents) || 0));
   let billed = 0, back = 0, stake = 0;
@@ -59,7 +60,7 @@ export function billedGroups(invoices: unknown, returns: unknown = []): Array<{ 
     g.refunded += cents(i.refunded_cents);
     g.lost += disputed(i, 'lost', 'counted_cents');
     g.open += disputed(i, 'open', 'amount_cents');
-    if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents); }
+    if (key === own) { g.row = i; g.extra_cents += cents(i.late_fee_cents) + cents(i.cost_cents) + cents(i.tax_extra_cents); }
   });
   return order.map((k) => {
     const g = groups.get(k)!;

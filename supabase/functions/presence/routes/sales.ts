@@ -25,6 +25,8 @@ import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, 
 import { stampFirstSent } from '../lib/pay_link.ts';
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
+import { withTax, taxOn, taxAdded, taxRate, isTaxLine, NO_RATE, RATE_MOVED } from '../lib/invoice_tax.ts';   // builder item 839
+import { studioTaxRate } from '../lib/tax_rate.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
@@ -2472,7 +2474,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     if (agreed.length) {
       // sales item 343: what came back (refunded_cents, dispute_status, the deal's refunds and disputes)
       // is read with it, so only money kept counts; every pack these columns need is long applied
-      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status&order=created_at.asc&limit=500`);
+      const ir = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,paid)&select=id,amount_cents,status,recurring_id,title,purpose,number,payment_for,late_fee_cents,refunded_cents,dispute_status,lines&order=created_at.asc&limit=500`);
       const back = ir.ok ? await svc(`presence_money_returns?site_id=eq.${site.id}&deal_id=eq.${dealId}&select=invoice_id,kind,status,amount_cents,counted_cents,happened_at,closed_at&order=happened_at.asc&limit=500`) : null;
       if (!ir.ok || !back || !back.ok) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       // sales item 220: what each invoice carried in costs paid for the customer is no piece of the
@@ -2480,6 +2482,8 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
       const costOn = await (await import('./costs.ts')).costsByInvoice(site.id, dealId);
       if (costOn === null) return json({ error: 'read_failed', message: 'We couldn’t check what’s already billed on this deal, so nothing was sent. Try again.' }, 502, cors);
       for (const i of rows(ir)) i.cost_cents = costOn.get(String(i.id)) || 0;
+      // builder item 839: tax added to an invoice made by hand is on top of a price that had none
+      if (!agreed.some((p) => proposalTotals(p.line_items).tax_cents > 0)) for (const i of rows(ir)) i.tax_extra_cents = taxAdded(i.lines);
       fromProposal = leftToBill(agreed.reduce((n, p) => n + proposalTotals(p.line_items).total_cents, 0), rows(ir), rows(back));
       if (fromProposal.billed_cents > 0 && fromProposal.left_cents < 50) return json({ error: 'fully_billed', message: `${agreed.length > 1 ? 'The accepted proposals' : 'The accepted proposal'} (${usd2(fromProposal.total_cents)}) ${agreed.length > 1 ? 'are' : 'is'} already billed in full. Enter an amount to bill something else.` }, 422, cors);
       amountCents = fromProposal.left_cents;
@@ -2505,7 +2509,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     }
   }
   // sales item 170: lines typed on the form ("+ another line") go with the invoice when they add up to its amount
-  if (!lines && Array.isArray(b.lines) && b.lines.length > 1) {
+  if (!lines && Array.isArray(b.lines) && (b.lines.length > 1 || b.lines[0]?.taxed === true)) {
     const c = cleanLines(b.lines);
     if (!c.ok) return json({ error: 'validation', message: c.message }, 422, cors);
     const sum = c.lines.reduce((n, l) => n + l.amount_cents, 0);
@@ -2514,6 +2518,19 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     lines = c.lines;
   }
   if (!amountCents || amountCents < 50) return json({ error: 'validation', message: 'Enter an amount to invoice (or accept a proposal first).' }, 422, cors);
+  // builder item 839: the lines the studio ticked are taxed at its own rate, worked out here (lib/invoice_tax.ts). The
+  // page says which rate it showed; one changed since is said before anything is saved
+  const taxPct = await (async (): Promise<number | null | Response> => {
+    if (fromProposal || !lines?.some((l) => (l as { taxed?: boolean }).taxed)) return null;
+    if (lines.some((l) => isTaxLine(l.label))) return json({ error: 'validation', message: 'One of the lines is already a tax line. Take it off, then tick the lines to tax.' }, 422, cors);
+    const got = await studioTaxRate(site.id);
+    if (!got.ok) return json({ error: 'read_failed', message: 'We couldn’t read your tax rate, so nothing was sent. Try again.' }, 502, cors);
+    if (!got.rate) return json({ error: 'validation', message: NO_RATE }, 422, cors);
+    if (taxRate(b.tax_pct) !== got.rate) return json({ error: 'rate_changed', tax_pct: got.rate, message: RATE_MOVED }, 409, cors);
+    if (!taxOn(lines, got.rate)) return json({ error: 'validation', message: 'The lines you ticked come to nothing, so there is no tax to add. Untick them.' }, 422, cors);
+    return got.rate;
+  })();
+  if (taxPct instanceof Response) return taxPct;
   // sales item 176: costs paid for this customer that are waiting for the next invoice ride on it as lines
   const { unbilledCosts, costLines } = await import('./costs.ts');
   const costs = b.add_costs === false ? [] : await unbilledCosts(site.id, dealId);
@@ -2522,6 +2539,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
     lines = [...base, ...costLines(costs)];
     amountCents += costs.reduce((n, c) => n + c.amount_cents, 0);
   }
+  if (taxPct && lines) { amountCents += taxOn(lines, taxPct); lines = withTax(lines, taxPct); }
   if (amountCents > 100000000) return json({ error: 'validation', message: 'That amount is over $1,000,000 — double-check it and try again.' }, 422, cors);
   const purpose = b.purpose === 'deposit' ? 'deposit' : 'service';
   // what's left after a deposit reads as the balance it is

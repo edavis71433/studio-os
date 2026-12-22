@@ -15,7 +15,7 @@
 
 export type RecurringEvery = 'month' | 'quarter' | 'year';
 export type RecurringStatus = 'active' | 'paused' | 'stopped' | 'finished';
-export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'no_stripe';
+export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'no_stripe' | 'no_tax_rate';
 
 export const RECURRING_EVERY: readonly RecurringEvery[] = ['month', 'quarter', 'year'];
 const MONTHS_OF: Record<RecurringEvery, number> = { month: 1, quarter: 3, year: 12 };
@@ -136,7 +136,7 @@ export function resumeOn(nextOn: string | null | undefined, localYmd: string): s
 }
 
 // ── checking what the studio typed ───────────────────────────────────────────
-export interface RecurringStart { title: string; amount_cents: number; every: RecurringEvery; first_on: string; anchor_day: number; times: number | null; due_days: number }
+export interface RecurringStart { title: string; amount_cents: number; every: RecurringEvery; first_on: string; anchor_day: number; times: number | null; due_days: number; taxed?: true }
 type Check<T> = { ok: true; value: T } | { ok: false; error: string };
 
 function checkAmount(v: unknown): Check<number> {
@@ -170,7 +170,7 @@ export function validateRecurringStart(b: Record<string, unknown> | null | undef
   if (!first.ok) return first;
   const times = checkTimes(x.times);
   if (!times.ok) return times;
-  return { ok: true, value: { title, amount_cents: amount.value, every: x.every as RecurringEvery, first_on: first.value, anchor_day: dayOf(first.value), times: times.value, due_days: RECURRING_DUE_DAYS } };
+  return { ok: true, value: { title, amount_cents: amount.value, every: x.every as RecurringEvery, first_on: first.value, anchor_day: dayOf(first.value), times: times.value, due_days: RECURRING_DUE_DAYS, ...(x.taxed === true ? { taxed: true as const } : {}) } };
 }
 
 /** The Change form: any of the name, the amount, the next date, how many times.
@@ -184,6 +184,7 @@ export function validateRecurringChange(b: Record<string, unknown> | null | unde
     patch.title = title;
   }
   if (x.amount_cents !== undefined) { const a = checkAmount(x.amount_cents); if (!a.ok) return a; patch.amount_cents = a.value; }
+  if (typeof x.taxed === 'boolean') patch.taxed = x.taxed;   // builder item 839
   if (x.next_on !== undefined) { const d = checkDate(x.next_on, localYmd, 'next'); if (!d.ok) return d; patch.next_on = d.value; patch.anchor_day = dayOf(d.value); }
   if (x.times !== undefined) {
     const t = checkTimes(x.times);
@@ -221,6 +222,7 @@ export function pauseWords(reason: PauseReason | string | null | undefined): str
   if (reason === 'unpaid') return 'the last two invoices are still unpaid';
   if (reason === 'no_email') return 'there’s no client email on this deal';
   if (reason === 'no_stripe') return 'Stripe isn’t connected';
+  if (reason === 'no_tax_rate') return 'there’s no tax rate in Settings';   // builder item 839
   return 'you paused it';
 }
 /** The Needs-you notice when it pauses itself. */
@@ -228,9 +230,11 @@ export function pauseNoticeCopy(reason: PauseReason, dealTitle: string): { headl
   const t = clean(dealTitle, 120) || 'a deal';
   const fix = reason === 'no_email' ? 'Add their email to the contact, then resume it on the deal.'
     : reason === 'no_stripe' ? 'Connect Stripe, then resume it on the deal.'
+    : reason === 'no_tax_rate' ? 'Put your rate back in Settings, or take tax off it on the deal, then resume it.'
       : 'Resume it on the deal when you’re ready, or stop it.';
   const why = reason === 'unpaid' ? 'The last two invoices are still unpaid, so the next one didn’t go out.'
     : reason === 'no_email' ? 'There’s no client email on this deal, so the invoice couldn’t go out.'
+    : reason === 'no_tax_rate' ? 'It adds tax, and there’s no tax rate in Settings now, so the invoice didn’t go out.'
       : 'Stripe isn’t connected, so the invoice couldn’t go out.';
   return { headline: `Recurring invoice paused — ${t}`, body: `${why} ${fix}` };
 }

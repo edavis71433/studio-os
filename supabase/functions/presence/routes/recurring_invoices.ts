@@ -19,6 +19,8 @@
 //     settled by the one webhook, voidable like any other.
 // The schedule math is pure (lib/recurring_invoices.ts); this file reads,
 // writes and sends. Studio-gated and site-scoped like every authed /sales/* route.
+import { withTax, taxOn, NO_RATE } from '../lib/invoice_tax.ts';   // builder item 839
+import { studioTaxRate } from '../lib/tax_rate.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { raiseNotice, clearNoticePrefix } from '../lib/notice.ts';
@@ -37,7 +39,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
-const COLS = 'id,site_id,deal_id,title,amount_cents,currency,every,anchor_day,next_on,due_days,times,sent_count,status,paused_reason,resumed_at,created_at,updated_at';
+const COLS = 'id,site_id,deal_id,title,amount_cents,currency,every,anchor_day,next_on,due_days,times,sent_count,status,paused_reason,resumed_at,created_at,updated_at,taxed';
 const SYS: Principal = { kind: 'system', userId: 'recurring-invoice', tenantId: null, role: null, email: null, jwt: null, requestId: 'recurring-invoice' } as Principal;
 const needsUpdate = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Recurring invoices need a one-time database update before they can be set up.' }, 503, cors);
 
@@ -114,9 +116,19 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
   if (!inv && twoUnpaidInARow(rows(mine), ctx.localYmd, s.resumed_at)) return pause('unpaid');
   if (!inv) {
     const title = recurringInvoiceTitle(s.title, s.next_on);
+    // builder item 839: tax at the rate in Settings today. A rate that can't be read bills nothing (the next tick
+    // tries again), and one that was taken off since pauses the schedule and says so: never a bill with its tax missing
+    let billCents = Number(s.amount_cents), taxLines: unknown[] | null = null;
+    if (s.taxed === true) {
+      const got = await studioTaxRate(String(s.site_id));
+      if (!got.ok) return { result: 'failed' };
+      if (!got.rate) return pause('no_tax_rate');
+      const made = withTax([{ label: title, qty: 1, amount_cents: billCents, taxed: true }], got.rate);
+      if (made.length > 1) { taxLines = made; billCents = made.reduce((n, l) => n + l.amount_cents, 0); }
+    }
     const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: s.site_id, deal_id: s.deal_id, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-        title, description: `${title} — ${deal.title || 'ongoing work'}`, amount_cents: Number(s.amount_cents), currency: s.currency || 'usd', purpose: 'service', status: 'open',
+        title, description: `${title} — ${deal.title || 'ongoing work'}`, amount_cents: billCents, ...(taxLines ? { lines: taxLines } : {}), currency: s.currency || 'usd', purpose: 'service', status: 'open',
         due_date: addDays(ctx.localYmd, Number(s.due_days ?? 14)), created_by: 'recurring', recurring_id: s.id, recurring_on: s.next_on }) });
     inv = rows(ins)[0] || null;
     if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=id,title,description,amount_cents,status,due_date,recurring_on,stripe_url&limit=1`))[0] || null;
@@ -191,7 +203,9 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
         const deal = await loadDeal(s.site_id, s.deal_id);
         if (!deal) continue;   // a removed deal: its schedule ends on the day instead
         const { who } = await contactOf(s.site_id, deal);
-        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents), who });
+        const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
+        if (rate && !rate.ok) continue;   // the next tick says it, with the right total
+        const copy = headsUpCopy({ title: s.title, on: s.next_on, amount_cents: Number(s.amount_cents) + (rate?.ok ? taxOn([{ amount_cents: s.amount_cents, taxed: true }], rate.rate) : 0), who });
         // news, not an ask (UPDATE_NOTICE_KINDS); one per date, cleared once it goes, is skipped or changes
         const fresh = await raiseNotice({ siteId: s.site_id, clientId, kind: 'invoice_upcoming', period: headsUpPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body, push: false });
         if (fresh) out.heads_up++;
@@ -226,11 +240,13 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   // a double-tap must never start two of the same schedule
   const same = await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`);
   if (!same.ok && tableMissing(same)) return needsUpdate(cors);
+  // builder item 839: a schedule that adds tax needs a rate to add
+  if (v.value.taxed) { const no = await taxRefusal(site.id, cors); if (no) return no; }
   const twin = rows(same).find((s) => s.title === v.value.title && Number(s.amount_cents) === v.value.amount_cents && s.every === v.value.every);
   if (twin) return json({ error: 'exists', recurring: twin, message: 'This deal already has that recurring invoice. Change it, or stop it first.' }, 409, cors);
   const ins = await svc('presence_recurring_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, deal_id: dealId, title: v.value.title, amount_cents: v.value.amount_cents, currency: 'usd', every: v.value.every,
-      anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, sent_count: 0, status: later ? 'paused' : 'active', paused_reason: later ? 'not_started' : '',
+      anchor_day: v.value.anchor_day, next_on: v.value.first_on, due_days: v.value.due_days, times: v.value.times, ...(v.value.taxed ? { taxed: true } : {}), sent_count: 0, status: later ? 'paused' : 'active', paused_reason: later ? 'not_started' : '',
       created_by: principal.email || principal.userId || '' }) });
   if (!ins.ok && tableMissing(ins)) return needsUpdate(cors);
   // sales item 342 (L14 #15c): two quick presses both passed the read above and started two, so the client was
@@ -252,6 +268,12 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   return json({ data: { recurring: s, sent } }, 201, cors);
 }
 
+async function taxRefusal(siteId: string, cors: Record<string, string>): Promise<Response | null> {
+  const got = await studioTaxRate(siteId);
+  if (!got.ok) return json({ error: 'read_failed', message: 'We couldn’t read your tax rate, so nothing changed. Try again.' }, 502, cors);
+  return got.rate ? null : json({ error: 'validation', message: NO_RATE }, 422, cors);
+}
+
 // ═══ CHANGE ═══
 export async function handleRecurringChange(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
@@ -262,6 +284,7 @@ export async function handleRecurringChange(req: Request, site: SiteRow, princip
   const local = localClock(await zoneOf(site.id), Date.now());
   const v = validateRecurringChange(b, s, local.ymd);
   if (!v.ok) return json({ error: 'validation', message: v.error }, 422, cors);
+  if (v.value.taxed === true && s.taxed !== true) { const no = await taxRefusal(site.id, cors); if (no) return no; }
   const up = await svc(`presence_recurring_invoices?id=eq.${id}&site_id=eq.${site.id}&status=in.(active,paused)&select=${COLS}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(v.value) });
   const row = rows(up)[0];
   if (!up.ok || !row) return json({ error: 'conflict', message: 'This recurring invoice changed while you were editing it — reload and take another look.' }, 409, cors);

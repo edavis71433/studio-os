@@ -1,0 +1,107 @@
+// ── Builder 839: sales tax on an invoice made by hand and on a recurring one ──
+//   deno run --allow-read --allow-env --allow-net tests/presence/invoice_tax_839_test.mjs
+// One place does the sum (lib/invoice_tax.ts); the invoice keeps the tax as a line inside its amount, so
+// its page, PDF, email, part payments, Owed and the export read the same cents. Drives the real routes on
+// the in-memory PostgREST, with stand-ins for Stripe and the mail. Every name and number is made up.
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_839'); Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('SITE_URL', 'https://app.example'); Deno.env.set('APPROVAL_SECRET', 'approval-secret-839');
+import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-13T18:00:00Z', { ticking: true });
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_recurring_invoices: [] } });
+const links = [], mails = []; const inner = globalThis.fetch;
+const jres = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
+globalThis.fetch = async (input, init = {}) => {
+  const u = new URL(typeof input === 'string' ? input : input.url), path = u.pathname.replace('/v1/', '');
+  if (u.hostname === 'api.stripe.com') {
+    const body = init.body ? Object.fromEntries(new URLSearchParams(String(init.body))) : {};
+    if (path === 'prices') { links.push(Number(body.unit_amount)); return jres({ id: 'price_1' }); }
+    if (path === 'payment_links') { const inline = body['line_items[0][price_data][unit_amount]']; if (inline) links.push(Number(inline)); return jres({ id: 'plink_' + links.length, url: 'https://pay.example/' + links.length }); }
+    return jres({ id: 'x', active: false });
+  }
+  if (u.hostname === 'api.resend.com') { const b = JSON.parse(String(init.body)); mails.push({ subject: b.subject, html: b.html, attachments: (b.attachments || []).length }); return jres({ id: 'm' }); }
+  if (u.pathname.endsWith('/rpc/rate_hit')) return jres(true);
+  return inner(input, init);
+};
+let pass = 0, fail = 0;
+const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, typeof note === 'string' ? note : JSON.stringify(note)); } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const P = '../../supabase/functions/presence';
+const T = await import(`${P}/lib/invoice_tax.ts`), S = await import(`${P}/routes/sales.ts`), C = await import(`${P}/routes/invoice_changes.ts`), R = await import(`${P}/routes/recurring_invoices.ts`);
+const X = await import(`${P}/lib/accounting_export.ts`), D = await import(`${P}/lib/documents.ts`), B = await import(`${P}/lib/invoice_billing.ts`), V = await import(`${P}/lib/invoice_changes.ts`);
+
+// ═══ the sum ═══
+const L = (amount_cents, taxed, label = 'Work') => ({ label, qty: 1, amount_cents, ...(taxed ? { taxed: true } : {}) });
+ok('9.5% of $100 is $9.50, on the ticked line only', same(T.withTax([L(10000, true), L(5000, false)], 9.5).at(-1), { label: 'Tax (9.5%)', qty: 1, amount_cents: 950, tax_pct: 9.5 }));
+ok('rounded once on the total, not line by line', T.taxOn([L(33, true), L(33, true), L(33, true)], 10) === 10 && T.taxOn([L(1000, true)], 7.375) === 74 && T.taxOn([L(100, true)], 0.5) === 1);
+ok('a discount that is ticked comes off before the tax', T.taxOn([L(10000, true), L(-2000, true)], 10) === 800 && T.taxOn([L(1000, true), L(-1000, true)], 10) === 0);
+ok('no rate, a rate over 30 or words are no tax', [0, '', null, -1, 31, 'abc'].every((r) => T.taxRate(r) === null && T.withTax([L(100, true)], r).length === 1));
+ok('done twice it is the same: the old tax line comes off first', same(T.withTax(T.withTax([L(10000, true)], 9.5), 9.5), T.withTax([L(10000, true)], 9.5)));
+ok('it goes before a late fee, which it never covers', same(T.withTax([L(10000, true), L(500, false, 'Late fee (added 2026-12-13)')], 10).map((l) => l.amount_cents), [10000, 1000, 500]));
+
+// ═══ by hand ═══
+const SITE = '11111111-1111-4111-8111-111111111111', DEAL = 'dddddddd-0000-4000-8000-000000000001', PERSON = 'eeeeeeee-0000-4000-8000-000000000001';
+const site = { id: SITE, client_id: 'c0000000-0000-4000-8000-000000000001' }, me = { kind: 'staff', userId: 'aaaaaaaa-0000-4000-8000-000000000001', email: 'owner@studio.test', jwt: 'j', requestId: 't' };
+const seed = (rate, over = {}) => { links.length = mails.length = 0; db.reset({
+  presence_sites: [{ ...site }], presence_settings: [{ site_id: SITE, invoice_tax_rate: rate }], presence_identity: [{ site_id: SITE, business_name: 'Bright Studio', email: 'hello@studio.test' }],
+  presence_deals: [{ id: DEAL, site_id: SITE, title: 'Corner Café', stage: 'won', contact_id: PERSON, converted_client_id: null, deleted_at: null }],
+  presence_contacts: [{ id: PERSON, site_id: SITE, name: 'Sam Lee', email: 'sam@client.test', deleted_at: null }],
+  presence_invoices: [], presence_proposals: [], presence_customer_costs: [], presence_money_returns: [], presence_recurring_invoices: [], presence_deal_events: [], presence_plan_notices: [], presence_locations: [], clients: [], ...over }); };
+const call = async (fn, id, b, method = 'POST') => { const r = await fn(new Request('https://fn.test/x', { method, body: JSON.stringify(b) }), site, me, id, {}); return { status: r.status, body: await r.json() }; };
+const make = (b) => call(S.handleSalesInvoice, DEAL, b);
+const invs = () => db.tables.presence_invoices;
+const two = [{ label: 'Sign', qty: 1, amount_cents: 10000, taxed: true }, { label: 'Hours', qty: 1, amount_cents: 5000 }];
+seed(9.5);
+let r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, tax_pct: 9.5 });
+ok('an invoice by hand: $100 taxed and $50 not, at 9.5%, bills $159.50', r.status < 300 && invs()[0]?.amount_cents === 15950 && same(invs()[0].lines.map((l) => [l.label, l.amount_cents, !!l.taxed]), [['Sign', 10000, true], ['Hours', 5000, false], ['Tax (9.5%)', 950, false]]), { r, rows: invs() });
+ok('…the pay link and the email ask for the same', links[0] === 15950 && /\$159\.50/.test(mails[0]?.subject || '') && /\$159\.50/.test(mails[0].html) && mails[0].attachments === 1, { links, m: mails[0]?.subject });
+const page = D.renderInvoiceDocument(invs()[0], { name: 'Bright Studio' }, {});
+ok('…its page draws the tax line and the total', /Tax \(9\.5%\)/.test(page) && /\$9\.50/.test(page) && /\$159\.50/.test(page));
+const exp = X.invoiceExportRows([{ ...invs()[0], issued_at: '2026-12-13T18:00:00Z' }], { from: '2026-12-01', to: '2026-12-31' });
+ok('…the export puts $9.50 in Tax, never among the income lines', exp.cents === 15950 && exp.rows.length === 2 && exp.rows[0].at(-1) === '9.50' && !exp.rows.some((x) => x.includes('Tax (9.5%)')), exp.rows);
+ok('…a part paid toward it leaves the lines whole', D.invoiceLines({ ...invs()[0], amount_cents: 5950 }, 5950 + 10000).length === 3);
+ok('…and a late fee keeps what the tax covers', (() => { const l = D.invoiceLines(invs()[0], 15950); return l[0].taxed === true && l[2].tax_pct === 9.5; })());
+seed(9.5); await make({ title: 'Shop sign', amount_cents: 10000, lines: [{ label: 'Shop sign', qty: 1, amount_cents: 10000, taxed: true }], tax_pct: 9.5 });
+ok('one line can be taxed too', invs()[0]?.amount_cents === 10950 && invs()[0].lines.length === 2, invs());
+seed(9.5); await make({ title: 'Shop sign', amount_cents: 15000, lines: two.map(({ taxed: _t, ...l }) => l) });
+ok('nothing ticked: no tax, and the row is what it was before', invs()[0]?.amount_cents === 15000 && same(invs()[0].lines, two.map(({ taxed: _t, ...l }) => l)), invs());
+seed(10); r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, tax_pct: 9.5 });
+ok('the rate changed since the form opened: said, and nothing made', r.status === 409 && r.body.error === 'rate_changed' && !invs().length, r);
+seed(0); r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, tax_pct: 9.5 });
+ok('no rate in Settings: it says to set one, and nothing is made', r.status === 422 && /Settings/.test(r.body.message) && !invs().length, r);
+seed(9.5); db.fail?.add?.('presence_settings'); r = await make({ title: 'Shop sign', lines: two, amount_cents: 15000, tax_pct: 9.5 }); db.fail?.delete?.('presence_settings');
+ok('a rate that can’t be read bills nothing', r.status === 502 && !invs().length, r);
+
+// ═══ what is left of the proposal ═══
+const job = (o) => ({ id: 'a', status: 'paid', amount_cents: 54750, ...o });
+ok('tax on top of a proposal without any doesn’t eat into what is left', B.leftToBill(100000, [job({ tax_extra_cents: 4750 })]).left_cents === 50000 && B.leftToBill(100000, [job({})]).left_cents === 45250);
+
+// ═══ changing one ═══
+const stored = { status: 'open', title: 'Shop sign', amount_cents: 15950, lines: T.withTax(two, 9.5) };
+let v = V.validateInvoiceEdit({ lines: [{ ...two[0], amount_cents: 20000 }, two[1]] }, stored, 0, '2026-12-13', 11);
+ok('a change does the sum again at the invoice’s own rate, not the new one', v.ok && v.patch.amount_cents === 26900 && v.patch.lines.at(-1).label === 'Tax (9.5%)', v);
+v = V.validateInvoiceEdit({ lines: two.map(({ taxed: _t, ...l }) => l) }, stored, 0, '2026-12-13', 9.5);
+ok('unticking takes the tax off', v.ok && v.patch.amount_cents === 15000 && v.patch.lines.length === 2, v);
+v = V.validateInvoiceEdit({ lines: [{ label: 'A', qty: 1, amount_cents: 1000, taxed: true }, { label: 'Tax (8.5%)', qty: 1, amount_cents: 85 }] }, { status: 'open', amount_cents: 1085 }, 0, '2026-12-13', 9.5);
+ok('never tax on top of a proposal’s own tax line', !v.ok && /already has a tax line/.test(v.message), v);
+v = V.validateInvoiceEdit({ title: 'Shop sign' }, stored, 0, '2026-12-13', 11);
+ok('nothing changed is nothing changed', v.ok && !v.changes.length);
+seed(9.5, { presence_invoices: [{ id: 'eeeeeeee-0000-4000-8000-000000000009', site_id: SITE, deal_id: DEAL, status: 'open', title: 'Shop sign', description: '', amount_cents: 10000, currency: 'usd', purpose: 'service', lines: null, stripe_url: null, link_gen: 0, late_fee_cents: 0, deleted_at: null, processing_since: null, payment_for: null, created_at: '2026-12-10T00:00:00Z' }] });
+r = await call(C.handleInvoiceChange || C.handleInvoiceEdit, 'eeeeeeee-0000-4000-8000-000000000009', { lines: [{ label: 'Shop sign', qty: 1, amount_cents: 10000, taxed: true }] }, 'PATCH');
+ok('tax can be put on an unpaid one through Change', r.status === 200 && invs()[0].amount_cents === 10950 && invs()[0].lines.length === 2, r);
+
+// ═══ recurring ═══
+seed(9.5);
+r = await call(R.handleRecurringStart, DEAL, { title: 'Website care', amount_cents: 10000, every: 'month', first_on: '2026-12-13', taxed: true });
+ok('a recurring one with tax: each invoice adds it; the schedule keeps the price before tax', r.status === 201 && invs()[0]?.amount_cents === 10950 && links[0] === 10950 && db.tables.presence_recurring_invoices[0].amount_cents === 10000 && invs()[0].lines.at(-1).amount_cents === 950, { r, i: invs() });
+seed(9.5); await call(R.handleRecurringStart, DEAL, { title: 'Website care', amount_cents: 10000, every: 'month', first_on: '2026-12-13' });
+ok('without the tick it goes out as it does today, with no lines', invs()[0]?.amount_cents === 10000 && !('lines' in invs()[0] && invs()[0].lines), invs());
+seed(0); r = await call(R.handleRecurringStart, DEAL, { title: 'Website care', amount_cents: 10000, every: 'month', first_on: '2026-12-13', taxed: true });
+ok('no rate: it can’t be started with tax', r.status === 422 && !db.tables.presence_recurring_invoices.length, r);
+const sched = { id: 'eeeeeeee-0000-4000-8000-000000000071', site_id: SITE, deal_id: DEAL, title: 'Website care', amount_cents: 10000, currency: 'usd', every: 'month', anchor_day: 13, next_on: '2026-12-13', due_days: 14, times: null, sent_count: 1, status: 'active', paused_reason: '', taxed: true, deleted_at: null };
+seed(0, { presence_recurring_invoices: [sched] });
+r = await R.sendRecurringNow(sched, { localYmd: '2026-12-13', clientId: site.client_id });
+ok('the rate was taken off later: it pauses and says why, and bills nothing', r.result === 'paused' && r.reason === 'no_tax_rate' && !invs().length && /no tax rate/.test(JSON.stringify(db.tables.presence_plan_notices)), r);
+
+console.log(`\n════ SALES TAX ON AN INVOICE (builder 839): ${pass}/${pass + fail} PASSED ════`);
+if (fail) Deno.exit(1);
