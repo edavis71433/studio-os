@@ -27,14 +27,21 @@
 // A request that names its columns (?columns=, as contacts_more.ts insertMany does) is taken whatever
 // keys its rows have, as PostgREST takes it.
 // Without it nothing is checked, as before.
+// Builder item 885: three switches hold every table to what the migrations say, read by schema_from_migrations.mjs:
+//   columns: true   a request that names a column its table doesn't have, or a table there isn't, is refused
+//   checks: true    a write of a value outside a column's list, check (kind in ('a', 'b')), is refused (400 23514)
+//   notNull: true   a write that leaves a NOT NULL column empty is refused (400 23502)
+// FAKE_PGRST_COLUMNS=all, FAKE_PGRST_CHECKS=all and FAKE_PGRST_NOT_NULL=all turn one on for every suite. Each refusal a
+// suite didn't ask for is said on a line of its own, with the line of the app that sent the request, since the app
+// often carries on as if nothing happened; every refusal is kept in db.refused.
 // `exclude` (review Dec 13, 22 #1) holds an exclusion rule as `exclude using gist (…) where (…)` does:
 //   exclude: { presence_appointments: [{ where: (r) => …, clash: (a, b) => … }] }
 // an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 409 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
-import { schemaFromMigrations } from './schema_from_migrations.mjs';
-let SCHEMA_CACHE = null;
-const migrationSchema = () => (SCHEMA_CACHE ||= schemaFromMigrations());
+import { readMigrations } from './schema_from_migrations.mjs';
+let READ = null;
+const migrations = () => (READ ||= readMigrations());
 
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
@@ -50,21 +57,37 @@ export function installFakePostgrest(opts = {}) {
   // as it does live. FAKE_PGRST_NOT_NULL=all turns it on for every suite, to see which suites' made-up
   // rows still hold nulls a real row never would (the hand-over lists them); once those are fixed it
   // becomes the default.
-  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrationSchema() : {};
+  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrations().tables : {};
   // Builder item 558: with opts.columns === true, a request that names a column its table doesn't have, as the migrations
   // leave it, is refused as PostgREST refuses it (42703 for a read, PGRST204 for a write). A read of a made-up column came
   // back empty here and failed every time on the live app. FAKE_PGRST_COLUMNS=all turns it on for every suite, and says
   // each one it meets, since a read that is refused can fail quietly.
-  const COLUMNS = opts.columns === true || Deno.env.get('FAKE_PGRST_COLUMNS') === 'all' ? migrationSchema() : {};
+  const COLUMNS = opts.columns === true || Deno.env.get('FAKE_PGRST_COLUMNS') === 'all' ? migrations().tables : null;
+  // Builder item 885: with opts.checks === true, a value outside the list its column is held to is refused as the database
+  // refuses it (23514, naming the rule). A project event of a kind the list never had was refused live every time, and
+  // passed here. A null passes a list, as it does there.
+  const CHECKS = opts.checks === true || Deno.env.get('FAKE_PGRST_CHECKS') === 'all' ? migrations().tables : {};
+  const by = (kind, no) => Object.defineProperty(no, 'by', { value: kind });   // which switch said no; JSON doesn't show it
+  const offList = (table, rec) => {
+    const cols = CHECKS[table]; if (!cols) return null;
+    const off = [];
+    for (const [c, v] of Object.entries(rec)) for (const { name, allowed } of (v !== null && v !== undefined && cols[c]?.lists) || []) if (!allowed.some((a) => (typeof a === 'number' ? a === Number(v) : String(a) === String(v)))) off.push(name);
+    return off.length ? by('checks', { code: '23514', details: 'Failing row contains (…).', hint: null, message: `new row for relation "${table}" violates check constraint "${off.sort()[0]}"` }) : null;   // the first by name, as Postgres tries them
+  };
   const NOT_COLUMNS = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or', 'and', 'not.or', 'not.and']);
   const unknownColumn = (table, params, body, method) => {
-    const cols = COLUMNS[table]; if (!cols) return null;
+    if (!COLUMNS || table.startsWith('rpc/')) return null;
+    const cols = COLUMNS[table];
+    if (!cols) return migrations().views.has(table) ? null : { code: 'PGRST205', details: null, hint: null, message: `Could not find the table 'public.${table}' in the schema cache` };
     const bare = (x) => String(x).trim().replace(/^[a-z_][a-z0-9_]*:(?!:)/i, '').replace(/::.*$/, '').replace(/->.*$/, '').trim();
     const top = (t) => { const out = []; let d = 0, cur = ''; for (const ch of String(t || '')) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.filter((x) => x.trim() && !x.includes('(')); };
     const named = [];
+    // the columns inside or=(…) and and=(…), and the groups inside those
+    const group = (v) => { for (const x of splitTop(String(v).replace(/^\(|\)$/g, ''))) { const g = /^(?:not\.)?(?:and|or)(\(.*\))$/s.exec(x.trim()); if (g) group(g[1]); else named.push(bare(x.trim().split('.')[0])); } };
     for (const [k, v] of params) {
       if (k === 'select' || k === 'columns') named.push(...top(v).map(bare).filter((c) => c !== '*'));
       else if (k === 'order') named.push(...String(v).split(',').map((x) => bare(x.split('.')[0])));
+      else if (/^(not\.)?(or|and)$/.test(k)) group(v);
       else if (!NOT_COLUMNS.has(k) && !k.includes('.')) named.push(bare(k));
     }
     const read = named.find((c) => c && !(c in cols));
@@ -73,13 +96,15 @@ export function installFakePostgrest(opts = {}) {
     return null;
   };
   const refusal = (table, rec, isInsert = false) => {
-    const cols = SCHEMA[table] || {};
-    for (const c of [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || []), ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
-      if (c in rec && rec[c] === null) return { code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` };
+    const cols = SCHEMA[table] || {}, asked = [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || [])];
+    const empty = (c) => ({ code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` });
+    for (const c of [...asked, ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
+      if (c in rec && rec[c] === null) return asked.includes(c) ? empty(c) : by('notNull', empty(c));
     }
     if (isInsert) for (const [c, r] of Object.entries(cols)) {
-      if (r.notNull && !r.hasDefault && !(c in rec)) return { code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` };
+      if (r.notNull && !r.hasDefault && !(c in rec)) return by('notNull', empty(c));
     }
+    const off = offList(table, rec); if (off) return off;
     const s = strict[table]; if (!s) return null;
     for (const c of s.uuid || []) {
       const v = rec[c];
@@ -94,12 +119,23 @@ export function installFakePostgrest(opts = {}) {
   Deno.env.set('SERVICE_ROLE_KEY', SERVICE);
   Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
   const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {}, exclude = opts.exclude || {}, maxRows = Number(opts.maxRows) || 0;
-  const db = { tables: {}, log: [], fail: new Set(), failMethod: new Map() };
+  const db = { tables: {}, log: [], refused: [], fail: new Set(), failMethod: new Map() };
   // a clock that always moves: every write gets a later updated_at, like a touch trigger
   let clock = Date.parse('2026-11-08T12:00:00Z');
   const tick = () => new Date(clock += 1000).toISOString();
 
   const reply = (body, status = 200, headers = {}) => new Response(status === 204 ? null : (body === null ? '' : JSON.stringify(body)), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+  // the app's own lines that sent a request, nearest first
+  const sender = () => {
+    const keep = Error.stackTraceLimit; Error.stackTraceLimit = 40; const stack = new Error().stack || ''; Error.stackTraceLimit = keep;
+    return [...stack.matchAll(/\/(?:supabase\/functions\/|(tests\/presence\/))([^\s:)]+):(\d+):\d+/g)].map((m) => `${m[1] || ''}${m[2]}:${m[3]}`).filter((x) => !/^tests\/presence\/fake_pgrst|\/lib\/(db|clients)\.ts:/.test(x)).slice(0, 4).join(' < ') || 'a line not in the stack';
+  };
+  // a request refused: kept in db.refused, and said on a line of its own when it was a switch the suite didn't turn on itself
+  const refuse = (no, method, u, status = 400) => {
+    const from = sender(); db.refused.push({ method, table: u.pathname.slice('/rest/v1/'.length), code: no.code, message: no.message, from });
+    if (no.by && opts[no.by] !== true) console.error(`REFUSED  ${no.message} (${method} ${decodeURIComponent(u.pathname + u.search).slice(9, 200)}) from ${from}`);
+    return reply(no, status);
+  };
   const unq = (v) => { v = String(v); return v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v; };
   const splitTop = (s) => { const out = []; let cur = '', depth = 0, q = false; for (let i = 0; i < s.length; i++) { const ch = s[i]; if (q) { cur += ch; if (ch === '\\') { cur += s[++i] ?? ''; continue; } if (ch === '"') q = false; continue; } if (ch === '"') { q = true; cur += ch; continue; } if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; } cur += ch; } if (cur) out.push(cur); return out; };
   // LIKE, as Postgres reads it: % (and PostgREST's *) is any run, _ is any one character,
@@ -189,7 +225,7 @@ export function installFakePostgrest(opts = {}) {
     const unparsable = params.find(([k, v]) => !META.has(k) && !['columns', 'or', 'and', 'not.or', 'not.and'].includes(k) && !OPS.test(v));
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
     const made = unknownColumn(table, params, body, method);
-    if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); if (opts.columns !== true) console.error(`MADE UP: ${made.message} (${method} ${decodeURIComponent(u.search).slice(0, 200)})`); return reply(made, 400); }
+    if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(by('columns', made), method, u, made.code === 'PGRST205' ? 404 : 400); }
     if (token !== SERVICE) {
       if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? (db.tables.presence_sites || []).filter((s) => s.id === ownSite[token]) : []);
       return reply([]);
@@ -217,7 +253,7 @@ export function installFakePostgrest(opts = {}) {
       }
       for (const rec0 of (Array.isArray(body) ? body : [body])) {
         const no = refusal(table, rec0 || {}, true);
-        if (no) return reply(no, 400);
+        if (no) return refuse(no, method, u);
         const now = tick();
         const rec = { id: rec0.id || crypto.randomUUID(), created_at: now, updated_at: now, deleted_at: null, ...rec0 };
         const pool = [...rows, ...pending];
@@ -235,7 +271,7 @@ export function installFakePostgrest(opts = {}) {
     }
     if (method === 'PATCH') {
       const no = refusal(table, body || {});
-      if (no) return reply(no, 400);
+      if (no) return refuse(no, method, u);
       const hit = filterRows(rows, params);
       if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 400);
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
@@ -249,6 +285,6 @@ export function installFakePostgrest(opts = {}) {
 
   db.writes = (table) => db.log.filter((c) => c.method !== 'GET' && c.method !== 'HEAD' && c.url.startsWith(`/rest/v1/${table}`));
   db.reads = (frag) => db.log.filter((c) => c.method === 'GET' && c.url.includes(frag));
-  db.reset = (tables = {}) => { db.tables = structuredClone(tables); db.log = []; db.fail = new Set(); db.failMethod = new Map(); };
+  db.reset = (tables = {}) => { db.tables = structuredClone(tables); db.log = []; db.refused = []; db.fail = new Set(); db.failMethod = new Map(); };
   return db;
 }
