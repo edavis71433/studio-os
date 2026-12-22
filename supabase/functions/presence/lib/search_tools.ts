@@ -16,6 +16,10 @@ import { TYPE_TITLES, headingOf } from './health_score.ts';
 
 export const LLMS_TXT_MAX = 4000;
 
+/** Builder item 309: what the app says of a site with no domain of its own (lib/site.ts waitsForDomain), wherever it
+ *  speaks of Google. */
+export const GOOGLE_WAITS = 'Google starts once your own domain is connected.';
+
 /** The drawn site with the owner's Search choices applied. Unchanged (the same object)
  *  when neither is set, so a site without them draws byte for byte as before. */
 export function withSearchChoices(files: FileMap, settings: { search_hidden?: boolean; llms_txt?: string } | undefined): FileMap {
@@ -95,7 +99,7 @@ export function searchTasks(f: SearchFacts): SearchTask[] {
   const t: SearchTask[] = [];
   const add = (key: string, priority: Priority, done: boolean, title: string, sub: string, go: string | null) => t.push({ key, priority, done, title, sub, go });
   const hosted = f.edition !== 'monitor';
-  if (hosted) add('publish', 'critical', f.live, f.live ? 'Your site is published' : 'Publish your site so Google can find it', f.live ? '' : 'Nothing is on Google until the site is live.', f.live ? null : 'publish');
+  if (hosted) add('publish', 'critical', f.live, f.live ? 'Your site is published' : f.customDomain ? 'Publish your site so Google can find it' : 'Publish your site', f.live ? '' : f.customDomain ? 'Nothing is on Google until the site is live.' : 'Google starts once the site is live and your own domain is connected.', f.live ? null : 'publish');
   else if (!f.live) add('address', 'critical', false, 'Tell us your website’s address', 'Search Console and the checks need to know where it lives.', 'monitor');
   if (f.hidden) add('hidden', 'critical', false, 'Let search engines list this site', 'It is hidden from search on purpose. Switch it back on when you’re ready to be found.', 'tool:hide');
   for (const i of f.issues || []) {
@@ -103,7 +107,7 @@ export function searchTasks(f: SearchFacts): SearchTask[] {
     add(`health:${i.type}`, 'critical', false, TYPE_TITLES[i.type] || 'A problem Google will notice', plural(i.n, 'On one page or part.', 'On {n} pages or parts.'), 'health');
   }
   add('console', 'high', f.console, 'Connect Google Search Console', f.console ? '' : 'See what people search to find you, and what they click.', f.console ? null : 'connect:console');
-  if (hosted) add('domain', 'high', f.customDomain, 'Put the site on your own domain', f.customDomain ? '' : 'Google trusts yourbusiness.com more than a built-in address.', f.customDomain ? null : 'domain');
+  if (hosted) add('domain', 'high', f.customDomain, 'Put the site on your own domain', f.customDomain ? '' : GOOGLE_WAITS, f.customDomain ? null : 'domain');
   add('title', 'high', f.title, 'Add a search headline', f.title ? '' : 'The blue words people click on Google.', f.title ? null : 'wording');
   // builder list item 160: each phrase the business wants to be found for, in some page's headline
   t.push(...phraseTasks(f.phrases || []));

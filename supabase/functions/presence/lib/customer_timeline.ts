@@ -6,6 +6,8 @@
 // a scoreboard. AN-2: first-party analytics now measure visitors, so "First
 // visitor" is a real, un-faked milestone.
 
+import { GOOGLE_WAITS } from './search_tools.ts';
+
 export interface JourneySignals {
   createdAt: string;
   firstPublishedAt: string | null;
@@ -14,6 +16,8 @@ export interface JourneySignals {
   firstInquiryAt: string | null;
   firstCustomerAt: string | null;   // entitlement became active / first paid
   renewsAt: string | null;
+  /** builder item 309: at its built-in address, so kept out of search until a domain is connected, whatever codes are typed */
+  waitsForDomain?: boolean;
 }
 
 export interface Milestone {
@@ -40,6 +44,7 @@ export function buildTimeline(s: JourneySignals, _nowIso: string): { milestones:
     const { at, done } = m.pick(s);
     return { key: m.key, label: m.label, achieved: done, at: done ? at : null, note: done ? m.done : m.next };
   });
+  if (s.waitsForDomain) Object.assign(milestones.find((m) => m.key === 'indexed')!, { achieved: false, at: null, note: GOOGLE_WAITS });
   // the most recently achieved milestone that's worth celebrating (has an emoji marker)
   const celebrated = milestones.filter((m) => m.achieved && m.note.includes('🎉') && m.at);
   celebrated.sort((a, b) => String(b.at).localeCompare(String(a.at)));

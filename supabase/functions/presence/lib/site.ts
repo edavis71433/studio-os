@@ -37,6 +37,12 @@ export function siteOrigin(site: { id?: string | null; custom_domain?: string | 
   return '';
 }
 
+/** Builder item 309: a site we host with no domain of its own answers at its built-in address, and its pages ask search
+ *  engines to wait until a domain is connected (lib/built_in_address.ts). Only when that is known: a site whose domain
+ *  couldn't be told answers false, and stays open to Google. Pure. */
+export const waitsForDomain = (site: { edition?: string | null; custom_domain?: string | null } | null | undefined): boolean =>
+  !!site && site.edition !== 'monitor' && (site.custom_domain === null || site.custom_domain === '');
+
 export async function resolveSite(jwt: string): Promise<SiteRow | null> {
   const r = await asUser(jwt, `presence_sites?select=${SITE_COLS}&limit=1`);
   if (!r.ok || !Array.isArray(r.json) || r.json.length === 0) return null;

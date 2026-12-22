@@ -9,7 +9,7 @@ import { svc } from '../lib/db.ts';
 import { vocabFor } from '../lib/industry_vocab.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { siteOrigin, hostedName } from '../lib/site.ts';
+import { siteOrigin, hostedName, waitsForDomain } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
 import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts';   // builder item 524
@@ -53,6 +53,7 @@ export async function handleSearchHealth(site: SiteRow, cors: Record<string, str
     seo_fields: { title: !!String(ident.seo_title || '').trim(), description: !!String(ident.seo_description || '').trim() },
     schema: { type: v.schemaType, industry: set.industry_key || 'generic' },
     sitemap: true, robots: true,                    // by construction — stated, not computed
+    waits_for_domain: waitsForDomain(site),         // builder item 309: on its built-in address, kept out of search
     internal_links: 'correct_by_construction',
     hidden_pages: Array.isArray(set.pages_noindex) ? set.pages_noindex : [],
     links,

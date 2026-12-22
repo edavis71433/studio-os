@@ -49,7 +49,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import type { SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
-import { siteOrigin, hostedName, siteHosts } from '../lib/site.ts';
+import { siteOrigin, hostedName, siteHosts, waitsForDomain } from '../lib/site.ts';
 import { startCheckingSends } from '../lib/form_check.ts';
 import { checkSoon } from '../lib/check_soon.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -252,6 +252,8 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   const liveSnap = liveC === snapshotArg.snapshot.content ? snapshotArg.snapshot : { ...snapshotArg.snapshot, content: liveC };
   try {
     fileMap = await renderSnapshot(liveSnap, siteCfg);
+    // builder item 309: with no domain of its own yet, its pages at the built-in address ask search engines to wait
+    if (waitsForDomain(site)) fileMap = (await import('../lib/built_in_address.ts')).waitForDomain(fileMap, siteCfg.baseUrl);
   } catch (e) { return await fail('render', String(e).slice(0, 300)); }
   at('render');
   // Item 208: a photo the live site already has is named by the digest it went up with,
@@ -414,7 +416,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
     // (a site's Overview listed five, each with "Take care of it")
     await svc(`presence_plan_notices?site_id=eq.${site.id}&kind=eq.site_published&status=eq.active&period=neq.${encodeURIComponent(`pub:${pubId}`)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
     await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'site_published', period: `pub:${pubId}`, headline: what,
-      body: opts?.why === 'address' ? 'Every page now gives Google the new address. Nothing else changed.' : kind === 'restore' ? 'The website was restored to an earlier version and is live.' : 'The website is live with the latest changes. Open it to see them.', push: false }).catch(() => false);
+      body: opts?.why === 'address' ? (waitsForDomain(site) ? 'The website is back at its built-in address, so search engines are asked to wait until a domain is connected. Nothing else changed.' : 'Every page now gives Google the new address. Nothing else changed.') : kind === 'restore' ? 'The website was restored to an earlier version and is live.' : 'The website is live with the latest changes. Open it to see them.', push: false }).catch(() => false);
   }
   // "Site live" is step 9 of the studio's delivery checklist, and a live deploy
   // of the customer's site IS that step — so it ticks itself rather than waiting

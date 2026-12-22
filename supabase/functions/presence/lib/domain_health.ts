@@ -304,6 +304,8 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
     const ok = named === String(i.domain || '').toLowerCase();
     out.push({ key: 'address', ok, words: ok ? `Your pages give Google ${i.domain} as their address` : `Your pages still give Google ${named} as their address. Publish again and they give ${i.domain}` });
   }
+  // Builder item 309: pages that went up before there was a domain name no host in that link (lib/built_in_address.ts)
+  if (i.serving === 'latest' && /^\//.test(String(i.canonical || ''))) out.push({ key: 'address', ok: false, words: `Your pages went up before ${i.domain} was connected. Publish again and they give Google ${i.domain} as their address` });
   return out;
 }
 /** The host a page's "real address" link names, or null. Pure. */
