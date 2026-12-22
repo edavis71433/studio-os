@@ -20,7 +20,8 @@ const at = (d: unknown) => Date.parse(String(d ?? '')) || 0;
  *  it is written or published, whichever is later, so a forward made after that was made on purpose and stays. A forward with a
  *  "?" part and a folder rule answer other addresses than a page's own, so they never wait. One that leads to another forward's
  *  address goes straight to where that one leads: two can meet like that once the page between them is gone, and the site must
- *  still publish. One that goes round in a circle is left as it is, for the check before a publish to name. */
+ *  still publish. One that goes round in a circle leads nobody anywhere, so it is left out while it does: two updates that
+ *  aren't out yet and trade addresses leave two like that, and one of them waits as soon as its update is out. */
 export function forwardsInForce<T extends { from_path: string; to_path: string; created_at?: string | null }>(rows: T[], pages: Iterable<string>, posts: Array<{ slug?: string | null; created_at?: string | null; published_at?: string | null }> = []): T[] {
   const there = new Set(pages);
   const since = new Map(posts.map((p) => [`/updates/${p.slug}/`, Math.max(at(p.created_at), at(p.published_at))]));
@@ -29,9 +30,9 @@ export function forwardsInForce<T extends { from_path: string; to_path: string; 
     return !there.has(path) && !(made && made < (since.get(path) ?? 0));
   });
   const next = new Map(on.map((r) => [r.from_path, r.to_path]));
-  return on.map((r) => {
+  return on.flatMap((r) => {
     let to = r.to_path;
-    for (let hops = 0; next.has(to) && hops < 10; hops++) to = next.get(to)!;
-    return to === r.to_path || next.has(to) ? r : { ...r, to_path: to };
+    for (const been = new Set([r.from_path]); next.has(to); to = next.get(to)!) { if (been.has(to)) return []; been.add(to); }   // round in a circle
+    return [to === r.to_path ? r : { ...r, to_path: to }];
   });
 }

@@ -252,6 +252,39 @@ r = await put(SPRING, { status: 'published', title: 'Spring hours, once more' })
 await publish();
 ok('an update that is out and saved again leaves a forward somebody added from it', r.status === 200 && visit('/updates/spring/') === 'on to /contact/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/updates/spring/')} ; ${forwards()}`);
 
+// two updates that aren't out trade addresses, through a name in between: the forward from each leads to the other's address,
+// round and round. It leads nobody anywhere, so it isn't on the site until one of them is out
+const THIRD = hex('d', 3), WEEKS = ['/updates/week-1/', '/updates/week-2/', '/updates/week-x/'];
+const WAITS = { status: 'scheduled', published_at: '2027-03-01T17:00:00+00:00', created_at: '2026-10-28T17:00:00+00:00' }, TAKEN_OFF = { status: 'draft' };
+const went = (x) => x.status === 200 && x.body?.data?.status === 'live';
+const comesOut = (id, how) => (how === WAITS ? Object.assign(db.tables.presence_posts.find((p) => p.id === id), { status: 'published' }) : put(id, { status: 'published' }));   // its day has come, or its owner puts it on
+for (const [what, how] of [['wait for their day', WAITS], ['were taken off the site', TAKEN_OFF]]) {
+  for (const [first, second, says] of [[SPRING, LATER, 'the one that had the first address'], [LATER, SPRING, 'the other']]) {
+    start({ posts: [post(SPRING, 'week-1', 'First letter', how), post(LATER, 'week-2', 'Second letter', how)] });
+    await publish();
+    await put(SPRING, { slug: 'week-x' }); await put(LATER, { slug: 'week-1' }); await put(SPRING, { slug: 'week-2' });
+    r = await publish();
+    ok(`two updates that ${what} trade addresses: the site still publishes`, went(r), JSON.stringify(r).slice(0, 420));
+    ok('…nobody is sent round in a circle, and the forwards are kept for later', WEEKS.every((p) => visit(p) === 'nothing there') && forwards() === '/updates/week-1/ to /updates/week-2/, /updates/week-2/ to /updates/week-1/, /updates/week-x/ to /updates/week-2/', `${WEEKS.map(short).join(' ; ')} ; ${forwards()}`);
+    await comesOut(first, how); r = await publish();
+    ok(`…${says} is out first: it is at its new address`, went(r) && (first === SPRING ? shows(WEEKS[1], 'First letter') : shows(WEEKS[0], 'Second letter')), `${JSON.stringify(r).slice(0, 200)} ; ${WEEKS.map(short).join(' ; ')}`);
+    await comesOut(second, how); r = await publish();
+    ok('…then the other: each is at its own address, and the name in between leads to the one that had it', went(r) && shows(WEEKS[0], 'Second letter') && shows(WEEKS[1], 'First letter') && visit(WEEKS[2]) === `on to ${WEEKS[1]}`, `${JSON.stringify(r).slice(0, 200)} ; ${WEEKS.map(short).join(' ; ')} ; ${forwards()}`);
+  }
+}
+start({ posts: [post(SPRING, 'week-1', 'First letter', WAITS), post(LATER, 'week-2', 'Second letter', WAITS), post(THIRD, 'week-3', 'Third letter', WAITS)] });
+await publish();
+await put(SPRING, { slug: 'week-x' }); await put(LATER, { slug: 'week-1' }); await put(THIRD, { slug: 'week-2' }); await put(SPRING, { slug: 'week-3' });
+r = await publish();
+ok('three updates move round one place each: the site still publishes', went(r), JSON.stringify(r).slice(0, 420));
+r = await add('/letters', '/updates/week-1/');
+ok('a forward added by hand to one of those addresses is taken as it was typed', r.status === 200 && r.body?.data?.to_path === '/updates/week-1/', JSON.stringify(r).slice(0, 240));
+for (const id of [SPRING, LATER, THIRD]) await comesOut(id, WAITS);
+r = await publish();
+ok('…and leads there once the updates are out', went(r) && shows('/updates/week-1/', 'Second letter') && visit('/letters/') === 'on to /updates/week-1/', `${JSON.stringify(r).slice(0, 200)} ; ${short('/letters/')} ; ${forwards()}`);
+r = await add('/around', '/back-again/'); r = await add('/back-again', '/around/');
+ok('a circle typed by hand is still refused', r.status === 422 && /round in a circle/.test(r.body?.message || ''), JSON.stringify(r).slice(0, 240));
+
 // ═══ a site with many forwards ═══
 start({ pages: [FIRST], forwards: Array.from({ length: 60 }, (_, i) => [`/old-${i}/`, '/contact/']) });
 await publish();
