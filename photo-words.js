@@ -260,9 +260,9 @@
         may still have saved, so nobody is told that it didn't. */
     function unsaid(res, rest) {
       var why = said(res, ''), v = (res.body && res.body.data) || {}, others = count(rest, 'The other one ', 'The other {n} ');
-      var unsure = !why || (v.left || []).some(function (one) { return one.reason === 'no_answer'; });
-      if (!rest) return why || 'No answer came, so those descriptions may not have saved. Press Save again in a minute.';
-      if (unsure) return others + 'may not have saved: no answer came. Press Save again in a minute.';
+      var silent = !res.status || !why, next = res.status ? 'Press Save again in a minute.' : 'Check your connection, then press Save again.';
+      if (!rest) return silent ? 'No answer came, so those descriptions may not have saved. ' + next : why;
+      if (silent || (v.left || []).some(function (one) { return one.reason === 'no_answer'; })) return others + 'may not have saved: no answer came. ' + next;
       return others + 'didn’t save. ' + (res.body.error === 'save_failed' ? 'Press Save again.' : why);
     }
     async function save() {

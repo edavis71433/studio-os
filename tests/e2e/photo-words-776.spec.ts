@@ -27,6 +27,7 @@ type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words
 type Reply = { status?: number; body: unknown } | null;
 interface Stand { drafts: Sent[]; saves: Sent[]; named: Array<string | undefined>; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
 
+const DROPPED = -1;   // the connection goes before any answer: the server may have done the work all the same
 const stand = (): Stand => ({ drafts: [], saves: [], named: [], lists: 0, filesRead: 0, onDraft: () => null, onSave: () => null, onList: () => null });
 
 /** Files, with a pretend server behind the screen: it keeps what was sent, and each test may answer its own way. */
@@ -47,7 +48,7 @@ async function files(page: Page, photos: Photo[] = SITE, over: { ai?: unknown; c
 }
 /** The screen's three requests, answered here. */
 async function server(page: Page, s: Stand, photos: Photo[], ai?: unknown): Promise<void> {
-  const answer = (route: Route, r: NonNullable<Reply>, headers = {}) => route.fulfill({ status: r.status || 200, contentType: 'application/json', headers, body: JSON.stringify(r.body) });
+  const answer = (route: Route, r: NonNullable<Reply>, headers = {}) => r.status === DROPPED ? route.abort() : route.fulfill({ status: r.status || 200, contentType: 'application/json', headers, body: JSON.stringify(r.body) });
   await page.route(/\/functions\/v1\/presence\/assets\/words$/, async (route) => {
     if (route.request().method() === 'GET') {
       s.lists++;
@@ -395,7 +396,7 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     const many = Array.from({ length: 30 }, (_, i) => photo(i + 1, `IMG_20${10 + i}`, 'file_name', 'That is the file’s name.'));
     const s = await files(page, many);
     const all = (sent: Sent) => ({ body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } });
-    s.onSave = (sent, n) => (n === 1 || n === 4 ? all(sent) : n === 2
+    s.onSave = (sent, n) => (n === 1 || n === 5 ? all(sent) : n === 4 ? { status: DROPPED, body: {} } : n === 2
       ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: (sent.items || []).map((x) => ({ id: x.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' })) } } }
       : { status: 504, body: {} });
     await open(page);
@@ -407,8 +408,10 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await press(page, 'Save 5 descriptions');
     await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Press Save again in a minute.');
     await press(page, 'Save 5 descriptions');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Check your connection, then press Save again.');
+    await press(page, 'Save 5 descriptions');
     await expect(foot(page)).toHaveText('Saved 5 descriptions. They go live the next time this site is published.');
-    expect(s.saves.map((x) => (x.items || []).length)).toEqual([25, 5, 5, 5]);
+    expect(s.saves.map((x) => (x.items || []).length)).toEqual([25, 5, 5, 5, 5]);
   });
 
   test('a list that won’t load says so and can be tried again; a site with nothing to do says that', async ({ page }) => {
@@ -459,7 +462,7 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(foot(page)).toHaveText('Those descriptions didn’t save. Nothing was changed. Press Save again.');
     await page.context().setOffline(true);
     await press(page, 'Save 4 descriptions');
-    await expect(foot(page)).toHaveText('That didn’t reach Studio OS. Check your connection and try again.');
+    await expect(foot(page)).toHaveText('No answer came, so those descriptions may not have saved. Check your connection, then press Save again.');
     await page.context().setOffline(false);
     const before = { ...read };
     await press(page, 'Save 4 descriptions');

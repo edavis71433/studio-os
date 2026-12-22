@@ -10699,7 +10699,7 @@ async function svDescribePhotos() {
   // api()'s words for a lost connection or sign-in promise to send it later; here it waits for another press
   const why = (e) => (e.offline || e.dropped ? "That didn’t reach Studio OS. Check your connection and try again." : e.noSession ? "Your sign-in ran out. Sign in again, then try that again here." : nice(e));
   window.ddsPhotoWords.open({
-    send: (method, route, body) => api(method, route, body).then((j) => ({ ok: true, status: 200, body: j }), (e) => ({ ok: false, status: e.status || 0, body: { ...e.body, message: why(e) } })),
+    send: (method, route, body) => api(method, route, body).then((j) => ({ ok: true, status: 200, body: j }), (e) => ({ ok: false, status: e.status || (e.noSession ? 401 : 0), body: { ...e.body, message: why(e) } })),
     button: back,
     onSaved: async (_n, posts) => {
       // a post's text holds its photos' words: the copy here follows, or the next edit of that post sends the old ones back
