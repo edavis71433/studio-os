@@ -67,7 +67,7 @@ const review = (id, over = {}) => ({
     { reviewer: 'Sam', rating: 4, comment: 'Good', written_at: '2026-10-01T00:00:00Z', read_at: '2026-12-12T08:00:00Z', reply: 'Thanks Sam' },
     { reviewer: 'Hidden Name', anonymous: true, rating: 5, comment: 'Great', written_at: '2026-11-01T00:00:00Z', read_at: '2026-12-12T08:00:00Z' },
   ];
-  const wall = L.wallReviews(rows, now);
+  const wall = L.wallReviews(rows, now, 'UTC');
   ok('wall: a copy older than 21 days is never shown', !wall.some((x) => x.author === 'Old Copy') && wall.length === 2);
   ok('limit: 21 days, so with Supabase\'s own backups kept 7 days no copy outlives Google\'s 30', L.GOOGLE_COPY_DAYS === 21 && L.GOOGLE_COPY_DAYS + 7 < 30);
   const withReply = (comment, state) => ({ reply: comment === null ? null : { comment, changed_at: null, state } });

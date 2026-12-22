@@ -108,6 +108,8 @@ export interface NextFacts {
   care_active?: boolean | null;
   /** the studio's day, YYYY-MM-DD: an expired proposal is one whose day has passed */
   today?: string;
+  /** this moment (ISO), from the caller: a proposal whose last moment is behind it has run out. Without it, its day decides */
+  now?: string;
 }
 
 // ── small readers ───────────────────────────────────────────────────────────
@@ -356,8 +358,9 @@ function pathStep(f: NextFacts): NextStep | null {
   }
   const sent = props.find((p) => str(p.status) === 'sent') || null;
   if (sent) {
-    const exp = dayOf(sent.expires_at);
-    if (exp && today && exp < today) {
+    // its link closes at a moment, not a day. The day was cut from it on London's clock, so one sent after 4 PM in Burbank was
+    // still "with them" here, and missing from Home, for a day after its link had closed (builder item 735)
+    if (Date.parse(str(sent.expires_at)) < Date.parse(str(f.now) || `${today}T00:00:00Z`)) {
       return make('proposal', 'todo', 'expired', 'The proposal expired before they answered.', 'Its link no longer opens. Revise it and send it again.', { label: 'Revise the proposal', act: 'revise_proposal', id: str(sent.id) || null }, ['You send the new version: they get the same link, now showing it.'], null, f);
     }
     const seen = dayOf(sent.first_viewed_at);

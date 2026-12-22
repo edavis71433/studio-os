@@ -191,13 +191,13 @@ export async function handleProspectPack(req: Request, site: SiteRow, _principal
   if (packR && !(packR as any).ok && tableMissing(packR as any)) return needsUpdate(cors);
   let pack = packR && (packR as any).ok ? rows(packR)[0] : null;
   if (pack && pack.status === 'ready' && body.rebuild) {
-    if (!(await rateAllow(`pitch_pack:${site.id}`, PACKS_PER_DAY, 86_400))) return json({ error: 'too_many', message: 'That’s plenty of packs for today. Try again tomorrow.' }, 429, cors);
+    if (!(await rateAllow(`pitch_pack:${site.id}`, PACKS_PER_DAY, 86_400, site.id))) return json({ error: 'too_many', message: 'That’s plenty of packs for today. Try again tomorrow.' }, 429, cors);
     const r = await svc(`presence_pitch_packs?id=eq.${pack.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ status: 'building', pieces: {}, built_at: null, updated_at: new Date().toISOString() }) }).catch(() => null);
     pack = r && (r as any).ok ? rows(r)[0] : null;
     if (!pack) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
   }
   if (!pack) {
-    if (!(await rateAllow(`pitch_pack:${site.id}`, PACKS_PER_DAY, 86_400))) return json({ error: 'too_many', message: 'That’s plenty of packs for today. Try again tomorrow.' }, 429, cors);
+    if (!(await rateAllow(`pitch_pack:${site.id}`, PACKS_PER_DAY, 86_400, site.id))) return json({ error: 'too_many', message: 'That’s plenty of packs for today. Try again tomorrow.' }, 429, cors);
     const ins = await svc('presence_pitch_packs', { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({ site_id: site.id, prospect_id: p.id, token: token() }) }).catch(() => null);
     if (ins && !(ins as any).ok && tableMissing(ins as any)) return needsUpdate(cors);
     pack = ins && (ins as any).ok ? rows(ins)[0] : null;
