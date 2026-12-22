@@ -42,8 +42,7 @@ for (const k of ['new_booking', 'booking_reminder', 'booking_followup', 'new_rev
 // ── the two server changes ───────────────────────────────────────────────────
 const room = read('supabase/functions/presence/routes/room.ts');
 ok('/changes names the blockers', /blocker_list:\s*st\.blockerList/.test(room) && /blockerList:\s*v\.blockers/.test(room));
-const commercial = read('supabase/functions/presence/routes/commercial.ts');
-ok('a form submit looks through the custom pages too', /select=blocks,pages/.test(commercial) && /stored\.pages\.map/.test(commercial));
+// a form submit looks through the custom pages too: tests/presence/live_forms_923_test.mjs sends one from each (builder item 923)
 
 // ── the builder ──────────────────────────────────────────────────────────────
 const page = editorSource();
