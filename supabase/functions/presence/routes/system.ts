@@ -54,7 +54,6 @@ import { choresDue } from '../ops/chore_cadence.ts';   // builder item 502: one 
 import { timingSafeEqual } from '../../_shared/hmac.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { oauthConfigured } from '../connected/auth.ts';
-import { heldKeyKind } from '../commerce/stripe.ts';
 import { CODE_NEWEST_CHANGE } from '../lib/schema_ledger.ts';
 const { runClientReminders } = lazyRoutes(() => import('../lib/client_reminders.ts'));   // builder item 336: to-dos, questionnaires and undated approvals still open after 3 and 7 days
 
@@ -509,7 +508,7 @@ export async function computeHealthCenter(counts?: HealthCounts | null, opts: { 
     failedRuns: failedRuns ?? 0,
     activeNotices: notices ?? 0,
     backupsVerified: envPresent('BACKUPS_VERIFIED'),
-    stripeKey: heldKeyKind(),   // sales item 131: restricted or full-power, from the prefix alone
+    stripeKey: await import('../commerce/stripe.ts').then((m) => m.heldKeyKind()).catch(partLost('commerce/stripe.ts')),   // sales item 131: restricted or full-power, from the prefix alone
     crashes: { lastHour: c ? c.crashes_1h : null, lastDay: c ? c.crashes_24h : null, alarmAbove: CRASH_ALARM_1H,   // builder item 416
       ...(c && c.crash_repeats_24h !== undefined ? { byRoute: c.crash_routes_24h ?? null, repeats: c.crash_repeats_24h ?? null, repeatAt: CRASH_REPEAT_ALARM_24H } : {}) },   // builder item 460
     changesNewest: c ? c.ledger_newest : null,   // builder item 420

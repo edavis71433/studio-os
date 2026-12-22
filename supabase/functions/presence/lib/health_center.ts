@@ -40,8 +40,9 @@ export interface HealthCenterInputs {
    *  null, when that file couldn't be loaded, both say they can't tell (builder item 761). */
   github?: GithubHealth | null;
   /** sales item 131: which kind of Stripe key Studio OS holds, from its prefix only
-   *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown. */
-  stripeKey?: { kind: 'restricted' | 'secret' | 'none' | 'other'; live: boolean | null };
+   *  (commerce/stripe.ts heldKeyKind). Left out, the area isn't shown; null, when that file couldn't be loaded, it
+   *  says it can't tell (builder item 761). */
+  stripeKey?: { kind: 'restricted' | 'secret' | 'none' | 'other'; live: boolean | null } | null;
   /** item 263: whether the stock photo library answers (lib/stock/health.ts). Left out, the area isn't shown. */
   stock?: { configured: boolean; answered: boolean | null; status: number; provider: string } | null;
   /** builder list item 269: the host's plan as the host tells it; item 448: with the credits used
@@ -223,7 +224,7 @@ export function summarizeHealthCenter(i: HealthCenterInputs): { overall: AreaSta
         : k.live === false ? 'This is a test key, so real payments can’t be taken.'
         : k.kind === 'secret' ? 'Studio OS holds a full-power Stripe key. Swap it for a restricted key that can do only what Studio OS needs.'
         : 'A restricted key that can do only what Studio OS needs. Check its permissions to see each one.');
-  }
+  } else if (i.stripeKey === null) add('stripe_key', 'Stripe key', 'unknown', 'Can’t tell which kind of Stripe key is set: it couldn’t be read just now.');
 
   // stock photos (item 263): a refused key used to fail every search quietly
   if (i.stock !== undefined) {

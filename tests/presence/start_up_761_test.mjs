@@ -78,6 +78,11 @@ Deno.env.get = envGet;
     else ok('…Health never asks for it, so nothing is written', noted(health).length === 0, `${noted(health)}`);
     ok('…and the run finishes, with its own chores the only failures', run.status === 200 && threwIn(run).join() === its.chores.join(), run.error || `${run.status} ${threwIn(run)}`);
   }
+  // Stripe's own file, which Health asks for one thing: which kind of key is set. /status never needs it.
+  const [status, health] = await askServer(asks.slice(0, 2), { tables, gone: ['routes/system.ts', 'commerce/stripe.ts'] });
+  ok('commerce/stripe.ts can\'t load: /status answers the same', status.status === 200 && parts(status.body.data) === parts(well[0].body.data), status.error || `${status.status} ${JSON.stringify(status.body)}`);
+  ok('…the alarm check gives the same verdict, with every card there', health.status === 200 && health.body.data.ok === well[1].body.data.ok && cards(health).join() === cards(well[1]).join(), health.error || `${health.status} ${cards(health)}`);
+  ok('…its card says it can\'t tell, and the file is written where a crash is', card(health, 'stripe_key').state === 'unknown' && /^Can’t tell which kind of Stripe key is set/.test(card(health, 'stripe_key').detail) && noted(health).join() === 'presence:Health part commerce/stripe.ts on this version', JSON.stringify([card(health, 'stripe_key'), noted(health)]));
   Deno.env.delete('RESEND_KEY');
 }
 

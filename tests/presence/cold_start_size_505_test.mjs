@@ -142,11 +142,12 @@ call('the everyday routes together', everyday, MAX_EVERYDAY_BYTES);
 // that couldn't load stopped the alarm check, /status and the whole 15-minute job. Now the alarm check asks for three of
 // them, each with a catch, and the fourth only when there is something to tell (start_up_761_test.mjs breaks them in turn).
 const WATCHES = ['ops/limits_watch.ts', 'ops/outside_copies.ts', 'ops/outside_reads.ts', 'ops/hosting_watch.ts'];
-const gates = staticClosure(ENTRY, presence('lib/gates.ts')), status = staticClosure(ENTRY, presence('routes/system.ts')), alarm = staticClosure(ENTRY, presence('routes/system.ts'), ...WATCHES.slice(0, 3).map(presence));
+const STRIPE = 'commerce/stripe.ts';   // Dec 22: 58 kB for the kind of key, which only Health's card says; the alarm check asks for it, /status doesn't
+const gates = staticClosure(ENTRY, presence('lib/gates.ts')), status = staticClosure(ENTRY, presence('routes/system.ts')), alarm = staticClosure(ENTRY, presence('routes/system.ts'), ...[...WATCHES.slice(0, 3), STRIPE].map(presence));
 call('/status, on a fresh server', status, 610_000);
 call('the alarm check, on a fresh server', alarm, 640_000);
 call('a signed-in call, before its own route', gates, 460_000);
-for (const m of WATCHES) ok(`${m} loads after routes/system.ts, so it can't stop it from loading`, exists(presence(m).href) && !status.has(presence(m).href));
+for (const m of [...WATCHES, STRIPE]) ok(`${m} loads after routes/system.ts, so it can't stop it from loading`, exists(presence(m).href) && !status.has(presence(m).href));
 ok('…and the three the alarm check asks for never bring the fourth', !alarm.has(presence(WATCHES[3]).href));
 ok('no route file loads with a signed-in call\'s gates, and only its own with the alarm check', routeFiles(gates).length === 0 && routeFiles(alarm).join() === 'routes/system.ts', `with the gates: ${routeFiles(gates).join(', ') || 'none'}; with the alarm check: ${routeFiles(alarm).join(', ')}`);
 for (const m of ['lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts', 'lib/plan_pause.ts']) ok(`neither the alarm check nor /status loads ${m}`, exists(presence(m).href) && !alarm.has(presence(m).href));
