@@ -9,18 +9,19 @@
 // system (cron) identity. Engines run under the service role and need only a
 // SiteRow, exactly as the agency bulk runner already does.
 
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the publish engine and the checks load when a site is due
 import { rateAllow } from '../lib/ratelimit.ts';   // builder item 727: each site's failure is emailed once a day
 import { svc } from '../lib/db.ts';
-import { runPipeline, takeSiteOffline, holdingPageOnItsWay } from '../routes/publish.ts';
+const { runPipeline, takeSiteOffline, holdingPageOnItsWay } = lazyRoutes(() => import('../routes/publish.ts'));
 import { reconcileOnePublish, RECONCILE_STALE_MS, type InflightPublish } from '../lib/deploy_reconcile.ts';
 import { siteZone, blocksNeedRewindow, nextWindowBoundary, windowedBlocks } from '../lib/content_window.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { runEvidence } from '../evidence/engine.ts';
-import { runJudgment } from '../judgment/engine.ts';
-import { runRecommendation } from '../recommendation/engine.ts';
-import { runMoments } from '../moments/engine.ts';
-import { runGrowthCoach } from '../coach/engine.ts';
-import { sendEmail } from '../commerce/account.ts';
+const { runEvidence } = lazyRoutes(() => import('../evidence/engine.ts'));
+const { runJudgment } = lazyRoutes(() => import('../judgment/engine.ts'));
+const { runRecommendation } = lazyRoutes(() => import('../recommendation/engine.ts'));
+const { runMoments } = lazyRoutes(() => import('../moments/engine.ts'));
+const { runGrowthCoach } = lazyRoutes(() => import('../coach/engine.ts'));
+const { sendEmail } = lazyRoutes(() => import('../commerce/account.ts'));
 import { SITE_COLS, type SiteRow } from '../lib/site.ts';
 import { checkAgainInAnHour, checkDueBefore } from '../lib/check_soon.ts';
 import { lockStop } from '../lib/publish_lock.ts';

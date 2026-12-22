@@ -50,7 +50,10 @@
 // passed the figure by 1 kB (main f39b1fe7 5.379 MB, 309 adds 2 kB). lib/broadcast.ts (47 kB, and routes/email_infra.ts with it)
 // loaded at every wake only for two text functions that lib/update_templates.ts borrows; they have a file of their own now
 // (lib/update_words.ts). 5.314 MB in 382 files. The figure stays 5.38 MB.
-const MAX_COLD_START_BYTES = 5_380_000;
+// Dec 21, builder item 761: every route group loads the first time it is asked for, so a wake reads the router and the
+// small helpers every call uses. What the everyday routes load together, the figure above until now, has its own below.
+const MAX_COLD_START_BYTES = 420_000;
+const MAX_EVERYDAY_BYTES = 5_300_000;
 const LOADED_WHEN_NEEDED = ['lib/broadcast.ts', 'lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];
@@ -71,10 +74,10 @@ const text = (u) => { try { return Deno.readTextFileSync(u); } catch { return nu
 const bytes = (s) => new TextEncoder().encode(s.replace(/\r\n/g, '\n')).length;
 const exists = (href) => { try { return Deno.statSync(new URL(href)).isFile; } catch { return false; } };
 
-/** The files loaded at every wake: index.ts and everything its static imports reach. */
-function staticClosure(entry) {
+/** The files these entries load by themselves: each one and everything its static imports reach. */
+function staticClosure(...entries) {
   const seen = new Map();   // href → bytes
-  const stack = [entry];
+  const stack = [...entries];
   while (stack.length) {
     const u = stack.pop();
     if (seen.has(u.href)) continue;
@@ -93,15 +96,21 @@ const rel = (href) => href.slice(new URL('presence/', FN).href.length);
 const biggest = [...closure].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([h, n]) => `${rel(h)} ${(n / 1000).toFixed(0)} kB`).join(', ');
 console.log(`loaded at every wake: ${closure.size} files, ${(total / 1e6).toFixed(2)} MB (the figure is ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB)`);
 
-ok('the walk reads the function (guard against an empty walk)', closure.size > 200 && closure.has(ENTRY.href) && total > 2_000_000, `${closure.size} files`);
+// The route files a day's ordinary calls ask for: the ones that loaded at every wake before item 761
+const EVERYDAY = ['agency/routes.ts', ...['analytics', 'blog', 'collect', 'commerce', 'commerce_scoped', 'commercial', 'content', 'crm', 'deleted_pages', 'email_log', 'identity', 'media', 'monitor',
+  'page_locks', 'preview', 'preview_env', 'project_comms', 'project_delivery', 'projects', 'publish', 'publish_lock', 'room', 'search', 'service_edges', 'service_intake', 'site', 'visit_source', 'workspace'].map((r) => `routes/${r}.ts`)];
+const presence = (m) => new URL(`presence/${m}`, FN);
+const size = (map) => [...map.values()].reduce((a, b) => a + b, 0);
+const everyday = staticClosure(ENTRY, presence('lib/gates.ts'), ...EVERYDAY.map(presence));
+ok('the walk reads the function (guard against an empty walk)', everyday.size > 200 && closure.has(ENTRY.href) && EVERYDAY.every((m) => exists(presence(m).href)) && size(everyday) > 2_000_000, `${everyday.size} files`);
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
 // builder item 852 (Dec 21): the store of a site's own fonts too; a site that has some needs it, or someone managing them
 for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts']) {
   const href = new URL(`presence/${m}`, FN).href;
-  ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href));
+  ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href) && !everyday.has(href));
 }
 // the three small files the always-loaded routes use, and the old names still answering
-const has = (m) => closure.has(new URL(`presence/${m}`, FN).href);
+const has = (m) => everyday.has(new URL(`presence/${m}`, FN).href);
 ok('the Customers record and the page locks load the small files, not the sales code', has('lib/connect_intent.ts') && has('lib/invoice_no.ts') && has('lib/table_missing.ts') && has('routes/crm.ts') && has('routes/page_locks.ts'));
 const { CONNECT_INTENT_TAG } = await import('../../supabase/functions/presence/lib/connect_intent.ts');
 const sales = await import('../../supabase/functions/presence/routes/sales.ts');
@@ -110,6 +119,28 @@ const est = await import('../../supabase/functions/presence/routes/estimates.ts'
 const { invoiceNo } = await import('../../supabase/functions/presence/lib/invoice_no.ts');
 const { tableMissing } = await import('../../supabase/functions/presence/lib/table_missing.ts');
 ok('the moved names still answer where they were, the same', sales.CONNECT_INTENT_TAG === CONNECT_INTENT_TAG && CONNECT_INTENT_TAG === '[[connect-on-signup]]' && docs.invoiceNo === invoiceNo && invoiceNo(42) === '#0042' && invoiceNo(0) === '' && est.tableMissing === tableMissing && tableMissing({ status: 404 }) && !tableMissing({ status: 200, json: [] }));
+
+// ── Builder item 761: each kind of call loads its own part, and no more ──────────────────
+// The Dec 13 review (reports 08 and 22): the 5-minute alarm check took 4.2 s and began on a fresh server every time,
+// which read all of the above and 2.2 MB more, 7.5 MB in 488 files, to make one database call; the 15-minute job read
+// every chore's file, due or not. A figure for each, held here. Lower one when something is won; never raise one to fit.
+const call = (name, files, max) => { const n = size(files); console.log(`${name}: ${files.size} files, ${(n / 1e6).toFixed(2)} MB (the figure is ${(max / 1e6).toFixed(2)} MB)`); ok(`${name} loads under ${(max / 1e6).toFixed(2)} MB`, n <= max, `${(n / 1e6).toFixed(2)} MB`); };
+call('the everyday routes together', everyday, MAX_EVERYDAY_BYTES);
+call('/status and the alarm check, on a fresh server', staticClosure(ENTRY, presence('routes/system.ts')), 750_000);
+call('a signed-in call, before its own route', staticClosure(ENTRY, presence('lib/gates.ts')), 750_000);
+for (const m of ['agency/routes.ts', 'routes/workspace.ts', 'routes/publish.ts', 'lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts']) ok(`neither the alarm check nor /status loads ${m}`, !staticClosure(ENTRY, presence('routes/system.ts')).has(presence(m).href));
+
+// the 15-minute job: each chore's file is asked for when the chore's turn comes, never at the top of routes/system.ts
+const SYS = text(presence('routes/system.ts'));
+const late = new Map([...SYS.matchAll(/^const \{([^}]+)\} = lazyRoutes\(\(\) => import\('([^']+)'\)\);/gm)].flatMap((m) => m[1].split(',').map((n) => [n.trim(), new URL(m[2], presence('routes/system.ts'))])));
+const steps = [...SYS.matchAll(/await step\('(\w+)', \(\) => (?:import\('([^']+)'\)|(\w+)\()/g)].map((m) => ({ name: m[1], fn: m[3], file: m[2] ? new URL(m[2], presence('routes/system.ts')) : late.get(m[3]) }));
+const light = ['limits_watch', 'outside_reads', 'customer_trash'];   // the first two share a file with the health check; the last is two sweeps, both asked for late
+const { CHORE_CADENCE } = await import('../../supabase/functions/presence/ops/chore_cadence.ts');
+ok('every chore of the job is read here (guard against an empty list)', steps.length >= 50 && Object.keys(CHORE_CADENCE).every((n) => steps.some((s) => s.name === n)), `${steps.length} chores`);
+ok('each chore loads when its turn comes', steps.every((s) => s.file || light.includes(s.name)), steps.filter((s) => !s.file && !light.includes(s.name)).map((s) => s.name).join(', '));
+const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
+call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_000_000);
+call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_000_000);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n════ COLD START SIZE, ITEM 505: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

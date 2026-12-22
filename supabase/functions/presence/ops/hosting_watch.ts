@@ -16,12 +16,13 @@
 // The rules are pure and tested (tests/presence/bad_days_526_test.mjs).
 import { dueAgain } from './chore_cadence.ts';   // builder item 751
 import { svc } from '../lib/db.ts';
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the email code loads when there is something to tell (the alarm check reads this file)
 import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { readHostCredits, hostLevel, hostPace, hostPaceWords, type HostCredits, type HostLevel } from '../lib/host_credits.ts';
 import { netlifyConfigured } from '../lib/netlify.ts';
 import { runawayWords, type TrafficWeek } from '../lib/health_center.ts';
-import { sendEmail } from '../commerce/account.ts';
-import { emailOperator } from '../lib/service_bridge.ts';
+const { sendEmail } = lazyRoutes(() => import('../commerce/account.ts'));
+const { emailOperator } = lazyRoutes(() => import('../lib/service_bridge.ts'));
 
 /** How often the credits are looked at. */
 export const HOSTING_WATCH_EVERY_MS = 6 * 3600_000;

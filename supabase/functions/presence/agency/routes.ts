@@ -4,6 +4,8 @@
 // per-site engines / read EXISTING rows. Nothing here has a power that a
 // single-site route lacks; nothing bypasses client ownership (drafts and
 // plans still wait on the client; publishing runs the one frozen pipeline).
+import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   // builder item 761: the router forgets them without loading this file
+export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages, svcCount } from '../lib/db.ts';
@@ -205,7 +207,6 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
 // within GATHER_SHARE_MS share one gather. The result is only ever read, never
 // changed; any agency write forgets it, and a failed gather isn't kept.
 export const GATHER_SHARE_MS = 2_000;
-const gathers = new Map<string, { at: number; p: Promise<PortfolioInput> }>();
 export function sharedGather(agencyId: string, nowIso: string): Promise<PortfolioInput> {
   const hit = gathers.get(agencyId);
   if (hit && Date.now() - hit.at < GATHER_SHARE_MS) return hit.p;
@@ -214,10 +215,6 @@ export function sharedGather(agencyId: string, nowIso: string): Promise<Portfoli
   p.catch(() => { if (gathers.get(agencyId)?.p === p) gathers.delete(agencyId); });
   return p;
 }
-/** The Nov 30 speed test: every kept Needs-you run and shared gather in this worker, forgotten
- *  after any write it answers (index.ts), whoever made it: the list reads many tables, and a
- *  visitor's enquiry or a client's publish changes it as surely as the studio's own writes do. */
-export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); needsTotals.clear(); }   // Dec 21: the kept count too, or the bell counted a site moved to the Trash for up to 30 minutes
 /** Forget what this agency's reads are sharing — after any write. */
 export function forgetAgencyReads(agencyId: string): void {
   gathers.delete(agencyId);
@@ -1380,25 +1377,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 // kept run (forgetKeptNeeds, from index.ts): a change made here shows at once, one made through
 // another worker or by the clock within the minute, and a page that just changed something asks
 // with ?fresh=1. What the list says is unchanged; only how often it is worked out.
-export const NEEDS_TOTAL_TTL_MS = 60_000;
-export const NEEDS_TOTAL_KEEP_MS = 30 * 60_000;
 export const NEEDS_SHARE_MS = 2_000;
 export const NEEDS_KEEP_MS = 60_000;
-const needsTotals = new Map<string, { at: number; total: number }>();
-const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
-/** Builder 783c: a kept total is per studio and per reach, so the badge never counts rows a teammate's role
- *  doesn't see (a Designer's Home has no money or deal rows). Builder 806 (round ten): and per reader, since the
- *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
-const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
-/** The kept total for a page boot — never computed here. Null when none is kept. */
-/** The count kept for the next page boot, as the route keeps it after each run (a seam for tests/presence/home_trash_nag_test.mjs). */
-export function keepNeedsTotal(agencyId: string, role: AgencyRole | string | null | undefined, reader: string, total: number): void { needsTotals.set(needsKey(agencyId, role, reader), { at: Date.now(), total: Number(total) || 0 }); }
-export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
-  const hit = needsTotals.get(needsKey(agencyId, role, reader));
-  if (!hit) return null;
-  const age = Date.now() - hit.at;
-  return age > NEEDS_TOTAL_KEEP_MS ? null : { total: hit.total, fresh: age < NEEDS_TOTAL_TTL_MS };
-}
 /** Builder 812 (round ten): the studio's open invoices that never went out: no pay link, no first-sent day, no
  *  earlier link (lib/money_state.ts invoiceNotSent decides; the filter only narrows the read). Oldest first, 200 at
  *  most: past that the list is long enough to say so another way. Null when it can't be read, so the list says it

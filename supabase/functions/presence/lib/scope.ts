@@ -9,9 +9,10 @@
 // (my_presence_site_ids admits only the owner), so a scope that passes here reads
 // and writes site content through siteDb (lib/db.ts): service role, pinned to this site.
 import { svc } from './db.ts';
+import { lazyRoutes } from './lazy.ts';   // builder item 761
 import { studioMember, agencySiteIds, isActiveClient, can } from '../agency/auth.ts';
 import { afterResponseOrNow } from './after_response.ts';
-import { sendEmail } from '../commerce/account.ts';
+const { sendEmail } = lazyRoutes(() => import('../commerce/account.ts'));
 import { SITE_COLS, type SiteRow } from './site.ts';
 import { UUID_RE } from './uuid.ts';
 import type { SiteRole } from './site_roles.ts';

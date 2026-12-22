@@ -17,78 +17,73 @@
 //      the member write gate (lib/site_roles.ts), then the Monitor and edition feature gates
 //   8. exact method + path routes, else 404
 //
-// The route groups most requests never reach load on first use (lib/lazy.ts):
-// a cold start evaluates the boundary and the everyday routes, not every file.
+// Every route group loads on first use (lib/lazy.ts; builder item 761): a wake reads this file and the small
+// helpers every call uses, so /status, the 5-minute alarm check and a visitor's call never wait for the studio's
+// routes. The gates of steps 6 and 7 load together, for the first call that passes them (lib/gates.ts).
+// Add a route file with lazyRoutes, never `import { … } from './routes/…'`: tests/presence/cold_start_size_505_test.mjs.
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { noteCall } from './lib/usage_meters.ts';   // builder item 551
 import { corsFor, visitorCors } from '../_shared/cors.ts';
-import { VISITOR_ROUTE } from './lib/site_send.ts';
+import { VISITOR_ROUTE } from './lib/visitor_route.ts';
 import { json } from '../_shared/http.ts';
 import { BUILD } from './lib/build_stamp.ts';   // builder item 564: the version a crash happened on
 import { noteDraftBefore, withDraftVersion } from './lib/optimistic_lock.ts';
 import { noStoreIfSignedIn } from './lib/no_store.ts';
-import { hostIp } from './lib/host_ip.ts';
 import { resolvePrincipal } from '../_shared/auth.ts';
 import type { SiteRow } from './lib/site.ts';
-import { resolveSeat } from './lib/who_asks.ts';   // builder item 401
 import { lazyRoutes } from './lib/lazy.ts';
 import { siteDb, isReadFailed } from './lib/db.ts';
-import { checkEntitlement, seedEntitlement } from './middleware/entitlement.ts';
-import { featureForRoute, requireFeature, loadEdition } from './middleware/feature.ts';
-import { loadPlan, draftingDenial } from './commerce/enforce.ts';
-import { handleGetSite, handleTemplatesList, handlePutTemplate } from './routes/site.ts';
-import { handleSearchHealth, handleRedirectsList, handleRedirectCreate, handleRedirectSuggest, handleRedirectDelete } from './routes/search.ts';
-import { handleGetIdentity, handlePutIdentity } from './routes/identity.ts';
-import { handlePreview, handlePreviewSection } from './routes/preview.ts';
-import { handlePreviewStatus, handlePreviewPublish, handlePreviewPromote, handlePreviewSettings, handlePublicPreview, handlePublicPreviewOpen, handleSignedPreview, handlePreviewShareLink } from './routes/preview_env.ts';
+const { handleGetSite, handleTemplatesList, handlePutTemplate } = lazyRoutes(() => import('./routes/site.ts'));
+const { handleSearchHealth, handleRedirectsList, handleRedirectCreate, handleRedirectSuggest, handleRedirectDelete } = lazyRoutes(() => import('./routes/search.ts'));
+const { handleGetIdentity, handlePutIdentity } = lazyRoutes(() => import('./routes/identity.ts'));
+const { handlePreview, handlePreviewSection } = lazyRoutes(() => import('./routes/preview.ts'));
+const { handlePreviewStatus, handlePreviewPublish, handlePreviewPromote, handlePreviewSettings, handlePublicPreview, handlePublicPreviewOpen, handleSignedPreview, handlePreviewShareLink } = lazyRoutes(() => import('./routes/preview_env.ts'));
 const { handleDealTasksList, handleDealTaskCreate, handleDealTaskUpdate, handleSalesDeleted, handleSalesRestoreDeal, handlePeopleCheck } = lazyRoutes(() => import('./routes/sales.ts'));
 const { handleSalesSummary, handleSalesMyTasks, handleSalesReports, handleSalesViews, handleSalesStages, handleSalesReceivables, handleSalesContacts, handleSalesContact, handleSalesContactRestore, handleSalesContactFields, handleSalesDeals, handleSalesDeal, handleSalesDealStage, handleSalesDealActivity, handleSalesProposalCreate, handleSalesProposalSend, handleSalesDealSend, handleSalesProposalRevise, handleSalesProposalDecide, handleSalesProposalDelete, handleSalesContractCreate, handleSalesContractSend, handleSalesContractSign, handleSalesContractDelete, handleSalesContractWithdraw, handleSalesProposalEdit, handleSalesConvert, handleSalesResendInvite, handleSalesAddCustomer, handleSalesInvoice, handleSalesSchedule, handleSalesInvoiceSend, handleSalesInvoiceVoid, handleSalesRetainer, handleSalesRetainerCancel, handleSalesContractTerm, handleSalesTemplates, handleSalesTemplateDelete, handleSalesServices, handleSalesPublicView, handleSalesDocument, handleSalesDocumentLink } = lazyRoutes(() => import('./routes/sales.ts'));
-import { handleProjects, handleProject, handleProjectReport, handleProjectsProgress, handleProjectStatus, handleTasksCreate, handleTask, handleProjectChecklist, handleMilestonesCreate, handleMilestone, handleProjectTemplates } from './routes/projects.ts';
-import { handleDeliverableUploadUrl, handleDeliverablesCreate, handleDeliverable, handleDeliverableDownload, handleApprovalsCreate, handleApprovalDecide } from './routes/project_delivery.ts';
-import { handleMessages, handleNotifications, handleNotificationsRead, handleProjectClientMessages, handleThreadRead } from './routes/project_comms.ts';
-import { handleProjectSurveys, handleSurvey, handleSurveyRespond, handleSupport, handleSupportOne, handleSupportMessage } from './routes/service_intake.ts';
+const { handleProjects, handleProject, handleProjectReport, handleProjectsProgress, handleProjectStatus, handleTasksCreate, handleTask, handleProjectChecklist, handleMilestonesCreate, handleMilestone, handleProjectTemplates } = lazyRoutes(() => import('./routes/projects.ts'));
+const { handleDeliverableUploadUrl, handleDeliverablesCreate, handleDeliverable, handleDeliverableDownload, handleApprovalsCreate, handleApprovalDecide } = lazyRoutes(() => import('./routes/project_delivery.ts'));
+const { handleMessages, handleNotifications, handleNotificationsRead, handleProjectClientMessages, handleThreadRead } = lazyRoutes(() => import('./routes/project_comms.ts'));
+const { handleProjectSurveys, handleSurvey, handleSurveyRespond, handleSupport, handleSupportOne, handleSupportMessage } = lazyRoutes(() => import('./routes/service_intake.ts'));
 const { handleClientProjects, handleClientProject, handleClientReport, handleClientMessages, handleClientDeliverableDownload, handleClientApprovalDecide, handleClientSurvey, handleClientSurveyRespond, handleClientNotifications, handleClientNotificationsRead, handleClientSupport, handleClientSupportOne, handleClientSupportMessage, handleClientBilling, handleClientDocuments, handleClientBook, handleClientTaskDone, handleClientUploadUrl, handleClientUploadCreate, handleClientServices, handleClientWebsiteStats, handleClientWebsiteThumb, handleStudioCustomers } = lazyRoutes(() => import('./routes/client_delivery.ts'));
-import { handleSavedReplies, handleFaqAdmin, handleClientFaq } from './routes/service_edges.ts';
-import { handlePublish, handleRestore, handlePublishHistory, handleVersionStar, handleVersionLabel, handleCompareVersions, handleTimewarp, handleCheckpointList, handleCheckpointSave, handleCheckpointRestore, handleCheckpointDelete, handleTakeOffline, handleBackOnline, handleSitePassword, handleComingSoon, handleComingSoonRead } from './routes/publish.ts';
+const { handleSavedReplies, handleFaqAdmin, handleClientFaq } = lazyRoutes(() => import('./routes/service_edges.ts'));
+const { handlePublish, handleRestore, handlePublishHistory, handleVersionStar, handleVersionLabel, handleCompareVersions, handleTimewarp, handleCheckpointList, handleCheckpointSave, handleCheckpointRestore, handleCheckpointDelete, handleTakeOffline, handleBackOnline, handleSitePassword, handleComingSoon, handleComingSoonRead } = lazyRoutes(() => import('./routes/publish.ts'));
 const { handleLaunchList, handleLaunchCreate, handleLaunchGet, handleLaunchRecapture, handleLaunchDecide, handleLaunchSchedule, handleLaunchPromote, handleLaunchRollback, handleLaunchCancel } = lazyRoutes(() => import('./routes/launches.ts'));
-import { handleMediaUpload, handleMediaUpdate, handleMediaDelete } from './routes/media.ts';
+const { handleMediaUpload, handleMediaUpdate, handleMediaDelete } = lazyRoutes(() => import('./routes/media.ts'));
 // Round eight (Dec 13): Files and photos load on first use, not at every wake (report 08 measured 88 kB)
 const { handleAssetsList, handleAssetsCollections, handleAssetsHealth, handleAssetsBulk, handleAssetsMatch, handleAssetsFolderMove, handleAssetUpdate, handleAssetStatus, handleAssetDelete, handleAssetDetail, handleAssetDownload, handleAssetReplace, handleAssetRollback, handleAssetDuplicate, handleAssetSuggest, handleAssetSocial, handleAssetCards, handleAssetRemoveBackground, handleAssetCutout, handleCutoutJob, handleAssetsTrash, handleAssetPutBack, handleAssetDeleteForGood } = lazyRoutes(() => import('./routes/assets.ts'));
 const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualGet, handleVisualVary, handleVisualEdit, handleVisualDecide } = lazyRoutes(() => import('./routes/visual.ts'));
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
-import { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs, SPECS } from './routes/content.ts';
-import { handlePostPublish, handlePostUnpublish, handlePostEmailDraft } from './routes/blog.ts';
-import { handleDeletedPages, handleDeletedPageRestore } from './routes/deleted_pages.ts';
-import { handlePageLockCreate, handlePageLockList } from './routes/page_locks.ts';
-import { handleHealth, handleChanges, handleContentTree, handleRestoreToDraft, handleMediaList } from './routes/room.ts';
-import { handlePublishLockGet, handlePublishLockPut } from './routes/publish_lock.ts';
+const { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs } = lazyRoutes(() => import('./routes/content.ts'));
+const { handlePostPublish, handlePostUnpublish, handlePostEmailDraft } = lazyRoutes(() => import('./routes/blog.ts'));
+const { handleDeletedPages, handleDeletedPageRestore } = lazyRoutes(() => import('./routes/deleted_pages.ts'));
+const { handlePageLockCreate, handlePageLockList } = lazyRoutes(() => import('./routes/page_locks.ts'));
+const { handleHealth, handleChanges, handleContentTree, handleRestoreToDraft, handleMediaList } = lazyRoutes(() => import('./routes/room.ts'));
+const { handlePublishLockGet, handlePublishLockPut } = lazyRoutes(() => import('./routes/publish_lock.ts'));
 const { handleWebsiteTimeline } = lazyRoutes(() => import('./routes/timeline.ts'));
 const { handleChangeLog, handleWentLive } = lazyRoutes(() => import('./routes/change_log.ts'));   // builder list item 215: Changes
 const { handleWebsiteHealth, handleWebsiteHealthPdf } = lazyRoutes(() => import('./routes/health_page.ts'));
 const { handleBusinessInsights } = lazyRoutes(() => import('./routes/insights_page.ts'));
 const { handleMomentsList, handleMomentDismiss } = lazyRoutes(() => import('./routes/moments.ts'));
-import { handlePortalContext, handlePortalPreviewContext, handlePortalFeed, handleMembersList, handleMemberAdd, handleMemberRevoke, handleMemberRole, handleSharesList, handleShareSet, reviewerAllowed, memberWriteGate } from './routes/workspace.ts';
+const { handlePortalContext, handlePortalPreviewContext, handlePortalFeed, handleMembersList, handleMemberAdd, handleMemberRevoke, handleMemberRole, handleSharesList, handleShareSet } = lazyRoutes(() => import('./routes/workspace.ts'));
 const { handleDevFiles, handleDevCustomizationGet, handleDevCustomizationPut, handleBrandKitGet, handleBrandKitPut, handleBrandKitApply } = lazyRoutes(() => import('./routes/dev.ts'));
 const { handleStockSearch, handleStockImport } = lazyRoutes(() => import('./routes/stock.ts'));
 const { handleContentLibraryList, handleContentLibrarySave, handleContentLibraryUpdate, handleContentLibraryDelete } = lazyRoutes(() => import('./routes/content_library.ts'));
 const { handleReadyPages, handlePageFromSaved } = lazyRoutes(() => import('./routes/saved_pages.ts'));   // builder list item 216: Add a page
-import { handleCrmRecord, handleCrmMessages, handleCrmActivity, handleCrmSearch, handleCrmProfile, handleCrmTimeline, handleCrmNotesList, handleCrmNoteAdd, handleCrmNoteDelete, handleCrmNotePin } from './routes/crm.ts';
+const { handleCrmRecord, handleCrmMessages, handleCrmActivity, handleCrmSearch, handleCrmProfile, handleCrmTimeline, handleCrmNotesList, handleCrmNoteAdd, handleCrmNoteDelete, handleCrmNotePin } = lazyRoutes(() => import('./routes/crm.ts'));
 const { handleEmailSending } = lazyRoutes(() => import('./routes/email_sending.ts'));
 const { handleSalesExport } = lazyRoutes(() => import('./routes/sales_export.ts'));   // sales review item 69: Download my data
 const { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEstimateDelete, handleEstimateToProposal, handleEstimateToInvoice, handleEstimateEdit, handleEstimateRevise } = lazyRoutes(() => import('./routes/estimates.ts'));   // sales review item 47
 const { handleRecurringStart, handleRecurringChange, handleRecurringAction } = lazyRoutes(() => import('./routes/recurring_invoices.ts'));   // sales review item 47
 const { handleInvoicePayment, handleInvoicePaymentUndo } = lazyRoutes(() => import('./routes/invoice_payments.ts'));   // sales review item 77
-import { handleEmailLogAddress } from './routes/email_log.ts';   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
+const { handleEmailLogAddress } = lazyRoutes(() => import('./routes/email_log.ts'));   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
 const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
-import { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } from './routes/commercial.ts';
+const { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } = lazyRoutes(() => import('./routes/commercial.ts'));
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleOfferingBooking, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
 const { handleStripeGet, handleStripeConnect, handleStripeRefresh, handleStripeDisconnect } = lazyRoutes(() => import('./routes/booking_stripe.ts'));   // builder item 312: a business's own Stripe, for deposits
 const { handleReviewPage, handleReviewSubmit, handleReviewsList, handleReviewApprove, handleReviewHide, handleReviewReply, handleReviewRequest, handleReviewGoogleLink } = lazyRoutes(() => import('./routes/reviews.ts'));
 const { handleGoogleReviewsList, handleGoogleReviewShow, handleGoogleReviewReply, handleGoogleReviewsPublic } = lazyRoutes(() => import('./routes/google_reviews.ts'));   // builder items 545 and 378
 const { handleCommentsList, handleCommentCreate, handleCommentResolve, handleCommentDelete, handleTokenSections, handleTokenComment } = lazyRoutes(() => import('./routes/comments.ts'));
-import { resolveSiteRoleCached, seedSiteRole } from './lib/workspace.ts';
-import { clientHoldStop } from './lib/studio_holds.ts';   // builder items 387 and 438
 import { designerAllowed, developerAllowed, websiteOnly } from './lib/site_roles.ts';
 const { handleConciergeAsk } = lazyRoutes(() => import('./routes/concierge.ts'));
 const { handleHelpAsk } = lazyRoutes(() => import('./routes/help.ts'));
@@ -97,22 +92,22 @@ const { handleEditorImprove } = lazyRoutes(() => import('./routes/editor.ts'));
 const { handleReviewRun, handleReviewList, handleReviewGet, handleReviewDismiss } = lazyRoutes(() => import('./routes/review.ts'));
 const { handleBrandProfileGet, handleBrandProfilePut, handleBrandReviewRun, handleBrandReportList, handleBrandReportGet, handleBrandReportDismiss } = lazyRoutes(() => import('./routes/brand.ts'));
 const { handleCoachRun, handleCoachList, handleCoachDecide, handleCoachHealth, handleCoachJourney } = lazyRoutes(() => import('./routes/coach.ts'));
-import { handleAnalyticsPortfolio, handleAnalyticsDashboard } from './routes/analytics.ts';
-import { handleCollect } from './routes/collect.ts';
+const { handleAnalyticsPortfolio, handleAnalyticsDashboard } = lazyRoutes(() => import('./routes/analytics.ts'));
+const { handleCollect } = lazyRoutes(() => import('./routes/collect.ts'));
 import { editorTab } from './lib/provenance.ts';   // review Dec 13 (01 #7): the editor tab's name
-import { noteVisitSource } from './routes/visit_source.ts';
 import { runAfterResponse } from './lib/after_response.ts';
 const { handleKnowledgeImport, handleKnowledgeList, handleKnowledgeDelete } = lazyRoutes(() => import('./routes/knowledge.ts'));
-import { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMonitorDisconnect } from './routes/monitor.ts';
+const { handleMonitorGet, handleMonitorConnect, handleMonitorVerify, handleMonitorDisconnect } = lazyRoutes(() => import('./routes/monitor.ts'));
 const { handleFoundationsGet, handleFoundationsPrepare, handleFoundationsPlans, handleFoundationsDecide, handleFoundationsPlanDone } = lazyRoutes(() => import('./routes/foundations.ts'));
 const { handleExport, handleLaunch } = lazyRoutes(() => import('./routes/services.ts'));
 const { handleOldPagesList, handleOldPagesRead, handleOldPagesCheck, handleMissedAddresses, handleMove, handleMoveMark } = lazyRoutes(() => import('./routes/old_addresses.ts'));   // builder items 522 and 524
 const { handleImportPlan, handleImportBring } = lazyRoutes(() => import('./routes/site_import.ts'));   // builder item 535
 const { handleHostReads } = lazyRoutes(() => import('./routes/host_reads.ts'));   // builder item 374: who reads the site, from the host's own counts
 import { resolveAgencyMember, studioWant, studioMember } from './agency/auth.ts';   // builder 784a
-import { handleAgency, forgetKeptNeeds } from './agency/routes.ts';
-import { handleCommerce, isPublicCommerceRoute } from './routes/commerce.ts';
-import { handleScopedCommerce } from './routes/commerce_scoped.ts';
+import { forgetKeptNeeds } from './agency/kept_needs.ts';
+const { handleAgency } = lazyRoutes(() => import('./agency/routes.ts'));
+const { handleCommerce } = lazyRoutes(() => import('./routes/commerce.ts'));
+const { handleScopedCommerce } = lazyRoutes(() => import('./routes/commerce_scoped.ts'));
 const { handleSystem, handleStatus } = lazyRoutes(() => import('./routes/system.ts'));
 const { handleVisibility, handleVisibilityCheck } = lazyRoutes(() => import('./routes/visibility.ts'));
 const { handleFollowGet, handleFollowPut, handleLlmsDraft, handlePhrasesGet, handlePhrasesPut } = lazyRoutes(() => import('./routes/search_tab.ts'));
@@ -249,7 +244,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //    other scoped request, then to handleScopedCommerce. A denied scope is
   //    refused at that gate and never falls back to the caller's own site.
   if (route === '/commerce' || route.startsWith('/commerce/')) {
-    if (!req.headers.get('x-dds-scope-site') || isPublicCommerceRoute(route, method)) {
+    if (!req.headers.get('x-dds-scope-site') || (await import('./routes/commerce.ts')).isPublicCommerceRoute(route, method)) {
       return handleCommerce(req, route, method, principal, cors);
     }
   }
@@ -260,7 +255,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   {
     const m = route.match(/^\/forms\/([0-9a-f-]{36})\/submit$/);
     // item 89: once the visitor has their answer, the enquiry notes where their visit began
-    if (m && method === 'POST') { const sentAt = Date.now(), res = await handleFormSubmit(req, m[1], cors); runAfterResponse(noteVisitSource(req, m[1], sentAt).catch(() => false)); return res; }
+    if (m && method === 'POST') { const sentAt = Date.now(), res = await handleFormSubmit(req, m[1], cors); const visit = await import('./routes/visit_source.ts').catch(() => null); if (visit) runAfterResponse(visit.noteVisitSource(req, m[1], sentAt).catch(() => false)); return res; }
     // item 140: the time ticket a site's page sends with a form or a booking
     const t = route.match(/^\/(?:forms|book)\/([0-9a-f-]{36})\/ticket$/);
     if (t && method === 'GET') return handleSendTicket(req, t[1], cors);
@@ -552,6 +547,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (tm && method === 'POST') return handleTransferAnswer(req, tm[1], tm[2] as 'agree' | 'accept' | 'decline', principal, cors);
     return json({ error: 'not_found', message: 'No such page.' }, 404, cors);
   }
+
+  // builder item 761: the real functions, not stand-ins, since several answer at once (a stand-in's promise is always true)
+  const { hostIp, resolveSeat, checkEntitlement, seedEntitlement, featureForRoute, requireFeature, loadEdition, loadPlan, draftingDenial, resolveSiteRoleCached, seedSiteRole, clientHoldStop, reviewerAllowed, memberWriteGate } = await import('./lib/gates.ts');
 
   // 3. resolve the caller's seat: their own site (RLS), a studio's scope (SC-1: the
   //    x-dds-scope-site header is a REQUEST, re-validated against agency authorization,
@@ -1726,7 +1724,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   }
   {
     const m = route.match(/^\/(offerings|testimonials|faqs|posts)(?:\/([0-9a-f-]{36}))?$/);
-    if (m && m[1] in SPECS) { const r = await handleCollection(req, db, site, principal, m[1], m[2] ?? null, cors); if (r) return r; }
+    if (m && m[1] in (await import('./routes/content.ts')).SPECS) { const r = await handleCollection(req, db, site, principal, m[1], m[2] ?? null, cors); if (r) return r; }
   }
 
   return json({ error: 'not_found', message: `No route for ${method} ${route}.` }, 404, cors);

@@ -9,37 +9,41 @@
 import { json } from '../../_shared/http.ts';
 import { svc, svcAll, svcCount, tickMemoBegin, tickMemoEnd } from '../lib/db.ts';
 import { BUILD } from '../lib/build_stamp.ts';   // builder item 564: the version running now
-import { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuckPublishes, reapStaleRuns, runWindowExpiries } from '../ops/scheduler.ts';
-import { runUptimeHeartbeat } from '../monitor/heartbeat.ts';
-import { runGscSync } from '../ops/gsc_sync.ts';
+import { lazyRoutes } from '../lib/lazy.ts';
+// Builder item 761: a chore's file loads when the chore's turn comes, so the 5-minute alarm check and /status, in this
+// same file, never load one, and a chore whose file can't load is that chore's own failure (runChore, item 727). Bring
+// a new chore in with lazyRoutes or import() inside its step. What the health answers use stays imported, and small.
+const { runOperationsCycle, retryFailedRuns, runDuePublishes, runReconcileStuckPublishes, reapStaleRuns, runWindowExpiries } = lazyRoutes(() => import('../ops/scheduler.ts'));
+const { runUptimeHeartbeat } = lazyRoutes(() => import('../monitor/heartbeat.ts'));
+const { runGscSync } = lazyRoutes(() => import('../ops/gsc_sync.ts'));
 import { netlifyConfigured } from '../lib/netlify.ts';
 import { HOST_COUNT_WAIT_MS } from '../lib/host_credits.ts';   // builder item 448: the credits used, counted at the host (item 501: read in ops/outside_reads.ts)
-import { runGa4Sync } from '../ops/ga4_sync.ts';
-import { runRetentionSweep } from '../ops/retention.ts';
-import { reapMedia } from '../lib/media_gc.ts';
-import { reapSnapshots } from '../lib/snapshot_gc.ts';
-import { runRecurringInvoices } from './recurring_invoices.ts';   // sales review item 47: a fresh invoice on a schedule
-import { runTrafficSpikes } from '../ops/traffic_spikes.ts';
-import { runHostingWatch, runTrafficWeek } from '../ops/hosting_watch.ts';   // builder item 526: the credits watch and the weekly traffic read
+const { runGa4Sync } = lazyRoutes(() => import('../ops/ga4_sync.ts'));
+const { runRetentionSweep } = lazyRoutes(() => import('../ops/retention.ts'));
+const { reapMedia } = lazyRoutes(() => import('../lib/media_gc.ts'));
+const { reapSnapshots } = lazyRoutes(() => import('../lib/snapshot_gc.ts'));
+const { runRecurringInvoices } = lazyRoutes(() => import('./recurring_invoices.ts'));   // sales review item 47: a fresh invoice on a schedule
+const { runTrafficSpikes } = lazyRoutes(() => import('../ops/traffic_spikes.ts'));
+const { runHostingWatch, runTrafficWeek } = lazyRoutes(() => import('../ops/hosting_watch.ts'));   // builder item 526: the credits watch and the weekly traffic read
 import { runLimitsWatch, readHealthReadings } from '../ops/limits_watch.ts';   // builder item 551: the email and database limits, watched and read for Health
-import { runLeavingWatch } from '../ops/client_leaving.ts';   // builder item 534: the daily watch over clients who are leaving
+const { runLeavingWatch } = lazyRoutes(() => import('../ops/client_leaving.ts'));   // builder item 534: the daily watch over clients who are leaving
 import { TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
-import { runEmailOutbox } from '../lib/email_outbox.ts';
-import { runUploadChecks } from '../lib/upload_check.ts';
-import { runMonthlyReports } from '../ops/monthly_report.ts';
-import { runAiChecks } from '../ops/ai_checks.ts';
-import { runSpeedScores } from '../ops/speed_scores.ts';   // builder item 380: Google's speed test, weekly and after a publish
-import { runGoogleReviewsRefresh } from '../ops/google_reviews.ts';   // builder item 545: the ticked Google reviews, read again daily
-import { runRankGridScans } from '../ops/rank_grid_scans.ts';
-import { runSiteTrashPurge } from '../ops/site_trash.ts';
-import { runCustomerTrashSweep } from '../ops/customer_trash.ts';
-import { runFileTrashPurge } from '../ops/file_trash.ts';
-import { runDuePosts } from '../ops/scheduled_posts.ts';
-import { runLifecycleSweep, runWeeklyDigest, runDomainWatch, runLeadFollowups, runDealFollowups, runRenewalReminders, runInvoiceReminders, runRetainerRenewalNotes, runSalesDocReminders, runReviewRequests, runProspectNurture, runSupportAging, runAgreementRenewalReminders, runBookingReminders, runBookingFollowups, runEmailAuthNudges, runApexDriftWatch, runApprovalReminders } from '../commerce/lifecycle.ts';
-import { runScheduledBroadcasts } from '../lib/broadcast.ts';
-import { runDeletionSweep } from '../commerce/deletion.ts';
-import { runBillingReconcile } from '../commerce/entitlement_sync.ts';
-import { runStripeCheck } from '../commerce/stripe_check.ts';   // sales item 130: the daily check against Stripe
+const { runEmailOutbox } = lazyRoutes(() => import('../lib/email_outbox.ts'));
+const { runUploadChecks } = lazyRoutes(() => import('../lib/upload_check.ts'));
+const { runMonthlyReports } = lazyRoutes(() => import('../ops/monthly_report.ts'));
+const { runAiChecks } = lazyRoutes(() => import('../ops/ai_checks.ts'));
+const { runSpeedScores } = lazyRoutes(() => import('../ops/speed_scores.ts'));   // builder item 380: Google's speed test, weekly and after a publish
+const { runGoogleReviewsRefresh } = lazyRoutes(() => import('../ops/google_reviews.ts'));   // builder item 545: the ticked Google reviews, read again daily
+const { runRankGridScans } = lazyRoutes(() => import('../ops/rank_grid_scans.ts'));
+const { runSiteTrashPurge } = lazyRoutes(() => import('../ops/site_trash.ts'));
+const { runCustomerTrashSweep } = lazyRoutes(() => import('../ops/customer_trash.ts'));
+const { runFileTrashPurge } = lazyRoutes(() => import('../ops/file_trash.ts'));
+const { runDuePosts } = lazyRoutes(() => import('../ops/scheduled_posts.ts'));
+const { runLifecycleSweep, runWeeklyDigest, runDomainWatch, runLeadFollowups, runDealFollowups, runRenewalReminders, runInvoiceReminders, runRetainerRenewalNotes, runSalesDocReminders, runReviewRequests, runProspectNurture, runSupportAging, runAgreementRenewalReminders, runBookingReminders, runBookingFollowups, runEmailAuthNudges, runApexDriftWatch, runApprovalReminders } = lazyRoutes(() => import('../commerce/lifecycle.ts'));
+const { runScheduledBroadcasts } = lazyRoutes(() => import('../lib/broadcast.ts'));
+const { runDeletionSweep } = lazyRoutes(() => import('../commerce/deletion.ts'));
+const { runBillingReconcile } = lazyRoutes(() => import('../commerce/entitlement_sync.ts'));
+const { runStripeCheck } = lazyRoutes(() => import('../commerce/stripe_check.ts'));   // sales item 130: the daily check against Stripe
 import { summarizeHealthCenter } from '../lib/health_center.ts';
 import { githubHealth, keptGithub, runOutsideChore } from '../ops/outside_copies.ts';   // builder item 754: the daily outside copy and the nightly full run
 import { outsideForCheck, outsideConfigured, readOutsideNow } from '../ops/outside_reads.ts';   // builder item 501: the host's and the photo library's answers, kept a day
@@ -49,7 +53,7 @@ import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { oauthConfigured } from '../connected/auth.ts';
 import { heldKeyKind } from '../commerce/stripe.ts';
 import { CODE_NEWEST_CHANGE } from '../lib/schema_ledger.ts';
-import { runClientReminders } from '../lib/client_reminders.ts';   // builder item 336: to-dos, questionnaires and undated approvals still open after 3 and 7 days
+const { runClientReminders } = lazyRoutes(() => import('../lib/client_reminders.ts'));   // builder item 336: to-dos, questionnaires and undated approvals still open after 3 and 7 days
 
 const SCHEDULER_SECRET = Deno.env.get('SCHEDULER_SECRET') || '';
 

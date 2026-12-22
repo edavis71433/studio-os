@@ -15,10 +15,11 @@
 // to scheduled, so a later tick sends them, and a site whose publish failed in the last hour waits out
 // that hour first (one try an hour, never a deploy every quarter hour).
 import { svc } from '../lib/db.ts';
+import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the publish engine loads when a post is due
 import { SITE_COLS, type SiteRow } from '../lib/site.ts';
 import { liveStateOf, publishPostsOnly } from '../lib/post_publish.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { runPipeline } from '../routes/publish.ts';
+const { runPipeline } = lazyRoutes(() => import('../routes/publish.ts'));
 import { schedulerPrincipal } from '../lib/actor_kind.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
