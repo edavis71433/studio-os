@@ -226,8 +226,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   // crm.html: 7 since round ten (builder item 807): Check and send's Write it again removes a never-sent draft agreement
   // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too); 4 since sales item 357 (Also writes from, Remove)
   // pipeline.html: 11 since sales item 382 (Delete for the deals picked, and an import's Undo: its deals, then its people)
+  // elsewhere-card.js: 1, Disconnect on the card for a website on another host, out of the editor's own script since builder item 947
   // pipeline.html: 8 since sales item 260 added Keep the old amount (7 since sales item 269 added Make it again)
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 11 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 11 && sent('presence.html').length === 14 && sent('elsewhere-card.js').length === 1 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');

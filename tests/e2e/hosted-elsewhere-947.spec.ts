@@ -80,6 +80,39 @@ test.describe('947: the tag, on the website page', () => {
     await expect(page.locator('#monitorStatus')).toBeEmpty();
   });
 
+  test('what the card holds is fetched when it shows, never before, and one that doesn’t arrive is fetched again', async ({ page }) => {
+    const asked: string[] = []; let refuse = true;
+    page.on('request', (r) => { if (/\/elsewhere-card\.js/.test(r.url())) asked.push(r.url()); });
+    await page.route(/\/elsewhere-card\.js/, (route) => (refuse ? route.abort() : route.continue()));
+    await installApp(page, { api: { ...API, '/site': siteOf({ custom_domain: HOST }), '/monitor/connection': { data: null } } as never });
+    await page.goto('/presence.html');
+    await expect(page.locator('#view-today')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    const tab = (hash: string) => page.evaluate((h) => { location.hash = h; }, hash), status = page.locator('#monitorStatus');
+    await tab('#business');
+    await expect(status).toHaveText('This couldn’t load just now. Open this tab again in a moment.');
+    await expect(page.locator(BUTTON)).toBeHidden();                 // nothing to press that would do nothing
+    refuse = false;
+    await tab('#pages'); await expect(page.locator('#view-pages')).toBeVisible();
+    await tab('#business');
+    await expect(status.locator('.dol')).toHaveText('watching over it');
+    await expect(status).not.toContainText('couldn’t load');
+    await expect(page.locator(BUTTON)).toHaveText('Show that it’s yours');
+    expect(asked).toHaveLength(2);
+  });
+
+  test('a website published here has no such card, and never fetches it', async ({ page }) => {
+    const asked: string[] = [];
+    page.on('request', (r) => { if (/\/elsewhere-card\.js|\/monitor\/connection/.test(r.url())) asked.push(r.url()); });
+    await installApp(page, { api: { ...API, '/site': siteOf({ edition: 'presence', last_published_at: '2026-06-01T00:00:00Z' }) } as never });
+    await page.goto('/presence.html#business');
+    await expect(page.locator('#view-business')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('#monitorCard')).toBeHidden();
+    expect(asked).toEqual([]);
+  });
+
   test('a website being built here, live elsewhere for now: the tag is for how ready it is to move, and nothing says it is checked', async ({ page }) => {
     await card(page, { edition: 'presence' }, conn());
     const status = page.locator('#monitorStatus');

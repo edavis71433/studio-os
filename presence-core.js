@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","elsewhere":"/elsewhere-card.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -4001,75 +4001,13 @@ async function renderMonitorCard() {
   const unpublishedHosted = !monitorEdition && !(S.site && S.site.last_published_at);
   if (!monitorEdition && !unpublishedHosted) { $("monitorCard").hidden = true; return; }
   $("monitorCard").hidden = false;
-  const btn = $("btnMonitorConnect"); btn.textContent = "Add the website’s address";
   if (unpublishedHosted) {
     const sub = document.querySelector("#monitorCard .docsub");
     if (sub) sub.textContent = "Already live somewhere else? Add that website’s address and its Google search numbers can start arriving while the new site is built here. Nothing on it is ever changed.";
   }
-  const wrap = $("monitorStatus"); wrap.innerHTML = "";
-  try {
-    const r = await api("GET", "/monitor/connection");
-    const c = r.data;
-    // builder item 947: one whose address is on its card on Sites is watched already, so the address isn't asked for again
-    const known = !c && monitorEdition && S.site.custom_domain;
-    btn.hidden = !!c;
-    if (known) btn.textContent = "Show that it’s yours";
-    if (!c && !known) return;
-    const card = el("div", "deskopt");
-    card.appendChild(el("div", "dol", monitorEdition || c.status === "verified" ? "watching over it" : "waiting on verification"));   // one on its own host is watched, tag or no tag
-    card.appendChild(el("div", "dop", c ? c.url : known));
-    if (!c || c.status !== "verified") {
-      // What the tag does and doesn't start, in plain words. Builder item 947: it said it unlocks the up/down checks,
-      // which run from the address alone (monitor/watched_uptime.ts), as the search numbers do. It starts the daily look
-      // at the pages and Google's speed test; for a website being replaced here, only the look at how ready it is to move.
-      // That it is checked every 15 minutes, tag or no tag, stands in the line above (presence.html).
-      const why = el("p", "aihint", "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows it is yours, or your client’s with their say-so. With one in place "
-        + (monitorEdition ? "we also look at its pages once a day, and Google’s speed test runs each week." : "your studio can also see how ready the website is to move."));
-      why.style.marginTop = "6px";
-      card.appendChild(why);
-      if (!c) { wrap.appendChild(card); return; }   // its tag comes with the button below
-      const how = el("p", "aihint", c.instructions);
-      how.style.marginTop = "6px";
-      card.appendChild(how);
-      if (c.last_check_note) card.appendChild(el("p", "aihint", "Last check: " + c.last_check_note));
-    } else {
-      card.appendChild(el("p", "aihint", `Verified ${new Date(c.verified_at).toLocaleDateString()} · looks like ${c.platform === "custom" ? "a custom site" : c.platform}`));
-    }
-    const acts = el("div", "doa");
-    if (c.status !== "verified") {
-      const v = el("button", "textact", "I’ve placed it, check now");
-      v.addEventListener("click", async () => {
-        try {
-          const res = await api("POST", "/monitor/verify");
-          toast(res.data.verified ? "Found it." : res.data.note, !res.data.verified);
-          renderMonitorCard();
-        } catch (err) { toast(nice(err), true); }
-      });
-      acts.appendChild(v);
-    }
-    const d = el("button", "quietact", "Disconnect");
-    d.addEventListener("click", async () => {
-      try { await api("DELETE", "/monitor/connection"); if (monitorEdition) S.site.custom_domain = null; toast("Disconnected."); renderMonitorCard(); }   // one address: it goes from its card on Sites too
-      catch (err) { toast(nice(err), true); }
-    });
-    acts.appendChild(d);
-    card.appendChild(acts);
-    wrap.appendChild(card);
-  } catch { /* quiet */ }
+  // what it draws is elsewhere-card.js, loaded here the first time; if it doesn't arrive, opening the tab again tries again
+  ddsPart("elsewhere").then(() => elsewhereCard(), () => { TAB_ASKED.monitor = false; $("monitorStatus").textContent = "This couldn’t load just now. Open this tab again in a moment."; });
 }
-$("btnMonitorConnect").addEventListener("click", async (e) => {
-  const btn = e.currentTarget, known = S.site?.edition === "monitor" && S.site.custom_domain;
-  const save = async (b, done) => {
-    if (!b.url) { toast("The website address is needed.", true); return; }
-    try {
-      await api("POST", "/monitor/connect", { url: b.url, method: "meta" });
-      done(); await renderMonitorCard();
-      toast("Saved.");
-    } catch (err) { toast(nice(err), true); }
-  };
-  if (!known) return inlineAdd("monitorAddWrap", [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]], save, "Connect it");
-  btn.disabled = true; await save({ url: "https://" + known }, () => {}); btn.disabled = false;
-});
 
 // ── M10: Business Knowledge Import — papers in, quiet awareness out ──
 async function renderKnowledgeDocs() {
