@@ -149,6 +149,15 @@ const linkOffs = () => world.stripe.filter((c) => c.method === 'POST' && /^payme
   let r = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service' }), site, owner, DEAL, cors));
   const bal = db.tables.presence_invoices.find((i) => i.id !== INV);
   ok('220: the balance invoice bills what is left of the job, and its lines take the deposit off at $1,500', r.status === 201 && bal && bal.amount_cents === 150000 && Array.isArray(bal.lines) && bal.lines.some((l) => /^Less deposit #0012/.test(l.label) && l.amount_cents === -150000), JSON.stringify({ status: r.status, body: r.body, bal }));
+  // sales item 371: a second proposal accepted on the deal adds to what was agreed, and a revision's old version is left out
+  seed({ proposals: [{ id: 'p1', site_id: STUDIO.id, deal_id: DEAL, status: 'accepted', line_items: [{ label: 'Website', qty: 1, unit_cents: 300000 }], subtotal_cents: 300000, decided_at: '2026-10-01T00:00:00Z', deleted_at: null },
+      { id: 'p0', site_id: STUDIO.id, deal_id: DEAL, status: 'accepted', line_items: [{ label: 'Website, first go', qty: 1, unit_cents: 400000 }, { __meta__: { superseded_by: 'p1' } }], subtotal_cents: 400000, decided_at: '2026-09-20T00:00:00Z', deleted_at: null },
+      { id: 'p2', site_id: STUDIO.id, deal_id: DEAL, status: 'accepted', line_items: [{ label: 'Extra page', qty: 1, unit_cents: 50000 }], subtotal_cents: 50000, decided_at: '2026-10-25T00:00:00Z', deleted_at: null }],
+    invoices: [sent({ number: 12, title: 'Deposit', purpose: 'deposit', amount_cents: 157500, late_fee_cents: 7500, status: 'paid', paid_at: '2026-10-20T12:00:00Z', lines: [{ label: 'Deposit', qty: 1, amount_cents: 150000 }, { label: 'Late fee (added 2026-10-15)', qty: 1, amount_cents: 7500 }] })] });
+  r = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service' }), site, owner, DEAL, cors));
+  const bal2 = db.tables.presence_invoices.find((i) => i.id !== INV);
+  ok('371: the balance bills both accepted proposals less the deposit: $2,000, not nothing', r.status === 201 && bal2 && bal2.amount_cents === 200000, JSON.stringify(r.body));
+  ok('371: …its lines are each proposal’s own, then the deposit coming off', !!bal2 && Array.isArray(bal2.lines) && bal2.lines.map((l) => l.label).join('|') === 'Website|Extra page|Less deposit #0012' && bal2.lines.reduce((n, l) => n + l.amount_cents, 0) === 200000, bal2 && JSON.stringify(bal2.lines));
   // a void frees the costs that rode on it
   seed({ costs: [{ id: COST, site_id: STUDIO.id, deal_id: DEAL, label: 'Domain renewal', amount_cents: 2000, spent_on: '2026-11-10', bill: true, invoice_id: null, note: '', deleted_at: null, created_at: '2026-11-10T18:00:00Z' }] });
   r = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 100000, title: 'Logo refresh' }), site, owner, DEAL, cors));

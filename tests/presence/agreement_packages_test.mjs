@@ -266,7 +266,7 @@ const coverAndScopeOf = (k) => PKGS[k].body.slice(0, PKGS[k].body.indexOf('PROJE
   // sales item 277: an accepted proposal comes before a saved template; without one the order is as it was
   ok('precedence: restored draft → their accepted proposal → saved template → the chosen package’s body',
     /api\('\/sales\/templates\?with_body=contract'\)/.test(pipe) && /if\(conTpls\.length&&!ACC\)\{/.test(pipe)
-    && /const bodyOf=\(k\)=>k==='accepted'&&ACC\?agreementFromProposal\(ACC\):DDS_AGREEMENT_PACKAGES\[k\]\.body;/.test(pipe)
+    && /const bodyOf=\(k\)=>k==='accepted'&&ACC\?agreementFromProposal\(ACC,docTz\(data\)\):DDS_AGREEMENT_PACKAGES\[k\]\.body;/.test(pipe)
     && /fillDocPlaceholders\((?:withParts\()?bodyOf\(/.test(pipe));   // sales item 106: a proposal paid in parts rewrites the payment wording first
   ok('the send paths run the unfilled-blanks guard', (pipe.match(/confirmBlanks\(/g) || []).length >= 3);
   ok('the guard is a confirm, never a hard block', /function confirmBlanks\(/.test(pipe) && /ddsConfirm\(/.test(pipe.slice(pipe.indexOf('function confirmBlanks('), pipe.indexOf('function confirmBlanks(') + 900)));

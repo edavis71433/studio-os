@@ -84,13 +84,14 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
       S('e', { edition: 'monitor', status: 'ready', last_published_at: null }),        // in the Trash
       S('f', { status: 'archived' }),
       S('g', { status: 'ready', last_published_at: null }),                          // 650: the studio's own, never published, on no list
+      S('7', { edition: 'monitor', status: 'ready', last_published_at: null, uptime_ok: null, uptime_fail_streak: 0, uptime_checked_at: null }),        // 836: watched, its address only saved, not proven yet
     ],
     presence_agency_clients: [
       { site_id: uuid('a'), status: 'active' }, { site_id: uuid('b'), status: 'active' }, { site_id: uuid('c'), status: 'active' },
-      { site_id: uuid('d'), status: 'active' }, { site_id: uuid('e'), status: 'trashed' }, { site_id: uuid('f'), status: 'archived' },
+      { site_id: uuid('d'), status: 'active' }, { site_id: uuid('e'), status: 'trashed' }, { site_id: uuid('f'), status: 'archived' }, { site_id: uuid('7'), status: 'active' },
     ],
-    presence_identity: [{ site_id: uuid('a'), business_name: 'Pine & Pour' }, { site_id: uuid('b'), business_name: 'Cedar Dental' }, { site_id: uuid('d'), business_name: 'Oak & Iron' }],
-    presence_monitor_connections: [],
+    presence_identity: [{ site_id: uuid('a'), business_name: 'Pine & Pour' }, { site_id: uuid('b'), business_name: 'Cedar Dental' }, { site_id: uuid('d'), business_name: 'Oak & Iron' }, { site_id: uuid('7'), business_name: 'Fig Tree' }],
+    presence_monitor_connections: [{ site_id: uuid('7'), url: 'https://fig-tree.example/', domain: 'fig-tree.example', status: 'pending' }],
     presence_visits: Array.from({ length: 24 }, (_, i) => ({ site_id: uuid('a'), kind: 'leave', path: '/', device: 'mobile', lcp_ms: 1300, ts: `2026-12-0${(i % 5) + 1}T10:00:00Z` })),
     presence_publishes: [{ site_id: uuid('a'), status: 'failed', created_at: '2026-11-01T00:00:00Z' }],
     presence_connections: [{ site_id: uuid('a'), provider_key: 'google_search_console', status: 'connected' }],
@@ -99,7 +100,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   const res = await HS.handleHealthSites({}, NOW);
   const body = await res.json();
   const rows = body.data?.rows || [];
-  ok('the route answers 200 with three websites: two hosted and live, one watched', res.status === 200 && rows.length === 3 && rows.map((r) => r.name).sort().join('|') === 'Cedar Dental|Oak & Iron|Pine & Pour', JSON.stringify(rows.map((r) => r.name)));
+  ok('the route answers 200 with four websites: two hosted and live, two watched', res.status === 200 && rows.length === 4 && rows.map((r) => r.name).sort().join('|') === 'Cedar Dental|Fig Tree|Oak & Iron|Pine & Pour', JSON.stringify(rows.map((r) => r.name)));
   ok('…the draft is counted as left out, as Sites counts it, not the studio’s own unlisted one (650); the Trash and the archived site are not shown', body.data.drafts === 1 && !rows.some((r) => r.site_id === uuid('e') || r.site_id === uuid('f')));
   ok('…the one that needs a look comes first: a domain expiring in 4 days', rows[0].name === 'Cedar Dental' && rows[0].domain.words === 'cedar-dental.example: Expires in 4 days', JSON.stringify(rows[0].domain));
   const pine = rows.find((r) => r.name === 'Pine & Pour');
@@ -107,12 +108,20 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   ok('…a failure a month ago doesn’t count against today’s site', pine.publish.state === 'ok' && body.data.month_label === 'November' && body.data.partial === false);
   const oak = rows.find((r) => r.name === 'Oak & Iron');
   ok('…the watched one is on its own host, at the address the studio gave it', oak.watched === true && oak.address === 'https://oak-and-iron.example/' && oak.publish.words === 'Hosted elsewhere');
+  // builder item 836: Sites shows a watched site's saved address (lib/portal_address.ts); Health read only a proven one
+  const fig = rows.find((r) => r.name === 'Fig Tree');
+  ok('836: …and one whose address is only saved shows it, as its Sites card does', fig && fig.address === 'https://fig-tree.example/', JSON.stringify(fig && fig.address));
+  ok('836: …waiting for its first check, never "No address"', fig && fig.online.words === 'Not checked yet' && fig.padlock.words === 'Not checked yet' && fig.domain.words === 'fig-tree.example: save it on its Sites card to watch its renewal date' && fig.attention === 0, JSON.stringify(fig && [fig.online, fig.padlock, fig.domain, fig.attention]));
   ok('reads only: nothing was written', !db.log.some((l) => l.method !== 'GET'));
 
   db.fail.add('presence_visits');
   const part = await (await HS.handleHealthSites({}, NOW)).json();
   ok('a fact that can’t be read says so: partial, and speed not known', part.data.partial === true && part.data.rows.find((r) => r.name === 'Pine & Pour').speed.state === 'unknown');
   db.fail.delete('presence_visits');
+  db.fail.add('presence_monitor_connections');
+  const noAddr = await (await HS.handleHealthSites({}, NOW)).json();
+  ok('836: when the saved addresses can’t be read, it says part is missing', noAddr.data.partial === true && noAddr.data.rows.length === 4);
+  db.fail.delete('presence_monitor_connections');
   db.fail.add('presence_sites');
   const bad = await HS.handleHealthSites({}, NOW);
   ok('when the sites themselves can’t be read, it says so with a 503', bad.status === 503);
@@ -122,7 +131,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   const staff = { kind: 'staff', userId: 'u-ops', email: 'ops@platform.test', requestId: 't' };
   const viaRouter = await ADMIN.handleAdmin(new Request('https://fn.test/functions/v1/presence/admin/health-sites'), '/admin/health-sites', 'GET', staff, {});
   const routed = viaRouter ? await viaRouter.json() : null;
-  ok('the admin router answers it, as a read', !!viaRouter && viaRouter.status === 200 && Array.isArray(routed?.data?.rows) && routed.data.rows.length === 3, JSON.stringify(routed && routed.data && routed.data.rows && routed.data.rows.length));
+  ok('the admin router answers it, as a read', !!viaRouter && viaRouter.status === 200 && Array.isArray(routed?.data?.rows) && routed.data.rows.length === 4, JSON.stringify(routed && routed.data && routed.data.rows && routed.data.rows.length));
   const posted = await ADMIN.handleAdmin(new Request('https://fn.test/functions/v1/presence/admin/health-sites', { method: 'POST' }), '/admin/health-sites', 'POST', staff, {});
   ok('…and only as a read: a POST is not answered by it', posted === null || posted.status >= 400);
 }

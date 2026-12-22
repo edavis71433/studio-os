@@ -120,8 +120,8 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   const home = footOf(files['index.html']);
   ok('C1: every page\'s footer has the owner\'s line, escaped, above the copyright line',
     ['index.html', 'contact/index.html', 'privacy/index.html', '404.html'].every((f) => footOf(files[f]).includes('<p class="foot-line">Licensed &amp; insured. &lt;b&gt;CSLB&lt;/b&gt; #1012345</p>')) && home.indexOf('foot-line') < home.indexOf('<div class="credit">'));
-  ok('C2: the copyright line has the year',
-    home.includes('<span>© 2026 Copper Line Plumbing</span>'), home.slice(home.indexOf('<div class="credit">'), home.indexOf('<div class="credit">') + 200));
+  ok('C2: the copyright line has the year, in a mark of its own that the site\'s script keeps current (builder item 838)',
+    home.includes('<span>© <span class="credit-year">2026</span> Copper Line Plumbing</span>'), home.slice(home.indexOf('<div class="credit">'), home.indexOf('<div class="credit">') + 200));
   ok('C3: the owner\'s links follow Privacy and Accessibility; another website\'s opens without handing it this page',
     home.includes('<a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a> · <a href="/about/">Terms</a> · <a href="https://warranty.example/terms" rel="noopener">Warranty</a></span>'), home.slice(home.indexOf('<div class="credit">')));
   ok('C4: a link to a page the site doesn\'t have is left out', !home.includes('Gone') && !home.includes('/terms/'));
@@ -137,9 +137,9 @@ const LINKS = [{ label: 'Terms', href: '/about/' }, { label: 'Warranty', href: '
   const plain = await draw();
   const p0 = footOf(plain['index.html']);
   ok('C8: a site without them draws its footer as before, with the year, and no rule for a line',
-    p0.includes('<div class="credit"><span>© 2026 Copper Line Plumbing</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span>') && !p0.includes('foot-line') && !css(plain).includes('.foot-line') && !String(plain['privacy/index.html']).includes('Our own words'));
+    p0.includes('<div class="credit"><span>© <span class="credit-year">2026</span> Copper Line Plumbing</span><span><a href="/privacy/">Privacy</a> · <a href="/accessibility/">Accessibility</a></span>') && !p0.includes('foot-line') && !css(plain).includes('.foot-line') && !String(plain['privacy/index.html']).includes('Our own words'));
   const ny = await draw(undefined, '2027-01-01T05:00:00Z');
-  ok('C9: the year is the publish\'s, in the business\'s own time zone (still Dec 31 in Los Angeles)', footOf(ny['index.html']).includes('© 2026 Copper Line Plumbing') && W.publishYear('2027-01-01T05:00:00Z', 'Asia/Tokyo') === '2027' && W.publishYear('2027-01-01T05:00:00Z', 'Not/AZone') === '2027' && W.publishYear('soon') === '');
+  ok('C9: the year is the publish\'s, in the business\'s own time zone (still Dec 31 in Los Angeles)', footOf(ny['index.html']).includes('© <span class="credit-year">2026</span> Copper Line Plumbing') && W.publishYear('2027-01-01T05:00:00Z', 'Asia/Tokyo') === '2027' && W.publishYear('2027-01-01T05:00:00Z', 'Not/AZone') === '2027' && W.publishYear('soon') === '');
 }
 
 // ═══ D: the owner's own privacy page elsewhere ═══

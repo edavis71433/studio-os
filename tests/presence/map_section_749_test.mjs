@@ -101,6 +101,12 @@ else {
   ok('the map is drawn: 768 by 432, the red pin over the spot, a white dot in its head', !!pic && pic.width === 768 && pic.height === 432 && red[0] > 180 && red[1] < 120 && dot[0] > 240 && dot[1] > 240, JSON.stringify({ red, dot }));
   ok('one address lookup and the tiles, each saying who asks', asked.filter((a) => /nominatim/.test(a.u)).length === 1 && asked.filter((a) => /tile\.openstreetmap/.test(a.u)).length === f.tiles.length && asked.every((a) => /StudioOS-Map/.test(a.ua)), JSON.stringify(asked.length));
   ok('an address the lookup can’t find draws nothing', (await MP.drawPlaceMap('nowhere at all', async () => new Response('[]', { status: 200 }))).error === 'not_found');
+  // a live site's own note, Dec 21: a lookup the map service turned away was kept as "not found", and left for a day
+  const why = async (answer) => (await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', answer)).error;
+  ok('a lookup the map service turns away is kept as that, with its number, never as "not found"', (await why(async () => new Response('Access blocked', { status: 403 }))) === 'lookup_403' && (await why(async () => new Response('', { status: 429 }))) === 'lookup_429');
+  ok('…and one that gets no answer, or one it can’t read, as that', (await why(async () => { throw new TypeError('down'); })) === 'lookup_failed' && (await why(async () => new Response('<html>', { status: 200 }))) === 'lookup_failed');
+  const due = (reason, minutes) => PM.placeMapDue({ address: '123 Olive Ave', failed_at: '2026-12-21T20:00:00Z', reason }, '123 Olive Ave', Date.parse('2026-12-21T20:00:00Z') + minutes * 60000);
+  ok('…so it’s asked again after an hour, not a day; an address the map doesn’t know still waits the day', !due('lookup_403', 59) && due('lookup_403', 60) && due('lookup_failed', 60) && !due('not_found', 60) && !due('tiles', 60) && due('not_found', 24 * 60));
   // PR 703 review S4, S5: the country goes with the lookup; a tile that doesn't come keeps no map
   let lookupUrl = '';
   await MP.drawPlaceMap('123 Olive Ave, Burbank, CA 91502', async (url, init) => { if (/nominatim/.test(String(url))) lookupUrl = String(url); return fetcher(url, init); }, 'US');

@@ -316,7 +316,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
   const ins = await svc('presence_deliverables', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: s, project_id: projectId, media_id: mediaId, title, note: 'Uploaded by the client.', status: 'shared', client_visible: true }) });
   if (!ins.ok || !rows(ins)[0]) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
-  await clientEvent(s, projectId, 'client_upload', principal, { title });   // checked + retried — this row IS the Inbox feed (the notify below is the email half)
+  await clientEvent(s, projectId, 'client_upload', principal, { title, media_id: mediaId });   // checked + retried — this row IS the Inbox feed (the notify below is the email half)
   // Tell the studio (email + bell + push). Throttled per project per 15 minutes,
   // so a client dropping six files sends ONE email. Awaited but never fails this request (see notifyStudioOfClientAction).
   await notifyStudioOfClientAction({

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { PAGE, PAGE_PROPOSAL, PAGE_ID } from './helpers/proposal-page-fixture';
+import { pinClock } from './helpers/clock';
 
 // Sales item 178 (Nov 29 2026 review): the client's proposal as a page, direction A with C's
 // live total (Figma page 471:2). The page is PUBLIC (sign.html, the deal's one link), so only
@@ -120,6 +121,48 @@ test.describe('A proposal that is a page (sales item 178)', () => {
     await page.goto(`/sign.html?t=${TOKEN}`);
     await expect(page.locator('.pp-title')).toContainText('<img src=x');
     expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+  });
+
+  // sales item 371 (Dec 21 live check): a second proposal, an extra to work already agreed, landed the client on the
+  // first agreement once accepted, and asked again for the deposit already paid
+  test('an extra proposal promises no agreement, and accepting thanks them instead of opening the first one', async ({ page }) => {
+    await pinClock(page);
+    let accepted = false;
+    const acceptedFlow = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }] };
+    await serve(page, () => flow({ extra: true, ...(accepted ? { proposal: acceptedFlow } : {}) }), () => { accepted = true; return { status: 200, body: { data: { status: 'accepted' } } }; });
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('.pp-title')).toHaveText('A new website for Corner Café');
+    await expect(page.locator('#main')).toContainText('Your studio will be in touch about what happens next.');
+    await expect(page.locator('#main')).not.toContainText('sends the agreement');
+    await page.locator('#yesName').fill('Sam Lee');
+    await page.locator('#accept').click();
+    await expect(page.locator('#step-done')).toContainText('Thank you. It’s accepted');
+    await expect(page.locator('#step-sign')).toHaveCount(0);
+    await expect(page.locator('.stepbar .steps li')).toHaveCount(1);
+  });
+
+  test('an extra already accepted, with a deposit asked for since: the thank-you says it is waiting', async ({ page }) => {
+    let emailed = true;
+    const done = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 5000 }] };
+    await serve(page, () => flow({ extra: true, proposal: done, deposit: { amount_cents: 2500, status: 'open', paid_at: null, url: null, processing: false, emailed } }));
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('#step-done')).toContainText('Your deposit of $25 is waiting, and the link to pay it is in your email.');
+    await expect(page.locator('#step-done')).not.toContainText('Nothing to do now');
+    // saved but never sent to them: nothing for them to do yet, and no email to point at
+    emailed = false;
+    await page.reload();
+    await expect(page.locator('#step-done')).toContainText('Nothing to do now.');
+    await expect(page.locator('#step-done')).not.toContainText('deposit');
+  });
+
+  test('an older proposal never asks for a deposit already paid', async ({ page }) => {
+    await pinClock(page);
+    const { page: _drop, ...old } = PAGE_PROPOSAL;
+    const older = { ...old, line_items: [{ label: 'Design', qty: 1, unit_cents: 200000 }] };
+    await serve(page, () => flow({ proposal: older, deposit: { amount_cents: 30000, status: 'paid', paid_at: '2026-11-22T18:00:00Z', url: null, processing: false } }));
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('#step-choose table.items')).toContainText('Design');
+    await expect(page.locator('#main')).not.toContainText('deposit is due');
   });
 
   test('an older proposal, with no page, opens exactly as before', async ({ page }) => {

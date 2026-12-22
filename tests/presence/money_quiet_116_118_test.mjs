@@ -387,7 +387,7 @@ const subEvent = (id, over = {}) => ({ id, object: 'subscription', status: 'acti
   ok('invoice PDF, settling: says so, and carries no pay link', pdf.includes('(PAYMENT ON ITS WAY)') && !pdf.includes('pay.example/x') && !pdf.includes('(AMOUNT DUE)'));
   const sales = read('supabase/functions/presence/routes/sales.ts');
   ok('the document read carries whether a payment is settling', /select=\$\{base\},number,paid_method,paid_note,payment_for,lines,processing_since&limit=1/.test(sales));
-  ok('sign page read: a settling deposit is flagged and its link withheld', /const settling = !!dep && dep\.status === 'open' && !!dep\.processing_since;/.test(sales) && /processing: settling, url: \(contract\?\.status === 'signed' && dep\.status === 'open' && !settling && dep\.stripe_url\)/.test(sales));
+  ok('sign page read: a settling deposit is flagged and its link withheld', /const settling = !!dep && dep\.status === 'open' && !!dep\.processing_since;/.test(sales) && /processing: settling, emailed: !!dep\.first_sent_at, url: \(contract\?\.status === 'signed' && dep\.status === 'open' && !settling && dep\.stripe_url\)/.test(sales));
   const sign = read('sign.html');
   // sales items 88 and 106 redrew the page: the next step is one card (payHtml), the settling check still first
   ok('sign page: "Payment on its way", checked before the Pay button', /if\(dep&&dep\.processing\)return [\s\S]*?Payment on its way\./.test(sign) && sign.indexOf('if(dep&&dep.processing)return') < sign.indexOf('if(dep&&dep.url)return'));

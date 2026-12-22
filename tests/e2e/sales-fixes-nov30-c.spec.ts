@@ -125,6 +125,26 @@ test.describe('277: the agreement from the proposal they accepted', () => {
       ],
       price: { lines: [{ label: 'Domain and hosting set-up', qty: 1, unit_cents: 15000 }], addons: [{ id: 'a1', name: 'Extra page', detail: 'One more page, written for you', cents: 30000, starts: false, in: [] }, { id: 'a2', name: 'Blog set-up', detail: '', cents: 60000, starts: false, in: ['p3'] }],
         packages: [{ id: 'p1', name: 'Starter site', blurb: '', cents: 240000, points: [], badge: '', starts: false }, { id: 'p3', name: 'Full site', blurb: 'With search set-up', cents: 560000, points: ['8 pages', 'Search set-up'], badge: '', starts: true }] } } };
+  // sales item 345 (Dec 21 live check): drafted at 4:12 PM Pacific, the text to sign said "accepted on Dec 22, 2026" under
+  // "Effective date: December 21, 2026", because the day was cut from the accept's UTC stamp
+  for (const [who, tz, at, day, long] of [
+    ['a Burbank studio at 4:12 PM', 'America/Los_Angeles', '2026-12-22T00:12:00Z', 'Dec 21, 2026', 'December 21, 2026'],
+    ['a Burbank studio at 9 AM', 'America/Los_Angeles', '2026-12-21T17:00:00Z', 'Dec 21, 2026', 'December 21, 2026'],
+    ['a New York studio at 1:30 AM', 'America/New_York', '2026-12-22T06:30:00Z', 'Dec 22, 2026', 'December 22, 2026'],
+  ]) test(`345: %s: the agreement to sign says one day, ${day}`.replace('%s', who), async ({ page }) => {
+    await pinClock(page, at);
+    // the same page's other two moments: a proposal taken back then, and an estimate good until then
+    const taken = { ...ACCEPTED, id: 'pr-345w', status: 'withdrawn', decided_at: null, withdrawn_at: at, page: null }, est = { id: 'es-345', title: 'Logo', status: 'sent', line_items: [{ label: 'Logo', qty: 1, unit_cents: 10000 }], total_cents: 10000, subtotal_cents: 10000, sent_at: '2026-12-01T18:00:00Z', created_at: '2026-12-01T18:00:00Z', expires_at: new Date(Date.parse(at) + 60_000).toISOString() };
+    await installApp(page, { api: dealApi({ proposals: [{ ...ACCEPTED, decided_at: at }, taken], estimates: [est], studio_tz: tz }, { stage: 'contract' }) });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator('#detailInner')).toContainText(`Withdrawn ${day}`);
+    await expect(page.locator('#detailInner')).toContainText(`Good until ${day}`);
+    await page.locator('#addCon').click();
+    const text = page.locator('#conForm textarea');
+    await expect(text).toHaveValue(new RegExp(`chose in the proposal they accepted on ${day};`), { timeout: 7000 });
+    await expect(text).toHaveValue(new RegExp(`Effective date: ${long}`));
+  });
+
   test('it is written from what they chose, with nothing in square brackets left to fill', async ({ page }) => {
     await installApp(page, { api: dealApi({ proposals: [ACCEPTED] }, { stage: 'contract' }) });
     await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);

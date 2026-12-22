@@ -4486,7 +4486,9 @@ function bkAddBooking() {
     const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
     const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
     const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
-    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), lab("Note (optional)", note), tellRow, say, save);
+    // builder item 828: a health practice's bookings keep no note (item 555), so its form asks for none
+    const health = !!(BK.settings && BK.settings.health_practice);
+    f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), ...(health ? [] : [lab("Note (optional)", note)]), tellRow, say, save);
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
       const slot = when.value();
@@ -4494,7 +4496,7 @@ function bkAddBooking() {
       if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
       save.disabled = true; say.textContent = "";
       try {
-        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), note: note.value.trim(), tell: tell.checked });
+        const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
         toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
         loadBookings();
       } catch (err) { say.textContent = nice(err); save.disabled = false; }
@@ -4710,7 +4712,8 @@ function bkWhenLabel(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(String(s || ""));
   if (!m) return String(s || "");
   const d = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 0, m[5] ? +m[5] : 0);
-  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  // builder item 828: a booking a year away said no year; a day in another year says it
+  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   return m[4] ? day + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : day;
 }
 function bkApptRow(a) {
@@ -6813,7 +6816,10 @@ function ueRun(force) {
     const pages = [];
     for (const pg of dcPageList().slice(0, 40)) {
       let findings = null;
-      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(pg.slug ? "/" + pg.slug + "/" : "/"))); } catch (_) { /* counted as a page that couldn't be read */ }
+      // builder item 825: a page of sections serving About or Contact is drawn on that page; its own address answers
+      // "not found", so the page visitors see is read, /about/ or /contact/
+      const ck = pg.slug ? dcCompanionKey(pg.slug) : null, path = ck ? "/" + ck + "/" : pg.slug ? "/" + pg.slug + "/" : "/";
+      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path))); } catch (_) { /* counted as a page that couldn't be read */ }
       pages.push({ slug: pg.slug, title: pg.title, findings });
     }
     const r = window.DDSA11Y.summarize(pages);
@@ -8085,6 +8091,20 @@ function showReceipt(firstPublish) {
     if (firstPublish) next.insertBefore(el("p", "rit-next-h", "Next, so people find it:"), next.firstChild);
     $("ritActions").appendChild(next);
   }
+  // Builder item 809, Dec 21 live check: a first publish has no version before it to put back, so its receipt offers to
+  // take the site offline again instead. Only on a press: Take offline's own question, route (POST /site/offline) and
+  // seats (configure); a No leaves the receipt as it was.
+  if (firstPublish) {
+    const back = el("div", "rit-next"); back.id = "ritBack";
+    const off = el("button", "pillbtn ghost", "Take the site offline again"); off.type = "button"; off.id = "ritOffline"; off.dataset.needs = "configure";
+    off.addEventListener("click", async () => {
+      off.disabled = true;
+      const gone = await siteTakeOffline();
+      if (off.isConnected) off.disabled = false;
+      if (gone) { if ($("ritualWrap").classList.contains("on")) closeRitual(); refreshSiteStatus(true); }
+    });
+    back.appendChild(off); $("ritActions").appendChild(back);
+  }
   const done = el("button", "notyet", "Back to your website");
   done.style.marginTop = "26px";
   done.addEventListener("click", closeRitual);
@@ -8429,18 +8449,19 @@ async function renderPreviewPanel() {
 // now only reports the state (read-only line above). One shared choreography:
 // call → toast → invalidate the Page ▾ status cache → refresh History only if
 // it's actually on screen (loadHistory rebuilds it from scratch on open anyway).
-async function siteSetState(path, okMsg) {
+async function siteSetState(path, okMsg) {   // true once the server has taken it (builder item 809's receipt closes then)
   try {
     await api("POST", path); toast(okMsg);
     S.previewStatus = null;
     const hv = $("view-history"); if (hv && hv.classList.contains("on")) renderPreviewPanel();
     scheduleChangesRefresh();
-  } catch (err) { toast(nice(err), true); }
+    return true;
+  } catch (err) { toast(nice(err), true); return false; }
 }
 async function siteTakeOffline() {
   const name = (S.identity && S.identity.business_name) || "your site";
   // builder item 310: say what a long break costs on Google
-  if (!(await askYes(`Take ${name} OFFLINE now?\n\n• Visitors immediately stop seeing your website.\n• They’ll see a simple, branded “temporarily offline” page instead.\n• Search engines are told not to index it. Search engines will drop your pages if this lasts more than a few days.\n\nNothing is deleted: every version is kept, and publishing (or “Bring back online”) restores everything.`, { ok: "Take it offline", danger: true }))) return;
+  if (!(await askYes(`Take ${name} OFFLINE now?\n\n• Visitors immediately stop seeing your website.\n• They’ll see a simple, branded “temporarily offline” page instead.\n• Search engines are told not to index it. Search engines will drop your pages if this lasts more than a few days.\n\nNothing is deleted: every version is kept, and publishing (or “Bring back online”) restores everything.`, { ok: "Take it offline", danger: true }))) return false;
   return siteSetState("/site/offline", "Your site is offline. Publish, or use “Bring back online”, to return.");
 }
 async function siteBringOnline() {
@@ -8549,7 +8570,7 @@ async function showVersionCompare(out, a, b) {
     out.innerHTML = "";
     out.appendChild(el("div", "hint", `${d.count} change${d.count === 1 ? "" : "s"} from ${fromToWord(d.from)} to ${fromToWord(d.to)}:`));
     const j = el("div", "journal");
-    d.changes.forEach((ch) => { const jr = el("div", "jrow"); jr.appendChild(el("span", "jsec", sectionWord(ch.section))); jr.appendChild(el("span", null, ch.sentence)); j.appendChild(jr); });
+    d.changes.forEach((ch) => { const jr = el("div", "jrow"); jr.appendChild(el("span", "jsec", hbCap(sectionWord(ch.section))));   /* builder item 771: capitalized, as the publish sheet has it */ jr.appendChild(el("span", null, ch.sentence)); j.appendChild(jr); });
     out.appendChild(j);
   } catch (err) { out.innerHTML = `<div class="hint">${esc(nice(err))}</div>`; }
 }

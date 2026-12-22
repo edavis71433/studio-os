@@ -2308,6 +2308,7 @@ export function renderSiteBlocks(blocks: SiteBlock[] | undefined, ctx: BlockRend
         break;
       }
       case 'cards': {   // a teaser grid; each card is one link when a safe href is set
+        if (!b.cards.length) break;   // builder item 555: a health practice's "What you can book" with no visit left draws nothing
         const cards = b.cards.map((c, ci) => {
           const media = c.image ? `<div class="tc-media">${blockImg(c.image, esc, attr, '(max-width:620px) 100vw, 300px')}</div>` : '';
           const head = c.heading ? `<p class="tc-title"${dds(`cards.${ci}.heading`)}>${esc(c.heading)}</p>` : '';

@@ -624,6 +624,7 @@ test.describe('Versions', () => {
     expect([q.get('a'), q.get('b')]).toEqual(['p0', 'draft']);
     await expect(page.locator('#verCmp')).toContainText('Your hours changed.');
     await expect(page.locator('#verCmp')).toContainText('your working draft');
+    await expect(page.locator('#verCmp .jsec').first()).toHaveText('Business');   // builder item 771: capitalized, as the publish sheet has it
     await page.locator('#verCompare').click();
     await expect(page.locator('#verCmp')).toBeHidden();
   });

@@ -269,6 +269,13 @@ export interface ConversationAsks {
   waiting: number;
   /** when the newest of them came in, or '' */
   newest: string;
+  /** Builder 837: the files among them, newest first (five at most), each by name, with its id in Files when the event kept it */
+  sent_files: Array<{ title: string; media_id: string | null }>;
+}
+/** Builder 837: what a file a client sent opens: the file itself in Files when its id is known, else the project it's on. */
+export function clientFileHref(mediaId: unknown, projectId: unknown): string | null {
+  const m = String(mediaId ?? ''), p = String(projectId ?? '');
+  return UUID_RE.test(m) ? `/files.html?focus=${m}` : UUID_RE.test(p) ? `/projects.html?project=${p}` : null;
 }
 
 const fromOf = (e: ConversationEvent): string => String(((e?.detail || {}) as Record<string, unknown>).from ?? '');
@@ -315,7 +322,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     const when = at(e);
     const isClient = fromOf(e) === 'client';
     const cur = out.get(pid);
-    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false, asks: { messages: 0, files: 0, decisions: [], waiting: 0, newest: '' } });
+    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false, asks: { messages: 0, files: 0, decisions: [], waiting: 0, newest: '', sent_files: [] } });
     else {
       cur.count++;
       if (when > at(cur.latest)) cur.latest = e;
@@ -332,6 +339,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
   }
   // Builder 805 + 812 (round ten): what the client sent since the studio's last word, by kind.
   // A to-do they ticked or a survey is progress, not something sent to the studio.
+  const filesOf = new Map<string, Array<{ title: string; media_id: string | null; at: string }>>();
   for (const e of events || []) {
     const pid = String(e?.project_id ?? '');
     const row = pid ? out.get(pid) : undefined;
@@ -341,7 +349,13 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     const kind = String(e?.kind ?? '');
     const a = row.asks;
     if (kind === 'message') a.messages++;
-    else if (kind === 'client_upload') a.files++;
+    else if (kind === 'client_upload') {
+      a.files++;
+      const d = (e?.detail || {}) as Record<string, unknown>;
+      const list = filesOf.get(pid) || [];
+      list.push({ title: String(d.title ?? '').trim(), media_id: UUID_RE.test(String(d.media_id ?? '')) ? String(d.media_id) : null, at: when });
+      filesOf.set(pid, list);
+    }
     else if (kind === 'approval_decided') {
       const d = (e?.detail || {}) as Record<string, unknown>;
       const decision = String(d.decision ?? '');
@@ -350,6 +364,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     } else continue;
     if (when > a.newest) a.newest = when;
   }
+  for (const [pid, list] of filesOf) out.get(pid)!.asks.sent_files = list.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map(({ title, media_id }) => ({ title, media_id }));
   for (const row of out.values()) {
     row.asks.decisions.sort((x, y) => y.at.localeCompare(x.at));
     row.asks.waiting = row.asks.messages + row.asks.files + row.asks.decisions.filter((d) => d.decision !== 'approved').length;
@@ -412,7 +427,8 @@ export function invoiceReminderIds(rows: Array<{ kind?: unknown; period?: unknow
 // the Inbox and the bell. Only the newest bucket per subject renders; the older
 // ones are stale, so the caller clears them and the count self-heals.
 // Also: "Proposal accepted — X" is the step BEFORE "Agreement signed — X"; once
-// the same deal is signed, the accepted row is done.
+// the same deal is signed, the accepted row is done. Sales item 371: unless it was accepted since that signature,
+// which is another proposal and new work.
 const BUCKETED_PREFIXES = new Set(['support', 'deal', 'lead', 'conn', 'site']);
 // a week bucket (w<N>, d0 for a bad clock) or a UTC day (2026-11-08 ranks as 20261108)
 const BUCKET_RE = /^(?:[wd](\d+)|(\d{4})-(\d{2})-(\d{2}))$/;
@@ -449,16 +465,16 @@ export function stalePublishedNotices<T extends { site_id?: unknown; kind?: unkn
   }
   return out;
 }
-export function renderableNotices<T extends { kind?: unknown; period?: unknown }>(rows: T[], openInvoiceIds: ReadonlySet<string> | null): { keep: T[]; stale: T[] } {
+export function renderableNotices<T extends { kind?: unknown; period?: unknown; created_at?: unknown }>(rows: T[], openInvoiceIds: ReadonlySet<string> | null): { keep: T[]; stale: T[] } {
   const keep: T[] = []; const stale: T[] = [];
-  // pass 1: the newest bucket per subject, and which deals have a signed row
+  // pass 1: the newest bucket per subject, and when each deal with a signed row was signed (NaN: not known)
   const newest = new Map<string, number>();
-  const signedDeals = new Set<string>();
+  const signedAt = new Map<string, number>(), toldAt = (n: T) => Date.parse(String(n?.created_at ?? ''));
   for (const n of rows || []) {
     const kind = String(n?.kind ?? ''); const p = String(n?.period ?? '');
     const b = noticeBucket(kind, p);
     if (b && b.rank > (newest.get(b.subject) ?? -2)) newest.set(b.subject, b.rank);
-    if (kind === 'deal_signed' && p.startsWith('signed:')) signedDeals.add(p.slice('signed:'.length));
+    if (kind === 'deal_signed' && p.startsWith('signed:')) signedAt.set(p.slice('signed:'.length), toldAt(n));
   }
   for (const n of rows || []) {
     const kind = String(n?.kind ?? '');
@@ -471,7 +487,8 @@ export function renderableNotices<T extends { kind?: unknown; period?: unknown }
     }
     const b = noticeBucket(kind, p);
     if (b && b.rank < (newest.get(b.subject) ?? b.rank)) { stale.push(n); continue; }  // a newer bucket says the same thing
-    if (kind === 'deal_signed' && p.startsWith('accepted:') && signedDeals.has(p.slice('accepted:'.length))) { stale.push(n); continue; }
+    const signed = kind === 'deal_signed' && p.startsWith('accepted:') ? signedAt.get(p.slice('accepted:'.length)) : undefined;
+    if (signed !== undefined && !(toldAt(n) > signed)) { stale.push(n); continue; }
     keep.push(n);
   }
   return { keep, stale };

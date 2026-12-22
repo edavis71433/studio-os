@@ -89,6 +89,8 @@ const stamped = (over = {}) => ({ id: MEDIA, alt_text: 'Photo', mime: 'image/png
   ok('G8: this client’s upload for a different project is refused here', t.res.status === 422 && !wroteDeliverable(t.c));
   t = await record({ media: stamped() });
   ok('G8: the upload this client just made for this project is recorded (201)', t.res.status === 201 && wroteDeliverable(t.c));
+  const ev = t.c.find((x) => x.method === 'POST' && x.url.includes('presence_project_events') && x.body && x.body.kind === 'client_upload');
+  ok('…and its line in the studio\'s conversation keeps the file\'s id, so the line opens the file (builder 837)', !!ev && ev.body.detail.media_id === MEDIA && ev.body.detail.title === 'Logo', JSON.stringify(ev && ev.body.detail));
   t = await record({ media: stamped(), prior: { id: 'd-1', project_id: PROJECT, media_id: MEDIA, title: 'Logo' } });
   const again = await t.res.json();
   ok('G8: a record step repeated after a lost answer returns the row it already made — never a second listing',

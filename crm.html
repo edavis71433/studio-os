@@ -1546,7 +1546,7 @@ async function checkAgreement(act,id,btn){
   else if(acc){
     const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
     const plan=dealParts(props), T=propTotals(acc.line_items), recur=(T.meta||{}).recurring||null;
-    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc),plan.parts,plan.total).text:agreementFromProposal(acc),recur,T.total).text;
+    const raw=planIntoAgreement(plan?partsIntoAgreement(agreementFromProposal(acc,docTz(DEAL)),plan.parts,plan.total).text:agreementFromProposal(acc,docTz(DEAL)),recur,T.total).text;
     text=fillDocPlaceholders(raw,docPlaceholderValues(dealForDocs(d,props),c,biz,undefined,docTz(DEAL)));
     const who=String(c.name||d.title||'').trim(); title=who?'Service agreement — '+who:'Service agreement';
   }
@@ -1963,7 +1963,7 @@ function nextMoneyStep(){
   if(waiting)return{label:'Record a payment',act:'pay:'+waiting.id,why:`${invNo(waiting.number)||'An invoice'} for ${fmtC(waiting.amount_cents)} is out${waiting.due_date?', due '+dueLabel(waiting.due_date):''}. Paid by check or Zelle? Record it here.`};
   const lp=leftToBill();
   if(lp&&lp.from==='deal'&&lp.left>=50)return{label:'Bill what’s left ('+fmtC(lp.left)+')',act:'invoice',why:`${fmtC(lp.left)} of the agreed ${fmtC(lp.total)} isn’t billed yet.`};   // sales item 242
-  if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
+  if(lp&&lp.left>=50)return{label:lp.billed?'Bill what’s left ('+fmtC(lp.left)+')':'Request the deposit',act:lp.billed?'invoice':'deposit',why:lp.count>1?(lp.billed?`${fmtC(lp.left)} of the ${fmtC(lp.total)} agreed in ${lp.count} proposals is still to bill.`:`${lp.count} proposals were accepted for ${fmtC(lp.total)} in all. Ask for the deposit to start.`):lp.billed?`${fmtC(lp.left)} of the accepted ${fmtC(lp.total)} proposal is still to bill.`:`The proposal was accepted for ${fmtC(lp.total)}. Ask for the deposit to start.`};
   {const pl=planOnDeal();if(pl&&!pl.live)return{label:'Set up the retainer',act:'retainer',why:`They accepted a plan of ${pl.per}. Set up the retainer so it charges each ${pl.every}; nothing is charged until they authorize it.`};}
   if(d.stage==='won'||d.converted_client_id)return{label:'Send an invoice',act:'invoice',why:'Nothing is owed. Send the next invoice when a milestone lands.'};
   if(!(DEAL.proposals||[]).length)return{label:'Draft a proposal',act:'proposal',why:'Nothing is agreed yet. A proposal is the first step.'};
@@ -1982,9 +1982,9 @@ function renderBillingTab(host){
   const act=(attrs,label,title)=>`<button type="button" class="rbtn" ${attrs}${title?` title="${esc(title)}"`:''}>${label}</button>`;
   let html='';
   // ── the money panel ──
-  const acc=((DEAL.proposals||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||''))))[0];
-  const agreed=acc?(acc.total_cents!=null?Number(acc.total_cents):Number(acc.subtotal_cents))||0:(Number(d.expected_value_cents)||0);
-  const agreedHow=acc?'accepted proposal':d.expected_value_cents?'deal value':'';
+  const accs=agreedProps(),acc=accs[0];   // sales item 371: what was agreed is every accepted proposal on the deal, added up
+  const agreed=acc?accs.reduce((n,p)=>n+((p.total_cents!=null?Number(p.total_cents):Number(p.subtotal_cents))||0),0):(Number(d.expected_value_cents)||0);
+  const agreedHow=accs.length>1?accs.length+' accepted proposals':acc?'accepted proposal':d.expected_value_cents?'deal value':'';
   const overdue=open.filter(v=>invState(v)==='overdue');
   const next=nextMoneyStep();
   const r=d.retainer; const retLive=r&&r.status&&r.status!=='canceled';
@@ -2270,12 +2270,15 @@ function wireBilling(host,d){
 // bill). Mirrors lib/invoice_billing.ts leftToBill, which the server bills from. Null: none accepted.
 // Sales item 220: an invoice's late fee and the costs that rode on it are no piece of the job,
 // so they never count as billed; an invoice and its part payments count as one.
+// sales item 371: what was agreed is every accepted proposal on the deal, a revision's old version left out
+// (lib/sales_lifecycle.ts agreedProposals; the server bills from the same list)
+function agreedProps(){return ((DEAL&&DEAL.proposals)||[]).filter(p=>p&&p.status==='accepted'&&!p.deleted_at&&!propReplaced(p));}
 function leftOfProposal(){
-  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-  if(!acc)return null;
-  const total=acc.total_cents!=null?Number(acc.total_cents)||0:Number(acc.subtotal_cents)||0;
+  const acc=agreedProps();
+  if(!acc.length)return null;
+  const total=acc.reduce((n,p)=>n+(p.total_cents!=null?Number(p.total_cents)||0:Number(p.subtotal_cents)||0),0);
   const billed=billedOnDeal();
-  return {total,billed,left:Math.max(0,total-billed)};
+  return {total,billed,left:Math.max(0,total-billed),count:acc.length};
 }
 // what the deal's invoices bill of the job: a part payment counts with its invoice, and the late fees and
 // costs an invoice carried are no piece of the job's price (sales item 220). Sales item 343: only money the
@@ -2324,12 +2327,12 @@ function leftToBill(){
 }
 // sales 370: the plan they accepted, and whether a retainer runs it
 function planOnDeal(){
-  const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-  if(!acc)return null;
-  const rec=acc.plan&&Number(acc.plan.cents)>0?acc.plan:null;
-  if(!rec)return null;
-  const r=((DEAL&&DEAL.deal)||{}).retainer,every=rec.every==='year'?'year':'month';
-  return {cents:Math.round(Number(rec.cents)),every,per:fmtC(rec.cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
+  // sales item 371: every agreed proposal's plan, added up (lib/next_step.ts agreedPlan): the monthly total, else the yearly
+  let month=0,year=0;
+  agreedProps().forEach(p=>{const c=p.plan&&Number(p.plan.cents)>0?Math.round(Number(p.plan.cents)):0;if(c){if(p.plan.every==='year')year+=c;else month+=c;}});
+  const cents=month||year;if(!cents)return null;
+  const r=((DEAL&&DEAL.deal)||{}).retainer,every=month?'month':'year';
+  return {cents,every,per:fmtC(cents)+' a '+every,live:!!(r&&r.status&&r.status!=='canceled')};
 }
 const planWaitWords=()=>{const p=planOnDeal();return p&&!p.live?`The ${p.per} plan isn’t set up yet`:'';};
 // builder 811: the Settings late fee, in words
@@ -2511,8 +2514,15 @@ const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='n
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
 // itself, sales item 164: lines with words, quantity and amount, "+ another line", a due date
 // and a note) · retainer
-const docLine=(l,i,first)=>`<div class="dl"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${Number(l.qty)||1}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${l.amount_cents?((Number(l.amount_cents)||0)/100).toFixed(2):''}" aria-label="Amount"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;
-function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>({label:r.querySelector('.dl-l').value.trim(),qty:Number(r.querySelector('.dl-q').value)||1,amount_cents:Math.round(parseFloat(String(r.querySelector('.dl-a').value).replace(/[^0-9.\-]/g,'')||'0')*100)}));}
+// sales item 234 (Dec 21 live check): the box beside Qty is the price each, and a line is its quantity times its price each,
+// as Change on the invoices page has it (PR 636). Here it was the line's total, so a new invoice's 0.75 times $100 billed
+// $100 and Change ignored Qty. A line nobody touches keeps the total it had (a price each worked back from a part
+// quantity can be a cent off), and a minus line is a quantity of 1 at a minus price.
+const dlUnit=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
+const docLine=(l,i,first)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;};
+function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.dl-a').value).replace(/[^0-9.\-]/g,'')||'0')*100);
+  const amount_cents=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
+  return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents};});}
 function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
@@ -2522,10 +2532,11 @@ function billingForm(kind){
   if(kind==='cost'){costForm(host,d);return;}
   if(kind==='retainer'){
     // sales item 349: the plan they accepted fills it in (amount and how often)
-    const acc=((DEAL&&DEAL.proposals)||[]).filter(p=>p.status==='accepted').sort((a,b)=>String(b.decided_at||'').localeCompare(String(a.decided_at||'')))[0];
-    const rec=acc&&Array.isArray(acc.line_items)?((acc.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null;
-    const recC=rec&&Number(rec.cents)>0?Math.round(Number(rec.cents)):0,recY=rec&&rec.every==='year';
-    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
+    // sales item 371: every agreed proposal's plan, added up (the monthly total, else the yearly); its name when there is one
+    const recs=agreedProps().map(p=>Array.isArray(p.line_items)?((p.line_items.find(el=>el&&typeof el==='object'&&el.__meta__)||{}).__meta__||{}).recurring:null).filter(m=>m&&Number(m.cents)>0);
+    const recM=recs.filter(m=>m.every!=='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0),recYr=recs.filter(m=>m.every==='year').reduce((n,m)=>n+Math.round(Number(m.cents)),0);
+    const rec=recs.length===1?recs[0]:{label:''},recC=recM||recYr,recY=!recM&&recYr>0;
+    host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
     const lp=leftOfProposal();
@@ -2533,7 +2544,7 @@ function billingForm(kind){
     const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
     // item 107 (J2): blank bills what's LEFT of the accepted proposal — the hint says how much
     const back=!dep&&!prop&&!est?moneyBackWords():[];   // sales item 343
-    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
+    const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
@@ -2547,7 +2558,7 @@ function billingForm(kind){
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
     host.innerHTML=html;
     const lines=$('bf-lines');
-    const total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.amount_cents)):l.amount_cents),0);$('bf-total').textContent=fmtC(t);};
+    const total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),0);$('bf-total').textContent=fmtC(t);};
     $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
@@ -2577,8 +2588,8 @@ function billingForm(kind){
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
     const title=($('bf-title').value||'').trim()||(ls.length>1?ls[0].label:'');
     if(prop||est){
-      if(ls.some(l=>l.amount_cents<0)){toast('A price can’t be less than nothing.','err');go.disabled=false;return;}
-      const body={title,line_items:ls.map(l=>({label:l.label,qty:l.qty,unit_cents:l.amount_cents})),terms:($('bf-terms').value||'').trim()};
+      if(ls.some(l=>l.unit_cents<0)){toast('A price can’t be less than nothing.','err');go.disabled=false;return;}
+      const body={title,line_items:ls.map(l=>({label:l.label,qty:l.qty,unit_cents:l.unit_cents})),terms:($('bf-terms').value||'').trim()};
       const r=await apiAg('/sales/deals/'+d.id+(prop?'/proposals':'/estimates'),'POST',body);
       if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.','err');go.disabled=false;return;}
       toast((prop?'Proposal':'Estimate')+' drafted — press Send to client when you’re ready.');host.innerHTML='';reloadDeal();return;
@@ -2839,6 +2850,7 @@ function convItem(m){
   if(m.kind==='message')return{id,kind:'message',type:'message',title:mine?'You sent a message':'The client sent a message',body,at,meta:null,href:null};
   if(m.kind==='support')return{id,kind:'support',type:'message',title:(mine?'You':'The client')+' opened a support request'+(m.subject?' — '+m.subject:''),body,at,meta:'Support'+(m.status?' · '+String(m.status).replace(/_/g,' '):''),href:null};
   if(m.kind==='support_reply')return{id,kind:'support_reply',type:'message',title:mine?'You replied':'The client replied',body,at,meta:'Support',href:null};
+  if(m.kind==='client_file')return{id,kind:'client_file',type:'message',title:'The client sent a file'+(m.subject?': '+m.subject:''),body:null,at,meta:'File',href:m.media_id?'/files.html?focus='+encodeURIComponent(m.media_id):m.project_id?'/projects.html?project='+encodeURIComponent(m.project_id):null};
   if(m.kind==='enquiry')return{id,kind:'enquiry',type:'message',title:'The client reached out from your website',body,at,meta:'Website enquiry',href:null};
   if(m.kind==='booking')return{id,kind:'booking',type:'call',title:m.subject||'The client booked a call',body,at,meta:'Booking',href:null};
   if(m.kind==='broadcast')return{id,kind:'broadcast',type:'email',title:'You sent an update'+(m.subject?' — '+m.subject:''),body,at,meta:'Update',href:null};

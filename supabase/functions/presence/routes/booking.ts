@@ -284,8 +284,8 @@ export async function handleBookingTypes(req: Request, siteId: string, cors: Rec
 }
 /** What the widget offers: the services, the welcome line, the business's own day and zone, and
  *  how to ask (no note for a health practice, an address for a business that goes out). Builder item
- *  602: a publish writes the same into each page with the widget (lib/site_send.ts withBookingData),
- *  so a view asks for nothing until the visitor touches the form. */
+ *  602: a publish writes the same into each page with the widget (lib/site_send.ts withBookingData); builder
+ *  item 830: the widget still asks here first, so booking turned off since then shows as off. */
 export async function bookingTypesData(siteId: string): Promise<Record<string, unknown>> {
   const [settings, types, health, out] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId), goesOut(siteId)]);
   if (!settings || types === null || !settings.enabled) return { enabled: false, types: [], intro: '' };
@@ -457,6 +457,10 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
           body: JSON.stringify({ site_id: siteId, name: v.booking.name, email: normEmail(v.booking.email), phone: v.booking.phone }) });
         contactId = rows(ins)[0]?.id || null;
       }
+    } else if (v.booking.phone) {
+      // builder 832: a phone-only booking makes (or finds) its person by all the phone's digits and their name
+      const { ensurePhoneContact } = await import('../lib/lead_contact.ts');
+      contactId = await ensurePhoneContact(siteId, String(v.booking.phone), String(v.booking.name || ''));
     }
   } catch { /* contact is best-effort — never block a booking on it */ }
 

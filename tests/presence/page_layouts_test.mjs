@@ -70,7 +70,7 @@ const pages = listReadyPages();
 {
   const src = read('supabase/functions/presence/routes/saved_pages.ts');
   const idx = read('supabase/functions/presence/index.ts');
-  ok('GET /pages/ready serves the groups, the pages and the recommended home layout', src.includes('return json({ data: { groups: PAGE_GROUPS, pages: listReadyPages(), recommended: starterKeyFor(industry) } }, 200, cors);'));
+  ok('GET /pages/ready serves the groups, the pages (as this business sees them, builder item 704) and the recommended home layout', src.includes('return json({ data: { groups: PAGE_GROUPS, pages: readyPagesFor({ goesOut }), recommended: starterKeyFor(industry) } }, 200, cors);'));
   ok('router: GET /pages/ready, read-only and site-scoped', idx.includes("if (route === '/pages/ready' && method === 'GET') return handleReadyPages(site, cors);"));
   ok('router: the routes load only when asked for', idx.includes("lazyRoutes(() => import('./routes/saved_pages.ts'))"));
   ok('/blocks/suggested still answers its starters for older pages', read('supabase/functions/presence/routes/content.ts').includes('starters: listStarterLayouts(),'));

@@ -26,6 +26,7 @@
 //
 // Pure: no DB, no network, no clock (nowIso is an input). routes.ts gathers the
 // rows (fixed query count) and calls needsYouPayload().
+import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
@@ -148,11 +149,11 @@ export interface NeedsInput {
     messages?: Array<{ type?: string | null; tier?: string | null; client_id?: string | null; client?: string | null; project?: string | null; project_id?: string | null; count?: number | null; created_at?: string | null; href?: string | null; thread_key?: string | null;
       /** builder 805 + 812: what the client sent since the studio's last word (lib/inbox_feed.ts), when this reader last
        *  opened the conversation, and the customer's own site */
-      asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string } | null; seen_at?: string | null; customer_site_id?: string | null }>;
+      asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string; sent_files?: Array<{ title?: string; media_id?: string | null }> } | null; seen_at?: string | null; customer_site_id?: string | null }>;
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
-    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
+    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
   };
   /** Home's Snooze (bold redesign, sales item 70): row key → when it wakes (ISO).
    *  A row asleep at nowIso leaves the list, the total (the bell) and the
@@ -218,8 +219,9 @@ const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' 
 /** Builder 812: a clean approval the studio hasn't seen stays on the list this many days at most. */
 export const APPROVAL_NEW_DAYS = 14;
 /** Builder 805 + 812: what the client sent since the studio's last word, in a few words after their name:
- *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Pure. */
-export function askWords(asks: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }> }, approved: Array<{ approval_id?: string }>, titles: Record<string, string>): string {
+ *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Builder 837: a file
+ *  goes by its name, "sent you a message and “menu.pdf”"; past two, the newest two and how many more. Pure. */
+export function askWords(asks: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; sent_files?: Array<{ title?: string }> }, approved: Array<{ approval_id?: string }>, titles: Record<string, string>): string {
   const n = (x: unknown) => Math.max(0, Math.floor(Number(x) || 0));
   const one = (k: number, w: string) => (k === 1 ? `a ${w}` : `${k} ${w}s`);
   const named = (list: Array<{ approval_id?: string }>) => {
@@ -234,8 +236,11 @@ export function askWords(asks: { messages?: number; files?: number; decisions?: 
   if (noes.length) parts.push(`said no to ${named(noes)}`);
   const other = decided.filter((d) => d.decision !== 'approved' && d.decision !== 'changes_requested' && d.decision !== 'rejected');
   if (other.length) parts.push(`answered ${named(other)}`);   // review N3: a decision of a kind not named here yet still says something
-  const sent = [n(asks.messages) ? one(n(asks.messages), 'message') : '', n(asks.files) ? one(n(asks.files), 'file') : ''].filter(Boolean);
-  if (sent.length) parts.push(`sent you ${sent.join(' and ')}`);
+  const files = n(asks.files), names = (asks.sent_files || []).map((f) => String(f?.title || '').trim()).filter(Boolean).slice(0, Math.min(files, 2)).map((t) => `“${t.length > 40 ? t.slice(0, 39).trimEnd() + '…' : t}”`);
+  const rest = files - names.length;
+  const fileWords = !files ? [] : !names.length ? [one(files, 'file')] : rest > 0 ? [...names, `${rest} more ${rest === 1 ? 'file' : 'files'}`] : names;
+  const sent = [n(asks.messages) ? one(n(asks.messages), 'message') : '', ...fileWords].filter(Boolean);
+  if (sent.length) parts.push(`sent you ${sent.length > 1 ? `${sent.slice(0, -1).join(', ')} and ${sent[sent.length - 1]}` : sent[0]}`);
   if (approved.length) parts.push(`approved ${named(approved)}`);
   if (parts.length > 2) return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return parts.join(' and ');
@@ -398,6 +403,10 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   //       own Messages show; it said "N messages are waiting" with N every line of the conversation, the studio's
   //       own included. Builder 812: a file reads as a file, a change request as one, and a clean approval (which
   //       waits for no reply) is a row too until the studio has seen it, for two weeks at most. ──
+  // builder 837: a client's projects share one row (the key below), so a file opens from it only when nothing waits on another project
+  const threadOf = (m: { thread_key?: string | null; client_id?: string | null; project?: string | null }) => String(m.thread_key || m.client_id || m.project || '');
+  const waitingOn = new Map<string, number>();
+  for (const m of (i.own?.messages || [])) if (String(m.type || '') === 'message' && m.tier === 'needs_you') waitingOn.set(threadOf(m), (waitingOn.get(threadOf(m)) || 0) + 1);
   for (const m of (i.own?.messages || [])) {
     if (String(m.type || '') !== 'message') continue;
     const asks = m.asks && typeof m.asks === 'object' ? m.asks : null;
@@ -406,17 +415,20 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const approvedNew = (asks?.decisions || []).filter((d) => { const t = Date.parse(String(d?.at || '')); return !!d && d.decision === 'approved' && Number.isFinite(t) && (!Number.isFinite(seenMs) || t > seenMs) && t >= nowMs - APPROVAL_NEW_DAYS * 86_400_000; });
     const replyWaits = m.tier === 'needs_you';
     if (!replyWaits && !approvedNew.length) continue;
-    const tk = String(m.thread_key || m.client_id || m.project || '');
+    const tk = threadOf(m);
     const siteId = siteFor(m.customer_site_id, m.client_id);
     const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
     const pid = String(m.project_id || '');
+    // builder 837: one file and nothing else waiting, and the row opens the file; more, and it opens the conversation, where each has its line
+    const oneFile = replyWaits && waitingOn.get(tk) === 1 && Number(asks?.files) === 1 && !Number(asks?.messages) && !approvedNew.length && !(asks?.decisions || []).some((d) => d && d.decision && d.decision !== 'approved');
+    const fileHref = oneFile ? clientFileHref(asks?.sent_files?.[0]?.media_id, pid) : null;
     push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
       // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
       name: nameOf(siteId, m.client_id || null, String(m.client || m.project || '').trim() || 'A customer'),
       what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
       when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
-      verb: replyWaits ? 'Reply' : 'Open',
-      href: replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`,
+      verb: replyWaits && !fileHref ? 'Reply' : 'Open',
+      href: fileHref || (replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`),
       since: (asks?.newest || m.created_at) || null,
       ...(asks ? { waiting: Number(asks.waiting) || 0 } : {}),
       ...(!replyWaits && /^client:/.test(String(m.thread_key || '')) ? { seen: { thread_key: String(m.thread_key) } } : {}) });
@@ -494,15 +506,17 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
       if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
-      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
+      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
+      // sales item 371: a second yes says it is one, and a deal already a customer's has nothing to start
+      const again = /^They (?:accepted another proposal|signed another agreement)/.test(head), started = !!i.own?.deals?.[dealId.toLowerCase()]?.converted_client_id;
       // sales item 370 (round ten, with money-r10): a proposal accepted with a monthly or yearly plan says so, as the
       // notice's own words do ("Set up the retainer from the deal"); it read "send the agreement", and the retainer
       // was asked for nowhere
       const plan = !signed && /set up the retainer/i.test(String(n.body || '')) ? (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0] || 'a' : '';
       push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
-        what: signed ? 'signed the agreement — start building' : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : 'accepted your proposal — send the agreement',
-        verb: signed ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)
-        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: it lands on the deal's Start building
+        what: signed ? `signed ${again ? 'another' : 'the'} agreement${started ? '' : ' — start building'}` : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : again ? 'accepted another proposal — bill it or send its agreement' : 'accepted your proposal — send the agreement',
+        verb: signed && !started ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)
+        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed && !started ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: it lands on the deal's Start building
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {
       // item 47: the client approved an estimate — turn it into a proposal or an invoice
       push(row({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null,
@@ -695,7 +709,7 @@ export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: st
 }
 /** Deal notices whose deal no longer waits on that step. Pure. `deals` holds
  *  every deal that could be read; null = the read failed (keep everything). */
-export function staleDealNotices<T extends { kind?: string | null; period?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | null): T[] {
+export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null }> | null): T[] {
   if (!deals) return [];
   const out: T[] = [];
   for (const n of notices || []) {
@@ -707,7 +721,10 @@ export function staleDealNotices<T extends { kind?: string | null; period?: stri
     if (!isSigned && !isQuiet && !isEstimate) continue;
     const d = deals[m[2].toLowerCase()];
     const gone = !d || !!d.deleted_at || d.stage === 'lost';
-    if (gone || (isSigned && !!d?.converted_client_id) || (isQuiet && d?.stage === 'won')) out.push(n);
+    // sales item 371: becoming a customer settles what they had said yes to by then. A proposal accepted or an
+    // agreement signed since is new work, and was cleared before the studio saw it. Times not known: settled, as before
+    const since = isSigned && Date.parse(String(n.created_at || '')) > Date.parse(String(d?.converted_at || ''));
+    if (gone || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
   }
   return out;
 }
