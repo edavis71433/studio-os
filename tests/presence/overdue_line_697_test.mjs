@@ -41,6 +41,7 @@ function world(due, o = {}) {
     presence_locations: [{ id: uid('9'), site_id: STUDIO, timezone: 'America/Los_Angeles' }],
     clients: [{ id: uid('b'), name: 'Marlow & Co', email: 'hello@marlow.example' }, { id: CUST, name: 'Harbor Yoga', email: 'owner@harbor.example', ...(o.client || {}) }],
     presence_service_links: [{ id: uid('e'), project_id: PROJ, agency_site_id: STUDIO, customer_client_id: CUST, customer_site_id: null, status: 'active' }],
+    presence_projects: [{ id: PROJ, site_id: STUDIO, name: 'New website', client_visible: true, deleted_at: null, ...(o.project || {}) }],   // builder 954: a reminder asks whether the project is still shown to them
     presence_approvals: [{ id: uid('f'), site_id: STUDIO, project_id: PROJ, title: 'Home page colors', status: 'pending', client_visible: true, deleted_at: null, due_date: due, created_at: '2026-12-10T18:00:00Z', requested_at: '2026-12-10T18:00:00Z', last_reminded_at: null }],
     presence_plan_notices: [], presence_settings: [], suppressed_emails: [], presence_site_members: [],
   });
@@ -77,6 +78,19 @@ const daysIn = (text) => text.replace(/^Their answer was due [A-Za-z]+ \d+, \d{4
   morning(1);
   await quiet(() => runApprovalReminders(50));
   ok('3: no address for them: it says no reminder could go, so the studio knows it is theirs to do', /no reminder could be emailed/i.test(line()) && !/were reminded/.test(line()), line());
+}
+// ═══ 4. a project hidden from them (builder 954): nobody is chased about it, and that is no failure ═══
+{
+  world('2026-12-18', { project: { client_visible: false } });
+  morning(1);
+  const r = await quiet(() => runApprovalReminders(50));
+  ok('4: hidden from them: no email, no line, no failure to try again', mail.days.length === 0 && !line() && !r.failures && r.reminded === 0, JSON.stringify([mail.days, line(), r]));
+  // hidden between the look and the send: there is nobody to send it to
+  const { emailBridgedCustomer } = await import('../../supabase/functions/presence/lib/service_bridge.ts');
+  const once = { key: 'remind-hidden', again: false };
+  const went = await quiet(() => emailBridgedCustomer(STUDIO, PROJ, 'A reminder', '<p>Still waiting.</p>', { once }));
+  ok('4: …and a reminder already on its way there counts as "nobody", not as one to try again', went === false && once.came === 'nobody' && mail.days.length === 0, JSON.stringify([went, once]));
+  world('2026-12-18', { client: { email: null } }); morning(1); await quiet(() => runApprovalReminders(50));   // the line for the check of its words below
 }
 ok('the line’s words: no dashes', !/[—–]/.test(line()) && !db.tables.presence_plan_notices.some((n) => /[—–]/.test(n.headline)), JSON.stringify(db.tables.presence_plan_notices.map((n) => n.headline)));
 
