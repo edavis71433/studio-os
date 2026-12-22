@@ -512,7 +512,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   // H11: the read stops at 500 (oldest first), so 500 means "500 or more", said as such
   const support = sup ? { open: sup.length, ...(sup.length >= 500 ? { open_capped: true } : {}), oldest_age_days: oldestAgeDays(sup.map((s) => s.created_at), nowMs) } : null;
   const invs = okRows(invR);
-  const invoices = invs ? invoiceBuckets(invs, nowIso.slice(0, 10), startMs, closed ? endMs : Infinity) : null;
+  const invoices = invs ? invoiceBuckets(invs, new Date(nowMs - (tzo || 0) * 60_000).toISOString().slice(0, 10), startMs, closed ? endMs : Infinity) : null;   // sales item 345: overdue on the reader's own day
 
   // ── Website band ──
   const visits = visitsR;   // item 207: counted in the database for exactly this window (lib/visit_stats.ts)

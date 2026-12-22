@@ -89,7 +89,7 @@ const KEEP = Object.fromEntries(Object.entries({
   [S + 'lib/todo_templates.ts']: [1, 'plain'], [S + 'lib/usage_meters.ts']: [4, 'month'], [S + 'lib/visit_drop.ts']: [1, 'visits'], [S + 'lib/visits.ts']: [1, 'itself'],
   [S + 'lib/week_plan.ts']: [2, 'wide'], [S + 'ops/ai_checks.ts']: [1, 'month'], [S + 'ops/chore_cadence.ts']: [1, 'once'], [S + 'ops/hosting_watch.ts']: [1, 'theirs'],
   [S + 'ops/limits_watch.ts']: [1, 'month'], [S + 'ops/monthly_report.ts']: [1, 'visits'], [S + 'ops/own_domain.ts']: [2, 'theirs'], [S + 'ops/rank_grid_scans.ts']: [1, 'month'],
-  [S + 'ops/traffic_spikes.ts']: [1, 'visits'], [S + 'routes/analytics.ts']: [1, 'listed'], [S + 'routes/booking.ts']: [1, 'itself'], [S + 'routes/client_retainers.ts']: [1, 'once'], [S + 'routes/customer_ending.ts']: [1, 'plain'],
+  [S + 'ops/traffic_spikes.ts']: [1, 'visits'], [S + 'routes/booking.ts']: [1, 'itself'], [S + 'routes/client_retainers.ts']: [1, 'once'], [S + 'routes/customer_ending.ts']: [1, 'plain'],
   [S + 'routes/dispute_proof.ts']: [2, 'theirs'], [S + 'routes/domain_shop.ts']: [2, 'theirs'], [S + 'routes/foundations.ts']: [2, 'theirs'], [S + 'routes/health_page.ts']: [1, 'visits'],
   [S + 'routes/invoice_changes.ts']: [1, 'plain'], [S + 'routes/prospects.ts']: [1, 'listed'], [S + 'routes/recurring_invoices.ts']: [1, 'wide'], [S + 'routes/sales.ts']: [1, 'shown'],
   [S + 'routes/system.ts']: [1, 'month'], [S + 'routes/visit_source.ts']: [1, 'visits'],

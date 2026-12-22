@@ -85,7 +85,7 @@ test.describe('item 33 — fixed reports on Analytics', () => {
     await installApp(page, { api: { ...API, '/sales/reports': { data: { ...REPORTS.data, revenue: { unavailable: true } } } } });
     await page.goto('/analytics.html');
     await expect(page.getByRole('tabpanel')).toContainText('This report couldn’t load just now');
-    await page.route('**/functions/v1/presence/sales/reports', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await page.route('**/functions/v1/presence/sales/reports**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await page.reload();
     await expect(page.locator('#reportsBody')).toContainText('Your reports couldn’t load just now');
     await expect(page.locator('#reportsBody table')).toHaveCount(0);

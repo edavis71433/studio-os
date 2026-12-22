@@ -1,10 +1,10 @@
-// ── The last places that worked out a day on London's clock (builder item 735) ──
+// ── The last places that worked out a day on London's clock (builder item 735, sales item 345) ──
 //   deno run --allow-read --allow-env --allow-net tests/presence/london_days_735_test.mjs
 // From 4 PM in Burbank it is already tomorrow in London, and each of these cut "today", or the day of a moment, from
 // London's clock. Seen live on the evening of Dec 21 2026: a client's to-do due that day read "Overdue"; Customers said
-// "Ended Dec 21" on the last day itself; the Website health PDF was dated Dec 22. The real routes are run at 10:05 PM
-// Pacific on Dec 21, and again at five past midnight, for a studio in Burbank and, where it matters, one in New York.
-// Every name is made up.
+// "Ended Dec 21" on the last day itself; the Website health PDF was dated Dec 22; Analytics called an invoice due that day
+// a day late. The real routes are run at 10:05 PM Pacific on Dec 21, and again at five past midnight, for a studio in
+// Burbank and, where it matters, one in New York. Every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 Deno.env.set('APPROVAL_SECRET', 'days-secret-for-tests-0123456789abcdef');
@@ -280,6 +280,22 @@ const { svc } = await import(`${P}/lib/db.ts`);
   const eve = await home(EVENING, 'today=2026-12-21&tzo=480', NINE_AM), next = await home(NEXT_DAY, 'today=2026-12-22&tzo=480', NINE_AM), last = await home('2026-12-22T17:00:00Z', 'today=2026-12-22&tzo=480', SIX_PM);
   ok('Home at 10:05 PM: an overdue invoice whose reminder went out at 9 AM says so, and doesn’t offer to send it again', eve === 'Reminder went out today · no payment yet / Customer details', eve);
   ok('…once the day is over it asks again, and one from 6 PM last evening isn’t called today’s the next morning', next === 'No payment yet / Resend' && last === next, [next, last]);
+}
+
+// ═══ sales item 345: Analytics ═══
+{
+  const SA = await import(`${P}/routes/sales.ts`);
+  const AN = await import(`${P}/routes/analytics.ts`);
+  const inv = (n, due_date, cents) => ({ id: U(n, 'b'), site_id: STUDIO, number: n, title: `Invoice ${n}`, amount_cents: cents, status: 'open', due_date, first_sent_at: '2026-12-01T18:00:00+00:00', created_at: '2026-12-01T18:00:00+00:00', deleted_at: null });
+  const invoices = [inv(1, '2026-12-21', 8000), inv(2, '2026-12-18', 100)];
+  const report = async (iso, q) => { seed({ presence_invoices: invoices }); const o = (await at(iso, async () => body(await SA.handleSalesReports(new Request('https://fn.test/sales/reports' + q), site(STUDIO), OWNER, {}))))?.data?.overdue; return { rows: (o?.rows || []).map((r) => [r.due_date, r.days_overdue]), total: o?.total_cents }; };
+  const eve = await report(EVENING, '?today=2026-12-21'), next = await report(NEXT_DAY, '?today=2026-12-22');
+  ok('Overdue invoices at 10:05 PM on Dec 21: one due that day isn’t on the list, and one due Dec 18 is 3 days late', JSON.stringify(eve) === JSON.stringify({ rows: [['2026-12-18', 3]], total: 100 }), eve);
+  ok('…both are, a day later', JSON.stringify(next) === JSON.stringify({ rows: [['2026-12-18', 4], ['2026-12-21', 1]], total: 8100 }), next);
+
+  const money = async (iso, q) => { seed({ presence_invoices: invoices }); const d = (await at(iso, async () => body(await AN.handleAnalyticsDashboard(new Request('https://fn.test/analytics/dashboard' + q), site(STUDIO), {}))))?.data; return d?.sales?.invoices || d?.invoices || null; };
+  const m = await money(EVENING, '?period=month&tzo=480'), m2 = await money(NEXT_DAY, '?period=month&tzo=480');
+  ok('Analytics’ Money figures at 10:05 PM: $1.00 overdue, $80.00 not yet', m?.overdue_cents === 100 && m2?.overdue_cents === 8100, [m, m2]);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

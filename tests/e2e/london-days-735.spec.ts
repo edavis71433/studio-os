@@ -6,8 +6,9 @@ import { headerAction } from './helpers/page-header';
 // Builder item 735 (Dec 2026): what a page says about a day is said on the clock of the person reading it. Each of these
 // cut a day from London's clock, already tomorrow in Burbank from 4 PM: a client's to-do due that day read "Overdue"
 // (seen live at 10:07 PM on Dec 21), a domain confirmed on the 30th was kept as the 1st, and a file saved that evening
-// was named for tomorrow. It is 7:30 PM on Monday Nov 30 in Burbank here, already Dec 1 in London. The server's half is
-// tests/presence/london_days_735_test.mjs. Every name is made up.
+// was named for tomorrow; Analytics (sales item 345) called an invoice due that day a day late. It is 7:30 PM on Monday
+// Nov 30 in Burbank here, already Dec 1 in London. The server's half is tests/presence/london_days_735_test.mjs. Every
+// name is made up.
 const AT_SIX = '2026-12-01T02:00:00Z';          // 6 PM on Nov 30 in Burbank, 2 AM on Dec 1 in London
 const PAST_MIDNIGHT = '2026-12-01T08:10:00Z';   // 12:10 AM on Dec 1 in Burbank
 const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -52,11 +53,21 @@ test.describe('735: the studio’s pages in the evening', () => {
   test('a client’s Home asks what is owed as of today here', async ({ page }) => {
     await pinClock(page, PINNED_EVENING);
     const asked: string[] = [];
-    page.on('request', (r) => { const u = new URL(r.url()); const m = /\/presence(\/sales\/(?:summary|receivables))$/.exec(u.pathname); if (m) asked.push(m[1] + u.search); });
+    page.on('request', (r) => { const u = new URL(r.url()); const m = /\/presence(\/sales\/(?:summary|receivables)|\/analytics\/dashboard)$/.exec(u.pathname); if (m) asked.push(m[1] + u.search); });
     await installApp(page);
     await page.goto('/today.html');
-    await expect.poll(() => asked.length).toBeGreaterThan(1);
-    expect([...new Set(asked)].sort()).toEqual(['/sales/receivables?today=2026-11-30&tzo=480', '/sales/summary?today=2026-11-30&tzo=480']);
+    await expect.poll(() => new Set(asked).size).toBeGreaterThan(2);
+    expect([...new Set(asked)].sort()).toEqual(['/analytics/dashboard?tzo=480', '/sales/receivables?today=2026-11-30&tzo=480', '/sales/summary?today=2026-11-30&tzo=480']);
+  });
+
+  test('sales 345: Analytics asks for its reports as of today here', async ({ page }) => {
+    await pinClock(page, PINNED_EVENING);
+    const asked: string[] = [];
+    page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.endsWith('/presence/sales/reports')) asked.push(u.search); });
+    await installApp(page, { api: { '/portal/context': context() } });
+    await page.goto('/analytics.html');
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect([...new Set(asked)]).toEqual(['?today=2026-11-30']);
   });
 
   test('Home: this month’s won deals are held against October’s, not against November’s own', async ({ page }) => {
