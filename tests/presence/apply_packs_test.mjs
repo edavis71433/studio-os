@@ -56,7 +56,7 @@ for (const file of migrations) {
   // a later release go out thinking the change is there. From 0655 on both are said, in the pack and the migration.
   if (Number(n) >= 655) for (const [name, sql] of [['pack', p], ['migration', read(`supabase/migrations/${file}`)]]) {
     const words = sql.replace(/\n--/g, ' ').replace(/\s+/g, ' ');
-    if (!/old server back/i.test(words) || !words.includes(`delete from public.presence_change_ledger where number = ${Number(n)};`)) undo.push(`${n} ${name}`);
+    if (!/old server back|server from before [^.]{1,60} goes back first/i.test(words) || !words.includes(`delete from public.presence_change_ledger where number = ${Number(n)};`)) undo.push(`${n} ${name}`);
   }
   for (const st of statements(norm(read(`supabase/migrations/${file}`)))) {
     if (ON_PURPOSE[n]?.skip(st)) continue;
