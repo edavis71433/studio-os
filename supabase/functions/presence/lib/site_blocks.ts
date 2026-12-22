@@ -41,12 +41,12 @@ import { parseWindow, isVisibleNow, boundAt } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
+import { notWords } from './not_words.ts';   // builder item 776: a file's name in a section gives way to the photo's own words
 import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
 import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice, photoSteps } from './photo_files.ts';
 import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
-import { notWords } from './not_words.ts';   // builder item 776: a file's name in a section gives way to the photo's own words
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
 export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
@@ -1134,8 +1134,8 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
       case 'stack':   // item 57: each photo resolves through the same ref(); one that can't
         // leaves its block empty, in its place, so the blocks never renumber. A photo's own
         // description folds into it, the free-form way, and stays on the block for the way back.
-        out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => {
-          if (it.kind === 'image') { const { image_id, ...rest } = it; const m = image_id ? ref(image_id) : null; return { ...rest, image: m && !notWords(it.alt) ? { ...m, alt: it.alt! } : m }; }
+        out.push({ type: 'stack', items: b.items.map((it): SiteBlockStackItem => { if (it.kind === 'image' && notWords(it.alt)) { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
+          if (it.kind === 'image') { const { image_id, ...rest } = it; const m = image_id ? ref(image_id) : null; return { ...rest, image: m && it.alt ? { ...m, alt: it.alt } : m }; }
           if (it.kind === 'video') { const { poster_id, ...rest } = it; return { ...rest, poster: poster_id ? ref(poster_id) : null }; }
           if (it.kind === 'map') { const { image_id, ...rest } = it; return { ...rest, image: image_id ? ref(image_id) : null }; }
           return it;
