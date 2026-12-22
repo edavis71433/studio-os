@@ -246,6 +246,20 @@ const draft = () => { db.reset({
   ok('G8. …so the owner’s next save isn’t refused', two.status === 200 && kept().blocks[0].title === 'See us' && !!kept().blocks[0].thumb, JSON.stringify([two.status, two.body?.error]));
 }
 
+{
+  // Two people hold the same version. While my video's picture is being copied in, the other's save lands: mine used to be checked
+  // against what was read before the copying, land too, and put their words back without a sound.
+  const save = async (version, blocks) => { const r = await handleSettings(new Request('https://db.test/functions/v1/presence/settings', { method: 'PUT', body: JSON.stringify({ blocks }), headers: { 'If-Match': version } }), svc, whole, studio, {}); return { status: r.status, body: await r.json() }; };
+  draft(); const loaded = await draftHashForSite(whole), theirs = [{ type: 'richtext', title: 'About', body: 'The other person’s new words' }];
+  let mate = null;
+  ANSWER = async (u) => { mate ||= await save(loaded, theirs); return YOUTUBE(u); };
+  const y = fresh(), mine = await save(loaded, [{ type: 'video', url: link(y) }]);
+  ok('G9. somebody else’s save that lands while the picture is copied in is never put back: mine is refused, as it always was', mate?.status === 200 && mine.status === 409 && mine.body.error === 'stale_draft' && kept().blocks[0].body === theirs[0].body, JSON.stringify([mate?.status, mine.status, kept().blocks]));
+  ANSWER = YOUTUBE; OUT = [];
+  const again = await save(await draftHashForSite(whole), [...theirs, { type: 'video', url: link(y) }]);
+  ok('G10. …and saved again on top of theirs it lands, with the picture already copied', again.status === 200 && kept().blocks.length === 2 && !!kept().blocks[1].thumb && !OUT.length && files().length === 1, JSON.stringify([again.status, OUT.length, files().length]));
+}
+
 // ═══ H · a saved section ═══
 {
   const a = fresh(), b = fresh(); start(); ANSWER = YOUTUBE;
