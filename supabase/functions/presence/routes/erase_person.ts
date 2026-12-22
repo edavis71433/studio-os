@@ -20,6 +20,7 @@
 // Builder item 794 (reports/data-requests-2026-12-19.md, option A, "finish the person's record"):
 //   GET  /people/data?contact=<id>, POST /people/data {contact | email}   Download what we keep: one zip (lib/person_copy.ts)
 //   POST /people/find {contact | email}           what is kept, as the erase would say it (Settings' Look them up)
+//     Builder item 867: `phone` too, on find, erase and data: the one person here who has the number (lib/person_by_phone.ts)
 //   GET  /people/erase?contact=<id>               what will go, as above
 //   POST /people/erase {contact | email, confirm, also}
 //   GET  /people/erasures                         each erase, dated, its counts and who; never who went
@@ -47,6 +48,8 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { filePathsOf, removeFormFiles } from '../lib/form_files.ts';
 import { restoreEnquiry } from '../lib/deleted_rows.ts';
 import { cleanEmail, copyZip, eraseMarks, erasureWords, markKeys, marked, emailValue as markEmail, phoneValue, type PersonCopy } from '../lib/person_copy.ts';
+import { byPhone } from '../lib/person_by_phone.ts';
+import { phoneWords } from '../lib/documents.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 /** Round eight, review L13 #1: an email as a PostgREST ilike value. The search may find more than
@@ -67,7 +70,7 @@ export const mayErase = (p: Pick<Principal, 'member'> & { member?: { role?: stri
  *  no seat on the studio's home and no way into a client (agency/auth.ts homeReach, lib/scope.ts). */
 export const mayCopy = (p: Pick<Principal, 'member'> & { member?: { role?: string } | null }): boolean => !p.member || p.member.role === 'business_owner' || p.member.role === 'business_staff';
 
-/** Who a request names: their record, or an email alone (builder item 794), or (Erase again only) a phone. */
+/** Who a request names: their record, or an email alone (builder item 794), or a phone number with no record (Erase again, and builder item 867). */
 export interface PersonKey { contactId?: string; email?: string; phone?: string }
 interface Who { contact: any | null; merged: any[]; ids: string[]; email: string; phone: string; name: string }
 
@@ -113,7 +116,7 @@ async function whoIs(siteId: string, key: PersonKey, before = ''): Promise<Who |
     const email = String(contact.email || '').trim();
     return { contact, merged, ids: [key.contactId, ...merged.map((x) => String(x.id))], email, phone: phoneDigits(contact.phone) || merged.map((x) => phoneDigits(x.phone)).find(Boolean) || '', name: String(contact.name || email || 'This person') };
   }
-  if (key.phone) return { contact: null, merged: [], ids: [], email: '', phone: phoneDigits(key.phone), name: '' };
+  if (key.phone) return { contact: null, merged: [], ids: [], email: '', phone: phoneDigits(key.phone), name: phoneWords(phoneDigits(key.phone)) };
   const e = cleanEmail(key.email);
   if (!e) return 'not_found';
   // their record, by its main address, or by the main address of a record merged into it (that one is the record).
@@ -305,7 +308,7 @@ export function planWords(p: ErasePlan): { goes: string[]; kept: string[] } {
   const others = (p.emails || []).filter((e) => e !== p.email.toLowerCase()).length;
   const told = len(p.enquiries) + len(p.deleted_enquiries) + len(p.bookings) + len(p.reviews);
   const goes = [
-    p.has_record === false ? `Everything kept here under ${p.email}` : `${p.name}${p.email ? `, ${p.email}` : ''}, and everything written about them here`,
+    p.has_record === false ? `Everything kept here under ${p.email || p.name}` : `${p.name}${p.email ? `, ${p.email}` : ''}, and everything written about them here`,
     ...(others ? [n(others, 'other email address of theirs', 'other email addresses of theirs')] : []),
     ...(p.taken_from || []).slice(0, 10).map((x) => `Their address comes off ${x}`),
     ...(p.enquiries.length + p.deleted_enquiries.length ? [n(p.enquiries.length + p.deleted_enquiries.length, 'message they sent, with its files', 'messages they sent, with their files')] : []),
@@ -489,7 +492,7 @@ async function logErasure(siteId: string, principal: Principal, counts: Record<s
 }
 const erasedSome = (counts: Record<string, number>) => Object.entries(counts).some(([k, v]) => !k.endsWith('_kept') && k !== 'partial' && Number(v) > 0);
 
-const keyWords = (key: PersonKey) => (key.email ? 'Nothing is kept about that address here.' : 'That person isn’t here any more.');
+const keyWords = (key: PersonKey) => (key.phone ? 'Nothing is kept about that number here.' : key.email ? 'Nothing is kept about that address here.' : 'That person isn’t here any more.');
 /** GET: what goes and what stays (review of 794a, M2: whoever may download may look). POST: the erase, once their
  *  email (or the word erase) is typed, by the owner, a co-owner or the studio. */
 async function eraseFor(req: Request, method: string, site: SiteRow, principal: Principal, key: PersonKey, cors: Record<string, string>, body: Record<string, unknown> = {}): Promise<Response> {
@@ -530,35 +533,49 @@ export async function handleErasePerson(req: Request, method: string, site: Site
   return eraseFor(req, method, site, principal, { contactId: id }, cors, b);
 }
 
-/** Builder item 794: who /people/... names: `contact` (their record) or `email` (found by it, record or none). */
+/** Builder item 794: who /people/... names: `contact` (their record), `email` (found by it, record or none) or `phone` (settled). */
 function keyOf(src: { get(k: string): string | null | undefined }): PersonKey | null {
   const c = String(src.get('contact') || '').trim();
   if (c) return UUID_RE.test(c) ? { contactId: c.toLowerCase() } : null;
   const e = cleanEmail(src.get('email'));
-  return e ? { email: e } : null;
+  const d = e ? '' : phoneDigits(src.get('phone'));
+  return e ? { email: e } : d ? { phone: d } : null;
 }
-const askedFor = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Type the email address they use, like name@example.com.' }, 400, cors);
+const askedFor = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Type the email address or phone number they use, like name@example.com or (818) 555-0142.' }, 400, cors);
+/** Builder item 867: a phone number as the one person who has it here, or, when nobody does, as what was left with it and
+ *  no email. Several people: the look-up lists them to pick from (`list`), and an erase or a download takes nobody.
+ *  Whoever may not look (mayCopy) learns no name: their key goes on as it came, and the caller refuses them. */
+async function settled(site: SiteRow, principal: Principal, key: PersonKey, cors: Record<string, string>, list = false): Promise<PersonKey | Response> {
+  if (!key.phone || !mayCopy(principal as never)) return key;
+  const r = await byPhone(site.id, key.phone);
+  if (!r) return json({ error: 'read_failed', message: 'We couldn’t look that number up just now. Try again in a moment.' }, 502, cors);
+  if (!('several' in r)) return r;
+  if (list) return json({ data: { several: r.several, number: phoneWords(key.phone) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  return json({ error: 'several', message: 'More than one person here has that number. Look them up again and pick one.' }, 409, cors);
+}
 /** Review of 794a (L7): an address travels in a request's body, never its address, so request logs don't keep it. */
 async function keyFrom(req: Request, method: string): Promise<{ key: PersonKey | null; body: Record<string, unknown>; inUrl: boolean }> {
-  if (method !== 'POST') { const sp = new URL(req.url).searchParams; return { key: sp.get('email') ? null : keyOf(sp), body: {}, inUrl: !!sp.get('email') }; }
+  if (method !== 'POST') { const sp = new URL(req.url).searchParams, inUrl = !!(sp.get('email') || sp.get('phone')); return { key: inUrl ? null : keyOf(sp), body: {}, inUrl }; }
   let b: Record<string, unknown> = {};
   try { b = await req.json(); } catch { /* answered by the caller */ }
   return { key: keyOf({ get: (k) => (b[k] === undefined || b[k] === null ? null : String(b[k])) }), body: b, inUrl: false };
 }
-const inUrlRefused = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Send the address in the request’s body, so it stays out of the logs.' }, 400, cors);
+const inUrlRefused = (cors: Record<string, string>) => json({ error: 'bad_request', message: 'Send the address or number in the request’s body, so it stays out of the logs.' }, 400, cors);
 
-/** GET /people/erase?contact=, POST /people/erase {contact | email, confirm, also}. */
+/** GET /people/erase?contact=, POST /people/erase {contact | email | phone, confirm, also}. */
 export async function handlePeopleErase(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const k = await keyFrom(req, method);
   if (k.inUrl) return inUrlRefused(cors);
   if (!k.key) return askedFor(cors);
-  return eraseFor(req, method, site, principal, k.key, cors, k.body);
+  const key = await settled(site, principal, k.key, cors);
+  return key instanceof Response ? key : eraseFor(req, method, site, principal, key, cors, k.body);
 }
-/** POST /people/find {email | contact}: what is kept about them, as Erase this person would say it (Settings' Look them up). */
+/** POST /people/find {email | contact | phone}: what is kept about them, as Erase this person would say it (Settings' Look them up). */
 export async function handlePeopleFind(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   const k = await keyFrom(req, 'POST');
   if (!k.key) return askedFor(cors);
-  return eraseFor(req, 'GET', site, principal, k.key, cors);
+  const key = await settled(site, principal, k.key, cors, true);
+  return key instanceof Response ? key : eraseFor(req, 'GET', site, principal, key, cors);
 }
 
 /** GET /people/data?contact=, POST /people/data {email | contact}: Download what we keep, one zip (lib/person_copy.ts). */
@@ -574,11 +591,17 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   }
   const k = await keyFrom(req, method);
   if (k.inUrl) return inUrlRefused(cors);
-  const key = k.key;
-  if (!key) return askedFor(cors);
+  if (!k.key) return askedFor(cors);
+  const key = await settled(site, principal, k.key, cors);
+  if (key instanceof Response) return key;
   const who = await whoIs(site.id, key);
   if (who === 'not_found') return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
-  const g = who ? await gatherPerson(site.id, who, { noPhone: true }) : null;
+  // builder item 867: what was left with a number and no email is in the copy when the number is how they are known: no
+  // record has it, or theirs has no address and is the only one here with it. The READ-ME says to check it is theirs
+  const alone = !!who && !!who.contact && !!who.phone && !who.email && !who.merged.some((x) => cleanEmail(x.email));
+  const only = alone ? await byPhone(site.id, who.phone) : null;
+  const byNumber = !!key.phone || (!!only && 'contactId' in only && only.contactId === String(who!.contact.id));
+  const g = who && !(alone && !only) ? await gatherPerson(site.id, who, { noPhone: !byNumber }) : null;
   if (!who || !g) return json({ error: 'read_failed', message: 'We couldn’t gather what is kept about them just now. Try again in a moment.' }, 502, cors);
   if (nothingKept(planOf(g))) return json({ error: 'not_found', message: keyWords(key) }, 404, cors);
   // what only the copy needs: each conversation's messages, each newsletter's subject, the signing records, the do-not-email mark, the business's name
@@ -611,7 +634,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
     newsletters: g.newsletters.map((x) => ({ ...x, subject: subj.get(String(x.broadcast_id)) || '' })),
     threads: g.threads.map((t) => ({ ...t, messages: rows(msgs).filter((m) => String(m.request_id) === String(t.id)) })),
     outbox: g.outbox, timeline: g.timeline, todos: g.todos, deals: g.deals, dealNotes: g.dealNotes, invoices: g.invoices, agreements,
-    signing, doNotEmail, more: g.more,
+    signing, doNotEmail, more: g.more, byNumber,
   };
   const zip = copyZip(copy);
   return new Response(zip.bytes.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${zip.name}"`, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store' } });   // the page names the file as the server does
