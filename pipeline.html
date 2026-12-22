@@ -1867,7 +1867,7 @@ function bulkHtml(){
   if(!PICKED.size)return'';
   // sales item 90: more to do with the deals picked — move them, set a close date, give each a to-do
   const moves=STAGES.filter(s=>s!=='won'&&s!=='lost').map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join('');
-  return `<div class="dds-bulk" role="region" aria-label="Selected deals"><b>${PICKED.size} selected</b><button type="button" class="go" id="bulkSend">Send an update</button><select id="bulkMove" aria-label="Move the selected deals to"><option value="">Move to…</option>${moves}</select><button type="button" id="bulkClose">Set close date</button><button type="button" id="bulkTodo">Add a to-do</button><button type="button" id="bulkLost">Mark as not a fit</button><button type="button" class="clr" id="bulkClear">Clear</button></div>`;
+  return `<div class="dds-bulk" role="region" aria-label="Selected deals"><b>${PICKED.size} selected</b><button type="button" class="go" id="bulkSend">Send an update</button><select id="bulkMove" aria-label="Move the selected deals to"><option value="">Move to…</option>${moves}</select><button type="button" id="bulkClose">Set close date</button><button type="button" id="bulkTodo">Add a to-do</button><button type="button" id="bulkLost">Mark as not a fit</button><button type="button" id="bulkDel" data-needs="delete">Delete</button><button type="button" class="clr" id="bulkClear">Clear</button></div>`;
 }
 async function bulkSend(){
   const k=KIT();if(!k)return;
@@ -1924,6 +1924,21 @@ async function bulkMove(sel){
   }
   bulkDone(`${moved.length} moved to ${stageLabel(to)}${same?` · ${same} already there`:''}${stay?` · ${stay} left where ${stay===1?'it is':'they are'} (a deal moves one stage at a time, and won or not-a-fit deals stay put)`:''}${fail?` · ${fail} couldn’t move`:''}.`,moved.length?()=>undoMoves(moved,false):null,!!fail);
   load(true);
+}
+// sales item 382: several deals deleted at once, the way one is: it asks, Undo puts them back, and so does Recently deleted
+async function bulkDel(){
+  const k=KIT(),n=PICKED.size;if(!k)return;
+  if(!(await k.confirmIn($('bulkDel'),{text:`Delete ${many(n,'deal')}? What’s still out with a client is withdrawn. You can bring ${n===1?'it':'them'} back from Recently deleted for 30 days.`,yes:'Yes, delete '+(n===1?'it':'them')})))return;
+  const picked=DEALS.filter(d=>PICKED.has(String(d.id))).map(d=>d.id);
+  PICKED.clear();renderTable();
+  const gone=[];let fail=0,why='';
+  for(const id of picked){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');gone.push(id);}catch(e){fail++;why=why||nice(e);}}
+  bulkDone(gone.length?`${many(gone.length,'deal')} deleted${fail?` · ${fail} couldn’t be`:''}.`:why,gone.length?()=>dealsBack(gone):null,!!fail);
+  load(true);
+}
+async function dealsBack(ids){
+  let bad=0;for(const id of ids){try{await api('/sales/deals/'+encodeURIComponent(id)+'/restore','POST',{});}catch(_){bad++;}}
+  toast(bad?`${bad} couldn’t be put back.`:`${many(ids.length,'deal')} put back.`,!!bad);load(true);
 }
 async function bulkClose(){
   const k=KIT(),n=PICKED.size;if(!k)return;
@@ -2003,6 +2018,7 @@ function amountCents(raw){
 }
 function importDeals(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
+  let made=[],people=[],firms={};   // sales item 382: what this import added, for its Undo
   k.importPanel(z,{back:'#importDeals',
     title:'Import deals from a spreadsheet',
     help:'One row per deal: a deal name (or the company), and if you have them the value, stage, contact name and email, and close date. Won and not-a-fit deals are skipped; a contact already in your list (by email) is reused. Nobody is emailed.',
@@ -2030,12 +2046,23 @@ function importDeals(){
     send:async(it)=>{
       if(it.stage==='won'||it.stage==='lost')return'skipped';
       let contact_id;
-      if(it.email||it.name){try{const c=await api('/sales/contacts','POST',{name:it.name||undefined,email:it.email||undefined,company:it.company||undefined});contact_id=c&&c.data&&c.data.id;}catch(_){/* the deal still comes in, without a contact */}}
-      await api('/sales/deals','POST',{title:it.title,stage:it.stage,expected_value_cents:it.value_cents,contact_id,expected_close:it.close||undefined,source:'import'});
+      // sales item 382: a row with a company and no person keeps its company, as one contact of that name for all its deals
+      const firm=!it.email&&!it.name?it.company:'',person=()=>api('/sales/contacts','POST',{name:it.name||firm||undefined,email:it.email||undefined,company:it.company||undefined}).then(c=>{const id=c&&c.data&&c.data.id;if(id&&!c.deduped)people.push(id);return id;});
+      if(it.email||it.name||firm){try{contact_id=await(firm?(firms[firm.toLowerCase()]=firms[firm.toLowerCase()]||person()):person());}catch(_){/* the deal still comes in, without a contact */}}
+      const dl=await api('/sales/deals','POST',{title:it.title,stage:it.stage,expected_value_cents:it.value_cents,contact_id,expected_close:it.close||undefined,source:'import'});
+      if(dl&&dl.data&&dl.data.id)made.push(dl.data.id);
       return'added';
     },
     summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}.`,
-    done:()=>load(),
+    done:()=>{
+      const ds=made,ps=people;made=[];people=[];firms={};load();
+      if(ds.length)bulkDone(`Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
+        let bad=0;
+        for(const id of ds){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');}catch(_){bad++;}}
+        for(const id of ps){try{await api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE');}catch(_){bad++;}}
+        toast(bad?`${bad} couldn’t be taken back. Delete them from the list.`:`Import taken back: ${many(ds.length,'deal')}${ps.length?` and ${ps.length===1?'the person':'the '+ps.length+' people'} added with ${ds.length===1?'it':'them'}`:''}.`,!!bad);load(true);
+      });
+    },
   });
 }
 let VIEWS_ASKED=false;
@@ -2100,6 +2127,7 @@ function renderTable(){
   const bl=host.querySelector('#bulkLost');if(bl)bl.addEventListener('click',bulkLost);
   const bm=host.querySelector('#bulkMove');if(bm)bm.addEventListener('change',()=>{bulkMove(bm);});
   const bcd=host.querySelector('#bulkClose');if(bcd)bcd.addEventListener('click',bulkClose);
+  const bdl=host.querySelector('#bulkDel');if(bdl)bdl.addEventListener('click',bulkDel);
   const bt=host.querySelector('#bulkTodo');if(bt)bt.addEventListener('click',bulkTodo);
   host.querySelectorAll('[data-cedit]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();editCell(b);}));
   const bc=host.querySelector('#bulkClear');if(bc)bc.addEventListener('click',()=>{PICKED.clear();renderTable();refocus('#pickAll');});

@@ -1739,8 +1739,8 @@ async function loadDetails(host){
     const c=d.contact||{}; const cf=d.custom_fields||[]; const cv=c.custom||{};
     DETAIL={cid,c,cf};
     // sales item 298: everything Edit holds reads here too; the job title showed only in Edit
-    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via]].filter(x=>x[1]);
-    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
+    const rows=[['Name',c.name],['Business',c.company],['Job title',c.job_title],['Email',c.email],['Phone',phoneWords(c.phone)],['Second phone',c.phone2?phoneWords(c.phone2):''],['Address',addrText(c.address).replace(/\n/g,', ')],['Tags',Array.isArray(c.tags)?c.tags.join(', '):''],['Found you through',c.found_via],['Notes',c.notes]].filter(x=>x[1]);   // sales item 382: an import's Notes were kept, found by Search and shown nowhere
+    html+=`<section><h2>Contact <button class="link" id="editContact" style="border:none;background:none;font-size:13px;color:var(--p);cursor:pointer;padding:0;text-transform:none;letter-spacing:0">Edit</button></h2><div class="card"><div class="kv">`+(rows.length?rows.map(x=>`<div class="k">${esc(x[0])}</div><div${x[0]==='Notes'?' style="white-space:pre-wrap;overflow-wrap:anywhere"':''}>${esc(x[1])}</div>`).join(''):'<div class="muted">No details yet — tap Edit to add them.</div>')+`</div></div></section>`;
     if(cf.length){
       html+=`<section><h2>Custom fields</h2><div class="card"><div class="kv">`+cf.map(f=>`<div class="k">${esc(f.label||f.key)}</div><div>${esc(cv[f.key]!=null&&cv[f.key]!==''?cv[f.key]:'—')}</div>`).join('')+`</div></div></section>`;
     }
@@ -1786,8 +1786,7 @@ async function loadDetails(host){
 // The owner's CUSTOM FIELDS edit here too: the Details tab has always DISPLAYED
 // them (loadDetails renders d.custom_fields), so an Edit that couldn't touch
 // them left the only fillable path on contacts.html. Same PATCH, `custom` bag.
-// `notes` stays off the form deliberately — that column doubles as the
-// connect-on-signup machine marker (CONNECT_INTENT_TAG, routes/sales.ts).
+// sales item 382: and their notes. They are sent only when changed.
 function editContact(host){
   const c=(DETAIL&&DETAIL.c)||{}; const cid=DETAIL&&DETAIL.cid;
   const defs=(DETAIL&&DETAIL.cf)||[]; const cv=c.custom||{};
@@ -1808,6 +1807,7 @@ function editContact(host){
     <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;margin-top:8px">${inp('ec-city',(c.address||{}).city,'text',' placeholder="City" aria-label="City" autocomplete="off"')}${inp('ec-state',(c.address||{}).state,'text',' placeholder="State" aria-label="State" autocomplete="off"')}${inp('ec-zip',(c.address||{}).zip,'text',' placeholder="ZIP" aria-label="ZIP" autocomplete="off"')}</div>
     ${lab('ec-tags','Tags')}<div id="ec-tagbox"></div>
     ${lab('ec-found','How did they find you?')}<select id="ec-found" class="dds-pick">${['','Google','Referral','Word of mouth','Social','Repeat client','Website','Other'].map(o=>`<option value="${esc(o)}"${(c.found_via||'')===o?' selected':''}>${esc(o||'Not recorded')}</option>`).join('')}</select>
+    ${lab('ec-notes','Notes')}<textarea id="ec-notes" rows="4" maxlength="2000" style="width:100%;box-sizing:border-box;font-family:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;resize:vertical">${esc(c.notes||'')}</textarea>
     ${defs.map(cfField).join('')}
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
@@ -1820,6 +1820,7 @@ function editContact(host){
     const body={name:$('ec-name').value.trim(),company:$('ec-company').value.trim(),email:$('ec-email').value.trim(),phone:$('ec-phone').value.trim(),found_via:$('ec-found').value,   // item 69
       job_title:$('ec-title').value.trim(),phone2:$('ec-phone2').value.trim(),   // item 89
       address:{street:$('ec-address').value.trim(),city:$('ec-city').value.trim(),state:$('ec-state').value.trim(),zip:$('ec-zip').value.trim()},tags:ecTags?ecTags.get():undefined};
+    {const n=$('ec-notes').value.trim();if(n!==String(c.notes||'').trim())body.notes=n;}
     if(defs.length){const custom={};host.querySelectorAll('[data-cf]').forEach(el=>{custom[el.getAttribute('data-cf')]=el.value;});body.custom=custom;}
     const btn=$('ec-save'); btn.disabled=true;
     const r=await apiP('/sales/contacts/'+cid,'PATCH',body);

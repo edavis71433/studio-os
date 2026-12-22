@@ -111,6 +111,7 @@ export const isReservedName = (n: unknown) => /^__.*__$/.test(String(n ?? '').tr
 // item 199 (Nov 15 2026) closed self-serve sign-up and took that join with it (it
 // trusted an email nobody had proved), so nothing writes or reads the marker for a
 // join any more; crm.ts only keeps it out of the notes it shows.
+import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';
 export { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: its own small file
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const actorOf = (p: Principal) => ({ actor: p.email || p.userId || 'system', actor_kind: p.kind });
@@ -693,6 +694,15 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
           if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
           return json({ data: rows(up)[0], deduped: true, added, kept }, 200, cors);
         }
+        // sales item 382: what they said in the Inbox's New enquiry goes under their note; it was dropped without a word.
+        // Under what is there, once, and never cutting it: `note_kept` says when it couldn't be kept.
+        if (!imp && b.keep_note === true && c.notes) {
+          const cur = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=notes&limit=1`))[0];
+          const was = String(cur?.notes || ''), next = was.trim() ? `${was.trim()}\n\n${c.notes}` : c.notes;
+          let kept = !!cur && was.includes(c.notes);
+          if (cur && !kept && next.length <= 2000) kept = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ notes: next }) })).length > 0;
+          return json({ data: hit, deduped: true, note_kept: kept }, 200, cors);
+        }
         return json({ data: hit, deduped: true }, 200, cors);
       }
     }
@@ -1001,7 +1011,7 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     const composed = composeContactDetail(deals, events, { timelineLimit: 30 });
     const custom = normalizeFieldValues(defs, contact.custom);
     return json({ data: {
-      contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: contact.notes, created_at: contact.created_at, updated_at: contact.updated_at, custom,
+      contact: { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone, company: contact.company, notes: String(contact.notes || '').split(CONNECT_INTENT_TAG).join('').trim(), created_at: contact.created_at, updated_at: contact.updated_at, custom,
         found_via: contact.found_via || '', job_title: contact.job_title || '', phone2: contact.phone2 || '', address: contact.address || {}, tags: Array.isArray(contact.tags) ? contact.tags : [],   // item 89
         good_to_know: await goodToKnowOf(site.id, id),   // sales item 211: null before APPLY-0287 (the record then shows no box)
         // sales item 357: the other addresses mail from them lands by ("Also writes from", with Remove); null when unread
