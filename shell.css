@@ -289,7 +289,7 @@ html.dds-embed .dds-waffle{display:none!important}
 .dds-drawer .g{margin-bottom:var(--dds-s4)}
 .dds-drawer .g .t{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--dds-faint);margin:0 0 6px}
 .dds-drawer .g a{display:flex;align-items:center;gap:10px;font-size:16px;color:var(--dds-ink);text-decoration:none;padding:var(--dds-s3) var(--dds-s2);border-radius:var(--dds-r)}
-.dds-drawer .g a .nic{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.dds-drawer .nic{width:17px;height:17px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .dds-drawer .g a .dl{min-width:0}
 .dds-drawer .g a.here{color:var(--dds-p);font-weight:600;background:var(--dds-p-soft)}
 /* section-level active (same split as the bar): the group heading gets the
@@ -305,13 +305,14 @@ html.dds-embed .dds-waffle{display:none!important}
     background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-xl);box-shadow:var(--dds-shadow);
     padding:var(--dds-s4) var(--dds-s4);z-index:2147483001;overscroll-behavior:contain}
   .dds-drawer.open .dlist{columns:3 190px;column-gap:var(--dds-s5)}
-  .dds-drawer .dh{display:none}   /* the popover sits under its own button; the phone sheet carries the title */
+  .dds-drawer .dh,.dsheet > button{display:none}   /* the popover sits under its own button; the phone sheet carries the title */
   .dds-drawer .g{break-inside:avoid;margin-bottom:var(--dds-s4)}
   .dds-drawer .g a{font-size:13.5px;padding:var(--dds-s2) var(--dds-s2)}
 }
 @media (max-width:760.98px){
   .dds-nav{display:none}
   .dds-brand .ctx{display:none}
+  .dds-search kbd{display:none}   /* a computer's window made this narrow: “Ctrl K” ran out of the box over the chip */
 }
 /* Very narrow phones: the 44px icon floor makes waffle+brand+search+3 icons
    overflow a 360px bar. Help moves to the profile menu (its first row, builder item 201). */
@@ -330,7 +331,7 @@ html.dds-embed .dds-waffle{display:none!important}
   #dds-scope-exit::before{content:"";position:absolute;inset:0}   /* inside a client the name alone was the way out: 23px tall, its mark dead */
   .dds-search{flex:1 1 44px;min-width:44px;padding:0 10px;container:dds-search/inline-size}
 }
-@container dds-search (max-width:5em){.dds-search span:first-child{margin:auto}.dds-search span:not(:first-child),.dds-search kbd{display:none}}
+@container dds-search (max-width:5em){.dds-search span:first-child{margin:auto}.dds-search span:not(:first-child){display:none}}
 @media (max-width:480px){#dds-new{display:none}}
 @media (max-width:359.98px){#dds-shell{padding:0 8px;gap:4px}}
 .dds-due .dn{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none}   /* a client's Home has a card named .dn, which drew the count as a box hanging out of the bar */
@@ -436,6 +437,12 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-dlg.danger .dlg-row .ask-ok{background:var(--dds-bad);color:var(--dds-card)}
 .dds-dlg .dlg-row button:focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 @media (max-width:480px){.dds-dlg .dlg-row button{flex:1 1 40%}}
+/* sales item 414: a button that named somebody pushed "Keep them" out of its box. In every box the row of
+   buttons wraps, a button with a name on it wraps its words, and a name with nowhere to break breaks. A row that
+   only one page draws (somebody it already has: Contacts, Pipeline) says so in that page */
+.dds-dlg,html.dds-app dialog{overflow-wrap:break-word}
+html.dds-app dialog .row2{flex-wrap:wrap}
+.dds-dlg .dlg-row button,html.dds-app dialog .row2 > .btn{max-width:100%;white-space:normal}
 
 /* ── The sign-in has run out (shell-kit.js): once, under the top bar, with the way back ── */
 #dds-signin-again{position:fixed;top:var(--dds-shell-h,54px);left:0;right:0;z-index:2147483003;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;
@@ -828,7 +835,7 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
 .dds-ic .dot{background:var(--dds-grad-brand);box-shadow:0 0 0 2px var(--dds-card)}
 @media (min-width:761px){
   /* the sidebar floats: a card inset by --dds-side-gap, and the page starts past it */
-  html.dds-side body{padding-left:calc(var(--dds-side-w) + var(--dds-side-gap) * 2)}
+  html.dds-side body{padding-left:calc(var(--dds-side-w) + var(--dds-side-gap) * 2);padding-right:env(safe-area-inset-right,0px)}   /* the right: a notch on that side of a phone held sideways (builder item 985) */
   html.dds-side #dds-shell{top:var(--dds-side-gap);left:var(--dds-side-gap);bottom:var(--dds-side-gap);
     background:var(--dds-card);border:1px solid var(--dds-line);border-radius:var(--dds-r-lg,16px);box-shadow:var(--dds-shadow);padding:14px 12px 12px;gap:3px}
   html.dds-side .dds-brand{padding:2px 6px 12px;font-size:14.5px;font-weight:650;letter-spacing:-.01em}
@@ -886,6 +893,13 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   html.dds-side .dds-nav .dds-util{padding-top:var(--dds-s2,8px)}
   html.dds-side .dds-askhelp{height:38px}
 }
+/* builder item 985: a phone held sideways is wide enough for this menu and about 340 points tall, so what stays put
+   left the list of places no room. The whole menu slides there, and it and the page keep clear of the notch */
+@media (min-width:761px) and (max-height:480px){
+  html.dds-side{--dds-side-w:calc(232px + env(safe-area-inset-left,0px))}
+  html.dds-side #dds-shell{padding-left:calc(12px + env(safe-area-inset-left,0px));overflow-y:auto;overscroll-behavior:contain}
+  html.dds-side .dds-nav{flex:0 0 auto}   /* as tall as its places, so it has nothing of its own to slide, and its foot stays in line */
+}
 /* phones and tablets: the bars keep their places; the bottom bar gets icons
    over its words and the current one sits on a soft pill */
 @media (max-width:760.98px){
@@ -930,6 +944,9 @@ html.dds-app .lhead .obj-ic{width:12px;height:12px;min-width:12px;border-radius:
 html.dds-app .seg,html.dds-app .viewtog{display:inline-flex;gap:2px;padding:3px;border:0;border-radius:999px;background:color-mix(in srgb,var(--dds-ink) 6%,transparent);overflow:visible}
 html.dds-app .seg button,html.dds-app .viewtog .chip{border:0;border-radius:999px;background:transparent;color:var(--dds-soft);font-weight:500;box-shadow:none}
 html.dds-app .seg button[aria-pressed="true"],html.dds-app .seg button[aria-selected="true"],html.dds-app .seg button.on,html.dds-app .viewtog .chip.on{background:var(--dds-card);color:var(--dds-ink);font-weight:600;box-shadow:0 1px 2px rgba(23,21,34,.10),0 1px 1px rgba(23,21,34,.04)}
+/* builder item 985: narrow phones; that the row slides by itself is said with the phone's bottom bar, below */
+@media (max-width:374.98px){html.dds-app .seg button{padding-inline:7px;min-width:44px;flex-shrink:0}}
+@media (max-width:359.98px){html.dds-app .seg button{padding-inline:5px}}
 /* filter chips: pills */
 html.dds-app .filters button{border-radius:999px;padding-left:14px;padding-right:14px}
 html.dds-app .filters button[aria-pressed="true"]{background:var(--dds-p-soft);color:var(--dds-p);border-color:transparent;font-weight:600}
@@ -979,6 +996,9 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
    Home · Sites · + · Inbox · Menu, the + a raised circle) */
 @media (max-width:760.98px){
   #dds-mbar > a,#dds-mbar > button{min-width:0}
+  /* builder item 985: a row of choices keeps inside its column and slides by itself, never the page */
+  html.dds-app .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  html.dds-app .seg button:focus-visible{outline-offset:-2px}
   #dds-mbar .mlbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* the count sits on the icon's corner, so five places keep their words whole on a 360-wide
      phone ("Messages 3" was cut short inside a client with the + in the bar) */
@@ -997,6 +1017,7 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
   .dds-drawer .dsheet{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 48px);overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;box-sizing:border-box;
     background:var(--dds-bg);border-radius:var(--dds-r-xl,20px) var(--dds-r-xl,20px) 0 0;padding:18px 16px 14px;box-shadow:0 -10px 30px -12px rgba(15,13,24,.4);animation:dds-sheet-up var(--dds-t-base) var(--dds-ease)}
   .dds-drawer .dh{margin:0 0 6px;padding:0 2px;font-family:var(--dds-serif);font-size:24px;font-weight:600;letter-spacing:-.015em;line-height:1.25;color:var(--dds-ink)}
+  .dsheet > button{position:absolute;top:11px;right:12px;display:flex;align-items:center;gap:6px;font:600 14.5px var(--dds-sans);color:var(--dds-p);background:none;border:0;padding:0 6px;min-height:44px;cursor:pointer}   /* Account (builder item 980): beside the title, so the tiles keep their room */
   .dds-drawer .g{margin-bottom:10px}
   .dds-drawer .g .t{margin:0;padding:2px 2px 6px;font-size:13.5px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--dds-soft)}
   .dds-drawer .g.active .t{color:var(--dds-p)}
@@ -1024,7 +1045,7 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
 .dds-cr :focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 html.dds-cr-on body{overflow:hidden}
 /* the menu, beside the sidebar button (create.js places it) */
-.dds-cr.menu:not(.sheet){position:fixed;inset:auto;width:min(380px,calc(100vw - 16px));border-radius:var(--dds-r-lg,16px);border:1px solid var(--dds-line)}
+.dds-cr.menu:not(.sheet){position:fixed;inset:auto;width:min(380px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow-y:auto;border-radius:var(--dds-r-lg,16px);border:1px solid var(--dds-line)}   /* 985: taller than a phone held sideways, it slides */
 .dds-cr.menu:not(.sheet)::backdrop{background:transparent}
 .dds-cr .cr-menu{padding:8px}
 .dds-cr .cr-items{display:flex;flex-direction:column;gap:2px}

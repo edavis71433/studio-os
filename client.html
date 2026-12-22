@@ -243,9 +243,9 @@
        underline, right = bell + account chip. Same DOM as the bottom bar. */
     .tabnav{position:sticky;top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line);box-shadow:var(--shadow);padding-bottom:0}
     .tabnav-inner{max-width:none;margin:0;align-items:stretch;position:relative;padding:0 18px;gap:10px}
-    .cb-brand{display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:8px 8px 8px 0}
+    .cb-brand{display:flex;align-items:center;gap:9px;flex:0 99 auto;min-width:120px;padding:8px 8px 8px 0}   /* a long name gives way before the tabs do */
     .cb-mark{width:26px;height:26px;border-radius:8px;background:var(--p);color:var(--on-p);display:grid;place-items:center;font-size:13px;flex:0 0 auto}
-    .cb-name{font-family:var(--serif);font-size:15.5px;font-weight:500;color:var(--ink);white-space:nowrap}
+    .cb-name{min-width:0;font-family:var(--serif);font-size:15.5px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .cb-logo{height:26px;width:auto;max-width:120px;border-radius:6px;flex:0 0 auto;display:block}   /* builder list item 59: the studio's logo */
     .cb-tabs{flex:0 1 auto;justify-content:flex-start;gap:2px;overflow-x:auto;scrollbar-width:none}
     .cb-tabs::-webkit-scrollbar{display:none}
@@ -264,6 +264,7 @@
     section[id^="sec-"],#sec-overview{scroll-margin-top:118px}
     [id^="approval-"]{scroll-margin-top:132px}
   }
+  @media (min-width:720px) and (max-height:480px){.wrap,.tabnav-inner{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}}   /* builder item 985: a phone held sideways, clear of the notch */
   /* ── slice 12: the share card (dashed, on a project page) + the file rows the
      project page and the papers shelf draw. All class names are f-prefixed (the
      slice-9 .sec lesson: no generic names that could bleed into other views). ── */
