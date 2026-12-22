@@ -897,6 +897,7 @@ function renderShell(){
         <div id="aicard"></div>
         <div id="gtk"></div>
         <div id="sumcards"></div>
+        <div id="timecard"></div>
         <div id="dcard"></div>
       </aside>
     </div>`;
@@ -921,6 +922,16 @@ function renderShell(){
   renderAiCard();
   renderDetailsCard();
   renderCustSteps();   // builder item 241
+  renderTimeCard();
+}
+// sales item 199: Log time on a customer (customer-time.js, fetched once a customer's page is drawn). At the
+// studio's own level (apiAg: studioScoped, never the bare ?client=).
+let TIME=null,TIME_JS=null;
+const timeFor=()=>REC&&REC.header&&REC.header.status==='customer'&&REC.identity&&REC.identity.client_id||'';
+function renderTimeCard(){
+  const host=$('timecard'),clientId=timeFor(); TIME=null; if(!host||!clientId)return;
+  if(!TIME_JS)TIME_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/customer-time.js';s.async=true;s.onload=res;s.onerror=()=>{TIME_JS=null;s.remove();rej();};document.head.appendChild(s);});
+  TIME_JS.then(()=>{if(host.isConnected)TIME=window.ddsCustomerTime.draw(host,{req:apiAg,clientId,toast});},()=>{if(!host.isConnected)return;host.innerHTML='<p class="muted">Couldn’t load the time just now. <button type="button" class="sc-link">Try again</button></p>';host.querySelector('button').addEventListener('click',renderTimeCard);});
 }
 
 // ── Builder item 241: a customer's two next steps, each on its own ──────────────
@@ -1153,6 +1164,7 @@ function renderActions(){
   if(ids.deal)btns.push({id:'act-pipeline',label:'Deal in pipeline',href:agHref('pipeline.html','deal='+encodeURIComponent(ids.deal))});
   // sales item 93: a customer with a website can take everything with them (under More)
   if(ids.client&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-handover',label:'Hand-over pack',on:()=>openHandover()});
+  if(timeFor())btns.push({id:'act-time',label:'Log time',on:()=>{if(TIME)TIME.open();else{const h=$('timecard');if(h)h.scrollIntoView({block:'center'});}}});   // sales item 199
   if(CUST&&Array.isArray(CUST.people))btns.push({id:'act-person',label:'Add a person…',on:()=>openAddPerson()});   // sales item 375
   // sales item 262: a customer who is leaving gets one list, begun with their last day (under More)
   if(CUST&&ENDING&&!ENDING.unavailable&&!ENDING.ending&&REC&&REC.header&&REC.header.status==='customer')btns.push({id:'act-end',label:'End our work together…',on:()=>openEndDialog()});
@@ -1816,7 +1828,7 @@ function editContact(host){
     <div style="display:flex;gap:9px;justify-content:flex-end;margin-top:14px"><button id="ec-cancel">Cancel</button><button class="primary" id="ec-save">Save</button></div></div></section>
     <section><div class="card"><p class="muted" style="margin:0 0 10px;font-size:13.5px">Removing a contact takes them off your contact list. Their deals, agreements, invoices and projects are never deleted with them.</p>
     <button id="ec-del" data-needs="delete" style="border-color:transparent;color:var(--bad)">Delete this contact</button>
-    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written about them here go for good.</p>
+    <p class="muted" style="margin:14px 0 10px;font-size:13.5px">When someone asks to be deleted, erase them: the messages they sent, their bookings and reviews, and everything written on their record go for good. You see the list first.</p>
     <button id="ec-erase" data-needs="delete" style="border-color:transparent;color:var(--bad)">Erase this person</button></div></section>`;
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);

@@ -180,6 +180,7 @@ const DECIDED = {
     'POST /site/coming-soon',   // builder list item 158: a Coming soon page before the first publish, a setting like taking the site offline
     'PUT /sales/contacts/fields', 'PUT /sales/stages', 'POST /calendar/link', 'DELETE /calendar/link',
     'POST /email/log-address', 'DELETE /email/log-address',
+    'PUT /sales/time/report',   // sales item 199: the tick is a report setting
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the welcome email to each new person on the list
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
@@ -215,7 +216,7 @@ const DECIDED = {
     'PATCH /projects/:id/deliverables/:id2', 'PATCH /projects/:id/milestones/:id2', 'PATCH /projects/:id/tasks/:id2',
     'PATCH /sales/contacts/:id', 'PATCH /sales/deal-tasks/:id', 'PATCH /sales/deals/:id', 'PATCH /support/:id',
     'PATCH /sales/invoices/:id', 'POST /sales/invoices/:id/remind',   // sales items 162, 166: changing an unpaid invoice and a reminder now are everyday bookkeeping, like sending it
-    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
+    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/time', 'PATCH /sales/time/:id', 'DELETE /sales/time/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
     'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
@@ -434,6 +435,7 @@ const CHANGED = [
   { name: 'POST /sales/setup', body: { hidden: true }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/setup_strip.ts')).handleSetupStrip(r, A, p, cors) },     // sales item 105: hiding Home's setup strip
   { name: 'PUT /sales/goal-ai', body: { goal_cents: 800000 }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/sales_ai.ts')).handleGoalAi(r, p.jwt || '', A, p, cors) },     // sales item 94: the month's goal
   { name: 'PUT /report/monthly', body: { note: 'A line for the client' }, run: (r, p) => handleReportPut(r, A, p, cors) },     // builder list item 58 (a line, not the switch: this stub answers every read with a row, which reads as a do-not-send entry)
+  { name: 'PUT /sales/time/report', body: { client_id: ROW, show: true }, fx: { rows: { presence_service_links: { customer_site_id: ROW2 }, presence_agencies: { id: ROW, home_site_id: SITE_A, status: 'active' }, presence_agency_members: { agency_id: ROW, role: 'owner', status: 'active' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/customer_time.ts')).handleCustomerTime(r, '/sales/time/report', A, p, cors) },   // sales item 199: this site is the studio's home, and the callers are on its team (teamSeatHere; customer_time_199_test refuses the rest)
   { name: 'POST /report/monthly/preview', fx: { only: ['clients'] }, run: (r, p) => handleReportPreview(A, p, cors) },   // with every read answering a row the address reads as suppressed; the send is the write
   { name: 'PUT /broadcasts/welcome', body: { enabled: false }, run: (r, p) => handleWelcomePut(r, A, p, cors) },   // builder list item 221
   { name: 'POST /broadcasts/welcome/test', body: {}, fx: { only: ['clients'] }, run: (r, p) => handleWelcomeTest(r, A, p, cors) },   // the test email is the outside call that proves the owner reached it
@@ -579,6 +581,7 @@ const WRITE_HANDLERS = [
   'handleSalesServices', 'handleSalesTemplateDelete', 'handleSalesStages', 'handleSalesTemplates', 'handleSalesViews', 'handleSavedReplies',
   'handleCalendarLink',   // sales review item 46: POST and DELETE /calendar/link need configure
   'handleEmailLogAddress',   // sales review item 69: POST and DELETE /email/log-address need configure
+  'handleCustomerTime',   // sales item 199: POST, PATCH and DELETE /sales/time need edit, its report tick configure
   'handleReportPut', 'handleReportPreview',   // builder list item 58: PUT /report/monthly and its preview need configure
   'handleWelcomePut', 'handleWelcomeTest',   // builder list item 221: PUT /broadcasts/welcome and its test need configure
   'handleReviewGoogleLink',   // sales review item 115: POST /reviews/google-link needs configure

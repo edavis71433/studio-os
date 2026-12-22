@@ -143,13 +143,16 @@ const unzip = (bytes) => {
     presence_tasks: [{ id: 't2', site_id: SITE, project_id: PROJ, title: 'Build the pages', due_date: day(3), status: 'todo', deleted_at: null, created_at: day(-1) }],
     presence_projects: [{ id: PROJ, site_id: SITE, name: 'Larkspur site' }],
     presence_service_links: [{ project_id: PROJ, agency_site_id: SITE, customer_client_id: CUST, status: 'active', created_at: day(-5) }],
-    clients: [{ id: CUST, name: 'Larkspur Studio', email: 'jordan@example.com', contact_email: null, created_at: day(-5) }],
+    clients: [{ id: CUST, name: 'Larkspur Studio', email: 'jordan@example.com', contact_email: null, created_at: day(-5) }, { id: '77777777-7777-4777-8777-777777777777', name: 'Pine Cafe', email: '', contact_email: null, created_at: day(-5) }],
+    // sales item 199: time logged on a customer known only by a won deal, with no service link
+    presence_customer_time: [{ id: 'e1', site_id: SITE, customer_client_id: '77777777-7777-4777-8777-777777777777', minutes: 45, day: '2026-12-02', note: 'Menu photos', created_at: day(-1) }],
   });
   const r = await X.handleSalesExport(site, owner, cors);
   ok('the owner gets one zip, as a download', r.status === 200 && r.headers.get('Content-Type') === 'application/zip' && /attachment; filename="studio-data-\d{4}-\d{2}-\d{2}\.zip"/.test(r.headers.get('Content-Disposition') || ''));
   const files = unzip(new Uint8Array(await r.arrayBuffer()));
+  ok('time.csv names a customer known only by a won deal, and customers.csv still lists only the linked ones', /Pine Cafe,2026-12-02,45,Menu photos/.test(files['time.csv']) && !/Pine Cafe/.test(files['customers.csv']), files['time.csv']);
   const names = Object.keys(files).sort().join(',');
-  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,tasks.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
+  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,tasks.csv,time.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
   ok('deals: stage names, dollars, how they found you, the contact', /Website rebuild,Won,2500\.00,,manual,Google,jordan@example\.com/.test(files['deals.csv']) && /Logo refresh,Proposal sent,900\.00/.test(files['deals.csv']), files['deals.csv']);
   // sales item 212: the second phone, job title, address, tags, notes and Good to know sit between
   ok('contacts carry their answer; customers name the business', /Jordan Ellis,jordan@example\.com,,,Larkspur Studio,(,){9}Referral/.test(files['contacts.csv']) && /Larkspur Studio,jordan@example\.com,active/.test(files['customers.csv']));

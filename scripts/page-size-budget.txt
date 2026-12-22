@@ -28,6 +28,7 @@ dashboard-ask       4736  home-ask.js
 # The sales pages: Pipeline, a customer's record, and the other sales lists.
 sales-pipeline    104816  pipeline.html deal-path.js agreement-kit.js
 sales-record       72256  crm.html sales-ai.js
+sales-record-time   3300  customer-time.js
 sales-lists        96803  customers.html contacts.html prospects.html todos.html invoices.html documents.html
 
 # The client portal: a client's updates, and the client sign-in.

@@ -57,6 +57,7 @@ export const ERASE_TABLES = [
   'presence_google_reviews',    // reviewers' names and words (builder item 545)
   'presence_deleted_rows', 'presence_deleted_customers',   // Recently deleted: enquiries whole, customers' names and emails
   'presence_sales_ai',          // the AI helper's drafts, written about customers
+  'presence_customer_time',     // time logged on a customer, with notes (sales item 199)
   'presence_customer_costs',    // costs paid for a customer, with notes (sales item 176)
   'presence_site_members',      // the team's names and emails
   'presence_site_transfers',    // who handed the site to whom, by email

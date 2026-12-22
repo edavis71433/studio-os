@@ -12,7 +12,7 @@ import { pinClock } from './helpers/clock';
 const NOW = '2026-12-20T18:00:00Z';
 test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
 const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-const ZIP = { status: 200, contentType: 'application/zip', headers: { 'access-control-expose-headers': 'Content-Disposition', 'content-disposition': 'attachment; filename="what-we-keep-jordan-ellis-2026-12-20.zip"' }, body: 'PK\u0003\u0004 stand-in' };
+const ZIP = { status: 200, contentType: 'application/zip', headers: { 'access-control-expose-headers': 'Content-Disposition, X-DDS-Maybe-Notes', 'x-dds-maybe-notes': '1', 'content-disposition': 'attachment; filename="what-we-keep-jordan-ellis-2026-12-20.zip"' }, body: 'PK\u0003\u0004 stand-in' };
 const CID = 'ffffffff-6666-4666-8666-ffffffffffff';
 const CLIENT_SITE = 'cccccccc-1111-4111-8111-cccccccccccc';
 const TM = '99999999-2121-4121-8121-999999999999';
@@ -21,11 +21,12 @@ const RECORD = (personSite?: string) => ({ data: {
   header: { name: 'Jordan Ellis', company: '', email: 'jordan.ellis@example.com', phone: '', status: 'contact' },
   highlights: {}, sections: { overview: false, details: true, deal: false, delivery: false }, default_tab: 'details', canonical: { key: 'contact', value: CID },
 } });
+const TN = 'dddddddd-2222-4222-8222-dddddddddddd';
 const DETAIL = { data: { contact: { id: CID, name: 'Jordan Ellis', email: 'jordan.ellis@example.com', phone: '', custom: {} }, custom_fields: [], deals: [], timeline: [], last_contacted_at: null } };
 const PLAN = { data: { name: 'Jordan Ellis', email: 'jordan.ellis@example.com', has_record: true, nothing: false, confirm_with: 'email',
-  goes: ['Jordan Ellis, jordan.ellis@example.com, and everything written about them here', '2 messages they sent, with their files', '1 newsletter sent to them, the record of it', 'The notices in your bell about what they sent'],
+  goes: ['Jordan Ellis, jordan.ellis@example.com: their record here, with everything written on it', '2 messages they sent, with their files', '1 newsletter sent to them, the record of it', 'The notices in your bell about what they sent'],
   kept: ['If they unsubscribed, their email stays on the do-not-email list, so they are never emailed again', 'Copies in the daily backups go by themselves within 35 days'],
-  maybe: { testimonials: [{ id: TM, author: 'Jordan Ellis', quote: 'Great work on the kitchen', shown: true }], google: [] } } };
+  maybe: { testimonials: [{ id: TM, author: 'Jordan Ellis', quote: 'Great work on the kitchen', shown: true }], google: [], time: [{ id: TN, day: '2026-12-02', customer: 'Pine Cafe', note: 'Call with Mrs. Ellis' }, { id: 'eeeeeeee-2222-4222-8222-eeeeeeeeeeee', day: '2026-12-03', customer: '', note: 'Ellis Street sign' }] } } };
 const STUDIO_IN_CLIENT = { data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
   is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,
@@ -59,6 +60,7 @@ test.describe('Their data, on a person’s record (builder item 794)', () => {
     const wantsFile = testInfo.project.name === 'desktop-chromium' ? page.waitForEvent('download') : null;
     await card.getByRole('button', { name: 'Download what we keep' }).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded. The zip is in your Downloads folder' }).first()).toBeVisible();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: '1 note on time logged may be about them and isn’t in it. Erase this person lists it before anything goes.' }).first()).toBeVisible();   // sales item 199
     if (wantsFile) expect((await wantsFile).suggestedFilename()).toBe('what-we-keep-jordan-ellis-2026-12-20.zip');
     expect(copies).toEqual(['']);   // the studio's own book: no client named
     await card.getByRole('button', { name: 'Erase this person' }).click();
@@ -69,10 +71,15 @@ test.describe('Their data, on a person’s record (builder item 794)', () => {
     const tick = dlg.getByRole('checkbox', { name: /Testimonial by Jordan Ellis: “Great work on the kitchen”, shown on your website/ });
     await expect(tick).not.toBeChecked();
     await tick.check();
+    // sales item 199: a note on time logged that may be about them is shown whole, unticked, for a person to choose
+    const mayBe = dlg.getByRole('group', { name: /Notes on time logged that may be about them/ });
+    await expect(mayBe.getByRole('checkbox')).toHaveCount(2);
+    for (const b of await mayBe.getByRole('checkbox').all()) await expect(b).not.toBeChecked();
+    await mayBe.getByRole('checkbox', { name: 'Dec 2, 2026, Pine Cafe: “Call with Mrs. Ellis”' }).check();
     await dlg.getByLabel('Type their email address to confirm').fill('jordan.ellis@example.com');
     await dlg.getByRole('button', { name: 'Erase for good' }).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Jordan Ellis is erased. Their review stays on your live website until you publish it again.' }).first()).toBeVisible();
-    expect(posts).toEqual([{ confirm: 'jordan.ellis@example.com', also: [`t:${TM}`] }]);
+    expect(posts).toEqual([{ confirm: 'jordan.ellis@example.com', also: [`t:${TM}`, `n:${TN}`] }]);
     await page.waitForURL(/\/contacts\.html$/);
   });
 
