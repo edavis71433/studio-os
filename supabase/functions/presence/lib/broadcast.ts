@@ -122,7 +122,7 @@ export function buildEmailHtml(bodyMarkdown: unknown, tokens: MergeTokens, extra
   const images = extras.images || {};
   const out: string[] = [];
   let chunk: string[] = [];
-  const flush = () => { if (chunk.length) { const h = renderMarkdown(chunk.join('\n')); if (h) out.push(h); chunk = []; } };
+  const flush = () => { if (chunk.length) { const h = renderMarkdown(chunk.join('\n'), { ownPages: false }); if (h) out.push(h); chunk = []; } };
   for (const line of renderMergeTokens(bodyMarkdown, tokens).split('\n')) {
     const t = line.trim();
     if (BOOKING_LINE_RE.test(t)) { flush(); if (booking) out.push(bookingButton(booking, extras.accent || '')); continue; }

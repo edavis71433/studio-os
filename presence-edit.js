@@ -7805,8 +7805,8 @@ function ipeSerializeMd(root, notes) {
       // refuse anyway stays plain text: never an [x](javascript:…) lump.
       if (/^tel:/i.test(href)) href = href.replace(/[\s()]/g, '');
       else href = href.replace(/[)\s]/g, (c2) => (c2 === ')' ? '%29' : encodeURIComponent(c2)));
-      const okHref = /^https:\/\/[^\s]+$/i.test(href) || /^mailto:[^\s]+@[^\s]+$/i.test(href) || /^tel:\+?[\d\-().\s]+$/i.test(href);
-      if (!okHref) { note('That link’s address isn’t https, mailto, or tel — its text was kept, the link wasn’t.'); return s2; }
+      const okHref = /^https:\/\/[^\s]+$/i.test(href) || /^mailto:[^\s]+@[^\s]+$/i.test(href) || /^tel:\+?[\d\-().\s]+$/i.test(href) || !!ownPathOf(href);   // builder item 850: and the site's own pages, as the page draws them
+      if (!okHref) { note('That link’s address isn’t https, mailto, tel or a page of your own — its text was kept, the link wasn’t.'); return s2; }
       const text = s2.replace(/\]/g, '').replace(/\n/g, ' ');
       if (!text.trim()) { note('That link’s text was only “]” characters — it was kept as plain text.'); return s2; }
       if (text !== s2) note('A “]” can’t sit inside a link’s text — it was removed so the link survives.');
@@ -8680,14 +8680,14 @@ async function ipeLink() {
   if (here) try { s.el.focus(); ipeRestoreSel(); } catch (_) {}
   if (!url) return;
   let u = String(url).trim();
-  if (u && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;   // rtLink's bare-domain rule
+  if (u && !ownPathOf(u) && !/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;   // rtLink's bare-domain rule
   // Review fix 6: mirror the server's safeHref allowlist (https/mailto/tel).
   // A scheme the repaint would silently un-link (javascript:, data:, http:,
   // relative tricks) must never sit in the live session DOM looking like a
   // link — refuse it honestly instead. Drift is caught by the pure pin
   // against lib/markdown.ts.
-  if (!/^https:\/\/[^\s]+$/i.test(u) && !/^mailto:[^\s]+@[^\s]+$/i.test(u) && !/^tel:\+?[\d\-().\s]+$/i.test(u)) {
-    toast('Links must be https, mailto, or tel — that link wasn’t added.', true);
+  if (!/^https:\/\/[^\s]+$/i.test(u) && !/^mailto:[^\s]+@[^\s]+$/i.test(u) && !/^tel:\+?[\d\-().\s]+$/i.test(u) && !ownPathOf(u)) {
+    toast('Links must be https, mailto, tel, or a page of your own like /book/ — that link wasn’t added.', true);
     return;
   }
   let on = false;
