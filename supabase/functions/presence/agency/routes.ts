@@ -8,7 +8,7 @@ import { gathers, needsKey, needsRuns, needsTotals } from './kept_needs.ts';   /
 export { forgetKeptNeeds, keepNeedsTotal, keptStudioNeedsTotal, NEEDS_TOTAL_KEEP_MS, NEEDS_TOTAL_TTL_MS } from './kept_needs.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages, svcCount } from '../lib/db.ts';
+import { isReadFailed, svc, svcPages, svcCount } from '../lib/db.ts';
 import { readStudioCounts } from '../lib/studio_counts.ts';   // sales item 231: one count of customers, one of sites
 import { readWaitingBookings, WAITING_ENQUIRY_QUERY } from '../lib/client_site_needs.ts';   // builder items 516, 517: a client site's bookings waiting for a yes and enquiries waiting for a reply, the one rule
 /** Builder item 411: every row, paged, in the shape of one svc() answer ([] when a page failed). */
@@ -55,7 +55,7 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { partLost } from '../lib/part_lost.ts';
+import { partLost, partNeeded } from '../lib/part_lost.ts';
 import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
@@ -87,7 +87,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   // builder item 615: portal_only (0394) marks a workspace made only for a customer's portal. Item 605:
   // 0394 is applied, so there is no second, narrower read; a failed read says so instead of a half list
   const LINK_COLS = 'site_id,status,tags,owner_email,assigned,notes,onboarded_at';
-  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only&limit=1000`);
+  const linksQ = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&select=${LINK_COLS},portal_only,studio_own&limit=1000`);   // studio_own: builder item 629 (0650), the studio's own site
   if (!linksQ.ok || !Array.isArray(linksQ.json)) throw new Error('your client list couldn’t be read just now. Try again in a moment');
   const links = linksQ.json as PortfolioInput['links'];
   const ids = links.map((l) => l.site_id);
@@ -145,6 +145,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   for (const r of (runQ.json ?? []) as Array<{ id: string; site_id: string }>) {
     if (!latestRun[r.site_id]) latestRun[r.site_id] = r.id;
   }
+  if ((runQ.json ?? []).length >= 500) await (await import('./latest_checks.ts')).reachQuietSites(ids, latestRun);   // builder item 957: a quiet site's lies behind the busy ones'
   const runIds = Object.values(latestRun);
   const runToSite = Object.fromEntries(Object.entries(latestRun).map(([s, r]) => [r, s]));
   const sites = (sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>;
@@ -225,7 +226,8 @@ async function portalSlugOf(siteId: string): Promise<string | null> {
   const r = await svc(`presence_sites?id=eq.${siteId}&select=portal_slug&limit=1`).catch(() => ({ ok: false, json: null }));
   return r.ok && Array.isArray(r.json) ? (r.json[0]?.portal_slug ?? null) : null;   // pre-0254: no column, no name
 }
-const activeClientsOf = (input: { links: Array<{ site_id: string; status: string }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active')
+// builder item 629: never the studio's own site, so it is in no portal list and gets no invite
+const activeClientsOf = (input: { links: Array<{ site_id: string; status: string; studio_own?: boolean | null }>; clientNames: Record<string, string> }) => input.links.filter((l) => l.status === 'active' && l.studio_own !== true)
   .map((l) => ({ site_id: l.site_id, name: input.clientNames[l.site_id] || 'A client' }))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 /** Builder 782 (and the team invite): the one email that invites someone to the studio's team. */
@@ -297,6 +299,7 @@ export async function handleAgency(req: Request, route: string, method: string, 
   try {
     return await handleAgencyInner(req, route, method, member, principal, cors);
   } catch (e) {
+    if (isReadFailed(e)) return json({ error: 'read_failed', message: 'We couldn’t read everything just now, so this stopped. Try again in a moment.' }, 502, cors);
     // honest failure, never a bare 500: nothing was half-done downstream
     return json({ error: 'agency_failed', message: `That didn’t come through: ${(e as Error)?.message?.slice(0, 200) || 'unknown error'}` }, 502, cors);
   }
@@ -477,9 +480,10 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const noPortal = homeReach(member.role) !== 'full' ? [] : await (async () => {
       try {
         const lr = await svc(`presence_service_links?agency_site_id=eq.${own.id}&status=eq.active&select=customer_client_id,customer_site_id&limit=500`);
+        const mineOwn = new Set(input.links.filter((l) => l.studio_own === true).map((l) => String(l.site_id)));   // builder item 629
         const seen = new Set(people.map((p) => p.site_id));
         const ids = [...new Set((lr.ok && Array.isArray(lr.json) ? lr.json as Array<{ customer_client_id: string | null; customer_site_id: string | null }> : [])
-          .filter((l) => l.customer_client_id && (!l.customer_site_id || !seen.has(String(l.customer_site_id)))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
+          .filter((l) => l.customer_client_id && (!l.customer_site_id || (!seen.has(String(l.customer_site_id)) && !mineOwn.has(String(l.customer_site_id))))).map((l) => String(l.customer_client_id)))].filter(isPortalSiteId).slice(0, 100);
         if (!ids.length) return [];
         const cr = await svc(`clients?id=in.(${ids.join(',')})&select=id,name&limit=100`);
         return (cr.ok && Array.isArray(cr.json) ? cr.json as Array<{ id: string; name: string | null }> : [])
@@ -651,7 +655,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── builder list item 184: one Do next list per client, with Done and Not relevant; loaded only when asked for ──
   if (/^\/agency\/sites\/[^/]+\/do-next(\/decide)?$/.test(route)) {
-    const { handleDoNext } = await import('./do_next.ts');
+    const { handleDoNext } = await import('./do_next.ts').catch(partNeeded('Do next'));   // builder item 984: a list that can't load rings the alarm
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
     const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
@@ -849,12 +853,13 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       if (typeof b.owner_email === 'string') patch.owner_email = b.owner_email.toLowerCase().slice(0, 200);
       if (Array.isArray(b.assigned)) patch.assigned = b.assigned.slice(0, 10).map((e: unknown) => String(e).toLowerCase());
       if (b.status === 'archived' || b.status === 'active') patch.status = b.status;   // archive / restore
+      if (typeof b.studio_own === 'boolean') patch.studio_own = b.studio_own;   // builder item 629: the studio's own site, set on Sites
       if (!Object.keys(patch).length) return json({ error: 'empty_update', message: 'Nothing to change.' }, 400, cors);
       // Dec 13 2026 review, L02 #7 (sales item 340): this door moves a row between active and archived only. A row
       // in the Trash came back through it with no site-limit check, its plan left paused at Stripe and trashed_at
       // still set; the Trash has its own Restore
       const onlyLive = 'status' in patch ? '&status=in.(active,archived)' : '';
-      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}${onlyLive}&select=site_id,status,tags,owner_email,assigned,notes`, {
+      const w = await svc(`presence_agency_clients?site_id=eq.${m[1]}&agency_id=eq.${member.agency_id}${onlyLive}&select=site_id,status,tags,owner_email,assigned,notes,studio_own`, {
         method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch),
       });
       if (w.ok && !w.json?.[0] && onlyLive) {
@@ -1197,25 +1202,18 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     return json({ data: w.json[0].branding }, 200, cors);
   }
 
-  // ── usage: seats, clients, activity — billing preparation ──
-  if (route === '/agency/usage' && method === 'GET') {
-    const [seats, sitesOnly] = await Promise.all([
-      svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`),
-      studioList(member.agency_id),   // builder item 615: the sites, never a workspace made only for a customer's portal
+  // ── builder item 764 (F507): the seats and sites in use, for Settings ("1 of 3 seats"), counted as the doors count them. What
+  //    the plan allows is its owner's to see, so everyone else gets the seats in use. A count that failed is never a number ──
+  if (route === '/agency/limits' && method === 'GET') {
+    if (!can(member.role, 'read')) return forbid(cors);
+    const owner = member.role === 'owner';
+    const [seats, list] = await Promise.all([
+      svc(`presence_agency_members?agency_id=eq.${member.agency_id}&status=eq.active&select=id&limit=500`).catch(() => null),
+      owner ? studioList(member.agency_id) : [],   // builder item 615: the sites, never a workspace made only for a customer's portal
     ]);
-    const links = sitesOnly ?? [];
-    const ids = links.filter((l) => l.status === 'active').map((l) => l.site_id);
-    const room = roomOf(links.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
-    const sites = await loadSites(ids);
-    const since = new Date(Date.now() - 30 * 86400000).toISOString();
-    const pubs = ids.length ? await svc(`presence_publishes?site_id=in.(${ids.join(',')})&status=eq.live&created_at=gt.${since}&select=id&limit=1000`) : { json: [] };
-    return json({ data: {
-      plan: member.plan,
-      seats: { used: (seats.json ?? []).length, limit: member.seat_limit },
-      clients: { used: room.used, active: ids.length, archived: links.filter((l) => l.status === 'archived').length, trashed: links.length - room.used, limit: member.client_limit },
-      editions: sites.reduce((acc: Record<string, number>, s) => { acc[s.edition] = (acc[s.edition] || 0) + 1; return acc; }, {}),
-      publishes_30d: (pubs.json ?? []).length,
-    } }, 200, cors);
+    if (!seats?.ok || !Array.isArray(seats.json) || !list) return json({ error: 'read_failed', message: 'We couldn’t count your seats and sites just now. Try again in a moment.' }, 502, cors);
+    const used = seats.json.length, room = roomOf(list.map((l) => l.status), member.client_limit);   // item 198: the Trash doesn't count
+    return json({ data: owner ? { seats: { used, limit: member.seat_limit }, sites: { used: room.used, limit: room.limit } } : { seats: { used } } }, 200, cors);
   }
 
   // ── bulk operations: dispatch the EXISTING engines, per site, explained ──
@@ -1249,12 +1247,16 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     if (!can(member.role, 'bulk_publish')) return forbid(cors);
     const due = await svc(`presence_agency_jobs?agency_id=eq.${member.agency_id}&status=eq.queued&run_after=lte.${now}&select=id,action,site_ids&limit=5`);
     const out: Array<{ job_id: string; results: unknown }> = [];
+    let ran = 0;
     for (const j of (due.json ?? []) as Array<{ id: string; action: string; site_ids: string[] }>) {
       const results = await runBulk(j.action, j.site_ids, principal);
-      await svc(`presence_agency_jobs?id=eq.${j.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done', results }) });
+      // builder item 984: a job whose engine couldn't load did nothing, so it stays queued for the next run and says why
+      const waits = results.some((r) => r.note === NOT_LOADED);
+      await svc(`presence_agency_jobs?id=eq.${j.id}`, { method: 'PATCH', body: JSON.stringify(waits ? { results } : { status: 'done', results }) });
+      if (!waits) ran++;
       out.push({ job_id: j.id, results });
     }
-    return json({ data: { ran: out.length, jobs: out } }, 200, cors);
+    return json({ data: { ran, jobs: out } }, 200, cors);
   }
 
   // ══ L5.7 — orchestrate the full platform (Enterprise/Marketplace/Connected/
@@ -1526,6 +1528,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // builder 806: each deal's next job, by the client page's own rule (lib/next_step.ts)
     const nextP = own ? readNextJobs(own.id, today || now.slice(0, 10), now) : Promise.resolve(null);
     const shortP = own ? import('./plans_short.ts').then((m) => m.readPlansShort(own.id)).catch(() => null) : Promise.resolve(null);   // sales item 374
+    const draftsP = own ? import('../routes/drafts.ts').then((m) => m.draftsForHome(own, member.agency_id)).catch(() => null) : Promise.resolve(null);   // sales item 210
     const [recv, supQ, slinkQ, dealsQ, pubQ, connQ, remQ, snQ, bookQ, schedQ, tzQ, notify] = await Promise.all([
       own ? import('../routes/sales.ts').then((m) => m.loadReceivables(own)).catch(() => null) : Promise.resolve(null),   // builder item 505: the sales code loads on first use, not at every wake
       // client_id + requester (sales review B2): name a project-less request; the
@@ -1563,7 +1566,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const deals = rowsOf<{ id: string; title: string; stage: string; next_step: string | null; next_step_at: string | null; contact_id: string | null; converted_client_id: string | null; converted_site_id: string | null }>(dealsQ);
     // builder 812 + 806: whose each unsent invoice and each to-do is. An invoice names its customer when it was
     // written after the deal became one; otherwise, and for a deal's to-do, the deal says (one batched read)
-    const [unsentRead, myTasks, nextJobs, plansShort] = await Promise.all([unsentP, tasksP, nextP, shortP]);
+    const [unsentRead, myTasks, nextJobs, plansShort, drafts] = await Promise.all([unsentP, tasksP, nextP, shortP, draftsP]);
     const unsent = unsentRead ? unsentRead.rows : null, unsentCut = !!unsentRead?.cut;
     const unsentRows = unsent ?? [];
     const taskRows = (myTasks?.all ?? []).filter((t) => t.kind === 'deal_task' || t.kind === 'project_task');
@@ -1649,6 +1652,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
+      drafts: drafts?.row,
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only
       enquiries: homeReach(member.role) === 'full' ? input.enquiries : [], bookings: bookQ.rows, support: supportRows.map(({ requester: _r, ...row }) => row), serviceLinks,
       deals: deals.map((d) => ({ ...d, contact_name: dealWho(d.contact_id, d.converted_client_id) })),
@@ -1666,7 +1670,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
     // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
-    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    const partial = (bookReach && (!own || !recv || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || !drafts || drafts.failed || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds
@@ -1676,6 +1680,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // item 126: repeats fold into one line, and a site the studio turned off stays out
     // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
     const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    // builder item 905: and a line about an update that went since, or that has an address for its foot now
+    if ((input.notices || []).some((n) => n.kind === 'update_held')) (await (await import('../lib/update_held.ts')).settledUpdates(input.notices || [], (id) => (input.sites as Array<{ id: string; client_id?: string }>).find((s) => s.id === id)?.client_id)).forEach((n) => oldPublished.add(n));
     // builder item 630: only the sites the alerts count, the active ones: a booking on a site in the Trash
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
@@ -1690,7 +1696,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
  *  Kitchen", with how many in `count`, the line in `title` and its one link's words in
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',
-  'auto_reply_ceiling', 'email_not_sent']);   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'auto_reply_ceiling', 'email_not_sent',   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'update_held']);   // builder item 905: an update that didn't go out
 export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set(), live?: ReadonlySet<string>) {
   const since = new Date(Date.parse(nowIso) - 14 * 86_400_000).toISOString();
   const items = notices
@@ -1726,6 +1733,9 @@ async function ownSiteOf(jwt: string, principal: Principal, member?: AgencyMembe
 /** privacy-r10 (D): the Needs you rows a website-only or no-reach role's list carries: its clients' websites. */
 const WEBSITE_ROW_KINDS: ReadonlySet<string> = new Set(['publish', 'broken']);   // F: bookings name the clients' customers
 
+/** What a bulk action says for each site when its engine couldn't load. A job set for later that got it stays queued. */
+const NOT_LOADED = 'This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.';
+
 /** Dispatch one existing engine per site, sequentially, each outcome recorded.
  *  Reversibility is inherited: observation/proposal engines change nothing;
  *  publish runs the frozen pipeline whose history restores in one step. */
@@ -1735,7 +1745,7 @@ async function runBulk(action: string, ids: string[], principal: Principal): Pro
   // load costs this action alone: each site says so in plain words, and it is written once, where a crash is.
   let lost: Promise<null> | null = null;
   const engine = async <M>(load: Promise<M>): Promise<M> => {
-    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error('This didn’t load just now, so nothing was done for this website. Please try again in a few minutes.'); }
+    try { return await load; } catch (e) { await (lost ??= partLost(`Bulk action ${action}`)(e)); throw new Error(NOT_LOADED); }
   };
   // the client names the scope carries (one batched read; the publish path
   // only needs site_id to attribute, the name is for the record)

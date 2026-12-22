@@ -233,7 +233,11 @@
     var hash = '', h = href, hi = h.indexOf('#'); if (hi >= 0) { hash = h.slice(hi); h = h.slice(0, hi); }
     return h + (h.indexOf('?') >= 0 ? '&' : '?') + 'client=' + encodeURIComponent(s) + hash;
   }
-  function api(path) { return window.ddsApi(path); }   // shell-kit.js: the one API helper
+  // shell-kit.js: the one API helper. Who-is-this answered with a no is noted: a read that failed isn't one (minimalShell)
+  var saidNo = false;
+  function api(path) {
+    return window.ddsApi(path).then(function (r) { if (path.indexOf('/portal/context') === 0) { saidNo = r.status >= 400 && r.status < 500 && r.status !== 429; noteKeyboard(); } return r; });
+  }
 
   // ── THE shared API helper for app pages ──────────────────────────────────────
   // Every app page historically defines its own api() fetch wrapper (~28 copies);
@@ -710,7 +714,13 @@
         box.appendChild(go); box.appendChild(no); box.appendChild(why);
         go.setAttribute('aria-describedby', id); no.setAttribute('aria-describedby', id);
         anchor.hidden = true; anchor.parentNode.insertBefore(box, anchor.nextSibling);
-        var done = false;
+        var done = false, half = null;
+        // Builder item 992: the date rule in shell-kit.js empties a box left on half a date, or on a year of three digits.
+        // This hears of it first, so the answer isn't sent without its date. Two digits mean this century there.
+        box.addEventListener('focusout', function (e) {
+          var t = e.target;
+          if (t.type === 'date') half = t.validity.badInput || /^0(?!0[1-9])/.test(t.value) ? t : null;
+        });
         function finish(v) {
           if (done) return; done = true;
           if (box.isConnected) box.remove();
@@ -720,13 +730,14 @@
         }
         go.addEventListener('click', function () {
           var vals = inputs.map(function (el) { return String(el.value || '').trim(); });
+          if (half) { why.textContent = 'Type the whole date, with the year.'; half.focus(); return; }
           for (var i = 0; i < specs.length; i++) if (specs[i].required && !vals[i]) { why.textContent = specs[i].need || 'Fill this in first.'; inputs[i].focus(); return; }
           finish(o.fields ? vals : vals[0]);
         });
         no.addEventListener('click', function () { finish(null); });
         box.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') { e.preventDefault(); finish(null); }
-          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.click(); }
+          else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') { e.preventDefault(); go.focus(); go.click(); }   // leaving the box finishes a typed date
         });
         inputs[0].focus();
       });
@@ -1037,6 +1048,7 @@
         + '.dm-pick{border:1px solid var(--line,#e6e1ee);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;background:var(--card,#fff)}.dm-pick[hidden]{display:none}'
         + '.dm-pick input{font:inherit;font-size:14px;padding:7px 10px;border:1px solid var(--line,#e6e1ee);border-radius:9px}.dm-pick ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}'
         + '.dm-pick li button{width:100%;text-align:left;font:inherit;font-size:13.5px;border:0;background:none;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--ink,#1b1525)}.dm-pick li button:hover{background:var(--p-soft,#efe9fa)}'
+        + '.dm-pl{display:flex;flex-direction:column;gap:6px}.dm-ph{margin:4px 0 0;padding:0 10px;font-size:12.5px;font-weight:600;color:var(--soft,#5c5468)}.dm-whose{display:block;font-size:12.5px;color:var(--soft,#5c5468)}.dm-oth{align-self:flex-start}'   // sales item 391
         + '@media (pointer:coarse){.dm-att,.dm-pick li button,.dm-fl button{min-height:44px}}'
         // sales item 203: "Tell me when it's opened", off unless ticked
         + '.dm-track{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font-size:13.5px;color:var(--ink,#1b1525);cursor:pointer}.dm-track input{width:16px;height:16px;margin:0;accent-color:var(--p,#5b3fa0)}'
@@ -1087,8 +1099,9 @@
         // sales item 203: files from Files or the computer, carried as links (the server checks each is this site's own)
         var files = [], maxFiles = Number(d.files_max) || 0, fl = form.querySelector('.dm-fl'), pick = form.querySelector('.dm-pick'), fin = form.querySelector('.dm-in');
         var kb = function (b) { b = Number(b) || 0; return b <= 0 ? '' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; };
+        var theirFile = function (c) { return c + '’s file'; };   // sales item 391
         function paintFiles() {
-          fl.innerHTML = files.map(function (f, i) { return '<li>' + esc3(f.name) + (kb(f.bytes) ? ' <span class="dm-a">' + kb(f.bytes) + '</span>' : '') + '<button type="button" data-unfile="' + i + '" aria-label="Take ' + esc3(f.name) + ' off this email">×</button></li>'; }).join('');
+          fl.innerHTML = files.map(function (f, i) { return '<li>' + esc3(f.name) + (kb(f.bytes) ? ' <span class="dm-a">' + kb(f.bytes) + '</span>' : '') + (f.customer ? ' <span class="dm-a">' + esc3(theirFile(f.customer)) + '</span>' : '') + '<button type="button" data-unfile="' + i + '" aria-label="Take ' + esc3(f.name) + ' off this email">×</button></li>'; }).join('');
           form.querySelector('.dm-fhint').hidden = !files.length;
           Array.prototype.forEach.call(fl.querySelectorAll('[data-unfile]'), function (b) { b.onclick = function () { files.splice(Number(b.getAttribute('data-unfile')), 1); paintFiles(); form.querySelector('[data-att="files"]').focus(); }; });
         }
@@ -1125,17 +1138,30 @@
         form.querySelector('[data-att="files"]').onclick = function () {
           if (!pick.hidden) { pick.hidden = true; return; }
           pick.hidden = false; pick.innerHTML = '<p class="dm-say" role="status">Looking in Files…</p>';
-          Promise.resolve(req('/assets?limit=120')).then(function (r) {
-            var all = (r && r.ok && r.body && r.body.data && r.body.data.assets) || [];
-            all = all.filter(function (a) { return a && a.id && !a.client_private; });
+          // sales item 391: whose each file is comes from the server, by who this email goes to. Theirs first, then the
+          // studio's own; other customers' files wait behind a press, each naming its customer, and the send asks again
+          Promise.resolve(req('/sales/email?' + k + '&files=1')).then(function (r) {
+            var got = r && r.ok && r.body && r.body.data;
+            if (!got || !Array.isArray(got.files)) { pick.innerHTML = '<p class="dm-say">Files couldn’t load just now.</p>'; return; }
+            var all = got.files, showOthers = false, MOST = 40, whom = d.business || to.name || '';
             if (!all.length) { pick.innerHTML = '<p class="dm-say">Nothing in Files yet. Add one from your computer instead.</p>'; return; }
-            pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><ul></ul>';
-            var q = pick.querySelector('input'), ul = pick.querySelector('ul');
+            pick.innerHTML = '<input type="search" placeholder="Find a file" aria-label="Find a file in Files"><div class="dm-pl"></div>';
+            var q = pick.querySelector('input'), box = pick.querySelector('.dm-pl');
+            var part = function (title, rows) {
+              return rows.length ? '<p class="dm-ph">' + esc3(title) + '</p><ul>' + rows.slice(0, MOST).map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + (a.customer ? '<span class="dm-whose">' + esc3(theirFile(a.customer)) + '</span>' : '') + '</button></li>'; }).join('') + '</ul>'
+                + (rows.length > MOST ? '<p class="dm-say">' + MOST + ' of ' + rows.length + ' shown. Type part of a name to find the rest.</p>' : '') : '';
+            };
             var draw = function () {
               var t = q.value.trim().toLowerCase();
-              var shown = all.filter(function (a) { return !t || String(a.name || '').toLowerCase().indexOf(t) >= 0; }).slice(0, 40);
-              ul.innerHTML = shown.length ? shown.map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + '</button></li>'; }).join('') : '<li class="dm-say">Nothing by that name.</li>';
-              Array.prototype.forEach.call(ul.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
+              var hit = all.filter(function (a) { return !t || String(a.name || '').toLowerCase().indexOf(t) >= 0; });
+              var of = function (w) { return hit.filter(function (a) { return a.whose === w; }); };
+              var theirs = of('theirs'), ours = of('studio'), others = hit.filter(function (a) { return a.whose !== 'theirs' && a.whose !== 'studio'; });
+              box.innerHTML = (part(whom ? whom + '’s files' : 'Their files', theirs) + part('Your own files', ours) || '<p class="dm-say">' + (t ? 'Nothing of theirs or yours by that name.' : 'No files of theirs or your own yet.') + '</p>')
+                + (others.length ? '<button type="button" class="dm-att dm-oth" aria-expanded="' + showOthers + '">' + (showOthers ? 'Hide' : 'Show') + ' other customers’ files (' + others.length + ')</button>' + (showOthers ? part('Other customers’ files', others) : '') : '')
+                + (got.more ? '<p class="dm-say">These are your newest files. Older ones aren’t shown here.</p>' : '');
+              var oth = box.querySelector('.dm-oth');
+              if (oth) oth.onclick = function () { showOthers = !showOthers; draw(); var o2 = box.querySelector('.dm-oth'); o2.focus({ preventScroll: true }); if (showOthers) pick.scrollTop += o2.getBoundingClientRect().top - pick.getBoundingClientRect().top - 8; };   // the files just shown, in view
+              Array.prototype.forEach.call(box.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes, customer: a.customer || '' }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
             };
             q.addEventListener('input', draw); draw(); q.focus();
           }, function () { pick.innerHTML = '<p class="dm-say">Files couldn’t load just now.</p>'; });
@@ -1162,7 +1188,14 @@
         body.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } });
         form.addEventListener('submit', function (e) { e.preventDefault(); send(); });
         if (o.focus) (subj.value ? body : subj).focus({ preventScroll: true });
-        function send() {
+        // sales item 391: the server names another customer's file; only this yes, to those files, sends it
+        function askOthers(list) {
+          var one = list.length === 1, n = function (f) { return '“' + (f.name || 'A file') + '”'; };
+          var ask = window.ddsConfirm || (window.ddsKit && window.ddsKit.confirm);
+          if (!ask) return Promise.resolve(false);
+          return ask({ title: one ? 'This is ' + theirFile(list[0].customer) : 'These files are other customers’', text: (one ? n(list[0]) + ' would go to ' + (to.name || to.email) + '.' : list.map(function (f) { return n(f) + ' is ' + theirFile(f.customer) + '.'; }).join(' ')) + ' Send ' + (one ? 'it' : 'them') + ' anyway?', yes: 'Send ' + (one ? 'it' : 'them') + ' anyway', no: 'Don’t send' });
+        }
+        function send(okFiles) {
           if (go.disabled) return;
           var s = subj.value.trim(), b = body.value.trim();
           if (!s) { err('Give the email a subject.'); subj.focus(); return; }
@@ -1171,10 +1204,13 @@
           var payload = {}; for (var x in o.ids) if (o.ids[x]) payload[x] = o.ids[x];
           payload.subject = s; payload.body = b;
           if (files.length) payload.files = files.map(function (f) { return f.media_id; });   // sales item 203
+          if (okFiles) payload.other_files_ok = okFiles;   // sales item 391: the files just said yes to
           var tr = form.querySelector('.dm-tr'); if (tr && tr.checked) payload.track = true;   // sales item 203: only when ticked
           Promise.resolve(req('/sales/email', 'POST', payload)).then(function (r) {
             ready();
             if (r && r.ok && r.body && r.body.data && r.body.data.sent) { subj.value = ''; body.value = ''; files = []; paintFiles(); var t2 = form.querySelector('.dm-tr'); if (t2) t2.checked = false; if (o.onSent) o.onSent(r.body.data, fn); return; }
+            var not = r && r.status === 409 && r.body && r.body.error === 'other_customer_file' && Array.isArray(r.body.files) && r.body.files.length ? r.body.files : null;
+            if (not) { askOthers(not).then(function (yes) { if (!live()) return; if (yes) return send((okFiles || []).concat(not.map(function (f) { return f.id; }))); err('Not sent. Take ' + (not.length === 1 ? 'that file' : 'those files') + ' off, or pick another.'); }); return; }
             err(r && r.status === 404 && !(r.body && r.body.message) ? NOT_YET : (r && r.body && r.body.message) || (r && r.status === 0 ? 'You look offline. Nothing was sent.' : 'That didn’t send, and nothing went out. Try again in a moment.'));
           }, function () { ready(); err('That didn’t send, and nothing went out. Try again in a moment.'); });
         }
@@ -2626,7 +2662,9 @@
         '<div class="tabs" role="tablist" aria-label="Notification views"><button type="button" role="tab" data-tab="all" aria-selected="true">All</button><button type="button" role="tab" data-tab="needs_you" aria-selected="false">Needs you</button><button type="button" role="tab" data-tab="update" aria-selected="false">Updates</button></div>' +
         '<div class="body"><div class="muted">Loading…</div></div>' +
         '<div class="acts"><button type="button" id="dds-bell-read" disabled>Mark read</button><button type="button" id="dds-bell-clear" disabled>Clear</button></div></div>');
-      document.body.appendChild(notif); notif.addEventListener('click', function (e) { e.stopPropagation(); });
+      document.body.appendChild(notif);
+      // a line that opens a place on this very page left the bell open over it (builder item 905)
+      notif.addEventListener('click', function (e) { e.stopPropagation(); if (e.target.closest('a') && !e.metaKey && !e.ctrlKey) closeNotifications(); });
       Array.prototype.forEach.call(notif.querySelectorAll('.tabs [role=tab]'), function (t) {
         t.addEventListener('click', function () { bellTab = t.getAttribute('data-tab'); paintBellRows(); t.focus(); });
       });
@@ -3232,8 +3270,51 @@
     // Builder item 192: nobody is signed in. Leave this page's address for the studio's
     // sign-in page, which takes the person back here once they're in (studio.html).
     if (!TOKEN) try { localStorage.setItem('dds-studio-return', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch (_) {}
+    if (!saidNo && signInKept()) { menuLater(); return; }
     root.innerHTML = '<a class="dds-brand" href="/"><span class="mark">S</span>Studio OS</a><div style="flex:1"></div><a class="dds-ic" href="/help.html" aria-label="Help">?</a><a class="dds-ic" href="/studio.html" aria-label="Sign in">◐</a>';
   }
+
+  // ── Builder item 677 (F301): signed in, and the menu couldn't be read just now ──
+  // No connection, the server out, or a sign-in that couldn't be renewed this minute. That read as signed out: no menu, a
+  // "Sign in" link, and nothing asked again. Now the frame asks again by itself, after a second, then less and less often,
+  // and at once when the connection comes back or the person comes back to the tab. From the second miss it says so, with
+  // a button. The page is left as it is, with whatever was typed.
+  var menuMisses = 0, menuTimer = 0, askSoon = false, inFrame = false;
+  // the sign-in library keeps a sign-in on this device until they sign out or the service refuses it
+  function signInKept() { if (TOKEN) return true; try { return !!localStorage.getItem('dds-portal-auth'); } catch (_) { return false; } }
+  function menuLater() {
+    var say = root.querySelector('.dds-nomenu');
+    if (!say) {
+      root.innerHTML = '<a class="dds-brand" href="/"><span class="mark">S</span>Studio OS</a><div style="flex:1"></div><span class="dds-nomenu" role="status"></span><a class="dds-ic" href="/help.html" aria-label="Help">?</a>';
+      say = root.querySelector('.dds-nomenu');
+    }
+    var again = say.querySelector('button');
+    if (again) again.textContent = 'Try again';
+    else if (menuMisses) {
+      say.innerHTML = 'Couldn’t load the menu. <button type="button">Try again</button>';
+      say.querySelector('button').addEventListener('click', function () { this.textContent = 'Trying…'; askMenu(); });
+    }
+    clearTimeout(menuTimer);
+    var wait = [1000, 3000, 10000, 30000][menuMisses++] || 60000;
+    menuTimer = setTimeout(askMenu, askSoon ? 1000 : wait); askSoon = false;
+  }
+  function askMenu() {
+    if (!menuTimer) { askSoon = true; return; }   // one is on its way, and never two at once: if it fails, the next goes in a second
+    clearTimeout(menuTimer); menuTimer = 0;
+    noteKeyboard();
+    openMenu();
+  }
+  // is the keyboard in the frame, while the menu isn't there yet? Looked at when a try goes out and again when it is answered
+  function noteKeyboard() { inFrame = !!root.querySelector('.dds-nomenu') && root.contains(document.activeElement); }
+  window.addEventListener('online', askMenu);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') askMenu(); });
+  // the menu is drawn over the button: a keyboard that was on it goes to the menu's start, not to the top of the page
+  document.addEventListener('dds:context', function () {
+    if (inFrame && (!document.activeElement || document.activeElement === document.body)) {   // one that is hidden at this width takes no focus: on to the next
+      Array.prototype.some.call(root.querySelectorAll('a,button'), function (el) { el.focus({ preventScroll: true }); return document.activeElement === el; });
+    }
+    inFrame = false;
+  });
 
   // Builder item 191: two-step sign-in is on and this device hasn't had the code from the
   // phone yet, so the server treats it as signed out. The studio's sign-in page asks for
@@ -3249,7 +3330,7 @@
   }
   function toSecondStep() {
     // never twice in a row: if the sign-in page sent them straight back, the page shows signed out
-    try { if (Date.now() - Number(sessionStorage.getItem('dds-step-sent') || 0) < 30000) { minimalShell(); return; } sessionStorage.setItem('dds-step-sent', String(Date.now())); } catch (_) { /* */ }
+    try { if (Date.now() - Number(sessionStorage.getItem('dds-step-sent') || 0) < 30000) { saidNo = true; minimalShell(); return; } sessionStorage.setItem('dds-step-sent', String(Date.now())); } catch (_) { /* */ }
     try { localStorage.setItem('dds-studio-return', JSON.stringify({ path: location.pathname + location.search + location.hash, at: Date.now() })); } catch (_) { /* */ }
     location.replace('/studio.html');
   }
@@ -3787,11 +3868,14 @@
   function boot() {
     mountFrame();
     scanHints();
+    openMenu();
+  }
+  function openMenu() {   // builder item 677: asked again from here, the sign-in first
     ensureSupabase().then(function () {
       if (!window.supabase) { minimalShell(); return; }
       // Reuse the page's client when it made one for the same project: two clients on
       // one storage key both auto-refresh, and a refresh token only works once.
-      sb = window.__ddsSb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
+      sb = window.__ddsSb || sb || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'dds-portal-auth', persistSession: true, autoRefreshToken: true } });
       // Keep TOKEN fresh: the SDK auto-refreshes the session (~hourly) and fires
       // this — without it the captured token goes stale and every call 401s.
       sb.auth.onAuthStateChange(function (_evt, session) { if (session && session.access_token) TOKEN = session.access_token; });

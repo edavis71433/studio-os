@@ -112,7 +112,9 @@ async function handleSubscription(jwt: string, cors: Record<string, string>) {
   // billed SEPARATELY from this software subscription? Keep the two distinct.
   // sales item 360: Studio OS's own invoices (presence_invoices, by the customer); it read the old
   // pre-Studio OS table, so a client billed here never saw the line
-  const invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  let invCount = (await svc(`presence_invoices?customer_client_id=eq.${encodeURIComponent(site.client_id)}&deleted_at=is.null&select=id&limit=1`)).json;
+  // sales item 383: a first deposit waiting on a job that isn't theirs in name yet is on their portal's list too
+  if (Array.isArray(invCount) && !invCount.length) invCount = (await (await import('../lib/customer_invoices.ts')).waitingInvoicesOf(String(site.client_id), 'id,site_id', 1)) || [];
   const del = await delP;
   const open = del && del.ok && Array.isArray(del.json) ? (del.json[0] || null) : undefined;
   return json({ data: {
@@ -203,7 +205,9 @@ async function handleNoticeDismiss(req: Request, jwt: string, cors: Record<strin
   try { body = await req.json(); } catch { body = null; }
   const id = body && typeof body.id === 'string' ? body.id.trim() : '';
   if (id) {
-    const row = (await svc(`presence_plan_notices?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(site.client_id)}&status=eq.active&select=id,kind,period&limit=1`)).json?.[0];
+    const q = await svc(`presence_plan_notices?id=eq.${encodeURIComponent(id)}&client_id=eq.${encodeURIComponent(site.client_id)}&status=eq.active&select=id,kind,period&limit=1`);
+    if (!q.ok || !Array.isArray(q.json)) return json({ error: 'read_failed', message: 'We couldn’t check that one just now. Nothing changed. Try again in a moment.' }, 502, cors);
+    const row = q.json[0];
     // not the caller's own active notice → nothing to dismiss (never leak whose it is)
     if (!row) return json({ error: 'not_found', message: 'That item isn’t on your list.' }, 404, cors);
     if (!noticeDismissible(row.kind, row.period)) {
@@ -218,17 +222,20 @@ async function handleNoticeDismiss(req: Request, jwt: string, cors: Record<strin
     // no id (legacy caller): fall back to dismissing this client's capacity card
     // only — never the lifecycle notices, which must run their course.
     : `client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.capacity&status=eq.active`;
-  await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) });
+  // builder item 677 (F369): "dismissed" only once it is, in the scoped route's words
+  const up = await svc(`presence_plan_notices?${scope}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) });
+  if (!up.ok) return json({ error: 'unavailable', message: 'We couldn’t clear that just now. Nothing changed.' }, 502, cors);
   return json({ data: { dismissed: true } }, 200, cors);
 }
 
 async function handleFirstRunDismiss(jwt: string, cors: Record<string, string>) {
   const site = await resolveSite(jwt);
   if (!site) return json({ error: 'no_site', message: 'No workspace is set up for this account yet.' }, 404, cors);
-  await svc('presence_first_run?on_conflict=site_id', {
+  const up = await svc('presence_first_run?on_conflict=site_id', {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ site_id: site.id, dismissed: true }),
   });
+  if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save, so the list is still here. Try again in a moment.' }, 502, cors);   // builder item 677 (F388)
   return json({ data: { dismissed: true } }, 200, cors);
 }
 
@@ -474,7 +481,7 @@ export async function invoicePaidEcho(invoiceId: string): Promise<Record<string,
       `<p>${isDeposit ? 'The deposit is in — the work can start.' : 'Nothing else to do; the invoice is marked paid.'}</p>` +
       // Item 115: the offer, as a link — nothing sends unless the operator presses the button there.
       (isDeposit ? '' : `<p style="color:#555">A customer who just paid is the best person to ask for a review — <a href="${base}/presence.html#reviews">open Reviews to send the ask</a>${who ? ` to ${esc(who)}` : ''}.</p>`),
-      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link });
+      isDeposit ? 'deposit_paid' : 'invoice_paid', { label: unconverted ? 'Start building in your workspace' : 'Open it in your workspace', href: link }, { deal: inv.deal_id });
     // it didn't go: the claim comes off, so the next echo for this payment (a retry, the daily check) sends it
     if (!emailed) await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.invoice_paid&period=eq.${encodeURIComponent(mailPeriod)}`, { method: 'DELETE' }).catch(() => {});
   }

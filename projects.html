@@ -204,9 +204,25 @@ html.dds-embed #detailWrap{padding-top:0}
   /* builder item 563: what is shared with a customer who can't see it (no portal, no email) */
   .tag.unseen{background:var(--warn-soft);color:var(--warn);text-transform:none}
   .hl-unseen{display:block;font-size:12px;font-weight:500;color:var(--warn);white-space:normal}
-  .unseen-note{display:flex;flex-wrap:wrap;gap:var(--dds-s2,8px);align-items:center;justify-content:space-between;padding:10px var(--dds-s3,12px);margin:0 0 var(--dds-s3,12px);border:1px solid var(--warn);border-radius:var(--dds-r-lg,10px);background:var(--warn-soft);font-size:13.5px;color:var(--ink)}
+  .unseen-note{display:flex;flex-wrap:wrap;gap:var(--dds-s2,8px);align-items:center;justify-content:space-between;padding:10px var(--dds-s3,12px);margin:var(--dds-s3,12px) 0;border:1px solid var(--warn);border-radius:var(--dds-r-lg,10px);background:var(--warn-soft);font-size:13.5px;color:var(--ink)}
   .unseen-note>span{flex:1 1 260px;min-width:0}
   .unseen-note .btn{text-decoration:none}
+  a.btn{display:inline-flex;align-items:center}   /* a link drawn as a button: on a phone's 44px its words sat too high */
+  /* builder item 954: the target date is pressed (the whole tile), and ⋯ holds Hide from the client and Delete.
+     Hidden from its client, a project offers nothing that would send them something. */
+  .hl{position:relative}
+  .hl-b{font:inherit;color:var(--p);border:none;background:none;padding:0;cursor:pointer;text-align:left}
+  .hl-b::after{content:"";position:absolute;inset:0}
+  .hl-b:hover{text-decoration:underline}
+  .hl-b:focus-visible{outline:none}
+  .hl-b:focus-visible::after{outline:2px solid var(--p);outline-offset:-3px;border-radius:var(--dds-r-lg,10px)}
+  #projMore .smore-b.tol{right:auto;left:0}
+  #projMoreBtn{border-radius:999px}
+  #projMore .bad{color:var(--bad)}
+  html[data-dds-lacks~="delete"] #projMore:not(:has(#hideProj)){display:none}   /* someone who may not delete, on a project for nobody: nothing under it */
+  .hid-note{display:none}
+  .hid .hid-note{display:block}
+  .hid #msgForm .chk,.hid .sf-who,.hid [data-own="client"],.hid .sstate.waiting,.hid .astate.waiting,.hid #askCount,.hid .tag.ap.awaiting{display:none}
   .tag.overdue{background:var(--warn-soft);color:var(--bad)}
   /* audit change 8: the approval state on a file row */
   .tag.ap.awaiting{background:var(--warn-soft);color:var(--warn);text-transform:none}
@@ -397,6 +413,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .ask .at{display:block;font-size:14px;overflow-wrap:anywhere}
   .ask .s{display:block;color:var(--faint);font-size:12.5px}
   .ask .aans{margin:4px 0 0;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+  .ask .said{white-space:pre-line}   /* builder item 863: the project survey, a line for each question */
+  .ask .said b{font-weight:600}
   .astate{flex:0 0 auto;background:var(--line);color:var(--soft)}
   .astate.waiting{background:var(--warn-soft);color:var(--warn)}
   .astate.overdue{color:var(--bad)}
@@ -608,7 +626,7 @@ const isLate=(p)=>{if(!isRunning(p))return false;const d=daysTo(p.target_date);c
 // launching soon: its target date within the coming week (and not already late)
 const isSoon=(p)=>{if(!isRunning(p)||isLate(p))return false;const d=daysTo(p.target_date);return d!=null&&d>=0&&d<=7;};
 // waiting on them (the product's one name for it): an approval out with the client, or the next step is theirs
-const isWaiting=(p)=>{if(!isRunning(p))return false;const r=REPORTS[p.id];return !!(r&&(r.waiting||Number(r.pending_approvals)>0));};
+const isWaiting=(p)=>{if(!isRunning(p)||p.client_visible===false)return false;const r=REPORTS[p.id];return !!(r&&(r.waiting||Number(r.pending_approvals)>0));};
 // who at the customer it's waiting on — their first name, else the business
 function whoOf(p){
   if(!STUDIO)return 'you';
@@ -647,7 +665,7 @@ const COLS=[
   ['progress','Progress',(p)=>{const r=REPORTS[p.id];return r&&r.progress?Number(r.progress.pct||0):null;}],
   ['stage','Stage',(p)=>{const s=stageOf(p);return s==='done'?STAGES.length:(s==='none'?null:STAGES.findIndex(x=>x[0]===s));}],
   ['target_date','Target',(p)=>p.target_date?String(p.target_date):null],
-  ['approvals','Open approvals',(p)=>{const r=REPORTS[p.id];return r?Number(r.pending_approvals||0):null;}],
+  ['approvals','Open approvals',(p)=>{const r=REPORTS[p.id];return r?(p.client_visible===false?0:Number(r.pending_approvals||0)):null;}],
 ];
 let SORT={key:'name',dir:1};
 
@@ -659,12 +677,25 @@ const REACH={};let PROJ_UNSEEN='';
 async function reachOf(cid){
   if(!STUDIO||!cid)return null;
   if(cid in REACH)return REACH[cid];
-  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),name:String(d.business_name||'')};}
+  try{const r=await api('/sales/customers/'+encodeURIComponent(cid));const d=(r&&r.data)||{},pt=d.portal||{};REACH[cid]={unseen:pt.state==='none'&&!String(pt.email||'').trim(),invited:!!pt.state&&pt.state!=='none',email:!!String(pt.email||'').trim(),name:String(d.business_name||'')};}
   catch(_){REACH[cid]=null;}
   return REACH[cid];
 }
 const UNSEEN_TOAST=(pid)=>PROJ_UNSEEN===pid?'. They can’t see it until they’re invited to their portal or have an email':'';   // item 563
+// Sales item 377: what a to-do given to the client really does. The form promised an email to someone with no email
+// address, and "They’ll see it on their Home" to someone never invited. What isn't known promises nothing.
+let PROJ_REACH=null;
+function theirsWords(done){
+  const r=PROJ_REACH,sees=done?'They see it on their Home':'They’ll see it on their Home';
+  if(!r)return sees+'.';
+  if(!r.invited&&!r.email)return 'They can’t see it until they’re invited to their portal or have an email.';
+  if(!r.invited)return 'It goes to their email. They haven’t been invited to their portal yet.';
+  return r.email?sees+' and get an email.':sees+'. No email is on file for them.';
+}
 const UNSEEN_TAG='<span class="tag unseen" title="They have no portal and no email yet, so nothing tells them about it">They can’t see it yet</span>';
+// builder item 954: hidden from the client it is for ("internal" is a project for nobody)
+const isHidden=(p)=>p.client_visible===false&&!!p.client_id;
+const hiddenTag=(p)=>p.client_visible===false?isHidden(p)?'<span class="tag" style="text-transform:none">Hidden from them</span>':'<span class="tag">internal</span>':'';
 function customerName(p){
   if(!p.client_id)return 'Internal';
   if(CUSTMAP&&CUSTMAP[p.client_id])return CUSTMAP[p.client_id];
@@ -677,6 +708,7 @@ function customerName(p){
 document.addEventListener('click',(e)=>{
   const sm=$('statusMenu'),sbtn=$('statusBtn');
   if(sm&&sbtn&&!sm.hidden&&!e.target.closest('.statusdd')){sm.hidden=true;sbtn.setAttribute('aria-expanded','false');}
+  const pm=$('projMore'); if(pm&&pm.open&&!pm.contains(e.target))pm.open=false;   // builder item 954
 });
 
 function renderFilters(){
@@ -762,7 +794,7 @@ function progressCell(p){
 function approvalsCell(p){
   const r=REPORTS[p.id];
   if(!r)return '<span class="mutcell">—</span>';
-  const n=Number(r.pending_approvals||0);
+  const n=p.client_visible===false?0:Number(r.pending_approvals||0);   // builder 954: hidden, it waits on nobody
   return n?`<span class="badge wait">${n} waiting</span>`:'<span class="mutcell">0</span>';
 }
 
@@ -775,7 +807,7 @@ function tableHtml(list){
     const st=String(p.status||'active');
     const cust=customerName(p);
     return `<tr data-id="${esc(p.id)}">
-      <td><button type="button" class="rowlink" data-open="${esc(p.id)}">${esc(p.name||'Untitled project')}</button>${p.client_visible===false?'<span class="tag">internal</span>':''}</td>
+      <td><button type="button" class="rowlink" data-open="${esc(p.id)}">${esc(p.name||'Untitled project')}</button>${hiddenTag(p)}</td>
       <td data-label="Customer">${cust==='Internal'?'<span class="mutcell">Internal</span>':(cust==='—'?'<span class="mutcell">—</span>':esc(cust))}</td>
       <td><span class="pill ${esc(st)}">${esc(statusLabel(st))}</span></td>
       <td data-label="Progress">${progressCell(p)}</td>
@@ -799,11 +831,12 @@ function cardHtml(p){
   const chips=[];
   // (the words sit in an inner span: it clamps to two lines, the outer one pads)
   const chip=(cls,html)=>`<span class="pc-chip${cls?' '+cls:''}"><span>${html}</span></span>`;
+  if(isHidden(p))chips.push(chip('','Hidden from them'));
   if(st==='complete')chips.push(chip('done','✓ Done'));
   else if(st==='archived')chips.push(chip('','Archived'));
   else if(st==='on_hold')chips.push(chip('hold','On hold'));
   else if(r){
-    const w=r.waiting||(Number(r.pending_approvals)>0?{kind:'approval',title:''}:null);
+    const w=p.client_visible===false?null:r.waiting||(Number(r.pending_approvals)>0?{kind:'approval',title:''}:null);
     if(w)chips.push(chip('wait',`${STUDIO?'Waiting on '+esc(whoOf(p)):'Your turn'}${w.title?' · '+esc(w.title):(w.kind==='approval'?' · an approval':'')}`));
     if(isSoon(p))chips.push(chip('soon',`${stageOf(p)==='launch'?'Launching':'Due'} ${esc(weekday(p.target_date))}`));
     else if(r.next&&!r.next.theirs&&STUDIO)chips.push(chip('mine',`Your move${r.next.title?' · '+esc(r.next.title):''}`));
@@ -1202,6 +1235,60 @@ function closeProjectDetail(){
   if(was&&REPORTS[was]){delete REPORTS[was];ensureReports().then((changed)=>{if(changed)renderRosterKeepFocus();}).catch(()=>{});}
 }
 
+// ── Builder item 954: a project put right once it is made ───────────────────
+// Its target date, whether its client sees it, and Delete. Each says what it did with Undo beside it,
+// and Undo works wherever the page is by then: on the record if it is still open, else on the board.
+let PROJ_HID='';   // the open record, while it is hidden from its client
+const recordOpen=(id)=>!$('detailWrap').hidden&&new URLSearchParams(location.search).get('project')===id;
+const undoIt=(fn)=>({label:'Undo',onClick:()=>{fn().catch(e=>toast(nice(e),true));}});
+// Home's Needs you and the bell count what waits on a client, so they are asked again
+const needsYouAgain=()=>{if(window.ddsBellRefresh)window.ddsBellRefresh();};
+async function putRight(id,body,focus){
+  await api('/projects/'+id,'PATCH',body);
+  const li=ITEMS.find((x)=>x.id===id);if(li)Object.assign(li,body);
+  if(recordOpen(id))await openProject(id,{keepSides:true,focus});else if(LOADED_AT)renderRosterKeepFocus();
+}
+async function setTargetDate(id,to,was){   // was: what Undo puts back (left out by Undo itself)
+  await putRight(id,{target_date:to},'dateBtn');
+  toast(to?'Target date set to '+niceDay(to)+'.':'Target date cleared.',false,was===undefined?null:undoIt(()=>setTargetDate(id,was)));
+}
+async function showToClient(id,on,undo){
+  await putRight(id,{client_visible:on},on?'projMoreBtn':'showProj');needsYouAgain();
+  const p=ITEMS.find((x)=>x.id===id),r=p&&REACH[p.client_id];   // item 563: shown, though someone with no portal and no email can't see it yet
+  toast(on?'Shown to the client.'+(r&&r.unseen?' They can’t see it until they’re invited to their portal or have an email.':''):'Hidden from the client.',false,undo?undoIt(()=>showToClient(id,!on)):null);
+}
+function dateForm(p){
+  const host=$('tplForm'),was=p.target_date?dayOf(p.target_date):null,back=()=>{host.innerHTML='';const b=$('dateBtn');if(b)b.focus();};
+  miniForm(host,[{name:'target_date',label:'Target date',type:'date',value:was||''}],async(v)=>{const to=v.target_date||null;if(to===was){back();return;}await setTargetDate(p.id,to,was);});
+  const row=host.querySelector('.row2'),[cancel,save]=row.querySelectorAll('button');cancel.onclick=back;
+  const say=document.createElement('p');say.className='mut';say.textContent=p.client_id&&p.client_visible!==false?'They see it in their portal, and it goes on the Projects calendar.':'It goes on the Projects calendar.';row.before(say);
+  if(was){const c=document.createElement('button');c.type='button';c.className='btn ghost sm';c.textContent='Clear the date';c.style.marginRight='auto';row.prepend(c);
+    c.onclick=async()=>{if(save.disabled)return;save.disabled=c.disabled=true;try{await setTargetDate(p.id,null,was);}catch(e){toast(nice(e),true);save.disabled=c.disabled=false;}};}
+}
+// Delete says what is on it first. Nothing on it is deleted, so it says where each part is found meanwhile
+const ON_IT=['files','asks','messages','steps','invoices'];
+function deleteWords(p,c){
+  const some=(n,one,many)=>n?n+' '+(n===1?one:many):'',list=(a)=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+  const on=[some(c.files,'file','files'),some(c.asks,'thing asked of them','things asked of them'),some(c.messages,'message','messages'),some(c.steps,'step','steps'),some(c.invoices,'invoice','invoices')].filter(Boolean);
+  const kept=[c.files&&'files stay in Files',c.invoices&&'invoices stay in Invoices',c.messages&&p.client_id&&'messages stay on their page'].filter(Boolean);
+  return (on.length?'On it: '+list(on)+'. None of that is deleted'+(kept.length?': '+list(kept):'')+'.':'Nothing is on it yet.')
+    +' It leaves Projects'+(p.client_id&&p.client_visible!==false?' and their portal':'')+'. You can bring it back, with everything on it, from Recently deleted for 30 days.';
+}
+async function deleteProject(p,read){
+  const id=p.id,name=p.name||'Untitled project',c=await api('/projects/'+id+'/contents').then((r)=>r&&r.data,()=>null);read();
+  if(!c||!ON_IT.every((k)=>Number.isFinite(c[k]))){toast('We couldn’t check what’s on this project just now, so it wasn’t deleted. Try again in a moment.',true);return;}
+  if(!recordOpen(id)||!(await ddsConfirm({title:'Delete “'+name+'”?',text:deleteWords(p,c),yes:'Delete project',danger:true})))return;
+  await api('/projects/'+id,'DELETE').catch((e)=>{if(e.status!==404)throw e;});   // 404: gone already, by a press whose answer was lost
+  ITEMS=ITEMS.filter((x)=>x.id!==id);delete REPORTS[id];
+  if(recordOpen(id))closeProjectDetail();else if(LOADED_AT)renderRosterKeepFocus();
+  needsYouAgain();
+  toast('“'+name+'” is deleted.',false,undoIt(async()=>{
+    await api('/projects/'+id+'/restore','POST',{});needsYouAgain();
+    const read=await load(true).then(()=>true,()=>false),el=$('detailWrap').hidden&&document.querySelector('#list [data-id="'+id+'"]');if(el)el.focus();
+    toast('“'+name+'” is back.'+(read?'':' Refresh to see it.'));
+  }));
+}
+
 // PROJ_SEQ (SS6): ONE monotonic token threaded through openProject and every
 // record-section loader. Opening a different record (or closing back to the
 // roster) bumps it, so a section response that raced in late can never paint
@@ -1263,7 +1350,7 @@ function stepMoreHtml(s){
   // who does it: a standard step's owner is the step's own, so only a free step changes hands
   const owner=s.standard?'':(s.owner==='client'
     ?`<button type="button" class="btn ghost sm" data-own="studio" data-own-task="${esc(s.id)}">Your studio does it</button>`
-    :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="They’ll see it on their Home and get an email">The client does it</button>`);
+    :`<button type="button" class="btn ghost sm" data-own="client" data-own-task="${esc(s.id)}" title="${esc(theirsWords())}">The client does it</button>`);
   if(!moves&&!owner)return '';
   return `<details class="smore"><summary aria-label="More for ${esc(s.title||'this step')}">⋯</summary><div class="smore-b">${moves}${owner}</div></details>`;
 }
@@ -1294,7 +1381,7 @@ function addStepForm(id,phases,CHK){
   const missing=(CHK||[]).filter(s=>!s.present).length;
   host.innerHTML=`<form class="mini" id="sfForm" aria-label="Add a step">
     <label for="sf-title">What needs doing?</label><input id="sf-title" maxlength="200" autocomplete="off">
-    <fieldset class="sf-who"><legend>Who does it?</legend><label class="chk"><input type="radio" name="sf-who" id="sf-who-studio" value="studio" checked> Your studio</label><label class="chk"><input type="radio" name="sf-who" id="sf-who-client" value="client"> The client</label><p class="mut" id="sf-who-note" hidden>They’ll see it on their Home and get an email.</p></fieldset>
+    <fieldset class="sf-who"><legend>Who does it?</legend><label class="chk"><input type="radio" name="sf-who" id="sf-who-studio" value="studio" checked> Your studio</label><label class="chk"><input type="radio" name="sf-who" id="sf-who-client" value="client"> The client</label><p class="mut" id="sf-who-note" hidden>${esc(theirsWords())}</p></fieldset>
     <label for="sf-due">Due <span class="mut">(optional)</span></label><input id="sf-due" type="date">
     ${phases.length?`<label for="sf-phase">Part of</label><select id="sf-phase"><option value="">No phase</option>${phases.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select>`:''}
     <div class="row2" style="justify-content:flex-end">${missing?`<button type="button" class="linkbtn" id="sfStandard" style="margin-right:auto">Or pick from the ${missing} standard step${missing===1?'':'s'}</button>`:''}<button type="button" class="btn ghost sm" id="sfCancel">Cancel</button><button type="submit" class="btn sm" id="sfAdd">Add step</button></div>
@@ -1309,7 +1396,7 @@ function addStepForm(id,phases,CHK){
     if($('sf-due').value)body.due_date=$('sf-due').value;
     const ph=$('sf-phase');if(ph&&ph.value)body.milestone_id=ph.value;
     save.disabled=true;
-    try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. They’ll see it on their Home.':'Step added.');openProject(id,{keepSides:true});}
+    try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. '+theirsWords():'Step added.');openProject(id,{keepSides:true});}
     catch(err){toast(nice(err),true);save.disabled=false;}};
   $('sf-title').focus();
 }
@@ -1436,7 +1523,7 @@ function paintAsks(id){
     const st=wait&&a.overdue?'Overdue':(ASK_STATE[a.state]||'Waiting');
     const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'Reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
     const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:'';
-    return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
+    return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${(a.said||[]).map(q=>`<p class="aans said">${q.label?`<b>${esc(q.label)}</b> `:''}${esc(q.text)}</p>`).join('')}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
   }).join(''):'<li class="empty">Nothing asked of them yet. Ask the client sends a question, a file, an OK, the website draft or the questionnaire.</li>';
   host.querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{
     const box=b.closest('.ask');const ex=box&&box.querySelector('.resp');if(ex){ex.remove();return;}
@@ -1504,8 +1591,9 @@ async function openProject(id,opts){
     if(seq!==PROJ_SEQ)return;
     const cust=customerName(p);
     const unseen=!!(reach&&reach.unseen&&p.client_visible!==false);   // item 563: nothing shared here reaches them
-    PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
+    PROJ_REACH=reach;PROJ_UNSEEN=unseen?id:'';   // the asks, drawn after, say it too
     const nextP=(P_NEXT[p.status]||[]);
+    const hid=STUDIO&&isHidden(p);PROJ_HID=hid?id:'';$('detailInner').classList.toggle('hid',hid);   // builder item 954
     // builder item 810: the one progress list, and whether every step is done (the Wrap up card)
     const {steps,count}=stepsOf(data);
     const wrapReady=STUDIO&&count.total>0&&count.done===count.total&&p.status!=='archived';
@@ -1523,23 +1611,26 @@ async function openProject(id,opts){
     // (deal · billing · files · messages) — billing is never more than a click away.
     const recLink=(STUDIO&&p.client_id)?`<a class="btn ghost sm" href="/crm.html?project=${encodeURIComponent(p.id)}&client_id=${encodeURIComponent(p.client_id)}&tab=billing" data-noscope="1" style="text-decoration:none">Customer record →</a>`:'';
     // builder item 810: "Ask the client" is the record's one filled button, until Wrap up's own is the next job
-    const askBtn=(STUDIO&&p.client_id&&p.status!=='archived')?`<button type="button" class="btn ${wrapReady?'ghost ':''}sm" id="askClient">Ask the client</button>`:'';
+    const askBtn=(STUDIO&&p.client_id&&!hid&&p.status!=='archived')?`<button type="button" class="btn ${wrapReady?'ghost ':''}sm" id="askClient">Ask the client</button>`:'';
     // sales item 106: Save as a template — this project's milestones and steps, dated from its start
-    const acts=STUDIO?`<div class="rhead-acts">${askBtn}${statusDd}${recLink}<button class="btn ghost sm" id="renameProj">Rename</button><button class="btn ghost sm" id="saveTpl" title="Start future projects from this one's milestones and steps">Save as a template</button></div>`:'';
+    const acts=STUDIO?`<div class="rhead-acts">${askBtn}${statusDd}${recLink}<button class="btn ghost sm" id="renameProj">Rename</button><button class="btn ghost sm" id="saveTpl" title="Start future projects from this one's milestones and steps">Save as a template</button>
+        <details class="smore" id="projMore"><summary class="btn ghost sm" id="projMoreBtn" aria-label="More for this project">⋯</summary><div class="smore-b">${p.client_id?`<button type="button" class="btn ghost sm" id="hideProj">${hid?'Show it to the client':'Hide from the client'}</button>`:''}<button type="button" class="btn ghost sm bad" id="delProj" data-needs="delete">Delete project</button></div></details></div>`:'';
 
     // ── highlights: Customer · Target date · Progress · Waiting on them · Files
     //    (+ the old overview's remaining stats: open client actions when any
     //    exist, CSAT when the report carries ratings — omitted honestly otherwise) ──
     const hl=[
       ['Customer',esc(cust)],
-      ['Target date',p.target_date?esc(niceDay(p.target_date)):'—'],
+      ['Target date',STUDIO?`<button type="button" class="hl-b" id="dateBtn" aria-label="${p.target_date?'Change the target date, '+esc(niceDay(p.target_date)):'Set a date for this project'}">${p.target_date?esc(niceDay(p.target_date)):'Set a date'}</button>`:(p.target_date?esc(niceDay(p.target_date)):'—')],
       // builder item 810: the one list's own count, so the tile and the list never disagree
       ['Progress',count.total?`${count.pct}% <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">· ${count.done}/${count.total} steps</span>`:'—'],
-      ['Waiting on them',(rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
+      // sales item 377: a finished project waits on nobody, as the board and the list already say
+      ['Waiting on them',(/^(complete|archived)$/.test(p.status||'')?'Nothing':rp?String(Number(rp.pending_approvals||0))+(Number(rp.pending_approvals||0)===1?' approval':' approvals'):'—')+(unseen?'<span class="hl-unseen">They can’t see it yet</span>':'')],
       ['Files',rp?String(Number(rp.shared_files||0))+' shared':'—'],
     ];
     if(rp&&Number(rp.open_client_actions||0)>0)hl.push(['Client actions',String(Number(rp.open_client_actions))+' open']);
     if(rp&&rp.csat&&Number(rp.csat.count||0)>0)hl.push(['CSAT',`${esc(String(rp.csat.average))}★ <span style="font-family:var(--sans);font-size:12px;color:var(--soft)">(${Number(rp.csat.count)})</span>`]);
+    if(hid)hl.find((t)=>t[0]==='Waiting on them')[1]='Nothing<span class="hl-unseen">Hidden from them</span>';   // builder item 954
     // Oct 2026 review: the mock's stat-tile anatomy — an icon per tile, the
     // label/value pair unchanged (the spec reads .hl-panel's text, not its shape)
     const HLI={
@@ -1554,7 +1645,8 @@ async function openProject(id,opts){
     // item 563: said once in full under the tiles, with the way to fix it
     const who=esc((reach&&reach.name)||cust||'This customer');
     const unseenNote=unseen?`<div class="unseen-note" role="note" id="unseenNote"><span>${who} hasn’t been invited to their portal and has no email on file, so they can’t see the steps, files or anything you ask them here yet.</span><a class="btn sm" id="inviteThem" href="/crm.html?client_id=${encodeURIComponent(p.client_id)}&invite=1" data-noscope="1">Invite them</a></div>`:'';
-    const hlHtml=unseenNote+`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
+    const hiddenNote=hid?`<div class="unseen-note" role="note" id="hiddenNote"><span><b>Hidden from the client.</b> ${who} can’t see this project in their portal: not its steps, its files or anything asked of them here. No email about it goes to them.</span><button type="button" class="btn sm" id="showProj">Show it to them</button></div>`:'';
+    const hlHtml=unseenNote+hiddenNote+`<div class="hl-panel">${hl.map(t=>{const ic=HLI[t[0]]||['','<circle cx="12" cy="12" r="9"/>'];return `<div class="hl"><span class="ico ${ic[0]}" aria-hidden="true"><svg viewBox="0 0 24 24">${ic[1]}</svg></span><div class="hl-main"><div class="hl-k">${t[0]}</div><div class="hl-v">${t[1]}</div></div></div>`;}).join('')}</div>`;
 
     // ── related lists ──
     // the ten standard delivery steps, as the SERVER sees them for this project
@@ -1600,13 +1692,13 @@ async function openProject(id,opts){
         <div class="obj-ic" aria-hidden="true">📁</div>
         <div class="rhead-t">
           <h1 id="dtitle" tabindex="-1">${esc(p.name)}</h1>
-          <div class="rec-sub"><span class="pill ${esc(p.status)}">${esc(statusLabel(p.status))}</span>${p.client_visible===false?'<span class="tag">internal</span>':''}</div>
+          <div class="rec-sub"><span class="pill ${esc(p.status)}">${esc(statusLabel(p.status))}</span>${hiddenTag(p)}</div>
         </div>
         ${acts}
       </div>
       <div id="tplForm"></div>
       ${hlHtml}
-      ${wrapReady?wrapHtml(p,reviewAt,data.care,custSite):''}
+      ${wrapReady?wrapHtml(hid?Object.assign({},p,{client_id:null}):p,reviewAt,data.care,custSite):''}
       <div class="dbody"><div class="dgrid">
         <div class="dmain">
           ${progressCard}
@@ -1655,6 +1747,18 @@ async function openProject(id,opts){
       $('renCancel').onclick=()=>reopen();
       $('renSave').onclick=once($('renSave'),async()=>{const v=($('renInput').value||'').trim();if(!v){toast('Give the project a name.',true);$('renSave').disabled=false;return;}await api('/projects/'+id,'PATCH',{name:v});toast('Renamed');reopen();});
     };
+    // builder item 954: the date, Hide from the client, and Delete
+    if($('dateBtn'))$('dateBtn').onclick=()=>dateForm(p);
+    const pm=$('projMore');
+    if(pm){
+      const sum=pm.querySelector('summary'),shut=()=>{pm.open=false;sum.focus();};
+      sum.addEventListener('click',()=>pm.querySelector('.smore-b').classList.toggle('tol',sum.getBoundingClientRect().right<230));   // a wrapped row can leave ⋯ at the left: its menu opens the other way
+      pm.addEventListener('keydown',(e)=>{if(e.key==='Escape'&&pm.open){e.preventDefault();shut();}});
+      if($('hideProj'))$('hideProj').onclick=once($('hideProj'),()=>showToClient(id,hid,true));
+      $('delProj').onclick=async()=>{const b=$('delProj');if(b.dataset.busy)return;b.dataset.busy='1';b.textContent='Checking what’s on it…';
+        try{await deleteProject(p,()=>{b.textContent='Delete project';if(pm.isConnected)shut();});}catch(e){toast(nice(e),true);}delete b.dataset.busy;};
+    }
+    if($('showProj'))$('showProj').onclick=once($('showProj'),()=>showToClient(id,true,true));
     // sales item 106: save this project as a template; the steps' dates are kept as days from its start
     if(STUDIO&&$('saveTpl'))$('saveTpl').onclick=()=>miniForm($('tplForm'),[{name:'name',label:'Template name',placeholder:'e.g. Website build, our way'}],async v=>{
       if(!v.name){toast('Give the template a name.',true);return;}
@@ -1675,7 +1779,7 @@ async function openProject(id,opts){
     $('detailInner').querySelectorAll('[data-tdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/tasks/'+cb.dataset.tdone,'PATCH',{status:cb.checked?'done':'todo'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-mdone]').forEach(cb=>cb.onchange=async()=>{cb.disabled=true;try{await api('/projects/'+id+'/milestones/'+cb.dataset.mdone,'PATCH',{status:cb.checked?'complete':'open'});reopen();}catch(e){toast(nice(e),true);cb.checked=!cb.checked;cb.disabled=false;}});
     $('detailInner').querySelectorAll('[data-task]').forEach(b=>b.onclick=once(b,async()=>{await api('/projects/'+id+'/tasks/'+b.dataset.task,'PATCH',{status:b.dataset.to});reopen();}));
-    $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. They see it on their Home and get an email.':'Your studio does it now.');reopen();}));
+    $('detailInner').querySelectorAll('[data-own]').forEach(b=>b.onclick=once(b,async()=>{const theirs=b.dataset.own==='client';await api('/projects/'+id+'/tasks/'+b.dataset.ownTask,'PATCH',{client_action_required:theirs});toast(theirs?'It’s theirs now. '+theirsWords(true):'Your studio does it now.');reopen();}));
     // deliverables
     if($('addFile'))$('addFile').onclick=()=>shareFile(id);
     $('detailInner').querySelectorAll('[data-dl]').forEach(b=>b.onclick=async()=>{try{const r=await api('/projects/'+id+'/deliverables/'+b.dataset.dl+'/download');window.open(r.data.url,'_blank','noopener');}catch(e){toast(nice(e),true);}});
@@ -1692,7 +1796,7 @@ async function openProject(id,opts){
     // builder item 810: Wrap up — the review ask on its press; the project complete on its own
     if($('wrapReview'))$('wrapReview').onclick=once($('wrapReview'),async()=>{
       const r=await api('/projects/'+id+'/wrap/review','POST',{});const d=(r&&r.data)||{};
-      if(d.sent){toast('Asked '+(d.email||'them')+' for a review.');const b=$('wrapReview');if(b)b.outerHTML='<span class="wrap-done" id="wrapAsked">Asked for a review just now</span>';}
+      if(d.sent){if(d.noted===false)toast('Asked '+(d.email||'them')+' for a review. We couldn’t save that you asked, so this page may offer it again.',true);else toast('Asked '+(d.email||'them')+' for a review.');const b=$('wrapReview');if(b)b.outerHTML='<span class="wrap-done" id="wrapAsked">Asked for a review just now</span>';}
       else toast(d.reason==='opted_out'?'They opted out of emails like this, so nothing was sent.':'That email didn’t go out. Try again.',true);
     });
     // the kit goes in their portal as it stands (saved, or the studio's ready one) on one press; nobody is emailed
@@ -1713,14 +1817,15 @@ async function openProject(id,opts){
     // a11y: the re-render replaced whatever control had focus — land on the title, or back on the
     // control the action started from when it says so (builder item 810: Ask the client)
     if(wasOpen){const t=(opts&&opts.focus&&$(opts.focus))||$('dtitle');if(t)t.focus();}
-  }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+esc(nice(e))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
+  }catch(e){ $('detailInner').innerHTML='<div class="rsec"><p class="mut">'+(STUDIO&&e&&e.status===404?'This project isn’t here. If it was deleted in the last 30 days, it’s in <a href="/recently-deleted.html" style="text-decoration:underline">Recently deleted</a>.':esc(nice(e)))+'</p><p style="margin-top:10px"><button class="btn ghost sm" onclick="closeProjectDetail()">← Back to projects</button></p></div>'; }
 }
 
 // builder item 810: "+ Share" with a "Needs their OK" tick — one press shares the file and asks for their
 // OK on it (the same ask as Ask the client's "A file to look at"); the date shows only with the tick.
 async function shareFile(id){
   const host=$('dlForm');
-  miniForm(host,[{name:'title',label:'File name'},{name:'file',label:'Choose a file',type:'file'},{name:'ask',label:'Needs their OK',type:'checkbox'},{name:'due_date',label:'Answer by (optional)',type:'date'}],async()=>{});
+  const hid=PROJ_HID===id;   // builder item 954: hidden from them, there is no OK to ask for
+  miniForm(host,[{name:'title',label:'File name'},{name:'file',label:'Choose a file',type:'file'},...(hid?[]:[{name:'ask',label:'Needs their OK',type:'checkbox'},{name:'due_date',label:'Answer by (optional)',type:'date'}])],async()=>{});
   const fileInput=host.querySelector('#mf-file'); const titleInput=host.querySelector('#mf-title'); const askBox=host.querySelector('#mf-ask'); const dueInput=host.querySelector('#mf-due_date');
   // a date only means something with the OK: it shows with the tick
   const dueLabel=host.querySelector('label[for="mf-due_date"]');
@@ -1740,7 +1845,7 @@ async function shareFile(id){
         const body={kind:'file',deliverable_id:made.data.id};if(dueInput&&dueInput.value)body.due_date=dueInput.value;
         try{ await api('/projects/'+id+'/asks','POST',body); toast('Shared, and their OK asked'+UNSEEN_TOAST(id)+'.'); }
         catch(err){ toast('Shared, but asking for their OK didn’t go through. Use Ask the client, A file to look at.',true); }
-      } else toast('Shared'+UNSEEN_TOAST(id)+'.');
+      } else toast(hid?'Saved. They can’t see it while the project is hidden.':'Shared'+UNSEEN_TOAST(id)+'.');
       openProject(id,{keepSides:true,fresh:['asks']});
     }catch(err){ toast(nice(err),true); if(save)save.disabled=false; } };
 }
@@ -1754,10 +1859,10 @@ async function loadMessages(id){
     $('msgList').innerHTML=items;
     const host=$('msgForm');
     // per-project id + data-dds-draft: a half-written message survives an accidental close/refresh (shell.js draft preservation)
-    host.innerHTML=`<form class="mini"><label for="mm-body-${id}">Message</label><textarea id="mm-body-${id}" data-dds-draft="1" placeholder="Write a message…"></textarea>${STUDIO?'<label class="chk"><input type="checkbox" id="mm-internal"> Internal note (not shown to the client)</label>':''}<div class="row2" style="justify-content:flex-end"><button class="btn ghost sm" type="submit">Send</button></div></form>`;   // outlined — Mark milestone complete is the record's one filled button (experience review #4)
+    host.innerHTML=`<form class="mini"><label for="mm-body-${id}">Message</label><textarea id="mm-body-${id}" data-dds-draft="1" placeholder="Write a message…"></textarea>${STUDIO?'<label class="chk"><input type="checkbox" id="mm-internal"> Internal note (not shown to the client)</label><p class="mut hid-note">Hidden from the client, so this is a note for your team.</p>':''}<div class="row2" style="justify-content:flex-end"><button class="btn ghost sm" type="submit">Send</button></div></form>`;   // outlined — Mark milestone complete is the record's one filled button (experience review #4)
     const ta=host.querySelector('textarea');
     if(window.ddsDraftRestore)window.ddsDraftRestore(ta);
-    host.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;const body=ta.value.trim();if(!body)return;const internal=f.querySelector('#mm-internal');f.dataset.busy='1';const sb_=f.querySelector('button[type=submit],button:not([type])');if(sb_)sb_.disabled=true;try{await api('/projects/'+id+'/messages','POST',{body,audience:(internal&&internal.checked)?'internal':'client'});if(window.ddsDraftClear)window.ddsDraftClear(ta);loadMessages(id);}catch(err){toast(nice(err),true);}finally{delete f.dataset.busy;if(sb_)sb_.disabled=false;}};   // builder 708: one send per press
+    host.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const f=e.currentTarget;if(f.dataset.busy)return;const body=ta.value.trim();if(!body)return;const internal=f.querySelector('#mm-internal');f.dataset.busy='1';const sb_=f.querySelector('button[type=submit],button:not([type])');if(sb_)sb_.disabled=true;try{await api('/projects/'+id+'/messages','POST',{body,audience:(PROJ_HID===id||(internal&&internal.checked))?'internal':'client'});if(window.ddsDraftClear)window.ddsDraftClear(ta);loadMessages(id);}catch(err){toast(nice(err),true);}finally{delete f.dataset.busy;if(sb_)sb_.disabled=false;}};   // builder 708: one send per press
     sideDone(id,'messages');
   }catch(e){ $('msgList').innerHTML='<div class="empty">Couldn’t load messages.</div>'; }
 }

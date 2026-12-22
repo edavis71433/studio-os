@@ -15,6 +15,7 @@
 //   H  the customer's record, the calendar link and the open times go by the mark
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
+import { askServer } from './fresh_server.mjs';
 
 const NOW = '2026-12-22T19:00:00.000Z';   // 11 AM on a Tuesday in Los Angeles
 let restore = pinClock(NOW);
@@ -75,18 +76,19 @@ const muted = async (fn) => { const e = console.error, w = console.warn; console
 
 // ═══ A · the past list ═══
 {
-  // 47 that have been, two of them at one time on the edge of a page; one going on now; two to come; one held,
+  // 47 that have been, three of them at one time across the edge of a page; one going on now; two to come; one held,
   // one whose deposit was never paid, one canceled with its deposit kept; one of another business
   const list = Array.from({ length: 47 }, (_, i) => appt(i + 1, -2 - i * 5));
-  list[20].slot_start = list[19].slot_start; list[20].slot_start_local = list[19].slot_start_local; list[19].status = 'completed';   // two at once: more than one place, or one after a cancel
-  list[21].slot_start = list[19].slot_start; list[21].slot_start_local = list[19].slot_start_local; list[21].status = 'no_show';
+  list[18].slot_start = list[17].slot_start; list[18].slot_start_local = list[17].slot_start_local; list[17].status = 'completed';   // two at once: more than one place, or one after a cancel
+  list[19].slot_start = list[17].slot_start; list[19].slot_start_local = list[17].slot_start_local; list[19].status = 'no_show';
   world([...list, appt(60, -0.5, { customer_name: 'Here Now' }), appt(61, 3), appt(62, 30), appt(63, -0.2, { status: 'held', ...paid({ deposit_state: 'due' }) }),
     appt(64, -6, { status: 'canceled', ...paid({ deposit_state: 'released' }) }), appt(65, -7, { status: 'canceled', ...paid({ deposit_state: 'kept' }) }), appt(66, -8, { site_id: OTHER })]);
   const seen = [], sizes = [];
   let from = '', turns = 0, first = null, dates = [];
   do { const p = await past(from); first ||= p; const d = p.body?.data || {}; sizes.push((d.appointments || []).length); seen.push(...(d.appointments || []).map((a) => a.id)); dates.push(...(d.appointments || []).map((a) => Date.parse(a.slot_start))); from = d.next || ''; } while (from && ++turns < 9);
   ok('A1: a page at a time (20), with the way to the next one', first.status === 200 && first.body?.data?.scope === 'past' && sizes[0] === 20 && typeof first.body.data.next === 'string', JSON.stringify([sizes, first.body?.data?.next]));
-  ok('A2: every past booking once, across the pages, the ones at the same time too', seen.length === 49 && new Set(seen).size === 49, `${seen.length} rows, ${new Set(seen).size} different`);
+  const three = [18, 19, 20].map((n) => seen.indexOf(idOf(n)));   // rows 1 to 20 are the first page: the three are on both sides of its edge
+  ok('A2: every past booking once, across the pages, the ones at the same time too', seen.length === 49 && new Set(seen).size === 49 && Math.min(...three) < 20 && Math.max(...three) >= 20, `${seen.length} rows, ${new Set(seen).size} different, the three at ${three}`);
   ok('A3: newest first, the one going on now at the top', seen[0] === idOf(60) && dates.every((d, i) => !i || d <= dates[i - 1]));
   ok('A4: none still to come, none only held, none let go unpaid, none of another business', ![61, 62, 63, 64, 66].some((n) => seen.includes(idOf(n))));
   ok('A5: a canceled one is there, with what became of its deposit', seen.includes(idOf(65)));
@@ -281,9 +283,21 @@ const feed = async (principal = { kind: 'operator', userId: 'op-1', email: 'ops@
   const all = ['pending', 'confirmed', 'completed', 'no_show', 'canceled', 'held'].map((status, i) => appt(i + 1, -3 - i, { status }));
   const pack = HP.customerCsvs({ submissions: [], appointments: all, reviews: [] }).find((f) => /bookings/.test(f.name)).text;
   const copy = new TextDecoder().decode(PC.copyFiles({ business: 'Marlow Salon', made: NOW, name: 'Pat 1', email: 'pat1@customer.example', emails: [], phone: '', contact: null, bookings: all, doNotEmail: null, more: false,
-    ...Object.fromEntries(['merged', 'enquiries', 'deletedEnquiries', 'reviews', 'sentEmails', 'heldEmails', 'newsletters', 'threads', 'outbox', 'timeline', 'todos', 'deals', 'dealNotes', 'invoices', 'agreements', 'signing'].map((k) => [k, []])) }).find((f) => /booking/i.test(f.name)).data);
+    ...Object.fromEntries(['merged', 'enquiries', 'deletedEnquiries', 'reviews', 'sentEmails', 'heldEmails', 'newsletters', 'threads', 'outbox', 'timeline', 'todos', 'deals', 'dealNotes', 'invoices', 'agreements', 'signing', 'surveys', 'reviewAsks'].map((k) => [k, []])) }).find((f) => /booking/i.test(f.name)).data);
   const words = ['Not confirmed', 'Confirmed', 'Came', 'No-show', 'Canceled', 'Waiting for the deposit'];
   ok('H5: a spreadsheet says it in the same words, never no_show', words.every((w) => pack.includes(`,${w},`) && copy.includes(`,${w},`)) && !/no_show|completed/.test(pack + copy), pack);
+}
+
+// ═══ I · through the front door: the router hands on what the page showed when the button was pressed ═══
+// Without it a page that still said Confirmed turned somebody else's No-show into They came.
+{
+  const OWNER_ID = '0e000000-0000-4000-8000-000000000893';
+  const [r] = await askServer([{ route: `/bookings/appointments/${idOf(1)}/complete`, method: 'POST', jwt: 'jwt-owner', body: { was: 'confirmed' } }], {
+    at: NOW, users: { 'jwt-owner': { id: OWNER_ID, email: 'owner@salon.example' } }, ownSite: { 'jwt-owner': SID },
+    tables: { memberships: [], tenants: [], clients: [{ id: CLIENT, name: 'Marlow Salon', email: 'owner@salon.example', user_id: OWNER_ID }], presence_entitlements: [{ client_id: CLIENT, product: 'presence', status: 'active', plan: 'studio_os' }],
+      presence_sites: [{ id: SID, client_id: CLIENT, status: 'live', edition: 'presence' }], presence_identity: [{ site_id: SID, business_name: 'Marlow Salon' }], presence_locations: [{ site_id: SID, timezone: LA }],
+      presence_appointments: [appt(1, -3, { status: 'no_show' })], presence_plan_notices: [] } });
+  ok('I1: a page that still said Confirmed is told it is a No-show already, and nothing changes', r.status === 409 && r.body?.error === 'changed' && r.tables?.presence_appointments?.[0]?.status === 'no_show', JSON.stringify([r.status, r.body, r.error]));
 }
 
 const failed = results.filter((p) => !p).length;

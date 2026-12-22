@@ -155,7 +155,7 @@ try {
   const res = await quiet(() => E.handlePeopleCopy(req(`/people/data?contact=${C1}`), 'GET', SITEROW, OWNER, {}));
   ok('the copy is one zip, named for them and the day', res.status === 200 && res.headers.get('content-type') === 'application/zip' && /filename="what-we-keep-pat-lee-2026-12-20\.zip"/.test(res.headers.get('content-disposition') || ''), `${res.status} ${res.headers.get('content-disposition')}`);
   const z = await unzip(res);
-  ok('…holding a READ-ME, six spreadsheets and everything.json', JSON.stringify(Object.keys(z).sort()) === JSON.stringify(['READ-ME.txt', 'bookings.csv', 'emails.csv', 'everything.json', 'history.csv', 'messages.csv', 'records.csv', 'reviews.csv']), Object.keys(z).join(','));
+  ok('…holding a READ-ME, seven spreadsheets and everything.json', JSON.stringify(Object.keys(z).sort()) === JSON.stringify(['READ-ME.txt', 'bookings.csv', 'emails.csv', 'everything.json', 'history.csv', 'messages.csv', 'records.csv', 'reviews.csv', 'survey-answers.csv']), Object.keys(z).join(','));
   ok('the READ-ME says whose it is and what is in it, in plain words', z['READ-ME.txt'].startsWith('What Larkspur Kitchen keeps about Pat Lee (pat@example.com).') && z['READ-ME.txt'].includes('2 messages they sent through the website') && z['READ-ME.txt'].includes('1 booking') && z['READ-ME.txt'].includes('read it through: it includes notes your team wrote about them') && z['READ-ME.txt'].includes('within 35 days'), z['READ-ME.txt']);
   ok('…with no dash of the long kind', !/[—–]/.test(z['READ-ME.txt']));
   ok('messages: theirs under every address, with the files named, your reply and your note; never someone else’s, nor one that only shares their phone (review of 794a, M4)', z['messages.csv'].includes('Can you cater a party of twelve?') && z['messages.csv'].includes('guests: 12') && z['messages.csv'].includes('menu.pdf (20 KB)') && z['messages.csv'].includes('Yes we can, Pat.') && z['messages.csv'].includes('Wants the garden room') && !z['messages.csv'].includes('Left a phone number only') && z['messages.csv'].includes('An old one') && !z['messages.csv'].includes('Sam’s own question') && !z['messages.csv'].includes('Only ever wrote once'));
@@ -290,7 +290,8 @@ try {
   let m1 = '';
   for (let n = 1; n <= 8; n++) {
     reset(world()); failAt = { table: 'presence_contacts', method: 'GET', n };
-    const r = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {})));
+    // a place that couldn't be looked through is a ReadFailed, which index.ts answers with 502 and its words (erase_looks_685_test.mjs)
+    const r = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {}).catch((e) => { if (e.name !== 'ReadFailed') throw e; return reply({ message: e.say }, 502); })));
     if (r.status === 200 && (T.presence_contacts || []).some((c) => c.id === C1)) m1 += `read ${n}: "erased" with the record left; `;
     if (r.status !== 200 && r.status !== 502) m1 += `read ${n}: ${r.status}; `;
   }

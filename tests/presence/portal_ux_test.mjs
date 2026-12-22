@@ -261,7 +261,7 @@ ok('event: approval_decided narrates the decision + the side (detail.from)',
   projEventItem({kind:'approval_decided',detail:{decision:'approved',from:'client'},created_at:'2026-07-05T00:00:00Z'}).title==='You approved a change'
   && projEventItem({kind:'approval_decided',detail:{decision:'changes_requested'},created_at:'2026-07-05T00:00:00Z'}).title==='Someone requested changes');
 ok('event: deliverable_added → typed file item with the title appended',
-  (()=>{const it=projEventItem({kind:'deliverable_added',detail:{title:'Homepage mockup'},created_at:'2026-07-06T00:00:00Z'});return it.type==='file'&&it.title==='Your studio shared a file — Homepage mockup';})());
+  (()=>{const it=projEventItem({kind:'deliverable_added',detail:{title:'Homepage mockup'},created_at:'2026-07-06T00:00:00Z'});return it.type==='file'&&it.title==='Your studio shared a file: Homepage mockup';})());
 ok('event: unknown kinds degrade to a capitalized system item; no created_at → null',
   (()=>{const it=projEventItem({kind:'weird_thing',created_at:'2026-07-06T00:00:00Z'});return it.type==='system'&&it.title==='Weird thing';})()
   && projEventItem({kind:'note'})===null);

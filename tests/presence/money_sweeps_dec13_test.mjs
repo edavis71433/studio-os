@@ -56,6 +56,7 @@ function seed(o = {}) {
     presence_locations: [{ site_id: STUDIO.id, timezone: 'America/Los_Angeles' }],
     presence_contracts: o.contracts || [], presence_deals: o.deals || [], presence_form_submissions: o.enquiries || [], presence_settings: o.settings || [],
     presence_plan_notices: o.notices || [], presence_deal_events: [], presence_contacts: [], presence_approvals: o.approvals || [],
+    presence_projects: [{ id: '77777777-7777-4777-8777-777777777777', site_id: STUDIO.id, name: 'Website', client_visible: true, deleted_at: null }],   // builder item 954: nobody is chased about a project that isn't theirs to see
     presence_service_links: [{ id: crypto.randomUUID(), agency_site_id: STUDIO.id, project_id: '77777777-7777-4777-8777-777777777777', customer_client_id: '88888888-2222-4222-8222-888888888888', status: 'active', created_at: '2026-06-01T00:00:00Z' }],
   });
   Object.assign(world, { mail: [], mailDelay: 0, sub: null, longestNoticeRead: 0 });
@@ -122,6 +123,7 @@ const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
   const PROJ = '77777777-7777-4777-8777-777777777777';
   const ap = (i, due) => ({ id: `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`, site_id: STUDIO.id, project_id: PROJ, title: `File ${i}`, due_date: due, last_reminded_at: null, status: 'pending', client_visible: true, deleted_at: null });
   seed({ approvals: [...Array.from({ length: 50 }, (_, i) => ap(i + 1, '2026-11-13')), ap(99, '2026-12-14')] });
+  db.tables.presence_projects = [{ id: PROJ, site_id: STUDIO.id, name: 'New website', status: 'active', client_visible: true, deleted_at: null }];   // the job asks since builder item 1003
   const runs = [];
   for (let k = 0; k < 3; k++) runs.push(await quiet(() => L.runApprovalReminders(50)));
   ok('review: 50 approvals a month overdue (past their day-7 reminder) don’t fill the read: the one due tomorrow is reminded (was 0 in three runs)', runs.reduce((n, r) => n + r.reminded, 0) === 1 && world.mail.some((m) => /File 99/.test(m.subject)), JSON.stringify(runs));

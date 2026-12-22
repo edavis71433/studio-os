@@ -60,11 +60,12 @@ export function thingsFromNeeds(rows: Array<{ key: string; kind: string; site_id
     else if (r.kind === 'task') day = dayOf(dates.taskDue?.[id]);   // round ten (builder 806): a to-do due now is one of Home's rows
     const late = !!day && day < today;
     const short = r.kind === 'money' ? (late ? 'a late invoice' : day && day > today ? `an invoice due ${dow(day)}` : 'an invoice due today')
+      : r.kind === 'drafts' ? 'drafts for your OK'   // sales item 210
       : r.kind === 'unsent' ? 'an invoice not sent yet'   // builder 812; 818: the words every page uses for it (it read "an invoice to send")
       : r.kind === 'task' ? (late ? 'a late to-do' : 'a to-do today')
       : r.kind === 'enquiry' ? 'an enquiry to answer' : r.kind === 'support' ? 'a request to answer' : r.kind === 'message' ? 'a message to answer'
       : r.kind === 'deal' ? (late ? 'a deal step that’s late' : 'a deal waiting on you') : r.kind === 'broken' ? (DOMAIN_WORDS[r.key.split(':')[1] || ''] || 'a site problem')
-      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? 'changes to publish' : r.kind === 'account' ? 'an account item'
+      : r.kind === 'plan' ? 'a plan to apply' : r.kind === 'publish' ? (r.what === 'the website isn’t live yet' ? 'a website to finish' : 'changes to publish') : r.kind === 'account' ? 'an account item'
       : r.kind === 'booking' ? 'a booking to confirm' : 'a notice to read';   // builder item 569: it read "a notice to read"
     return { key: r.key, kind: r.kind, site_id: r.site_id || null, client_id: r.client_id || null, name: String(r.name || ''), what: String(r.what || ''), verb: String(r.verb || 'Open'), href: String(r.href || '/agency.html'), day, short };
   });
@@ -99,11 +100,11 @@ export function thingsFromEstimates(rows: Array<{ id: string; deal_id: string; t
   });
 }
 
-export function thingsFromRecurring(rows: Array<{ id: string; deal_id: string; title?: string | null; amount_cents?: number | null; next_on?: string | null; status?: string | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>): WeekThing[] {
+export function thingsFromRecurring(rows: Array<{ id: string; deal_id: string; title?: string | null; amount_cents?: number | null; next_on?: string | null; status?: string | null; taxed?: boolean | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>): WeekThing[] {
   return (rows || []).filter((r) => r && r.status === 'active' && dayOf(r.next_on)).map((r) => {
     const d = deals[r.deal_id] || { site_id: null, client_id: null }, day = dayOf(r.next_on)!;
     const own = !d.site_id && !d.client_id;
-    return { key: `recurring:${r.id}`, kind: 'recurring', site_id: d.site_id, client_id: d.client_id, name: '', what: `${String(r.title || '').trim() || 'A recurring invoice'} goes out (${money(r.amount_cents)})${own && d.title ? ` · ${d.title}` : ''}`, verb: 'Check it', href: `/pipeline.html?deal=${encodeURIComponent(r.deal_id)}`, day, short: `an invoice goes out ${dow(day)}` };
+    return { key: `recurring:${r.id}`, kind: 'recurring', site_id: d.site_id, client_id: d.client_id, name: '', what: `${String(r.title || '').trim() || 'A recurring invoice'} goes out (${money(r.amount_cents)}${r.taxed === true ? ' plus tax' : ''})${own && d.title ? ` · ${d.title}` : ''}`, verb: 'Check it', href: `/pipeline.html?deal=${encodeURIComponent(r.deal_id)}`, day, short: `an invoice goes out ${dow(day)}` };
   });
 }
 

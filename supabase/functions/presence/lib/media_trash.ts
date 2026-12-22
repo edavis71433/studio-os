@@ -159,10 +159,20 @@ export async function deleteStoredFile(storagePath: string): Promise<boolean> {
   } catch { return false; }
 }
 
-/** Delete one file in the Trash for good: the stored file, then the row (only while it is
- *  still in the Trash, so a Put back at the same moment wins). */
-export async function deleteFromTrash(siteId: string, row: { id: string; storage_path?: string | null }): Promise<boolean> {
-  if (!(await deleteStoredFile(String(row.storage_path || '')))) return false;
-  const r = await svc(`presence_media?id=eq.${row.id}&site_id=eq.${siteId}&trashed_at=not.is.null`, { method: 'DELETE' }).catch(() => ({ ok: false }));
-  return r.ok !== false;
+/** Delete one file in the Trash for good. Builder item 674: it leaves the Trash first, only while it is in it as it was read,
+ *  and Put back takes only what is in the Trash, so one of the two wins whole. The stored file went first, and a Put back in
+ *  between brought back a photo with nothing behind it. Then the stored file goes, then the record. When the store won't
+ *  delete it, the file is in the Trash again with the days it had left. Stopped half-way, the record is one the clean-up of
+ *  deleted files finishes, its stored file first (lib/media_gc.ts). `not_in_trash`: put back a moment ago. */
+export async function deleteFromTrash(siteId: string, row: { id: string; storage_path?: string | null; trashed_at?: string | null }): Promise<'deleted' | 'not_in_trash' | 'failed'> {
+  const at = `presence_media?id=eq.${row.id}&site_id=eq.${siteId}`, out = `${at}&trashed_at=is.null&deleted_at=not.is.null`;
+  const left = await svc(`${at}&trashed_at=eq.${encodeURIComponent(String(row.trashed_at || ''))}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ trashed_at: null }) }).catch(() => null);
+  if (!left || !left.ok || !Array.isArray(left.json)) return 'failed';
+  if (!left.json.length) return 'not_in_trash';
+  if (!(await deleteStoredFile(String(row.storage_path || '')))) {
+    await svc(out, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ trashed_at: row.trashed_at }) }).catch(() => null);
+    return 'failed';
+  }
+  await svc(out, { method: 'DELETE' }).catch(() => null);
+  return 'deleted';
 }

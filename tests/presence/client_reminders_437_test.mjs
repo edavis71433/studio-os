@@ -10,8 +10,9 @@
 // PART B — the words: the day it was sent, on the studio's day; the last one says so; several
 //          things are one email.
 // PART C — the sweep through a fetch fake: reads by asked_at inside the window, one email per
-//          project, ordinary mail an unsubscribe stops, the claim before the send, "Reminder
-//          sent" on the project after it; the Nov 23 rows replayed send nothing.
+//          project, ordinary mail an unsubscribe stops, each row taken before the send and
+//          marked after it, "Reminder sent" on the project after it; the Nov 23 rows replayed
+//          send nothing.
 // PART D — the wiring: migration 0305's stamp, its pack, the ledger, the project page.
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
@@ -108,7 +109,15 @@ const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h
   const appr = sends.find((s) => /Homepage draft/.test(s.subject));
   ok('C6: a lone approval\'s button opens that approval', !!appr && new RegExp(`approval=${A1}`).test(appr.html));
   const firstPatch = calls.findIndex((c) => c[0] === 'PATCH'), firstSend = calls.findIndex((c) => /api\.resend\.com/.test(c[1]));
-  ok('C7: each row is claimed before the send, with its previous stamp in the WHERE', firstPatch >= 0 && firstPatch < firstSend && calls.some((c) => c[0] === 'PATCH' && /last_reminded_at=is\.null/.test(c[1])) && calls.some((c) => c[0] === 'PATCH' && /last_reminded_at=eq\./.test(c[1])));
+  // Item 697 (finding F261): this check held the order that lost reminders. The row was written as reminded
+  // before the send, so a send that failed counted as one that went. The first half stays, since it is what
+  // keeps two rounds from both sending; what is written then is a hold, and the reminder's own mark comes
+  // after the email (tests/presence/reminder_mark_697_test.mjs drives the failures).
+  const stampAt = calls.map((c, i) => (c[0] === 'PATCH' ? { i, was: c[1], to: JSON.parse(c[2]).last_reminded_at } : null)).filter(Boolean);
+  const sendsAt = calls.map((c, i) => (/api\.resend\.com/.test(c[1]) ? i : -1)).filter((i) => i >= 0);
+  const holds = stampAt.filter((s) => Date.parse(s.to) < Date.UTC(2000, 0, 1)), marks = stampAt.filter((s) => s.to === NOW);
+  ok('C7: each row is taken before the send, with its previous stamp in the WHERE, by a hold nothing reads as a reminder', firstPatch >= 0 && firstPatch < firstSend && holds.length === 3 && holds.filter((s) => s.i < firstSend).length === 2 && holds.some((s) => /last_reminded_at=is\.null/.test(s.was)) && holds.some((s) => /last_reminded_at=eq\.20/.test(s.was)), JSON.stringify(stampAt));
+  ok('C7b: …and marked as reminded only once its email went, in place of the hold', marks.length === 3 && marks.filter((s) => s.i > sendsAt[0] && s.i < sendsAt[1]).length === 2 && marks.filter((s) => s.i > sendsAt[1]).length === 1 && marks.every((s) => /last_reminded_at=eq\.19/.test(s.was)), JSON.stringify(stampAt));
   const notes = calls.filter((c) => c[0] === 'POST' && /presence_project_events/.test(c[1])).map((c) => JSON.parse(c[2]));
   ok('C8: "Reminder sent" goes on each project, for the studio only, naming what was reminded', notes.length === 2 && notes.every((n) => n.kind === 'client_reminded' && n.client_visible === false) && notes.some((n) => n.project_id === PROJ && n.detail.items.length === 2 && n.detail.items.some((i) => i.title === 'Pick a colour' && i.which === 'day7')));
   const lastNote = calls.findLastIndex((c) => c[0] === 'POST' && /presence_project_events/.test(c[1]));
@@ -177,6 +186,7 @@ const at = (daysAgo, h = 0) => new Date(Date.parse(NOW) - daysAgo * 86400000 - h
     const u = String(url);
     if (/api\.resend\.com/.test(u)) { sent.push(JSON.parse(String(init.body))); return jsonRes({ id: 'e' }); }
     if (/\/rest\/v1\/presence_service_links\?/.test(u)) return jsonRes([{ customer_client_id: '33333333-3333-4333-8333-333333333333', customer_site_id: null }]);
+    if (/\/rest\/v1\/presence_projects\?/.test(u)) return jsonRes([{ id: PROJ }]);   // builder 954: a link is always to a real project, shown to its client
     if (/\/rest\/v1\/clients\?/.test(u)) return jsonRes([{ email: 'owner@example.com' }]);
     if (/\/rest\/v1\/presence_identity\?/.test(u)) return jsonRes([{ business_name: 'Marlow & Co' }]);
     if (/\/rest\/v1\//.test(u)) return jsonRes([]);

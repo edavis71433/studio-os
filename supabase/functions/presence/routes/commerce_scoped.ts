@@ -41,7 +41,9 @@ async function handleScopedNoticeDismiss(req: Request, db: SiteDb, site: SiteRow
   const id = body && typeof body.id === 'string' ? body.id.trim() : '';
   if (!id) return json({ error: 'bad_request', message: 'Say which item to clear.' }, 422, cors);
   const row = `id=eq.${encodeURIComponent(id)}&site_id=eq.${site.id}&status=eq.active`;
-  const notice = (await db(`presence_plan_notices?${row}&select=id,kind,period&limit=1`)).json?.[0];
+  const q = await db(`presence_plan_notices?${row}&select=id,kind,period&limit=1`);
+  if (!q.ok || !Array.isArray(q.json)) return json({ error: 'read_failed', message: 'We couldn’t check that one just now. Nothing changed. Try again in a moment.' }, 502, cors);   // builder item 677
+  const notice = q.json[0];
   if (!notice) return json({ error: 'not_found', message: 'That item isn’t on this client’s list.' }, 404, cors);
   if (!noticeDismissible(notice.kind, notice.period)) {
     return json({ error: 'not_dismissable', message: 'This one can’t be cleared by hand — it clears itself the moment it’s genuinely resolved.' }, 409, cors);

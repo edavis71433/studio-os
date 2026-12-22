@@ -386,7 +386,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   const a1 = wrote ? await quiet(apply) : null, a2 = wrote ? await quiet(apply) : null;
   ok('342 (L16 #19e): the same saved list added twice in a row adds it once (was twice)', wrote && a1.status === 201 && a2.status === 200 && a2.body?.data?.already === true && db.tables.presence_deal_tasks.length === 2, JSON.stringify({ wrote, a1: a1 && [a1.status, a1.body], a2: a2 && [a2.status, a2.body], n: db.tables.presence_deal_tasks.length }));
   // the rest, in the code: the free report unlock, an email from a record, the visit note, AI help's day, a pitch pack's step
-  const unlock = read('supabase/functions/unlock-report/handler.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects.html');
+  const unlock = read('supabase/functions/unlock-report/handler.ts'), visit = read('supabase/functions/presence/routes/visit_source.ts'), ai = read('supabase/functions/presence/routes/sales_ai.ts'), pack = read('supabase/functions/presence/routes/pitch_pack.ts'), pp = read('prospects-pack.js');
   ok('342 (L16 #15): the free report is unlocked first (a guarded write), then the lead is saved', /patchReturning\(`tool_reports\?id=eq\.\$\{enc\(reportId\)\}&unlocked=not\.is\.true&select=id`/.test(unlock) && unlock.indexOf('patchReturning(`tool_reports') < unlock.indexOf("insert('tool_leads'"));
   {
     const RE = await import(`${P}/routes/record_email.ts`);
@@ -396,7 +396,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
     ok('342 (L14 #15g): the same email from a record pressed twice goes once; the second press hears it went (was two emails)', e1.status === 200 && e1.body?.data?.sent === true && e2.status === 200 && e2.body?.data?.again === true && world.mail.length === 1, JSON.stringify({ e1: [e1.status, e1.body?.error], e2: [e2.status, e2.body?.data], mails: world.mail.length }));
   }
   ok('342 (L16 #19f): the visit note is merged in the database, never written over the enquiry’s fields', /svc\('rpc\/presence_note_visit'/.test(visit) && /fields->>__visit=is\.null/.test(visit) && /create or replace function public\.presence_note_visit/.test(mig));
-  ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length === 4);
+  ok('342 (L15 #19f): AI help holds its place in the day before the call', /subject: 'hold'/.test(ai) && /now > AI_DAY_LIMIT/.test(ai) && (ai.match(/principal, g\.hold\)/g) || []).length >= 4 && (ai.match(/await record\(/g) || []).length === (ai.match(/principal, g\.hold\)/g) || []).length);   // every press written down hands in the place it held
   ok('342 (L13 #10b, 27 #8a): a pitch pack’s step is claimed, and a closed box stops its build', /updated_at=eq\.\$\{encodeURIComponent\(String\(pack\.updated_at \|\| ''\)\)\}&select=id/.test(pack) && /busy: true/.test(pack) && /const id=PACK_ID,run=PACK_RUN,mine=\(\)=>run===PACK_RUN&&\$\('packDlg'\)\.open;/.test(pp));
 }
 

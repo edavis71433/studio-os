@@ -12,7 +12,8 @@ import { draftChangesOnly } from '../lib/provenance.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
-import { WIDTH_ONLY_RESIZE } from '../lib/media.ts';
+import { WIDTH_ONLY_RESIZE, readMediaSettings } from '../lib/media.ts';
+import { postImageIds } from '../lib/blog.ts';   // builder item 927
 import { hiddenFromPicker } from '../lib/client_files.ts';
 import { settingsMediaUses, type LibraryItem } from '../lib/dam.ts';   // builder item 586
 import { validateSnapshot } from '../lib/manifest_validate.ts';
@@ -24,7 +25,7 @@ import { draftAsFound } from '../lib/optimistic_lock.ts';
 import { getSite as netlifyGetSite, netlifyConfigured } from '../lib/netlify.ts';
 import { normalizeSnapshotContent, snapshotContentUsable } from '../lib/render_types.ts';
 import { buildContentTree } from '../lib/content_tree.ts';
-import type { SnapshotContent } from '../lib/render_types.ts';
+import type { Snapshot, SnapshotContent } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, siteHosts, waitsForDomain } from '../lib/site.ts';   // builder items 523, 529 and 309
 import type { Principal } from '../../_shared/auth.ts';
@@ -41,6 +42,7 @@ interface RoomState {
   draftContent: SnapshotContent;
   liveContent: SnapshotContent | null;
   draftHash: string;               // M9: the M3 version token for optimistic locking
+  asLive: boolean;                 // builder item 979: the draft and the live version are the same, whole: words, pages and look
   blockers: number; warnings: number;
   blockerList: { field: string; message: string; at?: { page: string; index: number } }[];   // the same validation, by name, for the publish page
   warningList: { field: string; message: string; at?: { page: string; index: number } }[];   // item 275: what can publish but deserves a look, by name
@@ -66,10 +68,11 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   const lastLive = lastLiveQ.json?.[0] ?? null;
   const lastAny = lastAnyQ.json?.[0] ?? null;
 
-  let liveContent: SnapshotContent | null = null;
+  let liveContent: SnapshotContent | null = null, live: Snapshot | null = null;
   if (lastLive?.snapshot_id) {
-    const s = await svc(`presence_snapshots?id=eq.${lastLive.snapshot_id}&select=content&limit=1`);
-    liveContent = s.json?.[0]?.content ? normalizeSnapshotContent(s.json[0].content) : null;
+    const s = await svc(`presence_snapshots?id=eq.${lastLive.snapshot_id}&select=content,dev_customization,content_contract_version,template_slug,template_version&limit=1`);
+    live = s.json?.[0]?.content ? s.json[0] : null;
+    liveContent = live ? normalizeSnapshotContent(live.content) : null;
   }
 
   const v = validateSnapshot(snapshot, t.manifest);
@@ -84,6 +87,9 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
   } catch { /* best-effort: the list stands without it */ }
   const changes = describeChanges(snapshot.content, liveContent, { template: site.template_slug });
   const draftHash = await computeDraftHash(snapshot); // M9: reuse THIS serialize (no extra work)
+  // `changes` leaves out the look (colours, fonts, custom code), so "nothing waits" is asked of the whole version, but for
+  // the day a post was last changed, which only a version that went out carries (lib/post_dates.ts, builder item 773)
+  const asLive = !!live && await computeDraftHash({ ...live, content: { ...live.content, posts: live.content.posts?.map(({ changed_at: _, ...p }) => p) } }) === draftHash;
 
   // oldest change event since the last live publish (staleness signal)
   let oldest: string | null = null;
@@ -102,7 +108,7 @@ async function roomState(site: SiteRow): Promise<RoomState | null> {
     if (!liveDomain && nf.ok && nf.site) liveDomain = nf.site.default_domain ?? null;
   }
 
-  return { draftContent: snapshot.content, liveContent, draftHash, blockers: v.blockers.length, warnings: v.warnings.length, blockerList: v.blockers, warningList: v.warnings, changes, lastLive, lastAny, oldestDraftChangeAt: oldest, hostingProblem, liveDomain };
+  return { draftContent: snapshot.content, liveContent, draftHash, asLive, blockers: v.blockers.length, warnings: v.warnings.length, blockerList: v.blockers, warningList: v.warnings, changes, lastLive, lastAny, oldestDraftChangeAt: oldest, hostingProblem, liveDomain };
 }
 
 /** Item 282: a date for the bar, on the site's own clock (the Versions list beside it says the same day). Pure. */
@@ -233,6 +239,8 @@ export async function siteLeftFor(site: SiteRow): Promise<LeftList | null> {
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
   const [st, last, addr, extras] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null), leftExtras(site).catch(() => ({ google: null, formMessage: null }))]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
+  // builder item 979: "your live site already matches" is for a site that stays as it is: not while another version is on its way up, nor behind its offline page
+  const up = st.asLive && !addr && !/^(queued|deploying)$/.test(String(st.lastAny?.status || '')) ? await svc(`presence_sites?id=eq.${site.id}&select=offline_at&limit=1`).catch(() => null) : null;
   return json({
     data: {
       count: st.changes.count + (addr ? 1 : 0),
@@ -244,6 +252,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       left: leftFrom(site, st, extras),   // builder item 809: the one list of what's left, in its one order
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
+      ...(up && up.ok && Array.isArray(up.json) && up.json[0] && !up.json[0].offline_at ? { as_live: true } : {}),   // builder item 979: so a message can say the live site has it already
       ...(last ? { last_change: last } : {}),
       tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
     },
@@ -345,28 +354,27 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   }, 200, cors);
 }
 
-/** GET /media — the photo library with in-use flags (which entities use each). */
-export async function handleMediaList(site: SiteRow, cors: Record<string, string>) {
-  // 0131: a file private to a client never reaches the site's picker. The filter
-  // 400s on a database that has not run the apply pack yet, so it retries bare on
-  // that precise missing-column signal only (the 0130 deploy-order idiom).
-  const mediaPath = (filter: string) => `presence_media?site_id=eq.${site.id}&deleted_at=is.null${filter}&select=id,storage_path,alt_text,mime,width,height,bytes,created_at&order=created_at.desc`;
-  const mediaRead = (async () => {
-    let r = await svc(mediaPath('&client_private=is.false'));
-    if (!r.ok && missingColumnSignal(r.json, r.text, 'client_private')) r = await svc(mediaPath(''));
-    return r;
-  })();
+/** GET /media — the photo library with in-use flags (which entities use each). Every photo, and the pictures
+ *  the page asked for (builder item 679, lib/photo_list.ts): `url` carries ?thumbs=. */
+export async function handleMediaList(site: SiteRow, cors: Record<string, string>, url?: string) {
+  const { sitePhotos, thumbsAsked, thumbsFor, olderPhotos, isPicture, SIGN_AT_ONCE } = await import('../lib/photo_list.ts');
+  const { fewAtATime } = await import('../lib/few_at_a_time.ts');
+  const asked = thumbsAsked(url);
+  if (Array.isArray(asked)) return json({ data: await thumbsFor(site.id, asked) }, 200, cors);
+  const mediaRead = sitePhotos(site.id).then((json) => ({ json }));
   // builder item 586: a photo in a section is on the site too. This list read only services,
   // updates and the cover, so a gallery or Image section's photo wasn't marked "On your site" in
   // the editor's Photos panel while Files marked it. The sections, the logo, the share images and
   // the saved sections a page shows are read the way Files reads them (lib/dam.ts settingsMediaUses).
   const SETTINGS_COLS = 'cover_media_id,logo_media_id,og_media_id,blocks,pages,page_seo,industry_key';   // builder item 583: industry_key for the trade's own word
-  const [media, offerings, posts, settings, library] = await Promise.all([
+  const [media, offerings, posts, inWords, settings, library] = await Promise.all([
     mediaRead,
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id,name,is_visible`),
-    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id,title`),
-    // the site icon (0184) with the rest; a database without that column reads the rest
-    svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS},icon_media_id&limit=1`).then((r) => (r.ok ? r : svc(`presence_settings?site_id=eq.${site.id}&select=${SETTINGS_COLS}&limit=1`))),
+    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=id,hero_media_id,title`),
+    // builder item 927: an update with a photo on a line inside its words shows it too
+    svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&body_md=ilike.*media:*&select=id,title,body_md`),
+    // the site icon (0184) and the blog's authors (0181) with the rest; a database without one reads the rest
+    readMediaSettings(site.id, SETTINGS_COLS),
     svc(`presence_content_library?site_id=eq.${site.id}&select=id,name,payload&limit=500`),
   ]);
   // builder item 583: in the trade's own word ("service “Lawn care”"), not "menu item" on every site
@@ -374,11 +382,18 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   const uses = new Map<string, string[]>();
   const add = (id: string | null, label: string) => { if (!id) return; const a = uses.get(id) || []; a.push(label); uses.set(id, a); };
   for (const o of offerings.json ?? []) add(o.media_id, `${one} “${o.name}”`);
-  for (const pRow of posts.json ?? []) add(pRow.hero_media_id, `update “${pRow.title}”`);
+  const inPost = new Set<string>();   // the same photo as its cover and in its words is one place
+  for (const pRow of [...(posts.json ?? []), ...(inWords.json ?? [])]) for (const id of [pRow.hero_media_id, ...postImageIds(pRow.body_md)]) {
+    if (!id || inPost.has(`${pRow.id} ${id}`)) continue;
+    inPost.add(`${pRow.id} ${id}`);
+    add(id, `update “${pRow.title}”`);
+  }
 
   // the cover, the logo, the share images and every section on every page, each place once
   const placed = settingsMediaUses(settings.json?.[0] ?? null, { library: library.ok ? (library.json ?? []) as LibraryItem[] : [] });
   for (const [id, refs] of placed) for (const r of refs) if (r.site !== false) add(id, r.label);
+  // a read that failed may hide a use: a photo with none is then "not known" (null), never "not used" (builder item 927)
+  const known = [offerings, posts, inWords, settings, library].every((r) => r.ok && Array.isArray(r.json));
 
   // short-lived signed thumbnails for the room's grid (the library is private)
   const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -387,9 +402,10 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   // builder item 337: a file sent for the studio (a Word file, an SVG, a zip…) is never
   // offered to the website: out of the picker by its kind, derived from the mime
   const listed = ((media.json ?? []) as any[]).filter((m) => !hiddenFromPicker(m?.mime));
-  const rows = await Promise.all(listed.map(async (m: any) => {
+  const later = asked === 'first' ? await olderPhotos(site.id, listed, uses) : new Set();   // builder item 679: their pictures come when their tiles are seen
+  const rows = await fewAtATime(listed, SIGN_AT_ONCE, (async (m: any) => {
     let thumb: string | null = null;
-    if (/^image\//.test(String(m.mime || 'image/'))) try {   // builder item 854: a PDF has no picture to sign, and one was sent that never drew
+    if (!later.has(m.id) && /^image\//.test(String(m.mime || 'image/'))) try {   // builder item 854: a PDF has no picture to sign, and one was sent that never drew
       const objectPath = m.storage_path.replace(/^presence-media\//, '');
       // expiresIn belongs in the BODY (a query-string expiresIn 400s), and a width-only
       // transform must say how to resize — both as documented in lib/media.ts.
@@ -402,7 +418,7 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
     } catch { /* thumb optional */ }
     // builder item 577: the type goes with each photo, so the editor knows which ones its photo
     // editor can open (its Edit button showed for none, since no photo here had one)
-    return { id: m.id, alt_text: m.alt_text, mime: m.mime, width: m.width, height: m.height, created_at: m.created_at, used_by: uses.get(String(m.id).toLowerCase()) || uses.get(m.id) || [], thumb };
+    return { id: m.id, alt_text: m.alt_text, mime: m.mime, width: m.width, height: m.height, created_at: m.created_at, used_by: uses.get(String(m.id).toLowerCase()) || uses.get(m.id) || (known ? [] : null), thumb };
   }));
-  return json({ data: rows }, 200, cors);
+  return json({ data: later.size ? rows.map((r) => (later.has(r.id) && isPicture(r) ? { ...r, thumb_later: true } : r)) : rows }, 200, cors);
 }

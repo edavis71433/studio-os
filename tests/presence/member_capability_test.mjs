@@ -49,7 +49,7 @@ const { handlePreviewSettings } = await import(`${P}/routes/preview_env.ts`);
 const { handlePutTemplate } = await import(`${P}/routes/site.ts`);
 const { handleDevCustomizationPut, handleBrandKitPut } = await import(`${P}/routes/dev.ts`);
 const { handleLaunchDecide } = await import(`${P}/routes/launches.ts`);
-const { handleBroadcastListDelete } = await import(`${P}/routes/broadcasts.ts`);
+const { handleBroadcastListDelete, handleBroadcastDelete } = await import(`${P}/routes/broadcasts.ts`);
 const { handleSalesStages } = await import(`${P}/routes/sales.ts`);
 const { handleCalendarLink } = await import(`${P}/routes/calendar.ts`);
 const { handleEmailLogAddress } = await import(`${P}/routes/email_log.ts`);
@@ -148,7 +148,7 @@ const DECIDED = {
     'DELETE /media/:id', 'DELETE /projects/:id/deliverables/:id2', 'DELETE /publishes/checkpoints/:id',
     'DELETE /redirects/:id', 'DELETE /sales/contacts/:id', 'DELETE /sales/contracts/:id', 'DELETE /sales/deals/:id',
     'DELETE /sales/proposals/:id', 'DELETE /sales/templates/:id', 'POST /comments/:id/delete',
-    'POST /sales/deals/:id/retainer/cancel', 'POST /sales/invoices/:id/void', 'DELETE /broadcasts/lists/:id',
+    'POST /sales/deals/:id/retainer/cancel', 'POST /sales/invoices/:id/void', 'DELETE /broadcasts/lists/:id', 'DELETE /broadcasts/:id',   // sales item 375: a saved update nobody was sent
     'POST /client/retainers/:id/cancel',   // sales item 117: a client stopping their own retainer is the owner's call
     'DELETE /sales/estimates/:id', 'POST /sales/recurring/:id/stop',   // sales review item 47
     'POST /sales/contracts/:id/withdraw',   // sales item 181: taking back a sent agreement, like voiding an invoice
@@ -165,6 +165,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/money-back/undo',   // sales item 225: taking money given back off changes the books the same way
     'DELETE /sales/costs/:id',   // sales item 176: removing a cost changes the books
     'DELETE /projects/templates/:id',   // sales item 106: removing a saved project template
+    'DELETE /projects/:id',   // builder item 954: a project off Projects and its client's portal, kept in Recently deleted
     'DELETE /sales/todo-templates/:id',   // sales item 106: removing a saved to-do list
     'DELETE /assets/:id/forever',   // builder list item 218: a file in the Trash deleted for good, like the Delete that put it there
     'POST /sales/customers/:id/delete',   // builder list item 241: a customer added by mistake leaves Customers (their website to the Trash or kept)
@@ -180,6 +181,7 @@ const DECIDED = {
     'POST /site/coming-soon',   // builder list item 158: a Coming soon page before the first publish, a setting like taking the site offline
     'PUT /sales/contacts/fields', 'PUT /sales/stages', 'POST /calendar/link', 'DELETE /calendar/link',
     'POST /email/log-address', 'DELETE /email/log-address',
+    'PUT /sales/time/report',   // sales item 199: the tick is a report setting
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the welcome email to each new person on the list
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
@@ -215,12 +217,14 @@ const DECIDED = {
     'PATCH /projects/:id/deliverables/:id2', 'PATCH /projects/:id/milestones/:id2', 'PATCH /projects/:id/tasks/:id2',
     'PATCH /sales/contacts/:id', 'PATCH /sales/deal-tasks/:id', 'PATCH /sales/deals/:id', 'PATCH /support/:id',
     'PATCH /sales/invoices/:id', 'POST /sales/invoices/:id/remind',   // sales items 162, 166: changing an unpaid invoice and a reminder now are everyday bookkeeping, like sending it
-    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
+    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/time', 'PATCH /sales/time/:id', 'DELETE /sales/time/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
     'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
+    'POST /sales/drafts/send',   // sales item 210: one drafted follow-up, on one press
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
     'POST /assets/:id/replace', 'POST /assets/:id/rollback', 'POST /assets/:id/suggest', 'POST /assets/bulk', 'POST /assets/folders/move',
     'POST /assets/:id/put-back',   // builder list item 218: taking a file out of the Trash deletes nothing
+    'POST /assets/words', 'POST /media/words',   // builder item 776: drafting the photos' descriptions, and saving them, as changing one is
     'POST /bookings/appointments/:id/cancel', 'POST /bookings/appointments/:id/complete',
     'POST /bookings/appointments/:id/confirm', 'POST /bookings/appointments/:id/no_show', 'POST /bookings/types', 'PUT /offerings/:id/booking',   // builder item 740
     'POST /bookings/appointments', 'POST /bookings/appointments/:id/move',   // builder item 544: a phone booking added, or one moved, like confirming one
@@ -276,6 +280,7 @@ const DECIDED = {
     'POST /sales/invoices/:id/payment',   // sales review item 77: recording a check, cash, transfer or Zelle payment
     'POST /sales/deals/:id/retainer/card-link', 'POST /client/retainers/:id/card',   // sales item 129: Stripe's page for a new card keeps a retainer paid and stops nothing
     'POST /projects/templates',   // sales item 106: saving a project as a template
+    'POST /projects/:id/restore',   // builder item 954: a deleted project back, like a contact
     'POST /sales/todo-templates', 'POST /sales/deals/:id/tasks/from-template',   // sales item 106: saving a deal's to-dos as a list, and adding one to a deal
     'POST /sales/deals/:id/proposals/page', 'PUT /sales/proposals/:id/page',   // sales item 178: starting a proposal page and changing its draft, like the price list
   ],
@@ -339,7 +344,7 @@ const ALL = Object.entries(DECIDED).flatMap(([need, names]) => names.map((name) 
   ok('gate: an owner seat loses nothing', ['delete', 'configure', 'edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_owner', c) === 0));
   ok('gate: staff keep everything else; a developer keeps editing and notes', ['edit', 'publish', 'connect', 'approve', 'comment'].every((c) => refused('business_staff', c) === 0) && ['edit', 'comment'].every((c) => refused('developer', c) === 0));
 
-  const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/projects/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
+  const UNLISTED = [['POST', '/brand-new-route'], ['DELETE', `/support/${ROW}`], ['DELETE', `/media/${ROW}/extra`], ['DELETE', '/media/not-a-uuid'], ['PUT', `/redirects/${ROW}`], ['PATCH', '/publish']];
   for (const [m, r] of UNLISTED) {
     for (const role of SITE_ROLES) {
       const res = await memberWriteGate(req(m, r, {}), r, m, { site_id: SITE_A, role }, cors);
@@ -379,12 +384,14 @@ const CHANGED = [
   { name: 'DELETE /sales/proposals/:id', run: (r, p) => handleSalesProposalDelete(A, p, ROW, cors) },
   { name: 'DELETE /sales/contracts/:id', run: (r, p) => handleSalesContractDelete(A, p, ROW, cors) },
   { name: 'DELETE /sales/templates/:id', run: (r, p) => handleSalesTemplateDelete(A, ROW, cors) },
+  { name: 'DELETE /projects/:id', run: async (r, p) => (await import('../../supabase/functions/presence/routes/project_delete.ts')).handleProjectDelete(p.jwt, A, p, ROW, cors) },   // builder item 954
   { name: 'DELETE /projects/templates/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Website build', milestones: [{ title: 'Kickoff', tasks: [{ title: 'Brief' }] }], created_at: '2026-11-11T00:00:00Z' }]), updated_at: '2026-11-11T00:00:00Z' } } }, run: (r, p) => handleProjectTemplates(r, p.jwt, A, p, ROW, cors) },   // sales item 106
   { name: 'DELETE /sales/todo-templates/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Website kickoff', items: [{ title: 'Send the contract', days: 2 }], created_at: '2026-11-11T00:00:00Z' }]), updated_at: '2026-11-11T00:00:00Z' } } }, run: (r, p) => handleTodoTemplates(r, A, p, ROW, cors) },   // sales item 106
   { name: 'DELETE /projects/:id/deliverables/:id2', run: (r, p) => handleDeliverable(r, p.jwt, A, p, ROW, ROW2, cors) },
   { name: 'POST /sales/invoices/:id/void', run: (r, p) => handleSalesInvoiceVoid(A, p, ROW, cors) },
   { name: 'POST /sales/contracts/:id/withdraw', fx: { rows: { presence_contracts: { status: 'sent' } } }, run: (r, p) => handleSalesContractWithdraw(A, p, ROW, cors) },
   { name: 'POST /sales/proposals/:id/withdraw', fx: { rows: { presence_proposals: { status: 'sent' } } }, run: (r, p) => handleSalesProposalWithdraw(A, p, ROW, cors) },   // sales item 321: only a sent one is withdrawn   // sales item 181: only a sent one is taken back
+  { name: 'DELETE /broadcasts/:id', fx: { only: ['presence_broadcasts'], rows: { presence_broadcasts: { status: 'draft' } } }, run: () => handleBroadcastDelete(A, ROW, cors) },   // sales item 375
   { name: 'DELETE /broadcasts/lists/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Picked', people: [{ email: 'a@example.com' }], created_at: '2026-01-01T00:00:00Z' }]) } } }, run: (r, p) => handleBroadcastListDelete(A, p, ROW, cors) },
   { name: 'POST /sales/deals/:id/retainer/cancel', fx: { rows: { presence_deals: { retainer: { status: 'pending' } } } }, run: (r, p) => handleSalesRetainerCancel(r, A, p, ROW, cors) },
   { name: 'POST /client/retainers/:id/cancel', fx: { rows: { presence_deals: { retainer: { status: 'active' } } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/client_retainers.ts')).handleClientRetainerCancel(r, A, p, ROW, cors) },   // sales item 117
@@ -433,6 +440,7 @@ const CHANGED = [
   { name: 'POST /sales/setup', body: { hidden: true }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/setup_strip.ts')).handleSetupStrip(r, A, p, cors) },     // sales item 105: hiding Home's setup strip
   { name: 'PUT /sales/goal-ai', body: { goal_cents: 800000 }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/sales_ai.ts')).handleGoalAi(r, p.jwt || '', A, p, cors) },     // sales item 94: the month's goal
   { name: 'PUT /report/monthly', body: { note: 'A line for the client' }, run: (r, p) => handleReportPut(r, A, p, cors) },     // builder list item 58 (a line, not the switch: this stub answers every read with a row, which reads as a do-not-send entry)
+  { name: 'PUT /sales/time/report', body: { client_id: ROW, show: true }, fx: { rows: { presence_service_links: { customer_site_id: ROW2 }, presence_agencies: { id: ROW, home_site_id: SITE_A, status: 'active' }, presence_agency_members: { agency_id: ROW, role: 'owner', status: 'active' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/customer_time.ts')).handleCustomerTime(r, '/sales/time/report', A, p, cors) },   // sales item 199: this site is the studio's home, and the callers are on its team (teamSeatHere; customer_time_199_test refuses the rest)
   { name: 'POST /report/monthly/preview', fx: { only: ['clients'] }, run: (r, p) => handleReportPreview(A, p, cors) },   // with every read answering a row the address reads as suppressed; the send is the write
   { name: 'PUT /broadcasts/welcome', body: { enabled: false }, run: (r, p) => handleWelcomePut(r, A, p, cors) },   // builder list item 221
   { name: 'POST /broadcasts/welcome/test', body: {}, fx: { only: ['clients'] }, run: (r, p) => handleWelcomeTest(r, A, p, cors) },   // the test email is the outside call that proves the owner reached it
@@ -535,7 +543,7 @@ const WRITE_HANDLERS = [
   'handleBookingConfirm', 'handleBookingMark', 'handleBookingSettingsPut', 'handleBookingTypeCreate', 'handleOwnerBookingCreate', 'handleOwnerBookingMove',
   'handleBookingTypeDelete', 'handleBookingTypeUpdate', 'handleOfferingBooking', 'handleBrandKitApply', 'handleBrandKitPut',   // builder item 740: PUT /offerings/:id/booking is edit
   'handleBrandProfilePut', 'handleBrandReportDismiss', 'handleBrandReviewRun', 'handleBroadcastCancel',
-  'handleBroadcastCreate', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',
+  'handleBroadcastCreate', 'handleBroadcastDelete', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',
   'handleCheckpointDelete', 'handleCheckpointRestore', 'handleCheckpointSave', 'handleClientApprovalDecide',
   'handleClientMessages', 'handleClientNotificationsRead', 'handleClientRetainerCancel', 'handleClientSupport', 'handleClientSupportMessage',
   'handleClientSurveyRespond', 'handleClientTaskDone', 'handleClientUploadCreate', 'handleClientUploadUrl',
@@ -557,11 +565,13 @@ const WRITE_HANDLERS = [
   'handleFormStatus', 'handleFoundationsDecide', 'handleFoundationsPrepare', 'handleKnowledgeDelete',
   'handleKnowledgeImport', 'handleLaunchCancel', 'handleLaunchCreate', 'handleLaunchDecide', 'handleLaunchPromote',
   'handleLaunchRecapture', 'handleLaunchRollback', 'handleLaunchSchedule', 'handleLocation', 'handleMediaDelete',
+  'handlePhotoWordsDraft', 'handlePhotoWordsSave',   // builder item 776
   'handleMediaUpdate', 'handleMediaUpload', 'handleMemberAdd', 'handleMemberRevoke', 'handleMessages',
   'handleMilestone', 'handleMilestonesCreate', 'handleMomentDismiss', 'handleMonitorConnect',
   'handleMonitorDisconnect', 'handleMonitorVerify', 'handleNotificationsRead',
   'handlePageDuplicate', 'handlePageFromSaved', 'handleDeletedPageRestore', 'handlePageLockCreate', 'handlePreviewPromote', 'handlePreviewPublish', 'handlePreviewSection', 'handlePreviewSettings',   // item 154: putting a deleted page back is an edit (contentWriteNeeds); item 216: adding a page saved to the studio is open on the member list, the route admits the studio alone
   'handlePreviewShareLink', 'handleProject', 'handleProjectChecklist', 'handleProjectStatus', 'handleProjectSurveys',
+  'handleProjectDelete', 'handleProjectRestore',   // builder item 954: DELETE /projects/:id (delete) and POST /projects/:id/restore (edit)
   'handleProjects', 'handleProjectTemplates', 'handleTodoTemplates', 'handleDealTasksFromTemplate', 'handlePublish', 'handlePutIdentity', 'handlePutTemplate', 'handleRedirectCreate',
   'handleRedirectDelete', 'handleRestore', 'handleRestoreToDraft', 'handleReviewApprove', 'handleReviewDismiss',
   'handleReviewHide', 'handleReviewReply', 'handleReviewRequest', 'handleReviewRun', 'handleSalesAddCustomer', 'handleCustomerRoute',
@@ -578,6 +588,7 @@ const WRITE_HANDLERS = [
   'handleSalesServices', 'handleSalesTemplateDelete', 'handleSalesStages', 'handleSalesTemplates', 'handleSalesViews', 'handleSavedReplies',
   'handleCalendarLink',   // sales review item 46: POST and DELETE /calendar/link need configure
   'handleEmailLogAddress',   // sales review item 69: POST and DELETE /email/log-address need configure
+  'handleCustomerTime',   // sales item 199: POST, PATCH and DELETE /sales/time need edit, its report tick configure
   'handleReportPut', 'handleReportPreview',   // builder list item 58: PUT /report/monthly and its preview need configure
   'handleWelcomePut', 'handleWelcomeTest',   // builder list item 221: PUT /broadcasts/welcome and its test need configure
   'handleReviewGoogleLink',   // sales review item 115: POST /reviews/google-link needs configure
@@ -625,6 +636,7 @@ const WRITE_HANDLERS = [
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
+  'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)
   'handleOldPagesRead', 'handleOldPagesCheck',   // builder item 524: POST /redirects/old(/check) (edit, as forwarding is)
   'handleMoveMark',   // builder item 525: POST /move/mark (edit)
   'handleImportPlan', 'handleImportBring',   // builder item 535: POST /import/old-site/(plan|bring) (edit)

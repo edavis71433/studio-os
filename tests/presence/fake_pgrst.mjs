@@ -10,8 +10,8 @@
 //
 // It understands the filters the presence function uses: eq / neq / is /
 // in.(…) / like / ilike / match / imatch / gte / lte / gt / lt / cs.{…} (array contains), not.<op>, or=(…) with quoted
-// values, and a jsonb path column (detail->>key); select is ignored (whole rows
-// come back); order (every key, in turn), offset and limit apply. POST honours on_conflict + Prefer resolution=ignore|merge-
+// values, and a jsonb path column (detail->>key); a row comes back with the columns select= names, and whole when
+// it names more than plain columns; order (every key, in turn), offset and limit apply. POST honours on_conflict + Prefer resolution=ignore|merge-
 // duplicates (with no on_conflict, for the primary key alone, as PostgREST does), and the `unique` keys (with an optional row predicate, for a
 // partial unique index, or a key function, for an expression index) answer 409 like the database. PATCH and DELETE apply
 // to every matching row. Filters are read the way PostgREST reads them (checked on the real server, Nov 12
@@ -58,6 +58,14 @@ const migrations = () => {
   const { tables, views } = JSON.parse(Deno.readTextFileSync(shared));
   return (READ = { tables, views: new Set(views) });
 };
+// A read, and a write that asks for its rows back, gives only the columns its select= names, as PostgREST does. Code that
+// goes by a column it never asked for works here with whole rows and never there: sales item 201's follow-up (a guard on
+// `status`), sales 371, and builder 905 (an update set for later never went out, from Jul 13 to Dec 2026).
+// (db.honourSelect, in older suites, asked for what every suite has now.)
+/** The columns a select= names; null for all of them, or for more than plain names (an embed, an alias, a JSON path). */
+export const columnsOf = (select) => { const cols = String(select || '*').split(',').map((c) => c.trim()); return cols.every((c) => /^[A-Za-z_]\w*$/.test(c)) ? cols : null; };
+/** A copy of the row with those columns, or whole. */
+export const withOnly = (cols, r) => (cols ? Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]])) : { ...r });
 export const EXCUSED = JSON.parse(Deno.readTextFileSync(new URL('./strict_excused.json', import.meta.url)));
 const MAIN = String(Deno.mainModule || ''), SUITE = (MAIN.endsWith('/strict_run.mjs') ? String(Deno.args[0]) : MAIN).split('/').pop();
 // A suite may mute the console while the app runs; a refusal is said all the same.
@@ -220,17 +228,6 @@ export function installFakePostgrest(opts = {}) {
   };
   const EXCLUDED = { code: '23P01', details: null, hint: null, message: 'conflicting key value violates exclusion constraint' };
 
-  // db.honourSelect (a Set of table names, or true for every table): a read gives back only the
-  // columns its select= names, as PostgREST does. Off by default: most suites seed whole rows and
-  // read them back. Sales item 201's follow-up: the day-later sweep's guard read `status`, which its
-  // select left out, so on the real database it never fired, while here it always did.
-  // A select with anything but plain column names (an embed, an alias, a JSON path, *) is left whole.
-  const picked = (table, sel, r) => {
-    const on = db.honourSelect === true || (db.honourSelect instanceof Set && db.honourSelect.has(table));
-    const cols = on && sel && sel !== '*' ? splitTop(sel).map((c) => c.trim()) : null;
-    if (!cols || !cols.every((c) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(c))) return { ...r };
-    return Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]));
-  };
   const answer = async (url, init = {}) => {
     const u = new URL(String(url));
     const method = (init.method || 'GET').toUpperCase();
@@ -255,8 +252,9 @@ export function installFakePostgrest(opts = {}) {
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
     const made = unknownColumn(table, params, body, method);
     if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(loud(made), method, u, made.code === 'PGRST205' ? 404 : 400); }
+    const asked = (list) => { const cols = columnsOf(u.searchParams.get('select')); return list.map((r) => withOnly(cols, r)); };
     if (token !== SERVICE) {
-      if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? (db.tables.presence_sites || []).filter((s) => s.id === ownSite[token]) : []);
+      if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? asked((db.tables.presence_sites || []).filter((s) => s.id === ownSite[token])) : []);
       return reply([]);
     }
     const rows = (db.tables[table] ||= []);
@@ -267,7 +265,7 @@ export function installFakePostgrest(opts = {}) {
       const off = Math.max(0, Number(u.searchParams.get('offset') || 0)); if (off) out = out.slice(off);
       const lim = Number(u.searchParams.get('limit') || 0); if (lim) out = out.slice(0, lim);
       if (maxRows && out.length > maxRows) out = out.slice(0, maxRows);
-      return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': `*/${out.length}` } }) : reply(out.map((r) => picked(table, u.searchParams.get('select'), r)));
+      return method === 'HEAD' ? new Response(null, { status: 200, headers: { 'content-range': `*/${out.length}` } }) : reply(asked(out));
     }
     const wanted = h.get('Prefer') || ''; const rep = wanted.includes('return=representation');
     if (method === 'POST') {
@@ -299,7 +297,7 @@ export function installFakePostgrest(opts = {}) {
       }
       rows.push(...pending);
       if (opts.siteChanges && table === 'presence_change_events') pending.forEach(noteSiteChange);
-      return rep ? reply(out.map((r) => ({ ...r })), 201) : reply(null, 201);
+      return rep ? reply(asked(out), 201) : reply(null, 201);
     }
     if (method === 'PATCH') {
       const no = refusal(table, body || {});
@@ -307,11 +305,11 @@ export function installFakePostgrest(opts = {}) {
       const hit = filterRows(rows, params);
       if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 400);
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
-      return rep ? reply(hit.map((r) => ({ ...r }))) : reply(null, 204);
+      return rep ? reply(asked(hit)) : reply(null, 204);
     }
     // return=representation gives back the rows it removed, as PostgREST does (sales item 225: Undo of
     // money given back knows it removed the row, so two at once can't both take it off the invoice)
-    if (method === 'DELETE') { const hit = new Set(filterRows(rows, params)); db.tables[table] = rows.filter((r) => !hit.has(r)); return rep ? reply([...hit].map((r) => ({ ...r }))) : reply(null, 204); }
+    if (method === 'DELETE') { const hit = new Set(filterRows(rows, params)); db.tables[table] = rows.filter((r) => !hit.has(r)); return rep ? reply(asked([...hit])) : reply(null, 204); }
     return reply({}, 405);
   };
   globalThis.fetch = Object.assign(answer, { strict: true });   // strict_run.mjs has nothing to add to it

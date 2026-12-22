@@ -10,7 +10,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { plusDays } from '../lib/special_dates.ts';   // builder item 744
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { mustRows, svc } from '../lib/db.ts';
 import { lacksColumn } from '../agency/auth.ts';   // builder 783b
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
 import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, sendEmail } from '../commerce/account.ts';
@@ -504,6 +504,7 @@ async function handleLifecycle(req: Request, site: SiteRow, principal: Principal
 
   const upd = await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: to }) });
   if (!upd.ok) return json({ error: 'update_failed', message: 'Could not update the site state.' }, 502, cors);
+  if (['paused', 'archived', 'deleting'].includes(to)) await (await import('../lib/update_wait.ts')).holdWaitingUpdates(site.id, 'site');   // builder item 925
   await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: `Site status: ${site.status} → ${to}`, principal, provenance: 'human', fields: ['status'] });
   return json({ data: { status: to, previous: site.status } }, 200, cors);
 }
@@ -524,15 +525,17 @@ async function handleAdminPublishes(site: SiteRow, cors: Record<string, string>)
 async function handleRetry(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   if (PUBLISH_BLOCKED_STATES.includes(site.status)) return json({ error: 'lifecycle_blocked', message: `The site is ${site.status}; reactivate it before publishing.` }, 409, cors);
   const body = await readBody(req);
-  let q = `presence_publishes?site_id=eq.${site.id}&status=eq.failed&select=id,kind,snapshot_id,change_summary&order=created_at.desc&limit=1`;
+  let q = `presence_publishes?site_id=eq.${site.id}&status=eq.failed&select=id,kind,snapshot_id,change_summary,created_at&order=created_at.desc&limit=1`;
   if (body?.publish_id) {
     if (!UUID_RE.test(String(body.publish_id))) return json({ error: 'bad_request', message: 'publish_id must be a uuid.' }, 400, cors);
-    q = `presence_publishes?id=eq.${body.publish_id}&site_id=eq.${site.id}&status=eq.failed&select=id,kind,snapshot_id,change_summary&limit=1`;
+    q = `presence_publishes?id=eq.${body.publish_id}&site_id=eq.${site.id}&status=eq.failed&select=id,kind,snapshot_id,change_summary,created_at&limit=1`;
   }
-  const rec = (await svc(q)).json?.[0];
+  const rec = mustRows(await svc(q), 'the publish that failed')[0];
   if (!rec) return json({ error: 'not_found', message: 'No failed publish to retry for this site.' }, 404, cors);
   if (!rec.snapshot_id) return json({ error: 'not_restorable', message: 'That publish’s snapshot is no longer retained — run a fresh publish instead.' }, 410, cors);
-  const s = (await svc(`presence_snapshots?id=eq.${rec.snapshot_id}&select=content,media_manifest,content_contract_version,template_slug,template_version,created_at,dev_customization`)).json?.[0];
+  // builder item 964: it kept the whole site as it was then, so it goes out only while nothing newer is live
+  if (mustRows(await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&created_at=gt.${encodeURIComponent(rec.created_at)}&select=id&limit=1`), 'what went live since').length) return json({ error: 'newer_live', message: 'Something newer went live after that publish failed, so sending it again would take the site back. Publish the site instead: that sends what the editor has now.' }, 409, cors);
+  const s = mustRows(await svc(`presence_snapshots?id=eq.${rec.snapshot_id}&select=content,media_manifest,content_contract_version,template_slug,template_version,created_at,dev_customization`), 'the version that publish kept')[0];
   if (!s) return json({ error: 'not_restorable', message: 'That publish’s snapshot is no longer retained — run a fresh publish instead.' }, 410, cors);
   const snapshot: Snapshot = { content: s.content, content_contract_version: s.content_contract_version, template_slug: s.template_slug, template_version: s.template_version, created_at: s.created_at, dev_customization: s.dev_customization ?? null };
   return runPipeline(site, principal, rec.kind === 'restore' ? 'restore' : 'publish',

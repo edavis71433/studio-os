@@ -12,7 +12,7 @@ import { svc } from '../lib/db.ts';
 import { signDownload, createUpload, STUDIO_DOOR } from '../lib/media.ts';
 import { verifyStoredUpload, discardRejectedUpload } from '../lib/upload_check.ts';
 import { downloadName } from '../lib/client_files.ts';
-import { linksForCustomer, linkForCustomerProject, linkForCustomerVia, emailCustomerByClient, notifyStudioOfClientAction, healSupportOwners } from '../lib/service_bridge.ts';
+import { linksForCustomer, linkForCustomerProject, linkForCustomerVia, emailCustomerByClient, notifyStudioOfClientAction, healSupportOwners, shownProjects } from '../lib/service_bridge.ts';
 import { csatRatingsForProject } from '../lib/csat.ts';
 import { clientMayTick } from '../lib/project_checklist.ts';
 import { deriveTaskState, compareOrder, clampLimit, clampOffset, progressOf, reportSummary } from '../lib/service_delivery.ts';
@@ -20,10 +20,11 @@ import { canDecideApproval, isDecision } from '../lib/approvals.ts';
 import { roundsUsed, roundOf, nextRoundWords, type Rounds } from '../lib/revision_rounds.ts';   // sales item 179
 import { normalizeAnswers, isSupportPriority, composeServiceBrief } from '../lib/intake.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
-import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
+import { notifHref, notifLabel, notifAbout, newsToClient, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
+import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
@@ -115,10 +116,12 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // invoice reads as one; before it, the shapes below
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
   // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
-  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
+  const cols = `${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid`;
+  // sales item 383: and a job's invoices from before Start building, which don't carry their customer yet
+  const [r, waiting] = await Promise.all([svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${cols}&order=created_at.desc&limit=200`), waitingInvoicesOf(me, cols)]);
   // sales item 346: a read that failed is not "no invoices". The portal says it couldn't load and
   // asks again; it used to show nothing to pay and "0 open" to a client with an invoice waiting.
-  if (!r.ok) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now. Try again in a moment.' }, 502, cors);
+  if (!r.ok || !waiting) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now. Try again in a moment.' }, 502, cors);
   // Builder list item 179, part four: each invoice on the client's papers shelf opens
   // as the studio's branded copy (doc.html, the Documents tab's own short-lived signed
   // link); once paid, that copy is the receipt (sales item 79). Withdrawn ones get none.
@@ -131,9 +134,10 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // formula against the client's LOCAL day (PS2's rule) and adds the
   // just-came-back-from-Stripe case; `state` on the wire is the server's word.
   const today = nowIso().slice(0, 10);
+  const all = [...rows(r), ...waiting].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
-  const list = await Promise.all(nestPartPayments(rows(r).filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
+  const list = await Promise.all(nestPartPayments(all.filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
     // sales item 234: what was paid toward it in parts counts in "refunded in full"
     const state = moneyState({ ...i, parts_cents: i.paid_so_far_cents || 0 }, today);
     return {
@@ -330,7 +334,7 @@ export async function handleClientUploadCreate(req: Request, site: SiteRow, prin
 // ═══ DOCUMENTS (the client's proposals, agreements and estimates, findable in-portal) ═══
 // A top client-portal gap: signing worked ONLY via an emailed link, so a client who
 // lost the email couldn't find their proposal/contract again. This lists every
-// document on the deals that made them a customer, with a branded view link (a short-
+// document on their deals (lib/customer_invoices.ts), with a branded view link (a short-
 // lived signed doc token → the read-only Document of Record). Read-only; drafts are
 // never exposed; scoped to the caller's own client id.
 export async function handleClientDocuments(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -338,10 +342,10 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   if (!me) return json({ data: { documents: [] } }, 200, cors);
   // sales item 346: a read that failed is never an empty shelf; the portal says it couldn't load
   const papersFailed = () => json({ error: 'read_failed', message: 'Your documents couldn’t load just now. Try again in a moment.' }, 502, cors);
-  const dq = await svc(`presence_deals?converted_client_id=eq.${me}&deleted_at=is.null&select=id&limit=51`);
-  if (!dq.ok) return papersFailed();
-  const deals = rows(dq).slice(0, 50);
-  let partial = rows(dq).length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
+  const theirs = await dealsOfCustomer(me);   // sales item 388: a second job's papers too, before Start building
+  if (!theirs) return papersFailed();
+  const deals = theirs.slice(0, 50);
+  let partial = theirs.length > 50;   // PR 712 review S5: a cut list says so, never a quiet partial shelf
   if (!deals.length) return json({ data: { documents: [] } }, 200, cors);
   const ids = deals.map((d) => d.id).join(',');
   const [props, cons, ests] = await Promise.all([
@@ -397,12 +401,12 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
   const s = ctx.siteId; const now = nowIso();
   const [ms, ts, ev, dl, ap, sv, mine] = await Promise.all([
-    svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at&order=sort_order.asc`),
+    svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at,created_at&order=sort_order.asc`),
     // `source` rides along so the portal knows which to-dos are ITS OWN to tick
     // and which the studio settles (clientMayTick) — the button is drawn from
     // this, the refusal is enforced in handleClientTaskDone. Nothing else about
     // the payload changed; source is free text the studio never types by hand.
-    svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,detail,status,priority,client_action_required,source,due_date,sort_order,completed_at&order=sort_order.asc&limit=500`),
+    svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,detail,status,priority,client_action_required,source,due_date,sort_order,completed_at,created_at&order=sort_order.asc&limit=500`),
     svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${s}&client_visible=is.true&select=kind,detail,created_at&order=created_at.desc&limit=50`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=id,title,note,created_at&order=created_at.desc&limit=200`),
     // subject_id + due_date (audit change 8): the portal draws the approval on
@@ -605,10 +609,10 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
   const links = await linksForCustomer(me);
   if (!links.length) return json({ data: [], unread_count: 0 }, 200, cors);
   const s = links[0].agency_site_id; // a customer's delivery lives on their converting agency's site
-  const ids = links.filter((l) => l.agency_site_id === s).map((l) => l.project_id);
+  const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954: no news of one hidden from them or deleted
   const limit = clampLimit(new URL(req.url).searchParams.get('limit'));
   const [evR, supR, seenR] = await Promise.all([
-    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit}`) : Promise.resolve({ json: [] }),
+    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit * 4}`) : Promise.resolve({ json: [] }),   // four times: what they did themselves is left out below
     svc(`presence_support_requests?site_id=eq.${s}&requester=eq.${encodeURIComponent(readerKey(principal))}&deleted_at=is.null&select=id,subject,status,resolved_at,requester,updated_at&order=updated_at.desc&limit=${SUPPORT_POOL}`),   // F6: not just the 25 newest-updated
     svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + me)}&select=last_seen_at&limit=1`),
   ]);
@@ -621,23 +625,24 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
       const newest = newestPerRequest(mr.ok ? rows(mr) : [], Object.fromEntries(supRows.map((x: any) => [String(x.id), String(x.requester || '')])));
       for (const r of supRows) {
         const news = clientSupportNews(r, newest[String(r.id)]?.studioAt || null);
-        if (news) supportNews.push({ kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
+        if (news) supportNews.push({ about: String(r.id), kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
       }
     } catch { supportNews = []; }
   }
+  // builder item 895: a reply on a request, and its being resolved, have their own line below, by the request's name
+  const told = new Set(supportNews.map((n) => n.about));
   const items = [
-    // The reader's OWN message sends (kind='message' events stamped
-    // detail.from='client' by the client door, the only writer of that stamp)
-    // are not news TO them — deriving them lit false "the studio replied" dots
-    // after every reload. Only that pairing is excluded; other own-action kinds
-    // keep their existing derivations.
-    ...rows(evR).filter((e) => !(e.kind === 'message' && (e.detail || {}).from === 'client'))
-      .map((e) => ({ kind: e.kind, label: notifLabel(e.kind), href: notifHref(e.kind, e.project_id, e.detail || {}), created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
+    // The reader's OWN side's work (stamped detail.from='client' by the client's
+    // door, the only writer of that stamp) is not news TO them: their messages lit
+    // false "the studio replied" dots after every reload, and a file they sent was
+    // counted as news (builder item 895).
+    ...rows(evR).filter((e) => newsToClient(e) && !(/^support_(message|resolved)$/.test(e.kind) && told.has((e.detail || {}).request_id)))
+      .map((e) => ({ kind: e.kind, label: notifLabel(e.kind), detail: notifAbout(e.kind, e.detail), href: notifHref(e.kind, e.project_id, e.detail || {}), created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
     // Client portal walk (Nov 8): a request is news when the STUDIO replied or it
     // was resolved — never on updated_at, which the client's own filing, a
     // one-time customer link or a triage change also move (the July requests
     // lit "3 updates since you last looked"). lib/support_activity.ts.
-    ...supportNews,
+    ...supportNews.map(({ about: _about, ...n }) => n),
   ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit);
   return json({ data: items, unread_count: items.filter((i) => !i.read).length }, 200, cors);
 }
@@ -1094,6 +1099,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
   }
   // group by customer — the newest link is the primary project; sum open support
   // across ALL their projects so the roster shows one honest "needs you" count.
+  // builder 954: a deleted project is nobody's: the newest one still there stands for them, and a customer
+  // with none left stays on the list with no project. When the read failed, the links are all there is to go by.
+  const there = (l: any) => !(projectsR as any).ok || !!projectById[String(l.project_id || '')];
   const byCustomer = new Map<string, any>();
   for (const l of links) {
     const cid = l.customer_client_id ? String(l.customer_client_id) : '';
@@ -1108,7 +1116,7 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
         business_name: clean(names.business_name, 200),
         person_name: clean(names.person_name, 200),
         email: clean(c.email, 200),
-        project_id: l.project_id || null,
+        project_id: there(l) ? l.project_id || null : null,
         project_name: proj ? clean(proj.name, 200) : '',
         status: proj ? proj.status : 'active',
         customer_site_id: l.customer_site_id || null,
@@ -1117,8 +1125,11 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
       });
     }
     const row = byCustomer.get(cid);
-    row.project_count += 1;
     row.open_support += supportByProject[String(l.project_id)] || 0;
+    if (!there(l)) continue;
+    row.project_count += 1;
+    const next = row.project_id ? null : projectById[String(l.project_id)];
+    if (next) Object.assign(row, { project_id: l.project_id, project_name: clean(next.name, 200), status: next.status });
   }
   for (const [cid, n] of Object.entries(supportByClient)) { const row = byCustomer.get(cid); if (row) row.open_support += n; }
   // sales item 262: a customer whose work with the studio is ending reads Leaving, then Past client
@@ -1146,6 +1157,9 @@ export async function handleStudioCustomers(_req: Request, jwt: string, site: Si
     const am = await studioMember(principal).catch(() => null);
     const tq = am ? await svc(`presence_agency_clients?site_id=in.(${ids})&agency_id=eq.${am.agency_id}&status=eq.trashed&select=site_id&limit=1000`).catch(() => null) : null;
     const trashed = new Set(tq && tq.ok ? rows(tq).map((l: any) => String(l.site_id || '')) : []);
+    // builder item 629: the studio's own site is no customer
+    const own = am ? await import('../agency/auth.ts').then((m) => m.studioOwnSiteIds(am.agency_id)) : new Set<string>();
+    for (const [cid, row] of [...byCustomer]) if (row.customer_site_id && own.has(String(row.customer_site_id))) byCustomer.delete(cid);
     for (const row of byCustomer.values()) {
       if (trashed.has(String(row.customer_site_id || ''))) { row.trashed_site_id = row.customer_site_id; row.customer_site_id = null; row.site_words = 'In the Trash'; continue; }   // Home leaves such a customer off its list, by this id
       const s: any = siteById.get(String(row.customer_site_id || ''));

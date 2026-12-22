@@ -30,7 +30,10 @@ globalThis.fetch = async (url, init = {}) => {
     db.tables.presence_contacts.push(otherTab); otherTab = null;
     return new Response(JSON.stringify({ code: '23505' }), { status: 409, headers: { 'Content-Type': 'application/json' } });
   }
-  return fake(url, init);
+  const r = await fake(url, init);
+  // a part of a kept version, answered as PostgREST answers it (name:column->key->>key)
+  const part = u.includes('/rest/v1/presence_snapshots?') && /^([a-z_]+):([^,]*->[^,]*)$/.exec(new URL(u).searchParams.get('select') || '');
+  return part && r.ok ? new Response(JSON.stringify((await r.json()).map((row) => ({ [part[1]]: part[2].split(/->>?/).reduce((v, k) => v?.[k] ?? null, row) }))), { status: 200 }) : r;
 };
 
 const ROOT = new URL('../../', import.meta.url);
@@ -40,7 +43,7 @@ const { esc, attr, safeHref, safeRedirectTo } = await import('../../supabase/fun
 const { SIGNUP_CONSENT, signupForm, senderTag } = await import('../../supabase/functions/presence/lib/site_send.ts');
 const { renderSnapshot } = await import('../../supabase/functions/presence/lib/render.ts');
 const { fullFixture, PAGE } = await import('./full_fixture.mjs');
-const { handleFormSubmit, handleJoinPost, JOINED, JOIN_CHECK_EMAIL } = await import('../../supabase/functions/presence/routes/commercial.ts');
+const { handleFormSubmit, handleJoinGet, handleJoinPost, JOINED, JOIN_CHECK_EMAIL } = await import('../../supabase/functions/presence/routes/commercial.ts');
 const { issueTicket, startCheckingSends } = await import('../../supabase/functions/presence/lib/form_check.ts');
 const { SEGMENTS, fetchAudienceRows, audienceCount } = await import('../../supabase/functions/presence/lib/broadcast.ts');
 const { handleBroadcastSegments } = await import('../../supabase/functions/presence/routes/broadcasts.ts');
@@ -142,6 +145,40 @@ const yes = async (email) => {
   await join({ email: 'sam@customer.example', consent: 'yes', _tk: await issueTicket(SID, Math.floor(Date.now() / 1000) - 10) });
   await yes('sam@customer.example');
   ok('…a person with a good ticket joins', contacts().length === 1 && contacts()[0].email === 'sam@customer.example');
+}
+
+{
+  // builder item 979: a new name typed in the draft was on the emails to people who joined on the site as it still is
+  const PUB = '5e000000-0000-4000-8000-0000000000a1', SNAP = '5e000000-0000-4000-8000-0000000000b1';
+  const named = (live, { site = SID, status = 'live' } = {}) => { seed(); Object.assign(db.tables, {
+    presence_identity: [{ site_id: SID, business_name: 'Rosa’s Cakes', email: 'rosa@shop.example' }],
+    presence_publishes: live ? [{ id: PUB, site_id: SID, kind: 'publish', status, snapshot_id: SNAP, created_at: '2026-12-20T00:00:00Z' }] : [],
+    presence_snapshots: live ? [{ id: SNAP, site_id: site, content: { identity: { business_name: live } }, created_at: '2026-12-20T00:00:00Z' }] : [],
+  }); };
+  const both = async (email) => {
+    await join({ email, consent: 'yes' });
+    const ask = mail[0], t = decodeURIComponent(/join\.html\?t=([^"&]+)/.exec(String(ask?.html || ''))?.[1] || '');
+    const page = (await body(await handleJoinGet(new Request(`${FN}/join?t=${encodeURIComponent(t)}`), {})))?.data;
+    await yes(email);
+    return { ask, page, welcome: mail[1], all: JSON.stringify([ask, page, mail[1]]) };
+  };
+  named('Rosa’s Bakery');
+  const r = await both('sam@customer.example');
+  ok('a name changed in the draft and not published yet: “Yes, add me” asks under the name the site has', r.ask?.subject === 'Confirm: join Rosa’s Bakery’s list' && String(r.ask.from).includes('Rosa’s Bakery') && r.ask.html.includes('updates from Rosa’s Bakery'), JSON.stringify([r.ask?.subject, r.ask?.from]));
+  ok('…so do the page its button opens, and the welcome after it', r.page?.business === 'Rosa’s Bakery' && r.page.studio?.name === 'Rosa’s Bakery' && r.welcome?.subject === 'Welcome to Rosa’s Bakery' && String(r.welcome.from).includes('Rosa’s Bakery'), JSON.stringify([r.page, r.welcome?.subject, r.welcome?.from]));
+  ok('…the new name is in none of them', !r.all.includes('Rosa’s Cakes'));
+  for (const [what, set] of [['a site never published', () => named('')], ['one whose publish failed', () => named('Rosa’s Bakery', { status: 'failed' })], ['a kept copy that isn’t this site’s', () => named('Rosa’s Bakery', { site: OTHER })]]) {
+    set();
+    const d = await both('sam@customer.example');
+    ok(`${what}: the name in its business details, as before`, d.ask?.subject === 'Confirm: join Rosa’s Cakes’s list' && d.page?.business === 'Rosa’s Cakes' && d.welcome?.subject === 'Welcome to Rosa’s Cakes', JSON.stringify([d.ask?.subject, d.page?.business, d.welcome?.subject]));
+  }
+  for (const table of ['presence_publishes', 'presence_snapshots']) {
+    named('Rosa’s Bakery');
+    db.fail.add(table);
+    const d = await both('sam@customer.example');
+    db.fail.delete(table);
+    ok(`${table} can’t be read: both emails still go, under the name in the business details`, d.ask?.subject === 'Confirm: join Rosa’s Cakes’s list' && d.welcome?.subject === 'Welcome to Rosa’s Cakes' && contacts().length === 1, JSON.stringify([d.ask?.subject, d.welcome?.subject]));
+  }
 }
 
 // ═══ C · Send an update writes to them ═══

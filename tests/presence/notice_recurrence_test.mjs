@@ -70,8 +70,10 @@ const dynamicKinds = raises.filter((r) => !r.kind);
 // lib/notice: notifyOwnerOfReviewerDecision (approval_decided, no teardown).
 // lifecycle: the LifecycleKind loop (`kind, period: dedupe` — trial/lapse/
 // win-back comms; none of those kinds has a teardown anywhere).
+// routes/drafts: Send's marks (sales item 210) are written on the automatic reminders' own keys, each justified in
+// TERMINAL_OK below. drafts_210_test B28 presses Send for all three kinds and holds every key it writes to that list.
 ok('A0: every dynamic-kind raise site is a known wrapper, not an escape hatch',
-  dynamicKinds.every((r) => /service_bridge\.ts|lib\/notice\.ts/.test(r.file) || (/commerce\/lifecycle\.ts/.test(r.file) && r.period.includes('dedupe'))),
+  dynamicKinds.every((r) => /service_bridge\.ts|lib\/notice\.ts|routes\/drafts\.ts/.test(r.file) || (/commerce\/lifecycle\.ts/.test(r.file) && r.period.includes('dedupe'))),
   dynamicKinds.map((r) => `${r.file} (${r.period})`).join(', '));
 
 // 2) every kind that has a teardown anywhere (shared helpers or raw PATCH)
@@ -85,11 +87,13 @@ ok('A0: the teardown scan sees the known clears', ['site_down', 'connection_expi
 // 3) THE RULE. A cleared kind's period must carry a TIME BUCKET (a recurring
 // condition can recur), unless the period is a justified per-EVENT id — an id
 // minted once per occurrence, so a new occurrence gets a new key by itself.
-const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(/;
+const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(|todoMailPeriod\(/;
 const TERMINAL_OK = [
   // marker in the period expr → why once-per-key is HONEST for it
   { kind: 'invoice_void_paid', marker: 'trashBillingPeriod(', why: 'trashbill:<client>:<day it went to the Trash> (Dec 13 2026 review, L07 #2) — one line per move to the Trash whose card Stripe kept charging; Stripe taking the pause, or Restore, takes it down, and a later move gets a new key' },
+  { kind: 'pack_looked', marker: 'packLookedPeriod(', why: 'pack:<prospect> (sales item 253) — only the FIRST look asks for the studio, once per prospect by design; later looks are the count on the prospect’s own row, and it is cleared only when the prospect is taken off the list' },
   { kind: 'publish_failed', marker: 'pub:', why: 'each publish attempt has its own pubId — a new failure is a new event id' },
+  { kind: 'update_held', marker: 'updateHeldPeriod(', why: 'update:<id>[:late] (builder item 905) — one line per update; one held again is told again on the same row (raiseNoticeAgain, below), and sending, canceling or deleting it, or an address for its foot, takes the line down' },
   { kind: 'site_published', marker: 'pub:', why: 'pub:<publish id> (builder item 459) — one report per publish; the next publish takes the older one down and has its own id' },
   { kind: 'publish_failed', marker: 'sched:', why: 'sched:<row id> (builder item 249) — one row per scheduled publish set aside because a newer version went live; the row is canceled, a terminal state, and scheduling again mints a new row id' },
   { kind: 'publish_failed', marker: 'postOnPeriod(', why: 'post-on:<post>:<the time it was set for> (builder item 701) — said once for a post whose time came, however many tries fail; set for another time it has a new key, a publish of anything else leaves it up (clearPublishFailed), and it comes down when the post is on the site or its schedule changes' },
@@ -124,6 +128,8 @@ const TERMINAL_OK = [
   { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
+  { kind: 'deal_followup', marker: 'offowner:', why: 'offowner:<hand-over id> (sales item 408) — a hand-over is accepted once; who came off the customer with it is said once, and another hand-over has its own id' },
+  { kind: 'deal_followup', marker: 'oldowner:', why: 'oldowner:<hand-over id> (builder 907) — a hand-over is accepted once; when its old owner can\'t be taken off the customer the studio is told once, and another hand-over has its own id' },
   { kind: 'deal_signed', marker: 'estimate:', why: 'estimate:<deal>:<estimate> — an estimate is approved once; turning THAT estimate into a proposal or an invoice is terminal, and a new estimate mints a new id' },
   // sales item 179: an Extra work estimate to price (one per change request) and its approval (one per estimate)
   { kind: 'deal_followup', marker: 'extrawork:', why: 'extrawork:<approval> — a change request beyond the included rounds is answered once; a new request mints a new id' },
@@ -131,7 +137,7 @@ const TERMINAL_OK = [
   { kind: 'deal_followup', marker: 'estdeclined:', why: 'estdeclined:<deal>:<estimate> — an estimate gets one answer; a fresh estimate mints a new id' },
   { kind: 'deal_followup', marker: 'pausePeriod(', why: 'recurpause:<deal>:<schedule>:<date> — one row per send date that could not go out; resuming clears it, and a later pause is on a later date' },
   // sales item 87: the recipes, each a silent ledger row that gates ONE email
-  { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2> — each of an enquiry\'s two follow-ups goes once, ever, by design; a new enquiry mints a new id' },
+  { kind: 'lead_followup', marker: 'enqfollow:', why: 'enqfollow:<enquiry>:<1|2|hand> — each of an enquiry\'s two follow-ups goes once, ever, by design, and so does one sent from Drafts for your OK (item 210); a new enquiry mints a new id' },
   { kind: 'deal_followup', marker: 'expiry:', why: 'expiry:<proposal or estimate> — one note a week before it runs out, once per document; a revised proposal is a new document with a new id' },
   { kind: 'deal_followup', marker: 'reviewAskPeriod(', why: 'reviewask:<project id> — list item 29 asks a finished project\'s client for a review once, ever, by design (a silent ledger row); a reopened and re-finished project is not asked twice' },
   // builder item 494: the review ask after a booking, its one reminder, and the note that its link was opened
@@ -170,7 +176,8 @@ for (const t of TERMINAL_OK) {
 
 // sales item 371: raiseNoticeAgain tells every time it is called, so it may only be called where a guarded status flip
 // lets one request through. A new call site needs that guard, and a line here saying which one it is.
-const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' }];
+const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' },
+  { file: 'broadcast.ts', marker: 'updateHeldPeriod(', why: 'holdBroadcast, only when the write from sending to draft returned the row' }];   // builder item 905
 {
   const again = FILES.flatMap(({ path: file, src }) => [...src.matchAll(/raiseNoticeAgain\(\{/g)].map((m) => ({ file, call: src.slice(m.index, m.index + 300) })));
   ok('A3: every raiseNoticeAgain call site is one listed here with its guard', again.length === AGAIN_OK.length && again.every((c) => AGAIN_OK.some((a) => c.file.endsWith(a.file) && c.call.includes(a.marker))), JSON.stringify(again.map((c) => [c.file, c.call.slice(0, 80)])));

@@ -83,10 +83,17 @@ const { handlePushSubscribe } = await import('../../supabase/functions/presence/
   answers['http://203.0.113.5/'] = new Response('<html></html>', { status: 200 });
   ok('Search: a public link that answers is fine', await linkOk('http://203.0.113.5/') === true);
   fresh();
-  ok('Prospects: a private “website” scores as not working, and is never asked', JSON.stringify(await quickSiteLook('http://10.0.0.5/')) === JSON.stringify({ health: 'unreachable', score: 85 }) && asked.length === 0);
+  ok('Prospects: a private “website” can’t be checked, and is never asked', JSON.stringify(await quickSiteLook('http://10.0.0.5/')) === JSON.stringify({ health: 'unknown', score: 50 }) && asked.length === 0);
   fresh();
-  answers['http://203.0.113.5/'] = moved('http://192.168.1.1/');
-  ok('Prospects: …nor a redirect to one', (await quickSiteLook('http://203.0.113.5/')).health === 'unreachable' && !reachedPrivate());
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = moved('http://192.168.1.1/');   // https is tried first
+  ok('Prospects: …nor a redirect to one', (await quickSiteLook('http://203.0.113.5/')).health === 'unknown' && asked.length > 0 && !reachedPrivate());
+  fresh();
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = moved('https://203.0.113.6/');
+  answers['https://203.0.113.6/'] = () => { throw new TypeError('connection refused'); };
+  ok('Prospects: a site that answers and forwards somewhere that won’t connect isn’t called “won’t open”', (await quickSiteLook('http://203.0.113.5/')).health === 'unknown');
+  fresh();
+  answers['https://203.0.113.5/'] = answers['http://203.0.113.5/'] = () => { throw new TypeError('connection refused'); };
+  ok('Prospects: one that refuses at both addresses is', (await quickSiteLook('http://203.0.113.5/')).health === 'unreachable');
   fresh();
   answers['http://203.0.113.5/'] = moved('http://10.0.0.1/admin');
   const opt = await collectOptimization({ id: 'site-1', custom_domain: '203.0.113.5' }, 'http://127.0.0.1/', null);
@@ -110,13 +117,14 @@ const SAFE = {
   'connected/execute.ts': [1, 'a connection provider’s fixed write endpoint, from its spec'],
   'lib/media.ts': [2, 'our own storage: a signed upload address and the image transform'],
   'lib/stock/pexels.ts': [1, 'a photo address the Pexels API answered with'],
-  'routes/assets.ts': [3, 'our own storage’s signed links, and Replicate’s delivery host (readPrediction)'],
+  'lib/photo_look.ts': [1, 'our own storage: the signed link to a photo’s small copy (lib/media.ts signThumb), moved here from routes/assets.ts (builder item 776)'],
+  'routes/assets.ts': [2, 'our own storage’s signed links, and Replicate’s delivery host (readPrediction)'],
   'routes/handover_pack.ts': [1, 'our own storage: a file the hand-over pack carries, read by its stored path'],
   'visual/model.ts': [2, 'the image model’s endpoint, from the platform’s own settings'],
   'routes/backup_codes.ts': [4, 'our own sign-in service’s admin API (SUPABASE_URL): a user by id, a user by email, a factor removed (builder item 347), the day two-step went off marked on the user (builder item 487)'],
   'lib/upload_check.ts': [1, 'our own storage (SUPABASE_URL): a new upload read back by its stored path (builder item 395)'],
   'connected/gbp_reviews.ts': [1, 'builder items 545 and 378: Google’s fixed v4 reviews API (mybusiness.googleapis.com), the path made from the listing’s checked ids'],
-  'ops/outside_copies.ts': [1, 'builder item 754: one of two constants, GitHub’s public list of this repository’s runs (api.github.com); nothing anyone typed reaches it'],
+  'ops/outside_copies.ts': [1, 'builder item 754: one of its own constants, GitHub’s public lists of this repository’s runs (api.github.com); nothing anyone typed reaches it'],
   'ops/speed_scores.ts': [1, 'builder item 380: Google’s fixed PageSpeed API (www.googleapis.com/pagespeedonline); the page it tests is the site’s own live address, sent as a query value'],
   // scripts drawn into pages: the visitor's browser runs these, never the server
   'lib/documents.ts': [2, 'two page scripts: Download PDF, and "Paid another way? Tell us" (sales item 172)'], 'lib/feedback_panel.ts': [2, 'a page script'], 'lib/search_index.ts': [1, 'a page script'],

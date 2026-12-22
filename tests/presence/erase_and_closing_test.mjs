@@ -52,12 +52,12 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
       enquiry(uuid('2', 1), 'john_doe@example.com'), enquiry(uuid('2', 2), 'JOHN_DOE@example.com'),
       enquiry(uuid('2', 3), 'johnxdoe@example.com'),                 // another person, whom the underscore also matches
       enquiry(uuid('2', 4), 'jd@work.example'),                      // under their other address
-      enquiry(uuid('2', 5), '', '555-123-4567'),                     // a phone number and no email: theirs
+      enquiry(uuid('2', 5), '', '555-123-4567', { name: 'John Doe' }),   // a phone number and no email, signed: theirs, though the neighbour below has the number too
       enquiry(uuid('2', 6), '', '555-999-4567'),                     // the same last four, another number: not theirs
       enquiry(uuid('2', 7), 'neighbour@example.com', '5551234567'),  // their number, but someone else's email: not theirs
     ],
     presence_deleted_rows: [{ id: uuid('3', 1), site_id: SITE, kind: 'enquiry', row_id: uuid('2', 9), row: { email: 'john_doe@example.com' }, files: [] }, { id: uuid('3', 2), site_id: SITE, kind: 'enquiry', row_id: uuid('2', 8), row: { email: 'johnxdoe@example.com' }, files: [] }],
-    presence_appointments: [{ id: uuid('4', 1), site_id: SITE, contact_id: null, customer_email: 'john_doe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 2), site_id: SITE, contact_id: null, customer_email: 'johnxdoe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 3), site_id: SITE, contact_id: null, customer_email: '', customer_phone: '+1 555 123 4567', note: '' }],
+    presence_appointments: [{ id: uuid('4', 1), site_id: SITE, contact_id: null, customer_email: 'john_doe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 2), site_id: SITE, contact_id: null, customer_email: 'johnxdoe@example.com', customer_phone: '', note: '' }, { id: uuid('4', 3), site_id: SITE, contact_id: null, customer_name: 'John Doe', customer_email: '', customer_phone: '+1 555 123 4567', note: '' }],
     presence_reviews: [{ id: uuid('5', 1), site_id: SITE, contact_id: null, reviewer_email: 'john_doe@example.com' }, { id: uuid('5', 2), site_id: SITE, contact_id: null, reviewer_email: 'johnxdoe@example.com' }],
     presence_sent_emails: [{ id: uuid('6', 1), site_id: SITE, contact_id: C1, to_email: 'john_doe@example.com', subject: 'Your quote' }, { id: uuid('6', 2), site_id: SITE, contact_id: null, to_email: 'jd@work.example', subject: 'Following up' }, { id: uuid('6', 3), site_id: SITE, contact_id: C2, to_email: 'johnxdoe@example.com', subject: 'Theirs' }],
     presence_inbound_held: [{ id: uuid('7', 1), site_id: SITE, from_email: 'john_doe@example.com', subject: 'Hi', body: 'words' }, { id: uuid('7', 2), site_id: SITE, from_email: 'johnxdoe@example.com', subject: 'Hi', body: 'theirs' }],
@@ -105,6 +105,27 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
   const gone = [...named].filter((t) => !withSite.has(t));
   ok('…and every name on the lists is a real table with a site id', gone.length === 0, gone.join(', '));
   ok('the review\'s seven are cleared: Google reviews, Recently deleted (both), AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_deleted_customers', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
+}
+
+// ═══ 3b. builder item 863: the tables kept by client, with no site id ═══
+// The walk above reads tables with a site id, so survey_responses, filed under a client alone, was never
+// seen by it and closing an account left it. Every table that names a client and no site is now either in
+// the closing run or on this list. The old server's tables are listed as they stand, not as settled.
+{
+  const { schemaFromMigrations } = await import('./schema_from_migrations.mjs');
+  const run = Deno.readTextFileSync(new URL('../../supabase/functions/presence/commerce/deletion.ts', import.meta.url));
+  const NOT_IN_THE_RUN = {
+    presence_customer_agency: 'which studio looks after a client: ids only', presence_service_links: 'which project is for which client: ids only',
+    presence_ai_usage: 'what the AI cost: counts only', presence_search_terms: 'words the website was found by',
+    presence_terms_acceptances: 'the record of what was agreed, kept as evidence', presence_customer_endings: 'the studio’s record of the last day',
+    stripe_payments: 'money: payments stay, as tax law asks', invoices: 'money: the old server’s invoices', approvals: 'the old server’s', files: 'the old server’s',
+    messages: 'the old server’s', notifications: 'the old server’s', opportunities: 'the old server’s', partnerships: 'the old server’s', signals: 'the old server’s', timeline: 'the old server’s',
+  };
+  const byClient = Object.entries(schemaFromMigrations()).filter(([, c]) => !('site_id' in c) && ['client_id', 'customer_client_id'].some((k) => k in c)).map(([t]) => t);
+  const missed = byClient.filter((t) => !new RegExp(`[\`']${t}\\?`).test(run) && !(t in NOT_IN_THE_RUN));
+  ok(`every table that names a client and no site (${byClient.length}) is in the closing run or listed`, byClient.includes('survey_responses') && missed.length === 0, missed.join(', '));
+  const stale = Object.keys(NOT_IN_THE_RUN).filter((t) => !byClient.includes(t));
+  ok('…and the list names only tables there are', stale.length === 0, stale.join(', '));
 }
 
 // ═══ 4. 07 #5, L02 #1, L02 #9: the closing run ═══

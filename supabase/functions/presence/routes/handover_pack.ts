@@ -16,6 +16,7 @@ import { svc, svcPages } from '../lib/db.ts';
 import { toCsv, zipStore } from '../lib/zip_csv.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { invoiceNo } from '../lib/documents.ts';
+import { waitingInvoicesOf } from '../lib/customer_invoices.ts';
 import { customerCsvs, invoicesCsv, domainText, ownsText, startHereHtml, planFiles, safeName, uniqueNames, PACK_LINK_DAYS, type DomainFacts } from '../lib/handover_pack.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -96,7 +97,9 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     svcPages(`presence_form_submissions?site_id=eq.${S}&spam=is.false&select=created_at,form_kind,name,email,phone,message,source_page,status`, 'created_at').catch(() => null),
     svcPages(`presence_appointments?site_id=eq.${S}&select=slot_start,slot_start_local,type_name,customer_name,customer_email,customer_phone,duration_min,price_cents,status,note`, 'created_at').catch(() => null),
     svcPages(`presence_reviews?site_id=eq.${S}&select=created_at,reviewer_name,reviewer_email,rating,body,status,owner_reply`, 'created_at').catch(() => null),
-    site.client_id ? svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen`, 'created_at').catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
+    // sales item 383: with a job's invoices from before Start building, as their portal lists them
+    site.client_id ? Promise.all([svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen`, 'created_at'), waitingInvoicesOf(String(site.client_id), 'id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen')])
+      .then(([mine, waiting]) => mine && waiting ? { ...mine, rows: [...mine.rows, ...waiting].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) } : null).catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
     svc(`presence_sites?id=eq.${S}&select=custom_domain,domain_registrar,domain_expires_at,domain_dns_host,domain_registered_name&limit=1`).catch(() => null),
     readReservedJson(S, RESERVED_NAMES.domainNotes),
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
@@ -212,7 +215,8 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const base = (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
   const portal = who.siteId ? `${base}/portal.html?studio=${encodeURIComponent(who.siteId)}` : `${base}/client.html`;
   const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-  const first = String(owner?.name || '').trim().split(/\s+/)[0] || '';
+  const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
+  const first = await personToGreet(who.siteId, { clientId: String(site.client_id || ''), clientName: owner?.name, customerSiteId: site.id }, (path) => svc(path).then(rows));
   const sent = await sendEmail(to, 'Your hand-over pack is ready',
     `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>Everything you need to run your website on your own is ready in one download: your website as plain files, your photos and files, your domain and the records that keep your email working, your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p><p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
     brand, { critical: true, siteId: who.siteId || undefined });

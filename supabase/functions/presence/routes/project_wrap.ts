@@ -2,6 +2,7 @@
 // The record's Wrap up card: whether the client has a monthly plan running (so "Set up monthly care" is
 // offered only to one with none), and "Ask for a review" sent on its press. Its own file so it loads
 // when first needed, not at every wake of the function (tests/presence/cold_start_size_505_test.mjs).
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -28,9 +29,8 @@ export async function wrapFacts(siteId: string, project: { id: string; client_id
  *  their deals (active, past due or in a trial), or an active recurring invoice: the rule the client's own
  *  page uses for its next step (lib/next_step.ts, "Set up their monthly care"). null when a read fails. */
 export async function carePlanOf(siteId: string, clientId: string): Promise<{ has_plan: boolean } | null> {
-  const dq = await svc(`presence_deals?site_id=eq.${siteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id,retainer&limit=100`);
-  if (!dq.ok || !Array.isArray(dq.json)) return null;
-  const deals = rows(dq);
+  const deals = await dealsOfCustomer(clientId, { siteId, select: 'retainer' });
+  if (!deals) return null;
   if (deals.some((d) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')))) return { has_plan: true };
   const ids = deals.map((d) => String(d.id || '')).filter((x) => UUID_RE.test(x));
   if (!ids.length) return { has_plan: false };
@@ -53,6 +53,7 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   const cid = String(project.client_id || '');
   if (!UUID_RE.test(cid)) return json({ error: 'no_client', message: 'This project has no client to ask.' }, 422, cors);
+  if (!project.client_visible) return json({ error: 'hidden', message: 'This project is hidden from them, so no email about it goes to them. Show it to them first.' }, 409, cors);   // builder 954
   // the client is reached through this studio's own link to this project, as every email to them is (service_bridge.ts)
   const lq = await svc(`presence_service_links?project_id=eq.${id}&agency_site_id=eq.${site.id}&customer_client_id=eq.${cid}&status=eq.active&select=customer_site_id&limit=1`);
   if (!lq.ok || !Array.isArray(lq.json)) return json({ error: 'read_failed', message: 'Their details couldn’t be read just now, so nothing was sent. Try again.' }, 502, cors);
@@ -77,6 +78,11 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
   let r = await ask('google');
   if (r.status === 409) r = await ask('site');   // no Google review box yet: the studio's own review page
   const body = await r.json().catch(() => null) as { data?: { sent?: boolean; destination?: string } } | null;
-  if (r.ok && body?.data?.sent === true) await projectEvent(site.id, id, 'review_asked', principal, false, { to: email, destination: body.data.destination || '' });
+  // builder item 883: the database refused this line until 0685, and nobody heard. The email has gone either way, so the
+  // page says when it won't be remembered
+  if (r.ok && body?.data?.sent === true) {
+    const noted = await projectEvent(site.id, id, 'review_asked', principal, false, { to: email, destination: body.data.destination || '' });
+    if (!noted) (body.data as Record<string, unknown>).noted = false;
+  }
   return json(body ?? { error: 'failed', message: 'That didn’t go out. Try again.' }, r.status, cors);
 }

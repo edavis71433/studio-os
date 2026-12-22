@@ -276,11 +276,13 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     // builder item 584: the town alone ("Burbank, CA"), where the site says it works; it was "Serving Burbank, CA",
     // the opening's own words, and Google was told that as the area served. The City box gets it too, below.
     if (ask.town && !String(ident.service_area || '').trim()) fill.service_area = ask.town;
+    let town = false;   // the City box took it
     const place = townParts(ask.town), loc = (Array.isArray(locR?.json) && locR!.json[0]) as { id?: string; city?: string; region?: string } | undefined;
     if (place.city && locR?.ok && !String(loc?.city || '').trim()) {
       const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
-      await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
+      const put = await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
         : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, ...at }) })).catch(() => null);
+      town = !!put?.ok;
     }
     const filled = Object.keys(fill).length && identR?.ok
       ? !!(await svc(`presence_identity?site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(fill) }).catch(() => null))?.ok
@@ -295,6 +297,8 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
       const w = await svc('presence_brand_profile?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ site_id: site.id, voice_characteristics: tone.label }) }).catch(() => null);
       if (w?.ok) voice = tone.label;
     }
+    // builder item 677 (F237): the facts above are saved before the words are asked for, so a try that fails says so
+    const kept = filled || town || voice !== hadVoice ? 'Business details are filled in, and the words are still the sample ones.' : 'Nothing was changed; the site is ready with sample words.';
     // review Dec 13 (report 11 #2): the first try of a new owner's first draft failed and the second worked in 21 s.
     // A try that doesn't come through is tried once more, quietly, before the owner reads a failure.
     const req1 = starterRequest(ask, kind, String(ident.business_name || 'the business'));
@@ -304,7 +308,7 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     if (!gen.ok || !gen.draft_id) {
       const msg = gen.error === 'all_options_failed_fact_guard'
         ? 'The draft came back saying things we can’t check, so it was set aside. Try again, or write the words by hand.'
-        : 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.';
+        : `The first draft didn’t come through. ${kept} Try again in a moment.`;
       return json({ error: 'generate_failed', message: msg }, 502, cors);
     }
     // builder items 481, 482 and 739: their own words and services stay their own, and a post when the blog is ticked, never else
@@ -312,7 +316,7 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     const edits = draftEdits(((one<{ options?: Array<{ payload?: Record<string, unknown> }> }>(opt)?.options || [])[0] || {}).payload, ask, String(ident.business_name || ''));
     const acc = await acceptDraft(site, gen.draft_id, 0, edits, principal);
     if (!acc.ok) console.warn('[first-draft] the accept didn’t land:', acc.error);
-    if (!acc.ok) return json({ error: 'apply_failed', message: 'The draft was written but didn’t land in the site. Nothing was changed; try again in a moment.' }, 502, cors);
+    if (!acc.ok) return json({ error: 'apply_failed', message: acc.partial ? 'The draft was written, but only part of it landed in the site. Try again in a moment.' : `The draft was written but didn’t land in the site. ${kept} Try again in a moment.` }, 502, cors);
     raiseCapacityNoticeIfNeeded(site, plan).catch(() => {});
     const photos = await addPhotos(site, industry, kind, principal);
     // what the draft now holds, for the page to say in plain words

@@ -237,6 +237,17 @@ export async function listDeployPage(netlifySiteId: string, page = 1, perPage = 
   } catch { return { ok: false, deploys: [] }; }
 }
 
+/** Builder item 912: what each file of the live site weighs, in bytes, by its path (GET /sites/{id}/files). Null when the
+ *  host can't say, and then nothing is said of a photo's weight (evidence/photos.ts). */
+export async function siteFileSizes(netlifySiteId: string, timeoutMs = 8000): Promise<Record<string, number> | null> {
+  if (!NETLIFY_TOKEN || !netlifySiteId) return null;
+  try {
+    const r = await nf(`/sites/${encodeURIComponent(netlifySiteId)}/files`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok || !Array.isArray(r.json)) return null;
+    return Object.fromEntries(r.json.filter((f: any) => f?.path && Number(f.size) >= 0).map((f: any) => [String(f.path), Number(f.size)]));
+  } catch { return null; }
+}
+
 // ── Builder list item 374 (full review of Nov 22, 2026, file 10, finding 13): who reads a site ──
 // The host sorts every request a project answers by its reader (people's browsers, AI tools,
 // crawlers, link previews, scripts) and keeps the counts for its plan's window: 7 days on

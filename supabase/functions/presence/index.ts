@@ -51,6 +51,7 @@ const { handleLaunchList, handleLaunchCreate, handleLaunchGet, handleLaunchRecap
 const { handleMediaUpload, handleMediaUpdate, handleMediaDelete } = lazyRoutes(() => import('./routes/media.ts'));
 // Round eight (Dec 13): Files and photos load on first use, not at every wake (report 08 measured 88 kB)
 const { handleAssetsList, handleAssetsCollections, handleAssetsHealth, handleAssetsBulk, handleAssetsMatch, handleAssetsFolderMove, handleAssetUpdate, handleAssetStatus, handleAssetDelete, handleAssetDetail, handleAssetDownload, handleAssetReplace, handleAssetRollback, handleAssetDuplicate, handleAssetSuggest, handleAssetSocial, handleAssetCards, handleAssetRemoveBackground, handleAssetCutout, handleCutoutJob, handleAssetsTrash, handleAssetPutBack, handleAssetDeleteForGood } = lazyRoutes(() => import('./routes/assets.ts'));
+const { handlePhotoWordsList, handlePhotoWordsDraft, handlePhotoWordsSave } = lazyRoutes(() => import('./routes/photo_words.ts'));   // builder item 776
 const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualGet, handleVisualVary, handleVisualEdit, handleVisualDecide } = lazyRoutes(() => import('./routes/visual.ts'));
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
 const { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs } = lazyRoutes(() => import('./routes/content.ts'));
@@ -76,7 +77,7 @@ const { handleEstimateCreate, handleEstimateSend, handleEstimateDecide, handleEs
 const { handleRecurringStart, handleRecurringChange, handleRecurringAction } = lazyRoutes(() => import('./routes/recurring_invoices.ts'));   // sales review item 47
 const { handleInvoicePayment, handleInvoicePaymentUndo } = lazyRoutes(() => import('./routes/invoice_payments.ts'));   // sales review item 77
 const { handleEmailLogAddress } = lazyRoutes(() => import('./routes/email_log.ts'));   // sales review item 69: the log-this-email address   // sales review item 69: the sending-domain line
-const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
+const { handleBroadcastsList, handleBroadcastCreate, handleBroadcastListCreate, handleBroadcastListDelete, handleBroadcastSegments, handleBroadcastGet, handleBroadcastUpdate, handleBroadcastDelete, handleBroadcastSend, handleBroadcastCancel, handleBroadcastDraftAssist, handleBroadcastTest } = lazyRoutes(() => import('./routes/broadcasts.ts'));
 const { handleWelcomeGet, handleWelcomePut, handleWelcomeTest } = lazyRoutes(() => import('./routes/list_welcome.ts'));   // builder list item 221
 const { handleScheduleCreate, handleScheduleList, handleScheduleCancel, handleFormSubmit, handleFormInbox, handleFormStatus, handleFormReply, handleApproveSend, handleApproveGet, handleApprovePost, handleSendTicket, handleSpamLinkGet, handleSpamLinkPost, handleFormFile, handleFormAnswers, handleFormDelete, handleJoinGet, handleJoinPost } = lazyRoutes(() => import('./routes/commercial.ts'));
 const { handleBookingTypes, handleBookingSlots, handleBookingDays, handleBookingCreate, handleManageGet, handleManagePost, handleManageSlots, handleManageIcs, handleBookingSettingsGet, handleBookingSettingsPut, handleBookingTypesList, handleBookingTypeCreate, handleBookingTypeUpdate, handleBookingTypeDelete, handleOfferingBooking, handleBookingAppointments, handleBookingConfirm, handleBookingCancel, handleBookingMark , handleOwnerBookingCreate, handleOwnerBookingMove } = lazyRoutes(() => import('./routes/booking.ts'));
@@ -153,7 +154,7 @@ async function crashAnswer(req: Request, e: unknown, cors: Record<string, string
   // 502, not 503: the pages read a 503 as "not switched on yet" (Bookings, Reviews, stock photos).
   if (isReadFailed(e)) {
     console.error(`[presence] stopped on a failed read: ${routeOf(req.url)}: ${(e as Error).message}`);
-    return json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
+    return json({ error: 'read_failed', message: e.say || 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502, { ...cors, 'Retry-After': '5' });
   }
   const msg = String((e as Error)?.stack || (e as Error)?.message || e).slice(0, 800);
   try {
@@ -396,10 +397,11 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/retainer-card' && method === 'POST') return (await import('./routes/retainer_card.ts')).handleRetainerCardOpen(req, cors);
 
   // ── Pitch pack (sales item 113): PUBLIC, pre-auth, authorized by the pack's own
-  //    unguessable token (routes/pitch_pack.ts). Read-only; pitch.html renders it. ──
+  //    unguessable token (routes/pitch_pack.ts). pitch.html renders it; item 253 counts a look. ──
   {
-    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})$/);
-    if (m && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    const m = route.match(/^\/sales\/pack\/([0-9a-f]{24,64})(\/seen)?$/);
+    if (m && !m[2] && method === 'GET') return (await import('./routes/pitch_pack.ts')).handlePackPublic(m[1], cors);
+    if (m && m[2] && method === 'POST') return (await import('./routes/pitch_pack.ts')).handlePackSeen(req, m[1], cors);
   }
 
   // ── Builder list item 176: the content form a studio sends a client — PUBLIC,
@@ -814,6 +816,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && method === 'POST') return handleVersionLabel(req, site, principal, m[1], cors);   // Phase AA FD-7
   }
   if (route === '/media/upload-url' && method === 'POST') return handleMediaUpload(req, site, principal, cors);
+  if (route === '/media/words' && method === 'POST') return handlePhotoWordsSave(req, site, principal, cors);   // item 776: under /media, so an open editor is told the draft moved
   {
     const m = route.match(/^\/media\/([0-9a-f-]{36})$/);
     if (m && method === 'DELETE') return handleMediaDelete(site, principal, m[1], cors);
@@ -841,6 +844,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/assets/match' && method === 'GET') return handleAssetsMatch(req, site, cors);   // item 115: already in Files?
   if (route === '/assets/folders/move' && method === 'POST') return handleAssetsFolderMove(req, site, principal, cors);   // item 56
   if (route === '/assets/trash' && method === 'GET') return handleAssetsTrash(site, cors);   // item 218: the Trash
+  if (route === '/assets/words' && method === 'GET') return handlePhotoWordsList(site, cors);   // item 776: which photos need a description
+  if (route === '/assets/words' && method === 'POST') return handlePhotoWordsDraft(req, site, principal, cors);   // drafts, never saved
   {
     const msoc = route.match(/^\/assets\/([0-9a-f-]{36})\/social$/);
     if (msoc && method === 'GET') return handleAssetSocial(site, msoc[1], cors);
@@ -939,6 +944,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     let m = route.match(/^\/broadcasts\/([0-9a-f-]{36})$/);
     if (m && method === 'GET') return handleBroadcastGet(site, m[1], cors);
     if (m && method === 'PATCH') return handleBroadcastUpdate(req, site, m[1], cors);
+    if (m && method === 'DELETE') return handleBroadcastDelete(site, m[1], cors);   // sales item 375: a saved one, never sent
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/send$/);
     if (m && method === 'POST') return handleBroadcastSend(req, site, principal, m[1], cors);
     m = route.match(/^\/broadcasts\/([0-9a-f-]{36})\/test$/);
@@ -1020,7 +1026,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/convert$/);
     if (pm && method === 'POST') return px.handleProspectConvert(req, site, principal, pm[1], cors);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/draft$/);
-    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors);
+    if (pm && method === 'POST') return px.handleProspectDraft(req, site, principal, pm[1], cors, jwt);
     pm = route.match(/^\/sales\/prospects\/([0-9a-f-]{36})\/pack$/);   // item 113: build the next piece of the pitch pack
     if (pm && method === 'POST') return (await import('./routes/pitch_pack.ts')).handleProspectPack(req, site, principal, pm[1], cors);
   }
@@ -1044,6 +1050,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // sales item 180: the Documents page (every proposal, estimate and agreement) and its Remind, once per document
   if (route === '/sales/documents' && method === 'GET') return (await import('./routes/documents_list.ts')).handleDocumentsList(req, site, cors);
   if (route === '/sales/documents/remind' && method === 'POST') return (await import('./routes/documents_list.ts')).handleDocumentRemind(req, site, principal, cors);
+  if ((route === '/sales/drafts' && method === 'GET') || (route === '/sales/drafts/send' && method === 'POST')) return (await import('./routes/drafts.ts')).handleDrafts(req, route, jwt, site, principal, cors);   // sales item 210: Drafts for your OK, and Send on one of them
   if (route === '/sales/money-home' && method === 'GET') return (await import('./routes/money_home.ts')).handleMoneyHome(req, site, principal, cors);   // sales item 173: the money wall's months and Stripe strip
   if (route === '/sales/deals') return handleSalesDeals(req, site, principal, cors);
   if (route === '/sales/deleted' && method === 'GET') return handleSalesDeleted(site, cors, principal);   // sales item 83: Recently deleted (item 186: your removed logs too)
@@ -1144,6 +1151,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && (method === 'GET' || method === 'POST')) return (await import('./routes/costs.ts')).handleDealCosts(req, site, principal, m[1], cors);
     m = route.match(/^\/sales\/costs\/([0-9a-f-]{36})$/);
     if (m && (method === 'PATCH' || method === 'DELETE')) return (await import('./routes/costs.ts')).handleCost(req, site, principal, m[1], cors);
+    if (/^\/sales\/time(\/|$)/.test(route)) return (await import('./routes/customer_time.ts')).handleCustomerTime(req, route, site, principal, cors);   // sales item 199
     // Sales item 127: the proof Studio OS holds for a disputed payment, in one zip (lazy: rarely needed)
     m = route.match(/^\/sales\/disputes\/([0-9a-f-]{36})\/proof$/);
     if (m && method === 'GET') return (await import('./routes/dispute_proof.ts')).handleDisputeProof(req, site, principal, m[1], cors);
@@ -1237,7 +1245,13 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/projects/progress' && method === 'GET') return handleProjectsProgress(req, jwt, site, principal, cors);   // item 86: one read for many
   {
     let m = route.match(/^\/projects\/([0-9a-f-]{36})$/);
+    if (m && method === 'DELETE') return (await import('./routes/project_delete.ts')).handleProjectDelete(jwt, site, principal, m[1], cors);   // builder item 954
     if (m) return handleProject(req, jwt, site, principal, m[1], cors);
+    // builder item 954: what is on it, asked before Delete, and Undo (the same as Recently deleted's Restore)
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/contents$/);
+    if (m && method === 'GET') return (await import('./routes/project_delete.ts')).handleProjectContents(jwt, site, principal, m[1], cors);
+    m = route.match(/^\/projects\/([0-9a-f-]{36})\/restore$/);
+    if (m && method === 'POST') return (await import('./routes/project_delete.ts')).handleProjectRestore(jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/report$/);
     if (m && method === 'GET') return handleProjectReport(req, jwt, site, principal, m[1], cors);
     m = route.match(/^\/projects\/([0-9a-f-]{36})\/status$/);
@@ -1703,7 +1717,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     if (m && m[2] === '/accept' && method === 'POST') return handleWriterAccept(req, site, m[1], principal, cors);
     if (m && m[2] === '/discard' && method === 'POST') return handleWriterDiscard(site, m[1], cors);
   }
-  if (route === '/media' && method === 'GET') return handleMediaList(site, cors);
+  if (route === '/media' && method === 'GET') return handleMediaList(site, cors, req.url);
   if (route === '/location' && (method === 'GET' || method === 'PUT')) { const r = await handleLocation(req, db, site, principal, cors); if (r) return r; }
   if (route === '/settings' && (method === 'GET' || method === 'PUT')) { const r = await handleSettings(req, db, site, principal, cors); if (r) return r; }
   // ── Wave-1 G7: page operations on the settings.pages model (duplicate = a

@@ -15,6 +15,7 @@ import { getTemplate } from './render.ts';
 import { blogListsOf, mediaResolver, postEntry, type MediaManifestEntry, type MediaRow } from './serializer.ts';
 import { postImageIds } from './blog.ts';
 import { PUBLISH_BLOCKED_STATES } from './lifecycle.ts';
+import { forwardsInForce } from './forwards.ts';
 import type { Snapshot, SnapshotContent } from './render_types.ts';
 import type { SiteRow } from './site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -125,6 +126,9 @@ export async function publishPostsOnly(
   const { ref, used } = mediaResolver(pieces.media, t.manifest);
   const entries = sending.map((p) => postEntry(p, pieces.lists, ref));
   const content = { ...pieces.snap.content, posts: mergePosts(pieces.snap.content.posts, entries, change.remove || []) } as SnapshotContent;
+  // builder item 963: an update that wasn't at this address on the live site takes it, so a forward left there gives way
+  const had = new Set((pieces.snap.content.posts || []).map((p: { id: string; slug: string }) => `${p.id} ${p.slug}`));
+  if (content.redirects?.length) content.redirects = forwardsInForce(content.redirects, entries.filter((p) => !had.has(`${p.id} ${p.slug}`)).map((p) => `/updates/${p.slug}/`));
   const snapshot: Snapshot = {
     content, content_contract_version: pieces.snap.content_contract_version,
     template_slug: pieces.snap.template_slug, template_version: pieces.snap.template_version,

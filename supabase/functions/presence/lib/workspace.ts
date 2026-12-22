@@ -6,7 +6,7 @@
 // membership narrows the view. Never touches tenant isolation (still site-scoped).
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { fetchT } from '../../_shared/fetch_t.ts';   // builder item 726: every call out has a time limit
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { authUser, orValue, provenEmail } from '../../_shared/auth.ts';
 import type { SiteRole } from './site_roles.ts';
 import { isSiteRole, seesSite, SEAT_WORDS, publishWords, websiteOnly } from './site_roles.ts';
@@ -44,15 +44,16 @@ export async function resolveSiteRole(jwt: string, siteId: string, principalKind
 
 /** The site an invited member reaches: their oldest active seat. They own no site,
  *  so RLS can't find it. `member` is that seat as the row states it, and is null for
- *  a role this code doesn't know, which leaves the caller under RLS. */
+ *  a role this code doesn't know, which leaves the caller under RLS. Null is "no seat": a read that
+ *  failed stops here (ReadFailed), or they were told no site is set up for them (builder item 677, F301). */
 export async function resolveMemberSite(principal: { userId: string | null; email: string | null }): Promise<{ site: SiteRow; member: { site_id: string; role: SiteRole; can_publish: boolean } | null } | null> {
   const or = seatFilter(principal);
   if (!or) return null;
   const m = await svc(`presence_site_members?status=eq.active&${or}&select=site_id,role,can_publish&order=created_at.asc&limit=1`);
-  const seat = Array.isArray(m.json) ? (m.json as any[])[0] : null;
+  const seat = mustRows<any>(m, 'your place on this site')[0] ?? null;
   if (!seat?.site_id) return null;
   const s = await svc(`presence_sites?id=eq.${seat.site_id}&select=${SITE_COLS}&limit=1`);
-  const site = Array.isArray(s.json) ? (s.json as any[])[0] : null;
+  const site = mustRows<any>(s, 'your site')[0] ?? null;
   if (!site) return null;
   return { site: site as SiteRow, member: isSiteRole(seat.role) ? { site_id: site.id, role: seat.role, can_publish: seat.can_publish === true } : null };
 }
@@ -236,7 +237,7 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
     const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
     const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
     const sent = await sendEmail(email, opts.subject,
-      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
+      `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${esc(open)}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#6b6478;font-size:13px;margin-top:10px">The button opens the sign-in page with your email filled in. Tap “Email me a code” and type the code we send you. It works any time, with no password to remember.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);
     return sent !== false;
   }
   const link = await mintSignInLink(email, opts.next);
@@ -251,7 +252,7 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
   const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const roleBox = opts.role ? `<div style="background:#efeafc;border-radius:12px;padding:12px 16px;margin:14px 0 4px"><p style="margin:0 0 4px;font-weight:600;color:#40297f">${esc(opts.role.title)}</p>${opts.role.lines.filter(Boolean).map((l, i) => `<p style="margin:${i ? '4px' : '0'} 0 0;color:${i ? '#55526a' : '#40297f'}">${esc(l)}</p>`).join('')}</div>` : '';
   const sent = await sendEmail(email, opts.subject,
-    `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${link}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#938ba3;font-size:13px;margin-top:10px">No code to type — this button signs you straight in. It works once, for a short while. After that, go to <a href="${door}" style="color:#938ba3">${door.replace(/^https:\/\//, '')}</a>, enter this email address, and tap “Email me a code”: we’ll email you a code to type in. You can sign in that way any time, with no password.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);   // builder item 393: kept until it goes   // an invited member’s ONLY door in = transactional
+    `<p>${opts.intro}</p>${roleBox}<p class="cta"><a href="${link}" style="display:inline-block;margin-top:6px;background:${opts.brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Sign in to get started →</a></p><p style="color:#6b6478;font-size:13px;margin-top:10px">No code to type — this button signs you straight in. It works once, for a short while. After that, go to <a href="${door}" style="color:#6b6478">${door.replace(/^https:\/\//, '')}</a>, enter this email address, and tap “Email me a code”: we’ll email you a code to type in. You can sign in that way any time, with no password.</p>`, opts.brand, { critical: true, keep: 'sign_in' }).catch(() => false);   // builder item 393: kept until it goes   // an invited member’s ONLY door in = transactional
   return sent !== false;
 }
 
@@ -262,7 +263,8 @@ export async function sendInviteLink(email: string, opts: { subject: string; int
 async function sendSiteInvite(email: string, siteId: string, role: SiteRole, canPublish = false): Promise<boolean> {
   const { loadEmailBrand } = await import('./email_brand.ts');
   const bn = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`);
-  const name = String(bn.json?.[0]?.business_name || 'a business');   // never "Studio OS" — this reaches a client
+  const known = String(bn.json?.[0]?.business_name || '').trim();
+  const name = known || 'a business';   // never "Studio OS" — this reaches a client
   const brand = await loadEmailBrand(siteId);   // BR-1: a client's first touch, on the business brand (never the platform name)
   const safe = name.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));   // the name is the owner's own text, and this is HTML
   // Nov 10 review (G10): "help run" is wrong for a reviewer, who can only look and
@@ -271,7 +273,7 @@ async function sendSiteInvite(email: string, siteId: string, role: SiteRole, can
   // builder item 495: so is a Developer
   const named = SEAT_WORDS[role]?.name || 'a member';
   const words = role === 'client_reviewer'
-    ? { subject: `${name} has shared work for you to review`, intro: `<strong>${safe}</strong> has shared work for you to look over and approve.` }
+    ? { subject: `${known || 'A business'} has shared work for you to review`, intro: `<strong>${known ? safe : 'A business'}</strong> has shared work for you to look over and approve.` }   // builder item 972: a capital where the sentence starts
     : websiteOnly(role)
       ? { subject: `You’re invited to work on ${name}’s website`, intro: `You’ve been invited to work on <strong>${safe}</strong>’s website as a ${named}.` }
       : { subject: `You’ve been invited to help run ${name}`, intro: `You’ve been invited to help run <strong>${safe}</strong> as ${named}.` };
@@ -398,17 +400,20 @@ export async function revokeSiteMember(siteId: string, memberId: string): Promis
 
 /** All share overrides for a site, indexed by `${surface}:${item_id|'*'}`. Builder 691: oldest first, so
  *  the newest row of a switch is the one kept (before migration 0580 a whole-surface switch could hold
- *  several rows, item_id null and '*'). */
-export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean>> {
+ *  several rows, item_id null and '*'). Builder 677: null when they couldn't be read, which isn't "none saved". */
+export async function loadShares(siteId: string, surface?: string): Promise<Map<string, boolean> | null> {
   const filter = surface ? `&surface=eq.${encodeURIComponent(surface)}` : '';
   const r = await svc(`presence_item_shares?site_id=eq.${siteId}${filter}&select=surface,item_id,shared,updated_at&order=updated_at.asc,created_at.asc`);
+  if (!r.ok || !Array.isArray(r.json)) return null;
   const m = new Map<string, boolean>();
-  if (r.ok && Array.isArray(r.json)) for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
+  for (const s of r.json) m.set(`${s.surface}:${s.item_id ?? '*'}`, !!s.shared);
   return m;
 }
 
-/** Look up the effective override for one item (item-level wins over surface-level). */
-export function overrideFor(shares: Map<string, boolean>, surface: Surface, itemId?: string | null): ShareOverride {
+/** Look up the effective override for one item (item-level wins over surface-level). When the switches
+ *  couldn't be read, it isn't shared: the owner may have switched it off. */
+export function overrideFor(shares: Map<string, boolean> | null, surface: Surface, itemId?: string | null): ShareOverride {
+  if (!shares) return { shared: false };
   if (itemId != null && shares.has(`${surface}:${itemId}`)) return { shared: shares.get(`${surface}:${itemId}`) };
   if (shares.has(`${surface}:*`)) return { shared: shares.get(`${surface}:*`) };
   return {};

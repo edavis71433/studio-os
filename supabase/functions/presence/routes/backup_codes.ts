@@ -2,7 +2,8 @@
 // The rules are in lib/backup_codes.ts (pure). This file does the reading and writing:
 //
 //   GET  /auth/backup-codes          signed in · how many codes are left, when the set was made
-//   POST /auth/backup-codes          signed in · { hashes: [10], salt } replaces the caller's set;
+//   POST /auth/backup-codes          signed in · { hashes: [10], salt } replaces the caller's set, the new
+//                                    one saved before the old one goes; `old_still_work` when it wouldn't go;
 //                                    refused unless they have a verified authenticator app
 //   POST /auth/backup-codes/use      PUBLIC, no session · { email, code } turns two-step sign-in
 //                                    off for that account once, if the code is one of theirs and
@@ -132,9 +133,12 @@ export async function brandForUser(uid: string, email: string): Promise<{ brand:
   return out;
 }
 
-async function sendOff(to: string, by: 'code' | 'studio', brand: EmailBrand, studioSiteId: string | null, at: string): Promise<boolean> {
-  const { sendEmail } = await import('../commerce/account.ts');   // lazy: account pulls in the email shell
-  const mail = offEmail(by, { at, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : '', signInUrl: signInUrl() });
+async function sendOff(to: string, by: 'code' | 'studio', brand: EmailBrand, studioSiteId: string | null, at: string, siteId: string | null): Promise<boolean> {
+  // lazy: account pulls in the email shell
+  const [{ sendEmail }, { alertWhen }, { studioZone }] = await Promise.all([import('../commerce/account.ts'), import('../lib/security_alerts.ts'), import('../lib/studio_clock.ts')]);
+  const clock = siteId || studioSiteId;   // builder item 972: the business's own clock; one that can't be read is Pacific, and the words say which it is
+  const when = alertWhen(at, clock ? await studioZone(clock).catch(() => '') : '');
+  const mail = offEmail(by, { when, studio: brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : '', signInUrl: signInUrl() });
   const asBusiness = !!studioSiteId && brand.name !== EMAIL_BRAND_DEFAULT.name;
   return await sendEmail(to, mail.subject, mail.html, brand, { critical: true, asBusiness, keep: 'sign_in', ...(asBusiness ? { siteId: studioSiteId! } : {}) }).catch(() => false);
 }
@@ -156,13 +160,22 @@ export async function handleBackupCodesSave(req: Request, principal: Principal, 
   if (!user) return refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t check your sign-in just now. Try again in a moment.' });
   if (!appFactor(user)) return refuse(cors, 409, { error: 'two_step_off', message: 'Turn on two-step sign-in first; backup codes go with it.' });
   const site = principal.jwt ? await resolveSite(principal.jwt).catch(() => null) : null;
-  const created_at = new Date().toISOString();
-  // the old set goes first: a replaced code never works again
-  const gone = await svc(`${TABLE}?user_id=eq.${encodeURIComponent(principal.userId)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-  if (!gone.ok) return gone.status === 404 ? notYet(cors) : refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save your backup codes just now. Nothing changed. Try again in a moment.' });
-  const ins = await svc(TABLE, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(b.hashes.map((code_hash) => ({ user_id: principal.userId, site_id: site?.id || null, code_hash, salt: b.salt, created_at }))) });
-  if (!ins.ok) return refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save your backup codes just now. Make a new set and try again.' });
-  return json({ data: { count: CODE_COUNT, created_at } }, 200, noStore(cors));
+  // builder item 694: the new set is saved before the old one goes, so there is always a set that works. What goes is what was there
+  // before (by id), so two tabs never take each other's new codes away.
+  const theirs = `${TABLE}?user_id=eq.${encodeURIComponent(principal.userId)}`, minimal = { Prefer: 'return=minimal' };
+  const unchanged = () => refuse(cors, 502, { error: 'unavailable', message: 'We couldn’t save new backup codes just now. Nothing changed, so any you already have still work. Try again in a moment.' });
+  const had = await svc(`${theirs}&select=id,used_at&limit=100`).catch(() => null);
+  if (!had?.ok || !Array.isArray(had.json)) return had?.status === 404 ? notYet(cors) : unchanged();
+  const old = rows(had), created_at = new Date().toISOString();
+  const ins = await svc(TABLE, { method: 'POST', headers: minimal, body: JSON.stringify(b.hashes.map((code_hash) => ({ user_id: principal.userId, site_id: site?.id || null, code_hash, salt: b.salt, created_at }))) }).catch(() => null);
+  if (!ins?.ok) {
+    // a save whose answer was lost may be there all the same: nobody was shown those codes, so they go
+    await svc(`${theirs}&salt=eq.${b.salt}&created_at=eq.${encodeURIComponent(created_at)}`, { method: 'DELETE', headers: minimal }).catch(() => null);
+    return unchanged();
+  }
+  const goes = () => svc(`${theirs}&id=in.(${old.map((r) => r.id).join(',')})`, { method: 'DELETE', headers: minimal }).then((r) => r.ok, () => false);
+  const stay = old.length > 0 && !(await goes()) && !(await goes()) && old.some((r) => !r.used_at);
+  return json({ data: { count: CODE_COUNT, created_at, ...(stay ? { old_still_work: true } : {}) } }, 200, noStore(cors));   // the codes sheet says so (backup-codes.js)
 }
 
 // ═══ POST /auth/backup-codes/use  (public) ════════════════════════════════════
@@ -212,7 +225,7 @@ export async function handleBackupCodeUse(req: Request, cors: Record<string, str
   await adminApi.markOff(user.id, at, 'code');   // item 487: the next sign-in asks once to turn it back on
 
   const who = await brandForUser(user.id, user.email || email);
-  const emailed = await sendOff(user.email || email, 'code', who.brand, who.studioSiteId, at);
+  const emailed = await sendOff(user.email || email, 'code', who.brand, who.studioSiteId, at, who.siteId);
   if (who.siteId) {
     const actor: Principal = { kind: 'client', userId: user.id, tenantId: null, role: 'client', email: user.email || email, jwt: null, requestId: crypto.randomUUID() };
     await writeChangeEvent({ siteId: who.siteId, entityType: 'site', entityId: who.siteId, action: 'update', summary: offSummary('code', maskEmail(user.email || email)), principal: actor, provenance: 'human' }).catch(() => false);
@@ -254,7 +267,7 @@ export async function handleTwoStepOff(req: Request, member: AgencyMember, princ
   await adminApi.markOff(user.id, at, 'studio');   // item 487: their next sign-in asks once to turn it back on
   const to = user.email || String(client.email || client.contact_email || '').trim().toLowerCase();
   const brand = studioSiteId ? await loadEmailBrand(studioSiteId).catch(() => EMAIL_BRAND_DEFAULT) : EMAIL_BRAND_DEFAULT;
-  const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at) : false;
+  const emailed = to ? await sendOff(to, 'studio', brand, studioSiteId, at, siteId) : false;
   await writeChangeEvent({ siteId, entityType: 'site', entityId: siteId, action: 'update', summary: offSummary('studio', maskEmail(to || user.id)), principal, provenance: 'human' }).catch(() => false);
   return json({ data: { site_id: siteId, removed: off.removed, all_removed: true, emailed, email: to ? maskEmail(to) : '', confirmed_with: fresh.way } }, 200, noStore(cors));
 }

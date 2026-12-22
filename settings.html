@@ -54,6 +54,8 @@
   .swrow>.how{font-size:12.5px;color:var(--faint);margin-top:2px}   /* the stage blocks' explainers read like the switches' */
   .setmain>.card:first-child{margin-top:0}
   .setmain>.card{scroll-margin-top:16px}
+  @media (max-width:760px){.setmain>.card{scroll-margin-top:calc(var(--dds-shell-h,54px) + 16px)}}   /* a phone's top bar covered the heading of the card a link had opened (builder item 905) */
+  #mailing,#email{scroll-margin-top:30vh}   /* a link to one box: nearer the middle */
   @media (max-width:980px){
     .setlay{grid-template-columns:minmax(0,1fr);gap:8px}
     .setnav{position:static;max-height:none;overflow:visible}
@@ -266,7 +268,7 @@
   /* builder item 794: someone asks about their data; builder 820: an ended plan shows that card alone */
   .plan-ended section.card:not(#personData),.plan-ended #cards,.plan-ended .setnav{display:none!important}
   .pdrow{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap;align-items:center}.pdrow input{flex:1 1 220px;min-height:44px;border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:0 12px;font:inherit;font-size:14px;background:var(--card);color:var(--ink)}.pdrow input:focus{outline:2px solid var(--p);outline-offset:1px;border-color:var(--p)}.pdrow input[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}   /* builder 828: the same box as the rest of Settings */.pdrow .btn{min-height:44px}
-  .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
+  .pdfound{margin-top:var(--dds-s3,12px);font-size:14px}.pdfound ul{margin:6px 0 10px;padding-left:18px}.pdfound li{overflow-wrap:anywhere}.pdshops{border:0;margin:8px 0 10px;padding:0}.pdshops legend{padding:0}.pdshops label{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:6px 0;overflow-wrap:anywhere}.pdshops input{width:20px;height:20px;margin:2px 0 0;flex:0 0 auto}.pdacts{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}.pdacts .btn{min-height:44px}
   #personData .btn.danger{color:var(--bad,#b3261e)}   /* readable in dark too: --bad turns light there */
   .pdlog{list-style:none;margin:6px 0 0;padding:0;font-size:13.5px}.pdlog li{display:flex;gap:var(--dds-s3,12px);align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)}.pdlog .by{color:var(--faint);font-size:12.5px}.pdlog .btn{min-height:44px}
   .closeacct summary{cursor:pointer;font-size:12.5px;color:var(--faint)}
@@ -465,7 +467,7 @@
           <option value="medical">Medical</option><option value="dental">Dental</option><option value="veterinary">Veterinary</option>
           <option value="law">Law</option><option value="accounting">Accounting</option><option value="insurance">Insurance</option><option value="consulting">Consulting</option><option value="marketing">Marketing</option><option value="real_estate">Real estate</option><option value="photography">Photography</option>
           <option value="retail">Retail / shop</option><option value="nonprofit">Nonprofit</option><option value="church">Church</option><option value="professional">Professional services</option></select></div>
-      <div><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
+      <div id="email"><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
       <!-- builder item 531: the mailing address at the foot of updates (presence_settings.mailing_address, 0333);
@@ -845,7 +847,7 @@
         <textarea id="w-inv-due" aria-describedby="fs-w-inv-due" class="words" maxlength="1200" rows="2" placeholder="Just a friendly nudge: the invoice for $1,250.00 is due today. The same secure link works whenever you’re ready — nothing expires."></textarea>
         <div class="flab"><label class="wl" for="w-inv-after">When it’s overdue <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-after" role="status"></span></div>
         <textarea id="w-inv-after" aria-describedby="fs-w-inv-after" class="words" maxlength="1200" rows="2" placeholder="Just a friendly nudge: the invoice for $1,250.00 is still open. The same secure link works whenever you’re ready — nothing expires."></textarea>
-        <div class="how">Your words go in place of ours. The amount, the Pay button and a link to the invoice go with them either way, and a late fee is always named. An invoice with no due date gets our own words on its first reminder.</div>
+        <div class="how">Your words go in place of ours. The amount, the Pay button and a link to the invoice go with them either way, and a late fee is always named. Your words for the day it’s due go on that day only: a reminder that goes later says when it was due. An invoice with no due date gets our own words on its first reminder.</div>
         <div class="subrow"><button type="button" class="sw" role="switch" id="sw-inv2" aria-checked="false" aria-labelledby="sw-inv2-l"></button>
           <div><b id="sw-inv2-l">Then one more, a week later</b><div class="how">A fourth and last reminder, a week after the overdue one. Nothing else goes on its own.</div>
             <div class="flab"><label class="wl" for="w-inv-again">The one a week later, in your own words <span class="muted">(optional)</span></label><span class="fs" id="fs-w-inv-again" role="status"></span></div>
@@ -882,6 +884,8 @@
       <div class="full"><div class="flab"><label for="f-payother">Other ways to pay <span class="muted">(optional)</span></label><span class="fs" id="fs-f-payother" role="status"></span></div><textarea id="f-payother" maxlength="600" rows="2" placeholder="e.g. Zelle: pay@yourstudio.com · Checks to Your Studio, 12 Main St" aria-describedby="fs-f-payother"></textarea>
         <div class="how">Clients see this under the card button, with the invoice number to quote. One way per line, or separate them with a dot.</div></div>
       <div><div class="flab"><label for="f-taxid">Tax or licence number <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxid" role="status"></span></div><input id="f-taxid" maxlength="80" placeholder="e.g. EIN 12-3456789" aria-describedby="fs-f-taxid"></div>
+      <div id="taxRateBox" hidden><div class="flab"><label for="f-taxrate">Sales tax rate, % <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxrate" role="status"></span></div><input id="f-taxrate" type="number" min="0" max="30" step="0.001" inputmode="decimal" placeholder="Off" aria-describedby="fs-f-taxrate taxRateHow"></div>
+      <div class="full how" id="taxRateHow" hidden>Blank is off. With a rate, you tick which lines it covers on each invoice. Ask your accountant what you need to tax.</div>
       <div><div class="flab"><label for="f-nextno">Next invoice number</label><span class="fs" id="fs-f-nextno" role="status"></span></div><input id="f-nextno" type="number" min="1" max="999999" step="1" placeholder="e.g. 1043" aria-describedby="fs-f-nextno"></div>
       <div class="full how">Set this once when moving from another tool: the next invoice takes this number, and the count carries on from it. Numbers already given never change.</div>
       <div class="full latefee"><div class="flab"><label for="f-latemode">Late fee</label><span class="fs" id="fs-f-latemode" role="status"></span></div>
@@ -952,8 +956,8 @@
   </div>
   </div>
 </div>
-<script src="/fresh-code.js?v=191"></script>
-<script src="/backup-codes.js?v=694"></script>
+<script src="/fresh-code.js?v=792"></script>
+<script src="/backup-codes.js?v=694b"></script>
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL = "https://qksstlqzbhesadrrofgn.supabase.co";
@@ -1048,12 +1052,22 @@ async function lookPerson(e) {
   // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
   const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
     .map((g) => String(g).replace(/^Also (.+?)(, already deleted)?$/, (_, who, gone) => (who === 'A record with no name' ? 'Another record, with no name' : 'Another record: ' + who) + (gone ? ', in Recently deleted' : '')));
-  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here, only what they sent or were sent'}</p>
-    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
+  // builder item 871: a business on the Prospects list that may be theirs is offered to tick, with why; ticked, it's in the download
+  const shops = (d.maybe && d.maybe.prospects) || [];
+  // sales item 199: notes on time logged that may be about them: how many, and who can read them. With nothing surely theirs there is nothing to download, and only the studio's team has something to tick
+  const sure = (d.goes || []).length > 0, mayN = Number(d.time_maybe) || 0, one = mayN === 1;
+  const mayLine = mayN ? `${mayN} ${one ? 'note' : 'notes'} on time logged may be about them. ${d.time_words === false ? `Only the studio’s team can read ${one ? 'it' : 'them'}.` : `Erase this person shows ${one ? 'it' : 'them'} to tick.`}` : '';
+  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here' + (sure ? ', only what they sent or were sent' : '')}</p>
+    ${sure ? `<p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>` : ''}${mayLine ? `<p class="hint" style="margin:8px 0 0">${mayLine}</p>` : ''}${shops.length ? `<fieldset class="pdshops"><legend class="hint">On your Prospects list, and maybe theirs. Tick the ones that are, and the download has them</legend>${shops.map((x) => `<label><input type="checkbox" value="p:${esc(x.id)}"><span>${esc(x.name)}: ${esc(x.why)}</span></label>`).join('')}</fieldset>` : ''}${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="pdacts">${sure || shops.length ? '<button class="btn sm" type="button" id="pdCopy">Download what we keep</button>' : ''}${sure || shops.length || d.time_words !== false ? '<button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button>' : ''}</div>`;
   found.hidden = false;
-  $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
-  $('pdErase').addEventListener('click', async () => {
+  found.querySelectorAll('.pdshops input').forEach((x) => x.addEventListener('change', () => { said.textContent = ''; }));
+  if ($('pdCopy')) $('pdCopy').addEventListener('click', async () => {
+    const also = [...found.querySelectorAll('.pdshops input:checked')].map((x) => x.value);
+    if (!sure && !also.length) { said.textContent = 'Tick the business that is theirs first.'; return; }
+    said.textContent = '';
+    if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL, ...(also.length ? { also } : {}) }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
+  if ($('pdErase')) $('pdErase').addEventListener('click', async () => {
     if (!(await personKit())) { toast('That couldn’t open just now. Nothing was erased.', true); return; }
     ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });
@@ -1131,7 +1145,7 @@ const CARDS = [
   // builder item 427 (Nov 22): the parts on this page first, in the order the page shows them, then
   // the rows that open another page; each with its own picture (IC)
   // builder item 202: a business owner who isn't a studio reads "Business profile"; a studio keeps "Studio profile"
-  { key: 'studio', href: '#studio', title: 'Business profile', agencyTitle: 'Studio profile', desc: 'Name, email, phone, where you work from, and the kind of business — it drives the nudges on Today.', words: 'name email phone address location business industry kind studio profile',
+  { key: 'studio', href: '#studio', title: 'Business profile', agencyTitle: 'Studio profile', desc: 'Name, email, phone, where you work from, and the kind of business — it drives the nudges on Today.', words: 'name email phone mailing address location business industry kind studio profile',
     scopedTitle: (who) => possessive(who) + ' profile', scopedDesc: 'Their name, email, phone, where they work from, and the kind of business — it drives their nudges.' },
   // the studio's own switches — never a client's (the invoices and deals are the studio's book)
   // Bold redesign (Nov 2026): the deal stages are a section of their own (the studio's book, like Automations)
@@ -1164,7 +1178,7 @@ const CARDS = [
   // builder item 202: named for what it opens, Manage services on Pipeline (it read "Invoices & agreements")
   { key: 'money', href: '/pipeline.html?services=1', title: 'Services and prices', desc: 'What you sell and for how much; they fill your proposals. The agreement every deal starts from and deposits are there too.', words: 'services prices proposals deposits contracts agreements invoices tax', feature: 'relationship' },
   // sales item 83 (Nov 2026): one place for what was deleted lately, with Restore
-  { key: 'deleted', href: '/recently-deleted.html', title: 'Recently deleted', desc: 'Customers, deals, contacts and to-dos you deleted in the last 30 days. Bring any of them back.', words: 'trash bin undo restore deleted removed recover', feature: 'relationship', studioOnly: true },
+  { key: 'deleted', href: '/recently-deleted.html', title: 'Recently deleted', desc: 'Customers, deals, projects, contacts and to-dos you deleted in the last 30 days. Bring any of them back.', words: 'trash bin undo restore deleted removed recover', feature: 'relationship', studioOnly: true },
   // Bold redesign (Nov 2026): the private calendar link (sales review item 46) has its own row — it lives on Connections
   { key: 'calendar', href: '/connections.html#calSec', title: 'Calendar', desc: 'Your bookings and dated tasks in Google Calendar, Apple Calendar or Outlook, through a private link.', words: 'ical google outlook apple bookings', feature: 'connected', studioOnly: true },
   { key: 'connections', href: '/connections.html', title: 'Connections', desc: 'Google Analytics, Search Console, Business Profile, email sending.', words: 'google analytics search console business profile email sending integrations', feature: 'connected', scoped: true },
@@ -1343,13 +1357,14 @@ function memberHtml(m) {
   const noTwo = m.two_step === false && !revoked ? `<span class="seatnote tsno">No two-step sign-in yet: a stolen password would open everything this seat can change.${mine ? ' Turn it on under Sign-in and security below.' : ' Ask them to turn it on in Settings, under Sign-in and security.'}</span>` : '';
   // sales item 214: each seat goes by its name (Pipeline, To-dos and the Inbox use it); you set your own here
   const nm = String(m.name || '').trim();
-  const myName = mine && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">Your name <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees you" autocomplete="name" style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
+  // sales item 335: whoever manages the team sets a teammate's too
+  const myName = (mine || canManageTeam()) && !revoked ? `<label class="myname" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px">${mine ? 'Your name' : 'Their name'} <input type="text" data-myname="${esc(m.id)}" maxlength="60" value="${esc(nm)}" placeholder="How your team sees ${mine ? 'you' : 'them'}" autocomplete="${mine ? 'name' : 'off'}"${mine ? '' : ` aria-label="Their name, for ${esc(m.email)}"`} style="font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;min-width:12rem"></label><span class="fs" id="fs-n-${esc(m.id)}" role="status"></span>` : '';
   return `<div class="member${revoked ? ' revoked' : ''}" data-member="${esc(m.id)}"><div class="who"><b>${esc(nm || m.email)}</b>${nm ? `<span>${esc(m.email)}</span>` : ''}<span>${m.created_at ? 'since ' + esc(shortDate(m.created_at)) : ''}</span>${sent}${notYet}${noTwo}${myName}</div>${roleCtl}${said}${act}</div>`;
 }
-// Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and client counts;
+// Speed (Nov 10 2026, finding I8): Team and Plan & billing both show the seat and site counts;
 // the page asks for them once per open and both read the one answer.
 let USAGE_ASK = null;
-function usageOnce() { return USAGE_ASK || (USAGE_ASK = api('/agency/usage').then((r) => { if (!r || !r.ok) USAGE_ASK = null; return r; }, () => { USAGE_ASK = null; return null; })); }   // a failed answer isn't kept: Try again asks anew
+function usageOnce() { return USAGE_ASK || (USAGE_ASK = api('/agency/limits').then((r) => { if (!r || !r.ok) USAGE_ASK = null; return r; }, () => { USAGE_ASK = null; return null; })); }   // a failed answer isn't kept: Try again asks anew
 async function loadTeam() {
   if (SCOPE || !(CTX && CTX.is_agency)) return;
   const sec = $('team'); if (!sec) return;
@@ -1359,13 +1374,19 @@ async function loadTeam() {
   TEAM_ME = { ...(me.body.data || {}) };   // /agency/me: agency, role, plan, branding, email, member_id
   TEAM = Array.isArray(list.body.data) ? list.body.data : [];
   const u = usage && usage.ok && usage.body && usage.body.data && usage.body.data.seats;
+  SEAT_LIMIT = (u && u.limit) || 0; SEATS_READ = (u && u.used) || 0;
   const active = TEAM.filter((m) => m.status !== 'revoked').length;
-  $('seats').textContent = u && u.limit ? `${typeof u.used === 'number' ? u.used : active} of ${u.limit} seats` : `${active} seat${active === 1 ? '' : 's'}`;
   setStatus('agency_team', { text: `${active} on the team` });
   sec.hidden = false;
   renderTeam();
 }
+// builder item 764: "1 of 3 seats" for the studio's owner, "3 seats" for everyone else (the plan is the owner's to see). It
+// follows each invite, removal and return, here and on the plan's own line
+let SEAT_LIMIT = 0, SEATS_READ = 0;
+const seatWords = () => { const n = TEAM.filter((m) => m.status !== 'revoked').length || SEATS_READ; return SEAT_LIMIT ? `${n} of ${SEAT_LIMIT} seats` : `${n} seat${n === 1 ? '' : 's'}`; };
 function renderTeam() {
+  $('seats').textContent = seatWords();
+  const pl = $('planLimits'); if (pl && pl.dataset.sites) pl.textContent = `${pl.dataset.sites} · ${seatWords()}`;
   $('people').innerHTML = TEAM.length ? TEAM.map(memberHtml).join('') : '<p class="seats">Just you so far.</p>';
   const f = $('inviteForm'); f.hidden = !canManageTeam();
   $('roleHelp').innerHTML = whoSeesHtml();
@@ -1516,8 +1537,8 @@ $('setFind').addEventListener('keydown', (e) => {
 });
 
 // ── the plan, inline. /commerce/subscription is the caller's OWN account and refuses
-//    a client scope, so this only ever runs unscoped. Agencies also see their limits (/agency/usage:
-//    seats + clients, used and limit). ONE action: Stripe's portal when the plan is
+//    a client scope, so this only ever runs unscoped. Agencies also see their limits (/agency/limits:
+//    seats + sites, used and limit; the limits only for the studio's owner). ONE action: Stripe's portal when the plan is
 //    self-serve, else the honest sentence — Agency/Enterprise changes go through us. ──
 const STATUS_WORD = { active: 'Active', paused: 'Paused — payment needs attention', lapsed: 'Ended — update payment to reactivate', deleted: 'Closed' };
 const SUPPORT = 'mailto:support@davisdigitalstudio.com';
@@ -1661,11 +1682,11 @@ async function loadPlan() {
   if (s.in_grace) line += ' · a payment didn’t go through — your site stays up while you fix it';
   let html = `<p class="line${bad ? ' warn' : ''}" id="planLine">${line}</p>`;
   const usage = u && u.ok && u.body && u.body.data;
-  if (usage && (usage.clients || usage.seats)) {
-    const part = (o, noun) => { if (!o || typeof o.used !== 'number' && typeof o.active !== 'number') return ''; const used = typeof o.active === 'number' ? o.active : o.used; return (o.limit ? `${used} of ${o.limit} ${noun}` : `${used} ${noun}`); };
-    const bits = [part(usage.clients, 'clients'), part(usage.seats, 'seats')].filter(Boolean);
-    if (bits.length) html += `<p class="limits" id="planLimits">${esc(bits.join(' · '))}</p>`;
-  }
+  if (usage) {
+    const part = (o, noun) => (!o || typeof o.used !== 'number' ? '' : o.limit ? `${o.used} of ${o.limit} ${noun}` : `${o.used} ${noun}`);
+    const sites = part(usage.sites, 'sites'), seats = TEAM ? seatWords() : part(usage.seats, 'seats');
+    if (sites) html += `<p class="limits" id="planLimits" data-sites="${esc(sites)}">${esc([sites, seats].filter(Boolean).join(' · '))}</p>`;
+  } else if (CTX && CTX.is_agency) html += '<p class="limits" id="planLimits">We couldn’t count your sites and seats just now.</p>';
   if (s.can_manage_billing) {
     html += `<button class="btn primary" type="button" id="manageBilling">${(s.status === 'paused' || s.status === 'lapsed') ? 'Update payment' : 'Manage billing'}</button>`;
   } else {
@@ -1707,8 +1728,8 @@ async function loadStudioLook() {
   $('studioLookMark').style.display = hasLogo ? 'none' : 'grid'; $('studioLookMark').textContent = d.name.charAt(0).toUpperCase();
   if (d.accent) $('studioLookMark').style.background = d.accent;
   $('studioLookHow').innerHTML = hasLogo
-    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/files.html">Files</a>, pick the new one and choose Set as logo.'
-    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/files.html">Files</a>: upload it, then choose Set as logo.';
+    ? 'Your logo and name go on your clients’ sign-in page, their portal and every email. To change the logo, open <a href="/presence.html#media">Files</a>, pick the new one and choose Set as logo.'
+    : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/presence.html#media">Files</a>: upload it, press it, then choose Set as logo.';
   $('studioLook').hidden = false;
 }
 async function loadProfile() {
@@ -2577,10 +2598,10 @@ function paintPortalParts() {
   }).join('');
   $('portalPartsRows').querySelectorAll('[data-pp]').forEach((b) => b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') === 'true') return; const k = b.getAttribute('data-pp'); savePortalPart(k, b.getAttribute('aria-checked') !== 'true'); }));
   $('portalResetRow').hidden = !(c && Object.keys(c.choices || {}).length) || locked;
-  // builder item 336: whether this client gets the gentle reminders about to-dos and questionnaires
+  // builder item 336: whether this client gets the gentle reminders about to-dos, questionnaires and approvals (1003: dated ones too)
   if (c) {
     const on = c.reminders !== false, busy = PORTAL_BUSY.has('reminders');
-    $('portalPartsRows').insertAdjacentHTML('beforeend', `<div class="swrow" data-portal-part="reminders"><button type="button" class="sw" role="switch" id="sw-pp-reminders" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="sw-pp-reminders-l"${locked || busy ? ' aria-disabled="true"' : ''}></button><div class="t"><b id="sw-pp-reminders-l">Reminders${PORTAL_SAVED === 'reminders' ? '<span class="nsaved" role="status">Saved</span>' : ''}</b><div class="how">One email when you put a to-do or a questionnaire to ${esc(who)}, then a gentle reminder after 3 and 7 days while it waits. Off, they get nothing about it by email.</div></div></div>`);
+    $('portalPartsRows').insertAdjacentHTML('beforeend', `<div class="swrow" data-portal-part="reminders"><button type="button" class="sw" role="switch" id="sw-pp-reminders" aria-checked="${on ? 'true' : 'false'}" aria-labelledby="sw-pp-reminders-l"${locked || busy ? ' aria-disabled="true"' : ''}></button><div class="t"><b id="sw-pp-reminders-l">Reminders${PORTAL_SAVED === 'reminders' ? '<span class="nsaved" role="status">Saved</span>' : ''}</b><div class="how">One email when you put a to-do or a questionnaire to ${esc(who)}, then a gentle reminder after 3 and 7 days while it waits. Approvals get reminders too: after 3 and 7 days, or with a due date the day before and 1, 3 and 7 days late. Off, none of these go. The email that first asks for an OK always does.</div></div></div>`);
     $('sw-pp-reminders').addEventListener('click', async (e) => {
       const b = e.currentTarget; if (b.getAttribute('aria-disabled') === 'true') return;
       const want = b.getAttribute('aria-checked') !== 'true';
@@ -2828,17 +2849,19 @@ async function saveLook(change) {
   if (!r.ok || !r.body || !r.body.data) { toast(nice(r.body, 'That didn’t save. It’s as it was.'), true); paintLook(); return; }
   PORTALSET.look = r.body.data.look || cur; LOOK_BRAND = null; paintLook();
   $('portalLookSaved').innerHTML = '<span class="nsaved" role="status">Saved</span>';
+  return true;   // builder item 677 (F250): it saved, for a caller that says so
 }
 async function openCoverPicker() {
   const dlg = $('portalCoverDlg'), grid = $('portalCoverGrid');
   grid.innerHTML = '<p class="how">Looking in your Files…</p>';
   if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', '');
   const r = await api('/media', 'GET').catch(() => null);
-  const list = (r && r.ok && r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
+  if (!r || !r.ok) { grid.innerHTML = '<p class="how">Your Files wouldn’t load just now. Close this and try again.</p>'; return; }
+  const list = (r.body && (r.body.data && r.body.data.media || r.body.data)) || [];
   const pics = (Array.isArray(list) ? list : []).filter((m) => m && m.id && m.thumb);
   if (!pics.length) { grid.innerHTML = '<p class="how">No photos in your Files yet. Upload one in <a href="/files.html">Files</a>, then come back.</p>'; return; }
   grid.innerHTML = pics.map((m) => `<button type="button" class="cover-opt" data-cover="${esc(m.id)}" aria-label="Use ${esc(m.alt_text || 'this picture')}" style="padding:0;border:2px solid var(--line);border-radius:10px;background:var(--bg);min-height:44px;overflow:hidden;cursor:pointer"><img src="${esc(m.thumb)}" alt="" style="width:100%;height:90px;object-fit:cover;display:block"></button>`).join('');
-  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); await saveLook({ cover_media_id: b.getAttribute('data-cover') }); toast('Your sign-in page has its picture.'); }));
+  grid.querySelectorAll('[data-cover]').forEach((b) => b.addEventListener('click', async () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); if (await saveLook({ cover_media_id: b.getAttribute('data-cover') })) toast('Your sign-in page has its picture.'); }));
 }
 function paintReply() {   // item 353
   const r = (PORTALSET && PORTALSET.reply) || { within: '', hours: '' }, locked = portalLocked();
@@ -3296,6 +3319,9 @@ function paintInvoiceCard() {
   const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key] && !(FEE_WAITING && /^late_fee_/.test(key))) { el.value = v; markBad(el, false); } };
   set('f-payother', String(st.invoice_pay_other || ''), 'invoice_pay_other');
   set('f-taxid', String(st.invoice_tax_id || ''), 'invoice_tax_id');
+  // builder item 839 (0670): the studio's own sales tax rate; hidden until the server sends it
+  const hasRate = st.invoice_tax_rate !== undefined; $('taxRateBox').hidden = !hasRate; $('taxRateHow').hidden = !hasRate;
+  set('f-taxrate', Number(st.invoice_tax_rate) > 0 ? String(Number(st.invoice_tax_rate)) : '', 'invoice_tax_rate');
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
   const mode = ['flat', 'percent'].includes(st.late_fee_mode) ? st.late_fee_mode : 'off';
   set('f-latemode', mode, 'late_fee_mode');
@@ -3311,6 +3337,7 @@ function paintInvoiceCard() {
 function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
+  $('f-taxrate').addEventListener('change', () => { const el = $('f-taxrate'), raw = el.value.trim(), n = raw ? Math.round(Number(raw) * 1000) / 1000 : 0; if (el.validity.badInput || !Number.isFinite(n) || n < 0 || n > 30) { markBad(el, true); saidFailed(fsSlot('f-taxrate'), null, 'Enter a rate from 0 to 30, like 9.5.'); return; } markBad(el, false); saveAutomation({ invoice_tax_rate: n }, null, fsSlot('f-taxrate'), 'invoice_tax_rate').then((ok) => { if (!ok) markBad(el, true); }); });
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
   // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
   // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
@@ -3429,6 +3456,9 @@ function renderSubline() {
 function signedOut() {
   $('main').innerHTML = '<div class="center"><h2>Sign in to see your settings.</h2><p><a class="link" href="/studio.html">Sign in →</a></p></div>';
 }
+// a link straight to one box, in view and ready to type in: Send an update's "Add it in Settings"
+// (builder item 531), and a notice, pressed from the bell on this page too (builder item 905)
+function atBox() { const n = $({ '#mailing': 'f-mail', '#email': 'f-email' }[location.hash]); if (n && n.offsetParent) { holdAnchor($(location.hash.slice(1))); n.focus({ preventScroll: true }); } }
 // C9 (bug hunt, Nov 10): a link straight to a part (Plan & billing from "Update payment",
 // or from search) jumped there once, then Team, Your menu and the rest filled in above
 // it and pushed it off the screen. It now stays put while anything on the page changes
@@ -3540,7 +3570,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (automationsHere()) { wireAutomations(); paintAutomations(); }
     if (location.hash === '#team') holdAnchor($('team'));
     if (location.hash === '#studio') { const n = $('f-name'); if (n) n.focus(); }
-    if (location.hash === '#mailing') { const n = $('f-mail'); if (n && !$('mailing').hidden) { n.scrollIntoView({ block: 'center' }); n.focus(); } }   // builder item 531: Send an update's "Add it in Settings"
+    atBox(); window.addEventListener('hashchange', atBox);
     if (location.hash === '#billing' && !inClient()) holdAnchor($('billing'));   // I7: billing is the studio's own, never a client's (a client's "Update payment" link lands at the top)
     if (location.hash === '#personData') holdAnchor($('personData'));   // builder item 794
     if (location.hash === '#automations' && automationsHere()) holdAnchor($('automations'));

@@ -7,7 +7,9 @@
 //   • presence-core.js uses nothing of presence-edit.js's, reading or writing, except through a stand-in;
 //   • a stand-in's answer is never used straight away where it's called (before the part is in, a
 //     door answers a promise and any other stand-in answers nothing), except where SAFE says why;
-//   • presence-edit.js marks itself in only with its last statement, after all of it has run.
+//   • presence-edit.js marks itself in only with its last statement, after all of it has run;
+//   • presence-pages.js (builder item 979: what the Pages card's lower rows open) puts one name in that scope,
+//     window.ddsPageBoxes, which presence-edit.js reaches it through, and every name it takes from the other two is there.
 // Then it runs the core's own loader and stand-ins against a pretend page: before the part is in,
 // a door loads it and then answers with the part's own function, any other stand-in does nothing;
 // once it's in, every stand-in hands its call straight to the part's own; a failed load can be
@@ -24,6 +26,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 
 const parse = (s) => acorn.parse(s, { ecmaVersion: 2023, sourceType: 'script', locations: true });
 const C = parse(core), E = parse(edit);
+const R = parse(Deno.readTextFileSync(new URL('presence-reviews.js', ROOT)));   // the Reviews page, which the core loads when it's opened
 const idsIn = (node) => { const out = []; walk.full(node, (x) => { if (x.type === 'Identifier') out.push(x.name); }); return out; };
 const declared = (ast) => {
   const fns = new Set(), other = new Set();
@@ -62,21 +65,21 @@ const SAFE = [
   // a door answers a promise of the page switch's own answer, which Promise.resolve takes as it is
   { name: 'dcSwitchPage', within: 'Promise.resolve' },
 ];
-for (const st of C.body) {
+for (const [st, file] of [...C.body.map((x) => [x, 'presence-core.js']), ...R.body.map((x) => [x, 'presence-reviews.js'])]) {
   if (st.type === 'FunctionDeclaration' && STANDINS.has(st.id.name)) continue;
   // a name written to (x = …, x += …, for (x of …)) is visited as a VariablePattern; a write from the
   // core to a name of the part's would land on a stray global before the part is in, and the part's
   // own `let` would then hide it (item 38: the tab Exit goes back to, found on the tablet)
   walk.ancestor(st, { VariablePattern(n, _s, anc) {
     if (shadowed(anc, n.name) || anc.some((a) => a.type === 'VariableDeclarator' && idsIn(a.id).includes(n.name))) return;
-    if (editOnly.has(n.name)) reached.push(`${n.name} (written) at presence-core.js:${n.loc.start.line}`);
+    if (editOnly.has(n.name)) reached.push(`${n.name} (written) at ${file}:${n.loc.start.line}`);
   }, Identifier(n, _s, anc) {
     const p = anc[anc.length - 2], pp = anc[anc.length - 3];
     if (p && p.type === 'MemberExpression' && p.property === n && !p.computed) return;
     if (p && p.type === 'Property' && p.key === n && !p.computed && !p.shorthand) return;
     if (p && (p.type === 'MethodDefinition' || p.type === 'PropertyDefinition') && p.key === n && !p.computed) return;
     if (shadowed(anc, n.name)) return;   // a local of the same name isn't the part's
-    if (editOnly.has(n.name)) reached.push(`${n.name} at presence-core.js:${n.loc.start.line}`);
+    if (editOnly.has(n.name)) reached.push(`${n.name} at ${file}:${n.loc.start.line}`);
     if (!STANDINS.has(n.name)) return;
     if (p.type === 'UnaryExpression' && p.operator === 'typeof') return;   // typeof X === "function": a stand-in is one
     if (p.type !== 'CallExpression' || p.callee !== n) return;              // a handler: called later, through the stand-in
@@ -88,7 +91,7 @@ for (const st of C.body) {
     if (n.name === 'dcSavePendingEdits') return;   // its stand-in answers as the part's own does (driven below)
     const inside = anc.some((a) => a.type === 'CallExpression' && a.callee.type === 'MemberExpression' && a.callee.object.name === 'Promise' && a.callee.property.name === 'resolve');
     if (SAFE.some((s) => s.name === n.name && s.within === 'Promise.resolve' && inside)) return;
-    usedNow.push(`${n.name} at presence-core.js:${n.loc.start.line}`);
+    usedNow.push(`${n.name} at ${file}:${n.loc.start.line}`);
   } });
 }
 function shadowed(anc, name) {
@@ -101,7 +104,7 @@ function shadowed(anc, name) {
   }
   return false;
 }
-ok('presence-core.js uses nothing of presence-edit.js’s but its stand-ins', reached.length === 0, reached.slice(0, 12).join('; '));
+ok('presence-core.js and presence-reviews.js use nothing of presence-edit.js’s but the stand-ins', reached.length === 0, reached.slice(0, 12).join('; '));
 ok('no stand-in’s answer is used straight away (a door’s may be awaited)', usedNow.length === 0, usedNow.slice(0, 12).join('; '));
 
 // ═══ presence-edit.js marks itself in with its last statement, and nowhere else ═══
@@ -110,6 +113,41 @@ walk.simple(E, { AssignmentExpression(x) { if (x.left.type === 'MemberExpression
 const last = E.body[E.body.length - 1];
 ok('the part marks itself in once', marks.length === 1, String(marks.length));
 ok('…with its last statement, after all of it has run', !!last && last.type === 'ExpressionStatement' && last.expression === marks[0]);
+
+// ═══ presence-reviews.js, the Reviews page: a first visit to the builder doesn't carry it (the size budget, item 506) ═══
+{
+  const said = [], given = [], loose = new Set(), inside = new Set();
+  walk.simple(R, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'reviews' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsReviews') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = R.body[R.body.length - 1];
+  ok('the Reviews page’s part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…and declares nothing in the scope the parts share', declared(R).all.size === 0 && R.body.length === 2, [...declared(R).all].join(', '));
+  const BROWSER = new Set(['window', 'document', 'innerHeight', 'Date', 'Error', 'JSON', 'Map', 'Math', 'Number', 'Promise', 'Set', 'String', 'ddsDate']);
+  const names = (node, out, skip = () => false) => { const see = (n, _s, anc) => { if (!skip(n.name) && !shadowed(anc, n.name)) out.add(n.name); }; walk.ancestor(node, { Identifier: see, VariablePattern: see }); };
+  names(R, loose, (n) => BROWSER.has(n) || dc.all.has(n));
+  ok('…every name it takes is the core’s or the browser’s', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  for (const st of R.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
+  const used = []; for (const [ast, file] of [[C, 'presence-core.js'], [E, 'presence-edit.js']]) { const out = new Set(); names(ast, out); for (const n of out) if (inside.has(n) && !dc.all.has(n) && !de.all.has(n)) used.push(`${n} in ${file}`); }
+  ok('…nothing outside it uses a name of its own', inside.size > 10 && used.length === 0, used.join(', '));
+  const kept = [...inside].filter((n) => dc.all.has(n) || de.all.has(n));
+  ok('…and the core holds none of its lines still, as a join that kept both would', kept.length === 0, kept.join(', '));
+
+  // the core's door, run against a pretend page: it brings the part, then opens the page with what it was given
+  const node = (tag, _c, words) => ({ tag, words, kids: [], listens: {}, style: {}, setAttribute() {}, addEventListener(k, f) { this.listens[k] = f; }, append(...x) { this.kids.push(...x); } });
+  const wrap = Object.defineProperties(node('div'), { textContent: { set() { this.kids = []; this.html = ''; } }, innerHTML: { set(v) { this.kids = []; this.html = v; } } });
+  const loads = [], opened = [], door = new Function('ddsPart', 'ddsPartIn', 'ddsReviews', '$', 'el', `${core.slice(topFn(C, 'loadReviews').start, topFn(C, 'loadReviews').end)} return loadReviews;`)(
+    (name) => new Promise((yes, no) => loads.push({ name, yes, no })), () => false, { [given[0]]: (still) => opened.push(still) }, () => wrap, node);
+  door(true);
+  ok('opening Reviews asks for its part, and says it is loading', loads.length === 1 && loads[0].name === 'reviews' && /Loading reviews/.test(wrap.html) && opened.length === 0, JSON.stringify(wrap.html));
+  loads[0].no(new Error('no answer')); await new Promise((r) => setTimeout(r, 0));
+  const again = wrap.kids.find((k) => k.tag === 'button');
+  ok('…one that doesn’t come: the page says so, with another try', opened.length === 0 && !wrap.html && wrap.kids.some((k) => /didn’t open/.test(k.words)) && again && again.words === 'Try again', JSON.stringify(wrap.kids.map((k) => k.words)));
+  again.listens.click(); loads[1].yes(); await new Promise((r) => setTimeout(r, 0));
+  ok('…which brings it, and opens the page as it was asked for', loads.length === 2 && JSON.stringify(opened) === '[true]' && given.length === 1, JSON.stringify([opened, given]));
+}
 
 // ═══ the core's loader and stand-ins, run against a pretend page ═══
 const nodeText = (n) => core.slice(n.start, n.end);
@@ -138,7 +176,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   const door = doors[0], skip = skips[0];
   ok(`before the part is in, a do-nothing (${skip}) does nothing and loads nothing`, pg.window[skip]('x') === undefined && pg.added.length === 0);
   const answer = pg.window[door]('a', 2);
-  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=9' && answer instanceof Promise);
+  ok(`before the part is in, a door (${door}) loads it and answers a promise`, pg.added.length === 1 && pg.added[0].src === '/presence-edit.js?v=10' && answer instanceof Promise);
   const again = pg.window[doors[1]]();
   ok('a second door while it loads asks for it once', pg.added.length === 1);
   pg.arrive({});
@@ -180,6 +218,42 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('…and waits for a card still following its service', (await pg.window.dcSavePendingEdits()) === true && landed);
   pg.window.dcSavePendingEdits = (k) => `own ${k}`;
   ok('…once it’s in, the part’s own runs', (await pg.standins.get('dcSavePendingEdits')('keep')) === 'own keep');
+}
+
+// ═══ presence-pages.js, which presence-edit.js loads as the Pages card opens (builder item 979) ═══
+{
+  const pages = Deno.readTextFileSync(new URL('presence-pages.js', ROOT)), P = parse(pages);
+  const said = [], given = [], loose = new Set();
+  walk.simple(P, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'pages' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsPageBoxes') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = P.body[P.body.length - 1];
+  ok('the Pages card’s part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…and declares nothing in the scope the parts share', declared(P).all.size === 0 && P.body.length === 2, [...declared(P).all].join(', '));
+  const BROWSER = new Set(['window', 'document', 'location', 'setTimeout', 'Date', 'Math', 'Number', 'String', 'Array', 'Object', 'Set', 'undefined']);
+  const names = (node, out, skip = () => false) => walk.ancestor(node, { Identifier(n, _s, anc) { if (!skip(n.name) && !shadowed(anc, n.name)) out.add(n.name); }, VariablePattern(n, _s, anc) { if (!skip(n.name) && !shadowed(anc, n.name)) out.add(n.name); } });
+  names(P, loose, (n) => BROWSER.has(n) || dc.all.has(n) || de.all.has(n));
+  ok('…every name it takes is the core’s, Edit mode’s or the browser’s', loose.size === 0, [...loose].slice(0, 12).join(', '));
+  // the rows that open its boxes: each names one it hands out, and Edit mode takes nothing else of it
+  const init = E.body.find((s) => s.type === 'ExpressionStatement' && edit.slice(s.start, s.end).includes('initDesignPanels'));
+  const rows = [], html = Deno.readTextFileSync(new URL('presence.html', ROOT));
+  walk.simple(init, { ArrayExpression(x) { if (x.elements.some((e) => e && e.value === 'pcEvery')) rows.push(...x.elements.map((e) => e.value)); } });
+  ok('…each of the card’s lower rows opens one of its boxes', rows.length === 5 && rows.every((id) => given.includes(id) && html.includes(`id="${id}"`)), JSON.stringify(rows));
+  ok('…and with the Page menu that is all it hands out', JSON.stringify([...rows, 'pageInfoMenu'].sort()) === JSON.stringify([...given].sort()), JSON.stringify(given));
+  const inside = new Set(); for (const st of P.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
+  const used = []; for (const [ast, file] of [[C, 'presence-core.js'], [E, 'presence-edit.js']]) { const out = new Set(); names(ast, out); for (const n of out) if (inside.has(n) && !dc.all.has(n) && !de.all.has(n)) used.push(`${n} in ${file}`); }
+  ok('…nothing outside it uses a name of its own', inside.size > 5 && used.length === 0, used.join(', '));
+
+  // Edit mode's own way in, run with a pretend loader: what is pressed while the part is on its way opens once
+  const boxes = (state) => new Function('state', `const PAGES_OPEN = true; let PC_ASKED = ""; const ddsPageBoxes = { a: () => state.open.push('a'), b: () => state.open.push('b') };
+    const ddsWith = (part, fn) => { state.part = part; if (state.in) fn(); else state.wait.push(fn); };
+    ${edit.slice(topFn(E, 'pcBox').start, topFn(E, 'pcBox').end).replace('PAGES_OPEN', 'state.up')} return pcBox;`)(state);
+  const run = (up, ...presses) => { const st = { open: [], wait: [], in: false, up }; const box = boxes(st); presses.forEach((p) => box(p)); st.in = true; st.wait.forEach((f) => f()); return st; };
+  ok('a row pressed twice while the part loads opens its box once', JSON.stringify(run(true, 'a', 'a').open) === '["a"]' && run(true, 'a').part === 'pages', JSON.stringify(run(true, 'a', 'a')));
+  ok('…two rows pressed: the last one opens', JSON.stringify(run(true, 'a', 'b').open) === '["b"]' && JSON.stringify(run(true, 'a', 'b', 'a').open) === '["a"]', JSON.stringify(run(true, 'a', 'b').open));
+  ok('…the card put away meanwhile: nothing opens', run(false, 'a').open.length === 0);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

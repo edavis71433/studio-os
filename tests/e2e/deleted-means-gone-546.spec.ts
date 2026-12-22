@@ -41,7 +41,7 @@ test.describe('Recently deleted: enquiries come back (builder item 546)', () => 
   test('the note says what happens after 30 days, and what is kept', async ({ page }) => {
     await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/deleted': DELETED } as never });
     await page.goto('/recently-deleted.html');
-    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a deal with an invoice or a signed agreement, which is kept for the records.');
+    await expect(page.locator('.note')).toContainText('After 30 days things here are deleted for good, apart from a project, and a deal with an invoice or a signed agreement, which are kept for the records.');
   });
 });
 
@@ -54,7 +54,7 @@ const CONTACT_RECORD = { data: {
 } };
 const DETAIL = { data: { contact: { id: CID, name: 'Jordan Ellis', company: 'Larkspur Kitchen', email: 'jordan.ellis@example.com', phone: '(555) 010-2468', custom: {} }, custom_fields: [], deals: [], timeline: [], last_contacted_at: null } };
 const PLAN = { data: { name: 'Jordan Ellis', email: 'jordan.ellis@example.com', confirm_with: 'email',
-  goes: ['Jordan Ellis, jordan.ellis@example.com, and everything written about them here', '2 messages they sent, with their files', '1 booking', '1 review'],
+  goes: ['Jordan Ellis, jordan.ellis@example.com: their record here, with everything written on it', '2 messages they sent, with their files', '1 booking', '1 review'],
   kept: ['1 deal stays, without them on it: it is the business’s own record', '1 invoice stays, as tax rules ask', 'If they unsubscribed, their email stays on the do-not-email list, so they are never emailed again'] } };
 
 test.describe('Erase this person (builder item 546)', () => {

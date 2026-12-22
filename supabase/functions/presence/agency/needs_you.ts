@@ -28,6 +28,7 @@
 // rows (fixed query count) and calls needsYouPayload().
 import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
+import { publishedOnce } from '../lib/site_live.ts';   // builder item 914
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
@@ -49,7 +50,7 @@ export function publishFailWords(error: string | null | undefined): string {
   return hit ? hit[1] : '';
 }
 
-export type NeedsKind = 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
+export type NeedsKind = 'drafts' | 'money' | 'unsent' | 'enquiry' | 'booking' | 'support' | 'message' | 'deal' | 'task' | 'broken' | 'plan' | 'publish' | 'account' | 'notice';
 
 export interface NeedsRow {
   key: string;                 // stable: '<kind>:<row id>'
@@ -106,6 +107,8 @@ export interface NeedsInput {
   unsent?: Array<{ id: string; title?: string | null; amount_cents?: number | null; due_date?: string | null; deal_id?: string | null; created_at?: string | null; status?: string | null;
     stripe_url?: string | null; first_sent_at?: string | null; link_gen?: number | null; processing_since?: string | null; payment_for?: string | null;
     recurring_id?: string | null; send_on_due?: boolean | null; customer_client_id?: string | null; customer_site_id?: string | null; deal?: string | null; contact_name?: string | null }>;
+  /** sales item 210: the follow-ups written and waiting for an OK (lib/drafts.ts homeLine), as one row; null when there are none */
+  drafts?: { what: string; when: string; verb: string; since: string } | null;
   /** builder 806: My to-dos (lib/my_tasks.ts, the same rows To-dos lists), each with its customer when known */
   tasks?: Array<{ kind: string; id: string; parent_id: string; title: string; due: string | null; context?: string; href: string; blocked?: boolean; site_id?: string | null; client_id?: string | null }>;
   /** builder 812: the approvals the conversations name, id → title */
@@ -282,6 +285,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   const host = hostingNeed(i.hosting);
   const hostRow: NeedsRow | null = host ? { key: host.key, kind: 'account', site_id: null, client_id: null, name: 'The hosting account', what: host.what, when: host.when, verb: 'Open', href: '/admin-health.html#behind' } : null;
   if (hostRow && (host!.key.endsWith(':paused') || host!.key.endsWith(':act'))) push(hostRow);
+
+  // ── sales item 210: messages already written, one row for all of them, each sent on its own press from the list it opens ──
+  if (i.drafts) push({ key: 'drafts:own', kind: 'drafts', site_id: null, client_id: null, name: 'Drafts for your OK', what: i.drafts.what, when: i.drafts.when, verb: i.drafts.verb, href: '/agency.html#drafts', since: i.drafts.since });
 
   // ── a. money: overdue first (most overdue at the top), then due within 7 days ──
   {
@@ -515,6 +521,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
   // round ten (builder 806): a deal's next job, in the words its own page shows, keyed on the deal and the job so a
   // snooze wakes when the job changes. A deal with one has no "accepted" or "signed" notice row besides.
   const nextDeals = new Set<string>();
+  const saysAnother = new Set<string>();   // the deals whose next job already says they accepted another proposal
   // sales item 370 (with money-r10): a plan they chose rides along, from the acceptance notice's own words
   const planOf = new Map<string, string>();
   for (const n of ownNotices(i)) {
@@ -525,7 +532,7 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (!j || !j.deal_id || !j.key) continue;
     const title = String(j.deal_title || '').trim() || 'A deal', who = String(j.contact_name || '').trim();
     const dk = String(j.deal_id).toLowerCase(), plan = planOf.get(dk);
-    nextDeals.add(dk);
+    nextDeals.add(dk); if (/another proposal/.test(String(j.title || ''))) saysAnother.add(dk);
     push({ key: `next:${j.deal_id}:${j.key}`, kind: 'deal', site_id: null, client_id: null, name: who || title,
       what: String(j.title || '').replace(/^\w/, (c) => c.toLowerCase()),
       when: [who ? title : '', plan !== undefined && j.key.startsWith('agreement:') ? `Set up the ${plan ? plan + ' ' : ''}retainer too` : ''].filter(Boolean).join(' · '),
@@ -547,7 +554,9 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     let m: RegExpExecArray | null;
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
-      if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
+      // round ten: its next job is the row, unless they accepted another proposal and the job is about something else (sales item 371)
+      const dk = dealId.toLowerCase();
+      if (nextDeals.has(dk) && (signed || saysAnother.has(dk) || !/^They accepted another proposal/.test(head))) continue;
       const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
       // sales item 371: a second yes says it is one, and a deal already a customer's has nothing to start
       const again = /^They (?:accepted another proposal|signed another agreement)/.test(head), started = !!i.own?.deals?.[dealId.toLowerCase()]?.converted_client_id;
@@ -688,6 +697,11 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (at && String(set!.created_at || '') >= lc) {
       push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),
         what: `publishes on its own ${at}`, when: last, verb: 'Cancel', href: `/presence.html${sc(s.id)}#publish-scheduled`, since: lc });   // builder item 642: the scheduled box, its Cancel in reach
+      continue;
+    }
+    // Builder item 914: a site that has never been live has no changes waiting; it isn't live yet, and Review shows what's left
+    if (!publishedOnce(s)) {
+      push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null), what: 'the website isn’t live yet', when: last, verb: 'Review', href: `/presence.html${sc(s.id)}#publish`, since: lc });
       continue;
     }
     push({ key: `publish:${s.id}`, kind: 'publish', site_id: s.id, client_id: null, name: nameOf(s.id, null),

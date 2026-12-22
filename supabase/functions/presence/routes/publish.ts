@@ -159,6 +159,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
 
   // persist snapshot (publish only; restore reuses the retained one)
   if (!snapshotId) {
+    if (snapshotArg.snapshot.content.posts?.length) await (await import('../lib/post_dates.ts')).datePosts(site.id, snapshotArg.snapshot.content);   // builder item 773
     const insertSnapshot = (byKind: string) => insertSnapshotRow({
       site_id: site.id, content: snapshotArg.snapshot.content, media_manifest: snapshotArg.mediaManifest,
       content_contract_version: snapshotArg.snapshot.content_contract_version,

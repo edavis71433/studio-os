@@ -4,7 +4,7 @@
 // private bucket under a per-plan prefix and NEVER become library rows until the
 // customer approves one; promotion inserts the single chosen variation into
 // presence_media with honest `ai_approved` provenance, then removes the drafts.
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import { decidePlan, claimApprovedPlan, releaseApprovedPlanClaim } from '../lib/approved_plan.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { BUCKET } from '../lib/media.ts';
@@ -108,9 +108,9 @@ export async function listVisualPlans(siteId: string): Promise<any[]> {
   return r.ok && Array.isArray(r.json) ? r.json : [];
 }
 
+/** Null only when it isn't there: a read that failed throws ReadFailed (502, try again), so it's never "already decided" (builder 677). */
 export async function getVisualPlan(siteId: string, id: string): Promise<any | null> {
-  const r = await svc(`presence_visual_plans?id=eq.${id}&site_id=eq.${siteId}&select=${PLAN_SELECT}&limit=1`);
-  return r.ok && r.json?.[0] ? r.json[0] : null;
+  return mustRows(await svc(`presence_visual_plans?id=eq.${id}&site_id=eq.${siteId}&select=${PLAN_SELECT}&limit=1`), 'those image options')[0] ?? null;
 }
 
 /** Approve (with a chosen variation + alt text) or abandon. Approve records the
@@ -122,12 +122,13 @@ export async function decideVisualPlan(siteId: string, id: string, decision: str
   if (!existing || existing.status !== 'proposed') return { ok: false, error: 'not_open' };
 
   if (next === 'abandoned') {
-    await removeObjects((existing.variations || []).map((v: Variation) => v.storage_path));
     const r = await svc(`presence_visual_plans?id=eq.${id}&site_id=eq.${siteId}&status=eq.proposed`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ status: 'abandoned', variations: [], decided_at: new Date().toISOString() }),
     });
-    return r.ok && r.json?.[0] ? { ok: true, row: r.json[0] } : { ok: false, error: 'write_failed' };
+    if (!r.ok || !r.json?.[0]) return { ok: false, error: 'write_failed' };
+    await removeObjects((existing.variations || []).map((v: Variation) => v.storage_path));   // builder 677 (F221): only once it's marked, so "nothing changed" is true when it isn't
+    return { ok: true, row: r.json[0] };
   }
 
   // approve: require a chosen variation and alt text (accessibility is not optional)

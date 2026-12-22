@@ -34,6 +34,19 @@ export function overOnceLive(m: { moment_key?: unknown; rule?: unknown }, publis
   return published && (String(m?.moment_key ?? '') === 'first_publish' || String(m?.rule ?? '') === 'rec_site_not_yet_live');
 }
 
+/** Builder item 914: before the first publish Home says one thing about it, once: what is still missing. `left` is how many
+ *  places Publish would refuse (lib/unfinished.ts), null when that isn't known. "Changes have waited … it's one button" is
+ *  for a site that has been live; "ready when you are" stands only when nothing is in the way; and the missing basics go
+ *  once nothing is missing, or where the Needs you list right beside them asks for the same (`beside`). Pure. */
+export function notesNow<T extends { moment_key?: unknown }>(notes: T[], published: boolean, left: number | null, beside = false): T[] {
+  if (published) return notes.filter((m) => !overOnceLive(m, true));
+  return notes.filter(({ moment_key: key }) => key === 'draft_waiting' ? false
+    : key === 'first_publish' ? left === 0
+    : key === 'missing_basics' ? left === null || (left > 0 && !beside) : true);
+}
+/** Do any of these notes go by that count? */
+export const goByCount = (notes: Array<{ moment_key?: unknown }>): boolean => notes.some((m) => m.moment_key === 'first_publish' || m.moment_key === 'missing_basics');
+
 /** What a CUSTOMER may ever see of a moment. No importance, no priority, no
  *  rules, no recommendation internals — enforced by test. */
 export interface MomentClientView {

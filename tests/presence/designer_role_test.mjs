@@ -84,6 +84,7 @@ const DESIGNER_DECIDED = [
   'POST /import/old-site/plan', 'POST /import/old-site/bring',   // builder item 535
   'GET /media', 'POST /media/upload-url', 'PUT /media/:id',
   'GET /assets', 'GET /assets/collections', 'GET /assets/health', 'GET /assets/match', 'GET /assets/trash', 'POST /assets/bulk', 'POST /assets/folders/move',
+  'GET /assets/words', 'POST /assets/words', 'POST /media/words',   // builder item 776: the photos' descriptions, as changing one is
   'GET /assets/:id', 'PATCH /assets/:id', 'GET /assets/:id/download', 'GET /assets/:id/social', 'GET /assets/:id/cards',
   ...['replace', 'rollback', 'duplicate', 'suggest', 'remove-background', 'cutout', 'put-back'].map((a) => `POST /assets/:id/${a}`),   // item 218: put-back deletes nothing
   'GET /assets/cutout/:job',
@@ -310,6 +311,7 @@ globalThis.fetch = async (url, init = {}) => {
       { id: uuid('c'), site_id: SITE, entity_type: 'contact', action: 'create', summary: 'Asked jo@customer.example to connect with you', actor_kind: 'client', created_at: '2026-11-09T11:00:00Z' },
     ],
     presence_service_links: [{ customer_client_id: CLIENT, status: 'active', project_id: PROJECT, agency_site_id: AGENCY }],
+    presence_projects: [{ id: PROJECT, site_id: AGENCY, name: 'Website', client_visible: true, deleted_at: null }],   // builder 954: a link is always to a real project, shown to its client
     presence_project_events: [{ id: uuid('f'), site_id: AGENCY, project_id: PROJECT, client_visible: true, kind: 'message', actor_kind: 'staff', detail: { title: 'Your invoice for October is attached' }, created_at: '2026-11-11T10:00:00Z' }],
   });
   const BUSINESS_WORDS = ['Jo Customer', 'jo@customer.example', 'kitchen', 'Three enquiries', 'invoice for October', 'Your first website enquiry'];

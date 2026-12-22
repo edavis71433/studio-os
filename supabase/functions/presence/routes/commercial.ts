@@ -19,6 +19,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
+import type { SendResult } from '../commerce/account.ts';   // sales item 210: a reply can say why its email didn’t go
 import { buildActivityDetail } from '../crm/deal_activity.ts';
 import { decideWritePlan } from '../connected/writestore.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -27,9 +28,9 @@ import {
   signApprovalToken, verifyApprovalToken, type ApprovalTokenPayload,
   leadFollowupResolvesOn, enquiryAckCopy,
 } from '../lib/commercial.ts';
-import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
+import { cleanNotify } from '../lib/forms.ts';   // builder item 543
+import type { FormSent } from '../lib/live_forms.ts';
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -204,28 +205,23 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
 
   const formId = String((rawMap as any)?.form_id ?? b?.form_id ?? '').trim();
   if (formId) {
-    // builder item 923: the form as the live site has it, by its own questions, and then the draft's
-    // (lib/live_forms.ts, loaded when a form is sent). It can sit on the home page or on any of the owner's
+    // builder items 923 and 976: the form as the live site has it, or a version on its way up, read by its own
+    // questions, and then the draft's (lib/live_forms.ts, loaded when a form is sent). It can sit on the home page or on any of the owner's
     // own pages, as a Form section or as a Form block inside a Blocks section (builder item 57).
-    let def: FormDefinition | null;
-    try { def = await (await import('../lib/live_forms.ts')).formSentFrom(siteId, formId); }
+    let sent: FormSent | null;
+    try { sent = await (await import('../lib/live_forms.ts')).formSentFrom(siteId, formId, rawMap, sentFiles); }
     catch (e) {
       if (!isReadFailed(e)) throw e;   // a read that failed is never "no such form"
       console.warn(`[forms] site ${siteId}: ${(e as Error).message}, so the visitor was asked to try again`);
       if (toPage && siteOrigin) return await notSent('try_again');
       return json({ error: 'read_failed', message: TRY_AGAIN }, 502, cors);
     }
-    if (!def) {   // unknown form — treat as a plain contact fallback (never leak internals)
+    if (!sent) {   // unknown form — treat as a plain contact fallback (never leak internals)
       if (toPage && siteOrigin) return redirectTo('/contact/');
       return json({ error: 'not_found', message: 'That form is no longer available.' }, 404, cors);
     }
+    const { def, fileFields, read: fv } = sent;
     const trap = !!String((rawMap as any)?._hp ?? b?._hp ?? '').slice(0, 100).trim();
-    // item 147: only a file field's own files count; anything else sent as a file is ignored
-    const fileFields = def.fields.filter((f) => f.type === 'file').map((f) => f.key);
-    const asSent = Object.fromEntries(fileFields.map((k) => [k, (sentFiles[k] || []).map((f) => ({ name: f.name, size: f.size, type: f.type }))]));
-    // a show-or-hide rule on a file box reads its files' names, as the page's rules do
-    for (const k of fileFields) if (sentFiles[k]?.length) (rawMap as any)[k] = sentFiles[k].map((f) => f.name).join(', ');
-    const fv = validateFormValues(def, rawMap as any, asSent);
     if (!fv.ok) {
       if (toPage && siteOrigin) return await notSent(fv.error);
       return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? 'Leave an email or phone so they can reply.' : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);
@@ -324,17 +320,12 @@ async function joinList(siteId: string, raw: Record<string, unknown>): Promise<{
   if (await autoReplyVerdict('join', siteId, email) !== 'send') return { ok: true };
   const t = await joinLinkToken(siteId, email, page);
   if (!t) return { ok: false, error: 'write_failed', message: 'That didn’t go through. Please try again in a minute.' };
-  const [brand, replyTo] = await Promise.all([loadEmailBrand(siteId), ownerReplyTo(siteId)]);
-  const business = await businessName(siteId, brand.name);
+  const { listBrand } = await import('../lib/join_welcome.ts');   // under the name on the live site (builder item 979)
+  const [brand, replyTo] = await Promise.all([listBrand(siteId), ownerReplyTo(siteId)]), business = brand.name;
   // to a visitor who typed their address on the business's own site: from the business,
   // and an answer reaches the owner (items 72 and 78)
   const went = await sendEmail(email, joinEmailSubject(business), joinEmailHtml({ business, email, link: `${appBase()}/join.html?t=${encodeURIComponent(t)}`, accent: brand.accent }), brand, { critical: true, asBusiness: true, replyTo });
   return went ? { ok: true } : { ok: false, error: 'write_failed', message: 'We couldn’t send your email just now. Please try again later.' };
-}
-/** The business's name as its visitors know it: the business details, else its brand. */
-async function businessName(siteId: string, fallback: string): Promise<string> {
-  const ident = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null);
-  return String(ident?.json?.[0]?.business_name || fallback || '').trim();
 }
 
 // ═══ Item 203 · join.html: "Yes, add me" ═══
@@ -359,8 +350,9 @@ async function onList(siteId: string, email: string): Promise<{ id: string; subs
 export async function handleJoinGet(req: Request, cors: Record<string, string>) {
   const hit = await joinTarget(req, new URL(req.url).searchParams.get('t'), cors);
   if (hit instanceof Response) return hit;
-  // builder item 774: whose list it is, by name, logo and colour (none when it has no name on file)
-  const [studio, row] = await Promise.all([linkStudio(hit.siteId), onList(hit.siteId, hit.email)]);
+  // builder item 774: whose list it is, by name, logo and colour (none when it has no name on file); the name its email had (979)
+  const [now, row, name] = await Promise.all([linkStudio(hit.siteId), onList(hit.siteId, hit.email), import('../lib/join_welcome.ts').then((m) => m.liveName(hit.siteId))]);
+  const studio = now && name ? { ...now, name } : now;
   return json({ data: { business: studio?.name || '', studio, email: hit.email, joined: !!(row && row.subscribed_at) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 export async function handleJoinPost(req: Request, cors: Record<string, string>) {
@@ -418,7 +410,8 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
     .then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e }));
   // one past the page, so the queue can say when it stops short of every enquiry
   const r = await svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,form_kind,name,email,phone,message,source_page,status,created_at,fields&order=created_at.desc&limit=${FORM_INBOX_PAGE + 1}`);
-  const all = Array.isArray(r.json) ? r.json : [];
+  if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F389)
+  const all = r.json;
   const more = all.length > FORM_INBOX_PAGE;
   const rows = all.slice(0, FORM_INBOX_PAGE);
   // P2-F G1 — link each website enquiry to the CRM deal it became (if any), so the
@@ -479,31 +472,23 @@ export async function handleFormAnswers(req: Request, site: SiteRow, cors: Recor
   const formId = String(u.searchParams.get('form') || '').trim();
   const page = String(u.searchParams.get('page') || '').trim();
   if (!/^[a-z0-9_]{1,40}$/.test(formId)) return json({ error: 'bad_request', message: 'Pick a form first.' }, 400, cors);
-  const st = await svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`);
-  const row = Array.isArray(st.json) ? st.json[0] : null;
-  const where: Array<{ path: string; blocks: unknown }> = [{ path: '/', blocks: row?.blocks }, ...(Array.isArray(row?.pages) ? row.pages : []).map((p: any) => ({ path: `/${String(p?.slug || '')}/`, blocks: p?.blocks }))];
-  let def: FormDefinition | undefined;
-  const paths: string[] = [];
-  for (const w of where) {
-    const d = formsIn(validateBlocks(w.blocks)).find((f) => f.id === formId);
-    if (!d) continue;
-    paths.push(w.path);
-    if (!def || (page ? w.path === `/${page}/` : w.path === '/')) def = d;
-  }
-  if (!def) return json({ error: 'not_found', message: 'That form isn’t on your site any more.' }, 404, cors);
+  // builder item 979: in the draft, a section placed with "Link" too, and on the live site (lib/live_forms.ts)
+  const found = await (await import('../lib/live_forms.ts')).formAnswered(site.id, formId, page);
+  if (!found) return json({ error: 'not_found', message: 'That form isn’t on your site any more.' }, 404, cors);
+  const { def } = found;
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-  const formPaths = paths.flatMap((p) => (p === '/' ? ['/'] : [p, p.slice(0, -1)])).map((p) => p.replace(/"/g, ''));
+  const formPaths = found.pages.flatMap((p) => (p ? [`/${p}/`, `/${p}`] : ['/'])).map((p) => p.replace(/"/g, ''));
   const [ans, views] = await Promise.all([
     svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&fields->>__form=eq.${encodeURIComponent(formId)}&select=id,created_at,status,name,email,phone,fields&order=created_at.desc&limit=${FORM_ANSWERS_MAX + 1}`),
     // item 207: the people who saw the form's pages, counted in the database (the row read
     // this replaces stopped at 1,000 rows, whatever limit it asked for)
-    readVisitStats(site.id, { startMs: Date.parse(since), nowMs: Date.now(), paths: formPaths }).catch(() => null),
+    formPaths.length ? readVisitStats(site.id, { startMs: Date.parse(since), nowMs: Date.now(), paths: formPaths }).catch(() => null) : { agg: { visitors: 0 } },   // on no page visitors have
   ]);
   if (!ans.ok) return json({ error: 'read_failed', message: 'The answers couldn’t load just now. Try again in a moment.' }, 502, cors);
   const all = Array.isArray(ans.json) ? ans.json : [];
   const rows = all.slice(0, FORM_ANSWERS_MAX).map(({ fields, ...r }: any) => ({
     ...r,
-    values: Object.fromEntries(def!.fields.map((f) => [f.key, typeof fields?.[f.key] === 'string' ? fields[f.key] : ''])),
+    values: Object.fromEntries(def.fields.map((f) => [f.key, typeof fields?.[f.key] === 'string' ? fields[f.key] : ''])),
     files: filesOf(fields),
   }));
   const seen = views ? views.agg.visitors : null;
@@ -606,7 +591,9 @@ export function leadReplyHtml(body: string, original: string): string {
   const quoted = original ? `<p style="margin-top:18px;color:#6b6478;font-size:13px">You wrote:</p><blockquote style="margin:0;padding-left:12px;border-left:3px solid #e2dff0;color:#6b6478;font-size:13px">${esc(original).replace(/\n/g, '<br>')}</blockquote>` : '';
   return paras + quoted;
 }
-export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
+/** `followup` (sales item 210): the one Drafts for your OK sends. Like the automatic follow-ups it is an ask, not an answer, so it
+ *  carries the unsubscribe and an unsubscribe stops it. An answer somebody types in the Inbox always arrives. */
+export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result?: SendResult, followup = false) {
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const body = typeof b?.body === 'string' ? b.body.trim() : '';
@@ -622,7 +609,7 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   await ensureLeadContact(site.id, email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const kind = sub.form_kind === 'quote' ? 'quote request' : sub.form_kind === 'booking' ? 'booking request' : 'message';
   const brand = await loadEmailBrand(site.id);
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: true, asBusiness: true, siteId: site.id });
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result });
   if (!sent) return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   const at = new Date().toISOString();
   const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {};

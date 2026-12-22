@@ -219,7 +219,7 @@ export async function handleApprovalDecide(req: Request, jwt: string, site: Site
   const up = await svc(`presence_approvals?id=eq.${id}&site_id=eq.${site.id}&status=eq.pending&content_hash=eq.${a.content_hash}&select=project_id,status`, { method: 'PATCH', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ status: b.decision, decided_by: by, decided_by_kind: kind, decided_at: nowIso(), decision_note: clean(b.note, 1000) }) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'This request just changed — reload and try again.' }, 409, cors); // hash+status guard in WHERE
-  await projectEvent(site.id, a.project_id, 'approval_decided', principal, true, { approval_id: id, decision: b.decision });
+  await projectEvent(site.id, a.project_id, 'approval_decided', principal, a.client_visible === true, { approval_id: id, decision: b.decision });   // one kept internal is no news to the client
   await clearApprovalOverdue(site.id, a.project_id, id);   // audit change 8: the studio's overdue row ends with the decision
   return json({ data: { status: b.decision } }, 200, cors);
 }

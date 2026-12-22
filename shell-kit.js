@@ -487,7 +487,21 @@
     if (n < 7) return n + ' days ago';
     return short(d);
   }
-  var DATE = { parse: toDate, ymd: ymd, days: days, short: short, day: day, time: time, ago: ago, since: since };
+  // "Updated just now", "Updated 5 min ago": when a page read what it shows, in ms. The page writes the words as
+  //   <span data-updated="${at}">${ddsDate.updated(at)}</span>
+  // and while it stays open they are said again, so they stay true (builder item 774: F485 and F491)
+  var telling = 0;
+  function updated(at) {
+    if (!telling && typeof document !== 'undefined') { telling = setInterval(tellAgain, 30000); document.addEventListener('visibilitychange', tellAgain); }
+    return 'Updated ' + since(Number(at));
+  }
+  function tellAgain() {
+    document.querySelectorAll('[data-updated]').forEach(function (e) {
+      var says = 'Updated ' + since(Number(e.getAttribute('data-updated')));
+      if (e.textContent !== says) e.textContent = says;
+    });
+  }
+  var DATE = { parse: toDate, ymd: ymd, days: days, short: short, day: day, time: time, ago: ago, since: since, updated: updated };
 
   // ── "Remind them if it isn't paid?" asked once (sales item 166) ─────────────
   // The first send of an invoice with reminders off answers ask_reminders: true. The page
@@ -672,7 +686,7 @@
       var t = e.target;
       if (t.type !== 'date' || (t !== typedIn && wholeYear(t.value))) return;
       typing(t); e.stopImmediatePropagation();
-      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; }
+      if (wholeYear(t.value)) { lastDay = t.value; typedNews = true; clearTimeout(typedStop); typedStop = setTimeout(dayTyped, 700); }   // …and a day picked in the calendar over a half typed year (item 992)
     }, true);
     page.addEventListener('keydown', function (e) { if (e.key === 'Enter') dayLeft(e); });   // after the page's own keys, before its form is sent
     page.addEventListener('focusout', dayLeft);
@@ -703,5 +717,20 @@
   window.ddsCallName = callName;
   window.ddsPhoneWords = phoneWords;
   window.ddsMoney = money;
+  // Builder item 839: the tax a form shows before it is saved. The server's lib/invoice_tax.ts does the sum that is
+  // billed; this is its copy, held to it by tests/presence/invoice_tax_839_test.mjs. A page never says what is taxed.
+  window.ddsTax = {
+    UNREAD: 'We couldn’t read your tax rate, so there is no tick to add tax. Close this and open it again to try once more.',
+    ONE_LINE: 'With one line, its words are the title. Write them in just one of the two.',
+    // the title a one-line invoice is saved with: new words on its line are its title; null: changed in both places
+    one: function (title, was, label) { return !label || label === (was || 'Invoice') || label === title ? title : title === (was || '') ? label : null; },
+    on: function (lines, pct) {
+      var base = (lines || []).reduce(function (n, l) { return n + (l && l.taxed === true ? Math.round(Number(l.amount_cents) || 0) : 0); }, 0);
+      return base > 0 && pct > 0 ? Math.round(base * Math.round(pct * 1000) / 100000) : 0;
+    },
+    rateOf: function (lines) { var t = (lines || []).filter(function (l) { return l && l.tax_pct > 0; })[0]; return t ? Number(t.tax_pct) : null; },
+    bare: function (lines) { return (lines || []).filter(function (l) { return l && l.tax_pct === undefined; }); },
+    own: function (lines) { return (lines || []).some(function (l) { return l && l.tax_pct === undefined && /^(?:sales\s+)?tax(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?$/i.test(String(l.label || '').trim()); }); }
+  };
   window.ddsDate = DATE;
 })();

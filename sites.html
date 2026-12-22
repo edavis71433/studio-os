@@ -65,7 +65,7 @@
      how many and how many need you), Needs you is its count and See all (each card says what it needs),
      the sort line is one line, and the filter pills are one row that scrolls */
   @media (max-width:767px){
-    .lmeta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .lmeta{display:flex;white-space:pre} .lm-by{overflow:hidden;text-overflow:ellipsis}   /* one row: the sort's words give way, never how old the list is */
     .sband{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:6px;gap:6px}
     .sband::-webkit-scrollbar{display:none}
     .sband .lead{display:none}
@@ -889,6 +889,7 @@ const scoped=(path,id)=>path+'?client='+encodeURIComponent(id);
 let SITES=[],META={can_open:false,can_pin:false,can_duplicate:false,can_create:false,can_trash:false,partial:false},LOADED_AT=0,Q='',REQ_SEQ=0;
 let TRASH=[],TRASH_DAYS=90;   // item 154: the Trash at the foot of the page
 let NEXT={},NEEDS_ROWS=[];   // Home's Needs you: by site (next_by_site) and its rows (for the strip up top)
+let NEEDS_READ='';           // 'yes' once that list is read whole; 'some' or 'failed' when it isn't, and then nothing here says "nothing needs you"
 let FILTER='all';            // all · needs · live · notlive · elsewhere · changes · domains
 const DISPLAY_KEY='dds-display:sites';
 let DISPLAY=(function(){try{const v=localStorage.getItem(DISPLAY_KEY);if(v==='table'||v==='cards')return v;}catch(_){/* storage may be denied */}return'cards';})();
@@ -1020,6 +1021,7 @@ function whoHtml(s){
 }
 // item 135: made with + New site and nobody invited yet — the next step, on the card
 function ownerRowHtml(s){
+  if(s.studio_own)return`<div class="owner wl"><span class="tx">Your own site, not a client’s.</span></div>`;   // builder item 629
   if(!s.no_owner)return'';
   return `<div class="owner wl"><span class="q" aria-hidden="true">?</span><span class="ow tx"><b>No owner yet.</b> Nobody has been emailed.</span>${META.can_create?`<button type="button" class="plink" data-invite="${esc(s.site_id)}">Invite the owner</button>`:''}</div>`;
 }
@@ -1157,7 +1159,7 @@ function tableHtml(list){
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.studio_own?' · Your own site':s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -1239,12 +1241,13 @@ function bandHtml(){
   const soon=list.filter(FILTERS.domains.test).map(s=>({s,d:domainDays(s)})).sort((a,b)=>a.d-b.d)[0];
   const down=list.filter(s=>s.state==='down'||s.state==='offline').length;
   const lead=FOLDER===''?['Across your sites','']:FOLDER==='none'?['Not in a folder',`${n} site${n===1?'':'s'} in no folder`]:['In this folder',`${n} site${n===1?'':'s'} in ${folderName()}`];
-  const sub=[`${live} live`,needs?`${needs} need${needs===1?'s':''} you`:'nothing needs you',down?`${down} not answering`:(live?'all answering':'')].filter(Boolean).join(' · ');
+  const none=NEEDS_READ==='yes'?'nothing waiting':NEEDS_READ==='failed'?'couldn’t be read':NEEDS_READ?'couldn’t all be read':'being read';
+  const sub=[`${live} live`,needs?`${needs} need${needs===1?'s':''} you`:NEEDS_READ==='yes'?'nothing needs you':'',down?`${down} not answering`:(live?'all answering':'')].filter(Boolean).join(' · ');
   const kpi=(k,label,value,note,cls)=>`<button type="button" class="kpi${cls?' '+cls:''}" data-filter="${k}" aria-pressed="${FILTER===k?'true':'false'}"><span class="l">${esc(label)}</span><span class="v">${esc(value)}</span><span class="n">${esc(note)}</span></button>`;
   return `<section class="sband" aria-label="${esc(lead[0])}">
     <div class="lead"><span class="eyebrow">${esc(lead[0])}</span>${lead[1]?`<h2 class="hi">${esc(lead[1])}</h2>`:''}<span class="hsub">${esc(sub)}</span></div>
     ${kpi('live','Live',String(live),`of ${n} site${n===1?'':'s'}`,live&&!down?'ok':'')}
-    ${kpi('needs','Needs you',String(needs),needs?'from Home’s own list':'nothing waiting')}
+    ${kpi('needs','Needs you',needs||NEEDS_READ==='yes'?String(needs):'—',needs?'from Home’s own list':none)}
     ${kpi('changes','Changes waiting',String(changes),changes?'to be published':'everything published')}
     ${kpi('domains','Domains to renew',String(doms),soon?`${domainWhen(soon.d)} · ${soon.s.domain}`:'none within 30 days')}
   </section>`;
@@ -1281,11 +1284,10 @@ function roomHtml(){
   return `<b class="room${full?' full':near?' near':''}" id="roomLine">You’ve used ${r.used} of your ${r.limit} site${r.limit===1?'':'s'}${archived?`: ${n} here, ${archived} archived`:''}${full?' · your plan is full':near?` · ${r.limit-r.used} left`:''}</b>`;
 }
 function lmetaText(shown){
-  const m=Math.floor((Date.now()-LOADED_AT)/60000);
   const sorted=SORT?(SORT.key==='drop'?'Biggest drop first':`Sorted by ${(COLS.find(c=>c[0]===SORT.key)||COLS[0])[1]}`):'Pinned first, then the ones you opened last';
   const where=`${FOLDER==='none'?' in no folder':FOLDER?' in '+esc(folderName()):''}${TAG?' tagged '+esc(TAG):''}`;
   const count=where||shown!==SITES.length?`${shown} site${shown===1?'':'s'}${where}`:'';   // item 367: only when it differs from the header's
-  return [count,esc(sorted),m<1?'Updated just now':'Updated '+m+' min ago'].filter(Boolean).join(' · ');
+  return `<span class="lm-by">${[count,esc(sorted)].filter(Boolean).join(' · ')}</span> · <span data-updated="${LOADED_AT}">${ddsDate.updated(LOADED_AT)}</span>`;
 }
 
 // render: the frame (header, search, the two views) once per load; after that
@@ -1323,12 +1325,18 @@ function applyView(){
     if(DISPLAY==='cards')watchThumbs();
   }
   const th=$('tableHost');
-  if(th&&DISPLAY==='table'){th.innerHTML=tableHtml(shown);wireTable();}
+  if(th&&DISPLAY==='table'){const held=heldIn(th);th.innerHTML=tableHtml(shown);wireTable();const again=held&&th.querySelector(held);if(again)again.focus({preventScroll:true});}
   const nm=$('noMatch');if(nm){nm.hidden=!(SITES.length&&!shown.length);nm.innerHTML=FOLDER==='none'&&!scopedSites().length?'<p class="muted">Every site is in a folder.</p>':FOLDER&&!scopedSites().length?`<p class="muted">No sites in ${esc(folderName())} yet.${ORG.can_change?' Move one here from its ⋯ menu.':''}</p>`:TAG&&FILTER==='all'?`<p class="muted">No sites here are tagged “${esc(TAG)}”.</p><p style="margin-top:10px"><button type="button" class="fpill" data-tagpick="${esc(TAG)}">Any tag</button></p>`:FILTER==='all'?'<p class="muted">No sites match that.</p>':`<p class="muted">No sites under “${esc(FILTERS[FILTER].label)}”${Q.trim()?' match that':''}.</p><p style="margin-top:10px"><button type="button" class="fpill" data-filter="all">Show all sites</button></p>`;}
   if(th)th.hidden=DISPLAY!=='table'||!shown.length;
   if(th&&!th.hidden)fitTable();   // item 598
   const lm=$('lmeta');if(lm)lm.innerHTML=lmetaText(shown.length);
   paintMenu();
+}
+// the table is drawn again whenever Home's list or the numbers come in: whoever is on it with the keyboard keeps their place
+function heldIn(box){
+  const e=document.activeElement;if(!e||!box.contains(e))return '';
+  const a=[...e.attributes].find(x=>x.name==='id'||(/^data-/.test(x.name)&&x.value));
+  return a?`[${a.name}="${CSS.escape(a.value)}"]`:'';
 }
 function wireFrame(){
   const s=$('search');if(s)s.addEventListener('input',()=>{Q=s.value;MENU_OPEN=null;applyView();});
@@ -1351,7 +1359,7 @@ function wireFrame(){
     const g=$('grid');if(g)g.hidden=v!=='cards';MENU_OPEN=null;applyView();};
   if(dc)dc.addEventListener('click',()=>setD('cards'));
   if(dt)dt.addEventListener('click',()=>setD('table'));
-  const rf=$('refreshBtn');if(rf)rf.addEventListener('click',()=>{load(true).then(()=>{const nr=$('refreshBtn');if(nr)nr.focus();});mountNeeds();});
+  const rf=$('refreshBtn');if(rf)rf.addEventListener('click',()=>{load('refresh').then(()=>{const nr=$('refreshBtn');if(nr)nr.focus();});});
   const th2=$('trashHost');if(th2)th2.addEventListener('click',(e)=>{const rb=e.target.closest('[data-restore]');if(rb)restoreSite(rb);});
   ['newSiteBtn','newSiteEmpty'].forEach(id=>{const b=$(id);if(b)b.addEventListener('click',openNewSite);});
   const grid=$('grid');
@@ -1861,9 +1869,10 @@ function menuHtml(s){
     ${META.can_people&&s.owner&&!s.transfer?`<button type="button" role="menuitem" data-handover="${esc(s.site_id)}">Transfer ownership</button>`:''}
     ${live?`<a role="menuitem" href="${esc(s.address)}" target="_blank" rel="noopener">View live site</a>`:''}
     ${live&&s.edition!=='monitor'?`<a role="menuitem" data-nocount href="${esc(String(s.address).replace(/\/+$/,''))}/?dds-nocount=1" target="_blank" rel="noopener" title="Opens the site once. Visits from this browser stop counting in its numbers.">Don’t count my visits on this device</a>`:''}
-    ${window.ClientTools?ClientTools.menuHtml(s):''}
-    ${META.can_open?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Customer details</a>`:''}
-    ${META.can_trash&&s.state!=='elsewhere'?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}
+    ${window.ClientTools&&!s.studio_own?ClientTools.menuHtml(s):''}
+    ${META.can_open&&!s.studio_own?`<a role="menuitem" href="${esc(scoped('/crm.html',s.site_id))}">Customer details</a>`:''}
+    ${META.can_people?`<button type="button" role="menuitem" data-own="${esc(s.site_id)}">${s.studio_own?'This is a client’s site':'This is my own site'}</button>`:''}
+    ${META.can_trash&&s.state!=='elsewhere'&&!s.studio_own?`<button type="button" role="menuitem" data-leaving="${esc(s.site_id)}">${s.leaving?'Change their last day':'Client is leaving'}</button>`:''}
     ${META.can_trash?`<button type="button" role="menuitem" class="danger" data-trash="${esc(s.site_id)}">Move to trash</button>`:''}
   </div>`;
 }
@@ -1890,6 +1899,7 @@ function paintMenu(){
   m.addEventListener('keydown',(e)=>{if(e.key==='Escape'){e.stopPropagation();const id=MENU_OPEN;MENU_OPEN=null;paintMenu();const b=visibleMenuBtn(id);if(b)b.focus();}});
   if(window.ClientTools)ClientTools.wireMenu(m,s,()=>{MENU_OPEN=null;paintMenu();});   // item 176: Ask for their content · Hand-over kit (sites-tools.js)
   const pb=m.querySelector('[data-pin]');if(pb)pb.addEventListener('click',()=>togglePin(s.site_id));
+  const ow=m.querySelector('[data-own]');if(ow)ow.addEventListener('click',()=>toggleOwn(s.site_id));   // builder item 629
   const mvf=m.querySelector('[data-mvfolder]');if(mvf)mvf.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openFolderDlg([s.site_id],visibleMenuBtn(s.site_id));});   // item 176
   const tgf=m.querySelector('[data-tagsfor]');if(tgf)tgf.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openTagDlg(s.site_id,visibleMenuBtn(s.site_id));});
   const db=m.querySelector('[data-dup]');if(db)db.addEventListener('click',()=>{MENU_OPEN=null;paintMenu();openDuplicate(s.site_id);});
@@ -1907,6 +1917,18 @@ window.addEventListener('scroll',()=>{if(MENU_OPEN)paintMenu();},{passive:true})
 window.addEventListener('resize',()=>{if(MENU_OPEN)paintMenu();});
 
 // Pin (item 45): yours alone, kept on the studio's own site; the cards move with CSS order
+// builder item 629: the studio's own site stays here and leaves the client lists, the counts and the invites (0650)
+let OWN_BUSY=false;
+async function toggleOwn(id){
+  if(OWN_BUSY)return;const s=SITES.find(x=>x.site_id===id);if(!s)return;
+  OWN_BUSY=true;const want=!s.studio_own;
+  const r=await apiSend('PATCH','/agency/clients/'+encodeURIComponent(id),{studio_own:want}).catch(()=>null);
+  OWN_BUSY=false;
+  if(!r||!r.ok){toast((r&&r.body&&r.body.message)||'That didn’t save. Nothing changed; try again.',true);return;}
+  await load(true);   // drawn from the server's own answer: whether it has an owner to invite is its to say
+  toast(want?(s.name||'This site')+' is marked as your own. It stays here, and is left out of your client lists, counts and invites.':(s.name||'This site')+' is back with your clients’ sites.');
+  const b=visibleMenuBtn(id);if(b)b.focus();
+}
 async function togglePin(id){
   if(PIN_BUSY)return;const s=SITES.find(x=>x.site_id===id);if(!s)return;
   PIN_BUSY=true;const want=!s.pinned;
@@ -2840,11 +2862,15 @@ $('invForm').onsubmit=async(e)=>{
 
 // ── Home's Needs you, laid over the status words (the same list, so the two never disagree) ──
 let NSEQ=0;
-async function mountNeeds(){
+async function mountNeeds(fresh){   // fresh: just after a change here, never an answer the server kept from before it (as Home asks)
   const gen=++NSEQ;
-  let r;try{r=await api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset());}catch(_){return;}   // builder item 853: on this device's day, as Home asks
-  if(gen!==NSEQ||!r.ok||!r.body||!r.body.data)return;   // best-effort: without it the cards keep the website's own state
-  NEXT=r.body.data.next_by_site||{};NEEDS_ROWS=Array.isArray(r.body.data.rows)?r.body.data.rows:[];
+  let r;try{r=await api('/agency/needs-you?today='+encodeURIComponent(ddsDate.ymd())+'&tzo='+new Date().getTimezoneOffset()+(fresh?'&fresh=1':''));}catch(_){r=null;}   // builder item 853: on this device's day, as Home asks
+  if(gen!==NSEQ)return;
+  const d=r&&r.ok&&r.body&&r.body.data;
+  if(d){NEXT=d.next_by_site||{};NEEDS_ROWS=Array.isArray(d.rows)?d.rows:[];NEEDS_READ=d.partial?'some':'yes';}
+  else if(NEEDS_READ)return;   // a failed re-read keeps the last list
+  else NEEDS_READ='failed';   // best-effort: without it the cards keep the website's own state, and the band says it couldn't be read
+  const pl=$('phLine');if(pl)pl.innerHTML=headLineHtml();   // the header counts them too
   const nh=$('needsHost');if(nh)nh.innerHTML=needsHtml();
   const band=document.querySelector('.sband');if(band)band.outerHTML=bandHtml();
   paintStrip();   // item 176: each folder says how many in it need you
@@ -2905,6 +2931,7 @@ function trouble(){
 // soft=true (↻, or after a change): a failure keeps the cards and says so
 async function load(soft){
   const gen=++REQ_SEQ;
+  if(soft)mountNeeds(soft!=='refresh');   // builder item 774 (F491): a new site, the Trash, a restore change Home's list too; ↻ may take one read a moment ago
   let r,o;try{[r,o]=await Promise.all([api('/agency/sites'),api('/agency/sites/organize').catch(()=>({ok:false,status:0,body:{}}))]);}catch(_){r={ok:false,status:0,body:{}};}
   if(gen!==REQ_SEQ)return;   // a newer load started; this answer is stale
   // item 176: the studio's folders and views; an older server or a failed read shows none of it

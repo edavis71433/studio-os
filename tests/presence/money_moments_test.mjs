@@ -285,6 +285,7 @@ try {
         const method = (init.method || 'GET').toUpperCase();
         calls.push({ url, method });
         if (url.includes('presence_service_links')) return jr([{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER }]);
+        if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
         if (url.includes('presence_tasks') && method === 'PATCH') return jr(null, 200);
         if (url.includes('presence_tasks')) return jr(task ? [task] : []);
         if (url.includes('presence_project_events')) return jr(null, 201);
@@ -451,7 +452,7 @@ try {
   ok('recipient: emailOperator warns (never returns silently) when it resolves to nobody',
     /\[operator-mail\] no operator recipient/.test(sb));
   ok('recipient: operator mail is critical:true (an opt-out must not silently suppress it)',
-    /sendEmail\(to, subject\.slice\(0, 180\), body, brand, \{ critical: true \}\)/.test(sb));
+    /sendEmail\(to, subject\.slice\(0, 180\), (why \+ )?body, brand, \{ critical: true \}\)/.test(sb));
   ok('recipient: operator mail omits siteId, so Reply can never post into /email/inbound',
     !/emailOperator[\s\S]{0,900}siteId:/.test(sb));
   ok('handoff: a converted deal’s project is seeded with the checklist', /await seedProjectChecklist\(agencySiteId, project\.id\);/.test(sb));

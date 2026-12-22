@@ -25,7 +25,7 @@ const { foldCosts, handleUsage, EMAIL_CENTS_EACH } = U;
   const c = foldCosts({
     sites: [{ id: 's1', client_id: 'c1' }, { id: 's2', client_id: 'c2' }],
     usage,
-    ai: [{ client_id: 'c1', input_tokens: 1_000_000, output_tokens: 100_000 }],   // $2 + $1 = 300 cents
+    ai: [{ client_id: 'c1', input_tokens: 1_000_000, output_tokens: 100_000 }],   // 10 + 5 cents, at the small model's price (item 874; it was the sales AI's, 300)
     checks: [{ site_id: 's1', cost_usd: 0.42 }],
     scans: [{ site_id: 's1', cost_usd: 0.9 }, { site_id: 's1', cost_usd: 0.1 }],
     emails: [{ site_id: 's1', sent: 250 }], emailsReady: true,
@@ -33,10 +33,10 @@ const { foldCosts, handleUsage, EMAIL_CENTS_EACH } = U;
     recurring: [{ deal_id: 'd1', amount_cents: 30000, every: 'month', currency: 'usd' }, { deal_id: 'd2', amount_cents: 120000, every: 'year', currency: 'usd' }],
   });
   const a = c.get('s1');
-  ok('AI: the tokens, the monthly AI check and the portal questions', a.ai.cents === 300 + 42 + 2, JSON.stringify(a.ai));
+  ok('AI: the tokens, the monthly AI check and the portal questions', a.ai.cents === 15 + 42 + 2, JSON.stringify(a.ai));
   ok('map scans: each one, at Google’s charge', a.scans.count === 2 && a.scans.cents === 100);
   ok(`emails: counted for the website, about ${EMAIL_CENTS_EACH} cents each`, a.emails.count === 250 && a.emails.cents === 10 && a.emails_why === null);
-  ok('the total is every part, publishes included', a.total_cents === 30 + 344 + 100 + 10, String(a.total_cents));
+  ok('the total is every part, publishes included', a.total_cents === 30 + 59 + 100 + 10, String(a.total_cents));
   ok('the retainer beside it, as a month', a.retainer.monthly_cents === 30000 && a.retainer.currency === 'usd');
   const b = c.get('s2');
   ok('a yearly retainer is a twelfth a month; a site on its own host costs no publishes', b.retainer.monthly_cents === 10000 && b.publishes_cents === 0 && b.scans.count === 0 && b.emails.count === 0);
@@ -72,7 +72,7 @@ const { foldCosts, handleUsage, EMAIL_CENTS_EACH } = U;
   const body = await (await quiet(() => handleUsage(new Request('http://x/agency/usage'), '/agency/usage', 'GET', member, {}, '2026-11-30T15:00:00Z'))).json();
   const d1 = body.data[S1]?.cost, d2 = body.data[S2]?.cost;
   ok('route: each client carries its cost for the month', !!d1 && !!d2 && !body.data[OTHER], JSON.stringify(body.data[S1]));
-  ok('route: AI is this month’s tokens and AI check, never last month’s', d1.ai.cents === 150 + 42, JSON.stringify(d1.ai));
+  ok('route: AI is this month’s tokens and AI check, never last month’s', d1.ai.cents === 7.5 + 42, JSON.stringify(d1.ai));
   ok('route: this month’s map scan only, and the emails sent for the site', d1.scans.count === 1 && d1.scans.cents === 160 && d1.emails.count === 40, JSON.stringify(d1));
   ok('route: the retainer from the studio’s recurring invoice for this client', d1.retainer && d1.retainer.monthly_cents === 25000 && d2.retainer === null);
   ok('route: the month’s total beside every retainer', body.cost_totals.retainer_cents === 25000 && body.cost_totals.cost_cents === Math.round((d1.total_cents + d2.total_cents) * 1000) / 1000, JSON.stringify(body.cost_totals));

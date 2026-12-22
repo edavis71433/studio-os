@@ -4,7 +4,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { isStudioSide, loadProject } from './projects.ts';
+import { isStudioSide, loadProject, hiddenFromClient } from './projects.ts';
 import { handleApprovalsCreate } from './project_delivery.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -33,18 +33,21 @@ export async function handleProjectAsks(req: Request, jwt: string, site: SiteRow
   if (req.method === 'GET') {
     const { callerToday } = await import('../lib/sales_lifecycle.ts');
     const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
-    const [ap, sv, rs] = await Promise.all([
+    const { surveyAnswersFor } = await import('../lib/survey_answers.ts');   // builder item 863
+    const [ap, sv, rs, after] = await Promise.all([
       svc(`presence_approvals?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,subject_type,subject_id,title,status,due_date,requested_at,created_at,decided_at,decision_note,last_reminded_at&order=created_at.desc&limit=200`),
       svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,questions,status,created_at,asked_at,last_reminded_at&order=created_at.desc&limit=200`),
       svc(`presence_survey_responses?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&status=eq.submitted&select=survey_id,answers,status,submitted_at&order=submitted_at.asc&limit=1000`),
+      UUID_RE.test(String(project.client_id || '')) ? surveyAnswersFor(site.id, String(project.client_id)) : Promise.resolve([]),
     ]);
     // a read that fails is said, never shown as "nothing asked yet"
-    if (!ap.ok || !sv.ok || !rs.ok || !Array.isArray(ap.json) || !Array.isArray(sv.json) || !Array.isArray(rs.json)) return json({ error: 'read_failed', message: 'What you asked them couldn’t be read just now.' }, 502, cors);
-    return json({ data: asksOf({ approvals: rows(ap), surveys: rows(sv), responses: rows(rs) }, today) }, 200, cors);
+    if (!after || !ap.ok || !sv.ok || !rs.ok || !Array.isArray(ap.json) || !Array.isArray(sv.json) || !Array.isArray(rs.json)) return json({ error: 'read_failed', message: 'What you asked them couldn’t be read just now.' }, 502, cors);
+    return json({ data: asksOf({ approvals: rows(ap), surveys: rows(sv), responses: rows(rs), after: after.filter((a) => a.project_id === projectId) }, today) }, 200, cors);
   }
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   if (!isAskKind(b?.kind)) return json({ error: 'validation', message: 'Ask for one of these: a question, a file to look at, an OK on something, the website draft or the questionnaire.' }, 422, cors);
+  const hidden = hiddenFromClient(project, cors); if (hidden) return hidden;   // builder 954: they'd be asked for something they can't open
   const kind = b.kind as string;
   // the same request the old buttons made, through their own handlers: every rule, email and reminder stays
   const inner = (body: unknown) => new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

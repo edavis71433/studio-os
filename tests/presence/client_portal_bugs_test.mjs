@@ -38,6 +38,7 @@ function installFetch(db = {}) {
     if (url.includes('/storage/v1/object/upload/sign/')) return jr({ url: '/object/upload/sign/presence-media/x?token=t' });
     if (url.includes('/storage/v1/')) return new Response(null, { status: 200, headers: { 'content-type': 'image/png', 'content-length': '10' } });
     if (url.includes('presence_service_links')) return jr([{ project_id: PROJECT, agency_site_id: AGENCY, customer_client_id: CUSTOMER, status: 'active' }]);
+    if (url.includes('presence_projects?')) return jr([{ id: PROJECT }]);   // builder 954: a link is always to a real project, shown to its client
     if (url.includes('presence_media') && method === 'GET') return jr(url.includes('select=bytes') ? [] : (db.media ? [db.media] : []));
     if (url.includes('presence_media') && method === 'POST') return jr([{ id: MEDIA }], 201);
     if (url.includes('presence_media') && method === 'PATCH') {
@@ -173,8 +174,7 @@ const stamped = (over = {}) => ({ id: MEDIA, alt_text: 'Photo', mime: 'image/png
 {
   const ws = read('supabase/functions/presence/lib/workspace.ts');
   const fn = (ws.match(/async function sendSiteInvite[\s\S]*?\n\}\n/) || [''])[0];
-  ok('G10: a reviewer is invited to review, not to "help run" the business',
-    /role === 'client_reviewer'[\s\S]*?subject: `\$\{name\} has shared work for you to review`/.test(fn) && /has shared work for you to look over and approve/.test(fn));
+  // "a reviewer is invited to review, not to help run the business" is driven now, in emails_972_test.mjs (part 6)
   ok('G10: other seats keep their words, and the name is escaped in the email’s HTML',
     /You’ve been invited to help run <strong>\$\{safe\}<\/strong>/.test(fn) && /const safe = name\.replace\(\/\[&<>"\]\/g/.test(fn) && !/<strong>\$\{name\}<\/strong>/.test(fn));
   const sp = read('set-password.html');

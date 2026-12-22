@@ -217,7 +217,7 @@ const TRASHED = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
   ok('Convert: no site joins the list, so a full plan stops nothing', !/fullPlanFor\(/.test(conv) && !/provisionCustomerAccount\(/.test(conv) && /customerForDeal\(/.test(conv));
   ok('the sales rule: only a studio has a list; an email already in it adds nothing', /async function fullPlanFor\(principal: Principal, email: string\)/.test(sales) && /if \(!am\) return null;/.test(sales) && /addsToRoom\(list, String\(x\.id\)\)/.test(sales));
   const routes = read('supabase/functions/presence/agency/routes.ts');
-  ok('the usage count follows the rule too (the Trash doesn\'t count)', /clients: \{ used: room\.used,/.test(routes));
+  ok('the usage count follows the rule too (the Trash doesn\'t count)', /sites: \{ used: room\.used,/.test(routes));
 }
 
 const passed = results.filter((r) => r.p).length;

@@ -4,17 +4,21 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
-// The two share one global scope, as when they were one script. A function of Edit mode's that
+//   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
+//     it as that card opens and reaches it only through window.ddsPageBoxes.
+// The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
 // in, since nothing of Edit mode's is on screen to bring up to date. Once the part is in, it
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=9"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
+// The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
+DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -68,6 +72,7 @@ function dcOpenPage(...a) { return ddsStub("edit", "dcOpenPage", a, true); }
 function pcEverySub(...a) { return ddsStub("edit", "pcEverySub", a, true); }
 function dcSaveNav(...a) { return ddsStub("edit", "dcSaveNav", a, true); }
 function dcSwitchPage(...a) { return ddsStub("edit", "dcSwitchPage", a, true); }
+function dcAddAt(...a) { return ddsStub("edit", "dcAddAt", a, true); }   // builder item 915: a Reviews wall for Home, from the Reviews page
 function ipeCommit(...a) { return ddsStub("edit", "ipeCommit", a, false); }
 function closePagesCard(...a) { return ddsStub("edit", "closePagesCard", a, false); }
 function eeEditCore(...a) { return ddsStub("edit", "eeEditCore", a, true); }
@@ -311,7 +316,18 @@ function toast(msg, bad) {
   // P2-B: the ONE shared toast (success or failure) from the shell; since builder item 101 the
   // editor keeps no toast of its own (shell-kit.js ddsToast loads before this file).
   if (bad && STALE_TOAST && STALE_TOAST.isConnected && STALE_TOAST.textContent.includes(msg)) return;   // offered with its button already
-  window.ddsToast(msg, bad ? "err" : "ok");
+  const t = window.ddsToast(msg, bad ? "err" : "ok");
+  if (!bad && TO_PUBLISH.test(msg)) SAID_PUBLISH = { t, msg };
+}
+// Builder item 979: a setting put back as the live site has it leaves nothing to publish, and its message still said to.
+// The draft is compared a moment after every save: when it is the live version, a message still up is said again so.
+const TO_PUBLISH = /(?:\.| —) publish to [^.]+\.?$/i;
+let SAID_PUBLISH = null;
+function saidPublish() {
+  const { t, msg } = SAID_PUBLISH || {}, c = S.changes || {};
+  // only from an answer about the draft as this page last left it: one from before a newer save would speak for that one too
+  if (!t || !t.isConnected || !c.as_live || DRAFT_WRITES_OUT || !c.draft_hash || c.draft_hash !== S.draftHash) return;
+  t.remove(); SAID_PUBLISH = null; toast(msg.replace(TO_PUBLISH, ". Your live site already matches."));
 }
 // Wave-1 G7: a toast that carries ONE action (Undo a page delete, Load the latest
 // after an edit conflict): the shell's toast with its one button (builder item 101);
@@ -811,8 +827,7 @@ function go(view, early) {
   // builder item 220: a Designer never opens a business tab, even from its address or a link
   if (isBusinessTab(view) && window.ddsLacks && window.ddsLacks("business")) view = "today";
   const stays = $("view-" + view) && $("view-" + view).classList.contains("on");
-  // builder item 319: the publish card never stays over the next page opened from the sidebar
-  if (!stays && $("ritualWrap") && $("ritualWrap").classList.contains("on") && typeof closeRitual === "function") closeRitual();
+  ritualAway(!stays);   // builder item 319: the publish card never stays over the next page opened from the sidebar
   if (!stays && view !== "history") verCloseSheet(true);   // builder item 321: a phone's open moment goes with its page
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
   const target = $("view-" + view); if (!target) return;
@@ -922,6 +937,7 @@ function routeHashEarly() {
   const h = hoursHash((location.hash || "").replace("#", "").toLowerCase()) || String(new URLSearchParams(location.search).get("view") || "").toLowerCase();
   const v = HASH_VIEWS[h] || (h && $("view-" + h) ? h : "");
   if (v && v !== "today" && $("view-" + v)) go(v, true);
+  if (v === "reviews") ddsPart("reviews");   // a link straight to Reviews: its script comes while the site is read
 }
 function routeHash() {
   const h = (location.hash || "").replace("#", "").toLowerCase();
@@ -1111,6 +1127,7 @@ function mountSiteNav() {
 /* ── sheets (focus returns to where you were — keyboard users never get lost) ── */
 let lastFocus = null;
 function openSheet(id) {
+  if (id === "deskScrim") ritualAway();   // it would open under the publish card, out of sight
   lastFocus = document.activeElement;
   const s = $(id); s.classList.add("on");
   const first = s.querySelector("button, input, textarea, [href]");
@@ -2211,15 +2228,17 @@ const svcHidden = (o) => !!o && o.is_visible === false;
 const bkAsListed = (t, o) => (svcHidden(o) ? t : { ...t, name: o.name, price_cents: svcPlainPrice(o.price_text) ? bkPriceCents(o.price_text) : t.price_cents });
 // One service's change, as a card would say it: every way the card could have been filled in, and what it says now.
 // `t` and `o`: the booking service and its line on the services list, as they were (either can be missing); `nt`, `no`: as they are.
-// `all`: every booking service, as one with the same name has a card of its own, known by its words.
+// `all`: every booking service, as one with the same name has a card of its own, known by its words. Of several that say the
+// very same, each has one in their order there: `nth` is this one's (builder item 979: renaming one renamed them all).
 function bkCardMove(t, o, nt, no, all) {
   const on = (x) => !!(x && x.id && x.active !== false), line = (x, l) => bkCardText(l ? bkAsListed(x, l) : x), price = (l) => String((l && l.price_text) || "").trim();
   const its = (x, l) => bkCardName(on(x) && svcHidden(l) ? x : l) || bkCardName(x);
   const texts = on(t) ? [line(t), line(t, o)] : on(nt) ? [""] : [];   // by its name alone, before it could be booked
   if (price(o)) texts.push(price(o));
   const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
-  const theirs = (all || []).filter((x) => on(x) && x.id !== (t || nt || {}).id && [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n))).flatMap((x) => [line(x), line(x, listed(x))]);
-  return { names, texts, theirs: theirs.filter((w) => !texts.includes(w)), heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  const own = (x) => x.id === (t || nt || {}).id, says = (x) => [line(x), line(x, listed(x))];
+  const same = (all || []).filter((x) => on(x) && (own(x) || [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n)))), alike = same.filter((x) => own(x) || says(x).some((w) => texts.includes(w)));
+  return { names, texts, theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2236,9 +2255,10 @@ function bkCardsFollow(moves, many) {
   const move = (cards, m, slug) => {
     const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
     if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    const says = mine.filter((c) => m.texts.includes(text(c))), own = m.nth >= 0 && says[Math.min(m.nth, says.length - 1)];
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
-      if (!mine.includes(c) || (!filled && mine.length > 1)) return c;   // two services of one name: the one its words say
+      if (!mine.includes(c) || (filled ? own && c !== own : mine.length > 1)) return c;   // two services of one name: the one its words say
       if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
       const { text: old, ...rest } = c, now = filled ? m.text : old;
       return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
@@ -3872,7 +3892,9 @@ function renderFoundations(f, plans, dom) {
         a.download = "my-website-export.json";
         a.click();
         URL.revokeObjectURL(a.href);
-        toast("Exported. It's all in there — and it's all yours.");
+        // review of 863 (5): answers that couldn't be read aren't "all in there"
+        if (r.data && r.data.project_survey_answers === null) toast("Exported, but the answers to “How did it go?” couldn’t be read just now. Download it again in a few minutes to have those too.", true);
+        else toast("Exported. It's all in there — and it's all yours.");
       } catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(b);
@@ -4139,11 +4161,27 @@ document.addEventListener("keydown", (e) => {
 
 /* ── photographs → the Files library (#180). GET /media still feeds S.media (block
  *    pickers + thumbnails, unchanged); the VIEW's grid renders via FL_load below. ── */
+// builder item 679: the list has pictures for the photos at work on the site and the newest sixty; later-photos.js
+// (loaded with the first older one) asks for the others as their tiles are seen.
+const PHOTO_LIST = "/media?thumbs=first";
+let LATER_PHOTOS = null;
+function laterPhotos(use) {
+  if (!LATER_PHOTOS) LATER_PHOTOS = new Promise((res, rej) => {
+    const s = document.createElement("script"); s.src = "/later-photos.js?v=1";
+    s.onload = () => res(window.DDSLaterPhotos); s.onerror = () => { LATER_PHOTOS = null; s.remove(); rej(new Error("load")); };
+    document.head.appendChild(s);
+  });
+  LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
+}
+function takePhotos(list) {
+  S.media = Array.isArray(list) ? list : [];
+  if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
+}
 async function loadMedia() {
   // FL_load is NOT awaited: callers like importStockToBlock await loadMedia only
   // for S.media (the block thumbnail); the library grid refresh rides behind it
   // and never rejects (FL_load handles its own failures).
-  try { const r = await api("GET", "/media"); S.media = r.data || []; PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
+  try { const r = await api("GET", PHOTO_LIST); takePhotos(r.data); PF_S.key = null; PF_S.allow = null; FL_load(); }   // PF cache invalidated — uploads/deletes repaint the panel Files tab
   catch (err) { toast(nice(err), true); }
 }
 
@@ -4239,6 +4277,7 @@ function FL_render() {
   const grid = $("mediaGrid"); if (!grid) return;
   FL_paintBar();
   if (FL_S.col === "stock") return FL_renderStock();
+  const held = grid.contains(document.activeElement) && document.activeElement.closest(".mcell");   // builder item 913: drawn again, the photo in hand keeps the focus
   grid.innerHTML = "";
   if (!FL_S.rows.length) {
     grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">${FL_S.q ? "No files match that search." : "Nothing here yet."}</div><div class="eh">Photos, PDFs and brand files all live here — add one above and it’s ready to place anywhere on your site.</div></div>`;
@@ -4251,8 +4290,8 @@ function FL_render() {
     // alt edit · AI suggest · focus · delete) via the same cell builder
     const cell = m ? mediaCell(grid, m, true) : FL_cell(a);
     if (a.state === "pending") { const b = el("span", "badge flpend", "Pending"); if (cell.querySelector(".badge")) b.style.top = "36px"; cell.appendChild(b); }
-    if (m) { const row = cell.querySelector("div"); (row || cell).appendChild(FL_openLink(a.id)); }
     grid.appendChild(cell);
+    if (held && m && held.__mediaId === m.id) cell.querySelector(".mopen").focus({ preventScroll: true });
   });
 }
 // Non-image kinds (and images the classic /media list doesn't carry, e.g. archived):
@@ -4268,7 +4307,7 @@ function FL_cell(a) {
   const alt = el("span", "alt", a.name || "");
   const use = el("i", "usedline", a.in_use ? "at work: on your site" : "not used yet");
   use.prepend(el("i", "fldot" + (a.in_use ? " on" : "")));
-  alt.appendChild(use);
+  twoLines(alt, use);
   cell.appendChild(alt);
   return cell;
 }
@@ -4321,7 +4360,7 @@ async function FL_addStock(im, cell) {
     await api("POST", "/stock/import", { stock_id: im.id, alt_text: im.alt, credit: im.credit || "" });
     cell.style.opacity = ""; badge.textContent = "Added ✓";
     toast("Added to your Files");
-    api("GET", "/media").then((r) => { S.media = r.data || []; }).catch(() => {});   // keep the pickers fresh
+    api("GET", PHOTO_LIST).then((r) => takePhotos(r.data)).catch(() => {});   // keep the pickers fresh
   } catch (err) {
     cell.style.opacity = ""; badge.remove(); delete cell.dataset.busy;
     if (err && err.status === 503) { FL_S.stock.state = "off"; FL_render(); }
@@ -4918,228 +4957,16 @@ function bkApptRow(a) {
   row.append(info, badge, acts); return row;
 }
 
-/* ── Reviews (Phase RV): the owner's reputation desk — ask for reviews, approve /
- *    hide / reply. Propose-then-approve: nothing shows on the site until approved,
- *    then it appears on the next publish. Reuses the same api()/toast()/nice() spine
- *    as every other view; all safety + honest schema live server-side. ── */
-const RV_ICSS = "width:100%;padding:9px 11px;border:1px solid var(--line,#ddd);border-radius:9px;font:inherit;box-sizing:border-box";
-async function loadReviews() {
+/* ── Reviews (Phase RV): the owner's reputation desk is a part of its own, presence-reviews.js, which comes in the first
+ *    time the page is opened. If it can't, the page says so in its place. ── */
+function loadReviews(still) {
   const wrap = $("reviewsWrap"); if (!wrap) return;
-  wrap.innerHTML = '<div class="loadline"><div class="lq">Loading reviews…</div><div class="shimmer"></div></div>';
-  try {
-    const r = await api("GET", "/reviews");
-    wrap.innerHTML = "";
-    renderReviews(wrap, r.data || {});
-  } catch (err) {
-    wrap.innerHTML = "";
-    const box = el("div", "card"); box.style.cssText = "padding:18px;border:1px solid var(--line,#eee);border-radius:12px";
-    box.appendChild(el("p", null, err.status === 503
-      ? "Reviews aren’t switched on yet. Your studio turns them on once — then this page comes to life."
-      : nice(err)));
-    wrap.appendChild(box);
-  }
-}
-function rvCard(title, sub) {
-  const c = el("div", "card"); c.style.cssText = "padding:18px 20px;border:1px solid var(--line,#eee);border-radius:12px;margin-bottom:18px";
-  if (title) c.appendChild(el("h3", null, title)).style.cssText = "margin:0 0 4px;font-size:16px";
-  if (sub) c.appendChild(el("p", "hint", sub)).style.margin = "0 0 12px";
-  return c;
-}
-function rvStars(n) {
-  const full = Math.max(0, Math.min(5, Math.round(+n || 0)));
-  const s = el("span", null, "★".repeat(full) + "☆".repeat(5 - full));
-  s.style.cssText = "color:var(--plum,#5b3fa0);letter-spacing:2px;font-size:15px"; s.setAttribute("aria-label", (full) + " out of 5"); return s;
-}
-function renderReviews(wrap, data) {
-  const reviews = data.reviews || [], counts = data.counts || {}, agg = data.aggregate || { count: 0, average: 0 };
-  const g = data.google || {};
-
-  // ── 1. Ask for a review (item 115: it can point at the Google review box) ───
-  const c1 = rvCard("Ask for a review", "Send a happy customer a friendly, branded link to leave a review. They write it — nothing is posted on their behalf.");
-
-  // Where the request sends them: your site's review page, or the Google review box.
-  const destWrap = el("div"); destWrap.style.cssText = "display:flex;gap:16px;flex-wrap:wrap;margin:0 0 12px";
-  const mkDest = (value, label, disabled) => {
-    const lab = el("label"); lab.style.cssText = "display:flex;align-items:center;gap:6px;font-size:13.5px" + (disabled ? ";color:var(--soft,#888)" : "");
-    const rb = el("input"); rb.type = "radio"; rb.name = "rv-dest"; rb.value = value; rb.disabled = !!disabled; if (value === "site") rb.checked = true;
-    lab.append(rb, el("span", null, label)); return lab;
-  };
-  destWrap.appendChild(el("span", null, "Send them to:")).style.cssText = "font-size:13px;font-weight:600";
-  destWrap.appendChild(mkDest("site", "Your website’s review page", false));
-  destWrap.appendChild(mkDest("google", "Your Google review box", !g.link));
-  c1.appendChild(destWrap);
-  const rvDest = () => { const r = wrap.querySelector('input[name="rv-dest"]:checked'); return r && r.value === "google" ? "google" : "site"; };
-
-  const rowA = el("div"); rowA.style.cssText = "display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;flex-wrap:wrap";
-  const em = el("input"); em.type = "email"; em.placeholder = "Customer email"; em.style.cssText = RV_ICSS;
-  const nm = el("input"); nm.type = "text"; nm.placeholder = "Their name (optional)"; nm.style.cssText = RV_ICSS;
-  const ask = el("button", "pillbtn", "Send request"); ask.style.cssText = "height:38px;padding:0 16px;font-size:14px";   // outlined: Publish is the page's one filled button (experience review #38)
-  ask.addEventListener("click", async () => {
-    const email = em.value.trim(); if (!email) { toast("Add the customer's email", true); return; }
-    ask.disabled = true;
-    try {
-      const r = await api("POST", "/reviews/request", { email, name: nm.value.trim(), destination: rvDest() });
-      toast(r.data && r.data.sent === false ? "That address has opted out — nothing sent." : "Review request sent");
-      em.value = ""; nm.value = "";
-    } catch (err) { toast(nice(err), true); } finally { ask.disabled = false; }
+  if (!ddsPartIn("reviews")) wrap.innerHTML = '<div class="loadline"><div class="lq">Loading reviews…</div><div class="shimmer"></div></div>';
+  ddsPart("reviews").then(() => ddsReviews.load(still), () => {
+    const p = el("p", "hint", "That didn’t open. Check your connection and try again."), again = el("button", "pillbtn", "Try again");
+    p.setAttribute("role", "alert"); again.type = "button"; again.style.cssText = "height:44px;padding:0 18px;margin-top:8px"; again.addEventListener("click", () => loadReviews(still));
+    wrap.textContent = ""; wrap.append(p, again);
   });
-  const fA = (label, node) => { const w = el("label"); w.style.cssText = "display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600"; w.appendChild(el("span", null, label)); w.appendChild(node); return w; };
-  rowA.append(fA("Email", em), fA("Name", nm), ask);
-  c1.appendChild(rowA);
-
-  // The Google link's state, in plain words — and the paste-once place id.
-  const gState = el("div"); gState.style.cssText = "margin-top:12px;padding:10px 12px;border:1px dashed var(--line,#ddd);border-radius:10px;font-size:13px";
-  if (g.link && g.source === "google") {
-    gState.appendChild(el("p", null, "Google requests use the review link from your Google listing.")).style.margin = "0";
-  } else {
-    if (g.link) gState.appendChild(el("p", null, "Google requests use the review link you pasted.")).style.cssText = "margin:0 0 8px";
-    else if (g.connected) gState.appendChild(el("p", null, "Your Google listing is connected, but Google hasn’t approved the listing connection yet, so it hasn’t handed back your review link. Paste your Google review link below to send Google requests now.")).style.cssText = "margin:0 0 8px";
-    // builder item 371: the link people know, not a "place id"
-    else gState.appendChild(el("p", null, "To send people to your Google review box, paste your Google review link. In your Google Business Profile, press Ask for reviews, then Copy link.")).style.cssText = "margin:0 0 8px";
-    if (g.can_save_place_id === false) {
-      gState.appendChild(el("p", "hint", "Saving a place id needs a one-time database update by your studio first.")).style.margin = "0";
-    } else {
-      const rowG = el("div"); rowG.style.cssText = "display:flex;gap:8px;flex-wrap:wrap";
-      const pid = el("input"); pid.type = "text"; pid.placeholder = "Your Google review link"; pid.setAttribute("aria-label", "Your Google review link"); pid.value = g.place_id || ""; pid.style.cssText = RV_ICSS + ";flex:1;min-width:220px";
-      const sv = el("button", null, "Save Google link"); sv.dataset.needs = "configure"; sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-      sv.addEventListener("click", async () => {
-        sv.disabled = true;
-        try {
-          const r = await api("POST", "/reviews/google-link", { place_id: pid.value.trim() });
-          toast(r.data && r.data.link ? "Saved — Google requests are ready" : "Cleared — requests use your website’s page");
-          loadReviews();
-        } catch (err) { toast(nice(err), true); sv.disabled = false; }
-      });
-      rowG.append(pid, sv); gState.appendChild(rowG);
-    }
-  }
-  c1.appendChild(gState);
-  c1.appendChild(el("div", "hint", "Tip: the best time to ask is right after a completed job, appointment, or sale.")).style.cssText = "margin-top:10px;font-size:12.5px";
-  wrap.appendChild(c1);
-
-  // ── 1b. Just paid you (item 115): the ticked list — an offer, never automatic ─
-  const paid = data.recently_paid || [];
-  if (paid.length) {
-    const cp = rvCard("Just paid you", "Customers whose invoice was paid recently — the best moment to ask. Tick who to ask; each person is asked at most once a month.");
-    const boxes = [];
-    paid.forEach((p) => {
-      const row = el("label"); row.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:6px;font-size:13.5px;cursor:pointer";
-      const cb = el("input"); cb.type = "checkbox"; cb.value = p.contact_id; boxes.push(cb);
-      const who = el("span", null, p.name || p.email); who.style.fontWeight = "600";
-      const what = el("span", "hint", (p.purpose === "deposit" ? "Deposit" : "Paid") + (p.title ? " — " + p.title : "") + (p.paid_at ? " · " + bkWhenLabel(String(p.paid_at).slice(0, 10)) : ""));
-      what.style.cssText = "font-size:12.5px";
-      row.append(cb, who, what); cp.appendChild(row);
-    });
-    const go = el("button", "pillbtn", "Ask the ticked customers"); go.style.cssText = "height:36px;padding:0 16px;font-size:13.5px;margin-top:6px";
-    go.addEventListener("click", async () => {
-      const ids = boxes.filter((b) => b.checked).map((b) => b.value);
-      if (!ids.length) { toast("Tick at least one customer", true); return; }
-      go.disabled = true;
-      try {
-        const r = await api("POST", "/reviews/request", { contact_ids: ids, destination: rvDest() });
-        const d = (r && r.data) || {};
-        const skipped = (d.skipped || []).length;
-        toast("Asked " + (d.sent || 0) + (skipped ? " — " + skipped + " skipped (asked recently, opted out, or no email)" : ""));
-      } catch (err) { toast(nice(err), true); } finally { go.disabled = false; }
-    });
-    cp.appendChild(go);
-    wrap.appendChild(cp);
-  }
-
-  // ── 1c. Your Google reviews (item 115): pulled in once Google approves ──────
-  const cg = rvCard("Your Google reviews", null);
-  if (g.listing && (g.listing.rating || g.listing.review_count)) {
-    const line = el("div"); line.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-    line.appendChild(rvStars(g.listing.rating));
-    line.appendChild(el("span", null, (g.listing.rating || "—") + " from " + (g.listing.review_count || 0) + " Google reviews")).style.fontWeight = "600";
-    cg.appendChild(line);
-    const bits = [];
-    if (g.listing.new_reviews) bits.push(g.listing.new_reviews + " new in the last month");
-    if (g.listing.unreplied) bits.push(g.listing.unreplied + " without a reply");
-    if (bits.length) cg.appendChild(el("p", "hint", bits.join(" · "))).style.cssText = "margin:8px 0 0;font-size:12.5px";
-    if (g.listing.maps_uri) {
-      const a = el("a", null, "Open your listing on Google →"); a.href = g.listing.maps_uri; a.target = "_blank"; a.rel = "noopener";
-      a.style.cssText = "display:inline-block;margin-top:10px;font-size:13px"; cg.appendChild(a);
-    }
-    // builder items 545 and 378: the reviews themselves, to show on the site's wall and to answer on Google
-    rvGoogleList(cg.appendChild(el("div", "grv")));
-  } else {
-    cg.appendChild(el("p", "hint", g.connected
-      ? "Google hasn’t approved the listing connection yet. Your Google reviews will show here once it does — nothing for you to do."
-      : "Not connected. Once Google approves the listing connection, connect your Google Business Profile and your Google reviews will show here."));
-  }
-  wrap.appendChild(cg);
-
-  // ── 2. Waiting for you (pending) ────────────────────────────────────────────
-  const pending = reviews.filter((r) => r.status === "pending");
-  const c2 = rvCard("Waiting for you" + (pending.length ? " (" + pending.length + ")" : ""), "New reviews from your website. Approve the ones you're happy to show, reply if you like, or hide any you'd rather not display. Nothing here is public yet.");
-  if (!pending.length) c2.appendChild(el("p", "hint", "Nothing waiting. When a customer leaves a review, it appears here for your OK."));
-  pending.forEach((r) => c2.appendChild(rvRow(r)));
-  wrap.appendChild(c2);
-
-  // ── 3. Showing on your site (approved) ──────────────────────────────────────
-  const approved = reviews.filter((r) => r.status === "approved");
-  const c3 = rvCard("Showing on your site" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""), "Approved reviews. Add the “Reviews wall” section to a page (Edit site → add a section) to display them with their stars. Google shows no stars in its results for reviews you collect on your own site. Changes appear the next time you publish.");
-  if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’ll show here."));
-  approved.forEach((r) => c3.appendChild(rvRow(r)));
-  // builder item 745 (PR 702 review S2): the list shows the newest 300; say how many older ones it leaves out
-  const more = Number(data.more) || 0;
-  if (more > 0) c3.appendChild(el("p", "hint", "And " + more + " older review" + (more === 1 ? "" : "s") + " not listed here. The count and the stars above include them."));
-  wrap.appendChild(c3);
-
-  // ── 4. Hidden (collapsed) ───────────────────────────────────────────────────
-  const hidden = reviews.filter((r) => r.status === "hidden");
-  if (hidden.length) {
-    const c4 = rvCard("Hidden (" + hidden.length + ")", "Kept but never shown. You can approve any of these later.");
-    hidden.forEach((r) => c4.appendChild(rvRow(r)));
-    wrap.appendChild(c4);
-  }
-}
-// Builder items 545 and 378: a connected listing's Google reviews, each with a tick that shows it on
-// the site's reviews wall and a Reply box that sends only when Send is pressed (google-reviews.js,
-// loaded the first time the card draws, so the editor's own script stays as it was).
-let RV_GOOGLE = null;
-function rvGoogleList(host) {
-  if (!RV_GOOGLE) RV_GOOGLE = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=1";
-    sc.onload = () => res(); sc.onerror = () => { RV_GOOGLE = null; sc.remove(); rej(new Error("not loaded")); };
-    document.head.appendChild(sc);
-  });
-  RV_GOOGLE.then(() => window.ddsGoogleReviews.mount(host, { api, toast, nice })).catch(() => { host.textContent = "Your Google reviews couldn’t load just now. Open Reviews again in a moment."; });
-}
-function rvRow(r) {
-  const row = el("div"); row.style.cssText = "padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:8px";
-  const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
-  head.appendChild(rvStars(r.rating));
-  const who = el("span", null, r.reviewer_name || "A customer"); who.style.cssText = "font-weight:600";
-  head.appendChild(who);
-  if (r.created_at) { const d = el("span", "hint", bkWhenLabel(String(r.created_at).slice(0, 10))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
-  row.appendChild(head);
-  if (r.body) { const q = el("p", null, "“" + r.body + "”"); q.style.cssText = "margin:8px 0 0;color:var(--ink,#3d3646);font-size:14px;line-height:1.5"; row.appendChild(q); }
-  if (r.owner_reply) { const rp = el("p", null, "You replied: " + r.owner_reply); rp.style.cssText = "margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--plum,#5b3fa0);color:var(--soft,#6b6478);font-size:13px;background:var(--bg,#faf9fc)"; row.appendChild(rp); }
-  const acts = el("div"); acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
-  if (r.status !== "approved") {
-    const ap = el("button", null, "Approve & show"); ap.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    ap.addEventListener("click", async () => { ap.disabled = true; try { await api("POST", "/reviews/" + r.id + "/approve"); toast("Approved — publish to show it on your site"); loadReviews(); } catch (err) { toast(nice(err), true); ap.disabled = false; } });
-    acts.appendChild(ap);
-  }
-  if (r.status !== "hidden") {
-    const hd = el("button", null, "Hide"); hd.style.cssText = BK_BTN;
-    hd.addEventListener("click", async () => { hd.disabled = true; try { await api("POST", "/reviews/" + r.id + "/hide"); toast("Hidden — it won’t show on your site"); loadReviews(); } catch (err) { toast(nice(err), true); hd.disabled = false; } });
-    acts.appendChild(hd);
-  }
-  const rep = el("button", null, r.owner_reply ? "Edit reply" : "Reply"); rep.style.cssText = BK_BTN;
-  rep.addEventListener("click", () => {
-    if (row.querySelector(".rv-replybox")) { row.querySelector(".rv-replybox").remove(); return; }
-    const box = el("div", "rv-replybox"); box.style.cssText = "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap";
-    const ta = el("textarea"); ta.value = r.owner_reply || ""; ta.placeholder = "A short public reply (optional)"; ta.maxLength = 1000; ta.style.cssText = RV_ICSS + ";min-height:60px;flex:1;min-width:220px";
-    const sv = el("button", null, "Save reply"); sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    sv.addEventListener("click", async () => { sv.disabled = true; try { await api("POST", "/reviews/" + r.id + "/reply", { reply: ta.value.trim() }); toast("Reply saved — publish to update your site"); loadReviews(); } catch (err) { toast(nice(err), true); sv.disabled = false; } });
-    box.append(ta, sv); row.appendChild(box);
-  });
-  acts.appendChild(rep);
-  row.appendChild(acts);
-  return row;
 }
 // Phase DAM: the library's plain-English health — reuses /assets/health (DAM-13).
 async function loadAssetHealth() {
@@ -5150,7 +4977,7 @@ async function loadAssetHealth() {
   const bits = [];
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
-  if (count("oversized")) bits.push(count("oversized") + " large enough to slow a page");
+  if (count("oversized")) bits.push(count("oversized") + (count("oversized") === 1 ? " large file that takes" : " large files that take") + " a while to open");
   if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
   const attn = bits.length > 0;
   host.hidden = false;
@@ -5190,100 +5017,15 @@ function mediaCell(grid, m, manage, onPick) {
   else if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
   if (!file && m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
   const alt = el("span", "alt", m.alt_text || "");
-  if (m.used_by && m.used_by.length) alt.appendChild(el("i", "usedline", "at work: " + m.used_by.join(", ")));
+  twoLines(alt, m.used_by && m.used_by.length ? el("i", "usedline", usedWords(m.used_by)) : null);
   cell.appendChild(alt);
   if (onPick) cell.addEventListener("click", () => onPick(m.id));
+  if (m.thumb_later) laterPhotos((l) => l.tile(cell, m, api));
   if (manage) {
-    // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it
-    const row = el("div"); row.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap";
-    const mkAssign = (field, onLabel, offLabel) => {
-      const on = S.settings && S.settings[field] === m.id;
-      const b = el("button", null, on ? onLabel + " ✓" : offLabel);
-      b.type = "button";
-      b.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid " + (on ? "var(--plum,#5b3fa0)" : "var(--line, #ddd)") + ";background:" + (on ? "var(--plum,#5b3fa0)" : "transparent") + ";color:" + (on ? "var(--fill-ink,#fff)" : "inherit") + ";cursor:pointer";
-      b.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        try {
-          const body = {}; body[field] = on ? null : m.id;
-          await settingsPut(body);
-          renderMediaGrid(grid, true);
-          toast(on ? offLabel + " cleared" : onLabel + " set — publish to apply");
-          scheduleChangesRefresh();
-        } catch (err) { toast(nice(err), true); }
-      });
-      return b;
-    };
-    row.appendChild(mkAssign("logo_media_id", "Logo", "Set as logo"));
-    row.appendChild(mkAssign("cover_media_id", "Hero photo", "Set as hero image"));
-    row.appendChild(mkAssign("og_media_id", "Share image", "Use when shared"));
-    row.appendChild(mkAssign("icon_media_id", "Site icon", "Use as site icon"));   // item 158
-    // Phase O: edit the photo description (alt text) after upload — a11y/SEO
-    const ed = el("button", null, "Edit description");
-    ed.type = "button";
-    ed.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
-    ed.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".altedit")) return;
-      const inp = el("input", "altedit");
-      inp.type = "text"; inp.value = m.alt_text || ""; inp.maxLength = 300;
-      inp.setAttribute("aria-label", "Photo description");
-      inp.style.cssText = "width:100%;margin-top:6px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
-      const commit = async () => {
-        const val = inp.value.trim();
-        if (val === (m.alt_text || "") || val.length < 3) { inp.remove(); return; }
-        try {
-          await api("PUT", `/media/${m.id}`, { alt_text: val });
-          m.alt_text = val; renderMediaGrid(grid, true);
-          toast("Description updated — publish to apply");
-        } catch (err) { toast(nice(err), true); inp.remove(); }
-      };
-      inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") inp.remove(); });
-      inp.addEventListener("blur", commit);
-      cell.appendChild(inp); inp.focus(); inp.select();
-    });
-    row.appendChild(ed);
-    // AI-proposed description + tags + caption — one tap, propose-then-approve.
-    // Nothing saves until the owner accepts; the manual "Edit description" above
-    // always works, so this is calm and obviously optional.
-    const ai = el("button", null, "✦ Suggest with AI");
-    ai.type = "button";
-    ai.title = "Let AI propose a description, a few tags, and a caption — you approve or edit before anything saves";
-    ai.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--plum-line,#cfc2ee);background:color-mix(in srgb,var(--plum,#5b3fa0) 6%,transparent);color:var(--plum,#5b3fa0);cursor:pointer";
-    ai.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".aisuggest")) return;
-      const label = ai.textContent; ai.disabled = true; ai.textContent = "Looking at the photo…";
-      try {
-        const r = await api("POST", `/assets/${m.id}/suggest`, {});
-        showSuggest(cell, m, grid, (r.data || {}).proposal || {});
-      } catch (err) { toast(nice(err), true); }
-      finally { ai.disabled = false; ai.textContent = label; }
-    });
-    row.appendChild(ai);
-    // Phase CP-2 (DS-5): focus point — 3×3 chooser; used wherever the site crops
-    const fp = el("button", null, "Set focus");
-    fp.type = "button";
-    fp.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
-    fp.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (cell.querySelector(".focalgrid")) return;
-      const g = el("div", "focalgrid");
-      g.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:6px;width:96px";
-      [["Top left",0,0],["Top",50,0],["Top right",100,0],["Left",0,50],["Center",50,50],["Right",100,50],["Bottom left",0,100],["Bottom",50,100],["Bottom right",100,100]].forEach(([nm,x,y]) => {
-        const dot = el("button", null, "");
-        dot.type = "button"; dot.title = "Focus: " + nm; dot.setAttribute("aria-label", "Focus point: " + nm);
-        const cur = (m.focal_x === x && m.focal_y === y);
-        dot.style.cssText = "width:28px;height:22px;border-radius:5px;cursor:pointer;border:1px solid var(--line,#ccc);background:" + (cur ? "var(--plum,#5b3fa0)" : "color-mix(in srgb,var(--ink,#1b1525) 8%,transparent)");
-        dot.addEventListener("click", async () => {
-          try { await api("PUT", `/media/${m.id}`, { focal_x: x, focal_y: y }); m.focal_x = x; m.focal_y = y; g.remove(); toast("Focus set — publish to apply"); scheduleChangesRefresh(); }
-          catch (err) { toast(nice(err), true); }
-        });
-        g.appendChild(dot);
-      });
-      cell.appendChild(g);
-    });
-    row.appendChild(fp);
-    cell.appendChild(row);
+    const open = el("button", "mopen"); open.type = "button"; open.setAttribute("aria-label", "Open photograph" + (m.alt_text ? ": " + m.alt_text : ""));
+    open.title = (m.used_by || []).map(hbCap).join("\n");
+    open.addEventListener("click", () => openPhoto(m));
+    if (!file) cell.appendChild(open);   // a PDF is no photo: it can't be a logo or the big photo on Home
     const del = icoBtn("x", "Remove photograph: " + (m.alt_text || ""), "del", 14); del.dataset.needs = "delete"; del.title = "Move this photograph to the Trash";
     del.addEventListener("click", async () => {
       // item 218: Remove moves the photo to Files' Trash for 30 days; Files puts it back
@@ -5295,10 +5037,122 @@ function mediaCell(grid, m, manage, onPick) {
   }
   return cell;
 }
+// Builder item 913: a photo's words are cut by its square, so they are two lines of the description and one that says
+// where it is at work; the whole of both is in the photo opened (openPhoto).
+function twoLines(alt, line) {
+  const words = el("span", "altw"); words.append(...alt.childNodes);
+  alt.append(words); if (line) alt.append(line);
+}
+function usedWords(used) {
+  const pages = used.map((u) => (/ on (your (?:Home|“[^“”]*”) page)$/.exec(u) || [])[1]), n = new Set(pages).size;
+  if (pages.every(Boolean)) return n > 1 ? "On " + n + " pages" : "On " + pages[0];
+  return used.length > 1 ? "In " + used.length + " places" : hbCap(used[0]);
+}
+// Builder item 913: a photo opened from Files, with every place it is used and its buttons. The buttons stood under the
+// photo's square, which cuts off what doesn't fit, so nobody could see or press one.
+function openPhoto(m) {
+  const d = svDialog("This photo", m.alt_text || "No description yet."), cell = d.body, used = m.used_by || [];
+  cell.className = "ph-open";
+  if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = ""; cell.appendChild(img); }
+  else if (m.thumb_later) laterPhotos((l) => l.tile(cell, m, api));   // item 679: an older photo pressed before its picture came
+  cell.appendChild(el("p", "hint", used.length ? "Where it’s used:" : m.used_by ? "Not used on your site yet." : "We couldn’t check where it’s used just now."));
+  if (used.length) { const list = el("ul"); used.forEach((u) => list.appendChild(el("li", null, hbCap(u)))); cell.appendChild(list); }
+  const done = () => { d.close(); loadMedia(); scheduleChangesRefresh(); };   // saved: back to the squares, read again, so each says where it is used now
+  // Phase V (FD-N2/N3): one-tap logo + share-image assignment — no code, publish applies it
+  const row = el("div", "ph-acts"); row.style.cssText = "display:flex;gap:6px;margin-top:6px;flex-wrap:wrap";
+  const mkAssign = (field, onLabel, offLabel) => {
+    const on = S.settings && S.settings[field] === m.id;
+    const b = el("button", null, on ? onLabel + " ✓" : offLabel);
+    b.type = "button";
+    b.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid " + (on ? "var(--plum,#5b3fa0)" : "var(--line, #ddd)") + ";background:" + (on ? "var(--plum,#5b3fa0)" : "transparent") + ";color:" + (on ? "var(--fill-ink,#fff)" : "inherit") + ";cursor:pointer";
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        const body = {}; body[field] = on ? null : m.id;
+        await settingsPut(body);
+        done();
+        toast(onLabel + (on ? " taken off" : " set") + " — publish to apply");
+      } catch (err) { toast(nice(err), true); }
+    });
+    return b;
+  };
+  row.appendChild(mkAssign("logo_media_id", "Logo", "Set as logo"));
+  row.appendChild(mkAssign("cover_media_id", "Hero photo", "Set as hero image"));
+  row.appendChild(mkAssign("og_media_id", "Share image", "Use when shared"));
+  row.appendChild(mkAssign("icon_media_id", "Site icon", "Use as site icon"));   // item 158
+  // Phase O: edit the photo description (alt text) after upload — a11y/SEO
+  const ed = el("button", null, "Edit description");
+  ed.type = "button";
+  ed.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
+  ed.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".altedit")) return;
+    const inp = el("input", "altedit");
+    inp.type = "text"; inp.value = m.alt_text || ""; inp.maxLength = 300;
+    inp.setAttribute("aria-label", "Photo description");
+    inp.style.cssText = "width:100%;margin-top:6px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
+    const commit = async () => {
+      const val = inp.value.trim();
+      if (val === (m.alt_text || "") || val.length < 3) { inp.remove(); return; }
+      try {
+        await api("PUT", `/media/${m.id}`, { alt_text: val });
+        m.alt_text = val; done();
+        toast("Description updated — publish to apply");
+      } catch (err) { toast(nice(err), true); inp.remove(); }
+    };
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } if (ev.key === "Escape") { ev.preventDefault(); inp.removeEventListener("blur", commit); inp.remove(); ed.focus(); } });
+    inp.addEventListener("blur", commit);
+    cell.appendChild(inp); inp.focus(); inp.select();
+  });
+  row.appendChild(ed);
+  // AI-proposed description + tags + caption — one tap, propose-then-approve.
+  // Nothing saves until the owner accepts; the manual "Edit description" above
+  // always works, so this is calm and obviously optional.
+  const ai = el("button", null, "✦ Suggest with AI");
+  ai.type = "button";
+  ai.title = "Let AI propose a description, a few tags, and a caption — you approve or edit before anything saves";
+  ai.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--plum-line,#cfc2ee);background:color-mix(in srgb,var(--plum,#5b3fa0) 6%,transparent);color:var(--plum,#5b3fa0);cursor:pointer";
+  ai.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".aisuggest")) return;
+    const label = ai.textContent; ai.disabled = true; ai.textContent = "Looking at the photo…";
+    try {
+      const r = await api("POST", `/assets/${m.id}/suggest`, {});
+      showSuggest(cell, m, done, (r.data || {}).proposal || {});
+    } catch (err) { toast(nice(err), true); }
+    finally { ai.disabled = false; ai.textContent = label; }
+  });
+  row.appendChild(ai);
+  // Phase CP-2 (DS-5): focus point — 3×3 chooser; used wherever the site crops
+  const fp = el("button", null, "Set focus");
+  fp.type = "button";
+  fp.style.cssText = "font:inherit;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line, #ddd);background:transparent;cursor:pointer";
+  fp.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (cell.querySelector(".focalgrid")) return;
+    const g = el("div", "focalgrid");
+    g.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:3px;margin-top:6px;width:max-content";
+    [["Top left",0,0],["Top",50,0],["Top right",100,0],["Left",0,50],["Center",50,50],["Right",100,50],["Bottom left",0,100],["Bottom",50,100],["Bottom right",100,100]].forEach(([nm,x,y]) => {
+      const dot = el("button", null, "");
+      dot.type = "button"; dot.title = "Focus: " + nm; dot.setAttribute("aria-label", "Focus point: " + nm);
+      const cur = (m.focal_x === x && m.focal_y === y);
+      dot.style.cssText = "width:28px;height:22px;border-radius:5px;cursor:pointer;border:1px solid var(--line,#ccc);background:" + (cur ? "var(--plum,#5b3fa0)" : "color-mix(in srgb,var(--ink,#1b1525) 8%,transparent)");
+      dot.addEventListener("click", async () => {
+        try { await api("PUT", `/media/${m.id}`, { focal_x: x, focal_y: y }); m.focal_x = x; m.focal_y = y; done(); toast("Focus set — publish to apply"); }
+        catch (err) { toast(nice(err), true); }
+      });
+      g.appendChild(dot);
+    });
+    cell.appendChild(g);
+  });
+  row.appendChild(fp);
+  if (FL_S.loaded) row.appendChild(FL_openLink(m.id));
+  cell.appendChild(row);
+}
 // The AI proposal panel: fills editable description / tags / caption fields for the
 // owner to accept or edit. It NEVER auto-saves — accepting writes alt via /media and
 // tags+caption via /assets; dismissing throws the suggestion away.
-function showSuggest(cell, m, grid, p) {
+function showSuggest(cell, m, done, p) {
   const prev = cell.querySelector(".aisuggest"); if (prev) prev.remove();
   const panel = el("div", "aisuggest");
   panel.style.cssText = "margin-top:8px;padding:11px 12px;border:1px solid var(--plum-line,#d8cef0);background:color-mix(in srgb,var(--plum,#5b3fa0) 5%,transparent);border-radius:10px;font-size:12px";
@@ -5309,7 +5163,7 @@ function showSuggest(cell, m, grid, p) {
     const l = el("label", null, labelText); l.style.cssText = "display:block;font-size:12px;color:var(--ink-2);margin-bottom:2px";
     const i = el("input"); i.type = "text"; i.value = value || ""; i.maxLength = max;
     i.style.cssText = "width:100%;margin-bottom:8px;padding:6px 8px;font:inherit;font-size:12px;border:1px solid var(--line,#ddd);border-radius:8px";
-    panel.appendChild(l); panel.appendChild(i); return i;
+    l.appendChild(i); panel.appendChild(l); return i;
   };
   const altI = mkField("Description (alt text)", p.alt, 200);
   const tagsI = mkField("Tags", (p.tags || []).join(", "), 240);
@@ -5326,7 +5180,7 @@ function showSuggest(cell, m, grid, p) {
       m.alt_text = alt;
       const tags = tagsI.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 40);
       try { await api("PATCH", `/assets/${m.id}`, { tags, caption: capI.value.trim() }); } catch (_) { /* alt is the essential save; tags/caption best-effort */ }
-      panel.remove(); renderMediaGrid(grid, true);
+      done();
       toast("Saved — publish to apply"); scheduleChangesRefresh();
     } catch (err) { accept.disabled = false; toast(nice(err), true); }
   });
@@ -6761,7 +6615,7 @@ function hbLoadBoardExtras(view) {
   }
   if (view === "history" && !HB_ASKED.timeline) {
     HB_ASKED.timeline = true;
-    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => {});
+    api("GET", "/website-timeline").then((r) => { HB_TIMELINE = r.data || null; renderActivity(); }).catch(() => { HB_TIMELINE = false; renderActivity(); });
   }
 }
 // Item 84: the Files list's pasted menus and the Business tab's "already live elsewhere" card
@@ -7138,6 +6992,13 @@ function ueHealthBlock() {
 function renderActivity() {
   const sec = $("activitySec"), list = $("activityList"), more = $("activityMore"); if (!sec || !list) return;
   const t = HB_TIMELINE;
+  if (t === false) {   // builder item 677 (F487): its read failed. Hidden, the card read as "nothing happened"
+    const row = el("div", "hb-row act"), acts = el("div", "acts"), again = el("button", "pillbtn sm", "Try again"); again.type = "button";
+    again.onclick = () => { again.disabled = true; sec.focus({ preventScroll: true }); HB_ASKED.timeline = false; hbLoadBoardExtras("history"); };
+    acts.appendChild(again); row.append(el("div", "t", "This couldn’t load just now."), acts);
+    list.textContent = ""; list.appendChild(row); sec.hidden = false; if (more) more.hidden = true;
+    return;
+  }
   const evs = t && Array.isArray(t.groups) ? t.groups.filter((g) => g.key !== "upcoming").reduce((a, g) => a.concat(g.events || []), []) : [];
   if (!evs.length) { sec.hidden = true; return; }
   sec.hidden = false; list.innerHTML = "";
@@ -7444,7 +7305,7 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);
@@ -7986,8 +7847,11 @@ function renderRitualLive() {
   lv.appendChild(document.createTextNode("Live · " + u.replace(/^https?:\/\//, "") + " · " + new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" })));
   lv.hidden = false;
 }
-function closeRitual() { $("ritualWrap").classList.remove("on"); $("ritualWrap").classList.remove("as-card"); document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } loadToday(); }
+function closeRitual() { $("ritualWrap").classList.remove("on"); $("ritualWrap").classList.remove("as-card"); document.body.style.overflow = ""; if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; } loadToday(); if ($("view-reviews").classList.contains("on")) loadReviews(true); }
 $("btnRitualBack").addEventListener("click", closeRitual);
+// builder item 771 (F428): what's asked for is what shows. A link to the page already behind the publish card, or its name in
+// the sidebar, puts the card away too. Edit mode's card sits beside its page, and stays until another page opens.
+function ritualAway(another) { const r = $("ritualWrap"); if (r && r.classList.contains("on") && (another || !r.classList.contains("as-card"))) closeRitual(); }
 $("btnPublish").addEventListener("click", openRitual);
 async function loadRitual(toSchedule) {
   $("ritTitle").textContent = "One moment.";
@@ -9314,7 +9178,8 @@ $("btnGoToDate").addEventListener("click", () => {
   if (open) { const dt = $("verGotoDate"), t = new Date(), pad = (n) => String(n).padStart(2, "0"); dt.max = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; dt.focus(); }
 });
 $("btnGoToDateGo").addEventListener("click", () => verGoToDate($("verGotoDate").value));
-$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verGoToDate($("verGotoDate").value); } if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
+$("verGotoDate").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); e.target.focus(); verGoToDate(e.target.value); }   // leaving the box finishes a typed date (builder item 992)
+  if (e.key === "Escape") { $("verGotoBox").hidden = true; $("btnGoToDate").setAttribute("aria-expanded", "false"); $("btnGoToDate").focus(); } });
 // A restore brings back the sections, pages and menu too (item 187), so the editor works from
 // what just loaded: the page it was on if that version has it, Home if not, and no Undo steps,
 // which were all of the draft the restore set aside. A save from the copy it held, or an Undo,
@@ -9575,7 +9440,7 @@ const OPEN_PARTS = ["offerings", "faqs", "testimonials", "posts", "media", "sett
 let OPENED_LOCK;
 async function openReads(soft, tagged) {
   OPENED_LOCK = undefined;
-  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",")).catch(() => null);
+  const one = await api("GET", "/site?with=" + OPEN_PARTS.join(",") + "&thumbs=first").catch(() => null);
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
@@ -9588,7 +9453,7 @@ async function openReads(soft, tagged) {
   return Promise.all([
     parts ? Promise.resolve(one) : tagged("site", api("GET", "/site")),
     part("offerings", "/offerings"), part("faqs", "/faqs"), part("testimonials", "/testimonials"), part("posts", "/posts"),
-    part("media", "/media"), part("settings", "/settings"),
+    part("media", PHOTO_LIST), part("settings", "/settings"),
   ]);
 }
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
@@ -9618,7 +9483,7 @@ async function refreshAll() {
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
-  S.media = med.data || []; S.settings = set.data || {};
+  S.settings = set.data || {}; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
@@ -9686,7 +9551,7 @@ function seoFieldsBox(key, label, showLabel) {
   const sim = el("select");
   sim.setAttribute("aria-label", "Share picture for " + label);
   const noneOpt = el("option", null, "Your site’s usual picture"); noneOpt.value = ""; sim.appendChild(noneOpt);
-  (S.media || []).filter((m) => m.thumb).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
+  (S.media || []).filter((m) => m.thumb || m.thumb_later).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
   sim.value = cur.share_image || "";
   if (sim.value !== (cur.share_image || "")) sim.value = "";   // the stored photo is gone → fall back
   ti.setAttribute("aria-label", "Search headline for " + label); di.setAttribute("aria-label", "Search description for " + label);
@@ -10849,7 +10714,7 @@ function svNearGo(x, live) {
   if (x.key === "home") { const n = $(x.fix === "description" ? "f-seo_description" : "f-seo_title"); if (n) { n.scrollIntoView({ behavior: "smooth", block: "center" }); n.focus({ preventScroll: true }); } return; }
   pgOpenSettings({ href: x.path });   // that page's own title and description on Google, and whether Google may show it
 }
-const SV_GO_WORD = { phrases: "Pick a page", publish: "Publish", "tool:hide": "Open", health: "See it", "connect:console": "Connect", domain: "Connect", wording: "Write", pages: "Open Pages", review: "Read it", "connect:listing": "Connect", files: "Open Files", "tool:llms": "Write", follow: "Follow", monitor: "Add it" };
+const SV_GO_WORD = { phrases: "Pick a page", publish: "Publish", "tool:hide": "Open", health: "See it", "connect:console": "Connect", domain: "Connect", wording: "Write", pages: "Open Pages", review: "Read it", "connect:listing": "Connect", files: "Describe", "tool:llms": "Write", follow: "Follow", monitor: "Add it" };
 function svTodoGo(t) {
   const g = String(t.go || "");
   const toCard = (id) => { const n = $(id); if (n) { n.hidden = false; n.scrollIntoView({ behavior: "smooth", block: "center" }); } };
@@ -10858,7 +10723,7 @@ function svTodoGo(t) {
   if (g === "monitor") { location.hash = "monitor"; return; }
   if (g === "wording") { const n = $(t.key === "description" ? "f-seo_description" : "f-seo_title"); if (n) { n.scrollIntoView({ behavior: "smooth", block: "center" }); n.focus({ preventScroll: true }); } return; }
   if (g === "pages") return go("pages");
-  if (g === "files") return go("media");
+  if (g === "files") return svDescribePhotos();
   if (g === "health") return hbScrollTo("healthCard");
   if (g === "review") return toCard("svScore");
   if (g === "connect:console") return toCard("svConsoleCard");
@@ -10866,6 +10731,33 @@ function svTodoGo(t) {
   if (g === "follow") return svOpenFollow();
   if (g === "phrases") { const ph = String(t.key).replace(/^phrase:/, ""); SV_PH_PICK = { phrase: ph, key: null, title: svPhraseTitle(ph) }; renderSvPhrases(); return toCard("svPhrasesCard"); }
   if (g.startsWith("tool:")) return svOpenTool(g.slice(5));
+}
+// builder item 776: the photos on the site without a true description, drafted from the pictures and checked by a
+// person, on the screen Files opens too (photo-words.js). Its Save goes through api(), so the draft's version here
+// moves with it; then the photos and this tab are read again.
+let PHOTO_WORDS_KIT = null;
+async function svDescribePhotos() {
+  if (!PHOTO_WORDS_KIT) PHOTO_WORDS_KIT = new Promise((res) => {
+    const s = document.createElement("script"); s.src = "/photo-words.js";
+    s.onload = () => res(!!window.ddsPhotoWords); s.onerror = () => { PHOTO_WORDS_KIT = null; res(false); };
+    document.head.appendChild(s);
+  });
+  if (!await PHOTO_WORDS_KIT) { toast("That didn’t open. Check your connection and try again.", true); return; }
+  const back = () => document.querySelector('[data-task="health:accessibility.img_alt_missing"] .sv-go') || document.querySelector("#seoTasks button");
+  // api()'s words for a lost connection or sign-in promise to send it later; here it waits for another press
+  const why = (e) => (e.offline || e.dropped ? "That didn’t reach Studio OS. Check your connection and try again." : e.noSession ? "Your sign-in ran out. Sign in again, then try that again here." : nice(e));
+  window.ddsPhotoWords.open({
+    send: (method, route, body) => api(method, route, body).then((j) => ({ ok: true, status: 200, body: j }), (e) => ({ ok: false, status: e.status || (e.noSession ? 401 : 0), body: { ...e.body, message: why(e) } })),
+    button: back,
+    onSaved: async (_n, posts) => {
+      // a post's text holds its photos' words: the copy here follows, or the next edit of that post sends the old ones back
+      for (const p of posts) { const had = S.posts.find((x) => x.id === p.id); if (had) had.body_md = p.body_md; }
+      scheduleChangesRefresh();
+      await Promise.all([loadMedia(), loadSearch()]);
+      if ($("panelFilesGrid")) pfRefresh();
+      const b = back(); if (b && document.activeElement === document.body) b.focus({ preventScroll: true });   // the list was drawn again under it
+    },
+  });
 }
 /* ── item 160: what people type to find you ── */
 // The two or three phrases the business wants to be found for, each checked against every
@@ -12982,10 +12874,7 @@ function renderLeft(wrap, rows, scoped) {
   wrap.appendChild(tasks);
   if (!scoped && full) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
 }
@@ -13034,12 +12923,15 @@ function renderSetup() {
   wrap.appendChild(tasks);
   if (!scoped) {
     const hide = el("button", "quietact", "Hide this list"); hide.type = "button"; hide.style.marginTop = "8px";
-    hide.addEventListener("click", async () => {
-      SETUP_DISMISSED = true; renderTodoLine();
-      try { await api("POST", "/commerce/first-run/dismiss"); } catch (_) {}
-    });
+    hide.addEventListener("click", hideSetup);
     wrap.appendChild(hide);
   }
+}
+// Builder item 677 (F388): hidden at once, and back with a word when it couldn't be saved
+async function hideSetup() {
+  SETUP_DISMISSED = true; renderTodoLine();
+  try { await api("POST", "/commerce/first-run/dismiss"); }
+  catch (err) { SETUP_DISMISSED = false; renderTodoLine(); toast(nice(err), true); }
 }
 // The owner's own list: read whether they hid it. A client view never asks (the
 // server refuses the route under a scope) and shows the client's list as it stands.

@@ -69,7 +69,6 @@ export function readCode(read = readRepo) {
     if (!m) throw new Error(`couldn't find ${what} in ${file}`);
     return { m, at: `${file}:${lineAt(text, m.index)}`, text };
   };
-  const all = (file, re) => { const text = read(file); return [...text.matchAll(re)].map((m) => ({ m, at: `${file}:${lineAt(text, m.index)}` })); };
 
   const url = find('studio.html', /^var SUPABASE_URL = "(https:\/\/([a-z0-9]+)\.supabase\.co)";$/m, 'the sign-in service address');
   const key = find('studio.html', /^var SUPABASE_KEY = "([A-Za-z0-9._-]+)";$/m, 'the public key');
@@ -87,11 +86,9 @@ export function readCode(read = readRepo) {
     min: Math.max(...doors.map((d) => d.min)), max: Math.min(...doors.map((d) => d.max)),
     at: doors.map((d) => d.at).join(' and '), doors,
   };
-  // "Send a new code" comes back after this many seconds.
-  const waits = [...all('studio.html', /startResendCooldown\((\d+)\);/g), ...all('portal.html', /startResendCooldown\((\d+)\);/g)];
-  if (!waits.length) throw new Error("couldn't find the resend wait in studio.html or portal.html");
-  const shortest = waits.reduce((a, b) => (Number(b.m[1]) < Number(a.m[1]) ? b : a));
-  const resendWait = { secs: Number(shortest.m[1]), at: shortest.at };
+  // "Send a new code" comes back after this many seconds, or longer when the service says so (both doors ask sign-in-said.js).
+  const wait = find('sign-in-said.js', /^  var NEXT_SECS = (\d+);/m, 'the resend wait');
+  const resendWait = { secs: Number(wait.m[1]), at: wait.at };
   const pw = find('set-password.html', /if \(pw\.length < (\d+)\)/, 'the shortest password');
   const rows = find('supabase/functions/presence/lib/db.ts', /^export const DB_MAX_ROWS = (\d+);$/m, 'DB_MAX_ROWS');
   const cron = find('supabase/ops/schedule-presence-cron.sql', /cron\.schedule\('(presence-cycle)', '([^']+)'/, 'the 15-minute chore');
