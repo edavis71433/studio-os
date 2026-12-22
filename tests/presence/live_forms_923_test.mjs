@@ -36,7 +36,7 @@ globalThis.fetch = async (url, init = {}) => {
   const select = u.includes('/rest/v1/presence_snapshots?') ? new URL(u).searchParams.get('select') : '';
   return r.ok && method === 'GET' && select.includes('->') ? new Response(JSON.stringify((await r.json()).map((row) => parts(row, select))), { status: 200 }) : r;
 };
-const { handleFormSubmit } = await import('../../supabase/functions/presence/routes/commercial.ts');
+const { handleFormSubmit, handleFormAnswers } = await import('../../supabase/functions/presence/routes/commercial.ts');
 const { QUOTE_SERVICE_CHOICES } = await import('../../supabase/functions/presence/lib/forms.ts');
 const { visitorCors } = await import('../../supabase/functions/_shared/cors.ts');
 
@@ -346,6 +346,68 @@ const SAM = { form_id: 'contact', name: 'Sam', email: 'sam@visitor.example', det
     const r = await said(await post(SAM));
     db.fail.delete(table);
     ok(`the version on its way up can’t be read (${table}): the visitor is asked to try again`, r.status === 502 && r.error === 'read_failed' && !kept().length, JSON.stringify(r));
+  }
+}
+
+// ═══ 10. the owner's own list of a form's answers (builder item 979) ═══
+// "Answers" on a form looked only in the draft, so it said "That form isn't on your site any more." for a form
+// still on the live site, and for one placed with "Link". Visitors were counted on the draft's pages, too.
+{
+  const ask = async (q) => { try { return await said(await handleFormAnswers(new Request(`https://db.test/functions/v1/presence/forms/answers${q}`), { id: SID }, {})); } catch (e) { return { threw: e.name }; } };
+  const cols = (r) => (r.data?.form?.fields || []).map((f) => f.key).join();
+  const day = (n) => new Date(Date.now() - n * 86400_000).toISOString();
+  const sentIn = (more = {}) => ({ id: id(7000 + ++made), site_id: SID, spam: false, status: 'new', created_at: day(1), name: 'Sam', email: 'sam@visitor.example', phone: '', fields: { name: 'Sam', email: 'sam@visitor.example', details: 'Do you open on Sunday?', __form: 'contact', ...more } });
+  const visit = (path, who) => ({ site_id: SID, kind: 'pageview', path, ts: day(2), visitor_hash: who });
+  const go = async (w, rows = [sentIn()], visits = []) => { await world(w); db.tables.presence_form_submissions = rows; db.tables.presence_visits = visits; };
+  const GUESTS = { key: 'guests', label: 'How many guests?', type: 'number' };
+
+  await go({ versions: [version({ blocks: [withForm()] })] }, [sentIn()], [visit('/', 'a'), visit('/', 'b'), visit('/about/', 'c')]);
+  const lost = await ask('?form=contact');
+  ok('taken off the draft, a form that is still live shows its answers', lost.status === 200 && lost.data.rows.length === 1 && lost.data.rows[0].values.details === 'Do you open on Sunday?' && cols(lost) === 'name,email,details' && lost.data.form.title === 'Write to us', JSON.stringify(lost));
+  ok('…with who saw its page', JSON.stringify(lost.data?.last30) === '{"seen":2,"sent":1}', JSON.stringify(lost.data?.last30));
+
+  const LINKED = { blocks: [{ type: 'linked', ref: SAVED }], library: [{ id: SAVED, site_id: SID, kind: 'section', name: 'Our form', payload: withForm() }] };
+  await go(LINKED);
+  const link = await ask('?form=contact');
+  ok('…and so does one placed with “Link”', link.status === 200 && link.data.rows.length === 1 && cols(link) === 'name,email,details', JSON.stringify(link));
+
+  // a question changed in the draft: visitors still answer the old one
+  await go({ versions: [version({ blocks: [withForm()] })], blocks: [withForm({ title: 'Say hello', fields: [CONTACT.fields[1], GUESTS] })] });
+  const both = await ask('?form=contact');
+  ok('a question taken off in the draft keeps its answers while the live form still asks it, after the draft’s own', cols(both) === 'email,guests,name,details' && both.data.rows[0].values.name === 'Sam' && both.data.rows[0].values.details === 'Do you open on Sunday?' && both.data.form.title === 'Say hello', JSON.stringify(both));
+  await go({ versions: [version({ blocks: [withForm({ fields: [...CONTACT.fields, GUESTS] })], day: 18 }), version({ blocks: [withForm()], day: 20 })], blocks: [withForm()] });
+  ok('…and once it is published it goes, as before', cols(await ask('?form=contact')) === 'name,email,details');
+
+  // two pages with a form of one name: the asked page's questions first
+  const TWO = { blocks: [withForm()], pages: [{ slug: 'parties', title: 'Parties', blocks: [withForm({ title: 'Book a party', fields: [CONTACT.fields[1], GUESTS] })] }] };
+  await go(TWO, [sentIn(), sentIn({ guests: '12' })]);
+  const home = await ask('?form=contact'), party = await ask('?form=contact&page=parties');
+  ok('two pages with a form of one name: each opens on its own questions, and no answer is left out', cols(home) === 'name,email,details,guests' && home.data.form.title === 'Write to us' && cols(party) === 'email,guests,name,details' && party.data.form.title === 'Book a party' && party.data.rows.map((r) => r.values.guests).sort().join() === ',12', JSON.stringify([cols(home), cols(party)]));
+
+  // who saw it: the pages visitors have, not the draft's
+  await go({ versions: [version({ blocks: [withForm()] })], pages: [{ slug: 'write', title: 'Write', blocks: [withForm()] }] }, [sentIn()], [visit('/', 'a'), visit('/', 'b'), visit('/', 'c'), visit('/write/', 'd')]);
+  ok('moved to another page and not published yet, its visitors are the ones of the page it is still on', (await ask('?form=contact&page=write')).data?.last30?.seen === 3, JSON.stringify(await ask('?form=contact&page=write')));
+  await go({ versions: [version({ blocks: [] })], blocks: [withForm()] }, [], [visit('/', 'a')]);
+  ok('a form nobody has been shown yet was seen by nobody', JSON.stringify((await ask('?form=contact')).data?.last30) === '{"seen":0,"sent":0}', JSON.stringify(await ask('?form=contact')));
+  await go({ versions: [version({ pages: [{ slug: 'contact_sections', title: 'Contact', serves: 'contact', blocks: [withForm()] }] })], pages: [{ slug: 'contact_sections', title: 'Contact', serves: 'contact', blocks: [withForm()] }] }, [sentIn()], [visit('/contact/', 'a'), visit('/', 'b')]);
+  ok('a form under the Contact page’s own words is counted at that page’s address', (await ask('?form=contact&page=contact_sections')).data?.last30?.seen === 1, JSON.stringify(await ask('?form=contact&page=contact_sections')));
+  await go({ versions: [version({ pages: [{ slug: 'our-privacy', title: 'Privacy', serves: 'privacy', blocks: [withForm()] }, { slug: 'staff', title: 'Staff', serves: 'contact', access: 'password', blocks: [withForm()] }] })] }, [sentIn()], [visit('/our-privacy/', 'a'), visit('/privacy/', 'b'), visit('/staff/', 'c'), visit('/contact/', 'd')]);
+  ok('…one on a page that stands in for the privacy page, at both; one behind a password, at its own only', (await ask('?form=contact')).data?.last30?.seen === 3, JSON.stringify(await ask('?form=contact')));
+  await go({ blocks: [], pages: [{ slug: 'write', title: 'Write', blocks: [withForm()] }] }, [sentIn()], [visit('/write/', 'a'), visit('/write', 'b'), visit('/', 'c')]);
+  ok('a site with no version kept goes by its draft, as before', (await ask('?form=contact')).data?.last30?.seen === 2);
+
+  // gone is gone, and a read that fails is never "gone"
+  await go({ versions: [version({ blocks: [withForm()], day: 18 }), version({ blocks: [], day: 20 })] });
+  const gone = await ask('?form=contact');
+  ok('taken away and published, it says so, as before', gone.status === 404 && gone.message === 'That form isn’t on your site any more.', JSON.stringify(gone));
+  await go({ versions: [version({ blocks: [withForm()], site: OTHER })] });
+  ok('…and another site’s version is never read for it', (await ask('?form=contact')).status === 404);
+  for (const [what, table, w] of [['the list of publishes', 'presence_publishes', { versions: [version({ blocks: [withForm()] })] }], ['the live version', 'presence_snapshots', { versions: [version({ blocks: [withForm()] })] }], ['the draft', 'presence_settings', { blocks: [withForm()] }], ['the saved sections', 'presence_content_library', LINKED]]) {
+    await go(w);
+    db.fail.add(table);
+    const r = await ask('?form=contact');
+    ok(`${what} can’t be read: it stops and says try again, never “isn’t on your site”`, r.threw === 'ReadFailed', JSON.stringify(r));
+    db.fail.delete(table);
   }
 }
 

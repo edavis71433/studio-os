@@ -27,9 +27,8 @@ import {
   signApprovalToken, verifyApprovalToken, type ApprovalTokenPayload,
   leadFollowupResolvesOn, enquiryAckCopy,
 } from '../lib/commercial.ts';
-import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
+import { cleanNotify } from '../lib/forms.ts';   // builder item 543
 import type { FormSent } from '../lib/live_forms.ts';
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
@@ -475,31 +474,23 @@ export async function handleFormAnswers(req: Request, site: SiteRow, cors: Recor
   const formId = String(u.searchParams.get('form') || '').trim();
   const page = String(u.searchParams.get('page') || '').trim();
   if (!/^[a-z0-9_]{1,40}$/.test(formId)) return json({ error: 'bad_request', message: 'Pick a form first.' }, 400, cors);
-  const st = await svc(`presence_settings?site_id=eq.${site.id}&select=blocks,pages&limit=1`);
-  const row = Array.isArray(st.json) ? st.json[0] : null;
-  const where: Array<{ path: string; blocks: unknown }> = [{ path: '/', blocks: row?.blocks }, ...(Array.isArray(row?.pages) ? row.pages : []).map((p: any) => ({ path: `/${String(p?.slug || '')}/`, blocks: p?.blocks }))];
-  let def: FormDefinition | undefined;
-  const paths: string[] = [];
-  for (const w of where) {
-    const d = formsIn(validateBlocks(w.blocks)).find((f) => f.id === formId);
-    if (!d) continue;
-    paths.push(w.path);
-    if (!def || (page ? w.path === `/${page}/` : w.path === '/')) def = d;
-  }
-  if (!def) return json({ error: 'not_found', message: 'That form isn’t on your site any more.' }, 404, cors);
+  // builder item 979: in the draft, a section placed with "Link" too, and on the live site (lib/live_forms.ts)
+  const found = await (await import('../lib/live_forms.ts')).formAnswered(site.id, formId, page);
+  if (!found) return json({ error: 'not_found', message: 'That form isn’t on your site any more.' }, 404, cors);
+  const { def } = found;
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-  const formPaths = paths.flatMap((p) => (p === '/' ? ['/'] : [p, p.slice(0, -1)])).map((p) => p.replace(/"/g, ''));
+  const formPaths = found.pages.flatMap((p) => (p ? [`/${p}/`, `/${p}`] : ['/'])).map((p) => p.replace(/"/g, ''));
   const [ans, views] = await Promise.all([
     svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&fields->>__form=eq.${encodeURIComponent(formId)}&select=id,created_at,status,name,email,phone,fields&order=created_at.desc&limit=${FORM_ANSWERS_MAX + 1}`),
     // item 207: the people who saw the form's pages, counted in the database (the row read
     // this replaces stopped at 1,000 rows, whatever limit it asked for)
-    readVisitStats(site.id, { startMs: Date.parse(since), nowMs: Date.now(), paths: formPaths }).catch(() => null),
+    formPaths.length ? readVisitStats(site.id, { startMs: Date.parse(since), nowMs: Date.now(), paths: formPaths }).catch(() => null) : { agg: { visitors: 0 } },   // on no page visitors have
   ]);
   if (!ans.ok) return json({ error: 'read_failed', message: 'The answers couldn’t load just now. Try again in a moment.' }, 502, cors);
   const all = Array.isArray(ans.json) ? ans.json : [];
   const rows = all.slice(0, FORM_ANSWERS_MAX).map(({ fields, ...r }: any) => ({
     ...r,
-    values: Object.fromEntries(def!.fields.map((f) => [f.key, typeof fields?.[f.key] === 'string' ? fields[f.key] : ''])),
+    values: Object.fromEntries(def.fields.map((f) => [f.key, typeof fields?.[f.key] === 'string' ? fields[f.key] : ''])),
     files: filesOf(fields),
   }));
   const seen = views ? views.agg.visitors : null;

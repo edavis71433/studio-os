@@ -7,20 +7,27 @@
 // goes up, visitors can have either page in front of them, so both are asked, and what either takes
 // is taken (builder item 976). The draft is asked last: it is all a site has before its first
 // publish. A read that fails is never "no such form": it stops here (ReadFailed), and the route
-// asks the visitor to try again.
-// Loaded when a form is sent (routes/commercial.ts), not at every wake of the server.
+// asks the visitor to try again. Its owner's list of answers looks in the same two places (item 979).
+// Loaded when a form is sent or its answers are opened (routes/commercial.ts), not at every wake of the server.
 import { svc, mustRows } from './db.ts';
 import { validateBlocks } from './site_blocks.ts';
 import { linkedRefIds, resolveLinkedBlocks } from './linked_sections.ts';
 import { formsIn, validateFormValues, withServiceChoices, hasStarterServiceChoices, CALL_BACK_FORM, QUOTE_SERVICE_CHOICES, type FormDefinition, type FormValues } from './forms.ts';
 import { isHealthPractice } from './health_practice.ts';
+import { companionKind, STAND_IN_KINDS } from './page_access.ts';
 import { ABANDON_MS, HOST_GIVE_UP_MS, ageMs } from './deploy_reconcile.ts';
 
 /** What a read found; one refused, or that ran out of time, stops the look-up. */
 const rows = async (path: string, what: string): Promise<any[]> => mustRows(await svc(path).catch(() => null), what);
-/** A site's lists of sections: its home page's, then each of its own pages' (builder item 57). */
-const listsOf = (s: any): unknown[] => [s?.blocks, ...(Array.isArray(s?.pages) ? s.pages.map((p: any) => p?.blocks) : [])];
-const formIn = (lists: unknown[], id: string): FormDefinition | undefined => lists.flatMap((l) => formsIn(l)).find((f) => f.id === id);
+const pagesOf = (s: any): any[] => (Array.isArray(s?.pages) ? s.pages : []).filter(Boolean);
+/** A form of the name asked for, and where its page is: its address first ('' is Home), then the name the editor has
+ *  for it (sections under Contact's own words are drawn at /contact/), and the written page it stands in for. */
+interface FormAt { def: FormDefinition; at: string[] }
+/** The forms of one name in a version, or in the draft: its home page's, then each of its own pages' (builder item 57). */
+const formsNamed = (s: any, id: string): FormAt[] => [{ blocks: s?.blocks, slug: '' }, ...pagesOf(s)].flatMap((p: any) => {
+  const slug = String(p.slug ?? ''), at = [companionKind(p) || slug, slug, ...(!p.access && STAND_IN_KINDS.includes(p.serves) ? [p.serves] : [])];
+  return formsIn(p.blocks).filter((f) => f.id === id).map((def) => ({ def, at }));
+});
 
 /** What a form needs of the versions a visitor can have in front of them, the live one first: the newest that
  *  went live (the copy kept of it is the live site, linked sections and all) and, builder item 976, one on its
@@ -37,18 +44,19 @@ async function versionsSeen(siteId: string): Promise<any[]> {
   return ids.map((id) => kept.find((k) => k.id === id)).filter(Boolean);
 }
 
-/** The form as the draft has it. A linked section is read from the saved sections first, as a publish does. */
-async function draftForm(siteId: string, formId: string): Promise<FormDefinition | undefined> {
+/** The draft's pages, as a version has them. A linked section is read from the saved sections first, as a publish does. */
+async function theDraft(siteId: string): Promise<{ blocks: unknown; pages: any[] }> {
   const [draft] = await rows(`presence_settings?site_id=eq.${siteId}&select=blocks,pages&limit=1`, 'the draft');
-  const lists = listsOf(draft), refs = [...new Set(lists.flatMap((l) => linkedRefIds(l)))];
+  const pages = pagesOf(draft), refs = [...new Set([draft, ...pages].flatMap((p) => linkedRefIds(p?.blocks)))];
   const saved = new Map<string, unknown>();
   if (refs.length) for (const r of await rows(`presence_content_library?site_id=eq.${siteId}&id=in.(${refs.join(',')})&select=id,payload`, 'the saved sections')) saved.set(r.id, r.payload);
-  return formIn(lists.map((l) => validateBlocks(resolveLinkedBlocks(l, (id) => saved.get(id)))), formId);
+  const read = (l: unknown) => validateBlocks(resolveLinkedBlocks(l, (id) => saved.get(id)));
+  return { blocks: read(draft?.blocks), pages: pages.map((p) => ({ ...p, blocks: read(p.blocks) })) };
 }
 
 /** The form of that name on a version's pages. */
 function askedBy(v: any, formId: string): FormDefinition | undefined {
-  const own = formIn(listsOf(v), formId);
+  const own = formsNamed(v, formId)[0]?.def;
   // builder item 555: a health practice's pages carry the built-in call back form, whatever the draft holds
   if (!own) return formId === CALL_BACK_FORM.id && isHealthPractice(v?.industry) ? CALL_BACK_FORM : undefined;
   // builder item 589: a quote form's page offers the services of its own version, in their order; one
@@ -90,7 +98,7 @@ function bestRead(forms: FormDefinition[], raw: Raw, files: Files): FormSent {
 
 /** The form a visitor's message came from, and the message read by it, or null when the site has none of that name. */
 export async function formSentFrom(siteId: string, formId: string, raw: Raw, files: Files): Promise<FormSent | null> {
-  const [seen, draft] = await Promise.all([versionsSeen(siteId), draftForm(siteId, formId)]);
+  const [seen, now] = await Promise.all([versionsSeen(siteId), theDraft(siteId)]), draft = formsNamed(now, formId)[0]?.def;
   const forms = seen.map((v) => askedBy(v, formId)).filter((f): f is FormDefinition => !!f);
   if (forms.length) {
     const best = bestRead(forms, raw, files);
@@ -101,4 +109,16 @@ export async function formSentFrom(siteId: string, formId: string, raw: Raw, fil
   if (!hasStarterServiceChoices(draft)) return readBy(draft, raw, files);
   const services = await rows(`presence_offerings?site_id=eq.${siteId}&deleted_at=is.null&is_visible=is.true&select=name&order=sort_order.asc,created_at.asc&limit=200`, 'the services');
   return readBy(withServiceChoices(draft, [...services.map((o) => o?.name), ...QUOTE_SERVICE_CHOICES]), raw, files);
+}
+
+/** Builder item 979: one form, for its owner's list of its answers, or null when it's nowhere: as the page they have
+ *  open asks it, then every other question a form of that name asks, in the draft or on the live site, so no answer
+ *  visitors can still give is left out. And the pages visitors see it on; a site with no version kept goes by its draft. */
+export async function formAnswered(siteId: string, formId: string, page: string): Promise<{ def: FormDefinition; pages: string[] } | null> {
+  const [seen, now] = await Promise.all([versionsSeen(siteId), theDraft(siteId)]);
+  const mine = formsNamed(now, formId), live = seen.flatMap((v) => formsNamed(v, formId)), all = [...mine, ...live];
+  const first = all.find((f) => f.at.includes(page)) || all[0];
+  if (!first) return null;
+  const asked = [first, ...all].flatMap((f) => f.def.fields);
+  return { def: { ...first.def, fields: asked.filter((f, i) => asked.findIndex((x) => x.key === f.key) === i) }, pages: [...new Set((seen.length ? live : mine).flatMap((f) => f.at))] };
 }
