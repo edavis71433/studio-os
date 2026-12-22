@@ -164,9 +164,11 @@ call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_
 // the start, whoever read that list found it full. Now any file asked for late can be a fresh server's first, so one that
 // reaches such a list must reach the file that fills it too; routes/marketplace.ts didn't, and answered wrongly until
 // some other call had loaded it (fresh_server_761_test.mjs asks it). A new pair needs no entry here, it is found by
-// reading: at the left margin, so as the file loads, a change to a list from another file, or a call to another file's
-// function that changes something its own file keeps.
+// reading what runs as a file loads, by itself, in a loop or for a const: a change to a list from another file, or a call
+// to another file's function that changes something its own file keeps.
 const CHANGE = String.raw`(?:\.(?:set|add|push|unshift|splice|delete|clear)\(|(?:\.\w+|\[[^\]]+\])? ?(?:=(?![=>])|\+=|\?\?=|\|\|=)|\+\+)`;
+// a statement at the left margin, down to the next one; not a declaration, and not serve(async …), whose part runs later
+const RUNS = /^(?!(?:import|export|const|let|var|function|async|type|interface|class|declare|enum|abstract|\w+\(async)\b)[\w$[({].*(?:\n(?![\w$[({/]).*)*/gm;
 /** Every [the file that fills, the file that keeps, the list], from what each of `files` does as it loads. */
 function filledAtLoad(files, read) {
   const found = new Map();
@@ -174,12 +176,16 @@ function filledAtLoad(files, read) {
     const src = read(u) || '', from = new Map();   // the names this file has from others: [the name there, the file]
     for (const m of src.matchAll(/^\s*import\s+\{([^}]*)\}\s*from\s+['"](\.[^'"]+)['"]/gm)) for (const n of m[1].split(',')) { const [name, as] = n.trim().split(/\s+as\s+/); if (name && !/^type\s/.test(name)) from.set(as || name, [name, new URL(m[2], u)]); }
     const fills = (home, list) => found.set(`${u.href} ${home.href} ${list}`, [u.href, home.href, list]);
-    for (const m of src.matchAll(new RegExp(`^(\\w+)${CHANGE}`, 'gm'))) if (from.has(m[1])) fills(from.get(m[1])[1], from.get(m[1])[0]);
-    for (const m of src.matchAll(/^(?:(?:export )?(?:const|let|var) [^=\n]+= ?)?(\w+)\(/gm)) {
-      const [fn, home] = from.get(m[1]) || []; if (!fn) continue;
-      const there = read(home) || '', at = there.search(new RegExp(`^(?:export )?(?:async )?(?:function|const) ${fn}\\b`, 'm')); if (at < 0) continue;
+    const called = (name) => {
+      const [fn, home] = from.get(name) || []; if (!fn) return;
+      const there = read(home) || '', at = there.search(new RegExp(`^(?:export )?(?:async )?(?:function|const) ${fn}\\b`, 'm')); if (at < 0) return;
       const body = there.slice(at).split(/\n(?=[^\s)}])/, 1)[0];   // to the next line at the margin
       for (const k of there.matchAll(/^(?:export )?(?:const|let|var) (\w+)/gm)) if (k[1] !== fn && new RegExp(`(?<![\\w.])${k[1]}${CHANGE}`).test(body)) fills(home, k[1]);
+    };
+    for (const m of src.matchAll(/^(?:export )?(?:const|let|var) [^=\n]+= ?(?:await )?(\w+)\(/gm)) called(m[1]);
+    for (const [run] of src.matchAll(RUNS)) {
+      for (const m of run.matchAll(/(?<![\w.])\w+(?=[()])/g)) called(m[0]);
+      for (const m of run.matchAll(new RegExp(`(?<![\\w.])(\\w+)${CHANGE}`, 'g'))) if (from.has(m[1])) fills(from.get(m[1])[1], from.get(m[1])[0]);
     }
   }
   return [...found.values()];
@@ -188,11 +194,13 @@ const made = {
   'list.ts': 'const LIST = new Map();\nexport const NAMES = [];\nexport function put(x: X): void { if (LIST.has(x.key)) return; LIST.set(x.key, x); }\nexport function plain(\n  x,\n) {\n  const out = [];\n  out.push(x, LIST.size);\n  return out;\n}\n',
   'alone.ts': "import { put } from './list.ts';\nput({ key: 'one' });\n",
   'const.ts': "import { put as add } from './list.ts';\nexport const two = add({ key: 'two' });\n",
+  'loop.ts': "import { put } from './list.ts';\nfor (const key of ['a', 'b']) {\n  put({ key });\n}\n",
+  'each.ts': "import { put } from './list.ts';\nconst ALL = [{ key: 'c' }];\nALL.forEach(put);\n",
   'straight.ts': "import { NAMES } from './list.ts';\nNAMES.push('three');\n",
-  'not.ts': "import { NAMES, plain, put } from './list.ts';\nexport const four = plain(4);\nexport function later() {\n  put({ key: 'later' });\n  NAMES.push('later');\n}\n",
+  'not.ts': "import { NAMES, plain, put } from './list.ts';\nexport const four = plain(4);\nexport function later() {\n  put({ key: 'later' });\n  NAMES.push('later');\n}\nserve(async (req) => {\n  put(req);\n});\n",
 };
 const seen = filledAtLoad(Object.keys(made).map((f) => new URL(`file:///a/${f}`)), (u) => made[u.pathname.slice(3)]).map(([a, b, list]) => `${a.slice(10)} fills ${list} of ${b.slice(10)}`);
-ok('a file that fills another\'s list as it loads is seen in each of the three ways, and one that only might later isn\'t', seen.join('; ') === 'alone.ts fills LIST of list.ts; const.ts fills LIST of list.ts; straight.ts fills NAMES of list.ts', seen.join('; '));
+ok('a file that fills another\'s list as it loads is seen each way it can be written, and one that only might later isn\'t', seen.join('; ') === [...['alone', 'const', 'loop', 'each'].map((f) => `${f}.ts fills LIST of list.ts`), 'straight.ts fills NAMES of list.ts'].join('; '), seen.join('; '));
 
 const everyFile = [], loadedBy = new Map(), askedLate = new Set();   // who loads whom by itself, each file read once
 (function gather(dir) { for (const e of Deno.readDirSync(dir)) { if (e.isDirectory) gather(new URL(`${e.name}/`, dir)); else if (e.name.endsWith('.ts')) everyFile.push(new URL(e.name, dir)); } })(FN);

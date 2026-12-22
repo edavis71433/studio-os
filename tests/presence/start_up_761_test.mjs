@@ -4,7 +4,8 @@
 // call; the 15-minute job loaded every chore's file, due or not. Now a route file, a chore's file and the publish engine
 // load the first time they are asked for (lib/lazy.ts). cold_start_size_505_test.mjs holds how much; this holds the two
 // ways that could go wrong: a chore whose file can't load must not end the run (item 727's rule), and a stand-in answers
-// with a promise, which is always true, so nothing may ask one a yes-or-no question without waiting for it.
+// with a promise, which is always true and holds nothing by itself, so nothing may ask one a yes-or-no question, or put
+// what it says into an object, a list or words, without waiting for it.
 // Drives the real handleSystem on a pretend database. Fake names only.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -88,23 +89,28 @@ Deno.env.get = envGet;
   ok('a file that threw as it started stays failed, and is not started again', said.join() === 'as it started,as it started' && globalThis.started === 1, `${said} after ${globalThis.started} starts`);
 }
 
-// ── a stand-in is asked with await, returned, or handed on; never as a yes or no by itself ──
+// ── a stand-in is asked with await, returned, or handed on; never as a yes or no by itself, nor spread or written out ──
 {
   const files = []; const walk = (dir) => { for (const e of Deno.readDirSync(new URL(dir, PRESENCE))) { if (e.isDirectory) walk(`${dir}${e.name}/`); else if (e.name.endsWith('.ts')) files.push(dir + e.name); } }; walk('./');
-  const bad = []; let names = 0;
-  for (const f of files) {
-    const src = read(f); if (!/= lazyRoutes\(/.test(src)) continue;
+  // `cond ? run(site).catch(…) : …` and `have || run()` hand the promise on; a `!` or an `if (` reads it as a yes. The type
+  // check says nothing about `{ ...run(site) }`, `${run(site)}` or String(run(site)), and each comes out empty or wrong
+  const misread = (src) => {
+    const bad = []; let names = 0;
     const code = src.split('\n').map((l) => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
     for (const m of code.matchAll(/^const \{([^}]+)\} = lazyRoutes\(/gm)) for (const n of m[1].split(',').map((x) => x.trim())) {
       names++;
-      for (const u of code.matchAll(new RegExp(`(!|\\bif \\(|\\bwhile \\(|&& |\\|\\| |\\? )${n}\\(`, 'g'))) {
+      for (const u of code.matchAll(new RegExp(`(!|\\bif \\(|\\bwhile \\(|&& |\\.\\.\\.|\\$\\{|\\bString\\()${n}\\(`, 'g'))) {
         const line = code.slice(code.lastIndexOf('\n', u.index) + 1, code.indexOf('\n', u.index));
-        // `cond ? run(site).catch(…) : …` and `have || run()` hand the promise on; a `!` or an `if (` reads it as a yes
-        if (u[1] === '!' || u[1].startsWith('if') || u[1].startsWith('while') || (u[1] === '&& ' && /\bif \(/.test(line))) bad.push(`${f}: ${line.trim().slice(0, 120)}`);
+        if (u[1] !== '&& ' || /\bif \(/.test(line)) bad.push(line.trim().slice(0, 120));
       }
     }
-  }
-  ok('no late-loading stand-in is read as a yes or no without waiting for its answer', names > 300 && bad.length === 0, bad.join(' | ') || `${names} names`);
+    return { bad, names };
+  };
+  const made = (use) => misread(`const { ask, run } = lazyRoutes(() => import('./x.ts'));\n${use}\n`).bad.length;
+  ok('the rule sees each wrong way to use a late-loading stand-in, and none of the right ones', ['if (!ask(a)) return;', 'if (ask(a)) return;', 'if (a && ask(a)) return;', 'go({ a, ...ask(a) });', 'const s = `${ask(a)}`;', 'const s = String(ask(a));'].every((x) => made(x) === 1)
+    && ['if (!(await ask(a))) return;', 'if (await ask(a)) return run(a);', 'go({ a, ...await ask(a) });', 'const s = `${await ask(a)}`;', 'const p = a ? run(a).catch(() => null) : null;', 'const p = a && run(a);'].every((x) => made(x) === 0));
+  const each = files.map((f) => [f, misread(read(f))]), wrong = each.flatMap(([f, r]) => r.bad.map((l) => `${f}: ${l}`));
+  ok('no late-loading stand-in is read as a yes or no, spread or written out without waiting for its answer', each.reduce((n, [, r]) => n + r.names, 0) > 300 && wrong.length === 0, wrong.join(' | '));
   // the sign-in and plan checks reach the router through one file, for the first call that needs them: each is the very
   // function its own file has, not a stand-in, since several of them answer at once
   const gates = await import('../../supabase/functions/presence/lib/gates.ts');
