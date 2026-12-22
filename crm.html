@@ -93,6 +93,8 @@
   .dl-x:hover{background:var(--bad-soft,#fbeaea);color:var(--bad)}
   .docf-total{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);margin-top:10px;padding-top:8px;font-size:14px}
   .docf-total b{font-size:18px}
+  .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
+  .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
   @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}}
   .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
   .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
@@ -1929,7 +1931,7 @@ function renderDealTab(host){
     +sum('Proposals',0,(DEAL.proposals||[]).length?(DEAL.proposals||[]).map(p=>esc(p.title||'Proposal')+' · '+esc(propWord(p)[0].toLowerCase())).join(' · '):'None yet')
     +sum('Agreement',0,(DEAL.contracts||[]).length?(DEAL.contracts||[]).map(c=>esc(c.title||'Agreement')+' · '+esc(c.status||'draft')).join(' · '):'None yet')
     +sum('Invoices',0,inv.length?`${live.length} · ${fmtC(live.reduce((a,b)=>a+(b.amount_cents||0),0))} total${owed?' · '+fmtC(owed)+' open':''}${inv.length>live.length?' · '+(inv.length-live.length)+' voided':''}`:'None yet')
-    +(recs.length?sum('Recurring invoice',0,recs.map(s=>esc(s.title||'Invoice')+' · '+esc(fmtC(s.amount_cents))+' '+esc(everyWord(s.every))+(s.status==='paused'?' · paused':'')).join(' · ')):'')
+    +(recs.length?sum('Recurring invoice',0,recs.map(s=>esc(s.title||'Invoice')+' · '+esc(fmtC(s.amount_cents))+(s.taxed?' plus tax ':' ')+esc(everyWord(s.every))+(s.status==='paused'?' · paused':'')).join(' · ')):'')
     +`</div></section>`;
   // Sales review item 26: a repeat customer's deals as a list when there is more than one.
   const relD=(REC&&Array.isArray(REC.related_deals))?REC.related_deals:[];
@@ -2139,7 +2141,7 @@ function renderBillingTab(host){
       if(s.status==='active')acts+=act(`data-rec-skip="${esc(s.id)}"`,'Skip this one')+act(`data-rec-pause="${esc(s.id)}"`,'Pause');
       else if(s.status==='paused')acts+=act(`data-rec-resume="${esc(s.id)}"`,s.paused_reason==='not_started'?'Start':'Resume');   // sales item 279
       if(live)acts+=act(`data-rec-stop="${esc(s.id)}" data-needs="delete"`,'Stop');
-      return `<div class="rrow brow"><span class="rt"><strong>Recurring invoice</strong> · ${esc(s.title||'Invoice')} · ${esc(fmtC(s.amount_cents))} ${esc(everyWord(s.every))}<span class="s">${esc([state,count].filter(Boolean).join(' · '))}</span></span><span class="racts">${chip}${acts}</span></div>`;
+      return `<div class="rrow brow"><span class="rt"><strong>Recurring invoice</strong> · ${esc(s.title||'Invoice')} · ${esc(fmtC(s.amount_cents))}${s.taxed?' plus tax':''} ${esc(everyWord(s.every))}<span class="s">${esc([state,count].filter(Boolean).join(' · '))}</span></span><span class="racts">${chip}${acts}</span></div>`;
     }).join('');
   html+=`<section id="bRecurring"><h2>Ongoing</h2><div class="card">${ongoing||`<p class="muted" style="font-size:13.5px;margin:0">Nothing recurring. A retainer charges the same amount every month or year once they authorize it with Stripe; a recurring invoice sends them a fresh bill on a schedule that they pay themselves. Both are under More.</p>`}<div id="rform"></div></div></section>`;
   // sales item 176: costs paid for this customer (read after the tab draws; the card fills itself)
@@ -2308,7 +2310,7 @@ function billedGroupsOnDeal(){
   const c=(x)=>Math.max(0,Math.round(Number(x)||0)),rets=((DEAL&&DEAL.returns)||[]).filter(r=>r&&r.kind==='dispute'&&r.invoice_id);
   const disputed=(v,st,f)=>{const mine=rets.filter(r=>String(r.invoice_id)===String(v.id)&&r.status===st);const left=Math.max(0,c(v.amount_cents)-c(v.refunded_cents));if(mine.length)return Math.min(left,mine.reduce((a,r)=>a+c(r[f]),0));return v.dispute_status===st?left:0;};
   const ids=new Set(inv.map(v=>v.id)),grp={},order=[];
-  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,r:0,l:0,o:0};order.push(k);}g.w+=c(v.amount_cents);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');if(k===v.id){g.row=v;g.x+=c(v.late_fee_cents)+c(costOn[v.id]);}});
+  inv.forEach(v=>{const k=v.payment_for&&ids.has(v.payment_for)&&v.payment_for!==v.id?v.payment_for:v.id;let g=grp[k];if(!g){g=grp[k]={id:k,row:null,w:0,x:0,r:0,l:0,o:0};order.push(k);}g.w+=c(v.amount_cents);g.r+=c(v.refunded_cents);g.l+=disputed(v,'lost','counted_cents');g.o+=disputed(v,'open','amount_cents');if(k===v.id){g.row=v;g.x+=c(v.late_fee_cents)+c(costOn[v.id])+c(v.tax_extra_cents);}});
   return order.map(k=>{const g=grp[k],all=Math.max(0,g.w-g.x),job=Math.min(all,Math.max(0,g.w-g.r-g.l));return {id:g.id,row:g.row,whole:g.w,extra:g.x,job,back:all-job,stake:Math.min(job,g.o),refunded:g.r,lost:g.l};});
 }
 function billedOnDeal(){return billedGroupsOnDeal().reduce((a,g)=>a+g.job,0);}
@@ -2451,22 +2453,26 @@ function editForm(row,v){
   const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
   // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
   const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
-  const lines=feeLine?lines0.filter(l=>l!==feeLine):lines0;
+  const lines=ddsTax.bare(feeLine?lines0.filter(l=>l!==feeLine):lines0);
+  // builder item 839: its own rate when it has tax, else the one in Settings; a proposal's own tax line stays a line
+  const tax=ddsTax.own(lines)?0:ddsTax.rateOf(lines0)||Number(DEAL.tax_rate)||0;
   const c=DEAL.contact||REC.header||{}; const first=callName(c.name);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform editform docform" role="group" aria-labelledby="ef-h" data-for="${esc(v.id)}"><p class="pf-h" id="ef-h">Change ${esc(no)} · the number stays</p>
     <label class="docf-title">Title<input type="text" id="ef-title" maxlength="200" value="${esc(v.title||'')}"></label>
-    <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i)).join('')}</div>
+    <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i,false,tax)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
     <div class="brow2" style="margin-top:10px"><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
     ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
+    <div class="docf-tax" id="ef-tax" hidden></div>
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
     ${sent?`<label class="pf-rcpt"><input type="checkbox" id="ef-resend" checked> Send the corrected copy to ${esc(first||'them')} (same number)</label>`:''}
     <div class="bacts"><button type="button" id="ef-cancel">Cancel</button><button type="button" class="primary" id="ef-go">Save changes</button></div></div>`;
   const box=host.firstElementChild, ls=$('ef-lines');
   if(parts>0)ls.querySelectorAll('input,button').forEach(el=>{el.disabled=true;});
-  const total=()=>{$('ef-total').textContent=fmtC(docLines(ls).reduce((n,l)=>n+l.amount_cents,0)+(feeLine?fee:0));};
-  const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length));ls.lastElementChild.querySelector('.dl-l').focus();total();});
+  const total=()=>{const l=docLines(ls),x=ddsTax.on(l,tax);paintTax('ef-tax',x,tax);$('ef-total').textContent=fmtC(l.reduce((n,l)=>n+l.amount_cents,x)+(feeLine?fee:0));};
+  paintTax('ef-tax',ddsTax.on(docLines(ls),tax),tax);
+  const add=$('ef-add'); if(add)add.addEventListener('click',()=>{ls.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},ls.children.length,false,tax));ls.lastElementChild.querySelector('.dl-l').focus();total();});
   ls.addEventListener('input',total);
   ls.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x||parts>0)return;if(ls.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
   $('ef-cancel').addEventListener('click',()=>{clear();const b=row.querySelector('[data-edit-inv]');if(b)b.focus();});
@@ -2475,7 +2481,7 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,0);if(l.length>1)body.lines=l;else body.lines=null;}
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0,t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;if(l.length>1||t)body.lines=l;else body.lines=null;}
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
@@ -2527,7 +2533,7 @@ function retainerPaidNow(){const r=DEAL&&DEAL.retainer_paid;return r&&typeof r==
 const estExpired=(e)=>!!(e&&e.status==='sent'&&e.expires_at&&Date.parse(e.expires_at)<Date.now());
 function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return['Sent',''];return['Draft','warn'];}
 const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
+const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
 // itself, sales item 164: lines with words, quantity and amount, "+ another line", a due date
 // and a note) · retainer
@@ -2536,10 +2542,14 @@ const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='n
 // $100 and Change ignored Qty. A line nobody touches keeps the total it had (a price each worked back from a part
 // quantity can be a cent off), and a minus line is a quantity of 1 at a minus price.
 const dlUnit=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
-const docLine=(l,i,first)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;};
+// builder item 839: `tax` is the rate a line can be ticked for (none: no tick, as before)
+const taxTick=(l,tax)=>tax?`<label class="dl-t"><input type="checkbox" class="dl-tax"${l.taxed===true?' checked':''}><span>Tax this line (${tax}%)</span></label>`:'';
+const docLine=(l,i,first,tax)=>{const q=Number(l.qty)||1,u=l.amount_cents?dlUnit(l):0;return `<div class="dl" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="dl-l" maxlength="200" placeholder="${i?'Another line':'What this is for'}" value="${esc(l.label||'')}" aria-label="Line ${i+1}"><input type="number" class="dl-q" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="dl-a" inputmode="decimal"${first?' id="bf-amt"':''} placeholder="${l.placeholder||'0.00'}" value="${u?(u/100).toFixed(2):''}" aria-label="Price each"><button type="button" class="dl-x" aria-label="Remove line ${i+1}">×</button></div>`;};
 function docLines(host){return [...host.querySelectorAll('.dl')].map(r=>{const qty=Number(r.querySelector('.dl-q').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.dl-a').value).replace(/[^0-9.\-]/g,'')||'0')*100);
   const amount_cents=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
-  return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents};});}
+  const t=r.querySelector('.dl-tax');
+  return {label:r.querySelector('.dl-l').value.trim(),qty,unit_cents:unit,amount_cents,...(t&&t.checked?{taxed:true}:{})};});}
+function paintTax(id,cents,tax){const x=$(id);if(!x)return;x.hidden=!cents;x.innerHTML=cents?`<span>Tax (${tax}%)</span><span>${esc(fmtC(cents))}</span>`:'';}
 function billingForm(kind){
   const d=(DEAL&&DEAL.deal)||{}; const host=kind==='retainer'?$('rform'):$('bform'); if(!host)return;
   const today=recTodayYmd();   // item 65: after 5pm in Los Angeles the UTC slice refused today as a due date
@@ -2555,7 +2565,7 @@ function billingForm(kind){
     const rec=recs.length===1?recs[0]:{label:''},recC=recM||recYr,recY=!recM&&recYr>0;
     host.innerHTML=`<div class="bform"><div class="brow2"><label>Amount (USD)<input type="number" id="bf-amt" step="0.01" min="1" placeholder="500"${recC?` value="${(recC/100).toFixed(2)}"`:''}></label><label>Every<select id="bf-int"><option value="month">month</option><option value="year"${recY?' selected':''}>year</option></select></label></div>${recC?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">From the plan${recs.length>1?'s':''} they accepted${rec.label?': '+esc(String(rec.label)):''}.</p>`:''}<div class="bacts"><button type="button" id="bf-cancel">Cancel</button><button type="button" class="primary" id="bf-go">Start retainer</button></div></div>`;
   }else{
-    const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
+    const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate', tax=kind==='invoice'?Number(DEAL.tax_rate)||0:0;
     const lp=leftOfProposal();
     // sales item 242: with no proposal, what's left of a deal agreed on its value is filled in (the server can't work it out)
     const lb=!lp&&!dep&&kind==='invoice'?leftToBill():null,fill=lb&&lb.left>=50?lb:null;
@@ -2566,17 +2576,18 @@ function billingForm(kind){
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
     const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
-      <div class="docf-lines" id="bf-lines">${docLine(first,0,true)}</div>
+      <div class="docf-lines" id="bf-lines">${docLine(first,0,true,tax)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
       ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
+      <div class="docf-tax" id="bf-tax" hidden></div>
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
     host.innerHTML=html;
     const lines=$('bf-lines');
-    const total=()=>{const t=docLines(lines).reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),0);$('bf-total').textContent=fmtC(t);};
-    $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length));lines.lastElementChild.querySelector('.dl-l').focus();total();});
+    const total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);$('bf-total').textContent=fmtC(t);};
+    $('bf-add').addEventListener('click',()=>{lines.insertAdjacentHTML('beforeend',docLine({label:'',qty:1,amount_cents:0},lines.children.length,false,tax));lines.lastElementChild.querySelector('.dl-l').focus();total();});
     lines.addEventListener('input',total);
     lines.addEventListener('click',(e)=>{const x=e.target.closest('.dl-x');if(!x)return;if(lines.children.length<=1){toast('Keep at least one line.','err');return;}x.closest('.dl').remove();total();});
     total();
@@ -2615,10 +2626,13 @@ function billingForm(kind){
     const lp2=leftOfProposal();
     if(!(amount>0)&&(dep||ls.length>1||!lp2||lp2.left<50)){toast(dep?'Enter a deposit amount.':'Enter the amount to bill.','err');go.disabled=false;return;}
     // item 107 (J2): left blank with an accepted proposal, the server bills what's left of it
+    const taxed=ls.some(l=>l.taxed);
+    if(taxed&&!(amount>0)){toast('Type the amount to add tax to it.','err');go.disabled=false;return;}
     const body={purpose:dep?'deposit':'service'};
+    if(taxed)body.tax_pct=Number(DEAL.tax_rate);   // builder item 839: the rate this form showed; the server does the sum
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
-    if(ls.length>1)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
+    if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
     {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}

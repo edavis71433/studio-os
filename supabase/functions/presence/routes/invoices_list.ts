@@ -6,6 +6,7 @@
 // recorded by hand is its own paid row (payment_for = the invoice it paid toward): the page shows
 // it under that invoice and counts it as money in. The page works out its totals and month
 // picker from these rows on its own day. Up to INVOICES_MAX; past that, `partial` says so.
+import { studioTaxRate } from '../lib/tax_rate.ts';   // builder item 839
 import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -29,7 +30,9 @@ export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors:
   const [book, repeating] = await Promise.all([readInvoiceBook(site, today), readRepeating(site).catch(() => null)]);
   if (!book) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now.' }, 502, cors);
   // builder item 811: the bills that repeat (null when they couldn't be read: the page says so)
-  return json({ data: { items: book.items, today, partial: book.partial, repeating } }, 200, cors);
+  // builder item 839: the Change dialog's tick (none when no rate is set, or it couldn't be read)
+  const tax = await studioTaxRate(site.id);
+  return json({ data: { items: book.items, today, partial: book.partial, repeating, ...(tax.ok && tax.rate ? { tax_rate: tax.rate } : {}) } }, 200, cors);
 }
 
 /** Builder item 811 (the Dec 15 whole-app review): the money that repeats on the studio's deals, each recurring
@@ -37,7 +40,7 @@ export async function handleSalesInvoicesList(req: Request, site: SiteRow, cors:
  *  its deal; Invoices lists them and links there. Ended ones are left out. null when a read fails. */
 export async function readRepeating(site: SiteRow): Promise<any[] | null> {
   const [rec, ret] = await Promise.all([
-    svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status`, 'created_at'),
+    svcPages(`presence_recurring_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=in.(active,paused)&select=id,deal_id,title,amount_cents,every,next_on,status,taxed`, 'created_at'),
     svcPages(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&retainer=not.is.null&select=id,title,contact_id,converted_client_id,retainer`, 'created_at'),
   ]);
   if (!rec || !ret) return null;
@@ -60,7 +63,7 @@ export async function readRepeating(site: SiteRow): Promise<any[] | null> {
   };
   const every = (v: unknown) => (v === 'year' ? 'year' : v === 'quarter' ? 'quarter' : 'month');
   return [
-    ...rec.rows.map((r: any) => ({ kind: 'recurring', id: String(r.id), deal_id: r.deal_id || null, title: String(r.title || 'Recurring invoice'), amount_cents: Number(r.amount_cents) || 0, every: every(r.every), status: String(r.status || 'active'), next_on: r.status === 'active' ? (r.next_on || null) : null, ...who(String(r.deal_id || '')) })),
+    ...rec.rows.map((r: any) => ({ kind: 'recurring', id: String(r.id), deal_id: r.deal_id || null, title: String(r.title || 'Recurring invoice'), amount_cents: Number(r.amount_cents) || 0, ...(r.taxed === true ? { taxed: true } : {}), every: every(r.every), status: String(r.status || 'active'), next_on: r.status === 'active' ? (r.next_on || null) : null, ...who(String(r.deal_id || '')) })),
     ...live.map((d: any) => ({ kind: 'retainer', id: String(d.id), deal_id: String(d.id), title: String(d.title || 'Retainer'), amount_cents: Number(d.retainer.amount_cents) || 0, every: d.retainer.interval === 'year' ? 'year' : 'month', status: String(d.retainer.status), next_on: d.retainer.status === 'active' ? (String(d.retainer.current_period_end || '').slice(0, 10) || null) : null, ...who(String(d.id)) })),
   ];
 }

@@ -297,7 +297,7 @@ async function weekPlan(todayRaw: string | null, member: AgencyMember, principal
     // review of PR 719, S7: the reader's own to-dos, read as Home and To-dos read them (with a team, yours only)
     own && sales ? soft(import('../lib/team_owner.ts').then(async (t) => sales.loadMyTasks(own.id, principal.userId || null, await t.teamOf(principal).catch(() => null))), { all: [], partial: true, cut: false }) : Promise.resolve({ all: [], partial: false }),
     own ? read(`presence_estimates?site_id=eq.${own.id}&status=eq.sent&deleted_at=is.null&expires_at=gte.${today}&expires_at=lt.${addDays(end, 1)}&select=id,deal_id,title,subtotal_cents,expires_at,status&limit=200`) : Promise.resolve(null),
-    own ? read(`presence_recurring_invoices?site_id=eq.${own.id}&status=eq.active&deleted_at=is.null&next_on=gte.${today}&next_on=lte.${end}&select=id,deal_id,title,amount_cents,next_on,status&limit=200`) : Promise.resolve(null),
+    own ? read(`presence_recurring_invoices?site_id=eq.${own.id}&status=eq.active&deleted_at=is.null&next_on=gte.${today}&next_on=lte.${end}&select=id,deal_id,title,amount_cents,next_on,status,taxed&limit=200`) : Promise.resolve(null),
     ids.length ? read(`presence_sites?id=${IN}&select=id,client_id&limit=1000`) : Promise.resolve(null),
     // privacy-r10 (F): the clients' forms, monthly-report settings and bookings (their customers' names and times) are
     // for the roles that reach the studio's whole book (plan 2.4), as /agency/week's own rows are since PR 719

@@ -660,5 +660,16 @@
   window.ddsCallName = callName;
   window.ddsPhoneWords = phoneWords;
   window.ddsMoney = money;
+  // Builder item 839: the tax a form shows before it is saved. The server's lib/invoice_tax.ts does the sum that is
+  // billed; this is its copy, held to it by tests/presence/invoice_tax_839_test.mjs. A page never says what is taxed.
+  window.ddsTax = {
+    on: function (lines, pct) {
+      var base = (lines || []).reduce(function (n, l) { return n + (l && l.taxed === true ? Math.round(Number(l.amount_cents) || 0) : 0); }, 0);
+      return base > 0 && pct > 0 ? Math.round(base * Math.round(pct * 1000) / 100000) : 0;
+    },
+    rateOf: function (lines) { var t = (lines || []).filter(function (l) { return l && l.tax_pct > 0; })[0]; return t ? Number(t.tax_pct) : null; },
+    bare: function (lines) { return (lines || []).filter(function (l) { return l && l.tax_pct === undefined; }); },
+    own: function (lines) { return (lines || []).some(function (l) { return l && l.tax_pct === undefined && /^(?:sales\s+)?tax(?:\s*\(?\s*\d+(?:\.\d+)?\s*%\s*\)?)?$/i.test(String(l.label || '').trim()); }); }
+  };
   window.ddsDate = DATE;
 })();

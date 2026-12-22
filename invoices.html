@@ -168,6 +168,7 @@
   .ehead{font-size:12px;font-weight:600;color:var(--soft)}
   .eline input{min-height:40px;padding:6px 10px;font-size:14px}
   .eline .x{font:inherit;border:0;background:none;color:var(--soft);min-height:36px;min-width:36px;cursor:pointer;border-radius:8px}
+  .eline .el-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px;margin:0}.eline .el-t input{width:auto;min-height:0;margin:0}
   .eline .x:hover{background:var(--bad-soft);color:var(--bad)}
   #editDlg{width:min(520px,calc(100% - 32px));max-height:calc(100dvh - 32px);overflow:auto}
   @media (max-width:900px){.totals{grid-template-columns:repeat(2,1fr)}}
@@ -223,6 +224,7 @@
     <label for="editTitle">Title</label><input id="editTitle" maxlength="200" autocomplete="off">
     <div id="editLinesWrap" hidden><label>Lines</label><div class="ehead" aria-hidden="true"><span>What for</span><span>Qty</span><span>Price each</span><span></span></div><div id="editLines" class="elines"></div><button type="button" class="more" id="editAddLine">+ another line</button></div>
     <label for="editAmt">Amount</label><input id="editAmt" inputmode="decimal" autocomplete="off" aria-describedby="editAmtH">
+    <p class="muted" id="editTax" style="margin:4px 0 0" hidden></p>
     <p class="muted" id="editAmtH" style="margin:4px 0 0"></p>
     <label for="editDue">Due</label><input id="editDue" type="date" aria-describedby="editDueH">
     <p class="muted" id="editDueH" style="margin:4px 0 0">Leave it blank for “on receipt”.</p>
@@ -477,7 +479,7 @@ function repeatingHtml(){
   const shown=list.filter(r=>!q||[r.title,r.business,r.person,r.deal_title].join(' ').toLowerCase().includes(q));
   if(!shown.length)return list.length?`<div class="empty"><p>Nothing repeating matches that.</p></div>`:`<div class="empty"><h2>Nothing repeats yet</h2><p>A retainer or a recurring invoice is set up on a deal, under Billing. It shows here while it runs.</p></div>`;
   const kind=(r)=>r.kind==='retainer'?'Retainer':'Recurring invoice';
-  const how=(r)=>money(r.amount_cents)+' '+(EVERY[r.every]||EVERY.month);
+  const how=(r)=>money(r.amount_cents)+(r.taxed?' plus tax':'')+' '+(EVERY[r.every]||EVERY.month);
   const where=(r)=>r.kind==='retainer'
     ?(r.status==='active'?['st paid',r.next_on?'Next charge '+niceDay(r.next_on):'Running']:r.status==='past_due'?['st over','Payment overdue']:['st','Waiting for them to approve it'])
     :(r.status==='paused'?['st','Paused']:['st paid',r.next_on?'Next one goes '+niceDay(r.next_on):'Running']);
@@ -681,13 +683,15 @@ let EDITING=null;
 // (a price each worked back from a part quantity can be a cent off), and a minus line (a discount, "Less
 // deposit") is a quantity of 1 at a minus price.
 const unitOf=(l)=>{const q=Number(l.qty)||1,a=Number(l.amount_cents)||0;return Number.isInteger(l.unit_cents)&&Math.round(q*l.unit_cents)===a?l.unit_cents:Math.round(a/q);};
-const lineRow=(l)=>{const q=Number(l.qty)||1,u=unitOf(l);return`<div class="eline" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="el-label" maxlength="200" placeholder="What for" value="${esc(l.label||'')}" aria-label="Line"><input type="number" class="el-qty" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="el-amt" inputmode="decimal" value="${(u/100).toFixed(2)}" aria-label="Price each"><button type="button" class="x" aria-label="Remove this line">×</button></div>`;};
+const lineRow=(l)=>{const q=Number(l.qty)||1,u=unitOf(l);return`<div class="eline" data-amt="${Number(l.amount_cents)||0}" data-was="${q}|${u}"><input type="text" class="el-label" maxlength="200" placeholder="What for" value="${esc(l.label||'')}" aria-label="Line"><input type="number" class="el-qty" min="0.25" max="999" step="0.25" value="${q}" aria-label="Quantity"><input type="text" class="el-amt" inputmode="decimal" value="${(u/100).toFixed(2)}" aria-label="Price each"><button type="button" class="x" aria-label="Remove this line">×</button>${EDITING&&EDITING.tax?`<label class="el-t"><input type="checkbox" class="el-tax"${l.taxed===true?' checked':''}><span>Tax this line (${EDITING.tax}%)</span></label>`:''}</div>`;};
 function editLines(){return [...document.querySelectorAll('#editLines .eline')].map(r=>{
   const qty=Number(r.querySelector('.el-qty').value)||1,unit=Math.round(parseFloat(String(r.querySelector('.el-amt').value).replace(/[^0-9.\-]/g,'')||'0')*100);
   const amount=r.getAttribute('data-was')===qty+'|'+unit?Number(r.getAttribute('data-amt'))||0:Math.round(qty*unit);
-  return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount};
+  const t=r.querySelector('.el-tax');
+  return{label:r.querySelector('.el-label').value.trim(),qty,unit_cents:unit,amount_cents:amount,...(t&&t.checked?{taxed:true}:{})};
 });}
-function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const sum=editLines().reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),0)+feeKept();a.value=(sum/100).toFixed(2);}}
+function editSum(){const a=$('editAmt');if(!$('editLinesWrap').hidden){const ls=editLines(),x=ddsTax.on(ls,EDITING&&EDITING.tax),sum=ls.reduce((n,l)=>n+(Number.isFinite(l.amount_cents)?l.amount_cents:0),x)+feeKept();a.value=(sum/100).toFixed(2);editTaxSay(x);}}
+function editTaxSay(x){const p=$('editTax');p.hidden=!x;p.textContent=x?`Tax (${EDITING.tax}%): ${money(x)}, in the amount above.`:'';}
 // sales item 341 (review 04 opt5): the late fee's line stays out of Change. Taking it off there was three presses
 // down the wrong road (Waive is one), so it rides along as it is, and the form says where it comes off
 const feeKept=()=>EDITING&&EDITING.feeLine?Number(EDITING.feeLine.amount_cents)||0:0;
@@ -696,11 +700,14 @@ function openEdit(i,back){
   const parts=partsOf(i).reduce((a,p)=>a+(Number(p.amount_cents)||0),0);
   $('editWhat').textContent=[i.number_label,i.business||i.person,money(wholeOf(i))].filter(Boolean).join(' · ');
   $('editTitle').value=i.title||'';$('editDue').value=String(i.due_date||'').slice(0,10);$('editNote').value=i.note||'';$('editErr').hidden=true;
-  const all=Array.isArray(i.lines)&&i.lines.length>1?i.lines:null, fee=Number(i.late_fee_cents)||0;
+  // builder item 839: its own rate when it has tax, else the one in Settings; with a rate, one amount opens as one line to tick
+  const rate=ddsTax.own(i.lines)?0:ddsTax.rateOf(i.lines)||Number(DATA&&DATA.tax_rate)||0;EDITING.tax=parts>0?0:rate;EDITING.one=!(Array.isArray(i.lines)&&i.lines.length>1);
+  const all=Array.isArray(i.lines)&&i.lines.length>1?i.lines:EDITING.tax?[{label:i.title||'Invoice',qty:1,amount_cents:Number(i.amount_cents)||0}]:null, fee=Number(i.late_fee_cents)||0;
   EDITING.feeLine=all&&fee>0?all.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
-  const lines=all?(EDITING.feeLine?all.filter(l=>l!==EDITING.feeLine):all):null;
+  const lines=all?ddsTax.bare(EDITING.feeLine?all.filter(l=>l!==EDITING.feeLine):all):null;
   $('editLinesWrap').hidden=!lines||parts>0;
   $('editLines').innerHTML=lines?lines.map(lineRow).join(''):'';
+  editTaxSay(lines&&EDITING.tax?ddsTax.on(editLines(),EDITING.tax):0);
   $('editAmt').value=((Number(i.amount_cents)||0)/100).toFixed(2);
   $('editAmt').disabled=parts>0||(!!lines&&parts===0);$('editAddLine').disabled=parts>0;
   const feeSay=EDITING.feeLine&&!(parts>0)?` Its late fee of ${money(fee)} stays on it: Waive the late fee takes it off.`:'';
@@ -723,7 +730,7 @@ $('editForm').addEventListener('submit',async(e)=>{
   const body={title:$('editTitle').value.trim(),due_date:$('editDue').value||null,description:$('editNote').value.trim(),resend:!$('editResendWrap').hidden&&$('editResend').checked};
   if(!body.title)return err('Give the invoice a title.');
   if(!$('editAmt').disabled||!$('editLinesWrap').hidden){
-    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,0);}
+    if(!$('editLinesWrap').hidden){body.lines=editLines();if(body.lines.some(l=>!l.label))return err('Every line needs a few words saying what it is for.');const t=body.lines.some(l=>l.taxed),x=ddsTax.on(body.lines,EDITING.tax);if(t)body.tax_pct=EDITING.tax;if(EDITING.feeLine)body.lines=body.lines.concat([EDITING.feeLine]);body.amount_cents=body.lines.reduce((n,l)=>n+l.amount_cents,x);if(EDITING.one&&body.lines.length===1&&!t)body.lines=null;}
     else{const cents=Math.round(parseFloat(String($('editAmt').value).replace(/[^0-9.]/g,'')||'0')*100);if(!(cents>0))return err('Enter the amount.');body.amount_cents=cents;}
   }
   const go=$('editGo');go.disabled=true;

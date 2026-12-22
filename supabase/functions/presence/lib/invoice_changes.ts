@@ -14,7 +14,7 @@
 import { PAY_METHODS, type PayMethod } from './invoice_billing.ts';
 import { quarterQty } from './sales_lifecycle.ts';   // sales item 185
 import { invoiceNotSent } from './money_state.ts';   // sales item 238
-import { withTax, taxOn, taxRateOf, isTaxLine, NO_RATE } from './invoice_tax.ts';   // builder item 839
+import { withTax, taxOn, taxRate, taxRateOf, isTaxLine, NO_RATE, RATE_MOVED } from './invoice_tax.ts';   // builder item 839
 
 export interface InvoiceLineIn { label: string; qty: number; amount_cents: number; unit_cents?: number; taxed?: boolean; tax_pct?: number }   // unit_cents: the price each (sales items 234, 236); taxed, tax_pct: lib/invoice_tax.ts
 export interface InvoiceEdit { title?: string; description?: string; due_date?: string | null; amount_cents?: number; lines?: InvoiceLineIn[] | null }
@@ -94,6 +94,7 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (lines.some((l) => isTaxLine(l.label))) return { ok: false, error: 'validation', message: 'This invoice already has a tax line. Take that line off first, then tick the lines to tax.' };
     const pct = taxRateOf(inv.lines) ?? rate;
     if (!pct) return { ok: false, error: 'validation', message: NO_RATE };
+    if (b.tax_pct !== undefined && taxRate(b.tax_pct) !== pct) return { ok: false, error: 'rate_changed', message: RATE_MOVED };
     if (!taxOn(lines, pct)) return { ok: false, error: 'validation', message: 'The lines you ticked come to nothing, so there is no tax to add. Untick them.' };
     lines = withTax(lines, pct) as InvoiceLineIn[];
   }

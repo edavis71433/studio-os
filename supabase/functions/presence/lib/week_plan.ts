@@ -96,11 +96,11 @@ export function thingsFromEstimates(rows: Array<{ id: string; deal_id: string; t
   });
 }
 
-export function thingsFromRecurring(rows: Array<{ id: string; deal_id: string; title?: string | null; amount_cents?: number | null; next_on?: string | null; status?: string | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>): WeekThing[] {
+export function thingsFromRecurring(rows: Array<{ id: string; deal_id: string; title?: string | null; amount_cents?: number | null; next_on?: string | null; status?: string | null; taxed?: boolean | null }>, deals: Record<string, { site_id: string | null; client_id: string | null; title?: string }>): WeekThing[] {
   return (rows || []).filter((r) => r && r.status === 'active' && dayOf(r.next_on)).map((r) => {
     const d = deals[r.deal_id] || { site_id: null, client_id: null }, day = dayOf(r.next_on)!;
     const own = !d.site_id && !d.client_id;
-    return { key: `recurring:${r.id}`, kind: 'recurring', site_id: d.site_id, client_id: d.client_id, name: '', what: `${String(r.title || '').trim() || 'A recurring invoice'} goes out (${money(r.amount_cents)})${own && d.title ? ` · ${d.title}` : ''}`, verb: 'Check it', href: `/pipeline.html?deal=${encodeURIComponent(r.deal_id)}`, day, short: `an invoice goes out ${dow(day)}` };
+    return { key: `recurring:${r.id}`, kind: 'recurring', site_id: d.site_id, client_id: d.client_id, name: '', what: `${String(r.title || '').trim() || 'A recurring invoice'} goes out (${money(r.amount_cents)}${r.taxed === true ? ' plus tax' : ''})${own && d.title ? ` · ${d.title}` : ''}`, verb: 'Check it', href: `/pipeline.html?deal=${encodeURIComponent(r.deal_id)}`, day, short: `an invoice goes out ${dow(day)}` };
   });
 }
 

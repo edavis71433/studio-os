@@ -538,6 +538,7 @@
       '<label class="cr-l" for="cr-amt">Amount</label>' +
       '<input id="cr-amt" class="cr-in cr-money" inputmode="decimal" required placeholder="$700" aria-describedby="cr-amt-h">' +
       '<p class="cr-sub" id="cr-amt-h" hidden>The lines added up.</p>' +
+      '<div id="cr-tax"></div>' +
       '<div class="cr-fill" id="cr-fill" hidden></div>' +
       '<span class="cr-l">Due</span>' + chips('due', 'When is it due?', [['receipt', 'On receipt'], ['7', '7 days'], ['14', '14 days'], ['30', '30 days']], '14') +
       '<div id="cr-late"></div>' +
@@ -670,10 +671,28 @@
   // extra line has its own words and amount, and the amount box becomes the lines added up.
   function crLines() {
     var out = [];
-    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { out.push({ label: r.querySelector('.cr-ll').value.trim(), amount_cents: crCents(r.querySelector('.cr-la').value) }); });
+    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { if (!r.querySelector('.cr-ll')) return; var t = r.querySelector('.cr-ltax'), l = { label: r.querySelector('.cr-ll').value.trim(), amount_cents: crCents(r.querySelector('.cr-la').value) }; if (t && t.checked) l.taxed = true; out.push(l); });
     return out;
   }
+  // Builder item 839: with a tax rate in Settings, a tick for each line; none set, nothing shows. The server does the sum.
+  var TAX = 0;
+  function crTaxTick(cls, words) { return '<label class="cr-tick" style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" class="' + cls + '"><span>' + esc(words) + ' (' + TAX + '%)</span></label>'; }
+  function crTaxed() {   // every line with its amount, the ticked ones marked
+    var extra = crLines(), first = dlg.querySelector('#cr-first'), t = dlg.querySelector('.cr-tax0');
+    var one = { amount_cents: crCents(first ? first.value : (dlg.querySelector('#cr-amt') || {}).value) };
+    if (t && t.checked) one.taxed = true;
+    return [one].concat(extra);
+  }
+  function crTaxNow() { return TAX ? window.ddsTax.on(crTaxed(), TAX) : 0; }
+  function crTaxBox(rate) {
+    var box = dlg && dlg.querySelector('#cr-tax'); if (!box || !(rate > 0)) return;
+    TAX = Number(rate); box.innerHTML = crTaxTick('cr-tax0', 'Add tax');
+    [].slice.call(dlg.querySelectorAll('#cr-lines .cr-line')).forEach(function (r) { if (r.querySelector('.cr-ll')) r.insertAdjacentHTML('beforeend', crTaxTick('cr-ltax', 'Tax this line')); });
+    crTaxWords();
+  }
+  function crTaxWords() { var s = dlg.querySelector('#cr-tax .cr-tick span'); if (s) s.textContent = (dlg.querySelector('#cr-first') ? 'Tax the first line' : 'Add tax') + ' (' + TAX + '%)'; }
   function crSumLines() {
+    crTaxWords();
     var extra = crLines(); if (!extra.length) { var h0 = dlg.querySelector('#cr-amt-h'); if (h0) h0.hidden = true; var a0 = dlg.querySelector('#cr-amt'); if (a0) a0.readOnly = false; return; }
     var first = crCents(dlg.querySelector('#cr-first') ? dlg.querySelector('#cr-first').value : '');
     var sum = first + extra.reduce(function (n, l) { return n + (l.amount_cents || 0); }, 0);
@@ -683,6 +702,7 @@
   function wireInvoice(f) {
     var a = f.querySelector('#cr-amt'), w = f.querySelector('#cr-what');
     a.addEventListener('input', preview); w.addEventListener('input', preview);
+    TAX = 0; f.addEventListener('change', function (e) { if (e.target.classList.contains('cr-tax0') || e.target.classList.contains('cr-ltax')) preview(); });
     var add = f.querySelector('#cr-addline');
     if (add) add.addEventListener('click', function () {
       var host = f.querySelector('#cr-lines');
@@ -692,7 +712,7 @@
         host.querySelector('#cr-first').addEventListener('input', function () { crSumLines(); preview(); });
       }
       var n = host.querySelectorAll('.cr-line').length;
-      host.insertAdjacentHTML('beforeend', '<div class="cr-line"><label class="cr-l" for="cr-ll' + n + '">Line ' + (n + 1) + '</label><div style="display:grid;grid-template-columns:1fr 120px 36px;gap:6px;align-items:center"><input id="cr-ll' + n + '" class="cr-in cr-ll" maxlength="200" placeholder="e.g. Logo refresh"><input class="cr-in cr-money cr-la" inputmode="decimal" placeholder="$250" aria-label="Amount for line ' + (n + 1) + '"><button type="button" class="cr-change cr-rm" aria-label="Remove line ' + (n + 1) + '">×</button></div></div>');
+      host.insertAdjacentHTML('beforeend', '<div class="cr-line"><label class="cr-l" for="cr-ll' + n + '">Line ' + (n + 1) + '</label><div style="display:grid;grid-template-columns:1fr 120px 36px;gap:6px;align-items:center"><input id="cr-ll' + n + '" class="cr-in cr-ll" maxlength="200" placeholder="e.g. Logo refresh"><input class="cr-in cr-money cr-la" inputmode="decimal" placeholder="$250" aria-label="Amount for line ' + (n + 1) + '"><button type="button" class="cr-change cr-rm" aria-label="Remove line ' + (n + 1) + '">×</button></div>' + (TAX ? crTaxTick('cr-ltax', 'Tax this line') : '') + '</div>');
       var row = host.lastElementChild;
       row.querySelector('.cr-ll').focus();
       row.querySelector('.cr-la').addEventListener('input', function () { crSumLines(); preview(); });
@@ -716,6 +736,7 @@
       var st = r.ok && r.body && r.body.data;
       if (!dlg || !dlg.open || !box.isConnected) return;
       if (!st) { lateTick(box, 'the one in Settings'); return; }
+      crTaxBox(Number(st.invoice_tax_rate) || 0);
       var mode = st.late_fee_mode, val = Math.trunc(Number(st.late_fee_value)) || 0, days = Math.max(1, Math.min(90, Math.trunc(Number(st.late_fee_days)) || 7));
       if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : crMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
       else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1" style="color:inherit;text-decoration:underline">Settings</a>.</p>';
@@ -837,12 +858,13 @@
   }
   function preview() {
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
-    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value);
+    var amt = crCents((dlg.querySelector('#cr-amt') || {}).value), tax = amt && S.kind === 'invoice' ? crTaxNow() : 0;
+    amt += tax;
     var who = S.pick && S.pick.name ? S.pick.name : 'they';   // the email names the project; this names the person
     var due = crDue(S.due);
     var when = due ? new Date(due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
     box.innerHTML = '<span class="cr-pl">What ' + esc(who === 'they' ? 'they get' : who + ' gets') + '</span>' +
-      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(crMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' +
+      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(crMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' + (tax ? '<span class="cr-pl">With ' + esc(crMoney(tax)) + ' tax (' + TAX + '%)</span>' : '') +
       '<span class="cr-paybtn" aria-hidden="true">Pay ' + (amt ? esc(crMoney(amt)) : '') + '</span>';
   }
   function note() {
@@ -1033,7 +1055,13 @@
         var extra = crLines().filter(function (l) { return l.label || l.amount_cents; });
         if (extra.length) {
           var firstEl = dlg.querySelector('#cr-first');
-          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { return { label: l.label, qty: 1, amount_cents: l.amount_cents }; }));
+          b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: crCents(firstEl ? firstEl.value : '') }].concat(extra.map(function (l) { var x = { label: l.label, qty: 1, amount_cents: l.amount_cents }; if (l.taxed) x.taxed = true; return x; }));
+        }
+        var t0 = dlg.querySelector('.cr-tax0');
+        if ((t0 && t0.checked) || extra.some(function (l) { return l.taxed; })) {   // builder item 839
+          if (!b.lines) b.lines = [{ label: what || 'Invoice', qty: 1, amount_cents: amt }];
+          if (t0 && t0.checked) b.lines[0].taxed = true;
+          b.tax_pct = TAX;
         }
         if (S.force) b.force = true;
         var lf = dlg.querySelector('#cr-latefee'); if (lf) b.late_fee = lf.checked;   // builder item 811: the tick says; no tick, the route's own default

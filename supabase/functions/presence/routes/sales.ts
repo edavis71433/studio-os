@@ -1775,7 +1775,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
-    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
+    const agreedTax = rows(proposals).some((p: any) => p.status === 'accepted' && proposalTotals(p.line_items).tax_cents > 0);
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(!agreedTax && taxAdded(i.lines) ? { tax_extra_cents: taxAdded(i.lines) } : {}), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
     // dated note) + system events live in the same presence_deal_events table, so
     // they merge by EFFECTIVE time (occurred_at for a back-dated log). `events`
@@ -1821,9 +1823,11 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     const last_contacted_at = lastContactedAt(eventRows);
     // builder item 811: the studio's late fee, for the invoice form's tick (null: none set, or it couldn't be read)
     // PR 712 review S1: a read that fails is 'unread' (the form still shows the tick), never "no late fee"
-    const lateFeeRead = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days&limit=1`).then((r) => {
+    let tax_rate: number | null = null;
+    const lateFeeRead = await svc(`presence_settings?site_id=eq.${site.id}&select=late_fee_mode,late_fee_value,late_fee_days,invoice_tax_rate&limit=1`).then((r) => {
       if (!r.ok || !Array.isArray(r.json)) return 'unread' as const;
       const x = rows(r)[0] || null; const mode = String(x?.late_fee_mode || 'off');
+      tax_rate = taxRate(x?.invoice_tax_rate);   // builder item 839: the invoice form's tick (null: none set)
       return x && (mode === 'flat' || mode === 'percent') && Number(x.late_fee_value) > 0 ? { mode, value: Math.trunc(Number(x.late_fee_value)), days: Math.max(1, Math.min(90, Math.trunc(Number(x.late_fee_days)) || 7)) } : null;
     }).catch(() => 'unread' as const);
     const late_fee = lateFeeRead === 'unread' ? null : lateFeeRead;
@@ -1833,7 +1837,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 374: the retainer bills less than the plans they agreed to, and what to do about it
     const plan_short = readsOk ? planShort(proposalRows, deal.retainer, Array.isArray(recurring) ? recurring : []) : null;
     const next_job = readsOk ? await dealNextJob(site, principal, deal, { proposals: proposalRows, contracts: conRows, invoices: invoiceRows, recurring: Array.isArray(recurring) ? recurring : [], last_contacted_at, tz: studio_tz }) : null;
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, deposit_next, to_agree, plan_short, payment_plan: paymentPlanOf(rows(invoices)), studio_tz, late_fee, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, deposit_next, to_agree, plan_short, payment_plan: paymentPlanOf(rows(invoices)), studio_tz, late_fee, tax_rate, ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -2521,6 +2525,7 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   // builder item 839: the lines the studio ticked are taxed at its own rate, worked out here (lib/invoice_tax.ts). The
   // page says which rate it showed; one changed since is said before anything is saved
   const taxPct = await (async (): Promise<number | null | Response> => {
+    if (fromProposal && Array.isArray(b.lines) && b.lines.some((l: any) => l?.taxed === true)) return json({ error: 'validation', message: 'Type the amount to add tax to it. Left blank, it bills what’s left of the proposal, with the proposal’s own tax.' }, 422, cors);
     if (fromProposal || !lines?.some((l) => (l as { taxed?: boolean }).taxed)) return null;
     if (lines.some((l) => isTaxLine(l.label))) return json({ error: 'validation', message: 'One of the lines is already a tax line. Take it off, then tick the lines to tax.' }, 422, cors);
     const got = await studioTaxRate(site.id);
