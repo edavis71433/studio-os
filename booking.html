@@ -177,7 +177,7 @@
     var lab=line('label','','Day'); var inp=node('input'); inp.type='date'; inp.min=B.today; inp.max=plusDays(B.today,B.max_days_ahead||60); lab.appendChild(document.createElement('br')); lab.appendChild(inp);
     var list=line('div','',''), err=line('p','err','');
     var back=line('div','row',''); back.appendChild(btn('Back','quiet',function(){ view(); }));
-    inp.addEventListener('change',function(){ if(inp.value) times(inp.value,list,err); });
+    inp.addEventListener('change',function(){ if(inp.value>'1') times(inp.value,list,err); });   // builder item 872: not at each digit of the year (0002, 0020)
   }
   function times(day,list,err){
     list.innerHTML=''; err.textContent=''; list.appendChild(node('p','muted','Finding open times…'));

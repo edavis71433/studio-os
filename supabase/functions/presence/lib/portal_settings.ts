@@ -229,8 +229,8 @@ export async function portalOffFor(site: { id: string; client_id?: string | null
   const hit = OFF_CACHE.get(site.id);
   if (hit && Date.now() - hit.at < OFF_TTL_MS) return hit.off;
   let off: PortalPart[] = [];
+  const links = site.client_id ? await linksForCustomer(String(site.client_id)) : [];   // builder 888: outside the try, so a failed read stops and isn't remembered as "nothing is off"
   try {
-    const links = site.client_id ? await linksForCustomer(String(site.client_id)) : [];
     const studio = links[0]?.agency_site_id;
     if (studio) off = resolveOff(await readPortalSettings(String(studio)), site.id);
   } catch { off = []; }

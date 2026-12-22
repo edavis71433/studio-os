@@ -166,7 +166,7 @@ const linkOffs = () => world.stripe.filter((c) => c.method === 'POST' && /^payme
   r = await res(await S.handleSalesInvoiceVoid(site, owner, made.id, cors));
   ok('220: voiding the invoice frees its cost, and the answer says so', r.status === 200 && db.tables.presence_customer_costs[0].invoice_id === null && r.body.data.costs_freed === 1 && r.body.data.costs_freed_cents === 2000, JSON.stringify(r.body));
   ok('220: …so the cost can be changed or removed again', (await res(await CO.handleCost(req('PATCH', `/sales/costs/${COST}`, { amount_cents: 2500 }), site, owner, COST, cors))).status === 200);
-  r = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 100000, title: 'Logo refresh, again', force: true }), site, owner, DEAL, cors));
+  r = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 100000, title: 'Logo refresh, again', force: true, expect_cents: 102500 }), site, owner, DEAL, cors));
   const again = db.tables.presence_invoices.find((i) => i.title === 'Logo refresh, again');
   ok('220: …and it goes on the next invoice', r.status === 201 && again && again.amount_cents === 102500 && db.tables.presence_customer_costs[0].invoice_id === again.id, JSON.stringify(again));
   // Change dropping the cost's line frees it; renaming its line keeps it

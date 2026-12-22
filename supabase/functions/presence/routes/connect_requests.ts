@@ -12,6 +12,7 @@ import { json } from '../../_shared/http.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
+import { linksForCustomer } from '../lib/service_bridge.ts';   // builder 888
 import { pendingRequestsFor, studioNames, ownerEmails, claimPortfolioSite, releasePortfolioSite } from '../lib/connect_requests.ts';
 import { bridgeCustomerToStudio } from './sales.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -59,6 +60,8 @@ export async function handleStudioRequests(req: Request, route: string, site: Si
   // ── accept ──
   const ident = rows(await svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`))[0];
   const label = String(ident?.business_name || r.name || 'Website').slice(0, 120);
+  // builder 888: read before anything changes, so a failed read stops with nothing handed over
+  const links = await linksForCustomer(String(site.client_id));
   // 1) the studio's agency may open and work on the website — never taken from another
   let claimed: 'linked' | 'already' | null = null;
   if (r.agency_id && UUID_RE.test(String(r.agency_id))) {
@@ -70,7 +73,7 @@ export async function handleStudioRequests(req: Request, route: string, site: Si
     claimed = c;
   }
   // 2) you become the studio's customer (one studio per customer)
-  const b = await bridgeCustomerToStudio({ agencySiteId: studioSiteId, clientId: String(site.client_id), customerSiteId: site.id, label });
+  const b = await bridgeCustomerToStudio({ agencySiteId: studioSiteId, clientId: String(site.client_id), customerSiteId: site.id, label, links });
   if (!b.bridged) {
     if (claimed === 'linked') await releasePortfolioSite(String(r.agency_id), site.id);
     return b.ownedElsewhere

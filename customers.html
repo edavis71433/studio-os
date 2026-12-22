@@ -1021,7 +1021,7 @@ async function pvDelete(btn){
   let st=null;try{const r=await api('/sales/customers/'+encodeURIComponent(id));st=r.ok&&r.body&&r.body.data;}catch(_){st=null;}
   btn.disabled=false;
   if(!st){toast('We couldn’t open that just now. Please try again.',true);return;}
-  window.ddsCustomerDelete.open({request:(m,p,b)=>api(p,m,b),toast,customer:{client_id:id,name:c.name||st.business_name||'this customer',website:st.website,can_manage_sites:!!(st.offers&&st.offers.can_manage_sites)},onDeleted:(d)=>{
+  window.ddsCustomerDelete.open({request:(m,p,b)=>api(p,m,b),toast,customer:{client_id:id,name:c.name||st.business_name||'this customer',website:st.website,open_deals:st.open_deals,can_manage_sites:!!(st.offers&&st.offers.can_manage_sites)},onDeleted:(d)=>{
     closePreview();
     CUSTOMERS=CUSTOMERS.filter(x=>String(x.client_id)!==id);PICKED.delete(id);render();
     const k=KIT(),s=d&&d.site,where=s?(s.kept===false?' Their website went to the Trash.':' Their website stayed on Sites.'):'';

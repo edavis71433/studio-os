@@ -20,13 +20,15 @@
 // Studio-gated and site-scoped like every authed /sales/* route (lib/invoice_changes.ts holds
 // the pure rules). Money words come from lib/money_state.ts as before: a part refund still
 // reads Paid, a whole one Refunded.
+import { taxRateOf } from '../lib/invoice_tax.ts';   // builder item 839
+import { studioTaxRate } from '../lib/tax_rate.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mintPayLink } from '../lib/pay_link.ts';
+import { mintPayLink, sameLink } from '../lib/pay_link.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -183,7 +185,14 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   const parts = await partsPaid(site.id, id);
   if (parts === null) return json({ error: 'read_failed', message: 'We couldn’t check what was paid toward it, so nothing changed. Try again.' }, 502, cors);
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
-  const v = validateInvoiceEdit(b, inv, parts, today);
+  // builder item 839: a ticked line is taxed at the invoice's own rate, or, when it has none yet, the one in Settings
+  let rate: number | null = null;
+  if (Array.isArray(b?.lines) && b.lines.some((l: any) => l?.taxed === true) && !taxRateOf(inv.lines)) {
+    const got2 = await studioTaxRate(site.id);
+    if (!got2.ok) return json({ error: 'read_failed', message: 'We couldn’t read your tax rate, so nothing changed. Try again.' }, 502, cors);
+    rate = got2.rate;
+  }
+  const v = validateInvoiceEdit(b, inv, parts, today, rate);
   if (!v.ok) return json({ error: v.error, message: v.message }, v.error === 'not_found' ? 404 : v.error === 'validation' ? 422 : 409, cors);
   if (!v.changes.length) return json({ data: inv, changed: false, changes: [] }, 200, cors);
   const amountChanges = 'amount_cents' in v.patch;
@@ -198,7 +207,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // replace. A draft nobody sent has none, so its count stays as it is: raising it made the draft read
   // as sent, and the reminder sweep's net then made it a live pay link.
   if (amountChanges && (inv.stripe_url || inv.first_sent_at)) Object.assign(patch, { stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1 });
-  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
+  const guard = `presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&deleted_at=is.null${amountChanges ? `&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}${sameLink(inv)}` : ''}&select=${got.old ? INV_COLS_OLD : got.fresh ? INV_COLS_0297 : INV_COLS}`;
   const up = await svc(guard, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok) return missingInsertColumns(up.json, up.text, ['lines', 'link_gen', 'send_on_due']).length ? unavailable(cors, 'Changing an invoice') : json({ error: 'conflict', message: 'Couldn’t change it just now. Nothing changed. Try again.' }, 409, cors);
   let updated = rows(up)[0] || null;
@@ -366,7 +375,7 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
     if (!gone && /^late fee\b/i.test(String(l.label || '').trim()) && Math.round(Number(l.amount_cents) || 0) === feeCents) { gone = true; return false; }
     return true;
   });
-  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}) })) : null;   // sales item 236: a price each stays
+  return left.length > 1 ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
@@ -385,7 +394,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   if (now < 50) return json({ error: 'only_fee', message: 'All that is left to pay on this invoice is the late fee. To take it off, void the invoice: what was paid toward it stays paid.' }, 409, cors);
   const hadLink = !!inv.stripe_url;
   const at = nowIso();
-  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null&select=${INV_COLS_0297}`,
+  const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS_0297}`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
   let updated = up.ok ? (rows(up)[0] || null) : null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed just now (it may have been paid). Nothing changed. Reload and take another look.' }, 409, cors);

@@ -90,3 +90,24 @@ test.describe('This month (sales item 261)', () => {
     await expect(page.getByRole('heading', { name: 'No retainer clients yet.' })).toBeVisible();
   });
 });
+
+// Builder item 735 (review F495): at 4:30 PM on a month's last day in Burbank it is already the next month in London. The
+// page asks for, shows and saves the month its reader is in, so that evening's work goes under December, not January.
+test.describe('Monthly care on a month’s last evening (builder item 735)', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('4:30 PM on Dec 31 in Burbank: the board is December’s, and so is what is saved', async ({ page }) => {
+    let saved: unknown = null;
+    const asked: string[] = [];
+    await pinClock(page, '2027-01-01T00:30:00Z');
+    await installApp(page, { api: {} });
+    await page.route('**/functions/v1/presence/sales/care?**', (route: Route) => { asked.push(new URL(route.request().url()).searchParams.get('month') || ''); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(BOARD(null)) }); });
+    await page.route(`**/functions/v1/presence/sales/care/${D1}`, (route: Route) => { saved = route.request().postDataJSON(); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { portal: true } }) }); });
+    await page.goto('/care.html');
+    await expect(page.locator('#monthWords')).toHaveText('December 2026');
+    const bakery = page.getByRole('region', { name: 'Corner Bakery' });
+    await bakery.getByLabel('What I did').fill('Updated the hours.');
+    await bakery.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => saved).toEqual({ month: '2026-12', what_i_did: 'Updated the hours.' });
+    expect(asked).toEqual(['2026-12']);
+  });
+});
