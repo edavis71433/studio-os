@@ -876,7 +876,7 @@ function calHtml(list){
 // customer-name column (so "salon" finds Beta Salon's project).
 function visRows(){
   const q=Q.trim().toLowerCase();
-  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||((p.name||'')+' '+customerName(p)).toLowerCase().includes(q)));
+  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||ddsFinds((p.name||'')+' '+customerName(p),q)));
 }
 function renderRoster(){
   const list=visRows();

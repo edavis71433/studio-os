@@ -1020,7 +1020,7 @@ async function openTemplates(){
   const d=tplDialog('tplDlg');
   d.onclose=()=>{const b=$('tplOpen');if(b)b.focus();};
   let q='';
-  const rows=()=>TPL.list.filter(t=>!q||[t.name,t.subject,t.preview,t.from_name].join(' ').toLowerCase().includes(q));
+  const rows=()=>TPL.list.filter(t=>!q||ddsFinds([t.name,t.subject,t.preview,t.from_name].join(' '),q));
   const listHtml=()=>{
     if(!TPL.list.length)return `<div class="tpl-empty"><span class="ei" aria-hidden="true">${IC.bookmark}</span><b>No templates yet</b><p>Write an update you like, then press Save as a template. It shows here on every client’s Send an update.</p></div>`;
     const r=rows();

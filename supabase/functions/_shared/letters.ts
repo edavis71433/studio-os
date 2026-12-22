@@ -21,6 +21,23 @@ export function bareLetters(s: unknown): string {
   return plainLetters(String(s ?? '').replace(/[‘’ʼ`´]/g, "'")).toLowerCase().replace(/[\u055b\u055c\u055e]/g, '');
 }
 
+let signs: Record<string, string> | null = null;
+/** A name asked of the database with or without its accents, on either side ("jose" and José): a pattern for its `imatch`,
+ *  between quotes for an or=(…). '' when nothing typed is from a to z: then the letters as typed are all there is. The
+ *  first 18 letters are asked for, so an address never gets too long. Made on the first search (sales item 413). Pure. */
+export function letterPattern(typed: unknown): string {
+  if (!signs) {
+    signs = {};   // each letter's signs, a run of them as its two ends: a → "À-Åà-åĀ-ą…"
+    for (let i = 0xc0; i < 0x1f00; i++) {
+      if (i === 0x250) i = 0x1e00;
+      const c = String.fromCharCode(i), b = bareLetters(c), s = signs[b] || '';
+      if (/^[a-z]{1,2}$/.test(b)) signs[b] = s && s.charCodeAt(s.length - 1) === i - 1 ? (s[s.length - 2] === '-' ? s.slice(0, -1) : s + '-') + c : s + c;
+    }
+  }
+  const at = signs, q = bareLetters(typed).slice(0, 18), one = (c: string) => at[c] ? `[${c}${at[c]}][\u0300-\u036f]*` : /[\p{L}\p{N} ]/u.test(c) ? c : '.';
+  return /[a-z]/.test(q) ? '"' + q.replace(/ss|ae|oe|th|ij|dz|lj|nj|[^]/gu, (c) => c[1] && at[c] ? `(${one(c[0])}${one(c[1])}|[${at[c]}])` : one(c)) + '"' : '';
+}
+
 /** An address made of a name: "Niños y piñatas" gives "ninos-y-pinatas", at most `max` long. '' when the name
  *  has letters and none of them is from a to z ("Մեր մասին 2026"): whoever asks says what to do then. Pure. */
 export function addressOf(name: unknown, max = 40): string {

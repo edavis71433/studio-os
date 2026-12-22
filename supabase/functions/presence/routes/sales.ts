@@ -81,6 +81,7 @@ import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
 import { contactMoreFrom, cleanTag, CONTACT_MORE_COLS } from '../lib/contact_fields.ts';   // item 89: address, job title, second phone, tags
+import { letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { phoneDigits } from '../lib/record_search.ts';   // sales item 192: a phone number by its digits in the Contacts box
 import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales item 211: Good to know about them
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
@@ -565,7 +566,8 @@ export function contactSearchFilter(q: string): string {
   const like = `ilike.*${encodeURIComponent(q)}*`;
   const tag = cleanTag(q), digits = phoneDigits(q);
   const run = digits ? encodeURIComponent(digits.split('').join('[^0-9]*')) : '';
-  return `&or=(name.${like},email.${like},company.${like},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
+  const near = encodeURIComponent(letterPattern(q));   // sales item 413: José, for "jose"
+  return `&or=(name.${like},email.${like},company.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
 }
 /** Builder item 503: the page size a picker's read (fields=pick: ids and names only) may ask for. */
 export const PICK_PAGE = 1000;
@@ -1501,13 +1503,14 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // sales item 188: people=1 (Pipeline's search box) finds a deal by its person's name, email or
     // company too, the way the page's own filter matches what is loaded. Removed people count: their deals are still theirs.
     let who = '';
+    // sales item 413: "jose" finds José's deals, and "cafe luna" the deal called Café Luna
+    const like = encodeURIComponent(`*${q}*`), near = mine ? '' : encodeURIComponent(letterPattern(q)), titled = `title.ilike.${like}${near ? `,title.imatch.${near}` : ''}`;
     if (q && u.searchParams.get('people') === '1' && !mine) {
-      const like = encodeURIComponent(`*${q}*`);
-      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like})&select=id&limit=200`).catch(() => null);
+      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''})&select=id&limit=200`).catch(() => null);
       const ids = (found ? rows(found) : []).map((c: any) => String(c.id)).filter((x: string) => UUID_RE.test(x));
-      if (ids.length) who = `&or=(title.ilike.${like},contact_id.in.(${ids.join(',')}))`;
+      if (ids.length) who = `&or=(${ids.length > 100 ? `title.ilike.${like}` : titled},contact_id.in.(${ids.join(',')}))`;   // an address has only so much room
     }
-    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
+    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? near ? `&or=(${titled})` : `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
     // id breaks ties in the order, so offset pages never repeat or skip a deal (item 66's rule for contacts)
     const order = 'updated_at.desc,id.desc';
     // item 105: found_via (APPLY-0143) rides along for the list's "Where they came from" chart, then the same read without it.

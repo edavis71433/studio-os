@@ -1190,7 +1190,7 @@ const FILTERS={
   drops:{label:'Dropped this month',test:(s)=>dropOf(s)<0},   // items 129 and 180
 };
 const countOf=(k)=>scopedSites().filter(FILTERS[k].test).length;   // item 176: the counts are the folder's
-const matches=(s)=>{if(!inFolder(s)||(TAG&&!(s.tags||[]).includes(TAG)))return false;if(!FILTERS[FILTER].test(s))return false;const q=Q.trim().toLowerCase();if(!q)return true;return [s.name,s.domain,hostOf(s.address),(s.tags||[]).join(' '),(s.team||[]).map(t=>t.who).join(' ')].some(x=>String(x||'').toLowerCase().includes(q));};
+const matches=(s)=>{if(!inFolder(s)||(TAG&&!(s.tags||[]).includes(TAG)))return false;if(!FILTERS[FILTER].test(s))return false;const q=Q.trim().toLowerCase();if(!q)return true;return [s.name,s.domain,hostOf(s.address),(s.tags||[]).join(' '),(s.team||[]).map(t=>t.who).join(' ')].some(x=>ddsFinds(x,q));};
 // the server's order (pinned in pin order, then last opened, then name), or a column's
 function ordered(){
   const list=SITES.slice();

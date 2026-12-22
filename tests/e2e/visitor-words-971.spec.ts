@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
+import { pinClock } from './helpers/clock';
 import { postListBody, POST_CSS } from '../../supabase/functions/presence/lib/post_render';
 import { SEARCH_CSS } from '../../supabase/functions/presence/lib/search_css';
 import { searchPageBody, searchClientScript, searchIndexJson } from '../../supabase/functions/presence/lib/search_index';
@@ -8,6 +9,8 @@ import { searchPageBody, searchClientScript, searchIndexJson } from '../../supab
 // them and split at every space. The page is drawn by the renderer's own parts, served at a made-up
 // address, and nothing else is there to help it: no other file, no server.
 // Builder item 973, on the same site: its search finds a word typed with or without its accents.
+
+test.beforeEach(async ({ page }) => { await pinClock(page); });
 
 type Post = { title: string; tags: string[] };
 const POSTS: Post[] = [

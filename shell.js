@@ -1159,7 +1159,7 @@
             var q = pick.querySelector('input'), ul = pick.querySelector('ul');
             var draw = function () {
               var t = q.value.trim().toLowerCase();
-              var shown = all.filter(function (a) { return !t || String(a.name || '').toLowerCase().indexOf(t) >= 0; }).slice(0, 40);
+              var shown = all.filter(function (a) { return !t || window.ddsFinds(a.name, t); }).slice(0, 40);
               ul.innerHTML = shown.length ? shown.map(function (a) { return '<li><button type="button" data-pickfile="' + esc3(a.id) + '">' + esc3(a.name || 'A file') + (kb(a.bytes) ? ' · ' + kb(a.bytes) : '') + '</button></li>'; }).join('') : '<li class="dm-say">Nothing by that name.</li>';
               Array.prototype.forEach.call(ul.querySelectorAll('[data-pickfile]'), function (b) { b.onclick = function () { var a = all.filter(function (x) { return x.id === b.getAttribute('data-pickfile'); })[0]; if (a) addFile({ media_id: a.id, name: a.name || 'A file', bytes: a.bytes }); pick.hidden = true; form.querySelector('[data-att="files"]').focus(); }; });
             };
@@ -1835,7 +1835,7 @@
   function paintBizRows(pop, query) {
     var box = pop.querySelector('#dds-biz-list'); if (!box) return;
     var q = String(query || '').trim().toLowerCase();
-    var rows = (CTX.businesses || []).filter(function (b) { return !q || String(b.name || '').toLowerCase().indexOf(q) >= 0; });
+    var rows = (CTX.businesses || []).filter(function (b) { return !q || window.ddsFinds(b.name, q); });
     if (!rows.length) { box.innerHTML = '<div class="muted">No business matches that.</div>'; return; }
     box.innerHTML = rows.map(function (b) {
       // builder item 201: each row is a link inside a list item, so it is read as a link
@@ -1927,7 +1927,7 @@
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
       if (!q) return true;
-      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; });
+      return [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return window.ddsFinds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No site matches that.' : 'No client sites yet.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -2007,7 +2007,7 @@
     var q = String(query || '').trim().toLowerCase();
     var host = function (u) { return String(u || '').replace(/^https?:\/\//, '').replace(/\/.*$/, ''); };
     var rows = (SWITCH_ROWS || []).filter(function (x) {
-      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; });
+      return !q || [x.name, x.domain, host(x.address), (x.tags || []).join(' ')].some(function (v) { return window.ddsFinds(v, q); });
     });
     if (!rows.length) { list.innerHTML = '<div class="muted">' + (SWITCH_ROWS && SWITCH_ROWS.length ? 'No client matches that.' : 'No client sites yet. + New site makes the first.') + '</div>'; return; }
     list.innerHTML = rows.map(function (x) {
@@ -2294,7 +2294,8 @@
     // the typed words in bold (escaped first); a phone typed as digits marks its digits in a written number
     var t = String(text == null ? '' : text), qq = String(q || '').trim();
     if (!qq) return esc(t);
-    var at = t.toLowerCase().indexOf(qq.toLowerCase());
+    var at = t.toLowerCase().indexOf(qq.toLowerCase()), bare = window.ddsBare(t);
+    if (at < 0 && bare.length === t.length) at = bare.indexOf(window.ddsBare(qq));   // sales item 413: José, for "jose"
     if (at >= 0) return esc(t.slice(0, at)) + '<b>' + esc(t.slice(at, at + qq.length)) + '</b>' + esc(t.slice(at + qq.length));
     var d = qq.replace(/\D/g, '');
     if (d.length >= 4 && /^[\d\s().+\-]+$/.test(qq)) {

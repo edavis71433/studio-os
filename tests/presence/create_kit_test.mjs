@@ -33,6 +33,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
 const create = read('create.js');
 const a = create.indexOf('/* create-pure:start'), b = create.indexOf('/* create-pure:end */');
 ok('create.js has its pure block', a > 0 && b > a);
+globalThis.window = globalThis; await import('../../shell-kit.js');   // ddsFinds, which every search box asks (sales item 413)
 const K = new Function(create.slice(a, b) + '\nreturn { crDue, crCents, crMoney, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
 
 // ── dates from the chips, in the studio's own calendar ──

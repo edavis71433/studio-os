@@ -6125,7 +6125,7 @@ function pcFilter() {
   [["pcMenu", null], ["pcOff", "pcOffH"]].forEach(([id, h]) => {
     const host = $(id); if (!host) return;
     let here = 0;
-    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || r.querySelector(".pp-name").textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; if (hit) here++; });
+    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || window.ddsFinds(r.querySelector(".pp-name").textContent, q); r.hidden = !hit; if (hit) here++; });
     const empty = host.querySelector(".pc-empty"); if (empty) empty.hidden = !!q;
     if (h && $(h)) { $(h).hidden = !!q && !here; host.hidden = !!q && !here; }
     shown += here;

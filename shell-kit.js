@@ -677,6 +677,11 @@
   }
   window.ddsPlain = plain;
   window.ddsBare = bare;
+  // Every list's search box (sales item 413): does this row's text hold what was typed, with or without its accents?
+  window.ddsFinds = function (text, typed) {
+    var t = String(text == null ? '' : text), q = String(typed == null ? '' : typed).trim();
+    return t.toLowerCase().indexOf(q.toLowerCase()) >= 0 || (/[^\x00-\x7f]/.test(t + q) && bare(t).indexOf(bare(q).trim()) >= 0);
+  };
   window.ddsAddress = address;
   // ── A picked file's words, whatever program saved it (sales item 420) ─────────
   //   ddsFileText(file) → Promise<{ text, older }>, or null inside it for a photo or anything else that isn't words
