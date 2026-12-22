@@ -86,8 +86,8 @@ async function readAll(path: string): Promise<Read> {
 
 // item 47: before APPLY-0145 the estimates and recurring tables don't exist yet,
 // which means "none yet" — not "couldn't be read just now"
-async function readNew(path: string): Promise<Read> {
-  const r = await readPages(`${path}&deleted_at=is.null`);
+async function readNew(path: string, marksDeleted = true): Promise<Read> {   // false: a table whose rows are deleted for good, with no such column
+  const r = await readPages(marksDeleted ? `${path}&deleted_at=is.null` : path);
   if ('rows' in r) return r;
   return r.failed && tableMissing(r.failed) ? { rows: [], cut: false } : null;
 }
@@ -233,7 +233,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readAll(`presence_project_messages?site_id=eq.${id}&select=*`),
     readAll(`presence_support_messages?site_id=eq.${id}&select=*`),
     readNew(`presence_customer_costs?site_id=eq.${id}&select=*`),   // sales item 233 (APPLY-0250; before it, none yet)
-    readNew(`presence_customer_time?site_id=eq.${id}&select=*`),   // sales item 199 (APPLY-0675; before it, none yet)
+    readNew(`presence_customer_time?site_id=eq.${id}&select=*`, false),   // sales item 199 (APPLY-0675; before it, none yet)
   ]);
   const labels = await labelsP;
   const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs, times] = reads.map((r) => (r ? r.rows : null));

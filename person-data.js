@@ -27,6 +27,7 @@
       '.erasedlg .danger{background:var(--card);border:1px solid var(--bad);color:var(--bad);font-weight:600}' +
       '.erasedlg fieldset{border:0;margin:0;padding:0;display:grid;gap:4px}.erasedlg legend{padding:0;font-size:13px;color:var(--soft);margin-top:8px}' +
       '.erasedlg .tick{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:0;min-height:44px;padding:4px 0;font-size:14px;overflow-wrap:anywhere}.erasedlg .tick input{width:20px;height:20px;margin:2px 0 0;flex:0 0 auto}' +
+      '.erasedlg .said{max-height:180px;overflow:auto;overscroll-behavior:contain}' +
       '.erasedlg .hint{margin:0;font-size:13px;color:var(--soft)}';
     document.head.appendChild(st);
   }
@@ -43,7 +44,8 @@
       var a = document.createElement('a'); a.href = url; a.download = m ? m[1] : 'what-we-keep.zip';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
       var left = parseInt(r.headers.get('x-dds-maybe-notes') || '0', 10) || 0;   // sales item 199
-      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.' + (left ? ' ' + (left === 1 ? '1 note on time logged may be about them and isn’t in it.' : left + ' notes on time logged may be about them and aren’t in it.') + ' Erase this person lists ' + (left === 1 ? 'it' : 'them') + ' before anything goes.' : ''));
+      var held = parseInt(r.headers.get('x-dds-left-notes') || '0', 10) || 0;   // the ones whoever downloads may not read
+      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.' + (held ? ' ' + (held === 1 ? '1 note on time logged was left out: only the studio’s team can read it.' : held + ' notes on time logged were left out: only the studio’s team can read them.') : '') + (left ? ' ' + (left === 1 ? '1 note on time logged may be about them and isn’t in it.' : left + ' notes on time logged may be about them and aren’t in it.') + ' Erase this person lists ' + (left === 1 ? 'it' : 'them') + ' before anything goes.' : ''));
       return true;
     } catch (_) { toast('The download didn’t start. Try again in a moment.', true); return false; }
     finally { if (b && b.isConnected) { b.disabled = false; b.textContent = was; } }
@@ -54,6 +56,8 @@
     css();
     var byEmail = p.confirm_with === 'email';
     var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [], tn = Array.isArray(maybe.time) ? maybe.time : [];
+    // the second read of sales item 199: the words of every note that goes by itself, so nobody wipes one unseen
+    var words = Array.isArray(p.going_notes) ? p.going_notes : [], noteLine = function (n) { return esc([dayWords(n.day), n.customer].filter(Boolean).join(', ')) + ': “' + esc(n.note) + '”'; };
     var pick = Array.isArray(p.choose) ? p.choose : [];
     var old = document.getElementById('eraseDlg'); if (old) old.remove();
     var dlg = document.createElement('dialog'); dlg.id = 'eraseDlg'; dlg.className = 'erasedlg'; dlg.setAttribute('aria-labelledby', 'eraseH');
@@ -62,11 +66,12 @@
       gr.map(function (g) { return '<label class="tick"><input type="checkbox" value="g:' + esc(g.id) + '"><span>Google review copy by ' + esc(g.reviewer) + ': “' + esc(g.comment) + '”. The review itself stays on Google</span></label>'; }).join('') + '</fieldset>' : '';
     // sales item 199: a note on time logged that only has their surname, say
     if (tn.length) ticks += '<fieldset><legend>Notes on time logged that may be about them. Tick the ones that are, and the words go. The time stays</legend>' +
-      tn.map(function (n) { return '<label class="tick"><input type="checkbox" value="n:' + esc(n.id) + '"><span>' + esc([dayWords(n.day), n.customer].filter(Boolean).join(', ')) + ': “' + esc(n.note) + '”</span></label>'; }).join('') + '</fieldset>';
+      tn.map(function (n) { return '<label class="tick"><input type="checkbox" value="n:' + esc(n.id) + '"><span>' + noteLine(n) + '</span></label>'; }).join('') + '</fieldset>';
     if (pick.length) ticks += '<fieldset><legend>' + esc(p.chooseLegend || 'Tick who goes') + '</legend>' + pick.map(function (c) { return '<label class="tick"><input type="checkbox" value="' + esc(c.value) + '"' + (c.checked ? ' checked' : '') + '><span>' + esc(c.label) + '</span></label>'; }).join('') + '</fieldset>';
     dlg.innerHTML = '<form method="dialog" id="eraseForm" novalidate><h2 id="eraseH">' + esc(p.title || ('Erase ' + p.name + ' for good?')) + '</h2>' +
       '<p class="muted">This can’t be undone. It doesn’t go to Recently deleted.</p>' +
       ((p.goes || []).length ? '<h3>Goes for good</h3><ul>' + p.goes.map(function (g) { return '<li>' + esc(g) + '</li>'; }).join('') + '</ul>' : '') +
+      (words.length ? '<h3>The words that go</h3><ul class="said" tabindex="0" aria-label="Notes on time logged that go">' + words.map(function (n) { return '<li>' + noteLine(n) + '</li>'; }).join('') + '</ul>' : '') +
       ((p.kept || []).length ? '<h3>Stays</h3><ul>' + p.kept.map(function (k) { return '<li>' + esc(k) + '</li>'; }).join('') + '</ul>' : '') + ticks +
       '<label for="eraseIn">' + (byEmail ? 'Type their email address to confirm' : 'Type the word erase to confirm') + '</label>' +
       '<input id="eraseIn" autocomplete="off" spellcheck="false" ' + (byEmail ? 'type="email" inputmode="email"' : 'type="text"') + ' aria-describedby="eraseMsg">' +

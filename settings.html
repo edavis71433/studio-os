@@ -1048,12 +1048,15 @@ async function lookPerson(e) {
   // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
   const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
     .map((g) => String(g).replace(/^Also (.+?)(, already deleted)?$/, (_, who, gone) => (who === 'A record with no name' ? 'Another record, with no name' : 'Another record: ' + who) + (gone ? ', in Recently deleted' : '')));
-  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here, only what they sent or were sent'}</p>
-    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-    <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
+  // sales item 199: notes on time logged that may be about them: how many, and who can read them. With nothing surely theirs there is nothing to download, and only the studio's team has something to tick
+  const sure = (d.goes || []).length > 0, mayN = Number(d.time_maybe) || 0, one = mayN === 1;
+  const mayLine = mayN ? `${mayN} ${one ? 'note' : 'notes'} on time logged may be about them. ${d.time_words === false ? `Only the studio’s team can read ${one ? 'it' : 'them'}.` : `Erase this person shows ${one ? 'it' : 'them'} to tick.`}` : '';
+  found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here' + (sure ? ', only what they sent or were sent' : '')}</p>
+    ${sure ? `<p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>` : ''}${mayLine ? `<p class="hint" style="margin:8px 0 0">${mayLine}</p>` : ''}${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <div class="pdacts">${sure ? '<button class="btn sm" type="button" id="pdCopy">Download what we keep</button>' : ''}${sure || d.time_words !== false ? '<button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button>' : ''}</div>`;
   found.hidden = false;
-  $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
-  $('pdErase').addEventListener('click', async () => {
+  if ($('pdCopy')) $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
+  if ($('pdErase')) $('pdErase').addEventListener('click', async () => {
     if (!(await personKit())) { toast('That couldn’t open just now. Nothing was erased.', true); return; }
     ddsPersonData.erase({ find: { path: '/people/find', body: { email: PD_EMAIL } }, post: '/people/erase', body: { email: PD_EMAIL }, scope: SCOPE, who: d.name, button: $('pdErase'),
       done: () => { $('pdFound').hidden = true; $('pdFound').innerHTML = ''; $('pdEmail').value = ''; $('pdEmail').focus(); loadErasures(); } });

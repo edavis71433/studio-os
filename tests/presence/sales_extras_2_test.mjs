@@ -8,7 +8,7 @@ const CUST = '44444444-4444-4444-8444-444444444444', PROJ = '55555555-5555-4555-
 const C1 = 'c0000000-0000-4000-8000-000000000001', C2 = 'c0000000-0000-4000-8000-000000000002';
 const D1 = 'd0000000-0000-4000-8000-000000000001', D2 = 'd0000000-0000-4000-8000-000000000002';
 const SUB = 'e0000000-0000-4000-8000-000000000001';
-const db = installFakePostgrest({ unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
+const db = installFakePostgrest({ columns: true, unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
 const FV = await import('../../supabase/functions/presence/lib/found_via.ts');
 const Z = await import('../../supabase/functions/presence/lib/zip_csv.ts');
 const R = await import('../../supabase/functions/presence/lib/sales_reports.ts');

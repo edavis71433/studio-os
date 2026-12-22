@@ -11,8 +11,16 @@
 --
 --  Who can read it: only the server. A customer's sign-in can't read an entry.
 --
---  Rollback (only if ever needed; it deletes the logged time):
+--  A deleted customer's time goes when that customer is let go for good (30 days on), and
+--  all of it goes when the studio's account closes.
+--
+--  Rollback (only if ever needed; it deletes the logged time).
+--  PUT THE OLD SERVER BACK FIRST: run deploy.yml from the release before sales item 199, check it is live, and
+--  only then run this. With the table gone and the new server still up, closing an account
+--  stops partway, and a client's report says the time couldn't be read.
 --    drop table if exists public.presence_customer_time;
+--  Take its number out of the ledger too, or a later release goes out thinking it is there:
+--    delete from public.presence_change_ledger where number = 675;
 --
 --  Covers: supabase/migrations/0675_customer_time.sql
 -- ===========================================================================

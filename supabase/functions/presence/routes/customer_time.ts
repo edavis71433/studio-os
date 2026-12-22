@@ -36,6 +36,7 @@ async function tableState(): Promise<'here' | 'missing' | null> {
 /** The caller on the business's side: a place on the team of the studio whose home this is, and are they its owner?
  *  Null when that couldn't be read. */
 async function whoAsks(site: SiteRow, principal: Principal): Promise<{ studio: boolean; owner: boolean; agencyId: string } | null> {
+  // lib/customer_time.ts readsTimeHere answers by this same rule for Erase this person and Download what we keep
   if (principal.kind === 'staff' || principal.kind === 'system') return { studio: true, owner: principal.kind === 'system' || principal.role === 'owner', agencyId: '' };
   const m = await teamSeatHere(site, principal);
   return m.ok ? { studio: !!m.seat, owner: m.seat?.role === 'owner', agencyId: String(m.seat?.agency_id || '') } : null;

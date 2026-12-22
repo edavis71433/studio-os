@@ -80,7 +80,7 @@ export interface PersonCopy {
   contact: Record<string, any> | null; merged: Array<Record<string, any>>;
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[];
   sentEmails: any[]; heldEmails: any[]; newsletters: Array<Record<string, any>>; threads: Array<Record<string, any>>; outbox: any[];
-  timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; timeNotes?: any[]; invoices: any[]; agreements: any[]; signing: any[];
+  timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; timeNotes?: any[]; /** how many notes on time logged aren't in it: they may be about them, or whoever downloads may not read them */ timeLeft?: { maybe: number; hidden: number }; invoices: any[]; agreements: any[]; signing: any[];
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -150,6 +150,9 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
     'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
+    // sales item 199
+    ...(c.timeLeft?.maybe ? [`${n(c.timeLeft.maybe, 'note on time logged may be about them and is left out', 'notes on time logged may be about them and are left out')}. Erase this person shows ${c.timeLeft.maybe === 1 ? 'it' : 'them'}.`] : []),
+    ...(c.timeLeft?.hidden ? [`${n(c.timeLeft.hidden, 'note on time logged is about them, or may be, and is left out', 'notes on time logged are about them, or may be, and are left out')}: only the studio’s own team can read ${c.timeLeft.hidden === 1 ? 'it' : 'them'}. Ask someone on it to download this copy.`] : []),
     '',
     'The files:',
     '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv and records.csv open in Excel, Numbers or Google Sheets.',
