@@ -59,7 +59,7 @@ export async function agreementTakenBack(site: { id: string; client_id: string }
 
 /** Home: marks each of these deals whose notice asks for an agreement that is already out, so it is settled for good
  *  (needs_you.ts staleDealNotices). `listed` already have their next job on Home. Not known: the notice stays. */
-export async function markAgreementsOut(siteId: string, notices: Array<{ kind?: string | null; period?: string | null }>, deals: Record<string, { agreement_out?: boolean | null }>, listed: string[]): Promise<void> {
+export async function markAgreementsOut(siteId: string, notices: Array<{ kind?: string | null; period?: string | null }>, deals: Record<string, { stage?: string | null; agreement_out?: boolean | null }>, listed: string[]): Promise<void> {
   const ids = notices.filter((n) => n.kind === 'deal_signed' && String(n.period || '').startsWith('accepted:')).map((n) => String(n.period).slice(9).toLowerCase()).filter((d) => deals[d] && !listed.some((l) => l.toLowerCase() === d));
   try { for (const d of await agreementsAllOut(siteId, ids)) deals[d].agreement_out = true; }
   catch (e) { console.error(`[accepted-notice] the agreements couldn’t be read: ${String((e as Error)?.message || e)} (non-fatal)`); }

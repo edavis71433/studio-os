@@ -103,6 +103,16 @@ const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
   ok('400 E3 …a paid cost beside it is not that plan’s first payment', cost.key === 'proposal:out', says(cost));
   const signing = deal('contract', [dep({ status: 'paid' }), bal(soon)], agreement('sent'));
   ok('400 E4 the deposit paid and the agreement still unsigned: it waits for the signature', signing.key === 'agreement:out', says(signing));
+
+  // the step is the studio's own (write the agreement, send the proposal), so Home and the morning note ask on their own
+  const waiting = (stage, invoices, more = {}) => N.partsNotYet({ deal: { id: DEAL, stage, expected_value_cents: 10000 }, proposals: [], contracts: [], recurring: [], today: TODAY, ...more, invoices }).map((i) => i.id).join();
+  const yes = { proposals: [accepted] }, aged = { created_at: '2026-11-02T10:00:00+00:00' };
+  same('400 E5 they said yes and the agreement isn’t written yet, or is a draft: a Balance due in two days waits for the deposit', [waiting('proposal', [dep(), bal(soon)], yes), waiting('contract', [dep({ not_sent: true }), bal(soon)], agreement('draft'))], [BAL, BAL]);
+  same('400 E6 …the deposit paid, its own date counts: some studios use no agreement', waiting('proposal', [dep({ status: 'paid' }), bal(soon)], yes), '');
+  same('400 E7 …and so it does in a plan with no deposit, whose first payment is late', waiting('proposal', [bal({ id: DEP, title: 'Payment 1 of 2', not_sent: false, due_date: '2026-12-10' }), bal({ title: 'Payment 2 of 2', ...soon })], yes), '');
+  same('400 E8 one with no date never comes up by its age before a payment of its plan is in', [waiting('proposal', [dep(aged), bal(aged)], yes), waiting('lead', [dep(aged), bal(aged)]), waiting('proposal', [dep({ ...aged, status: 'paid' }), bal(aged)], yes)], [BAL, BAL, '']);
+  same('400 E9 a proposal they declined, one that ran out and one never sent: nothing of the plan comes up', ['declined', 'sent', 'draft'].map((status) => waiting('proposal', [dep(), bal(soon)], { proposals: [{ id: PROP, status, expires_at: '2026-12-01', line_items: [] }] })), [BAL, BAL, BAL]);
+  same('400 E10 no paperwork, and the deposit not sent yet: that one is for now, the Balance isn’t', waiting('lead', [dep({ not_sent: true }), bal(soon)]), BAL);
 }
 {
   // a deal with money on it and no paperwork (builder item 812)
@@ -171,6 +181,9 @@ const says = (s) => JSON.stringify(s && [s.key, s.title, s.words, s.button]);
   const unread = customer({ ...papers, project: { id: PROJECT, status: 'complete' } }, null);
   same('401 C5 their website couldn’t be read just now: neither ticked nor called unused', [unread.step, unread.done.includes('golive'), unread.skipped], ['lookafter', false, { golive: 'Not checked' }]);
 
+  const theirOwnHost = { client_id: CUSTOMER, website: { state: 'elsewhere', live: false, site_id: HERS } }, built = (x) => customer({ ...papers, project: null, deal: { created_project_id: x } }, theirOwnHost).skipped.build;
+  same('401 C6 the project they were given can’t be read, or was deleted: not called unused; with none ever made, it is', [built(PROJECT), built(null)], ['Not checked', 'Not used']);
+
   // during the sale, and the ones that keep their ticks
   const out = deal('contract', [dep()], { proposals: [{ id: PROP, status: 'sent', expires_at: '2027-01-12' }], contracts: [con('sent')] });
   same('401 D1 the agreement went with a proposal they haven’t answered', [ticks(out), out.skipped], ['enquiry', { proposal: 'No answer yet' }]);
@@ -207,9 +220,10 @@ const theDeal = async () => { const r = await quiet(async () => (await S.handleS
 const home = async () => { const b = await quiet(async () => (await A.handleAgency(new Request('https://fn.test/functions/v1/presence/agency/needs-you?fresh=1', { headers: { 'x-dds-user-jwt': 'jwt-owner' } }), '/agency/needs-you', 'GET', member, principal, {})).json()); return b.data || b; };
 const toSend = (h) => (h.rows || []).filter((r) => /^unsent:/.test(r.key)).map((r) => r.key.slice(7)), invoice = (t) => db.tables.presence_invoices.find((v) => v.title === t);
 // the app's own plan: one insert, which the database stamps with one moment (created_at defaults to now(), migration 0086)
+// and gives its first link number (link_gen defaults to 0, migration 0188): the morning note reads only those
 const setUpPlan = async (stages, more = {}) => { const before = new Set(db.tables.presence_invoices.map((v) => v.id));
   const r = await quiet(async () => (await S.handleSalesSchedule(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ total_cents: 10000, stages, ...more }) }), site, principal, DEAL, {})).status);
-  const made = db.tables.presence_invoices.filter((v) => !before.has(v.id)); for (const v of made) v.created_at = made[0].created_at; return r; };
+  const made = db.tables.presence_invoices.filter((v) => !before.has(v.id)); for (const v of made) { v.created_at = made[0].created_at; v.link_gen ??= 0; } return r; };
 const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose: 'deposit' }, { label: 'Balance', amount_cents: 5000, due_date: null, purpose: 'service' }];
 {
   seed();
@@ -226,6 +240,14 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   seed(); await setUpPlan(HALVES, { send_first: false });
   const j3 = await theDeal(), h3 = await home(), first = invoice('Deposit').id;
   ok('400 F5 a plan whose first payment was kept back: that one on both, the Balance on neither', j3.button.act === 'send_invoice' && j3.button.id === first && toSend(h3).join() === first, JSON.stringify([j3, toSend(h3)]));
+  // they said yes, and the agreement isn't written yet: the deal is on Home for that, and its Balance isn't
+  seed({ contract: null, deal: { stage: 'proposal' } }); await setUpPlan([HALVES[0], { ...HALVES[1], due_date: inDays(2) }]);
+  const j6 = await theDeal(), h6 = await home(), asks = () => db.tables.presence_plan_notices.filter((n) => /^invremind:/.test(n.period));
+  await quiet(() => LC.runDraftInvoiceNudges(Date.now(), 20));
+  ok('400 F6 before the agreement is written, Home doesn’t ask for a Balance due in two days: the next step is the agreement', j6.key.startsWith('agreement:write') && !toSend(h6).length && h6.rows.some((x) => /Write the agreement/i.test(x.what)), JSON.stringify([j6.key, toSend(h6), h6.rows.map((x) => x.what)]));
+  ok('400 F7 …nor does the morning note', !asks().length, JSON.stringify(asks().map((n) => n.headline)));
+  Object.assign(invoice('Deposit'), { status: 'paid', paid_at: ago(0) }); const h7 = await home(); await quiet(() => LC.runDraftInvoiceNudges(Date.now(), 20));
+  ok('400 F8 …the deposit paid, still with no agreement: both ask for it, by its date', toSend(h7).join() === invoice('Balance').id && asks().length === 1, JSON.stringify([toSend(h7), asks().map((n) => n.headline)]));
 }
 {
   // signed, the deposit paid, a customer: the Balance is for when the work is done

@@ -216,17 +216,17 @@ export function laterPart(i: NextInvoice, all: NextInvoice[] | null | undefined)
   return !!made && !first(i) && live(all).some((x) => x !== i && !x.payment_for && str(x.created_at) === made && (first(x) || x.not_sent !== true));
 }
 /** The later payments not sent yet whose time hasn't come: nobody's job, so the next step, Home and the morning note
- *  leave them out. None comes up while the deal waits for their signature, or on one marked not a fit; nor, while it
- *  waits for their answer or their deposit, before a payment of that plan is in: one press would have asked a new
- *  client for the last payment on day one. After that, one with a date comes up PART_DAYS before it, and one for when
- *  the work is done once their project is marked done, or their website first goes live, since it was written. One set
- *  to go by itself is never asked about, and the one the path itself says to send always is. `at` is the path's own
- *  step. Pure. */
+ *  leave them out. None comes up while the deal waits for their signature, or on one marked not a fit. Up to building,
+ *  and until a payment of that plan is in, none does while they are still deciding or while a deposit is open, and one
+ *  with no date doesn't at all: one press would have asked a new client for the last payment on day one. After that,
+ *  one with a date comes up PART_DAYS before it, and one for when the work is done once their project is marked done,
+ *  or their website first goes live, since it was written. One set to go by itself is never asked about, and the one
+ *  the path itself says to send always is. `at` is the path's own step. Pure. */
 export function partsNotYet(f: NextFacts, at: NextStep | null = pathStep(f)): NextInvoice[] {
-  const today = dayOf(f.today), all = live(f.invoices), waits = at?.state === 'waiting' ? at.step : '';
+  const today = dayOf(f.today), all = live(f.invoices), step = at && at.state !== 'done' ? at.step : '', early = ['proposal', 'agreement', 'deposit'].includes(step);
   const depositOwed = all.some((x) => str(x.purpose) === 'deposit' && str(x.status || 'open') === 'open');
   const begun = (i: NextInvoice): boolean => all.some((x) => !x.payment_for && str(x.status) === 'paid' && (str(x.purpose) === 'deposit' || str(x.created_at) === str(i.created_at)));
-  const held = (i: NextInvoice): boolean => at?.state === 'closed' || waits === 'agreement' || ((waits === 'proposal' || (waits === 'deposit' && depositOwed)) && !begun(i));
+  const held = (i: NextInvoice): boolean => at?.state === 'closed' || (step === 'agreement' && at?.state === 'waiting') || (early && !begun(i) && (step === 'proposal' || depositOwed || !dayOf(i.due_date)));
   const workDone = (i: NextInvoice): boolean => !!f.work_done_at && !(Date.parse(str(f.work_done_at)) < Date.parse(str(i.created_at)));
   const due = (i: NextInvoice): boolean => {
     const day = dayOf(i.due_date);
@@ -280,7 +280,7 @@ function ticked(f: NextFacts, s: NextStep): NextStep {
     agreement: is(cons, 'signed') ? '' : is(cons, 'sent') ? 'Not signed' : is(cons, 'draft') ? 'Not sent' : 'Not used',
     deposit: is(pays, 'paid') || ['active', 'past_due', 'trialing'].includes(monthly) ? '' : open.some((i) => i.processing_since) ? 'On its way'
       : open.some((i) => i.not_sent !== true) || monthly === 'pending' ? 'Not paid' : deposits.length ? 'Not sent' : 'Not used',
-    build: ours || project === 'complete' || project === 'archived' ? '' : project ? 'In progress' : 'Not used',
+    build: ours || project === 'complete' || project === 'archived' ? '' : project ? 'In progress' : f.deal.created_project_id ? 'Not checked' : 'Not used',
     golive: !f.customer ? 'Not checked' : ours && w?.live ? '' : str(w?.state) === 'elsewhere' ? 'Hosted elsewhere' : 'Not used',
   };
   const not = s.done.filter((p) => stands[p]);
