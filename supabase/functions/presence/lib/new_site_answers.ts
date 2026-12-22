@@ -6,7 +6,6 @@
 // Pure: no I/O.
 import { readyPagesFor } from './page_layouts.ts';
 import { UUID_RE } from './uuid.ts';
-import { priceText } from './booking.ts';
 import type { StoredBlock } from './site_blocks.ts';
 
 export interface StartAbout { services: string[]; town: string; different: string }
@@ -103,11 +102,12 @@ export function startDescription(a: StartAbout): string {
 }
 
 /** A booking service's length and price, as its card says them: "1 hour 30 minutes · $89" (the editor's Add a page says
- *  them the same way, presence-edit.js dcFillBookable). Pure. */
+ *  them the same way, presence-edit.js dcFillBookable). The price is written here rather than with lib/booking.ts's
+ *  priceText, since that file would then load at every wake. Pure. */
 export function lengthAndPrice(min?: number | null, cents?: number | null): string {
   const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  return [h ? `${h} hour${h === 1 ? '' : 's'}` : '', r ? `${r} minute${r === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ')
-    + (cents != null && priceText(cents) ? `${m ? ' · ' : ''}${priceText(cents)}` : '');
+  const price = cents == null || !Number.isFinite(cents) ? '' : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  return [[h ? `${h} hour${h === 1 ? '' : 's'}` : '', r ? `${r} minute${r === 1 ? '' : 's'}` : ''].filter(Boolean).join(' '), price].filter(Boolean).join(' · ');
 }
 
 /** Item 482: the Book a visit page's sections, with "What you can book" naming their own services in place of "A

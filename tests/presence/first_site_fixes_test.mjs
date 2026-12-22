@@ -101,5 +101,25 @@ const SID = '11111111-1111-4111-8111-111111111111';
   ok('739: a drafted name that differs only by a full stop or a space is the same service', merged.offerings.length === 3 && merged.offerings[2].description === 'Clogs cleared.', String(merged.offerings.length));
 }
 
+// ── 596: one file's own answer says whose it is, as the list does, so its panel doesn't offer the studio's own website ──
+{
+  const { handleAssetDetail, handleAssetsList } = await import(`${P}/routes/assets.ts`);
+  const uuid = (n) => `59600000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const site = { id: SID, client_id: uuid(1), status: 'live', edition: 'studio_os', template_slug: 'business-classic', template_version: '1.0.0' };
+  const file = (n) => ({ id: uuid(n), site_id: SID, storage_path: `x/${n}.jpg`, mime: 'image/jpeg', bytes: 100, alt_text: `File ${n}`, metadata: {}, collection: null, asset_status: 'approved', deleted_at: null, created_at: '2026-12-01T00:00:00Z' });
+  db.reset({
+    presence_media: [file(10), file(11)], clients: [{ id: uuid(2), name: 'Maple Lane' }],
+    presence_deliverables: [{ id: uuid(20), site_id: SID, media_id: uuid(10), project_id: uuid(30), title: 'Lawn photo', created_at: '2026-12-01T00:00:00Z', deleted_at: null }],
+    presence_service_links: [{ id: uuid(40), agency_site_id: SID, project_id: uuid(30), customer_client_id: uuid(2), status: 'ended' }],
+  });
+  const was = console.error; console.error = () => {};
+  const one = async (n) => (await (await handleAssetDetail(site, uuid(n), {})).json()).data?.asset || {};
+  const theirs = await one(10), own = await one(11);
+  const listed = (await (await handleAssetsList(new Request('http://fn.local/assets'), site, {})).json()).data?.assets?.find((a) => a.id === uuid(10)) || {};
+  console.error = was;
+  ok('596: a client’s photo says whose it is when it is opened, as it does in the list', theirs.client_id === uuid(2) && theirs.client_name === 'Maple Lane' && listed.client_id === theirs.client_id, JSON.stringify([theirs.client_id, theirs.client_name, listed.client_id]));
+  ok('596: the studio’s own photo names no client', !!own.id && !own.client_id && !own.client_name, JSON.stringify(own));
+}
+
 console.log(`\nfirst_site_fixes: ${pass} passed, ${fail} failed`);
 if (fail) { globalThis.Deno ? Deno.exit(1) : process.exit(1); }
