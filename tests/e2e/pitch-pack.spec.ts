@@ -136,6 +136,10 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('.foot')).toContainText('Opening this page is counted');   // review 2 of Prospects, 12
     await expect(page.getByRole('button', { name: 'Print / save as PDF' })).toBeVisible();
   });
+  test('review 2 of Prospects, 12: the privacy page names the report among what counts as opened', async ({ page }) => {
+    await page.goto('/privacy.html');
+    await expect(page.getByText('proposal, agreement, invoice or website report I sent you a link to counts as opened when you open its page')).toBeVisible();
+  });
   test('sales item 354: a plain date and real plurals, in front of a prospect', async ({ page }) => {
     await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...PACK, industry: 'Bakery' } }) }));
     await page.goto(`/pitch.html?t=${TOKEN}`);
