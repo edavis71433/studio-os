@@ -124,6 +124,44 @@ test.describe('sales 407: Make customer, for somebody already in Contacts', () =
     expect(calls[1]).toMatchObject({ at: 'contact', body: { email: ERIN.email, phone: ERIN.phone, same_email: 'add' } });
   });
 
+  test('a contact and a customer on one email: it says whose email it is, never Add as new anyway', async ({ page }) => {
+    const calls = await world(page, [[her(false), { ...twin(true), name: 'Underscore Books', email: ERIN.email, reasons: ['same email'] }]]);
+    await fromInbox(page);
+    await save(page).click();
+    const same = box(page).locator('#cust-same');
+    await expect(same.getByRole('heading', { name: 'This email belongs to Underscore Books' })).toBeVisible();
+    await expect(same.getByRole('button', { name: 'Add as new anyway' })).toHaveCount(0);
+    expect(names(calls)).toEqual(['check']);
+  });
+
+  // the four questions are in customer-ask.js, fetched as the box opens: no page's first visit carries them
+  test('the questions come with the box, not with the page’s first visit', async ({ page }) => {
+    const asked: string[] = []; page.on('request', (r) => { if (r.url().includes('/customer-ask.js')) asked.push(r.url()); });
+    await world(page, [[her(true)]]);
+    await page.goto('/customers.html');
+    await expect(page.locator('#addCust').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(asked).toEqual([]);
+    await page.locator('#addCust').first().click();
+    await expect.poll(() => asked.length).toBe(1);
+  });
+
+  test('when a question can’t load, nothing is saved, what was typed stays, and the next press asks it', async ({ page }) => {
+    const calls = await world(page, [[her(true)]]);
+    let away = true;
+    await page.route('**/customer-ask.js', (r) => (away ? r.abort() : r.continue()));
+    await byHand(page, 'Proposal Tester', 'Tester Co');
+    await save(page).click();
+    await expect(page.locator('.dds-toast').last()).toContainText('This may be someone you already have, and the question about it didn’t load. Nothing was saved. Check your connection and try again.');
+    await expect(save(page)).toBeEnabled();
+    await expect(box(page).locator('#cu-biz')).toHaveValue('Tester Co');
+    expect(names(calls)).toEqual(['check']);
+    away = false;
+    await save(page).click();
+    await expect(box(page).getByRole('heading', { name: 'This email belongs to Erin Underscore' })).toBeVisible();
+    expect(names(calls)).toEqual(['check', 'check']);
+  });
+
   test('typed by hand with their own name, they are saved with no question', async ({ page }) => {
     const calls = await world(page, [[her(false)]]);
     await byHand(page, ' erin  underscore ', 'Underscore Books');
