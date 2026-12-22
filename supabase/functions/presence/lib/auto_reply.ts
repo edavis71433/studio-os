@@ -90,13 +90,17 @@ export function ceilingWords(max: number): { headline: string; body: string } {
   };
 }
 
+/** Is `email` on the do-not-send list for this site's mail? Null for no, and when it couldn't be read. */
+export const askSuppressed = (siteId: string, email: string): Promise<string | null> => autoReplyDeps.suppression(normEmail(email), siteId).catch(() => null);
+
 /** May this site send this kind of automatic reply to `email` now? Counts the send when the
- *  answer is `send`, so ask only right before sending. */
-export async function autoReplyVerdict(kind: AutoReplyKind, siteId: string, email: string, opts: { failOpen?: boolean } = {}): Promise<AutoReplyVerdict> {
+ *  answer is `send`, so ask only right before sending. Builder item 765: `suppressed` is the
+ *  do-not-send list's answer when the caller has asked already (askSuppressed). */
+export async function autoReplyVerdict(kind: AutoReplyKind, siteId: string, email: string, opts: { failOpen?: boolean; suppressed?: Promise<string | null> } = {}): Promise<AutoReplyVerdict> {
   const addr = normEmail(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'unchecked';
   // the do-not-send list first, so a refused address doesn't use up the day's reply
-  if (await autoReplyDeps.suppression(addr, siteId).catch(() => null)) return 'unsubscribed';
+  if (await (opts.suppressed ?? askSuppressed(siteId, addr))) return 'unsubscribed';
   const window = dayWindow(autoReplyDeps.now());
   const within = await autoReplyDeps.hit(await autoReplyBucket(kind, siteId, addr), window, AUTO_REPLIES_PER_DAY).catch(() => null);
   if (within === null) return opts.failOpen ? 'send' : 'unchecked';
