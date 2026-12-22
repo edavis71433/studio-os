@@ -42,9 +42,10 @@ test.describe('985: a narrow phone', () => {
         const cut = await page.locator(row).evaluate((strip) => {
           const words = document.createRange(), card = strip.closest('.card');
           words.selectNodeContents(Array.from(strip.querySelectorAll('button')).pop()!);
-          return Math.round(words.getBoundingClientRect().right - Math.min(strip.getBoundingClientRect().right, card ? card.getBoundingClientRect().right : window.innerWidth));
+          const end = words.getBoundingClientRect().right, edge = Math.min(strip.getBoundingClientRect().right, card ? card.getBoundingClientRect().right : window.innerWidth), one = getComputedStyle(strip.querySelector('button')!);
+          return { by: Math.round(end - edge), why: `they end at ${Math.round(end)}, the row at ${Math.round(edge)}; ${one.fontSize} letters, ${one.paddingLeft} beside them, ${getComputedStyle(strip).columnGap} between, ${document.fonts.check(`500 ${one.fontSize} Inter`) ? '' : 'not '}in the app’s own font` };
         });
-        if (cut > 0 && width >= whole) wrong.push(`${width} wide: the last words are cut by ${cut} px`);
+        if (cut.by > 0 && width >= whole) wrong.push(`${width} wide: the last words are cut by ${cut.by} px: ${cut.why}`);
       }
       expect(wrong).toEqual([]);
     });
@@ -127,8 +128,8 @@ test.describe('985: a phone held sideways', () => {
     await page.goto('/client.html#home');
     await settled(page);
     const at = await page.evaluate(() => {
-      const box = (s: string) => Array.from(document.querySelectorAll(s)).filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect());
-      const all = [...box('.tabnav-inner > *'), ...box('#main > *')];
+      // what is read and pressed: the dark band behind the welcome runs from edge to edge on purpose
+      const all = Array.from(document.querySelectorAll('.tabnav-inner a, .tabnav-inner button, #main h1, #main h2, #main p, #main a, #main button')).filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 2);
       return { n: all.length, from: Math.min(...all.map((r) => r.left)), to: Math.max(...all.map((r) => r.right)) };
     });
     expect(at.n).toBeGreaterThan(3);

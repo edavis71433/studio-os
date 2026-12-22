@@ -99,7 +99,7 @@ test.describe('sales 414: a box that names somebody keeps every button inside it
       await page.locator('#cu-email').fill(NAMES[2]);
       wrong.push(...await cut(page, '#custDlg', 'the form itself'));
       await page.locator('#cu-submit').click();
-      await expect(page.locator('#cu-same-open')).toHaveText(`Open ${name}`);
+      await expect(page.locator('#cu-same-open')).toHaveAccessibleName(`Open ${name}`);   // it reads “Open”, beside the name (sales 377)
       wrong.push(...await cut(page, '#custDlg', name));
       await page.locator('#cu-same-add').click();
       await expect(page.locator('#cu-open')).toHaveText(`Open ${name}`);

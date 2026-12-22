@@ -1060,7 +1060,7 @@ html.dds-app[data-theme="dark"] .seg button[aria-pressed="true"],html.dds-app[da
 .dds-cr :focus-visible{outline:2px solid var(--dds-p);outline-offset:2px}
 html.dds-cr-on body{overflow:hidden}
 /* the menu, beside the sidebar button (create.js places it) */
-.dds-cr.menu:not(.sheet){position:fixed;inset:auto;width:min(380px,calc(100vw - 16px));border-radius:var(--dds-r-lg,16px);border:1px solid var(--dds-line)}
+.dds-cr.menu:not(.sheet){position:fixed;inset:auto;width:min(380px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow-y:auto;border-radius:var(--dds-r-lg,16px);border:1px solid var(--dds-line)}   /* 985: taller than a phone held sideways, it slides */
 .dds-cr.menu:not(.sheet)::backdrop{background:transparent}
 .dds-cr .cr-menu{padding:8px}
 .dds-cr .cr-items{display:flex;flex-direction:column;gap:2px}
