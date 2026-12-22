@@ -47,6 +47,7 @@ ok('…reading only what is there', db.madeUp.length === 0, db.madeUp.join(' | '
 
 // the check itself: a made-up column is refused as the database refuses it, a real one isn't
 {
+  db.refusedOnPurpose = true;
   const get = async (q) => { const r = await fetch(`https://db.test/rest/v1/${q}`, { headers: { Authorization: 'Bearer svc-key' } }); return [r.status, (await r.json())?.code]; };
   ok('a made-up column in a select, an order or a filter is refused', JSON.stringify([await get('presence_identity?select=business_name,settings'), await get('presence_identity?order=nope.asc'), await get('presence_identity?nope=eq.1')]) === JSON.stringify([[400, '42703'], [400, '42703'], [400, '42703']]));
   ok('an alias, a cast, a json path and an embedded table are read as they are', (await get('presence_deal_events?select=who:deal_id,created_at::date,detail->>body,presence_deals(title)&kind=eq.note'))[0] === 200);
