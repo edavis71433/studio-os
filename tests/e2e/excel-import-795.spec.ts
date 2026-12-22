@@ -579,5 +579,18 @@ test.describe('item 795: the sheet says what it takes', () => {
       // .xls and Numbers files can be picked too, so the sheet can say what to do with them; greyed out, they'd say nothing
       expect(((await box.getAttribute('accept')) || '').split(',').sort()).toEqual(['.csv', '.numbers', '.xls', '.xlsx', XLSX, 'text/csv'].sort());
     });
+    // on a phone Import waits in the header's ⋯ sheet: Pipeline left that sheet open, over the one it had just
+    // opened, and closing the import gave the focus to a button that was no longer there to be seen
+    test(`${what}: nothing is left over the import sheet, and closing it gives the focus back`, async ({ page }) => {
+      await installApp(page, { api });
+      await page.goto(url);
+      await (await headerAction(page, button)).click();
+      await expect(zone(page).locator('p').first()).toHaveText(`Import ${what} from a spreadsheet`);
+      const dots = page.locator('header.dds-ph .dds-ph-dots'), behind = (await dots.isVisible()) && (await page.locator(`header.dds-ph .dds-ph-more ${button}`).count()) > 0;   // Customers keeps Import beside its list
+      if (behind) await expect(page.locator(button)).toBeHidden();
+      await zone(page).getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(zone(page)).toBeEmpty();
+      await expect(behind ? dots : page.locator(button)).toBeFocused();
+    });
   }
 });

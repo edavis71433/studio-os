@@ -531,7 +531,9 @@
         // and every row still went in. What already went in stays, and the summary says how far it got.
         run.stop = true; if (host.__ddsImport === run) host.__ddsImport = null;
         host.innerHTML = '';
-        if (opener && opener.isConnected && opener.focus) try { opener.focus(); } catch (_) { /* */ }
+        // on a phone the button that opened this has gone back into the header's ⋯ sheet: the ⋯ gets the focus
+        var to = pickBack(opener) || pickBack('header.dds-ph .dds-ph-dots');
+        if (to) try { to.focus(); } catch (_) { /* */ }
       });
       file.addEventListener('change', function (e) {
         var f = e.target.files && e.target.files[0]; if (run.running) return;

@@ -46,7 +46,7 @@ Entry point for the client record.
 - No detail view — the card *is* the record. One-time hint: "Replying marks it handled" (`:60`).
 
 ### 1d. Contacts — `contacts.html` (495 lines)
-- Rolebadge + H1 + count; **toolbar**: search, **+ Add a customer** (provision-or-connect dialog, `:124-156, 257-325`), **+ Contact** (dialog `:110-123`), **Import CSV** (inline parser/preview/chunked POSTs `:326-384`).
+- Rolebadge + H1 + count; **toolbar**: search, **+ Add a customer** (provision-or-connect dialog, `:124-156, 257-325`), **+ Contact** (dialog `:110-123`), **Import** (an Excel file or a CSV; the shared sheet in `shell.js` `importPanel`).
 - **Contact cards** (`:192-201`): name, company, mailto/tel, actions `Email`/`Call` + `→ New deal` (creates a deal then navigates to `/crm.html?deal=<id>&tab=deal`, `:386-397`).
 - **Opening a card navigates to the Client Record Details tab** — `openDetail(id)` is now just `location.href='/crm.html?contact=<id>&tab=details'` (`:405-409`). A large legacy in-dialog detail/edit/custom-fields implementation remains below it (`renderDetailView`… `:410-483`) — dead-ish code kept for the fields editor.
 - **Custom field definitions** dialog (≤5 fields: text/number/date/choice, `:158-166, 467-483`); **duplicate detection** dialog on create (server fuzzy match, "Add as new anyway", `:239-256`).
