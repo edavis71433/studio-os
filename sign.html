@@ -668,8 +668,10 @@ function renderFlow(d,after){
     if(p&&p.status==='sent'&&!p.expired)note='Take your time. Nothing is final until you accept.';
     body=p?chooseHtml(p,{flow:true,dep,extra,agreementOut:!!c}):`<div class="stack"><div class="card locked notice" id="step-choose"><h2>Your proposal</h2><p class="muted">Your studio is updating the proposal — you’ll get an email when the new version is ready. Nothing to do now.</p></div><div class="card locked notice" id="step-sign"><h2>Then the agreement</h2><p class="muted">Unlocks once you accept the updated proposal.</p></div></div>`;
   }else if(noAgreement){
+    // sales item 371: a deposit asked for since this proposal, still to pay and already in their email, is something to do
+    const due=!!(dep&&dep.status==='open'&&!dep.processing&&dep.emailed);
     hero=heroHtml({eyebrow:'Proposal',title,meta:[betweenLine(client)]});
-    body=`<div class="card notice" id="step-done"><h2>Thank you. It’s accepted</h2><p class="muted">Your studio has been told. This adds to the work you’ve already agreed with them, and they’ll be in touch about what happens next. If it needs an agreement of its own, you’ll get an email when it’s ready to sign. Nothing to do now.</p></div>${acceptedHtml(p,T,rows)}`;
+    body=`<div class="card notice" id="step-done"><h2>Thank you. It’s accepted</h2><p class="muted">Your studio has been told. This adds to the work you’ve already agreed with them, and they’ll be in touch about what happens next. ${due?`Your deposit of ${money(dep.amount_cents)} is waiting, and the link to pay it is in your email. `:''}If it needs an agreement of its own, you’ll get an email when it’s ready to sign.${due?'':' Nothing to do now.'}</p></div>${acceptedHtml(p,T,rows)}`;
   }else if(!c){
     // accepted, and the agreement is on its way
     hero=heroHtml({eyebrow:'Agreement',title,meta:[betweenLine(client)]});

@@ -356,8 +356,8 @@ ok('D3: …and still gates the send-once email (fresh/created still guards the s
 // D4 — signing / accepting / converting / deleting tears the deal rows down
 ok('D4: raiseDealReady also clears the document reminder for the doc that just landed',
   /clearNotice\([^)]*'deal_followup', `remind:\$\{/.test(sales));
-ok('D4: contract-sign passes the signed document to the teardown', /raiseDealReady\(tok\.site_id, dealId, 'signed', id\)/.test(sales));
-ok('D4: proposal-accept passes the accepted document to the teardown', /raiseDealReady\(tok\.site_id, dealId, 'accepted', id(, acceptedValueCents\([^)]*\))?\)/.test(sales));
+ok('D4: contract-sign passes the signed document to the teardown', /raiseDealReady\(tok\.site_id, dealId, 'signed', id, undefined, signedBefore\)/.test(sales));
+ok('D4: proposal-accept passes the accepted document to the teardown', /raiseDealReady\(tok\.site_id, dealId, 'accepted', id, acceptedValueCents\([^)]*\), another\)/.test(sales));
 {
   // (recurrence fix) the stall nudge is weekly-bucketed (`deal:<id>:w<n>`), so
   // every teardown must clear by PREFIX (all buckets at once) AND the pre-bucket

@@ -152,7 +152,7 @@ export interface NeedsInput {
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
-    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
+    deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
   };
   /** Home's Snooze (bold redesign, sales item 70): row key → when it wakes (ISO).
    *  A row asleep at nowIso leaves the list, the total (the bell) and the
@@ -494,15 +494,17 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (kind === 'deal_signed' && (m = /^(signed|accepted):(.+)$/.exec(p))) {
       const signed = m[1] === 'signed'; const dealId = m[2];
       if (nextDeals.has(dealId.toLowerCase())) continue;   // round ten: its next job is the row
-      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^Proposal accepted —\s*/, '').trim() || 'A deal';
+      const title = head.replace(/^Agreement signed — ready to (?:convert|start building)\s*/, '').replace(/^(?:Proposal accepted|They accepted another proposal|They signed another agreement) —\s*/, '').trim() || 'A deal';
+      // sales item 371: a second yes says it is one, and a deal already a customer's has nothing to start
+      const again = /^They (?:accepted another proposal|signed another agreement)/.test(head), started = !!i.own?.deals?.[dealId.toLowerCase()]?.converted_client_id;
       // sales item 370 (round ten, with money-r10): a proposal accepted with a monthly or yearly plan says so, as the
       // notice's own words do ("Set up the retainer from the deal"); it read "send the agreement", and the retainer
       // was asked for nowhere
       const plan = !signed && /set up the retainer/i.test(String(n.body || '')) ? (/(\$[\d,]+(?:\.\d{1,2})?) a (month|year)/.exec(String(n.body || '')) || [''])[0] || 'a' : '';
       push(row({ key: `deal:${m[1]}:${dealId}`, kind: 'deal', site_id: null, client_id: null,
-        what: signed ? 'signed the agreement — start building' : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : 'accepted your proposal — send the agreement',
-        verb: signed ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)
-        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: it lands on the deal's Start building
+        what: signed ? `signed ${again ? 'another' : 'the'} agreement${started ? '' : ' — start building'}` : plan ? `chose ${plan === 'a' ? 'a plan' : `a ${plan} plan`}: set up the retainer and send the agreement` : again ? 'accepted another proposal — bill it or send its agreement' : 'accepted your proposal — send the agreement',
+        verb: signed && !started ? 'Start building' : 'Open deal',   // builder item 818: the one name for it (it read Convert)
+        href: `/pipeline.html?deal=${encodeURIComponent(dealId)}${signed && !started ? '#convert' : ''}` }, withWho(dealId, title, signed ? 'Agreement signed' : 'Proposal accepted')));   // item 22: it lands on the deal's Start building
     } else if (kind === 'deal_signed' && (m = /^estimate:([0-9a-f-]{36}):([0-9a-f-]{36})$/i.exec(p))) {
       // item 47: the client approved an estimate — turn it into a proposal or an invoice
       push(row({ key: `deal:estimate:${m[2]}`, kind: 'deal', site_id: null, client_id: null,
@@ -695,7 +697,7 @@ export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: st
 }
 /** Deal notices whose deal no longer waits on that step. Pure. `deals` holds
  *  every deal that could be read; null = the read failed (keep everything). */
-export function staleDealNotices<T extends { kind?: string | null; period?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null }> | null): T[] {
+export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null }> | null): T[] {
   if (!deals) return [];
   const out: T[] = [];
   for (const n of notices || []) {
@@ -707,7 +709,10 @@ export function staleDealNotices<T extends { kind?: string | null; period?: stri
     if (!isSigned && !isQuiet && !isEstimate) continue;
     const d = deals[m[2].toLowerCase()];
     const gone = !d || !!d.deleted_at || d.stage === 'lost';
-    if (gone || (isSigned && !!d?.converted_client_id) || (isQuiet && d?.stage === 'won')) out.push(n);
+    // sales item 371: becoming a customer settles what they had said yes to by then. A proposal accepted or an
+    // agreement signed since is new work, and was cleared before the studio saw it. Times not known: settled, as before
+    const since = isSigned && Date.parse(String(n.created_at || '')) > Date.parse(String(d?.converted_at || ''));
+    if (gone || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
   }
   return out;
 }

@@ -141,6 +141,20 @@ test.describe('A proposal that is a page (sales item 178)', () => {
     await expect(page.locator('.stepbar .steps li')).toHaveCount(1);
   });
 
+  test('an extra already accepted, with a deposit asked for since: the thank-you says it is waiting', async ({ page }) => {
+    let emailed = true;
+    const done = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 5000 }] };
+    await serve(page, () => flow({ extra: true, proposal: done, deposit: { amount_cents: 2500, status: 'open', paid_at: null, url: null, processing: false, emailed } }));
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('#step-done')).toContainText('Your deposit of $25 is waiting, and the link to pay it is in your email.');
+    await expect(page.locator('#step-done')).not.toContainText('Nothing to do now');
+    // saved but never sent to them: nothing for them to do yet, and no email to point at
+    emailed = false;
+    await page.reload();
+    await expect(page.locator('#step-done')).toContainText('Nothing to do now.');
+    await expect(page.locator('#step-done')).not.toContainText('deposit');
+  });
+
   test('an older proposal never asks for a deposit already paid', async ({ page }) => {
     await pinClock(page);
     const { page: _drop, ...old } = PAGE_PROPOSAL;

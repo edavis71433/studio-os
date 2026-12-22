@@ -412,7 +412,8 @@ export function invoiceReminderIds(rows: Array<{ kind?: unknown; period?: unknow
 // the Inbox and the bell. Only the newest bucket per subject renders; the older
 // ones are stale, so the caller clears them and the count self-heals.
 // Also: "Proposal accepted — X" is the step BEFORE "Agreement signed — X"; once
-// the same deal is signed, the accepted row is done.
+// the same deal is signed, the accepted row is done. Sales item 371: unless it was accepted since that signature,
+// which is another proposal and new work.
 const BUCKETED_PREFIXES = new Set(['support', 'deal', 'lead', 'conn', 'site']);
 // a week bucket (w<N>, d0 for a bad clock) or a UTC day (2026-11-08 ranks as 20261108)
 const BUCKET_RE = /^(?:[wd](\d+)|(\d{4})-(\d{2})-(\d{2}))$/;
@@ -449,16 +450,16 @@ export function stalePublishedNotices<T extends { site_id?: unknown; kind?: unkn
   }
   return out;
 }
-export function renderableNotices<T extends { kind?: unknown; period?: unknown }>(rows: T[], openInvoiceIds: ReadonlySet<string> | null): { keep: T[]; stale: T[] } {
+export function renderableNotices<T extends { kind?: unknown; period?: unknown; created_at?: unknown }>(rows: T[], openInvoiceIds: ReadonlySet<string> | null): { keep: T[]; stale: T[] } {
   const keep: T[] = []; const stale: T[] = [];
-  // pass 1: the newest bucket per subject, and which deals have a signed row
+  // pass 1: the newest bucket per subject, and when each deal with a signed row was signed (NaN: not known)
   const newest = new Map<string, number>();
-  const signedDeals = new Set<string>();
+  const signedAt = new Map<string, number>(), toldAt = (n: T) => Date.parse(String(n?.created_at ?? ''));
   for (const n of rows || []) {
     const kind = String(n?.kind ?? ''); const p = String(n?.period ?? '');
     const b = noticeBucket(kind, p);
     if (b && b.rank > (newest.get(b.subject) ?? -2)) newest.set(b.subject, b.rank);
-    if (kind === 'deal_signed' && p.startsWith('signed:')) signedDeals.add(p.slice('signed:'.length));
+    if (kind === 'deal_signed' && p.startsWith('signed:')) signedAt.set(p.slice('signed:'.length), toldAt(n));
   }
   for (const n of rows || []) {
     const kind = String(n?.kind ?? '');
@@ -471,7 +472,8 @@ export function renderableNotices<T extends { kind?: unknown; period?: unknown }
     }
     const b = noticeBucket(kind, p);
     if (b && b.rank < (newest.get(b.subject) ?? b.rank)) { stale.push(n); continue; }  // a newer bucket says the same thing
-    if (kind === 'deal_signed' && p.startsWith('accepted:') && signedDeals.has(p.slice('accepted:'.length))) { stale.push(n); continue; }
+    const signed = kind === 'deal_signed' && p.startsWith('accepted:') ? signedAt.get(p.slice('accepted:'.length)) : undefined;
+    if (signed !== undefined && !(toldAt(n) > signed)) { stale.push(n); continue; }
     keep.push(n);
   }
   return { keep, stale };
