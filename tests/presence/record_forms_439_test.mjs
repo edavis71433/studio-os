@@ -36,19 +36,19 @@ ok('the agreement written from here takes the same name (it did already)', /cons
 }
 
 // ── 2. the box ──
-/** Every box somebody types in on a form of the page, and whether it stands in a row of the form's own (.brow2): the row is what gives a box its look. */
+/** Every box somebody types in on a form of the page, and whether something round it gives it its look: a row of the form (.brow2) or a label for one box (.docf-title). */
 const boxes = (name) => {
   const a = crm.indexOf('host.innerHTML=`', crm.indexOf('function ' + name + '(')), html = crm.slice(a, crm.indexOf('`;', a)), open = [], out = [];
   for (const [, close, tag, rest] of html.matchAll(/<(\/?)(div|label|fieldset|input)\b([^>]*)>/g)) {
     if (tag !== 'input') { if (close) open.pop(); else open.push(rest); }
-    else if (/type="(text|date)"/.test(rest)) out.push([/id="([^"]+)"/.exec(rest)[1], open.some((c) => /class="brow2"/.test(c))]);
+    else if (/type="(text|date)"/.test(rest)) out.push([/id="([^"]+)"/.exec(rest)[1], open.some((c) => /class="(brow2|docf-title)"/.test(c))]);
   }
   return out;
 };
-ok('a row of the form gives its boxes their border', /\.brow2 input,\.brow2 select\{[^}]*border:1px solid var\(--line\)/.test(crm));
+ok('both give a box the same border', /\.brow2 input,\.brow2 select\{[^}]*border:1px solid var\(--line\)/.test(crm) && /\.docf-title input\{[^}]*border:1px solid var\(--line\)/.test(crm));
 for (const [what, name, ids] of [['a cost', 'costForm', 'co-label co-amt co-on co-note'], ['a payment', 'payForm', 'pf-amt pf-on pf-note pf-private']]) {
   const got = boxes(name);
-  ok(`${what}: every box stands in one, its Note too`, got.map((b) => b[0]).join(' ') === ids && got.every((b) => b[1]), got);
+  ok(`${what}: every box has its look, its Note too`, got.map((b) => b[0]).join(' ') === ids && got.every((b) => b[1]), got);
 }
 
 const bad = results.filter((x) => !x).length;
