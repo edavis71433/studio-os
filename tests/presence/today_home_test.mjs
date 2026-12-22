@@ -220,7 +220,7 @@ for(const fn of ['portalGreeting','snapWaiting','fmtMoney','projectWord','todoKi
 }
 
 ok('today: the This-month card is fed by GET /analytics/dashboard, tolerated to null on failure',
-  today.includes("apiGet('/analytics/dashboard').catch(()=>null)"));
+  /apiGet\('\/analytics\/dashboard\?tzo='\+[^;]*?\)\.catch\(\(\)=>null\)/.test(today));
 ok('today: no tiles → no card (the 404/null-section path renders nothing, never zeros)',
   /function monthCardHtml\(d\)\{\s*const tiles=monthTiles\(d\);\s*if\(!tiles\.length\)return''/.test(today));
 ok('today: the schedule read splits dormant (404/403) from transient failure',
@@ -484,7 +484,7 @@ for(const fn of ['daysBetween','ymdParts','dueLabel','todoAt','statTiles','weekT
 ok('today: the open-stage allowlist is shared by This week / Coming up (lead · qualified · proposal · contract)',
   today.includes("const OPEN_STAGES=['lead','qualified','proposal','contract'];"));
 ok('today: the stat strip and the money band read /sales/summary and /sales/receivables, tolerated to null on failure',
-  today.includes("apiGet('/sales/summary').catch(()=>null)") && today.includes("apiGet('/sales/receivables').catch(()=>null)"));
+  today.includes("apiGet('/sales/summary?'+dayQ()).catch(()=>null)") && today.includes("apiGet('/sales/receivables?'+dayQ()).catch(()=>null)"));
 ok('today: the money band renders NOTHING on an empty list or a failed read (failure ≠ empty)',
   /function alertBandHtml\(rcv\)\{\s*const items=\(rcv&&Array\.isArray\(rcv\.items\)\)\?rcv\.items\.filter\(i=>i&&i\.id\):\[\];\s*if\(!items\.length\)return''/.test(today));
 ok('today: Resend on the band opens the deal\'s billing tab; Customer details opens the deal',
