@@ -49,11 +49,11 @@ export async function sendEmail(msg: { to: string; subject: string; html: string
   } catch (e) { return { ok: false, error: String(e).slice(0, 120) }; }
 }
 
-const NAVY = '#0f142a', GOLD = '#b08d57', CREAM = '#faf8f5', MUTED = '#5b6075';
+const NAVY = '#0f142a', GOLD = '#775d31', CREAM = '#faf8f5', MUTED = '#5b6075';
 
 function shell(inner: string, footer: string) {
-  return `<!doctype html><html><body style="margin:0;background:${CREAM};font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:${NAVY};">
-<div style="max-width:560px;margin:0 auto;padding:32px 20px;">
+  return `<!doctype html><html lang="en"><body style="margin:0;background:${CREAM};font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:${NAVY};">
+<div style="max-width:560px;margin:0 auto;padding:32px 20px;overflow-wrap:anywhere;word-break:break-word;">
 <p style="font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:${GOLD};font-weight:600;margin:0 0 18px;">Davis Digital Studio</p>
 <div style="background:#fff;border:1px solid rgba(15,20,42,.09);border-radius:18px;padding:28px;">${inner}</div>
 ${footer}

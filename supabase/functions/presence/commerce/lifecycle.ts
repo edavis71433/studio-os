@@ -799,7 +799,7 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
         // emailOperator, not `presence_identity.email || silence` — see the note at
         // the top of this file's operator-mail section (and lib/service_bridge.ts).
         const brand = await loadEmailBrand(lead.site_id);   // BR-1: on the owner's brand
-        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#938ba3;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
+        await emailOperator(lead.site_id, copy.subject, `<p>${esc(who)} reached out through your website about a day ago and isn’t marked as answered in your Inbox yet.</p><p class="cta"><a href="${base}/inbox.html#enquiries?sel=lead:${encodeURIComponent(lead.id)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Open the enquiry →</a></p><p style="color:#6b6478;font-size:13px">Called them, or answered another way? Open it and press I’ve dealt with it. Nothing more is asked about it.</p>`, 'lead_followup').catch(() => false);   // waited for (L03 #3)
       }
     }
     if (leads.length < PAGE) break;
@@ -1044,6 +1044,12 @@ export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unkn
   return null;
 }
 export const invoiceReminderPeriod = (invoiceId: string, slot: InvoiceReminderSlot): string => `invremind:${invoiceId}:${slot}`;
+/** Sales item 416: the due day's reminder goes after that day when the invoice went out on it, or when reminders came on
+ *  late, and it said "is due today". The day in words, "yesterday" or "on December 18"; '' on the due day itself. Pure. */
+export function dueWas(dueYmd: string | null, todayYmd: string): string {
+  const d = dueYmd ? daysFromTo(dueYmd, todayYmd) : 0;
+  return d < 1 ? '' : d === 1 ? 'yesterday' : `on ${new Date(dueYmd + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}`;
+}
 /** Item 87: which leg actually goes today. The again-leg waits until a week after the
  *  after-leg went (`afterAt`, when its ledger row was written); with no after-leg yet,
  *  that one goes first. Every other leg goes as the schedule says. Pure. */
@@ -1063,16 +1069,16 @@ export function invoiceReminderMore(docUrl: string | null | undefined, linkColor
 }
 /** `undated` (sales item 118): an invoice with no due date said "due on receipt" in its
  *  email, and a week later the reminder said "due today", a date nobody had set. */
-export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null): { subject: string; line: string } {
+export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, title: string, undated = false, lateFeeCents = 0, words?: Partial<ReminderWords> | null, was = ''): { subject: string; line: string } {
   const name = title || what;
   // sales item 167: a late fee that was added is said plainly, in the overdue reminders
   const fee = lateFeeCents > 0 && (slot === 'after' || slot === 'again') ? ` A late fee of $${(lateFeeCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} was added, as agreed, so the amount now includes it.` : '';
-  const base = invoiceReminderBase(slot, what, amount, name, undated);
+  const base = invoiceReminderBase(slot, what, amount, name, undated, was);
   // Sales item 239 (Nov 29 2026 review, file 04 finding 19): the four reminders were fixed sentences.
   // The owner's own words for this leg take the line's place (the subject, the amount on the Pay
   // button and the invoice's own link go as before). An invoice with no due date gets its first
-  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do.
-  const own = slot === 'due' && undated ? '' : followupWords(words?.[slot]);
+  // nudge a week after it was sent, so "the day it's due" words never go on one: ours do. Nor once that day has passed.
+  const own = slot === 'due' && (undated || was) ? '' : followupWords(words?.[slot]);
   const line = own ? escWords(own) : base.line;
   return { subject: base.subject, line: line + fee };
 }
@@ -1080,20 +1086,21 @@ export function invoiceReminderCopy(slot: InvoiceReminderSlot, what: 'deposit' |
 function escWords(w: string): string {
   return w.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)).replace(/\n+/g, '<br>');
 }
-function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean): { subject: string; line: string } {
+function invoiceReminderBase(slot: InvoiceReminderSlot, what: 'deposit' | 'invoice', amount: string, name: string, undated: boolean, was: string): { subject: string; line: string } {
   if (slot === 'due' && undated) return { subject: `A quick reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> we sent last week is still open. The same secure link works whenever you're ready — nothing expires.` };
   if (slot === 'before') return { subject: `Coming up — ${name} (${amount})`, line: `A quick heads-up: the ${what} for <strong>${amount}</strong> is due in a few days. The same secure link works whenever you're ready — nothing expires.` };
+  if (slot === 'due' && was) return { subject: `Was due ${was}: ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> was due ${was}. The same secure link works whenever you’re ready, and nothing expires.` };
   if (slot === 'due') return { subject: `Due today — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is due today. The same secure link works whenever you're ready — nothing expires.` };
   if (slot === 'again') return { subject: `Still open — ${name} (${amount})`, line: `A second reminder, a week after the last: the ${what} for <strong>${amount}</strong> is still open. If something is holding it up, just reply and we’ll sort it out together.` };
   return { subject: `A gentle reminder — ${name} (${amount})`, line: `Just a friendly nudge: the ${what} for <strong>${amount}</strong> is still open. The same secure link works whenever you're ready — nothing expires.` };
 }
 /** What the studio reads on the after-leg. An invoice with a due date gets three
  *  reminders and one without gets two, so "the third and last" was wrong for those. Pure. */
-export function invoiceReminderOperatorBody(slot: InvoiceReminderSlot, hasEmail: boolean, undated: boolean, again = false): string {
+export function invoiceReminderOperatorBody(slot: InvoiceReminderSlot, hasEmail: boolean, undated: boolean, again = false, late = false): string {
   if (!hasEmail) return 'There’s no client email on this deal, so no automatic nudge went out — a personal note (or adding their email to the contact) is the way forward.';
   if (slot === 'after') return `We nudged the client with the same secure link — the ${undated ? 'second' : 'third'} automatic reminder${again ? '. One more goes in a week if it stays unpaid' : ' and the last'}. If it stays quiet, a personal note usually lands best.`;
   if (slot === 'again') return 'A second reminder went a week after the overdue one. It was the last automatic one.';
-  return `Automatic reminder sent (${slot === 'before' ? 'a week before the due date' : undated ? 'a week after it was sent' : 'on the due date'}).`;
+  return `Automatic reminder sent (${slot === 'before' ? 'a week before the due date' : undated ? 'a week after it was sent' : late ? 'after the due date' : 'on the due date'}).`;
 }
 /** The line a reminder that did NOT leave raises (sales item 118). Its own period, under
  *  the invoice's reminder prefix, so paying or voiding the invoice takes it down too. */
@@ -1795,6 +1802,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
       const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
       const undated = !ymdOf(inv.due_date);
+      const was = dueWas(ymdOf(inv.due_date), localClock(zones.get(String(inv.site_id)), nowMs).ymd);   // sales item 416
       // Discover the client email FIRST — the notice must tell the truth about
       // whether a nudge actually went out (and never burn the once-ever dedupe
       // on a claim that didn't happen). The client is the invoice's deal contact.
@@ -1811,7 +1819,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       const operatorHears = slot === 'after';
       if (!operatorHears && !email) continue;   // nothing to send and nobody to tell — wait for the after-leg
       const period = invoiceReminderPeriod(inv.id, slot);
-      const created = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderPeriod(inv.id, slot), headline: operatorHears ? `Still unpaid — ${inv.title || what} (${amount})` : `${slot === 'again' ? 'Second reminder sent' : 'Reminder sent'} — ${inv.title || what} (${amount})`, body: invoiceReminderOperatorBody(slot, !!email, undated, (await automationSettingsFor(inv.site_id, settingsCache)).invoice_overdue_repeat), status: operatorHears ? 'active' : 'dismissed' });
+      const created = await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: invoiceReminderPeriod(inv.id, slot), headline: operatorHears ? `Still unpaid — ${inv.title || what} (${amount})` : `${slot === 'again' ? 'Second reminder sent' : 'Reminder sent'} — ${inv.title || what} (${amount})`, body: invoiceReminderOperatorBody(slot, !!email, undated, (await automationSettingsFor(inv.site_id, settingsCache)).invoice_overdue_repeat, !!was), status: operatorHears ? 'active' : 'dismissed' });
       if (!created) continue;   // this leg already went — never nag
       if (!email) { reminded++; continue; }   // the studio was told there is nobody to email
       // Sales item 118: the row above is only the CLAIM (so two sweeps can't both email).
@@ -1822,7 +1830,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       try {
         const brand = await loadEmailBrand(inv.site_id);
         const words = (await automationSettingsFor(inv.site_id, settingsCache)).invoice_reminder_words;   // sales item 239: in the studio's own words, when it wrote some
-        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words);   // sales item 167: the fee, announced
+        const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), undated, Number(inv.late_fee_cents) || 0, words, was);   // sales item 167: the fee, announced
         const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
         // Sales item 92: a reminder offers more than "pay": the invoice itself, and a reply
         const { docLinkFor } = await import('../routes/sales.ts');
@@ -2061,8 +2069,8 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
     const siteId = siteQ.json?.[0]?.id;
     if (!siteId) continue;
-    const pubQ = await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&select=id&limit=200`);
-    const published = Array.isArray(pubQ.json) ? pubQ.json.length : 0;
+    // builder item 929: the past year's updates, as the note says; every one ever published was counted
+    const published = (await svcCount(`presence_publishes?site_id=eq.${siteId}&status=eq.live&created_at=gte.${encodeURIComponent(new Date(Date.now() - 365 * 86400_000).toISOString())}`)) ?? 0;
     const planName = planWords(e.plan) || 'your';   // item 426: "Your Website + tools plan renews", the words Sites uses
     const copy = renewalReminderCopy(planName, e.current_period_end, win, published);
     const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind: 'renewal_reminder', period: renewalNoticePeriod(e.current_period_end, win), headline: copy.headline, body: copy.body });
@@ -2119,13 +2127,14 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // Studio audit (Oct 2026) change 8. An approval put to the client with a
 // due_date (migration 0135) gets a calm email the DAY BEFORE and then DAILY
 // once overdue, never twice in one UTC day — the gate is the row's own
-// last_reminded_at, stamped BEFORE the send with the previous value in the
-// WHERE, so two ticks racing the same approval cannot both send (one PATCH
-// matches, the other finds nothing). A send that fails after the stamp costs
-// one day, never a duplicate. The studio gets ONE dismissible notice per
+// last_reminded_at. Builder item 697 (F261): it was stamped before the send, so
+// one that failed was lost. A run takes the row first, with the previous value in
+// the WHERE, so two ticks racing the same approval cannot both send, and stamps it
+// once the email went; one that didn't go is tried again within the hour, never
+// twice (lib/reminder_once.ts). The studio gets ONE dismissible notice per
 // approval the first time it goes overdue (kind approval_overdue, period
 // approval:<project>:<approval> — the bell deep-links the project). Approvals
-// without a due date are never reminded; internal (client_visible=false) ones
+// without a due date are lib/client_reminders.ts's; internal (client_visible=false) ones
 // never reach the client. Pre-0135 the filter 400s on the missing column and
 // the sweep is a clean no-op. The decision rule itself is pure
 // (lib/approvals.ts approvalReminderDue) and pinned in
@@ -2136,7 +2145,12 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // more than `limit` approvals were overdue the oldest `limit` — all stamped by
 // the day's first tick — filled the window on every later tick and the rest
 // were never reached. The pure rule still re-checks each row (defence in depth).
-export async function runApprovalReminders(limit = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number }> {
+// Builder item 1003: before it writes to a client it asks what the daily reminders ask, by the same
+// functions: is the project active and shown to them, and are their reminders on? And it is ordinary
+// mail, which an unsubscribe stops. It asked none of that. `most` is how many emails a run tries; it
+// reads ten times as many rows, so approvals that get none today don't hold up the ones that do.
+export async function runApprovalReminders(most = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number; skipped_off?: number; failures?: number }> {
+  const limit = most * 10;
   const nowIso = new Date().toISOString();
   const tomorrow = new Date(Date.parse(nowIso) + 86_400_000).toISOString().slice(0, 10);
   const todayStart = `${nowIso.slice(0, 10)}T00:00:00Z`;
@@ -2146,34 +2160,52 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
   const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
-  let reminded = 0, overdue_notices = 0, skipped_no_email = 0;
-  const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;
+  let reminded = 0, overdue_notices = 0, skipped_no_email = 0, skipped_off = 0, failures = 0, tried = 0;
+  const { holdStamp, readMarks, settle, swapMark } = await import('../lib/reminder_once.ts');   // item 697
+  const { remindableProjects, remindersOff } = await import('../lib/client_reminders.ts');
+  const due = readMarks((Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>, Date.parse(nowIso));
+  const live = await remindableProjects(due.map((a) => a.project_id));
+  if (!live) failures++;   // it couldn't be read: nobody is reminded this run
+  // the studio hears once per approval — send-once via the notices unique key
+  const tellStudio = async (a: (typeof due)[number], came: string | undefined): Promise<void> => {
+    const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
+    const clientId = siteQ.json?.[0]?.client_id;
+    if (!clientId) return;
+    const n = approvalOverdueCopy(a.title || '', a.due_date, came, nowIso, zones.get(String(a.site_id)) || '');
+    const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(String(a.project_id), a.id), headline: n.headline, body: n.body });
+    if (fresh) overdue_notices++;
+  };
   // L04 #1, L03 #5: each studio's own day and morning, not London's
   const zones = await studioZones(due.map((a) => String(a.site_id)));
   for (const a of due) {
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
     if (!kind || !a.project_id) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
-    const prev = a.last_reminded_at ? `eq.${encodeURIComponent(a.last_reminded_at)}` : 'is.null';
-    const claim = await svc(`presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}&status=eq.pending&last_reminded_at=${prev}&select=id`,
-      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ last_reminded_at: nowIso }) });
-    if (!claim.ok || !(Array.isArray(claim.json) && claim.json[0])) continue;   // another tick got it, or it was just decided
+    // (item 697: with a hold, not the stamp; one an earlier run never finished is tried again as it was)
+    const path = `presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}`;
+    const again = a.from !== null, at = a.from ?? Date.parse(nowIso), hold = again ? String(a.was) : holdStamp(at);
+    if (!live?.has(String(a.project_id))) continue;
+    const off = await remindersOff(a.site_id, a.project_id);
+    if (off === null) failures++;
+    if (off) { skipped_off++; if (kind === 'overdue') await tellStudio(a, 'off'); }
+    if (off !== false) continue;
+    if (tried++ >= most) break;   // the rest go at the next run
+    if (!again) {
+      const got = await swapMark(`${path}&status=eq.pending`, a.was, hold);
+      if (got === 'failed') failures++;
+      if (got !== 'done') continue;   // another tick got it, or it was just decided
+    }
     // sales item 92: the studio asks by name
     const studioName = await loadEmailBrand(a.site_id).then((b) => (b.name === 'Studio OS' ? '' : b.name)).catch(() => '');
     const copy = approvalReminderCopy(a.title || '', a.due_date, kind, studioName);
-    const sent = await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html);
-    if (sent) reminded++; else skipped_no_email++;
-    if (kind === 'overdue') {
-      // the studio hears once per approval — send-once via the notices unique key
-      const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
-      const clientId = siteQ.json?.[0]?.client_id;
-      if (!clientId) continue;
-      const n = approvalOverdueCopy(a.title || '', a.due_date);
-      const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(a.project_id, a.id), headline: n.headline, body: n.body });
-      if (fresh) overdue_notices++;
-    }
+    const once: import('../lib/reminder_once.ts').Once = { key: `remind-${a.id}-${at}`, again };
+    await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html, { optional: true, once });
+    failures += (await settle([{ path, hold, was: again ? null : a.was }], once, nowIso)).failures;
+    if (once.came === 'sent') reminded++; else if (once.came === 'nobody') skipped_no_email++;
+    if (kind === 'overdue') await tellStudio(a, once.came);
+    if (once.came === 'unsure') break;   // the sending service isn't answering: the rest wait for the next run
   }
-  return { reminded, overdue_notices, skipped_no_email };
+  return { reminded, overdue_notices, skipped_no_email, skipped_off, failures };
 }
 
 // ── UNSIGNED-DOC REMINDERS: one fresh link to the CLIENT per sent doc ─────────
@@ -2676,20 +2708,17 @@ export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; 
     const reached = res.resolved && !res.ok ? await pageSeenAt(site.custom_domain, target).catch(() => null) : null;
     if (reached && reached.serving === 'latest') { await clearNotice(site.client_id, 'apex_drift'); recovered++; continue; }
     if (res.resolved && !res.ok) {
+      // builder item 972: plain words, and what happens next (lib/domain_astray.ts, loaded late)
+      const [studio, astray] = await Promise.all([studioSiteFor(site.id), import('../lib/domain_astray.ts')]);
       const fresh = await raiseNotice({
         siteId: site.id, clientId: site.client_id, kind: 'apex_drift', period: `apex:${periodOf(nowIso)}`,
         headline: 'Your domain isn’t pointing at your site',
-        body: `${res.reason} Visitors typing ${site.custom_domain} may reach the wrong place. The platform can prepare the exact record to fix it — the preferred setup follows your site automatically.`,
+        body: astray.astrayBell(site.custom_domain, !!studio),
       });
       if (fresh) {
         drifted++;
         const cl = await svc(`clients?id=eq.${encodeURIComponent(site.client_id)}&select=email,name&limit=1`);
-        if (cl.json?.[0]?.email) {
-          const brand = await loadEmailBrand(site.id);   // BR-1: on the customer's brand
-          // Transactional (the domain is actively broken) → critical, survives an opt-out.
-          sendEmail(cl.json[0].email, `Action needed: ${site.custom_domain} isn’t pointing at your site`,
-            `<p><strong>${escHtml(site.custom_domain)}</strong> isn’t pointing at your website right now.</p><p>${escHtml(res.reason)}</p><p>The platform can prepare the exact DNS record to fix it — the preferred setup (an ALIAS/CNAME-flattening record where your host supports it) follows your site automatically and never needs updating.</p>`, brand, { critical: true }).catch(() => {});
-        }
+        if (cl.json?.[0]?.email) await astray.tellAstray(cl.json[0].email, site, studio);
         // OPERATIONAL, to the platform operator (critical:true — same reason the
         // customer's copy above carries it: the domain is actively broken).
         const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';

@@ -151,10 +151,16 @@ const healthy = runProviders(healthyInput());
 }
 {
   const inp = healthyInput();
-  inp.mediaRows = [{ id: 'm9', alt_text: 'ok photo words', bytes: 2_400_000, width: null, height: null, mime: 'image/jpeg', created_at: NOW }];
-  inp.usedMediaIds = [];
-  const t = typesOf(runProviders(inp));
+  const big = (id) => ({ id, alt_text: 'ok photo words', bytes: 2_400_000, width: null, height: null, mime: 'image/jpeg', created_at: NOW });
+  inp.mediaRows = [big('m8'), big('m9')];
+  inp.usedMediaIds = ['m9'];
+  // builder item 912: a photo is weighed as a visitor gets it, where a page shows it; how big it was uploaded says nothing
+  inp.photosShown = [{ id: 'm9', page: '/', sent_kb: 812 }];
+  const r = runProviders(inp), t = typesOf(r), of = (type) => r.items.filter((x) => x.type === type);
   ok('performance/media: heavy + dimensionless + unused media observed', t.has('performance.image_oversized') && t.has('performance.image_dimensions_missing') && t.has('media.unused'));
+  ok('performance: …heavy and dimensionless only of the photo a page shows', of('performance.image_oversized').length === 1 && of('performance.image_oversized')[0].facts.kb === 812 && of('performance.image_dimensions_missing').length === 1);
+  const light = typesOf(runProviders({ ...inp, photosShown: [{ id: 'm9', page: '/', sent_kb: 188 }] })), unknown = typesOf(runProviders({ ...inp, photosShown: [{ id: 'm9', page: '/', sent_kb: null }] }));
+  ok('performance: …and not when its copy is light, or when nobody knows what it weighs', !light.has('performance.image_oversized') && !unknown.has('performance.image_oversized'));
 }
 {
   const inp = healthyInput();

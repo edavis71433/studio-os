@@ -75,7 +75,7 @@ export async function handleSavedPages(req: Request, route: string, method: stri
     const found = (ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []).slice(0, MAX_LAYOUT_MEDIA);
     // the photos: the studio's own copies, so the saved page outlives the site
     const folder = `templates/${member.agency_id}`;
-    const copies = await inBatches(found, 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
+    const copies = await inBatches(await (await import('../routes/photo_words.ts')).withWordsKind(siteId, found, [page, library]), 6, async (m) => { const p = await copyObject(folder, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     const media = copies.filter((m): m is LayoutMedia => !!m);
     const fromName = String(rows<{ business_name?: string }>(identQ)[0]?.business_name || '').trim();
     // builder item 512: a form is kept without its own alert addresses and thank-you link (the old business's)

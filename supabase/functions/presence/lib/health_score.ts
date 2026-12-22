@@ -70,7 +70,7 @@ export const TYPE_TITLES: Record<string, string> = {
   'accessibility.form_label_missing': 'Form boxes without a label',
   'accessibility.aria_hidden_focusable': 'Hidden parts a keyboard can still reach',
   'accessibility.table_structure': 'Tables without heading cells',
-  'performance.image_oversized': 'Photos bigger than they need to be',
+  'performance.image_oversized': 'Photos that are heavy to load',
   'performance.compression_missing': 'Pages sent without compression',
   'performance.slow_response': 'The site is slow to answer',
   'structured_data.ldjson_invalid': 'Business details for Google that don’t read',

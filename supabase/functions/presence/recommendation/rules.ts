@@ -112,8 +112,8 @@ export const REC_RULES: RecRule[] = [
     value: ['business_accuracy', 'freshness'], effort: 'minutes', risk: 'none', undoability: 'versioned', requires_ai: false, ttlDays: 21 },
 
   { judgmentRule: 'media_quality', action: 'replace',
-    title: 'replace heavy photographs and fill photo gaps',
-    description: 'swap oversized sources for lighter ones; add photographs to visible menu items that lack them',
+    title: 'lighten heavy photographs and fill photo gaps',
+    description: 'crop shorter, or swap, a photograph the site really sends heavy; add photographs to visible menu items that lack them',
     expected_benefit: 'faster pages and menu items that sell themselves visually',
     value: ['performance', 'conversion', 'customer_experience'], effort: 'hour', risk: 'none', undoability: 'versioned', requires_ai: false, ttlDays: 45 },
 

@@ -12,7 +12,7 @@ import {
 const results = [];
 const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note ? ' — ' + note : ''}`); };
 
-const A = (id, o = {}) => ({ id, storage_path: `p/${id}.webp`, alt_text: o.alt ?? 'a clear description', width: o.w ?? 800, height: o.h ?? 600, bytes: o.bytes ?? 100000, tags: o.tags ?? [], collection: o.collection ?? '', metadata: o.metadata ?? {}, content_hash: o.hash ?? '', brand: o.brand ?? false, asset_status: o.status ?? 'approved' });
+const A = (id, o = {}) => ({ id, storage_path: `p/${id}.webp`, alt_text: o.alt ?? 'a clear description', width: o.w ?? 800, height: o.h ?? 600, bytes: o.bytes ?? 100000, mime: o.mime ?? 'image/webp', tags: o.tags ?? [], collection: o.collection ?? '', metadata: o.metadata ?? {}, content_hash: o.hash ?? '', brand: o.brand ?? false, asset_status: o.status ?? 'approved' });
 
 // ═══ DAM-15: policy-based approval ═══
 {
@@ -54,11 +54,12 @@ const A = (id, o = {}) => ({ id, storage_path: `p/${id}.webp`, alt_text: o.alt ?
 
 // ═══ DAM-13: asset health ═══
 {
-  const assets = [A('1', { alt: 'ok description', bytes: 100 }), A('2', { alt: 'x' }), A('3', { bytes: 4000000 }), A('4', { hash: 'd' }), A('5', { hash: 'd' }), A('6', { status: 'pending' })];
-  const findings = assetHealth(assets, ['1', '6']);
+  const assets = [A('1', { alt: 'ok description', bytes: 100 }), A('2', { alt: 'x' }), A('3', { bytes: 4000000 }), A('4', { hash: 'd' }), A('5', { hash: 'd' }), A('6', { status: 'pending' }), A('7', { bytes: 4000000, mime: 'application/pdf' }), A('8', { bytes: 4000000 })];
+  const findings = assetHealth(assets, ['1', '6', '7', '8']);
   ok('flags missing/short alt text', findings.some((f) => f.asset_id === '2' && f.kind === 'missing_alt'));
   ok('flags unused assets (never the used ones)', findings.some((f) => f.asset_id === '3' && f.kind === 'unused') && !findings.some((f) => f.asset_id === '1' && f.kind === 'unused'));
-  ok('flags oversized files', findings.some((f) => f.asset_id === '3' && f.kind === 'oversized'));
+  ok('flags oversized files', findings.some((f) => f.asset_id === '7' && f.kind === 'oversized'));
+  ok('…but never a photo, which goes out as small copies however big it was uploaded (builder item 912)', !findings.some((f) => ['3', '8'].includes(f.asset_id) && f.kind === 'oversized'));
   ok('flags duplicates (all but the first of a group)', findings.some((f) => f.asset_id === '5' && f.kind === 'duplicate') && !findings.some((f) => f.asset_id === '4' && f.kind === 'duplicate'));
   ok('flags in-use-but-unapproved', findings.some((f) => f.asset_id === '6' && f.kind === 'used_unapproved'));
   ok('health is plain findings, never a numeric score', !findings.some((f) => /\b\d+\s*(\/|%|score|points)/i.test(JSON.stringify(f))));
