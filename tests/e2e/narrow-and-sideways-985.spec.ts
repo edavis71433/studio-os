@@ -18,6 +18,8 @@ const open = async (page: Page, at: string, context: Api, api: Api) => {
   await page.goto(at);
   await settled(page);
 };
+// a short word still needs room for a finger: 44 across, like every other button
+const thin = (page: Page, buttons: string) => page.locator(buttons).evaluateAll((all) => all.map((b) => ({ words: (b.textContent || '').trim(), wide: b.getBoundingClientRect().width })).filter((b) => b.wide && b.wide < 43.5).map((b) => `“${b.words}” is ${Math.round(b.wide)} across`));
 test.beforeEach(async ({ page }) => { await pinClock(page, WALK_NOW); });
 
 test.describe('985: a narrow phone', () => {
@@ -38,6 +40,7 @@ test.describe('985: a narrow phone', () => {
         await page.setViewportSize({ width, height: 740 });
         await drawn(page);
         for (const f of await misfits(page, row)) wrong.push(`${width} wide: ${f}`);
+        for (const f of await thin(page, `${row} button`)) wrong.push(`${width} wide: ${f}`);
         const cut = await page.locator(row).evaluate((strip) => {
           const words = document.createRange(), card = strip.closest('.card');
           words.selectNodeContents(Array.from(strip.querySelectorAll('button')).pop()!);
@@ -49,6 +52,22 @@ test.describe('985: a narrow phone', () => {
       expect(wrong).toEqual([]);
     });
   }
+  test('a short word in a row of choices keeps its room: Projects, Customers and Files', async ({ page }) => {
+    const wrong: string[] = [];
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const file of ['projects.html', 'customers.html', 'files.html']) {
+      await open(page, PAGE_DATA[file].at || `/${file}`, STUDIO, PAGE_DATA[file].api);
+      if (!(await page.locator('.seg button:visible').count())) await page.locator('.dds-ph-dots:visible').click();   // on a phone they are behind the three dots
+      await expect(page.locator('.seg button:visible').first()).toBeVisible();
+      for (const width of [360, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        await drawn(page);
+        for (const f of await thin(page, '.seg button')) wrong.push(`${file}, ${width} wide: ${f}`);
+      }
+      await page.setViewportSize({ width: 360, height: 740 });
+    }
+    expect(wrong).toEqual([]);
+  });
 });
 
 test.describe('985: the menu of views stays on the screen', () => {

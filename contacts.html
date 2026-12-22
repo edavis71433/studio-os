@@ -325,7 +325,7 @@
 <!-- Delete: the confirm NAMES what is attached. The body is built from the
      server's dry-run answer (DELETE without ?confirm=1 never writes), so the
      facts are the database's, not the roster's. -->
-<dialog id="delDlg" aria-label="Remove contact"><div class="dbody" id="delBody"></div></dialog>
+<dialog id="delDlg" aria-labelledby="del-h"><div class="dbody" id="delBody"></div></dialog>
 <!-- items 86 + 105: two records for one person, merged into the one you keep. Built from the
      server's dry run (POST …/merge without confirm), so what moves is the database's word. -->
 <dialog id="mergeDlg" aria-labelledby="merge-h"><div class="dbody" id="mergeBody"></div></dialog>
@@ -1366,7 +1366,7 @@ async function askDelete(id){
   }
   const b=r.body||{};
   const items=Array.isArray(b.items)?b.items:[];
-  let h=`<h3>Remove ${esc(b.name||who)}?</h3>`;
+  let h=`<h3 id="del-h">Remove ${esc(b.name||who)}?</h3>`;
   if(items.length)h+=`<ul class="delfacts">${items.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>`;
   h+=`<p class="note">${esc(b.message||'')}</p>`;
   h+=`<div class="row2"><button type="button" class="btn ghost" id="del-cancel">Keep them</button><button type="button" class="btn" id="del-go" style="background:var(--bad);border-color:var(--bad);color:#fff">Remove them</button></div>`;

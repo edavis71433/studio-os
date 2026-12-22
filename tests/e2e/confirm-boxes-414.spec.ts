@@ -49,6 +49,7 @@ test.describe('sales 414: a box that names somebody keeps every button inside it
     for (name of NAMES) {
       await page.locator('[data-del="ct-1"]:visible').first().click();
       await expect(box.getByRole('heading')).toHaveText(`Remove ${name}?`);   // the title names them, whole
+      await expect(box).toHaveAccessibleName(`Remove ${name}?`);   // and a screen reader hears it as the box opens
       await expect(box.getByRole('button', { name: 'Keep them' })).toBeVisible();
       wrong.push(...await cut(page, '#delDlg', name));
       const go = (await box.locator('#del-go').textContent())!;
