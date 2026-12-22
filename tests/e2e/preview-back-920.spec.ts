@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, ALL_FEATURES } from './helpers/app';
+import { installApp, settled, ALL_FEATURES } from './helpers/app';
 
 // ── Builder item 920: Back in Preview, and in the client portal's full-screen draft (Dec 2026) ──
 // Every page Preview drew added steps to the browser's history that led nowhere: after two pages turned, five presses
@@ -108,7 +108,7 @@ test.describe('Preview', () => {
     await page.evaluate(() => (0, eval)('eeEditCore("design")'));   // what a section's Edit does: Preview closes and the editor opens, in one go
     await expect(stage(page)).toBeHidden();
     await expect(page).toHaveURL(/#design$/);
-    await page.waitForTimeout(400);   // time for a step back that would take the editor with it
+    await settled(page);   // Preview's steps are gone: did they take the editor with them?
     await expect(page.locator('#view-design')).toBeVisible();
     await expect(page).toHaveURL(/#design$/);
     await back(page);
@@ -124,7 +124,7 @@ test.describe('Preview', () => {
     const before = await steps();
     for (let i = 0; i < 3; i++) await page.evaluate(() => (0, eval)('eeEditCore("design")'));
     await expect(page.locator('#view-design')).toBeVisible();
-    await page.waitForTimeout(400);
+    await settled(page);
     expect(await steps()).toBe(before);
     await back(page);
     await left(page);
@@ -135,7 +135,7 @@ test.describe('Preview', () => {
     await turn(page, 'About us', '/about/');
     await page.evaluate(() => (0, eval)('closePreview(); PV.page = "/contact/"; openPreview("draft")'));
     await expect(shown(page)).toHaveText(NAMES['/contact/']);
-    await page.waitForTimeout(400);
+    await settled(page);
     await expect(stage(page)).toBeVisible();
     await back(page);
     await expect(stage(page)).toBeHidden();
