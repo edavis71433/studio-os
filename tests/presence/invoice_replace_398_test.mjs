@@ -72,6 +72,9 @@ ok('Stripe wouldn’t switch the old link off: it says so', old().status === 'vo
 seed({ invoices: [inv(1), inv(2, { amount_cents: 7500 })] });
 r = await bill({ amount_cents: 11333, replace_id: OLD, newest_id: id('c', 2), expect_cents: 11333 });
 ok('two open: only the one picked goes', r.status === 201 && old().status === 'void' && open().length === 2, open().map((i) => i.amount_cents));
+seed({ invoices: [inv(1), inv(2, { amount_cents: 11333 })] });
+r = await bill({ amount_cents: 11333, replace_id: OLD, newest_id: OLD, expect_cents: 11333 });
+ok('one made since the form was read, for the same $113.33: asked about first, or the client gets two', r.status === 409 && r.body.error === 'already_open' && r.body.newest_id === id('c', 2) && all().length === 2 && open().length === 2 && on.size === 2 && !mails.length, [r, all().length, mails]);
 
 // ═══ the sums ═══
 const accepted = [{ id: id('e', 1), site_id: SITE, deal_id: DEAL, title: 'Website', status: 'accepted', line_items: [{ label: 'Website', qty: 1, unit_cents: 60000 }], subtotal_cents: 60000, decided_at: '2026-11-20T12:00:00Z', created_at: '2026-11-18T12:00:00Z', deleted_at: null }];

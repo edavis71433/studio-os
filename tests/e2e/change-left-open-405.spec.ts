@@ -25,13 +25,13 @@ async function change(page: Page, n: string) {
   return page.getByRole('dialog', { name: 'Change this invoice' });
 }
 /** The invoice gained a late fee since the page was read: the first change of money is refused. */
-async function moved(page: Page) {
+async function moved(page: Page, now: Body = { title: 'December', amount_cents: 16500, lines: [...TWO, FEE], late_fee_cents: 1500 }) {
   const sent: Body[] = [];
   await page.route(/\/functions\/v1\/presence\/sales\/invoices\//, async (route) => {
     const req = route.request(); if (req.method() !== 'PATCH') return route.fallback();
     sent.push(req.postDataJSON());
     if (sent.length > 1) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ changed: true, words: ['the lines'], data: { id: INV } }) });
-    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'invoice_moved', message: WORDS, now: { title: 'December', amount_cents: 16500, lines: [...TWO, FEE], late_fee_cents: 1500 } }) });
+    return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'invoice_moved', message: WORDS, now }) });
   });
   return sent;
 }
@@ -80,7 +80,7 @@ test('Pipeline: the same', async ({ page }) => {
 // Dec 22: $500.00 cut to $400.00 before the one line followed the amount. Change showed the line, and changing only the title billed $500.00.
 const CUT = { title: 'Website', amount_cents: 40000, lines: [{ label: 'Website', qty: 1, amount_cents: 50000 }] };
 test('the customer record: a line that isn’t the amount never opens, and a new title leaves the money alone', async ({ page }) => {
-  await installApp(page, { api: api({ invoices: [invoice(CUT)] }) as never }); const sent = await moved(page);
+  await installApp(page, { api: api({ invoices: [invoice(CUT)] }) as never }); const sent = await moved(page, CUT);
   await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
   await page.locator('[data-edit-inv]').first().click();
   const form = page.locator('.editform');
