@@ -30,7 +30,6 @@ import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
 import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
-import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, FORWARDS_PER_ROUND, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
 import { studioWantsEmail } from '../lib/site_notify.ts';
@@ -62,6 +61,7 @@ import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, fo
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 import { theTrash, leaveOut } from '../lib/trash_quiet.ts';   // builder item 750: nothing scheduled writes to a client in the Trash
 import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
+const domainEmails = () => import('../lib/domain_notify.ts');   // the domain emails, once a domain is really looked at: the job runs every 15 minutes, mostly with none due
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
 
@@ -586,7 +586,7 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
     // item 164 (review domains finding 13): the first day every check passes, "your website is live"
-    if (truth && truth.all_ok) await announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
+    if (truth && truth.all_ok) await (await domainEmails()).announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
     const caa = caaMemo();   // one check asks each name's record once
     if (nfs && nfs.ok && nfs.site) {
       // round eight, review 06 #3: a site connected while its hosting name couldn't be held asks again, once a day
@@ -681,7 +681,7 @@ type SslNow = Awaited<ReturnType<typeof sslStatus>>;
  *  lookup that fails keeps yesterday's dates, as the main domain's does (lookupPatch). */
 async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl: SslNow | null, nowIso: string, caa: CaaLookup): Promise<{ checks: ForwardCheck[]; registered: Map<string, string> }> {
   // builder item 747: past FORWARDS_PER_ROUND, the window moves along a day at a time
-  const names = forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
+  const names = (await domainEmails()).forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
   const groups = forwardGroups(names, FORWARDS_PER_ROUND, Math.floor(Date.parse(nowIso) / 86_400_000) * FORWARDS_PER_ROUND);
   const registered = new Map<string, string>();
   if (!groups.length) return { checks: [], registered };
@@ -733,6 +733,7 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   if (mx === null) return;   // couldn't ask today: never alarm on a blip
   const { readReservedJson, writeReservedJson, RESERVED_NAMES } = await import('../lib/reserved_store.ts');
   const saved = await readReservedJson(site.id, RESERVED_NAMES.domainMail) as DomainMail | null;
+  const { mailWatch, tellOwnerAndStudio, domainChangeEmail } = await domainEmails();
   const w = mailWatch(saved && Array.isArray(saved.mx) ? saved : null, bare, mx, nowIso);
   // builder item 363: which email records answer, in one line for the Domains page, kept with them
   const [txt, dm] = await Promise.all([dnsRecords(bare, 'TXT').catch(() => [] as string[]), dnsRecords(`_dmarc.${bare}`, 'TXT').catch(() => [] as string[])]);
