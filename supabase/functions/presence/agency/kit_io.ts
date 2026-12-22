@@ -64,6 +64,7 @@ export async function layoutFromSite(siteId: string, opts: { label?: string; kee
   const library = linked.length ? (await readByIds<LayoutLibraryItem>('presence_content_library', siteId, linked, 'id,name,payload')).map((it) => ({ id: it.id, name: it.name, payload: formsForCopy(it.payload) })) : [];
   const ids = layoutMediaIds(settings, library);
   let media = (ids.length ? await readByIds<LayoutMedia>('presence_media', siteId, ids, 'id,storage_path,mime,alt_text,bytes,width,height,focal_x,focal_y', '&deleted_at=is.null') : []).slice(0, MAX_LAYOUT_MEDIA);
+  media = await (await import('../routes/photo_words.ts')).withWordsKind(siteId, media);
   if (opts.keepPhotosIn) {
     const kept = await inBatches(media, 6, async (m) => { const p = await copyObject(opts.keepPhotosIn!, m.storage_path, m.mime || 'image/jpeg'); return p ? { ...m, storage_path: p } : null; });
     media = kept.filter((m): m is LayoutMedia => !!m);
@@ -110,7 +111,7 @@ export async function applyLayoutTo(layout: SiteLayout, siteId: string, principa
     const ins = await svc('presence_media', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({
       site_id: siteId, storage_path: path, alt_text: String(m.alt_text || '').trim().length >= 3 ? m.alt_text : 'Photo', mime: m.mime || '', bytes: m.bytes ?? null,
       width: m.width ?? null, height: m.height ?? null, focal_x: m.focal_x ?? null, focal_y: m.focal_y ?? null,
-      metadata: { copied_from: label }, asset_status: 'approved',
+      metadata: { copied_from: label, ...(m.words ? { words_were: m.words } : {}) }, asset_status: 'approved',
     }) });
     const id = rows<{ id: string }>(ins)[0]?.id;
     if (!id) return null;

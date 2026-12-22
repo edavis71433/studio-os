@@ -99,6 +99,16 @@ export async function photosNeedingWords(siteId: string): Promise<Set<string> | 
   catch (e) { console.warn(`[photo-words] site=${siteId}: ${String(e).slice(0, 160)}`); return null; }
 }
 
+/** Photos on their way to another site, in a saved page or a template, each with what its words are
+ *  here when nobody has written them: the change log that says so stays behind. */
+export async function withWordsKind<T extends { id: string }>(siteId: string, media: T[]): Promise<Array<T & { words?: string }>> {
+  if (!media.length) return media;
+  try {
+    const { photos } = await photosOnSite(siteId, new Map(media.map((m) => [m.id.toLowerCase(), ''])));
+    return media.map((m) => { const kind = photos.get(m.id.toLowerCase())?.kind; return kind && needsWords(kind) ? { ...m, words: kind } : m; });
+  } catch (e) { console.warn(`[photo-words] copying from site=${siteId}: ${String(e).slice(0, 160)}`); return media; }
+}
+
 // ── GET /assets/words ────────────────────────────────────────────────────────
 async function aiNow(clientId: string): Promise<{ ready: boolean; message?: string }> {
   if (!anthropicPhotosModel()) return { ready: false, message: `AI descriptions aren’t switched on right now. ${TYPE_IT}` };

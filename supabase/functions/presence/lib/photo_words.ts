@@ -16,7 +16,8 @@ export { notWords, plain };
 export const PHOTO_WORDS_MAX = 125;
 
 // ── 1. whose words does it have? ─────────────────────────────────────────────
-export type WordsKind = 'described' | 'empty' | 'placeholder' | 'file_name' | 'guess' | 'stock' | 'place' | 'stand_in';
+const KINDS = ['described', 'empty', 'placeholder', 'file_name', 'guess', 'stock', 'place', 'stand_in'] as const;
+export type WordsKind = typeof KINDS[number];
 export interface PhotoRow { id: string; alt_text?: string | null; collection?: string | null; metadata?: Record<string, unknown> | null; created_at?: string | null }
 export interface LogLine { entity_id?: string | null; action?: string | null; summary?: string | null; provenance?: string | null; detail?: { fields?: unknown } | null; created_at?: string | null }
 export interface Known { row: PhotoRow; log: LogLine[] }
@@ -37,8 +38,8 @@ const kept = (r: PhotoRow): boolean => { const w = plain(r.alt_text); return !!w
  *  title and its words was never written, whatever an old "Updated file details" line says. */
 const written = (k: Known): boolean => k.log.some((l) => l.action === 'update' && named(l, 'alt_text') && !(sameAsTitle(k.row) && l.summary === FILE_DETAILS));
 
-/** The photo an edited copy, or a new version, was made from. */
-export const madeFrom = (r: PhotoRow): string | null => { const m = meta(r), id = String(m.edited_from || m.replaces || '').toLowerCase(); return /^[0-9a-f-]{36}$/.test(id) && id !== r.id ? id : null; };
+/** The photo a duplicate, an edited copy, or a new version, was made from. */
+export const madeFrom = (r: PhotoRow): string | null => { const m = meta(r), id = String(m.copy_of || m.edited_from || m.replaces || '').toLowerCase(); return /^[0-9a-f-]{36}$/.test(id) && id !== r.id ? id : null; };
 /** A copy of a copy of a copy: how far back its first words are looked for. */
 export const COPY_HOPS = 4;
 /** Can the change log still say anything about this photo's words? */
@@ -53,11 +54,14 @@ export function kindOf(k: Known, source: (id: string) => Known | null = () => nu
   if (look) return look;
   if (kept(row) || written(k)) return 'described';
   const m = meta(row), src = madeFrom(row), from = src && hops > 0 ? source(src) : null;
-  // an edited copy began with its source's words, and so does a new version that still has them: whose
-  // were they on the source, when the copy was made?
-  if (from && (m.edited_from || plain(from.row.alt_text) === plain(row.alt_text))) {
+  // a copy began with its source's words, and so does a new version that still has them: whose were they
+  // on the source, when the copy was made?
+  if (from && (m.copy_of || m.edited_from || plain(from.row.alt_text) === plain(row.alt_text))) {
     return kindOf({ row: { ...from.row, alt_text: row.alt_text }, log: from.log.filter((l) => when(l.created_at) <= when(row.created_at)) }, source, hops - 1);
   }
+  // one that came from another site says what its words were there (routes/photo_words.ts withWordsKind)
+  const were = KINDS.find((x) => x === m.words_were);
+  if (were && needsWords(were)) return were;
   if (isStock(row)) return 'stock';
   if (m.source === 'content_form' || m.copied_from === 'their questionnaire answers') return 'place';
   if (sameAsTitle(row)) return 'file_name';
@@ -83,13 +87,13 @@ export function whyWords(k: WordsKind, words: string): string {
 // ── 2. where on the site do a photo's own words show? ────────────────────────
 const PHOTO_KEYS = new Set(['image_id', 'image_media_id', 'media_id', 'poster_id']);
 /** A section without the photos whose own words a visitor never gets: one drawn behind the words, one
- *  marked as decoration, one given words of its own there, and a file offered as a download. The
- *  words and the mark always sit beside the photo's id (lib/site_blocks.ts). Pure. */
+ *  marked as decoration, one given words of its own there (a file's name is none), and a file offered as a
+ *  download. The words and the mark always sit beside the photo's id (lib/site_blocks.ts). Pure. */
 export function onlyShown(v: unknown, depth = 0): unknown {
   if (v === null || typeof v !== 'object' || depth > 12) return v;
   if (Array.isArray(v)) return v.map((x) => onlyShown(x, depth + 1));
   const o = v as Record<string, unknown>;
-  const own = o.decorative === true || (typeof o.alt === 'string' && o.alt.trim() !== '');
+  const own = o.decorative === true || !notWords(o.alt);
   const out: Record<string, unknown> = {};
   for (const [key, x] of Object.entries(o)) {
     if (key === 'file_id' || (own && PHOTO_KEYS.has(key))) continue;

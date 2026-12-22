@@ -74,7 +74,7 @@ const arr = (r: { json?: unknown }): any[] => (Array.isArray((r as { json?: unkn
 // Replace, Undo and approval read these from a file's metadata, so only the server writes them:
 // PATCH /assets/:id never takes them from the page, and Duplicate never copies them.
 const SERVER_META_KEYS = new Set(['replaces', 'replaced_by', 'replaced_at', 'pending_replace', 'submitted_at', 'submitted_by',
-  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check']);
+  'approved_by', 'approved_at', 'rejected_by', 'rejected_at', 'rolled_back_to', 'rolled_back_at', 'trashed_by', 'upload_check', 'copy_of', 'words_were']);
 /** What the page may add to a file's notes beside its name, favourite, caption and description:
  *  the photo editor's record of an edited copy (files.html saveEdited). */
 const PAGE_META_KEYS = new Set(['edited_from', 'edited_from_name', 'edited_at', 'edits']);
@@ -1052,7 +1052,7 @@ export async function handleAssetDuplicate(site: SiteRow, principal: Principal, 
   const newPath = await copyObject(site.id, src.storage_path, src.mime || 'image/jpeg');
   if (!newPath) return json({ error: 'copy_failed', message: 'Could not duplicate that file — try again.' }, 502, cors);
   // the server's own notes (a replacement's links, who approved it) never travel to a copy
-  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)` };
+  const meta = { ...withoutServerMeta(src.metadata), title: `${fileName(src)} (copy)`, copy_of: id };   // copy_of: whose words it has (item 776)
   const ins = await svc('presence_media', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({

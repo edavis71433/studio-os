@@ -36,6 +36,7 @@ globalThis.fetch = async (url, init = {}) => {
     store.signs.push({ path, body: JSON.parse(String(init.body || '{}')) });
     return reply({ signedURL: `/small/${path}` });
   }
+  if (u.pathname === '/storage/v1/object/copy') return reply({ Key: JSON.parse(String(init.body)).destinationKey });
   if (u.pathname.startsWith('/storage/v1/small/')) {
     const id = /([0-9a-f-]{36})\.\w+$/.exec(u.pathname)?.[1] || '';
     store.opened.push(id); store.accepts.push(new Headers(init.headers).get('Accept') || '');
@@ -558,7 +559,55 @@ const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => {
   ok('…and a site we only watch keeps Site health’s number: its photos aren’t here', (await todo({ edition: 'monitor' }))?.title === 'Describe 3 photos for Google', JSON.stringify(await todo({ edition: 'monitor' })));
 }
 
-// ═══ 10. who may, and what an open editor is told ═══
+// ═══ 10. a section's words for its photo may be a file's name too, as an old website brought in leaves them ═══
+{
+  const [A1, A2, A3] = [ph(70), ph(71), ph(72)];
+  fresh((w) => {
+    w.presence_media.push(photo(A1, 'IMG_2034.jpg'), photo(A2, 'Photo from the old website'), photo(A3, 'IMG_2036.jpg'));
+    w.presence_settings[0].blocks.push({ type: 'image', image_id: A1, alt: 'IMG_2034.jpg' }, { type: 'stack', items: [{ kind: 'image', image_id: A2, alt: 'Placeholder image' }] }, { type: 'image', image_id: A3, alt: 'The door of the shop' });
+  });
+  const l = await list();
+  ok('a photo whose section only gives a file’s name, or “Placeholder image”, is listed', of(l, A1)?.needs === true && of(l, A2)?.needs === true, JSON.stringify([of(l, A1), of(l, A2)]));
+  ok('…and one its section describes is not', !of(l, A3));
+  // and the page reads out the photo's own words there, once it has some
+  const B = await import(`${P}/lib/site_blocks.ts`), { esc, attr } = await import(`${P}/lib/markdown.ts`);
+  const drawn = (alt) => [...B.renderSiteBlocks(B.resolveBlockMedia([
+    { type: 'image', image_id: A1, alt }, { type: 'stack', items: [{ kind: 'image', image_id: A1, alt }] },
+    { type: 'freeform', height: 400, elements: [{ id: 'a', kind: 'image', x: 0, y: 0, w: 50, h: 50, z: 1, image: { image_id: A1, alt } }] },
+  ], () => ({ variants: { w800: '/img/p-800.webp' }, alt: 'A red barber chair', width: 800, height: 600 })), { esc, attr, safeHref: (x) => x }).map((x) => x.html).join('').matchAll(/<img [^>]*?alt="([^"]*)"/g)].map((m) => m[1]);
+  const thrice = (x) => [x, x, x];
+  ok('the page reads the photo’s own words over a section’s “IMG_2034.jpg” or “Placeholder image”', ['IMG_2034.jpg', 'Placeholder image', ''].every((alt) => same(drawn(alt), thrice('A red barber chair'))), JSON.stringify(drawn('IMG_2034.jpg')));
+  ok('…and a section’s real words still win', same(drawn('The door of the shop'), thrice('The door of the shop')), JSON.stringify(drawn('The door of the shop')));
+}
+
+// ═══ 11. a copy of a photo: whose words are they there? ═══
+{
+  // Files' Duplicate, on the same site
+  fresh((w) => { w.presence_media.find((m) => m.id === GUESS).metadata = { title: 'kitchen-counter' }; });
+  const had = new Set(db.tables.presence_media.map((m) => m.id));
+  const made = () => db.tables.presence_media.filter((m) => !had.has(m.id)).map((m) => Object.assign(m, { created_at: T(20) }));   // the pretend table's own dates stand before the change log's
+  for (const id of [GUESS, MINE]) await call(() => A.handleAssetDuplicate(site, owner, id, {}));
+  const [guess, mine] = made();
+  await call(() => A.handleAssetDuplicate(site, owner, guess.id, {}));
+  db.tables.presence_settings[0].blocks.push({ type: 'gallery', image_ids: made().map((m) => m.id) });
+  const l = await list();
+  ok('a duplicate of a photo with a first guess still has a first guess, and so does its own duplicate', of(l, guess.id)?.kind === 'guess' && of(l, made()[2]?.id)?.kind === 'guess', JSON.stringify(made().map((m) => [m.alt_text, m.metadata, of(l, m.id)?.kind])));
+  ok('…and one of a photo somebody described is described', of(l, mine.id)?.kind === 'described');
+}
+{
+  // a template, or a whole site started from another: the change log that says whose words they are stays behind
+  const K = await import(`${P}/agency/kit_io.ts`), there = { ...site, id: OTHER_SITE };
+  fresh((w) => { w.presence_settings.push({ site_id: OTHER_SITE, blocks: [], pages: [], updated_at: T(1) }); w.presence_identity.push({ site_id: OTHER_SITE, business_name: 'Corner Cuts', updated_at: T(1) }); Object.assign(w, { presence_sites: [{ ...site }, { ...there }], presence_dev_customizations: [] }); });
+  const here = Object.fromEntries((await list()).json.data.photos.map((p) => [p.words, p.kind]));
+  const landed = await quiet(async () => K.applyLayoutTo(await K.layoutFromSite(SITE, { label: 'your Barber template' }), OTHER_SITE, owner, { label: 'your Barber template' }));
+  const l = await call(() => R.handlePhotoWordsList(there, {})), photos = l.json?.data?.photos || [];
+  ok('photos copied to another site need the same descriptions there: a stock caption, a first guess, where a photo goes', landed.applied === true && ['stock', 'guess', 'place', 'described'].every((k) => photos.some((p) => p.kind === k)) && photos.every((p) => here[p.words] === undefined || here[p.words] === p.kind), JSON.stringify(photos.map((p) => [p.words, here[p.words], p.kind])));
+  const one = photos.find((p) => p.kind === 'stock');
+  await call(() => R.handlePhotoWordsSave(req({ items: [{ id: one.id, words: 'Four barber chairs facing a long mirror', was: one.words, by: 'person' }] }), there, owner, {}));
+  ok('…until somebody describes them there', of(await call(() => R.handlePhotoWordsList(there, {})), one.id)?.kind === 'described');
+}
+
+// ═══ 12. who may, and what an open editor is told ═══
 {
   ok('writing and saving need edit, as changing one description does', memberWriteNeeds('/assets/words', 'POST') === 'edit' && memberWriteNeeds('/media/words', 'POST') === 'edit', `${memberWriteNeeds('/assets/words', 'POST')} ${memberWriteNeeds('/media/words', 'POST')}`);
   ok('a Designer may use all three', designerAllowed('/assets/words', 'GET') && designerAllowed('/assets/words', 'POST') && designerAllowed('/media/words', 'POST'));
