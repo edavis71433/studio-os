@@ -111,8 +111,8 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   ok('812: the client’s approval is on Home’s list, by what they approved', juniper && juniper.what === 'approved “Homepage design”', JSON.stringify(juniper || all.map((r) => r.key)));
   ok('812: …opening the project, where approvals are', juniper && juniper.verb === 'Open' && juniper.href === `/crm.html?project=${pj(2)}&tab=delivery`, JSON.stringify(juniper));
   const maple = all.find((r) => r.client_id === cc(4) && r.kind === 'message');
-  ok('812: a file the client sent is on Home’s list as a file', maple && maple.what === 'sent you a file', JSON.stringify(maple));
-  ok('812: …with Reply, as it waits on the studio’s word', maple && maple.verb === 'Reply', JSON.stringify(maple));
+  ok('812: a file the client sent is on Home’s list as a file, by its name (builder 837)', maple && maple.what === 'sent you “menu.pdf”', JSON.stringify(maple));
+  ok('812: …and the row opens the file (builder 837); this one was sent before its id was kept, so its project', maple && maple.verb === 'Open' && maple.href === `/projects.html?project=${pj(4)}`, JSON.stringify(maple));
   // once the studio has opened the conversation, a clean approval is seen; a message still waits for a reply
   const seen = await needsOf({ presence_thread_reads: [{ site_id: SITE, reader: ME, thread_key: `client:${cc(2)}`, last_seen_at: ago(10) }, { site_id: SITE, reader: ME, thread_key: `client:${cc(1)}`, last_seen_at: ago(10) }] });
   ok('812: an approval the studio has seen leaves the list', !rowsOf(seen).some((r) => r.client_id === cc(2) && r.kind === 'message'), JSON.stringify(rowsOf(seen).map((r) => r.key)));

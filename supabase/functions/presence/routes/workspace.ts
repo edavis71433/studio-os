@@ -182,8 +182,9 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
       ? import('../middleware/entitlement.ts').then((m) => m.entitlementFor(principal, site.client_id)).catch(() => null)
       : Promise.resolve(null),
     // Phase FLOW: active notices (owner surfaces only; bounded — the badge caps out anyway)
-    // period rides along so the badge counts what Today renders (one row per subject — renderableNotices)
-    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period&limit=100`).catch(swallow) : none,
+    // period rides along so the badge counts what Today renders (one row per subject — renderableNotices); so does the
+    // time (sales item 371): without it a proposal accepted after a signature read as settled, and was cleared from here
+    seesFull ? svc(`presence_plan_notices?site_id=eq.${site.id}&status=eq.active&select=id,kind,period,created_at&limit=100`).catch(swallow) : none,
     // proposed plans/writes are pure counts — HEAD + count=exact, flat cost at any size
     showApprovals ? svcCount(`presence_infra_plans?site_id=eq.${site.id}&status=eq.proposed`) : Promise.resolve(0),
     showApprovals ? svcCount(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed`) : Promise.resolve(0),

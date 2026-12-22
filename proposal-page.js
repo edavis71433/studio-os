@@ -183,7 +183,7 @@
       + (T.discount > 0 ? `<li class="sub"><span>${esc(dL)}</span><b>−${money(T.discount)}</b></li>` : '') + (T.tax > 0 ? `<li class="sub"><span>${esc(tL)}</span><b>+${money(T.tax)}</b></li>` : '');
     const parts = partsFor(meta, T.total);
     const first = parts && parts[0];
-    const partNote = first ? `<p class="pp-note" data-pp-part>${esc(first.when === 'sign' ? `Part 1 of ${first.of}, ${money(first.amount_cents)}, when you sign the agreement` : `Paid in ${first.of} parts. The first, ${money(first.amount_cents)}, ${first.words.toLowerCase()}`)}</p>` : (o.dep && o.dep.amount_cents ? `<p class="pp-note" data-pp-part>${esc(`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement`)}</p>` : '');
+    const partNote = first ? `<p class="pp-note" data-pp-part>${esc(first.when === 'sign' ? `Part 1 of ${first.of}, ${money(first.amount_cents)}, when you sign the agreement` : `Paid in ${first.of} parts. The first, ${money(first.amount_cents)}, ${first.words.toLowerCase()}`)}</p>` : (o.dep && o.dep.amount_cents && o.dep.status !== 'paid' ? `<p class="pp-note" data-pp-part>${esc(`A ${money(o.dep.amount_cents)} deposit is due when you sign the agreement`)}</p>` : '');   // sales item 371: never one already paid
     const lb = liveBy(page);
     // sales item 317: a monthly or yearly pick is a choice too; with nothing to pay now it leads the card
     const rec = choiceRecurring(page, choice), recOnly = !!rec && !rows && !(T.total > 0);

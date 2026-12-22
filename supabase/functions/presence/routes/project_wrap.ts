@@ -71,7 +71,9 @@ export async function handleProjectWrapReview(req: Request, jwt: string, site: S
     name = greetingName(names[cid]);
   } catch { name = ''; }
   const { handleReviewRequest } = await import('./reviews.ts');
-  const ask = (destination: 'google' | 'site') => handleReviewRequest(new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, destination }) }), site, principal, cors);
+  // builder 835: the card promises "One email asking how it went", so it carries the signed survey link too
+  const survey = await (await import('../lib/survey_link.ts')).surveyLinkUrl(cid).catch(() => '');
+  const ask = (destination: 'google' | 'site') => handleReviewRequest(new Request(req.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, name, destination }) }), site, principal, cors, survey ? { survey } : {});
   let r = await ask('google');
   if (r.status === 409) r = await ask('site');   // no Google review box yet: the studio's own review page
   const body = await r.json().catch(() => null) as { data?: { sent?: boolean; destination?: string } } | null;

@@ -35,6 +35,8 @@ import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { dayLabel } from '../lib/documents.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -109,7 +111,9 @@ export async function handleSaidPaid(req: Request, token: string, cors: Record<s
   const tok = await readDocToken(token, secret);
   if (!tok || tok.k !== 'invoice') return json({ error: 'invalid_link', message: 'This link isn’t valid.' }, 403, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json', message: 'That didn’t come through. Try again.' }, 400, cors); }
-  const today = nowIso().slice(0, 10);
+  // sales item 345: the studio's own day. It was the UTC day, which is tomorrow from 4 PM in Burbank, so tomorrow's date
+  // was taken. A zone that can't be read keeps the UTC day: nobody is refused because a read of ours failed
+  const today = await studioZone(tok.site_id).then((z) => todayIn(nowIso(), z)).catch(() => '') || nowIso().slice(0, 10);
   const v = validateSaidPaid(b, today);
   if (!v.ok) return json({ error: 'validation', message: v.message }, 422, cors);
   const got = await loadInvoice(tok.site_id, tok.id);

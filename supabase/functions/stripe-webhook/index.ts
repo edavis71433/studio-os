@@ -62,6 +62,7 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { fetchT } from '../_shared/fetch_t.ts';   // builder item 726: a call out gives up after its time limit
+import { paidHeadline } from '../_shared/paid_words.ts';   // sales item 283: the bell's paid line, named as the app names it
 const SB_URL = Deno.env.get('SB_URL') || Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const WEBHOOK_SECRET = Deno.env.get('STRIPE_WEBHOOK_SECRET') || '';
@@ -806,10 +807,18 @@ Deno.serve(async (req: Request) => {
         // the unique (client_id, kind, period) key, so a floor written after a
         // half-successful echo (or a retry) never errors and never doubles.
         console.warn(`[stripe-webhook] invoice-paid echo hop FAILED for ${invoiceId} — falling back to the in-app notice only (no push, no operator email)`);
+        // sales item 283 (Dec 21 live check): this line read "Paid — Deposit ($1.00)", naming no one. It names the payer
+        // as the presence route does, the deal's contact, else the deal's title; a read that fails names no one.
+        let who = '';
+        if (inv.deal_id) {
+          const deal = (await dbGet(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${inv.site_id}&select=title,contact_id&limit=1`))?.[0];
+          const contact = deal?.contact_id ? (await dbGet(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name&limit=1`))?.[0] : null;
+          who = String(contact?.name || deal?.title || '');
+        }
         await dbInsertReturning('presence_plan_notices?on_conflict=client_id,kind,period', {
           site_id: inv.site_id, client_id: clientId, kind: 'invoice_paid',
           period: `paid:${inv.id}`, status: 'active',
-          headline: `Paid — ${inv.title || (inv.purpose === 'deposit' ? 'Deposit' : 'Invoice')} (${amount})`,
+          headline: paidHeadline(inv, amount, who),
           body: inv.purpose === 'deposit' ? 'The deposit landed. You can start the work.' : 'The payment landed — nothing else to do.',
         }, 'return=minimal,resolution=ignore-duplicates');
       }

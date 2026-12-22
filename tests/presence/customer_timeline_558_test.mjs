@@ -18,7 +18,10 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', last_published_at: '2026-11-02T10:00:00Z' };
 const world = (settings) => { db.madeUp = []; db.reset({
   presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', created_at: '2026-10-01T00:00:00Z' }],
-  presence_publishes: [{ id: uuid('3'), site_id: SITE, status: 'live', created_at: '2026-11-02T09:59:00Z', completed_at: '2026-11-02T10:00:00Z' }],
+  // builder item 827: the step ticks once the live version carries the code, so the live version here was published with it
+  presence_publishes: [{ id: uuid('3'), site_id: SITE, status: 'live', snapshot_id: uuid('4'), created_at: '2026-11-02T09:59:00Z', completed_at: '2026-11-02T10:00:00Z' }],
+  // the codes' part only, as the journey reads it (select=v:content->settings->verification)
+  presence_snapshots: [{ id: uuid('4'), site_id: SITE, v: { google: settings.google_site_verification || undefined, bing: settings.bing_site_verification || undefined } }],
   presence_identity: [{ site_id: SITE, business_name: 'Copper Line Plumbing', description: 'Repairs and new pipes, the same day.', service_area: 'Burbank and Glendale' }],
   presence_settings: [{ site_id: SITE, industry_key: 'plumber', google_site_verification: '', bing_site_verification: '', ...settings }],
   presence_form_submissions: [], presence_visits: [], presence_entitlements: [], presence_offerings: [],

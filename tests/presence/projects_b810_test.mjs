@@ -328,6 +328,8 @@ const fresh = () => { db.reset(world()); emails = []; rate = {}; };
   ok('marking a project complete sends nothing and puts nothing in front of the client by itself', done.status === 200 && emails.length === 0 && (db.tables.presence_surveys || []).length === 0, JSON.stringify([emails.map((e) => e.subject), db.tables.presence_surveys]));
   const r = await call(H.review(A, PA));
   ok('Wrap up\'s "Ask for a review": one email, to the client, on the press', r.status === 200 && r.body?.data?.sent === true && emails.length === 1 && [].concat(emails[0].to)[0] === 'ivy@harbor.example', JSON.stringify([r.body, emails.map((e) => e.to)]));
+  // builder 835: the card says "One email asking how it went": that email carries the signed survey link (lib/survey_link.ts), and nothing more is sent
+  ok('…and that one email asks how it went, with the signed survey link (builder 835)', emails.length === 1 && /project-survey\.html\?c=[0-9a-f-]{36}\.[0-9a-f]{32}/.test(String(emails[0].html || '')), String(emails[0]?.html || '').slice(0, 300));
   ok('…and the record keeps when it was asked (for the card to say), never shown to the client', (db.tables.presence_project_events || []).some((e) => e.project_id === PA && e.kind === 'review_asked' && e.client_visible === false));
   const twice = await call(H.review(A, PA));
   ok('a second press within the month sends nothing, and says why', twice.status === 429 && emails.length === 1 && /month/i.test(twice.body?.message || ''), JSON.stringify(twice.body));

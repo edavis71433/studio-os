@@ -144,11 +144,12 @@ const fn = (name, scope = {}) => new Function(...Object.keys(scope), 'return (' 
   }
   const phone = SHELL_CSS.slice(SHELL_CSS.indexOf(`@media (max-width:${MENU_BREAK}px){`));
   const brand = /header\.site \.brand\{font-size:([\d.]+)rem;line-height:([\d.]+);min-height:(\d+)px/.exec(phone);
-  const clamp = /header\.site \.brand-name\{[^}]*-webkit-line-clamp:2;[^}]*overflow:hidden/.test(phone);
+  // builder item 828 (live check, Dec 21): the two-line hold cut a longer name off; the name now takes the lines it needs
+  const uncut = /header\.site \.brand-name\{[^}]*\}/.test(phone) && !/header\.site \.brand-name\{[^}]*(?:line-clamp|overflow:hidden)/.test(phone);
   const pad = /header\.site \.nav\{[^}]*padding-top:(\d+)px;padding-bottom:(\d+)px/.exec(phone);
   const twoLines = brand ? 2 * Number(brand[1]) * 16 * Number(brand[2]) : 99;
   const bar = brand && pad ? Math.max(Number(brand[3]), twoLines) + Number(pad[1]) + Number(pad[2]) : 99;
-  ok('430: on a phone the name holds to two lines, a little smaller than before (1.15rem)', clamp && brand && Number(brand[1]) < 1.15);
+  ok('430 and 828: on a phone the name is a little smaller than before (1.15rem), and never cut off', uncut && brand && Number(brand[1]) < 1.15);
   ok(`430: two lines of name fit the 44px row, so the bar is about 60px (${bar}px)`, twoLines <= 44 && bar <= 62);
 }
 

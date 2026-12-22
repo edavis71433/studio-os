@@ -3,8 +3,9 @@ import { pinClock } from './helpers/clock';
 import { bookingScript, BOOKING_MONTH_JS, BOOKING_MONTH_PATH, withBookingData, BOOKING_FILES, BOOKING_PATH } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder items 471, 580 and 602 (its booking half): a visit booked on a gardener's site, as a
-// visitor does it. The page carries what the form offers (a publish writes it in), so nothing is asked
-// of the server until the form is touched; on Nov 27 the calendar opens on December; the times say the
+// visitor does it. The page carries what the form offers (a publish writes it in); since builder item 830
+// the form asks the server first what can be booked, and the time ticket waits until the form is touched;
+// on Nov 27 the calendar opens on December; the times say the
 // day; a business that goes to its customers asks where to come; and after Confirm booking the
 // thank-you is where the visitor is looking, with the day and the time.
 const SITE = 'https://yard.example';
@@ -16,7 +17,7 @@ const PAGE = withBookingData(`<!doctype html><html lang="en"><head><meta charset
 <section class="below"><h2>What you can book</h2><p>Lawn care, planting and clean-ups.</p></section></main>${bookingScript()}</body></html>`, OFFER);
 const json = (data: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
 
-test('a booking from the page\'s own copy: no call before a touch, December opens, the day is named, the address asked, the thank-you in view @layout', async ({ page }) => {
+test('a booking: what can be booked asked first, the ticket on a touch, December opens, the day is named, the address asked, the thank-you in view @layout', async ({ page }) => {
   await pinClock(page, '2026-11-27T18:00:00Z', { ticking: true });   // Friday Nov 27, 10am in Los Angeles: the month's last week
   const asked: string[] = [];
   let booked: Record<string, unknown> | null = null;
@@ -42,11 +43,10 @@ test('a booking from the page\'s own copy: no call before a touch, December open
 
   const service = page.getByRole('button', { name: /Yard check-up visit/ });
   await expect(service).toBeVisible();
-  await page.waitForTimeout(600);
-  expect(asked, 'nothing is asked of the server before the form is touched').toEqual([]);
+  expect(asked, 'before a touch only what can be booked is asked (builder item 830), never the time ticket').toEqual(['types']);
 
   await service.click();
-  await expect.poll(() => asked.includes('ticket') && asked.includes('types')).toBe(true);   // the first touch asks for the ticket and a fresh copy
+  await expect.poll(() => asked.includes('ticket')).toBe(true);   // the first touch asks for the ticket
   await expect(page.locator('.bk-cal-title')).toHaveText('December 2026');                    // the month that's nearly over is skipped
   await expect(page.locator('.bk-next-btn')).toContainText('Nov 30');                          // the soonest time is still one tap away
 

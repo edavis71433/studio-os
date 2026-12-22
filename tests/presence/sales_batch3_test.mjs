@@ -43,7 +43,7 @@ const pipe = read('pipeline.html');
 ok('#convert opens Billing at Convert', /WANT_CONVERT=location\.hash==='#convert'\|\|WANT_CONVERT_NEXT/.test(pipe) && /\(WANT_SCHEDULE\|\|WANT_CONVERT(\|\|WANT_PROPOSAL)?\)\?'billing'/.test(pipe));   // "+ Create → Send a proposal" lands on Billing too (item 70)
 ok('a won row that is not a customer says so and opens at Convert', /const needsConvert=\(d\)=>d\.stage==='won'&&!d\.converted_client_id;/.test(pipe) && /Not a customer yet — open to make them one/.test(pipe));
 const ny = read('supabase/functions/presence/agency/needs_you.ts');
-ok('Home\'s Convert row lands on Convert', /\$\{signed \? '#convert' : ''\}/.test(ny));
+ok('Home\'s Convert row lands on Convert', /\$\{signed && !started \? '#convert' : ''\}/.test(ny));
 
 // ── page freshness after a deploy (found while checking PR 136 live) ──
 // Netlify serves the app at clean URLs; only /*.html had a no-cache rule, so app

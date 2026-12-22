@@ -154,6 +154,38 @@ test.describe('370: a plan-only deal says the plan isn’t set up, and the retai
   });
 });
 
+// ── sales item 371: on Pipeline, two proposals agreed on one deal add up ──
+test.describe('371: a payment plan and a retainer count every proposal agreed', () => {
+  const PDEAL = '11111111-1111-4111-8111-111111111371';
+  const prop = (id: string, cents: number, meta: Record<string, unknown> | null, day: string) => ({ id, title: 'Proposal', status: 'accepted', version: 1, line_items: [...(cents ? [{ label: 'Work', qty: 1, unit_cents: cents }] : []), ...(meta ? [{ __meta__: meta }] : [])], created_at: `2026-12-${day}T10:00:00Z`, decided_at: `2026-12-${day}T12:00:00Z` });
+  const deal = (proposals: unknown[]) => ({ api: {
+    '/sales/deals': { data: [{ id: PDEAL, title: 'Bakery site', stage: 'contract', source: 'manual', expected_value_cents: 65000, expected_close: null, contact_id: 'ct-1', converted_client_id: null, updated_at: '2026-12-14T15:09:00Z', next_step: null, next_step_at: null, last_contacted_at: null, agreement_signed: false }] },
+    [`/sales/deals/${PDEAL}`]: { data: { deal: { id: PDEAL, title: 'Bakery site', stage: 'contract', expected_value_cents: 65000, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: 'ct-1', converted_client_id: null, retainer: null },
+      contact: { id: 'ct-1', name: 'Monty Plan', email: 'monty@plan.example', phone: '', company: 'Plan Bakery', notes: '' },
+      proposals, contracts: [], events: [], timeline: [], invoices: [], last_contacted_at: null } },
+    [`/sales/deals/${PDEAL}/tasks`]: { data: [] },
+    '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 65000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+    '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+    '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/identity': { data: { business_name: 'Test Studio' } },
+  } as never });
+  // newest first, as the deal read lists them: the extra, the job, and the version of the job it replaced
+  const TWO = [prop('p-extra', 5000, { recurring: { label: 'Extra care', cents: 1000, every: 'month' } }, '15'), prop('p-job', 60000, { recurring: { label: 'Website care', cents: 2500, every: 'month' } }, '12'), prop('p-old', 99900, { superseded_by: 'p-job', recurring: { label: 'Old care', cents: 9900, every: 'month' } }, '10')];
+  test('the payment plan starts from both, $650 (it started from the newest, $50)', async ({ page }) => {
+    await installApp(page, deal(TWO));
+    await page.goto(`/pipeline.html?deal=${PDEAL}&dtab=billing`);
+    await page.locator('#setupPlan').click();
+    await expect(page.locator('#invForm')).toContainText('From the 2 proposals they accepted.');
+    await expect(page.locator('#pl-total')).toHaveValue('650');
+  });
+  test('the retainer opens with both plans, $35 a month (it opened with the newest, $10)', async ({ page }) => {
+    await installApp(page, deal(TWO));
+    await page.goto(`/pipeline.html?deal=${PDEAL}&dtab=billing`);
+    await page.locator('#setupRetainer').click();
+    await expect(page.locator('#ret-amt')).toHaveValue('35.00');
+    await expect(page.locator('#retForm')).toContainText('From the plans they accepted.');
+  });
+});
+
 // ── builder 811: Invoices shows the repeating bills; Not sent yet; Refund in Stripe; the late fee tick ──
 const STUDIO_CTX = { data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
@@ -220,6 +252,39 @@ test.describe('811: the invoice form’s late fee tick', () => {
     await page.locator('#bf-go').click();
     await expect.poll(() => posted.length).toBe(1);
     expect(posted[0].late_fee).toBe(false);
+  });
+});
+
+// ── sales item 234 (Dec 21 live check): on the record, the box beside Qty is the price each, and Qty multiplies it ──
+test.describe('234: a line is its quantity times its price each', () => {
+  test('a new invoice of 0.75 at $100 bills $75 (it billed $100)', async ({ page }) => {
+    const posted: Array<Record<string, unknown>> = [];
+    await installApp(page, { api: recordApi() as never });
+    await page.route(`**/functions/v1/presence/sales/deals/${DEAL}/invoice`, (route) => { posted.push(route.request().postDataJSON()); return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'inv-new', status: 'open', amount_cents: 7500 }, emailed: false }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+    await expect(page.locator('#bf-lines .dl-a').first()).toHaveAttribute('aria-label', 'Price each');
+    await page.locator('#bf-lines .dl-q').first().fill('0.75');
+    await page.locator('#bf-lines .dl-a').first().fill('100');
+    await expect(page.locator('#bf-total')).toHaveText('$75');
+    await page.locator('#bf-go').click();
+    await expect.poll(() => posted.length).toBe(1);
+    expect(posted[0].amount_cents).toBe(7500);
+  });
+  test('Change on an invoice: Qty 3 at $100 saves $300 (Qty was ignored)', async ({ page }) => {
+    const INV = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee';
+    const patched: Array<Record<string, unknown>> = [];
+    const inv = { id: INV, deal_id: DEAL, number: 12, title: 'Logo refresh', description: '', amount_cents: 10000, currency: 'usd', status: 'open', purpose: 'service', due_date: '2026-12-31', stripe_url: null, first_sent_at: null, link_gen: 0, lines: null, payment_for: null, recurring_id: null, late_fee_cents: 0, created_at: '2026-12-18T18:00:00Z' };
+    await installApp(page, { api: recordApi({ invoices: [inv] }) as never });
+    await page.route(`**/functions/v1/presence/sales/invoices/${INV}**`, (route) => { if (route.request().method() !== 'PATCH') return route.fallback(); patched.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...inv, amount_cents: 30000 } }) }); });
+    await page.goto(`/crm.html?client=${CLIENT}&tab=billing`);
+    await page.locator(`[data-edit-inv="${INV}"]`).first().click();
+    await expect(page.locator('#ef-lines .dl-a').first()).toHaveValue('100.00');
+    await page.locator('#ef-lines .dl-q').first().fill('3');
+    await expect(page.locator('#ef-total')).toHaveText('$300');
+    await page.locator('#ef-go').click();
+    await expect.poll(() => patched.length).toBe(1);
+    expect(patched[0].amount_cents).toBe(30000);
   });
 });
 

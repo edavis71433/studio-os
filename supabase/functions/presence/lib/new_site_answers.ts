@@ -4,7 +4,7 @@
 // their answers alone. Used where the site is made (agency/site_start.ts) and where the draft is drawn
 // beside the questions (lib/draft_preview.ts), so what is shown is what is made.
 // Pure: no I/O.
-import { listReadyPages } from './page_layouts.ts';
+import { readyPagesFor } from './page_layouts.ts';
 import { UUID_RE } from './uuid.ts';
 import type { StoredBlock } from './site_blocks.ts';
 
@@ -105,9 +105,10 @@ export function startDescription(a: StartAbout): string {
  *  Another service, One more". Each card keeps the ready-made page's own line for its length and price, which the
  *  publish check names until the owner writes it, so a length nobody confirmed never reaches a public page, and a
  *  change in Bookings is never contradicted by words fixed here. With nothing to book, the page as it is. Pure. */
-export function bookingPageBlocks(names: readonly string[]): StoredBlock[] {
-  const page = listReadyPages().find((p) => p.key === 'book_a_visit');
-  const blocks = structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>;
+export function bookingPageBlocks(names: readonly string[], o: { goesOut?: boolean; health?: boolean } = {}): StoredBlock[] {
+  const page = readyPagesFor(o).find((p) => p.key === 'book_a_visit');   // builder item 704: a visit at their place, for one that goes to them
+  // builder item 555: a health practice's page names no treatment, so it has no "What you can book" (the picker names visits by length)
+  const blocks = (structuredClone(page ? page.blocks : []) as unknown as Array<Record<string, unknown>>).filter((b) => !(o.health && b.type === 'cards' && b.id === 'bookable'));
   const items = names.map((n) => String(n || '').trim().slice(0, 120)).filter(Boolean).slice(0, 12);
   return blocks.map((b) => {
     const out = { ...b };

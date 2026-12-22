@@ -217,7 +217,7 @@ export function sharedGather(agencyId: string, nowIso: string): Promise<Portfoli
 /** The Nov 30 speed test: every kept Needs-you run and shared gather in this worker, forgotten
  *  after any write it answers (index.ts), whoever made it: the list reads many tables, and a
  *  visitor's enquiry or a client's publish changes it as surely as the studio's own writes do. */
-export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); }
+export function forgetKeptNeeds(): void { needsRuns.clear(); gathers.clear(); needsTotals.clear(); }   // Dec 21: the kept count too, or the bell counted a site moved to the Trash for up to 30 minutes
 /** Forget what this agency's reads are sharing — after any write. */
 export function forgetAgencyReads(agencyId: string): void {
   gathers.delete(agencyId);
@@ -1389,6 +1389,8 @@ const needsRuns = new Map<string, { at: number; p: Promise<any> }>();
  *  list holds the reader's own to-dos, so a teammate's total is theirs. The bell passes the role and the reader. */
 const needsKey = (agencyId: string, role: AgencyRole | string | null | undefined, reader: string | null | undefined) => `${agencyId}|${homeReach(String(role || '') as AgencyRole)}|${String(reader || '')}`;
 /** The kept total for a page boot — never computed here. Null when none is kept. */
+/** The count kept for the next page boot, as the route keeps it after each run (a seam for tests/presence/home_trash_nag_test.mjs). */
+export function keepNeedsTotal(agencyId: string, role: AgencyRole | string | null | undefined, reader: string, total: number): void { needsTotals.set(needsKey(agencyId, role, reader), { at: Date.now(), total: Number(total) || 0 }); }
 export function keptStudioNeedsTotal(agencyId: string, role: AgencyRole | string | null = 'owner', reader = ''): { total: number; fresh: boolean } | null {
   const hit = needsTotals.get(needsKey(agencyId, role, reader));
   if (!hit) return null;
@@ -1607,13 +1609,13 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       : Promise.resolve({});
     // the deals the studio's deal notices name — a notice about a deal since
     // converted, lost or deleted is not a row, and it is cleared here
-    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
+    let ownDeals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; contact_name?: string | null }> | undefined;
     if (own && ownFeed) {
       const ids = dealNoticeIds(ownFeed.notices || []);
       if (ids.length) {
-        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,deleted_at,contact_id`).catch(() => null);
+        const dr = await svc(`presence_deals?site_id=eq.${own.id}&id=in.(${ids.join(',')})&select=id,stage,converted_client_id,converted_at,deleted_at,contact_id`).catch(() => null);
         if (dr && dr.ok && Array.isArray(dr.json)) {
-          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; deleted_at: string | null; contact_id?: string | null }>;
+          const dl = dr.json as Array<{ id: string; stage: string; converted_client_id: string | null; converted_at?: string | null; deleted_at: string | null; contact_id?: string | null }>;
           // sales item 298: who each deal is with, so its row names them (the names already read, then the rest in one read)
           const want = [...new Set(dl.map((d) => String(d.contact_id || '')).filter((x) => UUID_RE.test(x) && !contactName[x]))];
           if (want.length) {

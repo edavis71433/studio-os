@@ -99,11 +99,14 @@ test.describe('round ten: Home is the one list (Figma 1:2)', () => {
     await expect(setup.locator('.snext')).toHaveText('The next 3 of 5.');
     await expect(setup.locator('.slist a b')).toHaveText(['Your logo', 'Services and prices', 'Your first deal']);
     await expect(setup.locator('.slist a').first()).toHaveAttribute('href', '/files.html');
-    if (!phone) {
-      // on a computer the column sits beside the list, its top level with it
-      const n = (await page.locator('#needs').boundingBox())!, o = (await owed.boundingBox())!;
+    // builder 845: from 1100px up the column sits beside the list, its top level with it; narrower (an iPad held upright, a phone) it goes under
+    const n = (await page.locator('#needs').boundingBox())!, o = (await owed.boundingBox())!;
+    if ((page.viewportSize()?.width || 0) >= 1100) {
       expect(o.x).toBeGreaterThan(n.x + n.width - 2);
       expect(Math.abs(o.y - n.y)).toBeLessThan(4);
+    } else {
+      expect(o.y).toBeGreaterThan(n.y + n.height - 2);
+      expect(Math.abs(o.x - n.x)).toBeLessThan(4);
     }
     await page.screenshot({ path: info.outputPath('home.png'), fullPage: false });
   });
