@@ -1,4 +1,5 @@
 import { test, expect, Page, Route } from '@playwright/test';
+import { pinClock } from './helpers/clock';
 import { bookingScript, withBookingData, BOOKING_FILES, ASK_FIRST_MS } from '../../supabase/functions/presence/lib/site_send';
 
 // Builder item 830 (live check, Dec 21): turning online booking off closes it on the server at once, but the live page
@@ -6,7 +7,7 @@ import { bookingScript, withBookingData, BOOKING_FILES, ASK_FIRST_MS } from '../
 // first, for about a second (ASK_FIRST_MS): an answer by then is drawn as it is; past it, the page's own copy is drawn
 // and a later answer still counts. Booking off says so, with the phone number and the contact page, whatever step the
 // visitor is on; a service they picked that is still offered is left alone; one that is gone is asked for again.
-// The page's clock is installed, so each second here is moved on by the test, never waited for.
+// The page's clock is pinned and held still, so each second here is moved on by the test, never waited for.
 const SITE = 'https://yard.example';
 const BK = 'https://db.example.supabase.co/functions/v1/presence/book/5e000000-0000-4000-8000-000000000830';
 const VISIT = { id: 't1', name: 'Yard check-up visit', duration_min: 60, price_text: '$65', description: '' };
@@ -23,7 +24,9 @@ const OFF_WORDS = 'Online booking is off right now. To book, call (818) 555-0142
 async function serve(page: Page, types?: (r: Route) => unknown) {
   const asked: string[] = [];
   let held: Route | null = null;
-  await page.clock.install({ time: new Date('2026-12-21T18:00:00Z') });
+  // the page's clock is held still from its first moment: its timers move only when the test moves them (runFor)
+  await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });
+  await page.clock.pauseAt(new Date('2026-12-21T18:01:00Z'));
   await page.route(`${SITE}/**`, (r: Route) => {
     const path = new URL(r.request().url()).pathname;
     if (BOOKING_FILES[path]) return r.fulfill({ status: 200, contentType: 'text/javascript', body: BOOKING_FILES[path] });
