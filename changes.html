@@ -192,7 +192,7 @@ const ICON={
 };
 const AREAS=[['','Everything'],['website','Website'],['photos','Photos'],['live','Going live'],['people','People'],['settings','Settings']];
 const AREA_WORD={website:'Website',photos:'Photos',live:'Going live',people:'People',settings:'Settings'};
-let MODE='studio',SITES=[],META={},D=null,ITEMS=[],NEXT=null,BUSY=false,READ=null,WENT={};
+let MODE='studio',SITES=[],META={},D=null,ITEMS=[],NEXT=null,BUSY=false,READ=null,WENT={},LOADED_AT=0;   // LOADED_AT: when the newest changes were read
 const F={who:'',area:'',site:''};
 
 // "4:32 PM"; a day heading: "Today · Saturday, Nov 15"
@@ -354,7 +354,8 @@ function barHtml(){
   return`<div class="fbar" role="group" aria-label="Which changes">${sites}${AREAS.filter(([k])=>k!=='people'||can).map(([k,w])=>`<button type="button" class="pill" data-area="${k}" aria-pressed="${F.area===k}">${esc(w)}</button>`).join('')}<span class="count">${esc(shownWords())}</span></div>`;
 }
 function render(focus){
-  let h=headHtml();
+  // the header's last words, kept true while the page stays open (builder item 774, F485)
+  let h=headHtml().replace('Updated just now',`<span data-updated="${LOADED_AT}">${ddsDate.updated(LOADED_AT)}</span>`);
   if(MODE==='studio'&&D.week)h+=studioBand(D.week);
   if(MODE==='site'&&D.month)h+=siteBand(D.month);
   if(MODE==='site'&&D.viewer_side==='studio')h+=rolesHtml();
@@ -420,7 +421,7 @@ async function load(more){
   }
   const d=r.body.data||{};
   if(more){ITEMS=ITEMS.concat(d.items||[]);NEXT=d.next_before||null;return true;}
-  D=d;ITEMS=d.items||[];NEXT=d.next_before||null;
+  D=d;ITEMS=d.items||[];NEXT=d.next_before||null;LOADED_AT=Date.now();
   if(MODE==='studio'){SITES=Object.entries(d.sites||{}).map(([site_id,name])=>({site_id,name})).sort((a,b)=>String(a.name).localeCompare(String(b.name)));}
   return true;
 }

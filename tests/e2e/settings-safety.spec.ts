@@ -105,8 +105,8 @@ test.describe('Settings — the team (I1, I5)', () => {
     { id: 'm-2', email: 'sam@brightstudio.example', role: 'designer', status: 'active', created_at: '2026-06-01T00:00:00Z' },
     { id: 'm-3', email: 'jo@brightstudio.example', role: 'designer', status: 'revoked', created_at: '2026-07-01T00:00:00Z' },
   ] };
-  const USAGE = { data: { plan: 'agency', seats: { used: 2, limit: 5 }, clients: { used: 3, active: 3, archived: 0, limit: 10 }, editions: {}, publishes_30d: 1 } };
-  const teamApi = { ...API, '/portal/context': AGENCY_CTX, '/agency/me': ME, '/agency/members': MEMBERS, '/agency/usage': USAGE,
+  const LIMITS = { data: { seats: { used: 2, limit: 5 }, sites: { used: 3, limit: 10 } } };
+  const teamApi = { ...API, '/portal/context': AGENCY_CTX, '/agency/me': ME, '/agency/members': MEMBERS, '/agency/limits': LIMITS,
     '/commerce/subscription': { data: { ...SUB, plan: 'agency', plan_name: 'Agency', can_manage_billing: false } } };
 
   test('I1 — an email already on the team is never re-invited; a removed one comes back only on a second press', async ({ page }) => {

@@ -158,7 +158,7 @@ async function planForm(page: Page, deal: Record<string, unknown>, proposals: un
   await installApp(page, { api: dealApi(deal, proposals, more) as never });
   await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
   await page.locator('#setupPlan').click();
-  return page.getByRole('spinbutton', { name: 'Total to schedule' });
+  return page.getByRole('textbox', { name: 'Total to schedule' });
 }
 test.describe('sales 326: a payment plan’s total is the owner’s to change', () => {
   test('it is filled with the price they accepted; changed, the parts split the new one and that is what is made', async ({ page }) => {
@@ -179,6 +179,18 @@ test.describe('sales 326: a payment plan’s total is the owner’s to change', 
     expect(sent[0].send_first).toBe(false);
   });
 
+  test('sales 349: an emptied total goes back to the price they accepted, and that is the plan made', async ({ page }) => {
+    const sent: Array<Record<string, unknown>> = [];
+    const total = await planForm(page, {}, [ACCEPTED]);
+    await page.route(/\/sales\/deals\/[^/]+\/schedule/, (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 201, contentType: 'application/json', body: '{"data":{}}' }); });
+    await total.fill('1000'); await total.fill('');
+    await expect(page.locator('#pl-total-why')).toHaveText('From the proposal they accepted.');
+    await expect(page.locator('#pl-preview')).toContainText('$2,400 / $2,400');
+    await page.locator('#pl-create').click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].total_cents).toBe(240000);
+  });
+
   test('no proposal: the deal’s value; neither: it is typed here, and nothing is made until it is', async ({ page }) => {
     await expect(await planForm(page, { expected_value_cents: 124950 }, [])).toHaveValue('1249.50');
     await expect(page.locator('#pl-total-why')).toHaveText('From the deal’s value.');
@@ -186,7 +198,7 @@ test.describe('sales 326: a payment plan’s total is the owner’s to change', 
     await expect(total).toHaveValue('');
     await expect(page.locator('#pl-preview')).toHaveText('Type the total to split.');
     await page.locator('#pl-create').click();
-    await expect(page.locator('.dds-toast').last()).toContainText('Type the total first.');
+    await expect(page.locator('#invForm .dds-why')).toHaveText('Type the total first.');   // builder item 996: beside its box
     await expect(total).toBeFocused();
     await total.fill('300');
     await page.getByRole('radio', { name: 'Installments' }).check();

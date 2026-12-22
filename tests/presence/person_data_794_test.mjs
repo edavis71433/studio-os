@@ -290,7 +290,8 @@ try {
   let m1 = '';
   for (let n = 1; n <= 8; n++) {
     reset(world()); failAt = { table: 'presence_contacts', method: 'GET', n };
-    const r = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {})));
+    // a place that couldn't be looked through is a ReadFailed, which index.ts answers with 502 and its words (erase_looks_685_test.mjs)
+    const r = await body(await quiet(() => E.handlePeopleErase(req('/people/erase', 'POST', { email: PAT, confirm: PAT }), 'POST', SITEROW, OWNER, {}).catch((e) => { if (e.name !== 'ReadFailed') throw e; return reply({ message: e.say }, 502); })));
     if (r.status === 200 && (T.presence_contacts || []).some((c) => c.id === C1)) m1 += `read ${n}: "erased" with the record left; `;
     if (r.status !== 200 && r.status !== 502) m1 += `read ${n}: ${r.status}; `;
   }

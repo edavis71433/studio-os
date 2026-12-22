@@ -42,7 +42,7 @@ const INVOICES = [
 const DOCS = [
   { kind: 'estimate', id: 'e1', title: 'Spring refresh', status: 'sent', amount: 1200, created_at: '2026-10-21T15:00:00Z', view_url: 'https://docs.example/e1' },
   { kind: 'proposal', id: 'p1', title: 'Your new website', status: 'accepted', amount: 2400, created_at: '2026-09-03T15:00:00Z', view_url: 'https://docs.example/p1' },
-  { kind: 'contract', id: 'c1', title: 'Website agreement', status: 'signed', signed_at: '2026-09-03T18:00:00Z', created_at: '2026-09-03T16:00:00Z', view_url: 'https://docs.example/c1' },
+  { kind: 'contract', id: 'c1', title: 'Website agreement', status: 'signed', signed_at: '2026-09-03T18:00:00Z', signed_words: 'Sep 3, 2026, 11:00 AM Pacific time', signed_on: '2026-09-03', created_at: '2026-09-03T16:00:00Z', view_url: 'https://docs.example/c1' },
 ];
 const API = {
   '/portal/context': CTX,
@@ -100,6 +100,7 @@ test.describe('Client portal part four — the papers shelf (item 179)', () => {
     // the line under each name says what it is and where it stands
     await expect(row(page, 'Spring refresh').locator('.fmeta')).toHaveText('Estimate · $1,200 · waiting for your OK');
     await expect(row(page, 'Deposit').locator('.fmeta')).toHaveText('Invoice · $600 · paid Oct 2');
+    await expect(row(page, 'Website agreement').locator('.fmeta')).toHaveText('Agreement · signed Sep 3, 2026, 11:00 AM Pacific time');   // in the server's words, as on the agreement itself
     await expect(row(page, 'Kitchen photos.jpg').locator('.fmeta')).toHaveText('File you sent · Oct 15');
   });
 

@@ -13,7 +13,7 @@ import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
-import { linksForCustomer } from '../lib/service_bridge.ts';
+import { linksForCustomer, shownProjects } from '../lib/service_bridge.ts';
 import { buildWebsiteTimeline } from '../lib/website_timeline.ts';
 
 const PROVIDER_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
@@ -27,7 +27,7 @@ export const WEBSITE_CHANGE_TYPES = ['identity', 'location', 'offering', 'testim
 export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, string>, opts: { websiteOnly?: boolean } = {}) {
   const now = new Date().toISOString();
   const websiteOnly = opts.websiteOnly === true;
-  const skip = Promise.resolve({ json: [] });
+  const skip = Promise.resolve({ ok: true, json: [] });
   const changeTypes = websiteOnly ? `&entity_type=in.(${WEBSITE_CHANGE_TYPES.join(',')})` : '';
 
   // ── the customer's OWN site: one bounded parallel gather ───────────────────
@@ -47,6 +47,12 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
     svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.testimonial&action=eq.create&select=id,created_at&order=created_at.asc&limit=1`),
   ]);
 
+  // builder item 677 (F487): a part of the story that couldn't be read is never left out as if it hadn't happened. The
+  // three "first" probes only mark a milestone, and the studio's project is beside the story, so those may go without.
+  if ([pubs, changes, conns, moments, enquiries, scheduled, launches, domain].some((r) => !r.ok || !Array.isArray(r.json))) {
+    return json({ error: 'read_failed', message: 'We couldn’t load what happened on this site just now. Try again in a moment.' }, 502, cors);
+  }
+
   // provider display names, resolved server-side (never the raw key on screen)
   const connections = arr(conns).map((r) => ({ ...r, provider_label: PROVIDER_LABEL[r.provider_key] }));
 
@@ -63,7 +69,8 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
   let projectEvents: any[] = [];
   try {
     if (site.client_id && !websiteOnly) {
-      const links = await linksForCustomer(site.client_id);
+      const all = await linksForCustomer(site.client_id), shown = await shownProjects(all.map((l) => l.project_id), '');   // builder 954: never one hidden from them
+      const links = all.filter((l) => shown.includes(String(l.project_id)));
       if (links.length) {
         // group linked project ids by the agency site their data lives on
         const bySite = new Map<string, string[]>();

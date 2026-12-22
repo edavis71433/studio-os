@@ -34,6 +34,8 @@ import { PAGES_MAX } from '../lib/site_limits.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { importImage } from '../lib/media.ts';
 import { getTemplate } from '../lib/render.ts';
+import { pageAddresses } from '../lib/forwards.ts';   // builder item 963
+import { siteVocab } from '../lib/industry_vocab.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -288,11 +290,11 @@ export function importOwnPages(pages: Array<{ slug?: string }>): Set<string> {
 async function addForwards(site: SiteRow, lines: string[]): Promise<number> {
   const [exQ, setQ] = await Promise.all([
     svc(`presence_redirects?site_id=eq.${site.id}&select=id,from_path,to_path&limit=${REDIRECT_CAP + 1}`).catch(() => null),
-    svc(`presence_settings?site_id=eq.${site.id}&select=pages&limit=1`).catch(() => null),
+    svc(`presence_settings?site_id=eq.${site.id}&select=pages,industry_key&limit=1`).catch(() => null),
   ]);
   if (!exQ || !exQ.ok) return 0;
-  const own = importOwnPages((rows(setQ)[0]?.pages || []) as Array<{ slug?: string }>);
-  const plan = planImport({ ...parseRedirectList(lines.join('\n')), existing: rows(exQ), ownPages: own });
+  const set = rows(setQ)[0], own = importOwnPages((set?.pages || []) as Array<{ slug?: string }>);
+  const plan = planImport({ ...parseRedirectList(lines.join('\n')), existing: rows(exQ), ownPages: own, pagesNow: pageAddresses(set?.pages, siteVocab(set?.industry_key, site.template_slug).offeringPath) });
   const save = plan.rows.filter((r) => r.verdict === 'add').map((r) => ({ site_id: site.id, from_path: r.from, to_path: r.to, source: 'import' }));
   if (!save.length) return 0;
   const w = await svc('presence_redirects?on_conflict=site_id,from_path', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(save) }).catch(() => null);

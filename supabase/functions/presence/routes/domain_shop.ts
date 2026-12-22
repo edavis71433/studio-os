@@ -34,6 +34,7 @@ import { getSite } from '../lib/netlify.ts';
 import { NETLIFY_APEX_IP } from '../platform/dns.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
 import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact, ncRefused } from '../lib/registrar_namecom.ts';
+import { amountSays, centsSent } from '../lib/amount.ts';   // builder item 996
 import { raiseNotice } from '../lib/notice.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { studioZone } from '../lib/studio_clock.ts';
@@ -119,6 +120,21 @@ async function keepRegistration(siteId: string, reg: Registration | null, by: st
   return false;
 }
 
+/** Builder item 683 (F57): one order at a time, whoever presses. The order is written down only while the site keeps no
+ *  domain and none is on its way, so of two presses in the same moment one goes to Name.com and the other hears what is
+ *  here. Null when it couldn't be written down: then nothing is asked for. */
+async function takeTurn(siteId: string, placed: Registration, by: string): Promise<{ mine: true } | { mine: false; has: Registration } | null> {
+  let has: Registration | null = null;
+  const held = await updateReservedJson<unknown>(siteId, RESERVED_NAMES.domainRegistration, (cur) => {
+    const c = cur as Registration | null;
+    has = c && c.registrar === 'namecom' && domainName(c.domain) ? c : null;
+    return has ? cur : placed;
+  }, by);
+  return held === null ? null : has ? { mine: false, has } : { mine: true };
+}
+const hasDomain = (r: Registration, cors: Record<string, string>) => say(409, 'has_domain', r.status === 'ordering' ? `An order for ${r.domain} is still being checked at Name.com. Look again in a few minutes.`
+  : r.status === 'transfer_in' ? `${r.domain} is already on its way here. Look at the Domain card to see how it stands.` : `This site already has a domain kept here: ${r.domain}.`, cors);
+
 /** Round eight, review 07 #1 and L13 #2: money spent on the studio's Name.com account is the
  *  studio's to know. A client's purchase, renewal or move-in puts a line on the studio's Needs you;
  *  a real one (not the sandbox) is also kept as a cost paid for that customer, to bill. Best-effort:
@@ -182,7 +198,7 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
   if (missing.length) return say(422, 'owner_missing', `The domain is registered to its owner. Fill in their ${listWords(missing)}.`, cors, { missing });
   if (b.expect_cents === undefined || b.expect_cents === null || !Number.isFinite(Number(b.expect_cents))) return say(422, 'price_needed', 'Look the name up first, so the price is the one you saw. Nothing was bought.', cors);
   const had = await registrationOf(site.id);
-  if (had) return say(409, 'has_domain', had.status === 'ordering' ? `An order for ${had.domain} is still being checked at Name.com. Look again in a few minutes.` : `This site already has a domain kept here: ${had.domain}.`, cors);
+  if (had) return hasDomain(had, cors);
   // the price as it stands now: nothing is bought at a price that wasn't the one shown
   const [ck, side] = await Promise.all([nc.check([domain]), spendSide(site, principal)]);
   if (side === null || side === 'unread') return sideSays(side, cors);
@@ -205,7 +221,9 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
   // written before the money moves: if this can't be saved, nothing is bought
   const placed: Registration = { registrar: 'namecom', domain, status: 'ordering', bought_at: at, years, price_cents: (cost + markup) * years, cost_cents: cost * years, sandbox,
     ordered_by: String(principal.email || ''), by_studio: side.isStudio, connect: b.connect !== false, studio: own };
-  if (!await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, placed, by)) return say(503, 'not_started', 'We couldn’t start the order just now, so nothing was bought. Please try again.', cors);
+  const turn = await takeTurn(site.id, placed, by);
+  if (!turn) return say(503, 'not_started', 'We couldn’t start the order just now, so nothing was bought. Please try again.', cors);
+  if (!turn.mine) return hasDomain(turn.has, cors);
   const bought = await nc.buy({ domain, years, privacy: b.privacy !== false, registrant: contact, idempotencyKey: `${site.id}:${domain}` });
   if (!bought.ok) {
     if (!ncRefused(bought)) {
@@ -505,7 +523,7 @@ export async function handleShopTransfer(req: Request, site: SiteRow, principal:
   if (!domain) return say(422, 'validation', 'Type the domain to move here, like yourbusiness.com.', cors);
   if (!code || code.length > 64) return say(422, 'validation', 'Type the code the company it is leaving gave you.', cors);
   const had = await registrationOf(site.id);
-  if (had) return say(409, 'has_domain', `This site already has a domain kept here: ${had.domain}.`, cors);
+  if (had) return hasDomain(had, cors);
   const [pr, side] = await Promise.all([nc.pricing(domain, 1), spendSide(site, principal)]);
   if (side === null || side === 'unread') return sideSays(side, cors);
   const own = side.studio;
@@ -518,7 +536,9 @@ export async function handleShopTransfer(req: Request, site: SiteRow, principal:
   }
   const by = principal.email || 'studio', at = nowIso(), sandbox = namecomSandbox();
   const placed: Registration = { registrar: 'namecom', domain, status: 'transfer_in', bought_at: at, sandbox, moved_in: true };
-  if (!await writeReservedJson(site.id, RESERVED_NAMES.domainRegistration, placed, by)) return say(503, 'not_started', 'We couldn’t start the move just now, so nothing started. Please try again.', cors);
+  const turn = await takeTurn(site.id, placed, by);
+  if (!turn) return say(503, 'not_started', 'We couldn’t start the move just now, so nothing started. Please try again.', cors);
+  if (!turn.mine) return hasDomain(turn.has, cors);
   // the key names this start: the code's fingerprint and when, so a move started again with a new code starts (the coordinator's review of PR 697)
   const r = await nc.transferIn({ domain, authCode: code, privacy: b.privacy !== false, idempotencyKey: `transfer:${site.id}:${domain}:${await shortHash(code)}:${at}` });
   if (!r.ok) {
@@ -566,10 +586,11 @@ export async function handleShopPrice(req: Request, method: string, site: SiteRo
   if (!mine) return say(403, 'studio_only', 'Only the studio sets its own price.', cors);
   const b = await bodyOf(req);
   const cur = await pricesOf(studio) || {};
-  const m = b.markup_cents === undefined ? Number(cur.markup_cents ?? 0) : Math.round(Number(b.markup_cents));
-  if (!Number.isFinite(m) || m < 0 || m > 100000) return say(422, 'validation', 'Your price on top is from $0 to $1,000 a year.', cors);
-  const lim = b.client_limit_cents === undefined ? await clientLimitOf(studio) : Math.round(Number(b.client_limit_cents));
-  if (!Number.isFinite(lim) || lim < 0 || lim > 100000) return say(422, 'validation', 'The most a client may spend on their own is from $0 to $1,000 an order.', cors);
-  if (!await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m, client_limit_cents: lim }, principal.email || 'studio')) return say(503, 'not_saved', 'That didn’t save just now. Please try again.', cors);
-  return json({ data: { markup_cents: m, client_limit_cents: lim } }, 200, cors);
+  // builder item 996: read as every other amount is, and said in the same words; none is $0
+  const m = b.markup_cents === undefined ? Number(cur.markup_cents ?? 0) : centsSent(b.markup_cents, 100000);
+  if (m === undefined) return say(422, 'validation', amountSays(100000), cors);
+  const lim = b.client_limit_cents === undefined ? await clientLimitOf(studio) : centsSent(b.client_limit_cents, 100000);
+  if (lim === undefined) return say(422, 'validation', 'The most a client may spend on their own is from $0 to $1,000 an order.', cors);
+  if (!await writeReservedJson(studio, RESERVED_NAMES.domainPrices, { markup_cents: m || 0, client_limit_cents: lim || 0 }, principal.email || 'studio')) return say(503, 'not_saved', 'That didn’t save just now. Please try again.', cors);
+  return json({ data: { markup_cents: m || 0, client_limit_cents: lim || 0 } }, 200, cors);
 }

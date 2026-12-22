@@ -15,7 +15,7 @@ import {
   normalizeFieldDefs, normalizeFieldValue, normalizeFieldValues, applyFieldValues, viewFieldValues,
 } from '../../supabase/functions/presence/crm/custom_fields.ts';
 import {
-  normalizeName, phoneDigits, phoneKey, levenshtein, nameSimilarity,
+  normalizeName, phoneDigits, phoneKey, levenshtein, nameSimilarity, sameName,
   isPossibleDuplicate, findPossibleDuplicates,
 } from '../../supabase/functions/presence/crm/dedupe.ts';
 import { composeContactDetail, lastSpokeLabel } from '../../supabase/functions/presence/crm/contact_detail.ts';
@@ -144,6 +144,16 @@ const NUL = String.fromCharCode(0), DEL = String.fromCharCode(127);
   const matches = findPossibleDuplicates({ name: 'Jayne Doe', phone: '5551234567' }, pool, 5);
   ok('finds the two Jane-ish rows, not John', matches.length === 2 && matches.every((m) => m.id !== 'b'));
   ok('matches are sorted best-first with reasons', matches[0].score >= matches[1].score && matches[0].reasons.length > 0);
+  // sales item 426: a name with an accent, or in another alphabet, is a name
+  const pair = (x, y, more = {}) => isPossibleDuplicate({ name: x, ...more }, { name: y }).match;
+  ok('426: José Núñez is Jose Nunez, whichever way round, and with the accent typed apart', pair('José Núñez', 'Jose Nunez') && pair('Jose Nunez', 'NÚÑEZ, José') && pair('Jose\u0301 Nu\u0301n\u0303ez', 'José Núñez'));
+  ok('426: …so are Łukasz Đặng and Lukasz Dang', nameSimilarity('Łukasz Đặng', 'Lukasz Dang') === 1);
+  ok('426: the same name in Armenian or Korean is the same person', pair('Աննա Պետրոսյան', 'Պետրոսյան, Աննա') && pair('김민준', '김민준'));
+  ok('426: …and two different ones aren’t', !pair('Աննա Պետրոսյան', 'Դավիթ Գրիգորյան') && !pair('김민준', '이서연') && !pair('José Núñez', 'Ana Ruiz'));
+  const tel = { phone: '555-123-4567' }, phoned = (x, y) => isPossibleDuplicate({ name: x, ...tel }, { name: y, ...tel });
+  ok('426: one number, the name once in Armenian and once from a to z: still asked, and only the number is given as why', phoned('Աննա Պետրոսյան', 'Anna Petrosyan').match && phoned('Anna Petrosyan', 'Աննա Պետրոսյան').reasons.join() === 'same phone number');
+  ok('426: …one number, two different Armenian names: two people, as with letters from a to z', !phoned('Աննա Պետրոսյան', 'Դավիթ Գրիգորյան').match && !phoned('Jane Doe', 'Bob Smith').match);
+  ok('426: where nobody is asked, José is Jose, and a name in another alphabet is never guessed to be one from a to z', sameName('José Núñez', 'Jose Nunez') && sameName('김민준', '김민준') && !sameName('Աննա', 'Anna') && !sameName('', ''));
   ok('skips the candidate own row by id', findPossibleDuplicates({ id: 'a', name: 'Jane Doe', phone: '5551234567' }, pool).every((m) => m.id !== 'a'));
   ok('empty pool → no matches', findPossibleDuplicates({ name: 'Jane' }, []).length === 0);
 }

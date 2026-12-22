@@ -363,6 +363,20 @@ test.describe('Domain & email sheet: it tells the truth (item 193)', () => {
     expect(done).toEqual(['POST']);
   });
 
+  // Builder item 677 (finding F22): the plan is done and its records are live, but our own list of them couldn't be read or saved
+  test('Mark as done says so when the records are live but aren’t on our own list', async ({ page }) => {
+    const said = 'Done, and the records are live. But we couldn’t save them to our list of this domain’s records.';
+    let plans: unknown[] = [PLAN('approved')];
+    const studio = ctx(ALL_FEATURES); (studio.data as Record<string, unknown>).is_agency = true;
+    await installApp(page, { api: { ...BASE, '/portal/context': studio, '/foundations': MAIL(), '/foundations/domain': LIVE } });
+    await page.route(/\/functions\/v1\/presence\/foundations\/plans$/, (route: Route) => route.fulfill(json({ data: plans })));
+    await page.route(/\/functions\/v1\/presence\/foundations\/plans\/p1\/done$/, (route: Route) => { plans = []; return route.fulfill(json({ data: { id: 'p1', status: 'applied', notes: [], noted: false, message: said } })); });
+    await page.goto('/presence.html#domain');
+    await page.locator('#deskResults [data-plan="approved"]').getByRole('button', { name: 'Mark as done' }).click();
+    await expect(page.locator('.dds-toast.err .t')).toHaveText([said]);
+    await expect(page.locator('#deskResults [data-plan]')).toHaveCount(0);
+  });
+
   test('a plan whose records were just found leaves the list on the same open', async ({ page }) => {
     await installApp(page, { api: { ...BASE, '/foundations': MAIL({ cleared_plans: ['p1'] }), '/foundations/plans': { data: [PLAN('approved')] }, '/foundations/domain': LIVE } });
     await page.goto('/presence.html#domain');

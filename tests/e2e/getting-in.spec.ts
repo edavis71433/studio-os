@@ -117,7 +117,7 @@ test.describe('Getting in (builder item 192)', () => {
     await installApp(page, { session: null, api: {} });
     await fakeSignIn(page);
     await page.goto('/portal.html');
-    await expect(page.locator('#codeSub')).toContainText('we’ve sent it a sign-in code. Type it below');   // builder item 230's words (791: no count of digits)
+    await expect(page.locator('#codeSub')).toContainText('a code is on its way. Type it below');   // builder item 230's words (791: no count of digits; 677: never "we've sent it")
     await page.locator('#toPw').click();
     await page.locator('#empw').fill('pat@example.com');
     await page.locator('#forgot').click();

@@ -711,6 +711,8 @@ test.describe('Relationship view', () => {
     const posted = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes(`/projects/${PROJECT}/messages`));
     await page.locator('#msgForm button[type=submit]').click();
     expect(JSON.parse((await posted).postData() || '{}')).toEqual({ body: 'Got it — updating now.', audience: 'client' });
+    // the conversation is on the studio's own book: sent as if inside the client, it was refused ("That project isn't here.")
+    expect((await posted).headers()['x-dds-scope-site'] || '').toBe('');
   });
 
   test('with only an open support thread, the reply POSTs {body} with no audience', async ({ page }) => {
@@ -725,6 +727,8 @@ test.describe('Relationship view', () => {
     await page.locator('#msgForm button[type=submit]').click();
     // the support reply route owns the audience — the page must NOT add one
     expect(JSON.parse((await posted).postData() || '{}')).toEqual({ body: 'Following up' });
+    // the conversation is on the studio's own book: sent as if inside the client, it was refused ("That project isn't here.")
+    expect((await posted).headers()['x-dds-scope-site'] || '').toBe('');
   });
 
   test('the Upcoming checkbox PATCHes the to-do done', async ({ page }) => {

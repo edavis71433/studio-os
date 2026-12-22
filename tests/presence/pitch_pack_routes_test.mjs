@@ -239,6 +239,23 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('354: a dentist in town and a diner in another town are never a diner’s rivals (any saved prospect filled the gap)', pk && Array.isArray(pk.pieces?.rivals) && !/Shiny Dental|Brand New Bakery/.test(names), names.slice(0, 300));
 }
 
+// ═══ sales item 385: "the same town" is the town in the address, never a street that carries its name ═══
+{
+  const uid = (n) => `00000000-0000-4000-8000-0000000003${n}`;
+  const near = async (...others) => {
+    world({ presence_prospects: [prospect(P_DINER), ...others.map(([name, address, over], n) => prospect(uid(10 + n), { business_name: name, website: `https://${name.toLowerCase().replace(/ /g, '-')}.example`, address, score: 30 + n, ...over }))] });
+    db.tables.tool_reports = [report('https://old-diner.example/', 41), ...others.map(([name]) => report(`https://${name.toLowerCase().replace(/ /g, '-')}.example/`, 80))];
+    for (let i = 0; i < 6; i++) { const r = await res(await PP.handleProspectPack(req({}), site, owner, P_DINER, cors)); if (r.body?.data?.state === 'ready' || r.status !== 200) break; }
+    return (packs()[0]?.pieces?.rivals || []).map((r) => r.name).join();
+  };
+  const street = await near(['Valley Diner', '5500 Burbank Blvd, Van Nuys, CA 91401'], ['Town Diner', '7 Oak St, Burbank, CA 91505, USA']);
+  ok('385: a diner on Burbank Blvd in Van Nuys isn’t one in Burbank; the one in town is', street === 'Town Diner', street);
+  const state = await near(['Prairie Diner', '3 Elm St, Burbank, IL 60459']);
+  ok('385: …nor is one in the Burbank of another state', state === '', state);
+  const said = await near(['Plain Diner', null, { search_query: 'diners in burbank, CA' }]);
+  ok('385: …and one with no address counts by the town it was found in', said === 'Plain Diner', said);
+}
+
 // ═══ sales item 253: each pack counts its looks: a count and the last time, nothing about who ═══
 {
   const PX = await import('../../supabase/functions/presence/routes/prospects.ts');

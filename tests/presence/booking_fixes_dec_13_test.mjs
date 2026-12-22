@@ -197,7 +197,7 @@ const hold = () => { let open; mailGate = new Promise((r) => { open = r; }); ret
   await seed();
   const r = await out(await ownerAdd({ type_id: CUT, slot: `${DAY}T16:00`, name: 'Sam Lee', email: 'sam@customer.example', tell: false }));
   const c = (db.tables.presence_contacts || []).find((x) => x.email === 'sam@customer.example');
-  ok('D1: the customer is in Contacts, with an empty phone', r.status === 201 && !!c && c.phone === '' && r.body?.data?.appointment?.contact_id === c?.id, `${r.status}; contacts ${JSON.stringify(db.tables.presence_contacts)}`);
+  ok('D1: the customer is in Contacts, with an empty phone', r.status === 201 && !!c && c.phone === '' && db.tables.presence_appointments.find((a) => a.id === r.body?.data?.appointment?.id)?.contact_id === c?.id, `${r.status}; contacts ${JSON.stringify(db.tables.presence_contacts)}`);
 }
 
 // ═══ E · a health practice: the owner's booking names no treatment, keeps no note ═══

@@ -55,7 +55,8 @@
 <body>
 <main class="box" id="box" aria-live="polite"><div class="spin" role="status" aria-label="Loading"></div></main>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/fresh-code.js?v=191"></script>
+<script src="/fresh-code.js?v=792"></script>
+<script src="/sign-in-said.js?v=1"></script>
 <script>
 // ── Transfer ownership: the page the emails open (builder list item 53, Nov 2026) ─
 // A transfer waits on one person at a time: the owner agrees to a request their
@@ -85,10 +86,13 @@ const hand=(t,toWho)=>`<div class="hand" aria-label="From ${esc(t.owner_name)} t
 
 function signInPanel(note){
   paint(`<h1>Sign in to answer</h1><p>${esc(note||'This page answers a request to hand a website to a new owner. Sign in with the email it was sent to.')}</p>
-    <form id="f" class="row" style="flex-direction:column;gap:8px"><label for="em">Your email</label><input type="email" id="em" autocomplete="email" required><button type="submit" class="pri" id="go">Email me a sign-in link</button></form><p class="foot" id="sent" hidden></p>`);
-  $('f').addEventListener('submit',async(e)=>{e.preventDefault();const em=$('em').value.trim();if(!em)return;$('go').disabled=true;
-    try{await sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/transfer.html'+(WANT?'?id='+WANT:'')}});}catch(_){/* the same calm answer either way */}
-    const s=$('sent');s.hidden=false;s.textContent='If '+em+' has an account, a sign-in link is on its way. Open it on this device.';$('go').disabled=false;});
+    <form id="f" class="row" style="flex-direction:column;gap:8px"><label for="em">Your email</label><input type="email" id="em" autocomplete="email" required><button type="submit" class="pri" id="go">Email me a sign-in link</button></form><p class="foot" id="sent" role="status"></p>`);
+  $('f').addEventListener('submit',async(e)=>{e.preventDefault();const em=$('em').value.trim();if(!em)return;$('go').disabled=true;$('sent').textContent='';
+    const send=()=>sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/transfer.html'+(WANT?'?id='+WANT:'')}});
+    // builder item 677 (F252): on its way only when the service took the request, and never whether the address has an account (sign-in-said.js reads its answer)
+    const read=(x)=>x&&!(x.status>=400&&x.status<500)?{went:false,message:'That didn’t go through. Check your connection and try again.'}:{went:true};
+    const asked=window.ddsSaid?await window.ddsSaid.codeAsked(send):await send().then(r=>read(r&&r.error),read);
+    $('sent').textContent=asked.went?'If '+em+' has an account, a sign-in link is on its way. Open it on this device.':asked.message;$('go').disabled=false;});
 }
 // builder item 191: an account with two-step sign-in on types the code from its app here,
 // after the emailed link; until then the server treats the link's sign-in as signed out
@@ -117,7 +121,7 @@ function show(t){
   if(t.step==='agree'){
     const keep=t.keep_old?'You stay on as Co-owner.':'You won’t have access to it afterwards.';
     paint(`${brand(t)}<h1>${esc(t.studio?'Your studio asks':'You’re asked')} to hand ${esc(t.business)} to ${esc(t.to_email)}</h1>${hand(t,t.to_email)}
-      <p>They would become the owner: they sign in as the owner and decide who else gets in. Your website, its pages and its plan stay as they are. ${esc(keep)}</p>
+      <p>They would become the owner: they sign in as the owner and decide who else gets in. Your website, its pages and its plan stay as they are. ${esc(keep)}${t.studio?` Invoices from ${esc(t.studio)} keep going to whoever gets them now, until they change that.`:''}</p>
       <div id="msg"></div><div class="row"><button type="button" class="pri" data-do="agree">Agree</button><button type="button" data-do="decline">Say no</button></div>
       <p class="foot">Only you can agree, because you own ${esc(t.business)}. If you didn’t expect this, say no and call your studio. It lapses on ${esc(day(t.expires_at))}.</p>${also(t)}`);
   } else {

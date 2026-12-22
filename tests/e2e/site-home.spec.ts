@@ -2029,6 +2029,24 @@ test.describe('the welcome list', () => {
     await expect.poll(() => writes.some((w) => w.method === 'POST' && w.path === '/commerce/first-run/dismiss')).toBe(true);
   });
 
+  // builder item 677 (F388): the list went whether or not hiding it had saved, and was back next time with no word
+  test('hiding it when that couldn’t be saved: the list comes back and says so', async ({ page }) => {
+    await mount(page, '/presence.html', { ...CHANGES(0), ...SHOWN });
+    let refuse = true;
+    await page.route('**/functions/v1/presence/commerce/first-run/dismiss', (r) => refuse
+      ? r.fulfill({ status: 502, json: { error: 'write_failed', message: 'That didn’t save, so the list is still here. Try again in a moment.' } })
+      : r.fulfill({ json: { data: { dismissed: true } } }));
+    await page.locator('#ssTodo').click();
+    await page.getByRole('button', { name: 'Hide this list' }).click();
+    await expect(page.getByText('That didn’t save, so the list is still here.')).toBeVisible();
+    await expect(page.locator('#setupCard')).toBeVisible();
+    refuse = false;
+    await page.getByRole('button', { name: 'Hide this list' }).click();
+    await expect(page.locator('#setupCard')).toBeHidden();
+    await settled(page);   // saved this time, so it stays away
+    await expect(page.locator('#setupCard')).toBeHidden();
+  });
+
   test('hidden before, no list', async ({ page }) => {
     await mount(page, '/presence.html', { ...CHANGES(0), '/commerce/first-run': { data: { dismissed: true } } });
     await expect(page.frameLocator('#siteFrame').locator('h1').first()).toBeVisible();

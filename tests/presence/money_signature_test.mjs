@@ -64,6 +64,7 @@ globalThis.fetch = async (url, init = {}) => {
 
 const P = '../../supabase/functions/presence';
 const { stageAfterSignature, stageAfterDepositPaid, depositStillOpen, dealStaleAfter, staleDaysFor, dealQuietDays, DEFAULT_STALE_DAYS } = await import(`${P}/lib/sales_lifecycle.ts`);
+const { nextStep } = await import(`${P}/lib/next_step.ts`);
 const { invoiceReminderSlot, invoiceReminderPeriod, invoiceReminderCopy, dealNudgeDue, dealNudgeCopy, automationSettings, AUTOMATION_DEFAULTS, runInvoiceReminders, runDealFollowups } = await import(`${P}/commerce/lifecycle.ts`);
 const { enquiryAckCopy, ENQUIRY_ACK_SENTENCE } = await import(`${P}/lib/commercial.ts`);
 const { invoiceIdOfPeriod, invoiceReminderIds } = await import(`${P}/lib/inbox_feed.ts`);
@@ -143,9 +144,9 @@ const { siteDb } = await import(`${P}/lib/db.ts`);
   ok('nudge: a next step dated ahead is a plan, not silence', dealNudgeDue(deal({ next_step_at: '2026-10-25' }), NOW, 3) === false);
   ok('nudge: a next step dated in the PAST does not excuse it', dealNudgeDue(deal({ next_step_at: '2026-10-10' }), NOW, 3) === true);
   ok('nudge: lead / won / lost / converted never', !dealNudgeDue(deal({ stage: 'lead' }), NOW, 3) && !dealNudgeDue(deal({ stage: 'won' }), NOW, 3) && !dealNudgeDue(deal({ stage: 'lost' }), NOW, 3) && !dealNudgeDue(deal({ converted_client_id: 'c1' }), NOW, 3));
-  ok('nudge copy: names N', dealNudgeCopy('qualified', 3) === 'This deal has had no next step for 3 days — a quick follow-up keeps it moving.' && /a day/.test(dealNudgeCopy('qualified', 1)));
+  ok('nudge copy: names N', dealNudgeCopy(null, 3) === 'This deal has had no next step for 3 days — a quick follow-up keeps it moving.' && /a day/.test(dealNudgeCopy(null, 1)));
   // pin: settings.html keeps its own copy of the nudge sentence (N=3) by hand; this is the only place it is held to the one the lifecycle sends
-  ok('settings.html: the nudge preview is the lifecycle sentence', read('settings.html').includes(`<span id="say-deal">${dealNudgeCopy('qualified', 3)}</span>`));
+  ok('settings.html: the nudge preview is the lifecycle sentence', read('settings.html').includes(`<span id="say-deal">${dealNudgeCopy(nextStep({ deal: { stage: 'proposal' }, proposals: [{ id: 'p', status: 'sent' }], today: '2026-12-22' }), 3)}</span>`));
   const invLine = invoiceReminderCopy('after', 'invoice', '$1,250.00', '').line.replace(/<\/?strong>/g, '').replace(/'/g, '’');
   // pin: the same for the invoice reminder's sentence, a hand-kept copy in settings.html
   ok('settings.html: the invoice preview is the lifecycle sentence', read('settings.html').includes(`<span id="say-inv">${invLine}</span>`), invLine);
@@ -347,7 +348,7 @@ const echo = async (id, secret = 'echo-secret-for-tests') => call(null, 'POST', 
   world({ presence_deals: deals, presence_settings: [{ site_id: A, deal_nudges: true, deal_nudge_days: 3 }, { site_id: B, deal_nudges: false }] });
   await runDealFollowups(20);
   const nudges = (client) => notices((x) => x.client_id === client && /^Follow up on /.test(x.headline));
-  ok('the deal nudge: a studio with it on hears of a deal quiet past its N', nudges(CLIENT_A).length === 1 && nudges(CLIENT_A)[0].headline === 'Follow up on Website refresh' && nudges(CLIENT_A)[0].body === dealNudgeCopy('proposal', 3), JSON.stringify(nudges(CLIENT_A)));
+  ok('the deal nudge: a studio with it on hears of a deal quiet past its N', nudges(CLIENT_A).length === 1 && nudges(CLIENT_A)[0].headline === 'Follow up on Website refresh' && nudges(CLIENT_A)[0].body.startsWith('Nothing has happened on this deal for 3 days. '), JSON.stringify(nudges(CLIENT_A)));
   ok('…not of one quiet for less, and a studio with it off hears nothing', !nudges(CLIENT_A).some((x) => /Logo cleanup/.test(x.headline)) && nudges(CLIENT_B).length === 0);
   world({ presence_deals: deals, presence_settings: [{ site_id: A, deal_nudges: false }, { site_id: B, deal_nudges: true, deal_nudge_days: 7 }] });
   await runDealFollowups(20);

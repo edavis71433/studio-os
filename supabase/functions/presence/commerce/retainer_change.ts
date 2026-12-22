@@ -10,6 +10,7 @@
 //   - the deal keeps a history line, "Was $X, now $Y a month, from Jan 1".
 // The change lives on the deal's retainer (presence_deals.retainer jsonb), as every retainer
 // fact does: no table. Pure rules and words up top; the impure step below.
+import { centsSent, amountSays } from '../lib/amount.ts';
 import { svc } from '../lib/db.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { studioZones } from '../lib/studio_clock.ts';
@@ -51,8 +52,9 @@ export function dayWords(day: string, today?: string): string {
 /** Why this change can't be made, in a sentence, or null when it can. `today` is YYYY-MM-DD. Pure. */
 export function changeProblem(r: RetainerWithChange | null | undefined, amountCents: unknown, startsOn: unknown, today: string): string | null {
   if (!r || r.status !== 'active' || !r.stripe_subscription_id) return 'Only a running retainer’s amount can be changed.';
-  const n = Number(amountCents);
-  if (!Number.isInteger(n) || n < 100 || n > 10_000_000) return 'Type the new amount, from $1 to $100,000.';
+  const n = centsSent(amountCents, 10_000_000);
+  if (n === undefined) return amountSays(10_000_000);   // builder item 996
+  if (n === null || n < 100) return 'Type the new amount, from $1 to $100,000.';
   if (n === Number(r.amount_cents)) return `It’s already ${dollars(n)}.`;
   const d = String(startsOn ?? '').trim();
   if (!DATE_RE.test(d) || !Number.isFinite(Date.parse(d + 'T00:00:00Z'))) return 'Pick the day the new amount starts.';

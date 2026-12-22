@@ -91,6 +91,8 @@ const post = (body) => handlePublicPreviewOpen(new Request(`https://db.example/f
   ok('a read that failed is not a dead link: the viewer says to try again', down.status === 503);
   const html = (await (await ask(SITE)).text());
   ok('the page’s form tells the connection from a refusal, and keeps what was typed', html.includes('Check your connection and try again. Your review is still here.') && html.includes('Too many tries in a row') && !html.includes('Something went wrong'));
+  // builder item 933: a send hides the form, so its thank-you is written beside it (seen in tests/e2e/public-pages.spec.ts)
+  ok('the thank-you isn’t inside the form a send hides, and waits empty for a screen reader', html.indexOf('</form>') > 0 && html.indexOf('id="rv-msg"') > html.indexOf('</form>') && /<p id="rv-msg" role="status" tabindex="-1"><\/p>/.test(html));
 }
 
 // ── unsubscribe ──

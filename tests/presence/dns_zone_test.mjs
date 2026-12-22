@@ -184,6 +184,7 @@ const world = {
   aws: { calls: [], delegationSets: [], zones: new Map(), nextZone: 1 },
   db: { dnsZones: new Map(), history: [], snapshots: [], writes: [], plans: new Map(), monitorToken: null },
   escaped: [],
+  wantedDown: '',            // builder item 677: 'read' or 'save', the list of wanted records that won't answer
 };
 const AWS_NS = ['ns-101.awsdns-01.org', 'ns-202.awsdns-02.co.uk', 'ns-303.awsdns-03.com', 'ns-404.awsdns-04.net'];
 const TYPEC = { A: 1, NS: 2, CNAME: 5, MX: 15, TXT: 16, AAAA: 28, SRV: 33, DS: 43, CAA: 257 };
@@ -262,6 +263,7 @@ function dbRoute(method, u, body) {
     return jres(200, []);
   }
   if (path === 'presence_dns_zones') {
+    if (world.wantedDown === (method === 'GET' ? 'read' : 'save')) return jres(500, { message: 'the database is restarting' });
     if (method === 'GET') { const doc = world.db.dnsZones.get(u.searchParams.get('site_id')?.replace('eq.', '')); return jres(200, doc ? [doc] : []); }
     if (method === 'POST') { world.db.dnsZones.set(parsed.site_id, parsed); return jres(201, [parsed]); }
   }
@@ -347,6 +349,30 @@ world.aws.zones.set('Z1ZONE', { id: 'Z1ZONE', name: 'acme.com', rrsets: [
   ok('applyPlan: DMARC record actually landed in the zone', z.rrsets.some((s) => s.name === '_dmarc.acme.com.' && s.values[0].includes('v=DMARC1')));
   ok('applyPlan: DKIM placeholder was NOT written (stays guided)', !z.rrsets.some((s) => s.name === 'google._domainkey.acme.com.') && rj.data.notes.some((n) => /guided/.test(n)));
   ok('applyPlan: write-through into the desired doc (drift machinery fed)', (() => { const d = world.db.dnsZones.get(SITE.id); return d && d.records.some((x) => x.name === '_dmarc.acme.com'); })());
+}
+
+// ── B3b: the list of wanted records won't answer (builder item 677, finding F22) ──
+// The plan's records are in the zone by then. A read that failed was taken for an empty list, so the
+// plan's own records replaced every other one on it, and the answer said nothing.
+{
+  const planOf = (n) => ({ id: `44444444-4444-4444-8444-44444444444${n}`, kind: 'email_auth', title: `Protect email, again ${n}`, status: 'approved',
+    steps: [{ what: 'Add the DMARC record at your DNS host', why: 'x', automated: false, done: false, records: [{ type: 'TXT', name: `_dmarc${n}.acme.com`, value: 'v=DMARC1; p=none', ttl: 3600 }] }] });
+  const put = { site_id: SITE.id, domain: 'acme.com', records: [{ type: 'A', name: 'acme.com', value: '75.2.60.5', ttl: 3600, source: 'import' }, { type: 'MX', name: 'acme.com', value: 'mail.acme.com', priority: 10, ttl: 3600, source: 'import' }] };
+  for (const [n, down] of [[5, 'read'], [6, 'save']]) {
+    const plan = planOf(n);
+    world.db.plans.set(plan.id, plan); world.db.dnsZones.set(SITE.id, structuredClone(put)); world.db.history = []; world.wantedDown = down;
+    const r = await applyPlan(SITE, plan.id, PRINCIPAL, CORS);
+    const rj = await r.json();
+    const z = [...world.aws.zones.values()][0];
+    ok(`applyPlan, the list’s ${down} refused: the record is in the zone and the plan is done`, r.status === 200 && rj.data.status === 'applied' && plan.status === 'applied' && z.rrsets.some((s) => s.name === `_dmarc${n}.acme.com.`), JSON.stringify(rj));
+    ok(`applyPlan, the list’s ${down} refused: every record on the list stays, and no version of it goes in its history`, JSON.stringify(world.db.dnsZones.get(SITE.id)) === JSON.stringify(put) && world.db.history.length === 0, JSON.stringify([world.db.dnsZones.get(SITE.id), world.db.history]));
+    ok(`applyPlan, the list’s ${down} refused: it says the records are live but aren’t on the list`, rj.data.noted === false && /live/.test(rj.data.message || '') && /list/.test(rj.data.message || ''), JSON.stringify(rj.data));
+  }
+  world.wantedDown = '';
+  const fine = planOf(7);
+  world.db.plans.set(fine.id, fine); world.db.dnsZones.set(SITE.id, structuredClone(put)); world.db.history = [];
+  const ok7 = (await (await applyPlan(SITE, fine.id, PRINCIPAL, CORS)).json()).data;
+  ok('applyPlan, the list answers: the plan’s record joins the ones on it, with a version in its history, and nothing more is said', world.db.dnsZones.get(SITE.id).records.length === 3 && world.db.history.length === 1 && ok7.noted !== false && !ok7.message, JSON.stringify([world.db.dnsZones.get(SITE.id).records.length, ok7]));
 }
 
 ok('behavioral: NO request ever escaped the fake (no live AWS)', world.escaped.length === 0, world.escaped.join(', '));

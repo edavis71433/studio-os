@@ -11,6 +11,7 @@
 // The rules are pure in lib/site_transfer.ts; the People sheet reads the open request
 // with the people (GET /portal/members).
 import { json } from '../../_shared/http.ts';
+import { maskEmail } from '../../_shared/email_infra.ts';   // builder item 669: the change log says who by a shortened address
 import type { Principal } from '../../_shared/auth.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
@@ -25,6 +26,7 @@ import {
   emailNextStep, emailOutcome,
 } from '../lib/site_transfer.ts';
 import type { TransferRow } from '../lib/site_transfer.ts';
+import { andList, payerWords } from '../lib/new_owner.ts';
 
 const lower = (s: unknown) => String(s ?? '').trim().toLowerCase();
 const NEEDS_DB = 'Handing a site over needs a one-time database update first (APPLY-0177).';
@@ -99,7 +101,7 @@ export async function handleTransferStart(req: Request, jwt: string, site: SiteR
   const business = await businessName(site.id);
   const owner = ownerWho(facts?.client, facts?.contact?.name);
   const emailed = await emailNextStep(made.row, { business, studio: studio || await studioNameOf(site.id), ownerName: owner?.name });
-  await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: side === 'studio' ? `Asked the owner to hand the site to ${to}` : `Started handing the site to ${to}`, principal, provenance: 'human' }).catch(() => {});
+  await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: side === 'studio' ? `Asked the owner to hand the site to ${maskEmail(to)}` : `Started handing the site to ${maskEmail(to)}`, principal, provenance: 'human' }).catch(() => {});
   const who = side === 'studio' ? (owner?.name || owners[0]) : to;
   // item 191: the owner hears it started. When the studio started it, the email asking them
   // to agree is that news; when the owner did, they get the alert, in case it wasn't them.
@@ -123,7 +125,7 @@ export async function handleTransferCancel(jwt: string, site: SiteRow, principal
   const business = await businessName(site.id);
   const asked = t.status === 'asked_owner' ? t.from_email : t.to_email;
   await emailOutcome(asked, site.id, `The transfer of ${business} was stopped`, `The request to hand ${business} to ${t.to_email} was stopped, so nothing changes. You don’t need to do anything.`);
-  await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: `Stopped handing the site to ${t.to_email}`, principal, provenance: 'human' }).catch(() => {});
+  await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: site.id, action: 'update', summary: `Stopped handing the site to ${maskEmail(t.to_email)}`, principal, provenance: 'human' }).catch(() => {});
   return json({ data: { cancelled: true, message: 'Stopped. Nothing changed.' } }, 200, cors);
 }
 
@@ -174,7 +176,7 @@ export async function handleTransferAnswer(req: Request, id: string, verb: 'agre
     if (!(await moveTransfer(t, 'asked_new', email, now))) return json({ error: 'changed', message: 'It changed a moment ago. Refresh to see where it stands.' }, 409, cors);
     const facts = await ownerFacts(t.site_id);
     const emailed = await emailNextStep({ ...t, status: 'asked_new' }, { business, ownerName: ownerWho(facts?.client, facts?.contact?.name)?.name });
-    await writeChangeEvent({ siteId: t.site_id, entityType: 'site', entityId: t.site_id, action: 'update', summary: `The owner agreed to hand the site to ${t.to_email}`, principal, provenance: 'human' }).catch(() => {});
+    await writeChangeEvent({ siteId: t.site_id, entityType: 'site', entityId: t.site_id, action: 'update', summary: `The owner agreed to hand the site to ${maskEmail(t.to_email)}`, principal, provenance: 'human' }).catch(() => {});
     return json({ data: { status: 'asked_new', emailed, message: emailed ? `Thanks. We’ve emailed ${t.to_email} to accept. Nothing changes until they do.` : `Thanks. The email to ${t.to_email} didn’t send; your studio can send it again.` } }, 200, cors);
   }
 
@@ -191,9 +193,13 @@ export async function handleTransferAnswer(req: Request, id: string, verb: 'agre
     return json({ error: done.error, message }, status, cors);
   }
   const keepWords = t.keep_old ? 'You stay on as Co-owner.' : 'You no longer have access to it.';
-  await emailOutcome(t.from_email, t.site_id, `${t.to_email} now owns ${business}`, `${t.to_email} accepted, so they own ${business} now. ${keepWords}`);
-  if (lower(t.started_by) && lower(t.started_by) !== lower(t.from_email)) await emailOutcome(t.started_by, t.site_id, `${business} has a new owner`, `${t.to_email} accepted and owns ${business} now. Your studio keeps working on it as before.`);
-  await writeChangeEvent({ siteId: t.site_id, entityType: 'site', entityId: t.site_id, action: 'update', summary: `${t.to_email} accepted and owns the site now`, principal, provenance: 'human' }).catch(() => {});
+  // sales item 421: each of them hears where the invoices go now; the studio says so on the customer's record
+  const asked = (done.payers || []).filter((p) => p.ask), mine = asked.filter((p) => done.old.includes(p.email));
+  const bills = mine.length ? ` Invoices for ${andList(mine.flatMap((p) => p.jobs.map((j) => j.title)))} still come to ${andList([...new Set(mine.map((p) => p.email))])}${mine.some((p) => p.card) ? ', and a monthly plan paid by card stays on that card,' : ''} until ${(await studioNameOf(t.site_id)) || 'your studio'} changes that.` : '';
+  await emailOutcome(t.from_email, t.site_id, `${t.to_email} now owns ${business}`, `${t.to_email} accepted, so they own ${business} now. ${keepWords}${bills}`);
+  const studioBills = t.started_side === 'studio' && asked.length ? ` Invoices still go to ${andList(asked.map(payerWords))} until you say otherwise on the record of ${business}.` : '';
+  if (lower(t.started_by) && lower(t.started_by) !== lower(t.from_email)) await emailOutcome(t.started_by, t.site_id, `${business} has a new owner`, `${t.to_email} accepted and owns ${business} now. Your studio keeps working on it as before.${studioBills}`);
+  await writeChangeEvent({ siteId: t.site_id, entityType: 'site', entityId: t.site_id, action: 'update', summary: `${maskEmail(t.to_email)} accepted and owns the site now`, principal, provenance: 'human' }).catch(() => {});
   return json({ data: { status: 'done', site_id: t.site_id, business, message: `${business} is yours now.` } }, 200, cors);
 }
 

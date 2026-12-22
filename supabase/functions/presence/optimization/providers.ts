@@ -6,6 +6,7 @@
 // nothing and poisons nothing. When a probe wasn't possible (input.opt fields
 // null), a provider observes NOTHING rather than guessing — absence of
 // evidence is recorded honestly by the run's provider record.
+import { linkedData, metaSays } from '../evidence/page_tags.ts';
 import type { ObservationInput } from '../evidence/collect.ts';
 import type { Provider } from '../evidence/providers.ts';
 import { normName, normPrice, digitsOnly } from './knowledge.ts';
@@ -121,14 +122,14 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
     // L3 — indexability: a page telling search engines not to index it (meta
     // robots noindex, or an X-Robots-Tag on the live home response)
     for (const p of i.pages) {
-      const robots = (p.html.match(/<meta\s+name="robots"\s+content="([^"]*)"/i) || [])[1] || '';
+      const robots = metaSays(p.html, 'robots') || '';
       if (/noindex/i.test(robots) && !HIDDEN_BY_DESIGN.has(p.path)) emit('seo.noindex', 'render', p.path, { page: p.path });   // builder item 591
     }
   } },
 
   { name: 'aeo', provide(i, emit) {
     const faqs = i.draft.faqs || [];   // snapshot faqs are the visible set
-    const ld = i.pages.flatMap((p) => all(p.html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi).map((m) => m[1]));
+    const ld = i.pages.flatMap((p) => linkedData(p.html));
     const parsed = ld.map((b) => { try { return JSON.parse(b); } catch { return null; } }).filter(Boolean);
     const types = new Set(parsed.flatMap((j) => (Array.isArray(j) ? j : [j]).map((n) => String((n as Record<string, unknown>)['@type'] || ''))));
     if (faqs.length >= 2 && !types.has('FAQPage')) emit('aeo.faq_schema_missing', 'render', '/', { count: faqs.length });
@@ -236,7 +237,7 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
   { name: 'visual_assets', provide(i, emit) {
     if (!i.mediaRows.length) { emit('media.imagery_none', 'media', ''); return; }
     const home = i.pages.find((p) => p.path === '/');
-    if (home && !/property="og:image"/i.test(home.html)) emit('media.og_image_missing', 'render', '/', { page: '/' });
+    if (home && !metaSays(home.html, 'og:image')) emit('media.og_image_missing', 'render', '/', { page: '/' });
   } },
 
   { name: 'knowledge', provide(i, emit) {

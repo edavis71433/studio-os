@@ -311,6 +311,7 @@ globalThis.fetch = async (url, init = {}) => {
       { id: uuid('c'), site_id: SITE, entity_type: 'contact', action: 'create', summary: 'Asked jo@customer.example to connect with you', actor_kind: 'client', created_at: '2026-11-09T11:00:00Z' },
     ],
     presence_service_links: [{ customer_client_id: CLIENT, status: 'active', project_id: PROJECT, agency_site_id: AGENCY }],
+    presence_projects: [{ id: PROJECT, site_id: AGENCY, name: 'Website', client_visible: true, deleted_at: null }],   // builder 954: a link is always to a real project, shown to its client
     presence_project_events: [{ id: uuid('f'), site_id: AGENCY, project_id: PROJECT, client_visible: true, kind: 'message', actor_kind: 'staff', detail: { title: 'Your invoice for October is attached' }, created_at: '2026-11-11T10:00:00Z' }],
   });
   const BUSINESS_WORDS = ['Jo Customer', 'jo@customer.example', 'kitchen', 'Three enquiries', 'invoice for October', 'Your first website enquiry'];
@@ -397,7 +398,7 @@ globalThis.fetch = async (url, init = {}) => {
   ok('people.js: the invite offers every role, Developer too while DEVELOPER_PAUSED is off', people.includes("var OFFERED = ROLES.filter(function (r) { return !DEVELOPER_PAUSED || r.key !== 'developer'; });") && people.includes('var DEVELOPER_PAUSED = false;'));
   ok('people.js: the switch is sent for a Designer alone, as a strict true or false', people.includes("me.pick === 'designer' ? { email: me.email, role: me.pick, can_publish: me.canPub === true } : { email: me.email, role: me.pick }") && people.includes("{ role: 'designer', can_publish: on }"));
   ok('people.js: the switch is a real switch with a name, and each seat says its role', people.includes('<input type="checkbox" class="pp-switch" role="switch" ') && people.includes("aria-label=\"' + esc('Can publish to the live site: ' + m.email) + '\"") && people.includes('<p class="pp-sent" data-sent="'));
-  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=784"></script>') && read('sharing.html').includes('<script src="/people.js?v=784"></script>'));
+  ok('pages: both People pages load the new people.js', read('sites.html').includes('<script src="/people.js?v=785"></script>') && read('sharing.html').includes('<script src="/people.js?v=785"></script>'));
   const settings = read('settings.html');
   // builder 783f: and whether the role reaches the studio's own pages, as lib/site_roles.ts homeSeatRole says
   const { homeSeatRole } = await import('../../supabase/functions/presence/lib/site_roles.ts');

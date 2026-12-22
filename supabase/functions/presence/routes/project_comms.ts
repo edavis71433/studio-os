@@ -5,7 +5,7 @@
 // log — they're a view over presence_project_events + a per-reader last-seen mark.
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { isStudioSide, loadProject, projectEvent } from './projects.ts';
+import { isStudioSide, loadProject, projectEvent, hiddenFromClient } from './projects.ts';
 import { clampLimit, clampOffset } from '../lib/service_delivery.ts';
 import { isAudience, notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { emailBridgedCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
@@ -42,6 +42,7 @@ export async function handleMessages(req: Request, jwt: string, site: SiteRow, p
     if (!body) return json({ error: 'validation', message: 'Write a message first.' }, 400, cors);
     // the client can only post to the shared (client) thread; the studio may post internal notes too
     const audience = studio && isAudience(b.audience) ? b.audience : 'client';
+    const hidden = studio && audience === 'client' ? hiddenFromClient(project, cors) : null; if (hidden) return hidden;   // builder 954
     let attachment: string | null = UUID_RE.test(b.attachment_media_id || '') ? b.attachment_media_id : null;
     if (attachment) { const m = rows(await svc(`presence_media?id=eq.${attachment}&site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`))[0]; if (!m) attachment = null; }
     const ins = await svc('presence_project_messages', { method: 'POST', headers: { Prefer: 'return=representation' },

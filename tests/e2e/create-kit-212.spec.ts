@@ -250,14 +250,17 @@ test.describe('+ Create: who gets it, and how it loads', () => {
     expect(new URL(req.url()).origin).toBe(new URL(page.url()).origin);
     await expect.poll(() => page.evaluate(() => typeof (window as unknown as { ddsCreate?: unknown }).ddsCreate)).toBe('object');
 
-    await page.route('**/create.js', (route) => route.abort());
-    await page.goto('/agency.html');
-    await opener(page).click();
-    await expect(lastToast(page)).toContainText('Create didn’t load — check your connection and try again.');
-    await expect(dlg(page)).toHaveCount(0);
-    await page.unroute('**/create.js');
-    await opener(page).click();
-    await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
+    for (const part of ['create.js', 'amount.js']) {   // amount.js reads its boxes for money, so Create is there with both or not at all (builder item 996)
+      await page.route('**/' + part, (route) => route.abort());
+      await page.goto('/agency.html');
+      await opener(page).click();
+      await expect(lastToast(page)).toContainText('Create didn’t load — check your connection and try again.');
+      await expect(dlg(page)).toHaveCount(0);
+      expect(await page.evaluate(() => typeof (window as unknown as { ddsCreate?: unknown }).ddsCreate), part).toBe('undefined');
+      await page.unroute('**/' + part);
+      await opener(page).click();
+      await expect(dlg(page).locator('.cr-item')).toHaveCount(10);   // builder item 801: Invite someone is the tenth
+    }
   });
 
   test('every #create:<kind> link opens its own form once and clears the address', async ({ page }) => {

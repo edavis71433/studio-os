@@ -12,16 +12,18 @@
 #
 # Every script and style sheet that a page below names must be counted on exactly one line, so a new
 # one can't slip in uncounted. A script that another script loads later counts only where a line
-# names it: Edit mode, Create and What's new do. Fonts and pictures aren't counted.
+# names it: Edit mode, the Pages card's boxes, Create and What's new do. Fonts and pictures aren't counted.
 #
 # part             bytes  files
 
-# The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle.
+# The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle. What the Pages
+# card's lower rows open (builder item 979) loads as that card opens.
 editor-page        58172  presence.html
 editor-core       179259  presence-core.js
 # The Reviews page, which the core loads the first time it's opened.
 editor-reviews      6372  presence-reviews.js
 editor-edit-mode  134557  presence-edit.js
+editor-pages        6202  presence-pages.js
 
 # The dashboard: the studio's Home. Its answers about money and sales load on the first question (sales item 249),
 # and Drafts for your OK when its row is opened (sales item 210).
@@ -38,17 +40,23 @@ sales-pipeline    110048  pipeline.html deal-path.js agreement-kit.js
 sales-record       76172  crm.html sales-ai.js
 # sales-record-time: the Log time card (sales 199), fetched after the page is drawn.
 sales-record-time   3300  customer-time.js
+# sales-record-owner: who gets the invoices after a site changed hands (sales 421), fetched only when there's something to ask.
+sales-record-owner  1600  new-owner.js
 # sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
 # (sales 253, 255); sales tax on Invoices (builder 839).
 sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html
 # prospects-pack: the pitch pack's build box, fetched on the first press.
 prospects-pack      1184  prospects-pack.js
 
-# The client portal: a client's updates, and the client sign-in.
-portal             98326  client.html portal.html backup-codes.js
+# The client portal: a client's updates, and the client sign-in. What the sign-in service said (sign-in-said.js) counts
+# here: the two sign-in doors, the handover page and Change password read it, and no studio page (builder item 677).
+portal             98326  client.html portal.html backup-codes.js sign-in-said.js
 
 # The shared scripts and styles: the frame every studio page names; the scripts more than one area
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.
 shared             72084  shell.js shell.css shell-kit.js fonts/brand.css
 shared-scripts     33913  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
+# The reading of a typed amount (builder item 996): the six pages with a box for money name it, and the shell loads it
+# before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
+typed-amounts       1280  amount.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js

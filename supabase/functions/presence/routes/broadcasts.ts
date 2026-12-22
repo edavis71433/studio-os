@@ -23,7 +23,7 @@ import { loadEmailBrand, brandEmailShell } from '../lib/email_brand.ts';
 import { loadUpdateExtras } from '../lib/update_media.ts';
 import { anthropicModel } from '../writer/model.ts';
 import {
-  SEGMENTS, isSegmentKey, segmentLabel, validSubject, cleanSubject, cleanBody,
+  SEGMENTS, WITH_PAST_CUSTOMERS, isSegmentKey, segmentLabel, validSubject, cleanSubject, cleanBody,
   scheduleDecision, resolveSendable, audienceCount, dispatchBroadcast,
   knownEmails, keepKnown, sentInLastDay, dailySendCap, overDailyCap, dailyCapMessage, DailyCapError,
   buildEmailHtml, renderSubject, sendBroadcastTest, type SegmentKey, type BroadcastRow,
@@ -56,7 +56,7 @@ const INLINE_CAP = 50;
 // tables returns not-ok; we answer "unavailable" cleanly rather than erroring —
 // the same graceful-degrade posture as the 0094–0097 surfaces.
 function unavailable(cors: Record<string, string>): Response {
-  return json({ error: 'unavailable', message: 'Broadcasts aren’t switched on yet.', broadcasts: [] }, 200, cors);
+  return json({ error: 'unavailable', message: 'Updates aren’t switched on yet.', broadcasts: [] }, 200, cors);
 }
 
 /** Load one broadcast, site-scoped. null when missing (or pre-0098). */
@@ -76,22 +76,24 @@ export async function handleBroadcastSegments(site: SiteRow, cors: Record<string
   // Live audience size per preset (distinct valid addresses, pre-suppression — the
   // honest post-suppression count is shown on the specific broadcast's preview).
   // batch B (final pass, Nov 8): every count and the picked lists side by side, not one after another
-  const [pairs, all, picked, known] = await Promise.all([
+  const [pairs, all, picked, known, withPast] = await Promise.all([
     // batch D: a count that couldn't be read is null ("couldn't count"), never 0
     Promise.all(SEGMENTS.map(async (s) => [s.key, s.key === 'contacts' ? null : await audienceCount(site.id, s.key, { strict: true }).catch(() => null)] as const)),
     // sales item 230: "All contacts" counts who it reaches, and says how many who came in cold it leaves out
     allContactsAudience(site.id, { strict: true }).then((a) => ({ count: normalizeRecipients(a.rows).length, left_out: a.left_out })).catch(() => null),
     loadPickedLists(site.id).catch(() => []),
     knownEmails(site.id).catch(() => null),   // S4: a list counts only the studio's own people
+    audienceCount(site.id, WITH_PAST_CUSTOMERS, { strict: true }).catch(() => null),   // builder item 909: past customers too, when ticked
   ]);
   const counts: Record<string, number | null> = { ...Object.fromEntries(pairs), contacts: all ? all.count : null };
+  const past = withPast !== null && counts.customers !== null ? Math.max(0, withPast - counts.customers) : 0;
   const words: Record<string, string> = all && all.left_out ? { contacts: leftOutWords(all.left_out) } : {};
   // the studio's picked lists follow the presets, newest first (items 31 + 39)
   const lists = picked.slice().reverse().map((l) => {
     const n = known ? keepKnown(l.people, known).kept.length : l.people.length;
     return { key: `list:${l.id}`, label: l.name, description: `A list you picked · ${n} ${n === 1 ? 'person' : 'people'}`, count: n, list: true };
   });
-  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0).map((s) => ({ ...s, count: counts[s.key] ?? null, ...(words[s.key] ? { description: `${s.description} ${words[s.key]}`, left_out: all?.left_out || 0 } : {}) })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
+  return json({ data: { segments: [...SEGMENTS.filter((s) => s.key !== 'customers' || counts[s.key] !== 0 || past > 0).map((s) => ({ ...s, count: counts[s.key] ?? null, ...(s.key === 'customers' && past ? { past, past_key: WITH_PAST_CUSTOMERS, past_count: withPast } : {}), ...(words[s.key] ? { description: `${s.description} ${words[s.key]}`, left_out: all?.left_out || 0 } : {}) })), ...lists], partial: Object.values(counts).some((n) => n === null) } }, 200, cors);   // item 56: no customers, no customers list
 }
 
 /** A list key must name one of THIS site's lists; a segment key is always fine. */
@@ -163,7 +165,7 @@ export async function handleBroadcastCreate(req: Request, site: SiteRow, princip
 export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   // The HONEST recipient count (suppression-filtered) + a full branded preview the
   // owner sees before they approve. Rendered with a representative first name.
   const brand = await loadEmailBrand(site.id);
@@ -195,7 +197,7 @@ export async function handleBroadcastGet(site: SiteRow, id: string, cors: Record
 export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft') return json({ error: 'not_editable', message: 'Only a draft can be edited. Cancel a scheduled send first.' }, 409, cors);
   let body: any = {};
   try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -244,17 +246,20 @@ export async function handleBroadcastCancel(site: SiteRow, id: string, cors: Rec
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'canceled', updated_at: nowIso() }),
   });
   if (!up.ok) return unavailable(cors);
-  if (!rows(up)[0]) return json({ error: 'not_cancelable', message: 'That broadcast has already been sent or is sending.' }, 409, cors);
-  return json({ data: { ok: true, status: 'canceled' } }, 200, cors);
+  if (!rows(up)[0]) return json({ error: 'not_cancelable', message: 'That update has already been sent or is sending.' }, 409, cors);
+  // builder item 938: some may have it already (the rest were waiting for the email service): the answer and the row say how many. null: couldn't be read
+  const log = await reachedBy(id).catch(() => null);
+  if (log?.got && log.got !== Number(rows(up)[0].sent_count)) await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.canceled`, { method: 'PATCH', body: JSON.stringify({ sent_count: log.got }) }).catch(() => null);
+  return json({ data: { ok: true, status: 'canceled', sent_count: log ? log.got : null } }, 200, cors);
 }
 
 /** Send now, or schedule for a future time. The ONE explicit owner approval. */
 export async function handleBroadcastSend(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft' && b.status !== 'scheduled') {
-    return json({ error: 'not_sendable', message: b.status === 'sent' ? 'This broadcast has already been sent.' : 'This broadcast is already going out.' }, 409, cors);
+    return json({ error: 'not_sendable', message: b.status === 'sent' ? 'This update has already been sent.' : 'This update is already going out.' }, 409, cors);
   }
   if (!validSubject(b.subject)) return json({ error: 'no_subject', message: 'Add a subject line before sending.' }, 400, cors);
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message before sending.' }, 400, cors);
@@ -305,7 +310,7 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   const claim = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=in.(draft,scheduled)`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sending', scheduled_at: nowIso(), updated_at: nowIso() }),   // builder 925: its own time, or the rest of a long list waits for the day it was set for
   });
-  if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This broadcast is already going out.' }, 409, cors);
+  if (!claim.ok || !rows(claim)[0]) return json({ error: 'already_sending', message: 'This update is already going out.' }, 409, cors);
   const row = rows(claim)[0] as BroadcastRow;
   // A large list goes out after the answer, a time-boxed run at a time (builder item 738): the
   // rest goes back in the queue for the next run, and one cut off is picked up again.
@@ -316,7 +321,15 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   try {
     const res = await dispatchBroadcast(row);
     // a person's place in the log couldn't be saved, so it stopped there: it was marked sent, and the rest never got it
-    if (res.more) throw new Error('stopped partway');
+    if (res.more && !res.again) throw new Error('stopped partway');
+    // builder item 938: the email service refused some for a moment: the update goes back in the queue, and the next run asks for them again
+    if (res.again) {
+      const back = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'scheduled', ...res.so_far, updated_at: nowIso() }) }).then((r) => r.ok, () => false);
+      if (!back) console.error(`[broadcast] ${id} has people left and didn't go back in the queue; the next run's look for old ones does it`);
+      const waiting = Math.max(0, res.recipients - res.sent_total - res.failed_total);
+      return json({ data: { status: 'queued', sent_count: res.sent_total, waiting_count: waiting, recipient_count: res.recipients, skipped_count: res.skipped,
+        note: res.sent_total ? `${peopleGot(res.sent_total)} ${res.sent_total === 1 ? 'has' : 'have'} it. ${waiting} more couldn’t be sent just now, so we’ll try again every 15 minutes.` : 'Nobody has it yet. The email service isn’t taking emails just now, so we’ll try again every 15 minutes.' } }, 200, cors);
+    }
     // builder item 738: the last write is checked and tried twice; one that still fails leaves it
     // "sending", and the next scheduled run's look for old ones puts it right (nobody gets it twice)
     const fin = () => svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, {
@@ -347,7 +360,7 @@ export async function handleBroadcastTest(site: SiteRow, principal: Principal, i
   const to = String(principal.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: 'no_email', message: 'Your sign-in has no email address to send a test to.' }, 400, cors);
   const b = await loadBroadcast(site.id, id);
-  if (!b) return json({ error: 'not_found', message: 'That broadcast isn’t here.' }, 404, cors);
+  if (!b) return json({ error: 'not_found', message: 'That update isn’t here.' }, 404, cors);
   if (b.status !== 'draft' && b.status !== 'scheduled') return json({ error: 'not_testable', message: 'This update has already gone out.' }, 409, cors);
   if (!validSubject(b.subject)) return json({ error: 'no_subject', message: 'Add a subject line first.' }, 400, cors);
   if (!String(b.body || '').trim()) return json({ error: 'no_body', message: 'Write a message first.' }, 400, cors);
