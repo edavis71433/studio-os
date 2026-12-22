@@ -1377,8 +1377,13 @@ test.describe('Styles show on the page at once, and save behind', () => {
 
   test('a save that fails puts the page back as it was', async ({ page }) => {
     const { pick, cssVar } = await styles(page, {}, true);
+    // the save fails only once the new colour has been seen: it stood for 0.9 s, which on a busy machine passed between two looks
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/functions/v1/presence/dev/customization', async (route: Route) => { if (route.request().method() === 'PUT') await held; return route.fallback(); });
     await pick('Evergreen');
     await expect.poll(() => cssVar('--accent')).toBe('#23635a');
+    release();
     await expect.poll(() => cssVar('--accent'), { timeout: 6000 }).toBe('#111111');   // the colour the site had
     await expect(page.locator('#designCard').getByRole('button', { name: 'Evergreen', exact: true })).toBeVisible();
   });
