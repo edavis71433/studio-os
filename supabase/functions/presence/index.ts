@@ -590,7 +590,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // builder item 794: a customer's request for their data, or to be erased, is answered whatever the plan's state, by
   // the owner, a co-owner or the studio acting for the client (the routes check the role again themselves)
   const dataAsk = PEOPLE_ASK.test(route) && (!principal.member || principal.member.role === 'business_owner');
-  if (ent.mode === 'denied' && !dataAsk) {
+  // builder 820: and the page frame those answers sit in (Settings' data card), marked plan_ended for the page
+  const planEnded = ent.mode === 'denied' && route === '/portal/context' && method === 'GET' && (!principal.member || principal.member.role === 'business_owner');
+  if (ent.mode === 'denied' && !dataAsk && !planEnded) {
     // Phase RL: the right to leave survives lapsing — a customer whose
     // subscription ended can ALWAYS take their data. Export only; read-only.
     if (route === '/export' && method === 'GET') {
@@ -1394,6 +1396,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   // ── A7: Workspace context, members, and client-visibility shares ──
   // builder item 406: ?with= brings Home's other reads beside the context, each answered by this
   // router as its own call would be (routes/portal_open.ts)
+  // builder 820: the plain frame, marked plan_ended, so the page opens only its data card
+  if (planEnded && route === '/portal/context' && method === 'GET') { const r = await handlePortalContext(jwt, site, principal, cors, scopedName); if (!r.ok) return r; const b = await r.json().catch(() => null); return json(b && b.data ? { ...b, data: { ...b.data, plan_ended: true } } : { error: 'read_failed' }, b && b.data ? 200 : 502, cors); }
   if (route === '/portal/context' && method === 'GET' && new URL(req.url).searchParams.has('with')) { const { handlePortalOpen } = await import('./routes/portal_open.ts'); return handlePortalOpen(req, new URL(req.url).searchParams.get('with') || '', () => handlePortalContext(jwt, site, principal, cors, scopedName), (sub) => route_(sub, cors).catch((e) => crashAnswer(sub, e, cors)), cors); }
   if (route === '/portal/context' && method === 'GET') return handlePortalContext(jwt, site, principal, cors, scopedName);
   if (route === '/portal/feed' && method === 'GET') return handlePortalFeed(jwt, site, principal, cors);

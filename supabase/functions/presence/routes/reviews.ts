@@ -419,7 +419,8 @@ export async function handleReviewReply(req: Request, site: SiteRow, id: string,
 /** Owner-initiated: email a customer a branded link to the public review page. The
  *  customer's action (leaving the review) is what creates a pending review — this
  *  never posts a review on their behalf. Target by contact_id OR a raw email+name. */
-export async function handleReviewRequest(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+/** `extra.survey`: builder 835, Wrap up's own signed "how did it go?" link (lib/survey_link.ts); never read from a request. */
+export async function handleReviewRequest(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>, extra: { survey?: string } = {}): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
 
   // Item 115: the request can point at the business's GOOGLE review box instead
@@ -481,7 +482,7 @@ export async function handleReviewRequest(req: Request, site: SiteRow, _principa
   }
 
   // sendEmail returns false when suppressed (opt-out/bounce) — report calmly either way.
-  const sent = await sendReviewAsk(site.id, email, name, undefined, googleLink || undefined);
+  const sent = await sendReviewAsk(site.id, email, name, undefined, googleLink || undefined, extra.survey ? { survey: extra.survey } : undefined);
   // builder 708 (review L14 #5): a send that didn't go gives their month back
   if (!sent) await rateGiveBack(await reviewAskBucket(site.id, email), REVIEW_ASK_WINDOW);
   return json({ data: { ok: true, sent, email, destination, ...(sent ? {} : { reason: 'not_sent' }) } }, 200, cors);
@@ -519,7 +520,7 @@ export async function reviewDestination(siteId: string): Promise<string> {
 
 // Builder item 494: `opts.link` is the address the button goes to (the ask after a booking uses a
 // link of this server's that notes the open first), and `opts.reminder` words the one reminder.
-export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string, opts?: { link?: string; reminder?: boolean }): Promise<boolean> {
+export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string, opts?: { link?: string; reminder?: boolean; survey?: string }): Promise<boolean> {
   const [identR, brand, ownerAddress] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     loadEmailBrand(siteId),
@@ -539,7 +540,9 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
     `<p class="cta"><a href="${esc(link)}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:11px 20px;border-radius:999px;text-decoration:none;font-weight:600">${googleLink ? 'Review us on Google →' : 'Leave a review →'}</a></p>` +
     (googleLink
       ? `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your review goes straight onto our Google listing.</p>`
-      : `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your words appear on our site once we’ve seen them.</p>`), brand, { asBusiness: true, replyTo: ownerAddress });
+      : `<p style="color:#888;font-size:.85rem;margin-top:14px">It only takes a minute, and your words appear on our site once we’ve seen them.</p>`) +
+    // builder 835: Wrap up's one email also asks how the project went, on the signed survey page
+    (opts?.survey ? `<p style="margin-top:14px">And if you’d tell us how the project went, there’s a <a href="${esc(opts.survey)}">two-minute survey</a>. Your answers come straight to us.</p>` : ''), brand, { asBusiness: true, replyTo: ownerAddress });
 }
 
 // ═════════ the public review page HTML (self-contained, zero external origins) ═════════

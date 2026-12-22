@@ -467,7 +467,7 @@
   .hbox .askbox button:hover{background:#5b32bd}
   .hbox .askbox button:focus-visible{outline:2px solid #3d2185;outline-offset:2px}
   .hbox .hsugg{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
-  .hbox .hsugg button{font:inherit;font-size:14px;font-weight:500;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);border-radius:999px;padding:8px 16px;min-height:40px;cursor:pointer}
+  .hbox .hsugg button{font:inherit;font-size:14px;font-weight:500;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);border-radius:999px;padding:8px 16px;min-height:44px;cursor:pointer}   /* builder 845: a finger's 44, the iPad shows these too */
   .hbox .hsugg button:hover{background:rgba(255,255,255,.26)}
   .hbox .hsugg button:focus-visible{outline:2px solid #fff;outline-offset:2px}
   .hbox .answer:not(:empty){margin-top:16px;background:var(--card);color:var(--ink)}
@@ -487,6 +487,7 @@
   .owed .nsy a{color:var(--p);font-weight:600;text-decoration:underline;text-underline-offset:2px}   /* a link inside words is underlined, not told by colour alone */
   .qgo{font:inherit;font-size:13px;font-weight:600;color:var(--p);background:var(--p-soft);border:0;border-radius:999px;padding:7px 14px;min-height:36px;cursor:pointer}
   .qgo:hover{filter:brightness(.97)}
+  @media (pointer:coarse){.qgo{min-height:44px}}   /* builder 845: on an iPad too, as on a phone */
   .qgo-foot{margin:8px 0 0;text-align:right}   /* round ten: Go through them sits under the list (the greeting card that held it gave way to the box) */
   .need button.rowact{font-size:13.5px;padding:8px 18px;min-height:38px}
   .need button.rowact.primary{background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);border-color:transparent}

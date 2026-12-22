@@ -1,7 +1,7 @@
 // ── Builder item 359: a site we only watch is checked for being down, on the same round ──
 // "Watch" is the plan most customers are on: their website lives on their own host, and the
-// studio watches it (a verified presence_monitor_connections row, or, builder item 361, the
-// address the studio gave it on its Sites card). A padlock that fails is a miss too: the probe
+// studio watches it (the address in its watched-site record, presence_monitor_connections, or,
+// builder item 361, the one the studio gave it on its Sites card). A padlock that fails is a miss too: the probe
 // goes over https, so a broken or expired certificate doesn't answer. Item 164 read such a site's
 // health once a day and never asked whether it answered, and the 15-minute uptime round
 // (monitor/heartbeat.ts) covers only the sites Studio OS hosts, so an outage went unseen for up to
@@ -15,6 +15,8 @@ import { svc } from '../lib/db.ts';
 import { probeSite, nextUptimeState, roundConcurrency, type UptimeState } from './heartbeat.ts';
 import { studioSiteFor, clientReach } from '../lib/client_reach.ts';
 import { emailOperator } from '../lib/service_bridge.ts';
+import { recordedHost } from '../lib/portal_address.ts';
+import { assertPublicHttpUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 
 export const WATCHED_ROUND_MAX = 100;
 export const WATCHED_ROUND_BUDGET_MS = 15_000;
@@ -46,13 +48,19 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
   const out = { checked: 0, confirmed_down: 0, recovered: 0 };
   try {
     const [conns, addressed] = await Promise.all([
-      svc(`presence_monitor_connections?status=eq.verified&select=site_id,url&limit=1000`).catch(() => null),
+      svc(`presence_monitor_connections?select=site_id,url,domain,status&order=status.desc&limit=1000`).catch(() => null),   // 836: 'verified' sorts last, so desc puts the proven ones first
       // builder item 361: or the address the studio gave it on its Sites card (its domain here)
       svc(`presence_sites?edition=eq.monitor&custom_domain=not.is.null&select=id,custom_domain&limit=1000`).catch(() => null),
     ]);
     const urlOf = new Map<string, string>();
-    for (const c of rowsOf<{ site_id?: string; url?: string }>(conns)) if (c.site_id && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
+    type Conn = { site_id?: string; url?: string; domain?: string; status?: string };
+    for (const c of rowsOf<Conn>(conns)) if (c.site_id && c.status === 'verified' && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
     for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id))) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
+    // builder item 836 (which finishes 652): an address saved in the record but not proven yet (Add a customer,
+    // "watch it") shows on its Sites card, which says it is checked every 15 minutes; no round visited it. Nobody
+    // proved it, so each step of the visit goes through the public-address guard, and one it refuses is left alone.
+    const unproven = new Set<string>();
+    for (const c of rowsOf<Conn>(conns)) { const host = c.site_id && !urlOf.has(String(c.site_id)) ? recordedHost(c) : ''; if (host) { urlOf.set(String(c.site_id), `https://${host}/`); unproven.add(String(c.site_id)); } }
     if (!urlOf.size) return out;
     // only a site on a studio's active list: the studio is who hears, and a site in the Trash is left alone
     const listed = new Set(rowsOf<{ site_id?: string }>(await svc(`presence_agency_clients?site_id=in.(${[...urlOf.keys()].join(',')})&status=eq.active&select=site_id&limit=1000`).catch(() => null)).map((r) => String(r.site_id)));
@@ -68,7 +76,9 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         const site = sites[cursor++];
         const url = urlOf.get(site.id);
         if (!url) continue;
-        const probe = await probeSite(url).catch(() => ({ ok: false }));
+        const guarded = unproven.has(site.id);
+        if (guarded && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
+        const probe = await probeSite(url, guarded ? (u, init) => guardedFetch(u, init, { maxHops: 10 }) : undefined).catch(() => ({ ok: false }));
         probes.push({ site, url, ok: !!probe.ok });
       }
     };
