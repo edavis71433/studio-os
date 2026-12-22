@@ -137,5 +137,31 @@ eq('B20: …while one that only adds www is the same website', list(await plan(O
 world = { [`https://${OLD}`]: (p) => (p === '/sitemap.xml' ? answer(`<urlset>${['/', '/?page_id=2', '/?page_id=7', '/about/'].map((x) => `<url><loc>https://${OLD}${x}</loc></url>`).join('')}</urlset>`, 200, { 'content-type': 'application/xml' }) : null) };
 eq('B21: a page list that names its pages that way lists each one', list(await plan(OLD)), ['home /', 'page /?page_id=2', 'page /?page_id=7', 'page /about/']);
 
+// ═══ C. "Read its pages" on the forwards card reads such a site too (routes/search.ts, routes/old_addresses.ts) ═══
+const O = await import('../../supabase/functions/presence/routes/old_addresses.ts');
+const fresh = () => { seed(); Object.assign(T(), { presence_old_pages: [], presence_old_sites: [], presence_monitor_connections: [], presence_faqs: [] }); };
+const readIts = async (from) => res(await O.handleOldPagesRead(new Request('https://fn.test/functions/v1/presence/redirects/old', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from }) }), site(), owner, cors));
+const kept = () => (T().presence_old_pages || []).map((r) => r.path).sort();
+const LINKS = ['/about.html', '/blog/pie-week', '/index.php?page=hours', '/menu.html', '/menu.pdf'];
+fresh(); world = { [`https://${OLD}`]: (p) => (p === '/' ? answer(HOME_HTML.replace('</nav>', '<a href="/wp-login.php">Staff</a><a href="/cart">Cart</a></nav>')) : plain(p)) };
+{
+  const r = await readIts(OLD);
+  eq('C1: with no page list, the addresses its home page links to are kept, a menu to print among them, a sign-in and a cart not', [r.status, r.body?.data?.found, kept()], [200, 5, LINKS]);
+  ok('C2: …and the answer says where they came from, with a suggestion for each', r.body?.data?.from_home === true && r.body?.data?.lines?.some((l) => l.from === '/about.html/' || l.from === '/about.html'), JSON.stringify(r.body));
+}
+fresh(); world = { [`http://${OLD}`]: plain };
+{
+  const r = await readIts(OLD);
+  eq('C3: a site with no padlock is read the way it answers', [r.status, kept()], [200, LINKS]);
+  ok('C4: …and what its home page carries is read there too', T().presence_old_sites?.[0]?.host === OLD && !!T().presence_old_sites?.[0]?.facts, JSON.stringify(T().presence_old_sites));
+}
+fresh(); world = { [`https://${OLD}`]: (p) => (p === '/sitemap.xml' ? answer(`<urlset><url><loc>https://${OLD}/pies</loc></url></urlset>`, 200, { 'content-type': 'application/xml' }) : plain(p)) };
+{ const r = await readIts(OLD); eq('C5: a site with a page list is read from that, as before', [kept(), r.body?.data?.from_home || false], [['/pies'], false]); }
+for (const [name, w] of [['a home page with no links', { [`https://${OLD}`]: (p) => (p === '/' ? answer('<html><body>Coming soon</body></html>') : null) }], ['one that can’t be read', { [`https://${OLD}`]: () => answer('<html><body>Forbidden</body></html>', 403) }],
+  ['one that sends visitors to another website', { [`https://${OLD}`]: (p) => new Response(null, { status: 301, headers: { location: `https://new-diner.example${p}` } }), 'https://new-diner.example': plain }], ['nothing there', {}]]) {
+  fresh(); world = w; const r = await readIts(OLD);
+  eq(`C6: ${name}: paste them instead, and nothing is kept`, [r.status, r.body?.message, kept()], [422, `We couldn’t find a list of pages on ${OLD}. Paste the old addresses instead, one per line.`, []]);
+}
+
 console.log(`\n════ BRING IN AN OLD WEBSITE WITH NO PAGE LIST (item 878): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }

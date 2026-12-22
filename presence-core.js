@@ -10392,7 +10392,9 @@ function redirectsImport(onDone) {
       ta.value = lines.map((l) => l.from + "  " + l.to).join("\n");
       reset();
       const unsure = lines.length - (d.sure || 0), folds = lines.filter((l) => l.folds).reduce((a, l) => a + l.folds, 0);
-      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}, and kept the list${d.kept_now ? ` (${d.kept_now} new)` : ""}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      const one = d.found === 1, fresh = d.kept_now ? ` (${d.kept_now} new)` : "";   // builder item 878: with no page list, the old home page's links are the list
+      const where = d.from_home ? `${d.host} has no page list, so ${one ? "this is the 1 page" : `these are the ${d.found} pages`} its home page links to. ${one ? "It is" : "They are"} kept${fresh}.` : `Found ${d.found} page${one ? "" : "s"} on ${d.host}, and kept the list${fresh}.`;
+      out.appendChild(el("div", "rdx-sum", `${where} ${lines.length ? `${lines.length} need${lines.length === 1 ? "s" : ""} a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line${d.from_home ? ", or add one for a page that isn’t listed" : ""}, then Check the list.` : `Each one already has the same address here, so none needs a forward.${d.from_home ? " For a page that isn’t listed, add a line, then Check the list." : ""}`}`));
       if (typeof onDone === "function") onDone();
     } catch (err) { toast(nice(err), true); }
     read.disabled = false; read.textContent = "Read its pages";

@@ -45,7 +45,8 @@ const PLAN = (dry: boolean) => ({ data: { dry_run: dry, add: 2, replace: 1, same
   { line: 4, from: '/page?id=4', to: '/x/', verdict: 'skip', reason: 'An address with a ? part can’t be forwarded; leave the ? part off.' },
 ] } });
 
-async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_path: '/old-listings/', to_path: '/listings/' }]) {
+const READ = { host: 'oldsite.example', found: 5, kept_now: 5, kept: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }] };
+async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_path: '/old-listings/', to_path: '/listings/' }], read: Record<string, unknown> = READ) {
   const posts: Array<Record<string, unknown>> = [];
   let list = forwards;
   await installApp(page, { api: { ...PAGE_API, '/visibility': VIS() as never } });
@@ -58,9 +59,7 @@ async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: list, cap: 500 }) });
   });
   // builder item 524: Read its pages keeps the old site's page list too (POST /redirects/old)
-  await page.route(/\/functions\/v1\/presence\/redirects\/old$/, (route: Route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
-    host: 'oldsite.example', found: 5, kept_now: 5, kept: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }],
-  } }) }));
+  await page.route(/\/functions\/v1\/presence\/redirects\/old$/, (route: Route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: read }) }));
   await page.goto('/presence.html#search');
   await expect(page.locator('#svTools')).toBeVisible();
   const got = page.getByRole('button', { name: 'Got it' }); if (await got.count()) await got.first().click().catch(() => {});
@@ -115,6 +114,22 @@ test.describe('item 156 — a whole list of old addresses at once', () => {
     const box = dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' });
     await expect(box).toHaveValue('/about-us/  /about/\n/our-team/  /team/\n/careers/  /');
     await expect(dlg.locator('.rdx-sum')).toContainText('Found 5 pages on oldsite.example, and kept the list (5 new). 3 need a forward; 1 has no close match here, so check it.');
+  });
+
+  test('builder 878: an old site with no page list: the card says the pages came from its home page, and asks for any others', async ({ page }) => {
+    const { dlg } = await openForwards(page, [], { ...READ, from_home: true });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('oldsite.example');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.rdx-sum')).toHaveText('oldsite.example has no page list, so these are the 5 pages its home page links to. They are kept (5 new). 3 need a forward; 1 has no close match here, so check it. Change any line, or add one for a page that isn’t listed, then Check the list.');
+  });
+
+  test('one page, one forward: the words are for one', async ({ page }) => {
+    const { dlg } = await openForwards(page, [], { ...READ, found: 1, kept_now: 1, kept: 1, sure: 1, lines: READ.lines.slice(0, 1) });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('oldsite.example');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.rdx-sum')).toHaveText('Found 1 page on oldsite.example, and kept the list (1 new). 1 needs a forward. Change any line, then Check the list.');
   });
 
   test('a spreadsheet saved as CSV fills the list', async ({ page }) => {
