@@ -1294,7 +1294,8 @@ export async function loadReceivables(site: SiteRow, todayYmd?: string) {
   // deal's title. Whose it is, by the one rule (lib/customer_invoices.ts), while they're still the studio's. Best-effort, like the names.
   if (contactOfDeal.size) {
     const whose = await (await import('../lib/customer_invoices.ts')).customersOfPeople(site.id, [...contactOfDeal.values()]) || new Map<string, string>();
-    const mine = [...new Set(whose.values())], links = mine.length ? rows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=in.(${mine.join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`).catch(() => ({ json: [] }))) : [];
+    const mine = [...new Set(whose.values())], links: any[] = [];
+    for (let k = 0; k < mine.length; k += 100) links.push(...rows(await svc(`presence_service_links?agency_site_id=eq.${site.id}&customer_client_id=in.(${mine.slice(k, k + 100).join(',')})&status=eq.active&select=customer_client_id,customer_site_id&limit=1000`).catch(() => ({ json: [] }))));
     for (const [dealId, contactId] of contactOfDeal) {
       const id = whose.get(contactId) || '', theirs = links.filter((l: any) => String(l.customer_client_id) === id);
       if (theirs.length) dealCustomer[dealId] = { client_id: id, site_id: String(theirs.find((l: any) => l.customer_site_id)?.customer_site_id || '') || null };
