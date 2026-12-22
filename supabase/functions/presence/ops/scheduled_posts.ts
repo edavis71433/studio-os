@@ -64,8 +64,8 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       if (!site) continue;
       const state = await liveStateOf(site);
       if (!state.live && state.why === 'busy') { out.waiting_sites++; continue; }   // the next tick takes them
-      const mark = async (which: PostLine[]) => {
-        const n = await settle.markOn(site, which, system);
+      const mark = async (which: PostLine[], began?: string) => {
+        const n = await settle.markOn(site, which, system, began);
         if (n === null) wrong(siteId, 'the post couldn’t be marked published');   // the next tick marks it: the site has it, so it isn't sent again
         else out.published += n;
       };
@@ -84,8 +84,8 @@ export async function runDuePosts(limit = 25, deps: { run?: typeof runPipeline; 
       const res = await publishPostsOnly(site, system, { add: posts.map((p) => p.id), due: now }, summary, {}, run, settle.postOnKey())
         .catch((e): PostPublishOutcome => ({ done: 'failed', message: String((e as Error)?.message || e) }));
       const said = res.done === 'live' ? await settle.publishSaid(res.response) : res.done;
-      if (res.done === 'live' || res.done === 'nothing') await mark(res.there);   // on the site already: only its mark was missing
-      if (res.done === 'live' && said === 'live') { out.live_sites++; await mark(res.sent); }
+      if (res.done === 'live' || res.done === 'nothing') await mark(res.there, res.was);   // on the site already: only its mark was missing
+      if (res.done === 'live' && said === 'live') { out.live_sites++; await mark(res.sent, res.began); }
       else if (said === 'failed') {
         const why = res.done === 'failed' ? res.message : res.done === 'live' ? `status ${res.response.status}` : '';
         wrong(siteId, why);

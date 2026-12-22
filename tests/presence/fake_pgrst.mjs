@@ -45,6 +45,9 @@
 // an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 400 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
+// `siteChanges: true` (builder item 701) keeps a site's last_change_at from the lines written to its history, as the
+// trigger in migration 0229 does. Home, Sites, the bell and the coach take that date, set against the last publish, for
+// changes that wait, so a suite that asks them needs it. A line that brings no created_at is dated by the suite's clock.
 import { readMigrations } from './schema_from_migrations.mjs';
 // The migrations are read once. A sweep reads them once for all its suites and names the file (scripts/ci-pure-tests.sh).
 let READ = null;
@@ -137,6 +140,15 @@ export function installFakePostgrest(opts = {}) {
   const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {}, exclude = opts.exclude || {}, maxRows = Number(opts.maxRows) || 0;
   const db = { tables: {}, log: [], refused: [], fail: new Set(), failMethod: new Map(), get refusedOnPurpose() { return onPurpose; }, set refusedOnPurpose(v) { onPurpose = v; } };
   onPurpose = false;
+  // 0229's presence_note_site_change(): the kinds of line it passes over are read from the migration itself
+  const passedOver = !opts.siteChanges ? [] : /if new\.entity_type in \(([^)]*)\) then return new;/.exec(Deno.readTextFileSync(new URL('../../supabase/migrations/0229_change_log_kinds.sql', import.meta.url)))[1].match(/\w+/g);
+  const noteSiteChange = (line) => {
+    if (passedOver.includes(line.entity_type)) return;
+    for (const s of (db.tables.presence_sites || []).filter((x) => x.id === line.site_id)) {
+      if (!s.last_change_at || Date.parse(line.created_at) > Date.parse(s.last_change_at)) s.last_change_at = line.created_at;
+      s.unfinished_sections = null;
+    }
+  };
   // a clock that always moves: every write gets a later updated_at, like a touch trigger
   let clock = Date.parse('2026-11-08T12:00:00Z');
   const tick = () => new Date(clock += 1000).toISOString();
@@ -271,7 +283,7 @@ export function installFakePostgrest(opts = {}) {
       for (const rec0 of (Array.isArray(body) ? body : [body])) {
         const no = refusal(table, rec0 || {}, true);
         if (no) return refuse(no, method, u);
-        const now = tick();
+        const now = opts.siteChanges && table === 'presence_change_events' ? new Date().toISOString() : tick();
         const rec = { id: rec0.id || crypto.randomUUID(), created_at: now, updated_at: now, deleted_at: null, ...rec0 };
         const pool = [...rows, ...pending];
         const clash = conflictCols.length ? pool.find((r) => conflictCols.every((k) => String(r[k]) === String(rec[k]))) : clashOf(table, pool, rec);
@@ -286,6 +298,7 @@ export function installFakePostgrest(opts = {}) {
         pending.push(rec); out.push(rec);
       }
       rows.push(...pending);
+      if (opts.siteChanges && table === 'presence_change_events') pending.forEach(noteSiteChange);
       return rep ? reply(out.map((r) => ({ ...r })), 201) : reply(null, 201);
     }
     if (method === 'PATCH') {

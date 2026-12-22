@@ -76,7 +76,7 @@ export async function handlePostPublish(site: SiteRow, principal: Principal, id:
   if (out.done === 'nothing') return json({ error: 'not_found', message: 'We couldn’t find that post.' }, 404, cors);   // removed since
   const busy = out.done === 'draft_only' && out.why === 'busy';   // another publish started in between
   if (busy || out.done === 'failed' || (out.done === 'live' && out.response.status !== 200)) await asItWas();
-  else if (!wasLive) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'update', summary: 'Published a blog post', principal, provenance: 'human', fields: ['status', 'published_at'] });
+  else if (!wasLive) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'update', summary: 'Published a blog post', principal, provenance: 'human', fields: ['status', 'published_at'], before: out.done === 'live' ? out.began : null });
   if (busy) return publishingNow(cors);
   if (out.done === 'draft_only') return json({ data: { status: 'saved', live: false, why: out.why, message: draftOnlyMessage(out.why) } }, 200, cors);
   if (out.done === 'failed') return json({ error: 'publish_failed', message: out.message }, 502, cors);
@@ -109,7 +109,7 @@ export async function handlePostUnpublish(site: SiteRow, principal: Principal, i
   if (out.done === 'live' && out.response.status !== 200) return out.response;
   if (said === 'going') return json({ data: { status: 'publishing', live: true, message: 'It’s coming off your site. That can take a minute. Once it’s off, it’s back in your drafts.' } }, 200, cors);
   const onSite = out.done !== 'draft_only';
-  if (!(await markOff(site, id, principal))) return json({ error: 'write_failed', message: onSite ? 'It’s off your site, but it didn’t go back to your drafts. In a minute, choose Take it off your site once more.' : 'That didn’t save. Nothing changed. Please try again.' }, 502, cors);
+  if (!(await markOff(site, id, principal, out.done === 'live' ? out.began : out.done === 'nothing' ? out.was : null))) return json({ error: 'write_failed', message: onSite ? 'It’s off your site, but it didn’t go back to your drafts. In a minute, choose Take it off your site once more.' : 'That didn’t save. Nothing changed. Please try again.' }, 502, cors);
   if (out.done === 'draft_only') return json({ data: { status: 'saved', live: false, message: draftOnlyMessage(out.why, 'unpublish') } }, 200, cors);
   return json({ data: { status: 'draft', live: false, message: 'It’s off your site and back in your drafts.' } }, 200, cors);
 }

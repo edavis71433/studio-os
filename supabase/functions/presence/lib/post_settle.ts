@@ -58,22 +58,24 @@ export async function notWaiting(site: Site, id: string, which: 'post-on' | 'pos
 }
 
 // ── what the post is, once the site has changed ──
+// `began`: when the publish that put them on, or took it off, began. Its line in the history is dated just before that
+// (lib/provenance.ts `before`). Left out where there was no publish: the change is in the draft, and waits for the next one.
 /** These posts are on the site: published, each with its one line in the history. How many changed, or null when it
  *  couldn't be saved: the site has them all the same, and the next run marks them without sending them again. */
-export async function markOn(site: Site, posts: PostLine[], by: Principal): Promise<number | null> {
+export async function markOn(site: Site, posts: PostLine[], by: Principal, began?: string | null): Promise<number | null> {
   if (!posts.length) return 0;
   const w = await svc(`presence_posts?site_id=eq.${site.id}&id=in.(${posts.map((p) => p.id).join(',')})&status=eq.scheduled&published_at=lte.${encodeURIComponent(new Date().toISOString())}&deleted_at=is.null`, {
     method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'published' }),
   }).catch(() => null);
   if (!w?.ok || !Array.isArray(w.json)) return null;
   // lib/optimistic_lock.ts knows the scheduler's own change by these words
-  for (const p of w.json) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: String(p.id), action: 'update', summary: 'A scheduled blog post went out', principal: by, provenance: 'human', fields: ['status'] });
+  for (const p of w.json) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: String(p.id), action: 'update', summary: 'A scheduled blog post went out', principal: by, provenance: 'human', fields: ['status'], before: began });
   for (const p of posts) await notWaiting(site, p.id, 'post-on');
   return w.json.length;
 }
 /** This post is off the site: a draft again. It keeps its date, so publishing it again puts it back where it was. False
  *  when it couldn't be saved, tried twice: until it is, the next publish of everything would put it back on the site. */
-export async function markOff(site: Site, id: string, by: Principal): Promise<boolean> {
+export async function markOff(site: Site, id: string, by: Principal, began?: string | null): Promise<boolean> {
   let w: Awaited<ReturnType<typeof svc>> | null = null;
   for (let i = 0; i < 2 && !w?.ok; i++) {
     w = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&status=eq.published&deleted_at=is.null`, {
@@ -81,13 +83,13 @@ export async function markOff(site: Site, id: string, by: Principal): Promise<bo
     }).catch(() => null);
   }
   if (!w?.ok || !Array.isArray(w.json)) return false;
-  if (w.json[0]) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'update', summary: 'Took a blog post off the site', principal: by, provenance: 'human', fields: ['status'] });
+  if (w.json[0]) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'update', summary: 'Took a blog post off the site', principal: by, provenance: 'human', fields: ['status'], before: began });
   await notWaiting(site, id, 'post-off');
   return true;
 }
 
 // ── the host finished, or gave up, after the request had answered ──
-export interface EndedPublish { id: string; site_id: string; idempotency_key?: string | null; snapshot_id?: string | null; actor?: string | null }
+export interface EndedPublish { id: string; site_id: string; created_at: string | null; idempotency_key?: string | null; snapshot_id?: string | null; actor?: string | null }
 /** 'live': the posts follow, before the publish itself reads as live, so nothing can be published between the two. False
  *  when that couldn't be saved: it is still on its way until the next look. 'failed': every post is as it was, or waits
  *  to be sent again, and the owner is told. */
@@ -97,7 +99,7 @@ export async function finishPosts(p: EndedPublish, ended: 'live' | 'failed'): Pr
     if (!site) return true;
     const [, kind, id] = /^post-(on|off|now)\/([0-9a-f-]{36})/.exec(String(p.idempotency_key || '')) || [];
     if (kind === 'off') {
-      if (ended === 'live') return await markOff(site, id, schedulerPrincipal('post-off', p.actor));   // in the name of whoever pressed
+      if (ended === 'live') return await markOff(site, id, schedulerPrincipal('post-off', p.actor), p.created_at);   // in the name of whoever pressed
       const post = mustRows(await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title&limit=1`), 'the post')[0];
       if (post) await tellNotOff(site, post);
       return true;
@@ -117,7 +119,7 @@ export async function finishPosts(p: EndedPublish, ended: 'live' | 'failed'): Pr
     }
     const due = mustRows<PostLine>(await svc(`presence_posts?site_id=eq.${site.id}&status=eq.scheduled&deleted_at=is.null&published_at=lte.${encodeURIComponent(new Date().toISOString())}&select=id,title,published_at&limit=200`), 'the posts set for later');
     const its = due.filter((w) => carries(sent, w));
-    if (ended === 'live') return (await markOn(site, its, schedulerPrincipal('scheduled-posts'))) !== null;
+    if (ended === 'live') return (await markOn(site, its, schedulerPrincipal('scheduled-posts'), p.created_at)) !== null;
     await tellNotOn(site, its);
     return true;
   } catch (e) {

@@ -11,6 +11,9 @@
 //   Part A: the job with a stand-in for the publish. Part B: the job through the real publish and a pretend host.
 //   Part C: taking a post off, the same way. Part D: Publish now, and a change of plan while a post is on its way or waits
 //   to be tried again. The monthly AI check's and report's claims are elsewhere (ops/ai_checks.ts, ops/monthly_report.ts).
+//   Part E: what Home, Sites, the bell, the coach and the next version's name say is waiting afterwards. A post's line in
+//   the history was written after its publish, and each of them takes a line newer than the last publish for a change that
+//   waits: Home said "changes are sitting unpublished" and Review "There's nothing waiting", with nothing left to press.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
@@ -24,7 +27,7 @@ const clockAt = (minutes) => { unpin(); unpin = pinClock(START + minutes * 60_00
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const inFlight = (r) => ['queued', 'deploying'].includes(r.status);
-const db = installFakePostgrest({ unique: {
+const db = installFakePostgrest({ siteChanges: true, unique: {
   presence_publishes: [{ cols: ['site_id'], where: inFlight }, { cols: ['site_id', 'idempotency_key'], where: (r) => !!r.idempotency_key }],   // 0015, 0073
   presence_plan_notices: [['client_id', 'kind', 'period']],
 } });
@@ -60,7 +63,9 @@ globalThis.fetch = async (url, init = {}) => {
     return res({ id, state });
   }
   if (dbHook) { const out = await dbHook(u, method, init); if (out) return out; }
-  if (method === 'POST' && /\/(presence_publishes|presence_snapshots|presence_scheduled_runs)$/.test(u.pathname)) {
+  // a request takes a moment, so a line written after its publish is later than it, as on the live app
+  if (method === 'POST' && u.pathname.endsWith('/presence_change_events')) await new Promise((r) => setTimeout(r, 2));
+  if (method === 'POST' && /\/(presence_publishes|presence_snapshots|presence_scheduled_runs|presence_plan_notices)$/.test(u.pathname)) {
     const row = JSON.parse(init.body);
     return pg(url, { ...init, body: JSON.stringify({ created_at: new Date().toISOString(), ...(u.pathname.endsWith('presence_publishes') ? { status: 'queued' } : {}), ...row }) });
   }
@@ -438,6 +443,99 @@ for (const [what, post] of [['a draft', { status: 'draft', published_at: null }]
   await tick();
   const removed = await answer(() => handleCollection(new Request(`https://x.example/posts/${POST}`, { method: 'DELETE' }), svc, site(), me, 'posts', POST, {}));
   ok('D11: …the same for one that is removed', removed.status === 200 && told(true).length === 1 && told().length === 0, JSON.stringify([removed, told(true).length, told().length]));
+}
+
+// ═══ E. what is said to wait once a post has gone on or come off ═══
+const STUDIO = uuid('5'), BOSS = { agency_id: STUDIO, member_id: uuid('4'), email: 'boss@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: null };
+const A = await import(`${P}/agency/routes.ts`);
+const { handleCoachHealth } = await import(`${P}/routes/coach.ts`);
+const { changeSummary } = await import(`${P}/routes/publish.ts`);
+const { writeChangeEvent } = await import(`${P}/lib/provenance.ts`);
+const reconcile = () => quiet(() => runReconcileStuckPublishes(50));
+/** The same site, looked after by a studio. */
+function looked(opts) {
+  world(opts);
+  Object.assign(db.tables, {
+    presence_agencies: [{ id: STUDIO, name: 'Bright Studio', status: 'active' }],
+    presence_agency_members: [{ id: BOSS.member_id, agency_id: STUDIO, email: BOSS.email, user_id: uuid('3'), role: 'owner', status: 'active' }],
+    presence_agency_clients: [{ site_id: SITE, agency_id: STUDIO, status: 'active', tags: [], owner_email: '', assigned: [], notes: '', onboarded_at: ago(60 * 24 * 90), portal_only: false }],
+    clients: [{ id: OWNER, name: 'Pine & Pour', email: me.email }],
+  });
+}
+const asked = async (path) => (await (await A.handleAgency(new Request(`https://x.example${path}`), path.split('?')[0], 'GET', BOSS, { kind: 'client', userId: uuid('3'), email: BOSS.email }, {})).json()).data;
+/** Every place that says a change waits, asked as the pages ask it. */
+const waiting = () => quiet(async () => {
+  A.forgetKeptNeeds();
+  const finished = db.tables.presence_plan_notices.filter((n) => n.kind === 'site_published' && n.status === 'active').length;
+  const list = await asked('/agency/needs-you?fresh=1'), sites = await asked('/agency/sites');
+  const coach = (await (await handleCoachHealth(site(), {})).json()).data;
+  return {
+    home: [...list.rows, ...list.rest].filter((r) => r.kind === 'publish').map((r) => r.what).join(', '),
+    sites: sites.filter((s) => s.unpublished_changes).length,
+    coach: coach.suggestions.filter((s) => /published yet/.test(s.text)).length,
+    next: await changeSummary(SITE),
+    bell: finished - list.news.filter((n) => n.kind === 'site_published').length,   // "Published" left out as old news
+  };
+});
+const NOTHING = JSON.stringify({ home: '', sites: 0, coach: 0, next: 'Publishing your site', bell: 0 });
+const lineOf = (summary) => said(summary)[0], lastPublish = () => db.tables.presence_publishes.filter((p) => p.status === 'live').sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+{
+  // the questions themselves: a person's own change is said by every one of them, and a publish of everything clears it
+  looked();
+  await quiet(() => writeChangeEvent({ siteId: SITE, entityType: 'location', action: 'update', summary: 'Updated the location', principal: me, fields: ['hours'] }));
+  const w = await waiting();
+  ok('E1: a change someone saved after the last publish is said to wait, by all of them', w.home === 'changes are sitting unpublished' && w.sites === 1 && w.coach === 1 && /hours/i.test(w.next), JSON.stringify(w));
+}
+for (const [what, line, go] of [
+  ['a post set for later goes on', WENT, async () => { await tick(); }],
+  ['a post set for later goes on, and the host finishes it after the run', WENT, async () => { host.state = 'uploading'; await tick(); host.state = 'ready'; clockAt(15); await reconcile(); }],
+  ['a post set for later fails, and goes on an hour later', WENT, async () => { host.down = true; await tick(); host.down = false; clockAt(75); await tick(); }],
+  ['a post on the site whose mark was missing is marked by the next run', WENT, async () => { db.failMethod.set('presence_posts', 'PATCH'); await tick(); db.failMethod.clear(); clockAt(15); await tick(); }],
+  ['Take it off your site', TOOK, async () => { await press(); }],
+  ['Take it off your site, and the host finishes it later', TOOK, async () => { host.state = 'uploading'; await press(); host.state = 'ready'; clockAt(15); await reconcile(); }],
+  ['Take it off your site is refused, and works an hour later', TOOK, async () => { host.refuses = true; await press(); host.refuses = false; clockAt(65); await press(); }],
+  ['a post that is off already goes back to the drafts on the next press', TOOK, async () => { db.failMethod.set('presence_posts', 'PATCH'); await press(); db.failMethod.clear(); clockAt(2); await press(); }],
+  ['Publish now', PRESSED, async () => { await publishNow(); }],
+  ['Publish now, and the host finishes it later', PRESSED, async () => { host.state = 'uploading'; await publishNow(); host.state = 'ready'; clockAt(15); await reconcile(); }],
+  ['Publish now, the host fails it later, and it goes by itself an hour on', WENT, async () => { host.state = 'uploading'; await publishNow(); host.state = 'error'; clockAt(15); await reconcile(); host.state = 'ready'; clockAt(80); await tick(); }],
+]) {
+  looked(line === PRESSED || /^Publish now/.test(what) ? { post: { status: 'draft', published_at: null } } : {});
+  await go();
+  const w = await waiting(), l = lineOf(line), p = lastPublish();
+  ok(`E2: ${what}: nothing is said to wait, and “Published” isn’t called old news`, JSON.stringify(w) === NOTHING, JSON.stringify(w));
+  ok('…and its one line stands just before that publish in the history', said(line).length === 1 && l.created_at < p.created_at && l.created_at > ago(60 * 23), JSON.stringify([said(line).length, l?.created_at, p.created_at]));
+  clockAt(0);
+}
+{
+  // one post is on the site already and another's publish fails: marking the first says nothing about the second
+  looked();
+  db.failMethod.set('presence_posts', 'PATCH');
+  await tick();
+  db.failMethod.clear();
+  db.tables.presence_posts.push({ ...row(), id: uuid('2'), title: 'New menu', slug: 'new-menu', status: 'scheduled', published_at: ago(1) });
+  host.down = true;
+  clockAt(15);
+  await tick();
+  const w = await waiting();
+  ok('E3: one post is marked while another’s publish fails: nothing is said to wait for a person', status() === 'published' && status(uuid('2')) === 'scheduled' && JSON.stringify(w) === NOTHING, JSON.stringify([status(), status(uuid('2')), w]));
+  clockAt(0);
+}
+for (const [what, line, go] of [['a scheduled post', WENT, () => tick()], ['Publish now', PRESSED, () => publishNow()], ['Take it off', TOOK, () => press()]]) {
+  // which publish it was can't be read afterwards: the moment it was asked for stands in, never a later one
+  looked(line === PRESSED ? { post: { status: 'draft', published_at: null } } : {});
+  dbHook = (u, method) => (method === 'GET' && u.pathname.endsWith('/presence_publishes') && u.searchParams.has('idempotency_key') ? res({ message: 'timeout' }, 500) : null);
+  await go();
+  dbHook = null;
+  const w = await waiting();
+  ok(`E4: ${what}, and its publish can’t be read for the line’s date: still nothing is said to wait`, JSON.stringify(w) === NOTHING && said(line).length === 1, JSON.stringify([w, said(line).length]));
+}
+for (const [what, line, go] of [['a scheduled post', WENT, () => tick()], ['Publish now', PRESSED, () => publishNow()], ['Take it off', TOOK, () => press()]]) {
+  // the other side: with the site behind its offline page the post only changes in the draft, and that does wait
+  looked(line === PRESSED ? { post: { status: 'draft', published_at: null } } : {});
+  db.tables.presence_sites[0].offline_at = ago(30);
+  await go();
+  const w = await waiting();
+  ok(`E5: ${what} on a site that is offline goes out with the next publish, and is said to wait for it`, host.deploys.length === 0 && w.home === 'changes are sitting unpublished' && w.sites === 1 && w.coach === 1 && w.next === line, JSON.stringify([host.deploys.length, w]));
 }
 
 const passed = results.filter((r) => r.p).length;
