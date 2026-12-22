@@ -34,7 +34,7 @@ test.describe('421: who gets the invoices after a site changes hands', () => {
     const words = 'Invoices for Website and Website care go to Nina Park, nina@oak.example from now on.';
     const { sent, card } = await open(page, { ...OWNER, bills: BILLS, people: [] }, () => ({ body: { data: { message: words, new_owner: null } } }));
     await expect(card.getByRole('heading')).toHaveText('Who gets the invoices now?');
-    await expect(card).toContainText('Nina Park, nina@oak.example took over the website on Dec 11. No invoice has moved to them yet.');
+    await expect(card).toContainText('Nina Park, nina@oak.example, took over the website on Dec 11. No invoice has moved to them yet.');
     await expect(card).toContainText('Invoices for Website and Website care go to Olga Reyes, olga@example.com.');
     await expect(card).toContainText('Their monthly plan stays on the card it’s paid with now, whichever you pick.');
     await card.getByRole('button', { name: 'Send them to Nina Park' }).click();

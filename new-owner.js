@@ -21,7 +21,7 @@
     css();
     var own = d.owner, open = '<section class="cs-card plain" aria-labelledby="noT"><span class="cs-k">New owner</span>';
     if (d.unread) { host.innerHTML = open + '<h2 class="cs-t" id="noT" tabindex="-1">We couldn’t check who gets the invoices</h2><p class="cs-p">' + esc(o.business) + ' has a new owner. Refresh this page to try again.</p></section>'; return; }
-    var h = open + '<h2 class="cs-t" id="noT" tabindex="-1">' + (d.bills.length ? 'Who gets the invoices now?' : 'Who left with the old owner?') + '</h2><p class="cs-p">' + esc(who(own)) + ' took over the website' + (d.since ? ' on ' + esc(o.day(d.since)) : '') + '.' + (d.bills.length ? ' No invoice has moved to them yet.' : '') + '</p>';
+    var h = open + '<h2 class="cs-t" id="noT" tabindex="-1">' + (d.bills.length ? 'Who gets the invoices now?' : 'Who left with the old owner?') + '</h2><p class="cs-p">' + esc(who(own)) + (who(own) !== own.name ? ',' : '') + ' took over the website' + (d.since ? ' on ' + esc(o.day(d.since)) : '') + '.' + (d.bills.length ? ' No invoice has moved to them yet.' : '') + '</p>';
     d.bills.forEach(function (p) {
       h += '<div class="no-part" data-payer="' + esc(p.id) + '"><p>Invoices for <b>' + esc(list(p.jobs.map(function (j) { return j.title; }))) + '</b> go to ' + esc(who(p)) + '.</p>'
         + (p.card ? '<p class="cs-p">Their monthly plan stays on the card it’s paid with now, whichever you pick.</p>' : '')

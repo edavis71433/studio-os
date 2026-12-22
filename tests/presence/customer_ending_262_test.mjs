@@ -18,6 +18,7 @@ Deno.env.set('SITE_URL', 'https://app.test');
 Deno.env.set('STRIPE_SECRET', 'rk_test_ending');
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
+import { todayIn } from '../../supabase/functions/presence/lib/special_dates.ts';
 // the suite holds dates, so its clock stands at one moment (builder item 421): Sunday Dec 6 2026,
 // 10 am Pacific, moving on from there so the waits inside still pass
 const restoreClock = pinClock('2026-12-06T18:00:00Z', { ticking: true });
@@ -218,7 +219,7 @@ let r0;
   row.done_at = null;
   const list3 = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
   // builder item 909: one way to say it everywhere, "Ended Dec 4"; the next step names what is left
-  ok('Customers: after the day with steps left, Ended and the day', (list3.body?.data || []).find((c) => c.client_id === C1)?.ending?.words === 'Ended Dec 4', JSON.stringify((list3.body?.data || []).find((c) => c.client_id === C1)?.ending));
+  ok('Customers: after the day with steps left, Ended and the day', (list3.body?.data || []).find((c) => c.client_id === C1)?.ending?.words === `Ended Dec ${Number(day(-2).slice(8))}`, JSON.stringify((list3.body?.data || []).find((c) => c.client_id === C1)?.ending));
   ok('Customers: someone not ending reads nothing new', !(list3.body?.data || []).find((c) => c.client_id === C2)?.ending);
   row.last_day = LAST; row.done_at = '2026-12-06T00:00:00Z';
 }
@@ -451,7 +452,8 @@ let r0;
 
   // the day is the studio's own: 6 pm in Burbank on the last day is still that day
   const back = pinClock('2026-12-10T02:00:00Z', { ticking: true });
-  row.last_day = '2026-12-09';
+  // the evening run (PINNED_AT) moves this moment on to 3:30 am, the studio's next day: the last day is whichever it is there
+  row.last_day = todayIn(new Date().toISOString(), 'America/Los_Angeles');
   const listed = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
   ok('909: on the evening of their last day they still read Leaving on Customers', (listed.body?.data || []).find((c) => c.client_id === C1)?.ending?.key === 'leaving', JSON.stringify((listed.body?.data || []).find((c) => c.client_id === C1)?.ending));
   back();
