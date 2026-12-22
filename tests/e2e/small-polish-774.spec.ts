@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { pinClock, daysFrom, PINNED_NOW } from './helpers/clock';
 
 // Builder item 774's smaller parts (Dec 21 2026): Sites said a domain renews "in -3 days", and in
 // dark mode the Saved message and the skip link were white on a pale colour. Names are made up.
 
-const DAY = 86_400_000;
+test.beforeEach(({ page }) => pinClock(page));
 const site = (id: string, name: string, days: number) => ({
   site_id: id, name, edition: 'presence', state: 'live', state_words: 'Live', address: `https://${id}.example`, domain: `${id}.example`, domain_registrar: null,
-  domain_expires_at: new Date(Date.now() + days * DAY).toISOString(), plan: { key: 'presence', words: 'Website + tools', status: 'active', term: 'monthly', renews: { kind: 'none', at: null } },
+  domain_expires_at: daysFrom(PINNED_NOW, days), plan: { key: 'presence', words: 'Website + tools', status: 'active', term: 'monthly', renews: { kind: 'none', at: null } },
   team: [], tags: [], published_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-05T00:00:00Z', unpublished_changes: false, billing_issue: false, opened_at: null, pinned: false, thumb: null, copied: null, no_owner: false, owner: null, transfer: null,
 });
 const context = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false,

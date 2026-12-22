@@ -8,6 +8,9 @@
 //
 //   deno run --allow-read --allow-env --allow-net tests/presence/client_pages_look_774_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+pinClock('2026-12-12T18:00:00Z');
 
 Deno.env.set('APPROVAL_SECRET', 'test-approval-secret');
 Deno.env.set('APP_URL', 'https://app.example');

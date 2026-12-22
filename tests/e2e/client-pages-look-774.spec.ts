@@ -1,11 +1,14 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pinClock } from './helpers/clock';
 
 // Builder item 774 (Dec 21 2026): a page opened from an email wears the business it came from.
 // join, intake, spam and unsubscribe draw what their server answered for the link's token; review
 // shows the page the server draws. None of them takes a name from the address or from a studio a
 // sign-in left in the browser, and a link that's no good names nobody. The server's side is
 // tests/presence/client_pages_look_774_test.mjs. Every name here is made up.
+
+test.beforeEach(({ page }) => pinClock(page, '2026-12-12T18:00:00Z'));
 
 const FN = '**/functions/v1/presence';
 const SHOP = '11111111-1111-4111-8111-111111111111', OTHER = '22222222-2222-4222-8222-222222222222';
