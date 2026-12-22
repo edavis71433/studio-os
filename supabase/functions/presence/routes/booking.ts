@@ -33,13 +33,14 @@
 import { linkKey } from '../../_shared/link_keys.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount } from '../lib/db.ts';
-import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
+import { svc, svcCount, mustRows, isReadFailed, ReadFailed } from '../lib/db.ts';
+import { tableMissing } from '../lib/table_missing.ts';
+import { rateAllow, rateAllowBoth, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { autoReplyVerdict } from '../lib/auto_reply.ts';   // item 203
-import { loadEmailBrand } from '../lib/email_brand.ts';
+import { autoReplyVerdict, askSuppressed } from '../lib/auto_reply.ts';   // item 203
+import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { siteOrigin, SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -52,11 +53,12 @@ import {
 import { depositsState, depositFor, openDepositPage, settleDeposit, letGo, depositOnCancel, keepDeposit, accountView, DEPOSITS_SAY, type DepositOnCancel } from '../commerce/deposits.ts';   // builder item 312, part two
 import { UUID_RE } from '../lib/uuid.ts';
 import { normEmail, emailMatch } from '../lib/contact_email.ts';
-import { ticketsOn, sendCheck, readTicket } from '../lib/form_check.ts';
+import { findPhoneContact, addPhoneContact } from '../lib/lead_contact.ts';
+import { ticketsOn, sendCheckOf, readTicket } from '../lib/form_check.ts';
 import { utcToWall, wallToUtc, wallString } from '../lib/zoned_time.ts';
-import { readManageToken, manageState, bookingOptions, bookingBits, bookingLinks, bookingMail, bookingIcs, type BookingOptions, type BookingLinks, type ManageState } from '../lib/booking_links.ts';
+import { readManageToken, manageState, bookingOptions, bookingOptionsFrom, bookingBits, bookingLinks, bookingMail, bookingIcs, type BookingOptions, type BookingLinks, type ManageState } from '../lib/booking_links.ts';
 import { calendarUrl, readBusyTimes, busyOnDate, type BusyRange } from '../lib/busy_calendar.ts';
-import { readReservedJson, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJson, readReservedMany, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { runAfterResponse } from '../lib/after_response.ts';
 import { fetchPublic, type FetchLike } from '../../_shared/site_discovery.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
@@ -92,13 +94,27 @@ function localToUtcIso(local: string, tz: string): string {
 }
 
 // ═════════ shared loaders / degradation ═════════
-async function loadSettings(siteId: string): Promise<{ enabled: boolean; config: BookingConfig; intro: string; hoursFrom: 'business' | 'own' } | null> {
-  const r = await svc(`presence_booking_settings?site_id=eq.${siteId}&select=*&limit=1`);
-  if (!r.ok) return null;                                    // pre-0099 → dormant
-  const row = rows(r)[0];
+// Builder item 765: a visitor's booking waited on up to 16 trips to the database in a row, with the
+// location, the settings and the owner's choices each read more than once. Now the reads that don't
+// need each other start together, and an answer already in hand is passed along. The answers are
+// still judged one at a time, in the order they always were, and a read that failed is a ReadFailed
+// (said as "couldn't check", or index.ts's "try again"), never an empty answer.
+// tests/presence/booking_trips_765_test.mjs counts the trips and fails when they creep back up.
+interface Settings { enabled: boolean; config: BookingConfig; intro: string; hoursFrom: 'business' | 'own'; goesOut: boolean; settingsRead: unknown; locRead: unknown }
+/** The booking settings and the main location's row, read together. Null before migration 0099.
+ *  `goesOut` (builder item 471): the business goes to its customers (Business details, "We go to our
+ *  customers"), so a booking says where to come. The two reads ride along for bookingBits. */
+async function loadSettings(siteId: string): Promise<Settings | null> {
+  const [r, l] = await Promise.all([
+    svc(`presence_booking_settings?site_id=eq.${siteId}&select=*&limit=1`),
+    // every column (*), so the read is the same before and after 0255 and 0441 add theirs
+    svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`),
+  ]);
+  if (!r.ok && tableMissing(r)) return null;                 // pre-0099 → dormant
+  const row = mustRows(r, 'the booking settings')[0], loc = mustRows(l, 'the location')[0];
   const own = normalizeBookingConfig(row || {});
-  const config = await withBusinessHours(siteId, own);   // item 432: own booking hours keep the business's special dates too
-  return { enabled: !!(row && row.enabled), config, intro: String(row?.intro || ''), hoursFrom: followsBusinessHours(own.weekly) ? 'business' : 'own' };
+  const config = withHoursOf(loc, own);   // item 432: own booking hours keep the business's special dates too
+  return { enabled: !!(row && row.enabled), config, intro: String(row?.intro || ''), hoursFrom: followsBusinessHours(own.weekly) ? 'business' : 'own', goesOut: loc?.goes_to_customers === true, settingsRead: r, locRead: l };
 }
 /** Builder item 291: with no booking hours of their own set, bookings follow the business
  *  hours (the main location's week, its holidays closed or shorter). Item 432: with hours of
@@ -106,21 +122,16 @@ async function loadSettings(siteId: string): Promise<{ enabled: boolean; config:
  *  withSpecialDates). Exported for its test. */
 export async function withBusinessHours(siteId: string, config: BookingConfig): Promise<BookingConfig> {
   // every column (*), so the read is the same before and after 0441 adds hours_mode
-  const loc = rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0];
+  return withHoursOf(rows(await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => ({ json: [] })))[0], config);
+}
+/** The same from the location's row, once read (item 765). Pure. */
+function withHoursOf(loc: any, config: BookingConfig): BookingConfig {
   if (!loc) return config;
   if (!followsBusinessHours(config.weekly)) return withSpecialDates(config, loc.holiday_exceptions);
   // builder item 472: open 24 hours takes bookings all day, every day (a closed special date still closes one)
   const week = loc.hours_mode === 'always' ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: [{ open: '00:00', close: '24:00' }] })) : loc.hours;
   const biz = bookingHoursFromBusiness(week, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
-}
-/** Builder item 471: does the business go to its customers (Business details, "We go to our customers")?
- *  Then a booking says where to come. Every column (*), so it reads the same before and after 0255.
- *  Review Dec 13: null when the read failed, so a booking isn't taken without the address it needs. */
-export async function goesOut(siteId: string): Promise<boolean | null> {
-  const r = await svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null);
-  if (!r || !r.ok) return null;
-  return rows(r)[0]?.goes_to_customers === true;
 }
 /** Builder item 555: is the site a health practice? Its bookings keep no service name and no note
  *  (lib/health_practice.ts). For a booking, a read that fails counts as yes, so a hiccup never ties a
@@ -132,8 +143,14 @@ async function healthSite(siteId: string, unread = true): Promise<boolean> {
 }
 async function loadActiveTypes(siteId: string): Promise<AppointmentType[] | null> {
   const r = await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&order=sort_order.asc,name.asc&limit=60`);
-  if (!r.ok) return null;
-  return rows(r).map((t) => { const n = normalizeAppointmentType(t); return n.ok ? n.type : null; }).filter(Boolean) as AppointmentType[];
+  if (!r.ok && tableMissing(r)) return null;
+  return mustRows(r, 'the services').map((t) => { const n = normalizeAppointmentType(t); return n.ok ? n.type : null; }).filter(Boolean) as AppointmentType[];
+}
+/** One service a visitor may book now, or null when it's gone, off or another business's. */
+async function bookableType(siteId: string, typeId: string): Promise<AppointmentType | null> {
+  const row = mustRows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&limit=1`), 'the service')[0];
+  const n = row ? normalizeAppointmentType(row) : null;
+  return n && n.ok ? n.type : null;
 }
 /** Review Dec 13, 22 #1 and #6: the taken bookings a filter picks, in order, or null when they
  *  couldn't all be read. A read that fails must never look like a free diary (every time was once
@@ -151,16 +168,23 @@ async function takenRows(siteId: string, filter: string): Promise<any[] | null> 
   return null;
 }
 const takenRange = (a: any) => { const start = String(a.slot_start_local || ''); return { start, end: slotEndLocal(start, Number(a.duration_min) || 30) }; };
-/** Booked local ranges on ONE local date (to subtract from open slots), or null when they couldn't
- *  be read. `except` leaves out the booking a customer is moving, so its own time doesn't block the
- *  times beside it. */
-async function bookedOnDate(siteId: string, date: string, except = ''): Promise<Array<{ start: string; end: string }> | null> {
-  const got = await takenRows(siteId, `slot_start_local=like.${date}T*`);
-  return got && got.filter((a) => a.slot_start_local && a.id !== except).map(takenRange);
-}
 /** Review Dec 13, 22 #1: what's taken couldn't be read, so no time is offered, booked or moved just now. */
 const CANT_CHECK = 'We couldn’t check the open times just now. Please try again in a minute.';
 const cantCheck = (cors: Record<string, string>, message = CANT_CHECK) => json({ error: 'unavailable', message }, 503, cors);
+/** A visitor's request whose read failed (ReadFailed) hears that we couldn't check, and to try again. */
+const orCantCheck = (cors: Record<string, string>, message?: string) => (e: unknown): Response => {
+  if (isReadFailed(e)) return cantCheck(cors, message);
+  throw e;
+};
+/** The same for a read the network dropped: every failed read below is a ReadFailed, whichever way it failed. */
+const heard = <T>(p: Promise<T>): Promise<T> => p.catch((e) => { throw isReadFailed(e) ? e : new ReadFailed('the booking'); });
+/** Starts reads together and hands each back to be awaited where its answer is judged. One that fails
+ *  is heard there, and only if it's reached: a business with booking off still answers "off". */
+function together<T extends Record<string, Promise<unknown>>>(reads: T): T {
+  const out = {} as Record<string, Promise<unknown>>;
+  for (const [k, p] of Object.entries(reads)) { out[k] = heard(p); out[k].catch(() => {}); }
+  return out as T;
+}
 
 // ═════════ builder list item 149: the owner's own calendar's busy times ═════════
 // The private address lives in the options row (lib/booking_links.ts bookingOptions);
@@ -221,10 +245,10 @@ async function refreshBusy(siteId: string, url: string, key: string, cfg: Bookin
  *  under six hours old at once, with a new read after the answer goes; no usable copy, a
  *  read now. A calendar that hasn't been read for six hours keeps nothing off the page, so
  *  bookings still come in, and the owner's Bookings view says it couldn't be read. */
-async function busyFor(siteId: string, opts: BookingOptions, cfg: BookingConfig, nowMs = Date.now()): Promise<BusyRange[]> {
+async function busyFor(siteId: string, opts: BookingOptions, stored: unknown, cfg: BookingConfig, nowMs = Date.now()): Promise<BusyRange[]> {
   if (!opts.calendar_url) return [];
   const key = await urlKey(opts.calendar_url);
-  const kept = (await readReservedJson(siteId, RESERVED_NAMES.bookingBusy)) as BusyCache | null;
+  const kept = stored as BusyCache | null;   // item 765: read with the owner's choices, in one go
   const cache = kept && kept.for === key ? kept : null;
   const ranges = (c: BusyCache | null) => (c && Array.isArray(c.ranges) ? c.ranges : []);
   const recent = (c: BusyCache | null) => !!c?.at && nowMs - Date.parse(c.at) < BUSY_KEEP_MS;
@@ -255,13 +279,29 @@ async function calendarStatus(siteId: string, opts: BookingOptions): Promise<Rec
   };
 }
 
-/** Booked and busy times on one day, for the slot engine; null when the bookings couldn't be read. */
+/** What the owner allows, the last copy of their calendar's busy times, and since when the site's
+ *  pages carry a time ticket: three stored settings, one read (item 765). */
+async function storedFor(siteId: string): Promise<Map<string, unknown>> {
+  const got = await readReservedMany(siteId, [RESERVED_NAMES.bookingOptions, RESERVED_NAMES.bookingBusy, RESERVED_NAMES.formCheck]);
+  if (!got) throw new ReadFailed('the booking choices');
+  return got;
+}
+const optionsIn = (stored: Map<string, unknown>) => bookingOptionsFrom(stored.get(RESERVED_NAMES.bookingOptions));
+const busyIn = (siteId: string, stored: Map<string, unknown>, cfg: BookingConfig) =>
+  busyFor(siteId, optionsIn(stored), stored.get(RESERVED_NAMES.bookingBusy) ?? null, cfg).catch(() => [] as BusyRange[]);
+/** The bookings on one day, as read. */
+const bookedRows = (siteId: string, date: string) => takenRows(siteId, `slot_start_local=like.${date}T*`);
+/** Booked and busy times on one day, for the slot engine, from those two reads; null when the bookings
+ *  couldn't be read. `except` leaves out the booking a customer is moving, so its own time doesn't
+ *  block the times beside it. */
+async function takenFrom(siteId: string, date: string, cfg: BookingConfig, booked: any[] | null, stored: Map<string, unknown>, except = ''): Promise<Array<{ start: string; end: string }> | null> {
+  if (!booked) return null;
+  return [...booked.filter((a) => a.slot_start_local && a.id !== except).map(takenRange), ...busyOnDate(await busyIn(siteId, stored, cfg), date, cfg.timezone)];
+}
+/** The same, reading both now; null when either couldn't be read. */
 async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Array<{ start: string; end: string }> | null> {
-  const [booked, busy] = await Promise.all([
-    bookedOnDate(siteId, date, except),
-    bookingOptions(siteId).then((o) => busyFor(siteId, o, cfg)).catch(() => [] as BusyRange[]),
-  ]);
-  return booked && [...booked, ...busyOnDate(busy, date, cfg.timezone)];
+  const [booked, stored] = await Promise.all([bookedRows(siteId, date), storedFor(siteId).catch(() => null)]);
+  return stored && await takenFrom(siteId, date, cfg, booked, stored, except);
 }
 
 async function hashIp(req: Request): Promise<string> {
@@ -280,14 +320,15 @@ async function hashIp(req: Request): Promise<string> {
 export async function handleBookingTypes(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   if (!(await rateAllow(`book:types:${clientIp(req)}`, 30, 60))) return tooMany(cors);
-  return json({ data: await bookingTypesData(siteId) }, 200, cors);
+  return await bookingTypesData(siteId).then((data) => json({ data }, 200, cors), orCantCheck(cors, 'We couldn’t load the services just now. Please try again in a minute.'));
 }
 /** What the widget offers: the services, the welcome line, the business's own day and zone, and
  *  how to ask (no note for a health practice, an address for a business that goes out). Builder item
  *  602: a publish writes the same into each page with the widget (lib/site_send.ts withBookingData); builder
- *  item 830: the widget still asks here first, so booking turned off since then shows as off. */
+ *  item 830: the widget still asks here first, so booking turned off since then shows as off. A read
+ *  that fails throws (item 765): it once answered "booking is off", and a publish wrote that into the pages. */
 export async function bookingTypesData(siteId: string): Promise<Record<string, unknown>> {
-  const [settings, types, health, out] = await Promise.all([loadSettings(siteId), loadActiveTypes(siteId), healthSite(siteId), goesOut(siteId)]);
+  const [settings, types, health] = await Promise.all([heard(loadSettings(siteId)), heard(loadActiveTypes(siteId)), healthSite(siteId)]);
   if (!settings || types === null || !settings.enabled) return { enabled: false, types: [], intro: '' };
   // item 312: a service's deposit, said up front, only while the business can take one
   const deposits = types.some((t) => t.deposit_cents) ? await depositsState(siteId) : null;
@@ -299,7 +340,7 @@ export async function bookingTypesData(siteId: string): Promise<Record<string, u
     today: nowLocal(settings.config.timezone).slice(0, 10),   // item 291: the business's own day, not the visitor's
     max_days_ahead: settings.config.max_days_ahead,
     ...(health ? { no_note: true } : {}),
-    ...(out ? { goes_out: true } : {}),   // builder item 471: the form asks where to come
+    ...(settings.goesOut ? { goes_out: true } : {}),   // builder item 471: the form asks where to come
     types: bookableTypes(types.map((t) => ({ ...t, id: String(t.id) })), health).map((t) => ({ id: t.id, name: t.name, duration_min: t.duration_min, price_text: priceText(t.price_cents), description: t.description || '',
       ...(deposits?.on && t.deposit_cents ? { deposit_text: `${priceText(t.deposit_cents)} deposit to book` } : {}) })),
   };
@@ -308,25 +349,27 @@ export async function bookingTypesData(siteId: string): Promise<Record<string, u
 /** PUBLIC — open slots for a chosen service + local date. */
 export async function handleBookingSlots(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
-  if (!(await rateAllow(`book:slots:ip:${clientIp(req)}`, 60, 60)) || !(await rateAllow(`book:slots:site:${siteId}`, 240, 60))) return tooMany(cors);
+  if (!(await rateAllowBoth({ bucket: `book:slots:ip:${clientIp(req)}`, max: 60 }, { bucket: `book:slots:site:${siteId}`, max: 240 }, 60))) return tooMany(cors);
   const u = new URL(req.url);
   const typeId = String(u.searchParams.get('type') || '').trim();
   const date = String(u.searchParams.get('date') || '').trim();
   if (!UUID_RE.test(typeId) || !DATE_RE.test(date)) return json({ data: { slots: [] } }, 200, cors);
 
-  const settings = await loadSettings(siteId);
+  return await openSlots(siteId, typeId, date, cors).catch(orCantCheck(cors));
+}
+async function openSlots(siteId: string, typeId: string, date: string, cors: Record<string, string>): Promise<Response> {
+  const reads = together({ settings: loadSettings(siteId), type: bookableType(siteId, typeId), booked: bookedRows(siteId, date), stored: storedFor(siteId) });
+  const settings = await reads.settings;
   if (!settings || !settings.enabled) return json({ data: { slots: [] } }, 200, cors);
-  const tRow = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=1`))[0];
-  const tn = tRow ? normalizeAppointmentType(tRow) : null;
-  if (!tn || !tn.ok) return json({ data: { slots: [] } }, 200, cors);
-
-  const booked = await takenOn(siteId, date, settings.config);   // item 149: the owner's own busy times too
+  const type = await reads.type;
+  if (!type) return json({ data: { slots: [] } }, 200, cors);
+  const booked = await takenFrom(siteId, date, settings.config, await reads.booked, await reads.stored);   // item 149: the owner's own busy times too
   if (!booked) return cantCheck(cors);
   const slots = generateSlots({
-    date, config: settings.config, duration_min: tn.type.duration_min,
+    date, config: settings.config, duration_min: type.duration_min,
     now_local: nowLocal(settings.config.timezone), booked,
   });
-  return json({ data: { date, duration_min: tn.type.duration_min, slots } }, 200, cors);
+  return json({ data: { date, duration_min: type.duration_min, slots } }, 200, cors);
 }
 
 /** Booked times from one local date to another (inclusive), by date; null when they couldn't all be
@@ -348,25 +391,28 @@ async function bookedBetween(siteId: string, from: string, to: string): Promise<
  *  the business's own day, and the first open time. GET /book/:siteId/days?type=&from=&to= */
 export async function handleBookingDays(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
-  if (!(await rateAllow(`book:days:ip:${clientIp(req)}`, 30, 60)) || !(await rateAllow(`book:days:site:${siteId}`, 120, 60))) return tooMany(cors);
+  if (!(await rateAllowBoth({ bucket: `book:days:ip:${clientIp(req)}`, max: 30 }, { bucket: `book:days:site:${siteId}`, max: 120 }, 60))) return tooMany(cors);
   const u = new URL(req.url);
   const typeId = String(u.searchParams.get('type') || '').trim();
   const from = String(u.searchParams.get('from') || '').trim(), to = String(u.searchParams.get('to') || '').trim();
   const none = { open: [] as string[], next: null };
   if (!UUID_RE.test(typeId) || !DATE_RE.test(from) || !DATE_RE.test(to) || to < from) return json({ data: none }, 200, cors);
-  const settings = await loadSettings(siteId);
+  return await openDaysFor(siteId, typeId, from, to, none, cors).catch(orCantCheck(cors));   // the widget then offers the date box, whose times say the same
+}
+async function openDaysFor(siteId: string, typeId: string, from: string, to: string, none: { open: string[]; next: null }, cors: Record<string, string>): Promise<Response> {
+  const reads = together({ settings: loadSettings(siteId), type: bookableType(siteId, typeId), stored: storedFor(siteId) });
+  const settings = await reads.settings;
   if (!settings || !settings.enabled) return json({ data: none }, 200, cors);
-  const tRow = rows(await svc(`presence_appointment_types?id=eq.${typeId}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=1`))[0];
-  const tn = tRow ? normalizeAppointmentType(tRow) : null;
-  if (!tn || !tn.ok) return json({ data: none }, 200, cors);
+  const type = await reads.type;
+  if (!type) return json({ data: none }, 200, cors);
   const cfg = settings.config;
   const now = nowLocal(cfg.timezone), today = now.slice(0, 10);
   const [booked, busy] = await Promise.all([
-    bookedBetween(siteId, today, addDays(today, cfg.max_days_ahead)),
-    bookingOptions(siteId).then((o) => busyFor(siteId, o, cfg)).catch(() => [] as BusyRange[]),
+    bookedBetween(siteId, today, addDays(today, cfg.max_days_ahead)),   // the days wait for the business's own "today"
+    reads.stored.then((s) => busyIn(siteId, s, cfg)),
   ]);
-  if (!booked) return cantCheck(cors);   // the widget then offers the date box, whose times say the same
-  const r = openDays({ from, to: to < addDays(from, DAYS_SPAN_MAX - 1) ? to : addDays(from, DAYS_SPAN_MAX - 1), config: cfg, duration_min: tn.type.duration_min, now_local: now,
+  if (!booked) return cantCheck(cors);
+  const r = openDays({ from, to: to < addDays(from, DAYS_SPAN_MAX - 1) ? to : addDays(from, DAYS_SPAN_MAX - 1), config: cfg, duration_min: type.duration_min, now_local: now,
     taken: (d) => [...(booked.get(d) || []), ...busyOnDate(busy, d, cfg.timezone)] });
   return json({ data: { today: r.today, last: r.last, open: r.open, next: r.next } }, 200, cors);
 }
@@ -376,7 +422,7 @@ export async function handleBookingDays(req: Request, siteId: string, cors: Reco
 export async function handleBookingCreate(req: Request, siteId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(siteId)) return json({ error: 'not_found' }, 404, cors);
   // throttle the public submit — per-IP and per-site fixed windows (like forms)
-  if (!(await rateAllow(`book:submit:ip:${clientIp(req)}`, 8, 60)) || !(await rateAllow(`book:submit:site:${siteId}`, 40, 60))) return tooMany(cors);
+  if (!(await rateAllowBoth({ bucket: `book:submit:ip:${clientIp(req)}`, max: 8 }, { bucket: `book:submit:site:${siteId}`, max: 40 }, 60))) return tooMany(cors);
 
   let b: any = {};
   const ctype = (req.headers.get('content-type') || '').toLowerCase();
@@ -391,16 +437,27 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   const spam = !!String(b?._hp ?? '').slice(0, 100).trim();
   const calmOk = (msg: string, extra: Record<string, unknown> = {}) => json({ data: { ok: true, message: msg, ...extra } }, 200, cors);
   if (spam) return calmOk('Thanks — your booking request was received.');
+  // A read that fails on the way says nothing is booked, which is true only until the booking is sent to be saved
+  const save = { sent: false };
+  return await placeBooking(req, siteId, b, save, calmOk, cors).catch((e) => { if (save.sent) throw e; return orCantCheck(cors, NOT_CHECKED)(e); });
+}
+async function placeBooking(req: Request, siteId: string, b: any, save: { sent: boolean }, calmOk: (msg: string, extra?: Record<string, unknown>) => Response, cors: Record<string, string>): Promise<Response> {
   // Item 140: once the site's pages ask for a time ticket, a booking without a good one
   // didn't come from a person on the page, and no robot may hold a time. Refused out
   // loud: the widget asks for a fresh ticket and tries once more on its own.
-  const check = ticketsOn() ? await sendCheck(siteId).catch(() => null) : null;
+  // Item 765: a complete booking with a good ticket is a person's, so everything it needs is read at
+  // once. One without costs one read, as before, until the site says whether it asks for tickets.
+  const v = validateBookingInput(b);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const person = v.ok && (!ticketsOn() || (await readTicket(b?._tk, siteId, nowSec)) === 'ok');
+  let reads = person && v.ok ? readForBooking(siteId, v.booking) : null;
+  const stored = await (reads ? reads.stored : ticketsOn() ? heard(storedFor(siteId)) : null);
+  const check = ticketsOn() && stored ? sendCheckOf(stored.get(RESERVED_NAMES.formCheck), Date.now()) : null;
   if (check && check.checking) {
-    const t = await readTicket(b?._tk, siteId, Math.floor(Date.now() / 1000), undefined, check.maxAgeS);   // item 391: 30 minutes on pages that ask every 20
+    const t = await readTicket(b?._tk, siteId, nowSec, undefined, check.maxAgeS);   // item 391: 30 minutes on pages that ask every 20
     if (t !== 'ok') return json({ error: 'check', message: 'That didn’t go through. Please try again.' }, 400, cors);
   }
 
-  const v = validateBookingInput(b);
   if (!v.ok) {
     const message = v.error === 'need_name' ? 'Please add your name.'
       : v.error === 'need_contact' ? 'Leave an email or phone so they can confirm.'
@@ -411,27 +468,27 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   }
 
   // builder item 471: a business that goes to its customers needs to know where to come
-  const out = await goesOut(siteId);
-  if (out === null) return cantCheck(cors, 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.');
+  reads ||= readForBooking(siteId, v.booking, stored);
+  const settings = await reads.settings;
+  const out = !!settings?.goesOut;
   if (out && !v.booking.address) return json({ error: 'need_address', field: 'address', message: 'Please add the address for the visit.' }, 400, cors);
   if (!out) v.booking.address = '';
-  const settings = await loadSettings(siteId);
   if (!settings) return json({ error: 'unavailable', message: 'Online booking needs a database update before it can take bookings.' }, 503, cors);
   if (!settings.enabled) return json({ error: 'disabled', message: 'Online booking isn’t available right now.' }, 409, cors);
 
-  const tRow = rows(await svc(`presence_appointment_types?id=eq.${v.booking.type_id}&site_id=eq.${siteId}&deleted_at=is.null&active=is.true&select=*&limit=1`))[0];
-  const tn = tRow ? normalizeAppointmentType(tRow) : null;
-  if (!tn || !tn.ok) return json({ error: 'choose_service', message: 'That service is no longer available.' }, 400, cors);
+  const picked = await reads.type;
+  if (!picked) return json({ error: 'choose_service', message: 'That service is no longer available.' }, 400, cors);
   // builder item 555: a health practice's booking keeps no treatment name and no note: the visit by its
   // length, in the booking and so in every email, reminder and calendar file made from it
-  const type = (await healthSite(siteId)) ? { ...tn.type, name: visitName(tn.type.duration_min), price_cents: null } : tn.type;
-  if (type !== tn.type) v.booking.note = '';
+  const type = (await reads.health) ? { ...picked, name: visitName(picked.duration_min), price_cents: null } : picked;
+  if (type !== picked) v.booking.note = '';
 
   // Re-verify the slot is ACTUALLY open right now (recompute — never trust the
   // client). This closes the window between the slots call and the booking.
   const dateOfSlot = v.booking.slot_start.split('T')[0];
-  const booked = await takenOn(siteId, dateOfSlot, settings.config);
-  if (!booked) return cantCheck(cors, 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.');
+  const options = await reads.stored;
+  const booked = await takenFrom(siteId, dateOfSlot, settings.config, await reads.booked, options);
+  if (!booked) return cantCheck(cors, NOT_CHECKED);
   const open = generateSlots({ date: dateOfSlot, config: settings.config, duration_min: type.duration_min, now_local: nowLocal(settings.config.timezone), booked });
   if (!open.includes(v.booking.slot_start)) {
     const mine = await sameBookingAgain(siteId, v.booking);
@@ -446,29 +503,17 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
 
   // Attach/create a CRM contact (find-or-create by site+email), like a lead. Phone-
   // only bookings still record the appointment; the contact is best-effort.
-  let contactId: string | null = null;
-  try {
-    if (v.booking.email) {
-      // item 110 (K1): found whatever the capitals, kept lower-cased like every contact
-      const existing = rows(await svc(`presence_contacts?site_id=eq.${siteId}&${emailMatch(v.booking.email)}&deleted_at=is.null&select=id&limit=1`))[0];
-      if (existing) contactId = existing.id;
-      else {
-        const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' },
-          body: JSON.stringify({ site_id: siteId, name: v.booking.name, email: normEmail(v.booking.email), phone: v.booking.phone }) });
-        contactId = rows(ins)[0]?.id || null;
-      }
-    } else if (v.booking.phone) {
-      // builder 832: a phone-only booking makes (or finds) its person by all the phone's digits and their name
-      const { ensurePhoneContact } = await import('../lib/lead_contact.ts');
-      contactId = await ensurePhoneContact(siteId, String(v.booking.phone), String(v.booking.name || ''));
-    }
-  } catch { /* contact is best-effort — never block a booking on it */ }
+  // Item 765: they were looked up with the rest; nobody is added until the time is known to be open.
+  const known = await reads.contact.catch(() => null);
+  const added = known !== 'none' ? Promise.resolve(known) : addBookingContact(siteId, v.booking).catch(() => null);
 
   // Builder item 312: a service with a deposit, at a business that can take one, holds the time
   // while the customer pays; the booking is made once the deposit is in (commerce/deposits.ts).
-  let dep: Awaited<ReturnType<typeof depositFor>> = null;
-  try { dep = await depositFor(siteId, type); }   // sales item 344: a failed read of the business's Stripe never books the time without its deposit
-  catch { return json({ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked. Please try again in a minute.' }, 503, cors); }
+  // Sales item 344: a failed read of the business's Stripe never books the time without its deposit.
+  const [contactId, dep] = await Promise.all([added, depositFor(siteId, type).catch(() => 'unread' as const)]);
+  if (dep === 'unread') {
+    return json({ error: 'deposit_unavailable', message: 'We couldn’t check the deposit for this booking just now, so nothing is booked. Please try again in a minute.' }, 503, cors);
+  }
   const status = dep ? 'held' : settings.config.auto_confirm ? 'confirmed' : 'pending';
   const ipHash = await hashIp(req);
   const row: Record<string, unknown> = {
@@ -480,6 +525,7 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
       ...(v.booking.address ? { customer_address: v.booking.address } : {}),   // builder item 471 (0440)
       ...(dep ? { deposit_cents: dep.cents, deposit_refund_hours: dep.refund_hours, deposit_state: 'due', deposit_account: dep.account, hold_until: new Date(Date.now() + (HOLD_MINUTES + 5) * 60_000).toISOString() } : {}),
     };
+  save.sent = true;
   let ins = await svc('presence_appointments', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(row) });
   // builder item 471: before 0440 is applied the bookings have no address column; the booking still lands,
   // with the address kept in its note
@@ -514,17 +560,51 @@ export async function handleBookingCreate(req: Request, siteId: string, cors: Re
   // none to the do-not-send list; the page shows the booking's links either way. It is the
   // customer's own appointment, so it still goes when the day's count can't be read.
   // Item 391: past the site's day of automatic replies the booking still lands, and the owner is told no confirmation went.
-  const verdict = appt.customer_email ? await autoReplyVerdict('booking', siteId, String(appt.customer_email), { failOpen: true }) : 'unchecked';
+  // Item 765: the business's name is the one thing not read yet; it's read while the reply is counted,
+  // for the page's links and the email alike.
+  const bits = bookingBits(siteId, { loc: settings.locRead, settings: settings.settingsRead, opts: optionsIn(options) });
+  const [verdict, links] = await Promise.all([
+    appt.customer_email ? autoReplyVerdict('booking', siteId, String(appt.customer_email), { failOpen: true, suppressed: reads.suppressed }) : 'unchecked' as const,
+    linksForPage(appt, true, bits),
+  ]);
   const mailed = !!appt.customer_email && verdict === 'send';
   // Review Dec 13, 02 #4: handed to the runtime, which finishes them after the answer; started bare,
   // the worker could wind down first, and the owner never heard of a booked visit
   runAfterResponse(Promise.all([
-    mailed ? notifyCustomer(siteId, appt, status).catch(() => {}) : null,
+    mailed ? notifyCustomer(siteId, appt, status, '', bits).catch(() => {}) : null,
     notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {}),
   ]));
 
   const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
-  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking), { status, when, service: type.name, links: await linksForPage(appt), pay: payFor(type, status) });
+  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking), { status, when, service: type.name, links, pay: payFor(type, status) });
+}
+const NOT_CHECKED = 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.';
+/** Item 765: everything a visitor's booking is judged on, read together. Nothing here writes. Each is
+ *  awaited where its answer is judged, so the guards stay in their order (handleBookingCreate). */
+function readForBooking(siteId: string, b: { type_id: string; slot_start: string; email: string; phone: string; name: string }, stored?: Map<string, unknown> | null) {
+  return together({
+    settings: loadSettings(siteId),
+    type: bookableType(siteId, b.type_id),
+    health: healthSite(siteId),
+    booked: bookedRows(siteId, b.slot_start.split('T')[0]),
+    stored: stored ? Promise.resolve(stored) : storedFor(siteId),
+    contact: findBookingContact(siteId, b),
+    suppressed: b.email ? askSuppressed(siteId, b.email) : Promise.resolve(null),
+  });
+}
+/** Who on the site's list this booking is for: their id, 'none', or null when it can't be told. */
+async function findBookingContact(siteId: string, b: { email: string; phone: string; name: string }): Promise<string | 'none' | null> {
+  // item 110 (K1): found whatever the capitals. A read that fails still tries to add them: the
+  // database keeps one person per email
+  if (b.email) return rows(await svc(`presence_contacts?site_id=eq.${siteId}&${emailMatch(b.email)}&deleted_at=is.null&select=id&limit=1`))[0]?.id || 'none';
+  // builder 832: a phone-only booking makes (or finds) its person by all the phone's digits and their name
+  return b.phone ? await findPhoneContact(siteId, String(b.phone), String(b.name || '')) : null;
+}
+async function addBookingContact(siteId: string, b: { email: string; phone: string; name: string }): Promise<string | null> {
+  if (!b.email) return await addPhoneContact(siteId, String(b.phone), String(b.name || ''));
+  const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify({ site_id: siteId, name: b.name, email: normEmail(b.email), phone: b.phone }) });   // kept lower-cased like every contact
+  return rows(ins)[0]?.id || null;
 }
 
 /** Builder item 312: the service's pay link, once the booking is confirmed. A customer pays for a
@@ -571,9 +651,9 @@ async function servicePay(siteId: string, typeId: unknown, status: string): Prom
  *  that matched an earlier booking only by its email or phone (sameBookingAgain) proves
  *  nothing about who sent it, so it gets the Google and Outlook links and nothing that
  *  carries the private link (the calendar file's address does too). */
-async function linksForPage(appt: any, madeNow = true): Promise<BookingLinks | undefined> {
+async function linksForPage(appt: any, madeNow = true, known?: ReturnType<typeof bookingBits>): Promise<BookingLinks | undefined> {
   try {
-    const bits = await bookingBits(String(appt.site_id));
+    const bits = await (known || bookingBits(String(appt.site_id)));
     const open = madeNow && manageState(appt, { selfManage: bits.opts.self_manage, leadHours: bits.leadHours }, Date.now()) === 'open';
     const { links } = await bookingLinks(appt, bits.biz, open);
     return madeNow ? links : { ...links, ics: '', manage: '' };
@@ -621,7 +701,7 @@ export async function afterDepositPaid(appt: any): Promise<void> {
 const depositRows = (a: any) => a?.deposit_state === 'paid' && a.deposit_cents
   ? `<tr><td style="padding:2px 12px 2px 0;color:#666">Deposit</td><td>${esc(priceText(a.deposit_cents))} paid</td></tr>` : '';
 
-async function notifyCustomer(siteId: string, appt: any, status: string, moved = ''): Promise<void> {
+async function notifyCustomer(siteId: string, appt: any, status: string, moved = '', known?: ReturnType<typeof bookingBits>): Promise<void> {
   const to = String(appt.customer_email || '');
   if (!to) return;                                            // phone-only booking → no email to send
   // One wave: the business (name, address, what the owner allows), its brand, and where
@@ -629,7 +709,7 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
   // Item 149: it ends with the calendar links and the private change-or-cancel link, and
   // carries the booking as a calendar file. `moved` is the time it had, when it moved.
   const [mail, brand, replyTo, pay] = await Promise.all([
-    bookingMail({ ...appt, site_id: siteId }),
+    bookingMail({ ...appt, site_id: siteId }, Date.now(), known),
     loadEmailBrand(siteId),
     ownerReplyTo(siteId),
     moved ? undefined : servicePay(siteId, appt.type_id, status),
@@ -1069,13 +1149,17 @@ const MANAGE_SAY: Record<Exclude<ManageState, 'open'>, string> = {
   done: 'This booking is finished.',
   held: 'This time is held until its deposit is paid. Pay the deposit to book it, or let it go.',   // item 312
 };
-interface Managed { appt: any; settings: { enabled: boolean; config: BookingConfig; intro: string } | null; bits: Awaited<ReturnType<typeof bookingBits>>; state: ManageState }
-async function managed(token: unknown): Promise<Managed | null> {
+interface Managed { appt: any; settings: Settings | null; bits: Awaited<ReturnType<typeof bookingBits>>; state: ManageState }
+async function managed(token: unknown, found?: (siteId: string) => void): Promise<Managed | null> {
   const id = await readManageToken(token);
   if (!id) return null;
-  const appt = rows(await svc(`presence_appointments?id=eq.${id}&select=*&limit=1`))[0];
+  // a read that fails is said as "try again" (item 765), never as "that link didn't work"
+  const appt = mustRows(await svc(`presence_appointments?id=eq.${id}&select=*&limit=1`), 'the booking')[0];
   if (!appt) return null;
-  const [settings, bits] = await Promise.all([loadSettings(String(appt.site_id)), bookingBits(String(appt.site_id))]);
+  const siteId = String(appt.site_id), asked = loadSettings(siteId);
+  asked.catch(() => {});
+  found?.(siteId);
+  const [settings, bits] = await Promise.all([asked, bookingBits(siteId, { loc: asked.then((s) => s?.locRead ?? null), settings: asked.then((s) => s?.settingsRead ?? null) })]);
   const leadHours = settings ? settings.config.lead_time_hours : bits.leadHours;
   return { appt, settings, bits, state: manageState(appt, { selfManage: bits.opts.self_manage, leadHours }, Date.now()) };
 }
@@ -1125,18 +1209,31 @@ function depositView(appt: any, state: string, tz: string): Record<string, unkno
   } };
 }
 
+/** Builder item 774: whose page this is, for the top of booking.html: the business's name, its logo when
+ *  it has one (a signed address, good for an hour) and its colour, as sign.html and proposal.html wear
+ *  the studio's. Asked only for a booking whose link was read and found, so a made-up link hears the
+ *  same "not found" as ever, with no name in it. Null when there's no name to show; the page is plain then. */
+export interface PageBrand { name: string; logo_url: string | null; accent: string }
+async function businessBrand(siteId: string): Promise<PageBrand | null> {
+  const b = await loadEmailBrand(siteId, { logoTtl: 60 * 60 });
+  // Business details left empty: the name on its account, never the platform's
+  const name = b.name !== EMAIL_BRAND_DEFAULT.name ? b.name : await (await import('./studio_brand.ts')).accountNameOf(siteId);
+  return name ? { name, logo_url: b.logoUrl || null, accent: b.accent } : null;
+}
+
 /** PUBLIC — GET /book/manage?t=<link>: the booking, as the customer's page shows it. Item 312:
  *  a held booking is settled from Stripe first, so a customer Stripe has just sent back here sees
  *  their booking made without waiting for Stripe's message. */
 export async function handleManageGet(req: Request, cors: Record<string, string>): Promise<Response> {
   if (!(await rateAllow(`book:manage:${clientIp(req)}`, 40, 60))) return tooMany(cors);
   const t = new URL(req.url).searchParams.get('t');
-  let m = await managed(t);
+  let brand: Promise<PageBrand | null> = Promise.resolve(null);
+  let m = await managed(t, (siteId) => { brand = businessBrand(siteId).catch(() => null); });   // read while the rest is
   if (m && m.state === 'held') {
     const r = await settleDeposit(m.appt);
     if (r === 'paid' || r === 'released') m = await managed(t);
   }
-  return m ? json({ data: await manageView(m) }, 200, cors) : noLink(cors);
+  return m ? json({ data: { ...await manageView(m), brand: await brand } }, 200, cors) : noLink(cors);
 }
 
 /** PUBLIC — GET /book/manage/slots?t=&date=: the open times to move to on a day, its own
