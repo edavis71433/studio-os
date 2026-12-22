@@ -178,6 +178,25 @@ test.describe('B810: one way to ask the client', () => {
     await expect(page.locator('#askDlg [data-kind="website"]')).toContainText('no website here yet');
   });
 
+  test('the project survey\'s answer is on the list, question by question, as written @layout', async ({ page }) => {
+    // builder item 863: only the email to the studio ever showed it
+    const LONG = 'The bread photos, and how <b>calm</b> it all was.\nWe would do it again.';
+    await open(page, { '/projects/p1/asks': { data: [{ id: 'after-7', kind: 'survey', title: 'How did it go?', state: 'answered', overdue: false, due_date: null, asked_at: '2026-11-16T00:00:00Z', answered_at: '2026-11-17T00:00:00Z', answer: '',
+      said: [{ label: 'Rating', text: '5/5' }, { label: 'What worked', text: LONG }, { label: 'May you quote them', text: 'Yes' }] }] } });
+    const row = page.locator('#askList .ask');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('How did it go?');
+    await expect(row.locator('.astate')).toHaveText('Answered');
+    await expect(row.locator('.said')).toHaveCount(3);
+    await expect(row.locator('.said').nth(1)).toContainText('how <b>calm</b> it all was.');
+    await expect(row.locator('.said').nth(2)).toHaveText('May you quote them Yes');
+    await expect(page.locator('#askCount')).toHaveText('all answered');
+    await expect(row.getByRole('button')).toHaveCount(0);   // every word is already here: nothing to open
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const axe = await new AxeBuilder({ page }).include('#asksCard').analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+  });
+
   test('what was asked comes back as one list, answers in it, waiting ones first', async ({ page }) => {
     await open(page);
     const rows = page.locator('#askList .ask');

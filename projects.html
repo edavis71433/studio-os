@@ -397,6 +397,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .ask .at{display:block;font-size:14px;overflow-wrap:anywhere}
   .ask .s{display:block;color:var(--faint);font-size:12.5px}
   .ask .aans{margin:4px 0 0;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+  .ask .said{white-space:pre-line}   /* builder item 863: the project survey, a line for each question */
+  .ask .said b{font-weight:600}
   .astate{flex:0 0 auto;background:var(--line);color:var(--soft)}
   .astate.waiting{background:var(--warn-soft);color:var(--warn)}
   .astate.overdue{color:var(--bad)}
@@ -1446,7 +1448,7 @@ function paintAsks(id){
     const st=wait&&a.overdue?'Overdue':(ASK_STATE[a.state]||'Waiting');
     const when=[a.asked_at?'Asked '+ddsDate.short(a.asked_at):'',wait&&a.due_date?'answer by '+niceDay(a.due_date):'',wait&&a.reminded_at?'Reminder sent '+ddsDate.short(a.reminded_at):'',!wait&&a.answered_at?'answered '+ddsDate.short(a.answered_at):''].filter(Boolean).join(' · ');
     const more=(a.kind==='questionnaire'||a.kind==='survey')&&Number(a.answers)>0?`<button type="button" class="linkbtn" data-sv="${esc(a.id)}">See their answers</button>`:'';
-    return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
+    return `<li class="ask${wait?' waiting':''}" data-ask-id="${esc(a.id)}"><span class="akind">${esc(ASK_WORD[a.kind]||'Ask')}</span><div class="amain"><span class="at">${esc(a.title||'')}</span>${when?`<span class="s">${esc(when)}</span>`:''}${a.answer?`<p class="aans">“${esc(a.answer)}”</p>`:''}${(a.said||[]).map(q=>`<p class="aans said">${q.label?`<b>${esc(q.label)}</b> `:''}${esc(q.text)}</p>`).join('')}${more}</div><span class="astate ${esc(a.state)}${wait&&a.overdue?' overdue':''}">${esc(st)}</span>${PROJ_UNSEEN===id&&wait?UNSEEN_TAG:''}</li>`;
   }).join(''):'<li class="empty">Nothing asked of them yet. Ask the client sends a question, a file, an OK, the website draft or the questionnaire.</li>';
   host.querySelectorAll('[data-sv]').forEach(b=>b.onclick=async()=>{
     const box=b.closest('.ask');const ex=box&&box.querySelector('.resp');if(ex){ex.remove();return;}

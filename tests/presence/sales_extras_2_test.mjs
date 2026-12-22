@@ -152,7 +152,7 @@ const unzip = (bytes) => {
   const files = unzip(new Uint8Array(await r.arrayBuffer()));
   ok('time.csv names a customer known only by a won deal, and customers.csv still lists only the linked ones', /Pine Cafe,2026-12-02,45,Menu photos/.test(files['time.csv']) && !/Pine Cafe/.test(files['customers.csv']), files['time.csv']);
   const names = Object.keys(files).sort().join(',');
-  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,tasks.csv,time.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
+  ok('every list is in it, plus a READ-ME', names === 'READ-ME.txt,agreements.csv,contacts.csv,costs.csv,customers.csv,deals.csv,enquiries.csv,estimates.csv,history.csv,invoices-and-payments.csv,messages.csv,proposals.csv,recurring-invoices.csv,support-requests.csv,survey-answers.csv,tasks.csv,time.csv', names);   // sales item 212: the history and the messages too; sales item 233: the costs
   ok('deals: stage names, dollars, how they found you, the contact', /Website rebuild,Won,2500\.00,,manual,Google,jordan@example\.com/.test(files['deals.csv']) && /Logo refresh,Proposal sent,900\.00/.test(files['deals.csv']), files['deals.csv']);
   // sales item 212: the second phone, job title, address, tags, notes and Good to know sit between
   ok('contacts carry their answer; customers name the business', /Jordan Ellis,jordan@example\.com,,,Larkspur Studio,(,){9}Referral/.test(files['contacts.csv']) && /Larkspur Studio,jordan@example\.com,active/.test(files['customers.csv']));
