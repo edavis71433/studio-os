@@ -116,7 +116,13 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   }
   let lines: InvoiceLineIn[] | null | undefined = undefined;
   if (b?.lines !== undefined) {
-    if (b.lines === null) lines = null;
+    if (b.lines === null) {
+      // sales item 427: the customer's record said one amount and no lines when one of several was left, and a cost on that
+      // line went back to waiting and was billed again. The line with that amount stays, so the cost stays on this invoice
+      const its = Array.isArray(inv.lines) && inv.lines.length > 1 ? (inv.lines as any[]).filter((l) => l && l.tax_pct === undefined && Math.round(Number(l.amount_cents) || 0) === Math.round(Number(b.amount_cents))) : [];
+      const c = its.length === 1 ? cleanLines(its) : null;
+      lines = c?.ok ? c.lines : null;
+    }
     else { const c = cleanLines(b.lines); if (!c.ok) return { ok: false, error: 'validation', message: c.message }; lines = c.lines; }
   }
   // builder item 839: the tax is worked out here from the ticked lines, never taken from the page. The pages say of every

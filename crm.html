@@ -2529,7 +2529,7 @@ function editForm(row,v){
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked),opened};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(lines0)||kept1||l[0].qty!==1?l:null;   // sales item 392: one line is kept as it is typed
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||!off&&its.length||l[0].qty!==1?l:null;   // sales items 392, 427: one line left is kept as it is typed: it may be a cost's
       if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}
       if(off&&!body.lines&&body.amount_cents===Number(v.amount_cents)){delete body.lines;delete body.amount_cents;}}   /* builder item 839: every line says if it is taxed */
     go.disabled=true;

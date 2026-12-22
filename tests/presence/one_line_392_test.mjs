@@ -67,6 +67,8 @@ ok('taking the tax off 3 of something leaves the 3', e.ok && e.patch.amount_cent
 // ── a late fee taken off ──
 const fee = { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 500 };
 ok('waiving a late fee leaves the one line as it was', same(linesWithoutFee([line, fee], 500)?.map((l) => [l.label, l.qty, l.unit_cents]), [['Photo prints', 3, 1000]]), linesWithoutFee([line, fee], 500));
+const only = { label: 'Cost: Domain renewal', qty: 1, amount_cents: 1323 };
+ok('427: waiving it leaves a cost’s own line, which says the cost is billed', same(linesWithoutFee([only, fee], 500)?.map((l) => [l.label, l.amount_cents]), [['Cost: Domain renewal', 1323]]), linesWithoutFee([only, fee], 500));
 ok('…and a plain amount goes back to being one', linesWithoutFee([{ label: 'Invoice', qty: 1, amount_cents: 3000 }, fee], 500) === null);
 
 console.log(`\n════ ONE LINE IS KEPT (sales 392): ${pass}/${pass + fail} PASSED ════`);

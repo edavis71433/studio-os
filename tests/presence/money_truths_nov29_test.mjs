@@ -176,6 +176,14 @@ const linkOffs = () => world.stripe.filter((c) => c.method === 'POST' && /^payme
   seed({ invoices: [sent({ amount_cents: 102000, lines: [{ label: 'Logo refresh', qty: 1, amount_cents: 100000 }, { label: 'Cost: Domain renewal', qty: 1, amount_cents: 2000 }] })], costs: [{ id: COST, site_id: STUDIO.id, deal_id: DEAL, label: 'Domain renewal', amount_cents: 2000, spent_on: '2026-11-10', bill: true, invoice_id: INV, note: '', deleted_at: null, created_at: '2026-11-10T18:00:00Z' }] });
   r = await res(await C.handleInvoiceEdit(req('PATCH', `/sales/invoices/${INV}?today=${TODAY}`, { amount_cents: 100000, lines: null, resend: false }), site, owner, INV, cors));
   ok('220: Change taking the cost line off frees the cost, and the history says so', r.status === 200 && r.body.costs_freed === 1 && db.tables.presence_customer_costs[0].invoice_id === null && r.body.words.some((w) => /Domain renewal.*waits for the next invoice/.test(w)) && events('invoice_changed')[0].detail.words.some((w) => /waits for the next invoice/.test(w)), JSON.stringify(r.body));
+  // Sales item 427: the other line taken off. A page from before says the one amount left and no lines, and the cost went back
+  // to waiting though the invoice still bills it: the next one billed it again
+  seed({ invoices: [sent({ title: 'Extra page', amount_cents: 51323, lines: [{ label: 'Extra page', qty: 1, amount_cents: 50000 }, { label: 'Cost: Domain renewal', qty: 1, amount_cents: 1323 }] })], costs: [{ id: COST, site_id: STUDIO.id, deal_id: DEAL, label: 'Domain renewal', amount_cents: 1323, spent_on: '2026-11-10', bill: true, invoice_id: INV, note: '', deleted_at: null, created_at: '2026-11-10T18:00:00Z' }] });
+  const r427 = await res(await C.handleInvoiceEdit(req('PATCH', `/sales/invoices/${INV}?today=${TODAY}`, { title: 'Extra page', amount_cents: 1323, lines: null, resend: false }), site, owner, INV, cors));
+  const row427 = db.tables.presence_invoices.find((i) => i.id === INV);
+  ok('427: taking the other line off keeps the cost on this invoice, on its own line', r427.status === 200 && row427.amount_cents === 1323 && row427.lines?.length === 1 && row427.lines[0].label === 'Cost: Domain renewal' && db.tables.presence_customer_costs[0].invoice_id === INV && !r427.body.costs_freed, JSON.stringify([r427.body, row427.lines]));
+  const n427 = await res(await S.handleSalesInvoice(req('POST', `/sales/deals/${DEAL}/invoice`, { purpose: 'service', amount_cents: 20000, title: 'Photos', force: true, newest_id: INV, expect_cents: 20000 }), site, owner, DEAL, cors));
+  ok('427: …so the next invoice, $200.00, bills $200.00', n427.status === 201 && db.tables.presence_invoices.find((i) => i.title === 'Photos')?.amount_cents === 20000, JSON.stringify(n427.body));
 }
 
 // ═══ 224. the late fee is told, the studio's line is right, and it can be waived ═══

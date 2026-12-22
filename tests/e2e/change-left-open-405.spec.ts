@@ -92,6 +92,18 @@ test('the customer record: a line that isn’t the amount never opens, and a new
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]).toMatchObject({ amount_cents: 45000, lines: null });
 });
+// Sales item 427: with one line left the record sent the amount alone, so a cost on that line went back to waiting and the next invoice billed it again.
+test('the customer record: the last line left is sent as a line, so the cost on it stays billed here', async ({ page }) => {
+  const COST = { label: 'Cost: Domain renewal', qty: 1, amount_cents: 1323 };
+  await installApp(page, { api: api({ invoices: [invoice({ title: 'Extra page', amount_cents: 51323, lines: [{ label: 'Extra page', qty: 1, amount_cents: 50000 }, COST] })] }) as never });
+  const sent = await moved(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('[data-edit-inv]').first().click();
+  const form = page.locator('.editform');
+  await form.locator('.dl-x').first().click(); await form.locator('#ef-go').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ title: 'Extra page', amount_cents: 1323, lines: [COST] });
+});
 test('the Invoices page: the same', async ({ page }) => {
   await installApp(page, { api: { '/sales/invoices': { data: { today: '2026-12-13', partial: false, repeating: [], items: [{ ...LIST, id: INV, number_label: '#0014', ...CUT }] } } } as never });
   const sent = await moved(page);
