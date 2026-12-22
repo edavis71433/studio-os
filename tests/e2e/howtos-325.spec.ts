@@ -68,9 +68,10 @@ test.describe('The how-tos (builder item 325)', () => {
     await expect(img).toHaveAttribute('src', '/thumbs/howtos/change-photo.jpg');
     await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
     await expect(photo.locator('.howto-steps li')).toHaveText(HOWTOS.find((h) => h.id === 'change-photo')!.steps);
-    // builder item 657: inside the editor, "Open the editor" made no sense; it says where it goes instead
-    await expect(photo.getByRole('link', { name: 'Go to Edit site →' })).toHaveAttribute('href', '/presence.html#design');
-    await expect(dlg.getByRole('link', { name: 'Open the editor →' })).toHaveCount(0);
+    // builder item 657: this window opens in Edit site, so a how-to done there doesn't end with a link to it; one done elsewhere keeps its link
+    await expect(photo.getByRole('link')).toHaveCount(0);
+    await expect(dlg.getByRole('link', { name: /Edit site|Open the editor/, includeHidden: true })).toHaveCount(0);
+    await expect(dlg.locator('details[data-howto="add-page"]').getByRole('link', { name: 'Add a page now →', includeHidden: true })).toHaveAttribute('href', '/presence.html#addpage');
     // it fits a phone: nothing runs off the side
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
