@@ -415,7 +415,8 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   await accept(PROP); out399.accepted = await rowsOf(); await sendIt(); out399.sent = await rowsOf();
   begin({ props: [prop(PROP, 'sent', 5)], cons: [con(CON, 'sent', 5)] });
   await accept(PROP); out399.together = await rowsOf();
-  const { id: _id, created_at: _at, unread: _un, ...news } = (await quiet(() => W.buildPortalFeed('jwt', site, principal))).notices.find((n) => n.period === PERIOD); out399.news = news;
+  // on Home the bell reads its Updates from this same answer, not from the feed
+  const { id: _id, created_at: _at, unread: _un, ...news } = (await home()).update_notices.find((n) => n.period === PERIOD) || {}; out399.news = news;
   // the live check's own customer: the agreement out unsigned, its deposit unpaid, the website being built
   begin({ props: [prop(PROP, 'accepted', 5)], cons: [con(CON, 'sent', 4)], deal: { stage: 'won', converted_client_id: CUSTOMER, converted_at: ago(3), converted_site_id: HERS },
     invoices: [{ id: DEP, site_id: SITE, deal_id: DEAL, title: 'Deposit', status: 'open', purpose: 'deposit', amount_cents: 5000, stripe_url: 'https://pay.example/d', first_sent_at: ago(4), created_at: ago(4), created_by: 'owner@studio.test', payment_for: null, due_date: null, deleted_at: null }],

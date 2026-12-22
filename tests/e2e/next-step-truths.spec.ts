@@ -16,11 +16,11 @@ const CTX = { data: {
   capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'],
   landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
 } };
-const list = (says: { total: number; rows: unknown[] }) => ({ data: { rows: says.rows, more: 0, rest: [], total: says.total, empty_line: '', partial: false, own_site: true, snooze_ready: true, next_by_site: {}, next_by_client: {}, snoozed: [], update_notices: [], news: [] } });
-const openHome = async (page: Page, needs: () => unknown, notices: unknown[] = []) => {
+const list = (says: { total: number; rows: unknown[] }, update_notices: unknown[] = []) => ({ data: { rows: says.rows, more: 0, rest: [], total: says.total, empty_line: '', partial: false, own_site: true, snooze_ready: true, next_by_site: {}, next_by_client: {}, snoozed: [], update_notices, news: [] } });
+const openHome = async (page: Page, needs: () => unknown) => {
   await installApp(page, { api: {
     '/portal/context': CTX, '/agency/needs-you': needs,
-    '/portal/feed': { data: { role: 'business_owner', moments: [], pending_approvals: [], client_messages: [], enquiries: [], notices } },
+    '/portal/feed': { data: { role: 'business_owner', moments: [], pending_approvals: [], client_messages: [], enquiries: [], notices: [] } },
     '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {} } },
     '/agency/portfolio': { data: [] }, '/agency/kits': { data: [] }, '/studio/customers': { data: [] }, '/sales/deals': { data: [] },
     '/sales/setup': { data: { hidden: true, shows: false, done: 7, total: 7, left: 0, steps: [], next: [] } },
@@ -43,7 +43,7 @@ test('399: Home asks for the agreement until it goes out, and then for nothing o
 });
 
 test('399: a yes whose agreement went in the same link is news on the bell, with whose move it is', async ({ page }) => {
-  await openHome(page, () => list(SAYS.together), [{ id: '4a1f0c52-7f0e-4c0e-9a3b-6f1f4f6f0399', created_at: '2026-12-19T18:00:00Z', ...SAYS.news }]);
+  await openHome(page, () => list(SAYS.together, [{ id: '4a1f0c52-7f0e-4c0e-9a3b-6f1f4f6f0399', created_at: '2026-12-19T18:00:00Z', ...SAYS.news }]));
   await expect(page.locator('#needs')).not.toContainText(/agreement/i);
   await page.locator('#dds-bell').click();
   const pop = page.locator('.dds-bell-pop');
