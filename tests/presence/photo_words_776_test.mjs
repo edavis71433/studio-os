@@ -385,6 +385,10 @@ for (const mode of ['down', 'busy', 'limit']) {
     ['A poorly dressed man holds a sign.', 'A man holds a sign'], ['A creepy-looking man waves.', 'A man waves'], ['A man looking suspicious stands by a van.', 'A man stands by a van'], ['A scruffy young teller counts bills.', 'A teller counts bills'], ['An old, wrinkled farmer holds a basket.', 'A farmer holds a basket'], ['A man with a scruffy beard waves.', 'A man with a beard waves'], ['A man with crooked teeth and curly hair waves.', 'A man with curly hair waves'], ['A thief runs past a shop.', 'A person runs past a shop'], ['The waiter is lazy.', '(no_answer)'], ['The man looks dirty.', '(no_answer)'],
     ...['A groomer trims a scruffy dog.', 'People in ugly sweaters hold mugs.', 'A lazy Susan with six spice jars beside a cook.', 'Two people sit at a shady patio table.', 'A mechanic wipes his dirty hands on a rag.', 'A man repairs a shabby wooden shed.', 'A criminal defense lawyer at a desk.', 'A bartender mixes an alcoholic drink.', 'A barber holds a comb with missing teeth.', 'A gangster movie poster behind a cashier.', 'A strange clock above a bartender.', 'A bald man gets a shave.', 'A shepherd holds a wooden crook.', 'A wrinkled shirt on a tailor’s table.'].map((raw) => [raw, raw.slice(0, -1)]),
   ]) ok(`rule, kind: ${raw}`, words(raw) === want, words(raw));
+  // …and three small ones of the same reader: what "the elderly" do, and two things that are named like people
+  for (const [raw, want] of [['The elderly exercise with a therapist.', 'People exercise with a therapist'], ['The elderly dance in a hall.', 'People dance in a hall'], ['The young swim in a pool.', 'People swim in a pool'], ['The elderly quilter holds a needle.', 'The quilter holds a needle'], ['The young dance teacher waves.', 'The dance teacher waves']]) ok(`rule: ${raw}`, words(raw) === want, words(raw));
+  for (const raw of ['Designer frames on a lit wall.', 'Rows of designer glasses on white shelves.', 'A butcher block counter beside a sink.']) ok(`rule, a health practice: ${raw} is fine`, words(raw, { health: true }) === raw.slice(0, -1), words(raw, { health: true }));
+  for (const raw of ['A designer frames a poster on a wall.', 'A butcher sits in a waiting room.']) ok(`rule, a health practice: ${raw} is never kept`, words(raw, { health: true }) === '(health)', words(raw, { health: true }));
   ok('rule, kind: the AI is told so, for one photo or eight', /unkind/i.test(W.photoWordsSystem({ health: false })) && /unkind/i.test(W.photoWordsSystem({ health: true })));
   // two people set side by side: the clause goes whole
   for (const [raw, want] of [
@@ -835,6 +839,12 @@ const meanwhile = async (id, change, items) => {
   fresh(stockInPost); slow = silent('presence_media', 1);
   const never = await whatever(() => patch(INPOST, { alt_text: 'A red barber chair' })); slow.back();
   ok('…one that didn’t land is still an error, and nothing else moved', !!never.threw && row(INPOST).alt_text === CAPTION && post().body_md === line(CAPTION, INPOST) && !eventsFor(INPOST).length, JSON.stringify(never).slice(0, 200));
+  // builder item 1013: a save the database turned down is no missing file
+  db.failMethod.set('presence_media', 'PATCH');
+  const turned = await patch(INPOST, { tags: ['counter'] }); db.failMethod.clear();
+  ok('1013: a save of the details that was turned down says so (was: “That file isn’t here”)', turned.status === 502 && turned.json?.error === 'write_failed' && /didn’t save/.test(turned.json?.message) && !/isn’t here/.test(turned.json?.message), JSON.stringify(turned));
+  const missing = await patch(hex(2, 9999), { tags: ['counter'] });
+  ok('1013: …and a file that really isn’t there still says that', missing.status === 404 && /isn’t here/.test(missing.json?.message), JSON.stringify(missing));
   fresh((w) => { w.presence_posts[0].body_md = line('My own words for this post', INPOST); });
   await patch(INPOST, { alt_text: 'A red barber chair' }); await patch(INPOST, { tags: ['chair'] });
   ok('…but words a person wrote in the post stay', post().body_md === line('My own words for this post', INPOST) && !eventsFor(POST).length, post().body_md);

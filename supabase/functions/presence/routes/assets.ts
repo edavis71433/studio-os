@@ -846,7 +846,8 @@ export async function handleAssetUpdate(req: Request, site: SiteRow, principal: 
     .then(async (w) => (w.status >= 500 && await landed()) || w, async (e) => { const w = await landed(); if (w) return w; throw e; });
   // pre-0131 database: say so, instead of a generic "isn't here" for a file that is
   if (!r.ok && 'client_private' in patch && missingColumnSignal(r.json, r.text, 'client_private')) return json({ error: 'needs_migration', message: 'Private files need the 0131 database update first — nothing was changed.' }, 503, cors);
-  if (!(r.ok && arr(r)[0])) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
+  if (!r.ok) return json({ error: 'write_failed', message: 'That didn’t save, so nothing was changed. Try again.' }, 502, cors);   // builder item 1013: the file is there
+  if (!arr(r)[0]) return json({ error: 'not_found', message: 'That file isn’t here.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: 'client_private' in patch ? (patch.client_private ? 'Made a file private to its client' : 'Made a file visible in the library again') : 'Updated file details', principal, provenance: 'human', fields: Object.keys(patch) });
   // builder item 776: a blog post keeps its own copy of a photo's words, and it follows
   const note = typeof patch.alt_text === 'string' ? await postsFollow(site, principal, id, cur.alt_text, patch.alt_text) : '';
