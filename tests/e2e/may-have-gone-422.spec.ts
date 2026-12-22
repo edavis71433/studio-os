@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp } from './helpers/app';
+import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 
 // Sales item 422, the pages' half (the server half is in tests/presence/may_have_gone_422_test.mjs): when the email service
@@ -39,6 +39,20 @@ test.describe('item 422: a message that may have gone says so @touch', () => {
     await expect(row).toContainText('Reminded Nov 22, one more from Nov 29');
     await expect(row.getByRole('button', { name: /Remind/ })).toHaveCount(0);
     expect(presses).toBe(1);
+  });
+
+  test('Invoices: a reminder to several, one of which may have gone, never says that none went', async ({ page }) => {
+    await pinClock(page);
+    const context = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: true, is_operator: true, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null } };
+    const late = { id: 'abababab-0000-4000-8000-000000000003', number_label: '#0062', title: 'Booking page add-on', amount_cents: 65000, status: 'open', state: 'overdue', not_sent: false, due_date: at(-11).slice(0, 10), issued_at: at(-18), paid_at: null, paid_method: '', processing: false, payment_for: null, deal_id: DEAL, business: 'Harbor Yoga', person: 'Sam Ortiz', has_link: true, pay_url: 'https://pay.example/x' };
+    await installApp(page, { api: { '/portal/context': context, '/sales/invoices': { data: { today: PINNED_NOW.slice(0, 10), partial: false, items: [late] } } } });
+    await page.route(/\/functions\/v1\/presence\/sales\/invoices\/[^/]+\/remind/, (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'may_have_gone', message: 'The email service gave no clear answer, so this reminder may have gone. Press Remind now again to make sure: they never get it twice.' }) }));
+    await page.goto('/invoices.html');
+    await page.locator('#remindAll').click();
+    await page.getByRole('button', { name: 'Send reminders' }).click();
+    const toast = page.locator('.dds-toast').filter({ hasText: 'Harbor Yoga: The email service gave no clear answer, so this reminder may have gone.' });
+    await expect(toast).toBeVisible(PATIENT);
+    await expect(toast).not.toContainText('No reminder went out');
   });
 
   test('Inbox: a reply that may have gone keeps its words in the box; sent again, it stands once, as sent', async ({ page }) => {
