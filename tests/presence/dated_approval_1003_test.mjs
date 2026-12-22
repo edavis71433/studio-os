@@ -118,6 +118,14 @@ for (const [what, table] of [['how the project stands', 'presence_projects'], ['
   const next = await hourly();
   ok('C: …and it goes at the next run', mail.length === 1 && next.reminded === 1 && sweepIssues({ job: next }).length === 0, said(next));
 }
+{
+  world({}, [approval()]); db.fail.add('presence_projects');
+  const r = await daily();
+  ok('C: the daily job can’t read how the project stands: nothing goes, nothing is marked, and the 15-minute job hears', mail.length === 0 && !db.tables.presence_approvals[0].last_reminded_at && sweepIssues({ job: r }).length === 1, said(r));
+  db.fail.delete('presence_projects');
+  const next = await daily();
+  ok('C: …and it goes at the next run, the same day', mail.length === 1 && next.reminded === 1 && sweepIssues({ job: next }).length === 0, said(next));
+}
 
 // ═══ D. what gets none today doesn't hold up what does ═══
 {
@@ -128,6 +136,12 @@ for (const [what, table] of [['how the project stands', 'presence_projects'], ['
   world({}, [...many({ due_date: '2026-12-17' }), approval({ due_date: '2026-12-20' })]);
   const s = await hourly();
   ok('D: fifty with no reminder due today: the one due tomorrow still goes', mail.length === 1 && /Home page colors/.test(mail[0].subject) && s.reminded === 1, said(s));
+  // each on a project of its own: the projects are asked about a hundred at a time, and ours is in the second hundred
+  const ofItsOwn = Array.from({ length: 120 }, (_, i) => id('3', i));
+  world({}, [...ofItsOwn.map((project_id, i) => approval({ id: id('5', i), project_id, title: `File ${i}`, due_date: '2026-12-18' })), approval({ due_date: '2026-12-20' })]);
+  db.tables.presence_projects.push(...ofItsOwn.map((p) => project({ id: p, status: 'on_hold' })));
+  const t = await hourly();
+  ok('D: a hundred and twenty projects on hold, and one that isn’t: that one’s reminder goes', mail.length === 1 && /Home page colors/.test(mail[0].subject) && t.reminded === 1, said(t));
   world({}, [...many({ due_date: '2026-12-18' }), ...Array.from({ length: 10 }, (_, i) => approval({ id: id('4', i), title: `More ${i}`, due_date: '2026-12-20' }))]);
   const first = await hourly(), went = mail.length;
   await hourly();
