@@ -2,7 +2,7 @@
 // Not a test itself (the sweep runs *_test.mjs only). presence.html was one file: its styles,
 // its markup and one script. Item 38 split it into presence.html (the markup), presence.css,
 // presence-core.js (loaded with the page) and presence-edit.js (Edit mode, loaded when it's
-// wanted). A suite that reads the editor's code reads it from here, put back together the way
+// wanted); item 979 took presence-pages.js (the boxes behind the Pages card's rows) out of that. A suite that reads the editor's code reads it from here, put back together the way
 // the page loads it: the styles where presence.css is linked, and the two scripts, core first,
 // where presence-core.js is loaded. So a check written against the one file still finds its
 // code, and a check that found code in the page still finds it where the page runs it. The core's
@@ -10,7 +10,7 @@
 //
 //   import { editorSource } from './editor_source.mjs';
 //   const src = editorSource();
-export const EDITOR_FILES = ['presence.html', 'presence.css', 'presence-core.js', 'presence-edit.js'];
+export const EDITOR_FILES = ['presence.html', 'presence.css', 'presence-core.js', 'presence-edit.js', 'presence-pages.js'];
 
 export function editorSource(root = new URL('../../', import.meta.url)) {
   const read = (p) => Deno.readTextFileSync(new URL(p, root));
@@ -21,6 +21,6 @@ export function editorSource(root = new URL('../../', import.meta.url)) {
   html = html.replace(css, () => '<style>\n' + read('presence.css') + '</style>');
   // the core's stand-ins for Edit mode's functions stay out: a suite finds each function once, its own
   const core = read('presence-core.js').replace(/\/\/ ┌ the stand-ins[\s\S]*?\/\/ └ the stand-ins\n/, '');
-  html = html.replace(js, () => '<script>\n' + core + '\n' + read('presence-edit.js') + '</script>');
+  html = html.replace(js, () => '<script>\n' + core + '\n' + read('presence-edit.js') + '\n' + read('presence-pages.js') + '</script>');
   return html;
 }

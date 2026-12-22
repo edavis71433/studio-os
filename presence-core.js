@@ -4,14 +4,16 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
-// The two share one global scope, as when they were one script. A function of Edit mode's that
+//   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
+//     it as that card opens and reaches it only through window.ddsPageBoxes.
+// The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
 // in, since nothing of Edit mode's is on screen to bring up to date. Once the part is in, it
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);

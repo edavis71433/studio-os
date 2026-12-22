@@ -223,7 +223,7 @@ ok('this commit\'s pages build as Netlify builds them', built.code === 0, built.
 const ownText = await Deno.readTextFile(BUDGET);
 const own = await check(real, BUDGET, { json: true });
 ok('the budget\'s lines read without a problem, and count every script and style sheet its pages name', own.json && own.json.problems.length === 0, own.json?.problems.join(' | '));
-ok('the budget covers the editor, the dashboard, the sales pages, the client portal and the shared files', ['presence.html', 'presence-core.js', 'presence-edit.js', 'agency.html', 'pipeline.html', 'crm.html', 'client.html', 'shell.js', 'shell.css'].every((f) => own.json?.parts.some((p) => p.files.some((x) => x.file === f))));
+ok('the budget covers the editor, the dashboard, the sales pages, the client portal and the shared files', ['presence.html', 'presence-core.js', 'presence-edit.js', 'presence-pages.js', 'agency.html', 'pipeline.html', 'crm.html', 'client.html', 'shell.js', 'shell.css'].every((f) => own.json?.parts.some((p) => p.files.some((x) => x.file === f))));
 // The budget's own lines, at today's sizes, so this proves the rule and not today's numbers.
 const NOW = Object.fromEntries((own.json?.parts || []).map((p) => [p.name, p.now]));
 const realBudget = `${dir}/real-budget.txt`;
