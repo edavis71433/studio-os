@@ -23,6 +23,7 @@ import { svc } from './db.ts';
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { RESERVED_NAMES } from './reserved_store.ts';
+import { theTrash } from './trash_quiet.ts';   // builder item 750
 import { todayIn } from './special_dates.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
@@ -105,7 +106,9 @@ type Appt = { id: string; site_id: string; slot_start: string; timezone: string 
 export async function runBookingReviewAsks(limit = 20, nowMs = Date.now()): Promise<{ asked: number; reminded: number }> {
   const out = { asked: 0, reminded: 0 };
   try {
-    const sites = await sitesAsking();
+    const trash = await theTrash();
+    if (!trash) return out;   // builder item 750: a business in the Trash writes to nobody
+    const sites = (await sitesAsking()).filter((id) => !trash.sites.has(id));
     if (!sites.length) return out;
     const { daytimeIn } = await import('../commerce/lifecycle.ts');
     const { raiseNotice } = await import('./notice.ts');

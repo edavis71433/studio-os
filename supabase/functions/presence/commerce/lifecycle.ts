@@ -59,6 +59,7 @@ import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } 
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { theTrash, leaveOut } from '../lib/trash_quiet.ts';   // builder item 750: nothing scheduled writes to a client in the Trash
 import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
@@ -225,6 +226,8 @@ export async function windDownHosting(site: { id: string; netlify_site_id?: stri
 export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number; held?: number }> {
   const nowIso = new Date().toISOString();
   let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0, held = 0;
+  const trash = await theTrash();
+  if (!trash) return { expired_trials: 0, notices, emails, wound_down, grace_lapsed, failures };   // builder item 750: a trial's end is said once, so its clock waits too
 
   // FAIRNESS (0091): ordered by the last_swept_at rotation cursor + stamped on
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
@@ -313,6 +316,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
 
+    if (trash.clients.has(String(e.client_id))) continue;   // builder item 750: the clocks above run on in the Trash; nothing goes to them
     // Phase SD: the search-setup nudge — published site, no verification code, once ever
     if (e.status === 'active') {
       const sQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id,last_published_at,edition,custom_domain&limit=1`);
@@ -730,9 +734,11 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
 export async function runDomainWatch(limit = 10): Promise<{ checked: number; warned: number; reasked: number; failed: number }> {
   const nowIso = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,forward_checks&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`);
+  const trash = await theTrash();   // builder item 750: a website in the Trash isn't looked up and nobody is told about it; when the Trash can't be read, none is this round
+  const q = trash ? await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})${leaveOut('id', trash.sites)}&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,forward_checks&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`) : { json: null };
   let checked = 0, warned = 0, reasked = 0, failed = 0;
   for (const site of (Array.isArray(q.json) ? q.json : []) as DomainCheckSite[]) {
+    if (trash!.sites.has(String(site.id))) continue;
     try {
       const r = await checkOneDomain(site, nowIso);
       checked++; if (r.warned) warned++; if (r.reasked) reasked++;
@@ -759,6 +765,8 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   const followups = (await runEnquiryFollowups(limit).catch(() => ({ sent: 0 }))).sent;
   // builder item 449 rides it too: a site whose hour of alerts went past 20 gets its one summary
   await import('../lib/owner_alerts.ts').then((m) => m.runOwnerAlertSummaries()).catch(() => null);
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, followups };   // builder item 750
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 7 * 86400_000).toISOString();   // still fresh (<1 week)
   const to = new Date(Date.now() - 24 * 3600_000).toISOString();     // aged at least a day
@@ -788,6 +796,7 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
       if (nudged >= limit) break;
       if (done.has(leadFollowupPeriod(lead.id, Date.now()))) continue;   // nudged this week already
       if (!leadFollowupDue(lead, nowIso)) continue;                    // pure guard (defends the SQL window)
+      if (trash.sites.has(String(lead.site_id))) continue;             // builder item 750
       const siteQ = await svc(`presence_sites?id=eq.${lead.site_id}&select=client_id&limit=1`);
       const clientId = siteQ.json?.[0]?.client_id;
       if (!clientId) continue;
@@ -874,7 +883,9 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number }>
   // never read, and the second follow-up (day 30) was the first to be missed. A failed read sends nothing.
   const on = await svc(`presence_settings?enquiry_followups=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { sent: 0 };
-  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const trash = await theTrash();
+  if (!trash) return { sent: 0 };   // builder item 750
+  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !trash.sites.has(id)))];
   if (!siteIds.length) return { sent: 0 };
   const cache = new Map<string, AutomationSettings>();
   type Sub = { id: string; site_id: string; form_kind?: string; name?: string; email?: string; phone?: string; message?: string; status?: string; spam?: boolean; created_at: string; fields?: any };
@@ -1273,6 +1284,8 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
   // reads answer the first page from the check's (commerce/retainers.ts retainerDealsPath)
   type Due = { id: string; site_id: string; title?: string; contact_id?: string | null; retainer?: { amount_cents?: number; current_period_end?: string } };
   const due: Due[] = [];
+  const trash = await theTrash();
+  if (!trash) return { noted: 0 };   // builder item 750
   for (let off = 0; off < RETAINER_DEALS_PAGE * 20; off += RETAINER_DEALS_PAGE) {
     const q = await svc(retainerDealsPath(off)).catch(() => ({ ok: false, json: null }));
     if (!q.ok || !Array.isArray(q.json)) { if (off === 0) return { noted: 0 }; break; }
@@ -1282,6 +1295,7 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
   let noted = 0;
   for (const d of due) {
     if (noted >= limit) break;
+    if (trash.sites.has(String(d.site_id)) || trash.deals.has(String(d.id))) continue;   // builder item 750
     const siteQ = await svc(`presence_sites?id=eq.${d.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -1358,7 +1372,9 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const on = await svc(`presence_settings?deal_nudges=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { nudged, task_nudges };
   if (on.json.length >= 1000) console.error('[deal-nudges] 1,000 sites have the nudge on: the read is cut, the rest wait');   // PR 712 review S4
-  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const trash = await theTrash();
+  if (!trash) return { nudged, task_nudges };   // builder item 750
+  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !trash.sites.has(id)))];
   type QuietDeal = { id: string; site_id: string; title?: string; stage: string; updated_at?: string; next_step_at?: string | null; assigned_to?: string | null };
   const quiet: QuietDeal[] = [];
   for (let i = 0; i < siteIds.length; i += 100) {
@@ -1527,7 +1543,9 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
   const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step,assigned_to&order=next_step_at.desc&limit=${READ}`).catch(swallow);   // assigned_to: sales item 214
   const steps = rowsOf<StepRow>(dq);
-  const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter(Boolean))];
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, emails: 0 };   // builder item 750
+  const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter((id) => id && !trash.sites.has(String(id))))];
   if (!siteIds.length) return { nudged: 0, emails: 0 };
 
   // what was already reminded (one read for every studio), the studios' clocks and owners, the deals, people and customers named
@@ -1665,12 +1683,14 @@ export async function runSupportAging(limit = 20): Promise<{ nudged: number }> {
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 30 * 86400_000).toISOString();                 // not ancient (<30d)
   const to = new Date(Date.now() - SUPPORT_AGING_DAYS * 86400_000).toISOString();   // quiet at least N days
-  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0 };   // builder item 750
+  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}${leaveOut('site_id', trash.sites)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const base = appBase();
   let nudged = 0;
   for (const r of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; subject?: string; status: string; priority?: string; updated_at: string; assigned_to?: string | null }>) {
-    if (!supportAgingDue(r, nowIso)) continue;                    // pure guard (defends the SQL window)
+    if (!supportAgingDue(r, nowIso) || trash.sites.has(String(r.site_id))) continue;   // pure guard (defends the SQL window); builder item 750
     const siteQ = await svc(`presence_sites?id=eq.${r.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -1739,12 +1759,15 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   ];
   type Candidate = { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; amount_cents: number; purpose: string; stripe_url: string | null; due_date?: string | null; created_at: string; first_sent_at?: string | null; link_gen?: number; status?: string; processing_since?: string | null; late_fee_cents?: number; lines?: unknown; client_says_paid?: unknown; stripe_payment_link_id?: string | null; late_fee_waived_at?: string | null; number?: number | null };
   let read = 0, minted = 0, tried = 0, reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded };   // builder item 750
   const feeToldToday = new Set<string>();   // sales item 224: the client just had the late fee's email; that day's reminder waits a day
   const settingsCache = new Map<string, AutomationSettings>();
   // one page: a link made where one is missing, then the legs due today, sent
   const sweep = async (page: Candidate[]) => {
     const zones = await studioZones(page.map((c) => String(c.site_id)));
-    const candidates = page.filter((c) => { const z = zones.get(String(c.site_id)); return dayIn(c.created_at, z) < localClock(z, nowMs).ymd; });
+    // builder item 750: a client in the Trash gets no reminder and no late fee (its email tells them), so nothing is spent and it goes on once they're restored
+    const candidates = page.filter((c) => { const z = zones.get(String(c.site_id)); return dayIn(c.created_at, z) < localClock(z, nowMs).ymd && !trash.sites.has(String(c.site_id)) && !trash.deals.has(String(c.deal_id)); });
     // An owed invoice with no link gets one first, whatever the reminder switch says:
     // the client's Pay button needs it too. (Normally the route that cleared the link
     // made the new one there and then; this is the net under it.)
@@ -1974,11 +1997,12 @@ export function planPartDue(inv: { send_on_due?: unknown; due_date?: unknown; st
 /** The studio's line for a part that couldn't go by itself, under the invoice's reminder prefix
  *  (sending or voiding it takes the line down). */
 export const planPartStuckPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself`;
-export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed';
+export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed' | 'in_trash';
 /** What that line says. Pure. */
 export function planPartStuckCopy(title: string, why: PlanPartStuck, who = ''): { headline: string; body: string } {
   const name = (title || '').trim() || 'A payment plan part';
   if (why === 'email_failed') return { headline: `${name} didn’t reach ${who || 'the client'}`, body: `It was set to go by itself and its pay link is made, but the email didn’t go out. Press Resend on it on the deal.` };
+  if (why === 'in_trash') return { headline: `${name} didn’t go by itself`, body: 'They’re in the Trash, so nothing we schedule is emailed to them. It goes by itself once you restore them, or press Send on it on the deal.' };   // builder item 750
   const reason = why === 'no_email' ? 'there’s no email on the deal’s contact' : why === 'no_stripe' ? 'Stripe isn’t connected' : 'invoices can only be paid into the studio’s own Stripe from its own workspace';
   return { headline: `${name} couldn’t go by itself`, body: `It was set to go by itself a few days before its date, but ${reason}. It goes by itself once that’s fixed, or press Send on it on the deal.` };
 }
@@ -1999,20 +2023,22 @@ export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): 
     if (page === 4) console.error('[plan-parts] 1,000 parts in one read: the rest wait for a later run');   // PR 712 review S4
   }
   if (!parts.length) return out;
+  const trash = await theTrash();
+  if (!trash) return out;   // builder item 750
   const zones = await studioZones(parts.map((x) => String(x.site_id)));
   const siteClient = new Map<string, string>();
   for (const inv of parts) {
     if (out.sent >= limit) break;
     const local = localClock(zones.get(String(inv.site_id)), nowMs);
-    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd)) continue;
+    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd) || trash.sites.has(String(inv.site_id))) continue;
     if (!siteClient.has(inv.site_id)) siteClient.set(inv.site_id, String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
-    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '').catch(() => 'failed' as const);
+    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '', trash.deals.has(String(inv.deal_id))).catch(() => 'failed' as const);
     if (r === 'sent') out.sent++;
     else if (r === 'waiting') out.waiting++;
   }
   return out;
 }
-async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
+async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string, inTrash = false): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
   const S = await import('../routes/sales.ts');
   const deal = inv.deal_id ? await S.loadDeal(inv.site_id, String(inv.deal_id)) : null;   // a deleted deal reads as none
   if (!deal || deal.stage === 'lost') return 'skipped';
@@ -2021,7 +2047,7 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
   const { ownStripeRefused } = await import('./own_stripe.ts');
   const contact = deal.contact_id ? (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0] : null;
   const email = String(contact?.email || '').trim();
-  const stuck: PlanPartStuck | null = !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
+  const stuck: PlanPartStuck | null = inTrash ? 'in_trash' : !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
   if (stuck) {
     if (clientId) { const copy = planPartStuckCopy(title, stuck); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
     return 'waiting';
@@ -2057,11 +2083,13 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
   const base = appBase();
-  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,current_period_end&limit=${limit}`);
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0 };   // builder item 750
+  const q = await svc(`presence_entitlements?product=eq.presence&term=eq.annual&cancel_at_period_end=eq.false&current_period_end=not.is.null&current_period_end=lte.${encodeURIComponent(within)}${leaveOut('client_id', trash.clients)}&select=client_id,plan,current_period_end&limit=${limit}`);
   let reminded = 0;
   for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; current_period_end: string }>) {
     const win = renewalReminderWindow(e, nowIso);
-    if (!win) continue;
+    if (!win || trash.clients.has(String(e.client_id))) continue;
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
     const siteId = siteQ.json?.[0]?.id;
     if (!siteId) continue;
@@ -2100,10 +2128,12 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
     if (q.json.length < limit) break;
   }
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded };   // builder item 750
   for (const c of ending) {
     const termEnd = c.terms_snapshot?.term_end;
     const win = agreementRenewalWindow(termEnd, nowIso);
-    if (!win) continue;
+    if (!win || trash.sites.has(String(c.site_id))) continue;
     const siteQ = await svc(`presence_sites?id=eq.${c.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -2148,7 +2178,9 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   // stamped again; without a lower bound 50 of them, oldest first, filled the read for good and no approval
   // was ever reminded again. Nothing older than 8 days before today (a day of room for the studio's zone).
   const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
-  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // builder item 750
+  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})${leaveOut('project_id', trash.projects, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
   let reminded = 0, overdue_notices = 0, skipped_no_email = 0;
   const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;
@@ -2156,7 +2188,7 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const zones = await studioZones(due.map((a) => String(a.site_id)));
   for (const a of due) {
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
-    if (!kind || !a.project_id) continue;
+    if (!kind || !a.project_id || trash.projects.has(String(a.project_id)) || trash.sites.has(String(a.site_id))) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
     const prev = a.last_reminded_at ? `eq.${encodeURIComponent(a.last_reminded_at)}` : 'is.null';
     const claim = await svc(`presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}&status=eq.pending&last_reminded_at=${prev}&select=id`,
@@ -2213,14 +2245,17 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
   const to = new Date(Date.now() - 3 * 86400_000).toISOString();
   const base = appBase();
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded, expiry };   // builder item 750
   for (const kind of ['contract', 'proposal', 'estimate'] as const) {
     const table = kind === 'contract' ? 'presence_contracts' : kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
     // before APPLY-0145 the estimates read fails and that kind simply has nothing to remind
-    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc&limit=${limit}`);
+    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}${leaveOut('deal_id', trash.deals, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc&limit=${limit}`);
     const docs = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>;
     const alreadyReminded = await docsReminded(docs.map((d) => String(d.id || '')));   // builder item 503: one read for the batch
     for (const doc of docs) {
       if (alreadyReminded.has(String(doc.id).toLowerCase())) continue;   // reminded already: nothing left to read for it
+      if (trash.deals.has(String(doc.deal_id)) || trash.sites.has(String(doc.site_id))) continue;   // builder item 750
       if (kind === 'estimate' && doc.expires_at && String(doc.expires_at) < new Date().toISOString()) continue;   // it can't be approved any more
       // sales item 218: not one the studio reminded by hand, nor one a newer or a signed one replaced
       if (!(await (await import('../routes/documents_list.ts')).autoRemindOk(kind, doc))) continue;
@@ -2317,12 +2352,15 @@ export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: n
   const base = appBase();
   const cache = new Map<string, AutomationSettings>();
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded };   // builder item 750
   for (const kind of ['proposal', 'estimate'] as const) {
     const table = kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
-    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(until)}&select=id,site_id,deal_id,title,status,expires_at${kind === 'proposal' ? ',line_items' : ''}&order=expires_at.asc&limit=${limit}`);
+    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(until)}${leaveOut('deal_id', trash.deals, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,deal_id,title,status,expires_at${kind === 'proposal' ? ',line_items' : ''}&order=expires_at.asc&limit=${limit}`);
     if (!q.ok) continue;   // before 0107 / 0145 there is nothing to remind
     for (const doc of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; status: string; expires_at: string; line_items?: unknown }>) {
       if (reminded >= limit) break;
+      if (trash.deals.has(String(doc.deal_id)) || trash.sites.has(String(doc.site_id))) continue;   // builder item 750
       if (!(await automationSettingsFor(doc.site_id, cache)).quote_expiry_reminders) continue;
       const superseded = kind === 'proposal' && !!splitLineItems(doc.line_items).meta.superseded_by;
       if (!quoteExpiryDue({ status: doc.status, expires_at: doc.expires_at, superseded }, now)) continue;
@@ -2394,6 +2432,8 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
     if (page === 4) console.error('[booking-reminders] 1,000 bookings in the window: the rest wait for the next run');   // PR 712 review S4
   }
   if (!appts.length) return { reminded: 0 };
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0 };   // builder item 750
   // Pre-fetch which bands are already sent (the notice ledger), like invoiceReminders. Sales item 351 (review
   // L03 #13): 50 bookings a read, and a read that fails stops the run (it threw on `.map` of the error)
   const done = new Set<string>();
@@ -2410,6 +2450,7 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
   let reminded = 0;
   for (const a of appts) {
     if (reminded >= limit) break;
+    if (trash.sites.has(String(a.site_id))) continue;   // builder item 750: a business in the Trash writes to nobody
     const sent = new Set<string>();
     if (done.has(`remind:${a.id}:day_before`)) sent.add('day_before');
     if (done.has(`remind:${a.id}:same_day`)) sent.add('same_day');
@@ -2489,11 +2530,12 @@ export async function runBookingFollowups(limit = 50): Promise<{ nudged: number;
   const nowIso = new Date(now).toISOString();
   const from = new Date(now - 14 * 86400_000).toISOString();  // not ancient (a fresh backlog only)
   const q = await svc(`presence_appointments?status=eq.confirmed&slot_end=lt.${encodeURIComponent(nowIso)}&slot_end=gte.${encodeURIComponent(from)}&select=id,site_id,type_name,slot_start_local,slot_end,customer_name&order=slot_end.desc&limit=${limit}`);
-  if (!q.ok) return { nudged: 0, waiting };                   // pre-0099 → clean no-op
+  const trash = await theTrash();
+  if (!q.ok || !trash) return { nudged: 0, waiting };         // pre-0099 → clean no-op; builder item 750
   const clientCache = new Map<string, string>();
   let nudged = 0;
   for (const a of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; type_name?: string; slot_start_local?: string; slot_end: string; customer_name?: string }>) {
-    if (!noShowNudgeDue({ status: 'confirmed', slotEndMs: Date.parse(a.slot_end) }, now)) continue;  // pure guard
+    if (!noShowNudgeDue({ status: 'confirmed', slotEndMs: Date.parse(a.slot_end) }, now) || trash.sites.has(String(a.site_id))) continue;  // pure guard; builder item 750
     let clientId = clientCache.get(a.site_id);
     if (clientId === undefined) {
       const site = (await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`)).json?.[0];
@@ -2578,9 +2620,11 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
   // "still current" window — a gap re-confirmed by an observation run within this
   // span is treated as present now (tolerates a slower run cadence than the sweep).
   const recentFrom = new Date(Date.now() - 10 * 86400_000).toISOString();
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0 };   // builder item 750
 
   // Candidate sites #1: latest observation runs still flag SPF/DMARC missing.
-  const evQ = await svc(`presence_evidence?type=in.(infrastructure.spf_missing,infrastructure.dmarc_missing)&observed_at=gte.${encodeURIComponent(recentFrom)}&select=site_id,type&order=observed_at.desc&limit=${limit * 30}`);
+  const evQ = await svc(`presence_evidence?type=in.(infrastructure.spf_missing,infrastructure.dmarc_missing)&observed_at=gte.${encodeURIComponent(recentFrom)}${leaveOut('site_id', trash.sites)}&select=site_id,type&order=observed_at.desc&limit=${limit * 30}`);
   const cand = new Map<string, { spf: boolean; dmarc: boolean }>();
   for (const r of (Array.isArray(evQ.json) ? evQ.json : []) as Array<{ site_id: string; type: string }>) {
     const c = cand.get(r.site_id) || { spf: false, dmarc: false };
@@ -2591,13 +2635,13 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
   // Candidate sites #2 (DKIM-only): a guided email_setup plan means the owner
   // INTENDED full authentication — so a DKIM record still absent is a real gap even
   // when SPF/DMARC are fine. The selector host is named inside the plan's steps.
-  const planQ = await svc(`presence_infra_plans?kind=eq.email_setup&status=in.(approved,applied)&select=site_id&order=created_at.desc&limit=${limit * 5}`);
+  const planQ = await svc(`presence_infra_plans?kind=eq.email_setup&status=in.(approved,applied)${leaveOut('site_id', trash.sites)}&select=site_id&order=created_at.desc&limit=${limit * 5}`);
   for (const p of (Array.isArray(planQ.json) ? planQ.json : []) as Array<{ site_id: string }>) {
     if (!cand.has(p.site_id)) cand.set(p.site_id, { spf: false, dmarc: false });
   }
 
   let nudged = 0;
-  for (const [siteId, cur] of [...cand].slice(0, limit)) {
+  for (const [siteId, cur] of [...cand].filter(([s]) => !trash.sites.has(s)).slice(0, limit)) {
     const siteQ = await svc(`presence_sites?id=eq.${encodeURIComponent(siteId)}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -2666,11 +2710,15 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
 // and raiseNotice returns false (no throw).
 export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; drifted: number; recovered: number }> {
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)&select=id,client_id,custom_domain,netlify_site_id,edition&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
+  // builder item 750: this round takes the longest since the daily domain check first, and one in the Trash isn't checked: left in, it would hold a place for good
+  const trash = await theTrash();
+  if (!trash) return { checked: 0, drifted: 0, recovered: 0 };
+  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)${leaveOut('id', trash.sites)}&select=id,client_id,custom_domain,netlify_site_id,edition&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
   let checked = 0, drifted = 0, recovered = 0;
   for (const site of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; client_id: string; custom_domain: string; netlify_site_id: string; edition: string }>) {
     // builder item 887: a website on its own host points there, as it should, even with an old hosting id left on
     // its row. Its client was emailed "Action needed" about it once a month; a notice raised then comes down now
+    if (trash.sites.has(String(site.id))) continue;
     if (site.edition === 'monitor') { await clearNotice(site.client_id, 'apex_drift'); continue; }
     const nf = await getSite(site.netlify_site_id).catch(() => ({ ok: false as const, site: undefined }));
     const target = nf.ok && nf.site ? nf.site.default_domain : null;
@@ -2742,7 +2790,8 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
   if (!on.ok) return { asked: 0 };   // pre-0137: no switch to read
   const sites = new Map<string, number>(((on.json as Array<{ site_id: string; review_request_after_days?: number }>) || [])
     .map((r) => [r.site_id, automationSettings({ review_request_after_days: r.review_request_after_days }).review_request_after_days]));
-  if (!sites.size) return { asked: 0 };
+  const trash = await theTrash();
+  if (!sites.size || !trash) return { asked: 0 };   // builder item 750
   const nowMs = Date.now();
   const since = new Date(nowMs - (90 + REVIEW_ASK_GRACE_DAYS) * 86400_000).toISOString();
   const ev = await svc(`presence_project_events?site_id=in.(${[...sites.keys()].join(',')})&kind=eq.status_change&created_at=gte.${encodeURIComponent(since)}&select=project_id,site_id,detail,created_at&order=created_at.desc&limit=2000`);
@@ -2786,6 +2835,7 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
     if (asked >= limit) break;
     const p = projects.get(projectId);
     if (!p || p.site_id !== c.siteId || p.status !== 'complete' || !p.client_id) continue;   // reopened, removed, or nobody to ask
+    if (trash.sites.has(String(c.siteId)) || trash.clients.has(String(p.client_id)) || trash.projects.has(projectId)) continue;   // builder item 750
     const cl = clientsById.get(String(p.client_id));
     const email = String(cl?.email || '').trim();
     if (!email) continue;

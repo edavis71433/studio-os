@@ -30,8 +30,13 @@ export const out = {
   /** database requests that don't land: { method, has, body?, times? } (no `times`: every one) */
   refuse: [],
 };
+let links = 0;
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
-globalThis.fetch = async (url, init = {}) => {
+let open = 0;   // what is being asked or sent right now
+globalThis.fetch = async (url, init) => { open++; try { return await answer(url, init); } finally { open--; } };
+/** Until nothing is being asked or sent any more (some jobs send without waiting for the email), and until `seen` is true when given: two seconds at most. */
+export const settled = async (seen = () => true) => { for (let i = 0, calm = 0; i < 400 && (calm < 6 || !seen()); i++) { await new Promise((r) => setTimeout(r, 5)); calm = open ? 0 : calm + 1; } };
+const answer = async (url, init = {}) => {
   const u = new URL(String(url)), method = (init.method || 'GET').toUpperCase();
   const sent = typeof init.body === 'string' ? init.body : '';
   if (u.hostname === 'api.resend.com') {
@@ -49,7 +54,11 @@ globalThis.fetch = async (url, init = {}) => {
       entities: [{ roles: ['registrar'], vcardArray: ['vcard', [['fn', {}, 'text', at.registrar]]] }], nameservers: [{ ldhName: 'NS1.OLDHOST.EXAMPLE' }], secureDNS: { delegationSigned: false } }) : reply({}, 404);
   }
   if (u.hostname === 'api.netlify.com') return reply({ message: 'Not Found' }, 404);
-  if (u.hostname === 'cloudflare-dns.com' || u.hostname === 'dns.google') return reply({ Status: 0, Answer: u.searchParams.get('type') === 'A' ? [{ name: u.searchParams.get('name') + '.', type: 1, data: '198.51.100.7' }] : [] });
+  if (u.hostname === 'api.stripe.com') return reply(u.pathname.endsWith('/payment_links') ? { id: 'plink_' + (++links), url: 'https://pay.test/' + links } : { id: 'price_x', object: 'list', data: [] });
+  if (u.hostname === 'cloudflare-dns.com' || u.hostname === 'dns.google') {   // every name is at its old host, but for the hosting's own
+    const name = String(u.searchParams.get('name'));
+    return reply({ Status: 0, Answer: ['A', '1'].includes(u.searchParams.get('type')) ? [{ name: name + '.', type: 1, data: /netlify/.test(name) ? '75.2.60.5' : '198.51.100.7' }] : [] });
+  }
   if (u.hostname !== DB_HOST) {
     out.visited.push(u.hostname);
     if (out.down.has(u.hostname)) throw new TypeError('connection refused');

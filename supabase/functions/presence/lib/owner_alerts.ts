@@ -18,6 +18,7 @@ import { rateAllow } from './ratelimit.ts';
 import { raiseNotice } from './notice.ts';
 import { localClock, morningYet, studioZones } from './studio_clock.ts';
 import { humanSlot } from './booking.ts';
+import { theTrash } from './trash_quiet.ts';   // builder item 750
 import { bookingWaitsForYes, WAITING_BOOKING_SELECT } from './client_site_needs.ts';   // item 516: the one rule for a waiting booking
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
@@ -75,7 +76,9 @@ export async function runOwnerAlertSummaries(nowMs = Date.now()): Promise<{ summ
     const since = new Date(nowMs - 12 * HOUR_MS).toISOString();
     const q = await svc(`presence_plan_notices?kind=eq.website_enquiry&period=like.flood:*&created_at=gte.${encodeURIComponent(since)}&select=site_id,client_id,period&limit=500`);
     if (!q.ok) return { summaries };
-    const owed = rows(q).map((r) => ({ r, f: readFloodPeriod(r.period) })).filter((x) => x.f && Date.parse(x.f.hour) + HOUR_MS <= nowMs);
+    const trash = await theTrash();
+    if (!trash) return { summaries };   // builder item 750: a business in the Trash is written to by nobody
+    const owed = rows(q).map((r) => ({ r, f: readFloodPeriod(r.period) })).filter((x) => x.f && Date.parse(x.f.hour) + HOUR_MS <= nowMs && !trash.sites.has(x.f.siteId));
     if (!owed.length) return { summaries };
     const { siteAlertRecipient, alertForStudio } = await import('./service_bridge.ts');
     const { sendEmail } = await import('../commerce/account.ts');
@@ -157,7 +160,9 @@ export async function runBookingWaitingNudges(limit = 50, nowMs = Date.now()): P
       if (!seen.ok) return { nudged };   // a read that fails reminds nobody this run
       for (const r of rows(seen)) told.add(String(r.period || ''));
     }
-    const list = waiting.filter((a) => !told.has(`waiting:${a.id}`));
+    const trash = await theTrash();
+    if (!trash) return { nudged };   // builder item 750
+    const list = waiting.filter((a) => !told.has(`waiting:${a.id}`) && !trash.sites.has(String(a.site_id)));
     if (!list.length) return { nudged };
     const zones = await studioZones([...new Set(list.map((a) => String(a.site_id)))]);
     const { siteAlertRecipient, alertForStudio } = await import('./service_bridge.ts');

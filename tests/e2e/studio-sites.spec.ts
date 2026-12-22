@@ -601,7 +601,8 @@ test.describe('Sites: the trash (item 154)', () => {
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
-    await expect(dlg.locator('li')).toHaveCount(6);   // builder item 534: the plan pauses, and the calmer way for a client who leaves
+    await expect(dlg.locator('li')).toHaveCount(7);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
+    await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash.');
     await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
@@ -629,7 +630,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(dlg).toContainText('Nothing is online to take down, and nothing goes to its owner: it was never published here.');   // builder item 615
     await expect(dlg).toContainText('it’s deleted for good. If its owner signs in, they keep their sign-in, files and invoices.');
     await expect(dlg).not.toContainText('its website comes down');
-    await expect(dlg.locator('li')).toHaveCount(4);   // builder item 534: the plan pauses while it is in the Trash
+    await expect(dlg.locator('li')).toHaveCount(5);   // builder item 534: the plan pauses while it is in the Trash; 750: no reports or reminders
   });
 
   // Builder item 615 (Eric, Nov 30): removing a Hosted elsewhere workspace of a real client, whose

@@ -23,6 +23,7 @@ import { normalizeReportSetting, type ReportSetting } from './monthly_report.ts'
 import { aiDueNow, aiResults, asPrompts, defaultQuestions, normalizeQuestions } from '../lib/ai_watch.ts';
 import { liveAddress, reviewBusinessType } from '../lib/search_visibility.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { theTrash } from '../lib/trash_quiet.ts';
 
 export const AI_MAX_TRIES = 3;
 /** Item 209: the clients a run reads at once, and at most how many pages. */
@@ -77,6 +78,8 @@ export async function runAiChecks(limit = 1, nowIso = new Date().toISOString()):
     if (checked + failed >= limit) break;
     let seen: ReportSetting; try { seen = normalizeReportSetting(JSON.parse(r.body)); } catch { skipped++; continue; }
     if (!aiDueNow(seen, nowIso)) { skipped++; continue; }
+    const trash = await theTrash();   // builder item 750: nothing is paid to look at a client in the Trash; when it can't be read, nobody is looked at this round
+    if (!trash || trash.sites.has(String(r.site_id))) { skipped++; continue; }
     if (!enabledEngines().length) return { checked, failed, skipped, resting: true };
     if (await spendCapReached()) return { checked, failed, skipped, resting: true };
     // the table first: without it there is nowhere to keep what this would pay for

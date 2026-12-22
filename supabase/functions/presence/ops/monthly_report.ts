@@ -45,6 +45,7 @@ import { json } from '../../_shared/http.ts';
 import { publishedOnce } from '../lib/site_live.ts';
 import { clientReach, studioSiteFor } from '../lib/client_reach.ts';
 import { watchedMonth, whereWatched } from './report_watched.ts';   // builder item 943
+import { theTrash } from '../lib/trash_quiet.ts';   // builder item 750
 import { watchedHtml, type WatchedMonth } from '../lib/report_watched.ts';
 
 export const REPORT_NOTE_MAX = 600;
@@ -772,6 +773,9 @@ export async function backfillCopies(site: SiteRow, sentMonths: string[], tz: st
 export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOString()): Promise<{ sent: number; skipped: number; unreachable: number; failures: number; quiet?: number; waiting?: number; not_due?: boolean }> {
   // D7: each site's month turns on its own clock; on a day no clock is on a send day, read nothing
   if (!anyZoneInSendDays(nowIso)) return { sent: 0, skipped: 0, unreachable: 0, failures: 0, not_due: true };
+  // builder item 750: a client in the Trash is sent nothing and their month isn't marked, so one restored in time still gets it; when the Trash can't be read, nobody is this round
+  const trash = await theTrash();
+  if (!trash) return { sent: 0, skipped: 0, unreachable: 0, failures: 0 };
   // Item 209 (review file 06, finding 63): every client with the report on, a page at a
   // time in a set order, until `limit` went out. One read of up to 200 in no order used
   // to be all of it, so past about 100 clients the same ones came back every time.
@@ -785,6 +789,7 @@ export async function runMonthlyReports(limit = 20, nowIso = new Date().toISOStr
   let sent = 0, skipped = 0, unreachable = 0, failures = 0, quiet = 0, waiting = 0;
   for await (const r of rows) {
     if (sent >= limit) break;
+    if (trash.sites.has(String(r.site_id))) { skipped++; continue; }
     let seen: ReportSetting; try { seen = normalizeReportSetting(JSON.parse(r.body)); } catch { skipped++; continue; }
     const tz = zones.get(String(r.site_id)) || REPORT_DEFAULT_TZ;
     if (!reportDueNow(seen, nowIso, tz)) { skipped++; continue; }
