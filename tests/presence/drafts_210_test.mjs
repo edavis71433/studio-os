@@ -104,6 +104,7 @@ const proposal = (id, dealId, more = {}) => ({ id, site_id: STUDIO, deal_id: dea
   sent_at: day(-25), expires_at: day(5), first_viewed_at: day(-24), decided_at: null, reminded_at: null, remind_count: 0, created_at: day(-26), updated_at: day(-25), deleted_at: null, ...more });
 const enquiry = (id, name, email, more = {}) => ({ id, site_id: STUDIO, form_kind: 'contact', name, email, phone: '', message: 'Do you redo dental sites? We would like online booking too.', source_page: '/contact', status: 'read', spam: false, fields: {}, created_at: day(-6), ...more });
 const agreement = (dealId, status, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, deal_id: dealId, title: 'Agreement', body: 'x', status, version: 1, sent_at: day(-19), signed_at: status === 'signed' ? day(-1) : null, created_at: day(-20), updated_at: day(-19), deleted_at: null, ...more });
+const CLIENT_L = '77777777-0000-4000-8000-0000000000c1';
 const signedInNote = (signIn, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, project_id: null, client_id: null, requester: signIn, requester_kind: 'client', subject: 'x', body: 'x', status: 'open', created_at: day(-1), updated_at: day(-1), deleted_at: null, ...more });
 const held = (from, at) => ({ id: crypto.randomUUID(), site_id: STUDIO, from_email: from.toLowerCase(), from_name: '', subject: 'Re: your message', body: 'x', reason: 'sender_auth', status: 'held', created_at: at });
 const notice = (period, at, more = {}) => ({ id: crypto.randomUUID(), site_id: STUDIO, client_id: STUDIO_CLIENT, kind: 'deal_followup', period, headline: 'x', body: 'x', status: 'dismissed', created_at: at, updated_at: at, ...more });
@@ -421,6 +422,7 @@ const stops = [
   ['invoice', 'a deposit whose agreement isn’t signed yet', () => { Object.assign(rowIn('presence_invoices', IA), { purpose: 'deposit' }); db.tables.presence_contracts.push(agreement(DA, 'sent')); }, /haven’t signed/],
   ['enquiry', 'they wrote, and it’s held in Didn’t land', () => db.tables.presence_inbound_held.push(held('Lena@Ortiz.example', day(-1))), /in touch again/],
   ['enquiry', 'they wrote while signed in', () => db.tables.presence_support_requests.push(signedInNote(uid(8))), /in touch again/],
+  ['enquiry', 'they wrote in their portal, a customer by the address on their account', () => { db.tables.clients.push({ id: CLIENT_L, name: 'Ortiz Bakery', email: 'office@ortiz.example', contact_email: 'Lena@Ortiz.example', deleted_at: null }); db.tables.presence_support_requests.push(signedInNote(uid(7), { client_id: CLIENT_L })); }, /in touch again/],
   ['proposal', 'on a deal closed as Not a fit', () => Object.assign(rowIn('presence_deals', DB), { stage: 'lost' }), /Not a fit/],
   ['enquiry', 'answered in the Inbox', () => Object.assign(rowIn('presence_form_submissions', EL), { status: 'replied', fields: { __studio_replies: [{ body: 'Hello', at: NOW }] } }), /You replied to them on November 20/],
   ['enquiry', 'marked Replied', () => Object.assign(rowIn('presence_form_submissions', EL), { status: 'replied' }), /marked Replied/],
@@ -665,10 +667,13 @@ ok('E22 a customer deleted and later added again is a customer', !!of(await list
   ok(`E14 each of the ${read.length} tables it reads, failed one at a time, is said`, read.length >= 12 && bad.length === 0, bad.join(' | ') || read.join(', '));
 }
 // whose sign-in a message is kept under is asked of the sign-in service: one that's gone is nobody, one that can't be asked is a failed read
-start({ presence_support_requests: [signedInNote(uuid('8')), signedInNote(uid(9)), signedInNote(uid(8), { updated_at: day(-9), created_at: day(-9) })] });
-ok('E14b a message from someone else’s sign-in, from one that’s gone, or from before they wrote, holds nothing back', !!of(await list(), 'enquiry'), JSON.stringify(left(await list(), 'enquiry')));
-start({ presence_support_requests: [signedInNote('77777777-0000-4000-8000-000000000001')] }); gate.missing = 'sign-ins';
-{ const r = await list(); ok('E14c …and when the sign-in service can’t be asked, the enquiries are named as unread, never as quiet', r.status === 200 && r.data.failed.includes('enquiry') && !of(r, 'enquiry') && !!of(r, 'invoice'), JSON.stringify([r.status, r.data?.failed])); }
+start({ presence_support_requests: [signedInNote(uuid('8')), signedInNote(uid(9)), signedInNote(uid(7), { client_id: CLIENT_A }), signedInNote(uid(8), { updated_at: day(-9), created_at: day(-9) })] });
+ok('E14b a message from someone else’s sign-in, from another customer, from one that’s gone, or from before they wrote, holds nothing back', !!of(await list(), 'enquiry'), JSON.stringify(left(await list(), 'enquiry')));
+for (const [name, note, breaks] of [['the sign-in service can’t be asked', signedInNote('77777777-0000-4000-8000-000000000001'), () => { gate.missing = 'sign-ins'; }], ['the customer who wrote can’t be read', signedInNote(uid(7), { client_id: CLIENT_A }), () => db.fail.add('clients')]]) {
+  start({ presence_support_requests: [note] }); breaks();
+  const r = await list();
+  ok(`E14c …and when ${name}, the enquiries are named as unread, never as quiet`, r.status === 200 && r.data.failed.includes('enquiry') && !of(r, 'enquiry') && !!of(r, 'invoice'), JSON.stringify([r.status, r.data?.failed]));
+}
 start(); db.fail.add('presence_proposals');
 {
   const r = await list();

@@ -220,17 +220,22 @@ async function proposalCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): 
   });
 }
 
-/** The address each of these signs in with. The kept answer is blank for "no such sign-in" and for "couldn't ask" alike,
- *  so a blank one is asked again here: gone is nobody, anything else is a failed read. */
-async function addressesOf(signIns: string[]): Promise<Map<string, string>> {
-  const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', out = new Map<string, string>();
-  for (const part of chunks(signIns, 10)) await Promise.all(part.map(async (id) => {
+/** The addresses behind each message in the Inbox. One that came by email is kept under its address, one from someone
+ *  signed in under their sign-in (inbound_email.ts), and a customer's under their number too. */
+async function writersOf(wrote: Row[]): Promise<(r: Row) => string[]> {
+  const base = Deno.env.get('SUPABASE_URL') || '', key = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '', signIns = new Map<string, string>();
+  const customersP = byIds('clients?select=id,email,contact_email', 'id', ids(wrote.map((r) => r.client_id)), 'id.asc');
+  customersP.catch(() => null);   // awaited below
+  for (const part of chunks(ids(wrote.filter((r) => !r.client_id).map((r) => r.requester)), 10)) await Promise.all(part.map(async (id) => {
+    // the kept answer is blank for "no such sign-in" and for "couldn't ask" alike, so a blank one is asked again: gone is
+    // nobody, anything else is a failed read
     const known = await signInEmail(id);
     const r = known ? null : await fetchT(`${base}/auth/v1/admin/users/${id}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } }).catch(() => ({ ok: false, status: 0 } as Response));
     if (r && !r.ok && r.status !== 404) throw new ReadFailed('who wrote while signed in');
-    out.set(id, normEmail(known || (r && r.ok ? (await r.json().catch(() => null))?.email : '')));
+    signIns.set(id, known || String((r && r.ok ? await r.json().catch(() => null) : null)?.email || ''));
   }));
-  return out;
+  const customers = new Map((await customersP).map((c) => [String(c.id), [c.email, c.contact_email]]));
+  return (r) => [r.requester, signIns.get(String(r.requester)), ...(customers.get(String(r.client_id)) || [])].map(normEmail).filter(Boolean);
 }
 const ENQUIRY_COLS = 'id,form_kind,name,email,message,status,spam,created_at,fields';
 async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): Promise<Case[]> {
@@ -240,23 +245,21 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
   const { day } = c, quiet = lately.rows.filter((e) => !enquiryState(e as never, day));
   if (!quiet.length) return [];
   const mine = ids(quiet.map((e) => e.id)), emails = [...new Set(quiet.map((e) => normEmail(e.email)))], since = encodeURIComponent(String(quiet[0].created_at));
-  const [people, later, booked, wrote, signedIn, held, bySource, marks, gone, disputes, stopped] = await Promise.all([
+  const [people, later, booked, wrote, held, bySource, marks, gone, disputes, stopped] = await Promise.all([
     byEmails(`presence_contacts?${site}&select=id,name,email,client_id,deleted_at`, 'email', emails),
     byEmails(`${S}&spam=is.false&created_at=gt.${since}&select=id,email,created_at`, 'email', emails),
     byEmails(`presence_appointments?${site}&created_at=gt.${since}&select=id,customer_email,created_at`, 'customer_email', emails),
-    byEmails(`presence_support_requests?${site}&updated_at=gt.${since}&select=id,requester,updated_at`, 'requester', emails),
-    // someone with a sign-in is kept under its id, not their address (inbound_email.ts): the ones that belong to no customer yet
-    readAll<Row>(`presence_support_requests?${site}&updated_at=gt.${since}&client_id=is.null&select=id,requester,updated_at`, { order: 'created_at.asc', what: 'messages in the Inbox' }).then((r) => r.rows.filter((x) => UUID_RE.test(String(x.requester)))),
+    readAll<Row>(`presence_support_requests?${site}&updated_at=gt.${since}&select=id,requester,client_id,updated_at`, { order: 'created_at.asc', what: 'messages in the Inbox' }).then((r) => r.rows),
     byEmails(`presence_inbound_held?${site}&created_at=gt.${since}&select=id,from_email,created_at`, 'from_email', emails),   // written, and waiting in Didn't land
     byIds(`presence_deals?${site}&deleted_at=is.null&select=id,source_submission_id`, 'source_submission_id', mine),
     Promise.all(chunks(mine, 20).map((part) => readAll<Row>(`presence_plan_notices?client_id=eq.${c.clientId}&kind=eq.lead_followup&period=in.(${part.flatMap((id) => ['1', '2', 'hand'].map((n) => quoted(`enqfollow:${id}:${n}`))).join(',')})&select=id,period,created_at`, { order: 'created_at.asc', what: 'the follow-ups that went' }))).then((x) => x.flatMap((r) => r.rows)),
     c.gone(), c.disputes(), stoppedOf(c, emails),
   ]);
   const contactIds = ids(people.map((p) => p.id));
-  const [dealsOf, touches, whose] = await Promise.all([
+  const [dealsOf, touches, writers] = await Promise.all([
     byIds(`presence_deals?${site}&deleted_at=is.null&select=id,contact_id`, 'contact_id', contactIds),
     byIds(`presence_person_events?${site}&kind=in.(call,email,meeting)&deleted_at=is.null&occurred_at=gt.${since}&select=id,contact_id,occurred_at`, 'contact_id', contactIds),
-    addressesOf(ids(signedIn.map((r) => r.requester))),
+    writersOf(wrote),
   ]);
   const after = (rows: Row[], col: string, at: string, email: string, on: string, e: Row) => rows.some((r) => normEmail(r[col]) === email && String(r[at] || '') > on && String(r.id) !== String(e.id));
   return quiet.map((e) => {
@@ -265,8 +268,8 @@ async function enquiryCases(ctx: Promise<Ctx>, siteId: string, nowMs: number): P
     // deleted after they wrote: the studio let them go. Someone who wrote again since is a new enquiry
     const let_go = (gone.emails.get(email) || '') > at || (!live.length && theirs.some((p) => String(p.deleted_at || '') > at));
     const f = enquiryCase(e as never, {
-      wrote_back: after(later, 'email', 'created_at', email, at, e) || after(wrote, 'requester', 'updated_at', email, at, e) || after(held, 'from_email', 'created_at', email, at, e)
-        || signedIn.some((r) => String(r.updated_at || '') > at && whose.get(String(r.requester)) === email),
+      wrote_back: after(later, 'email', 'created_at', email, at, e) || after(held, 'from_email', 'created_at', email, at, e)
+        || wrote.some((r) => String(r.updated_at || '') > at && writers(r).includes(email)),
       booked: after(booked, 'customer_email', 'created_at', email, at, e),
       customer: bySource.some((d) => String(d.source_submission_id) === id) || live.some((p) => !!p.client_id) || dealsOf.some((d) => has.has(String(d.contact_id))),
       auto_at: newest(marks.filter((m) => m.period === `enqfollow:${id}:1` || m.period === `enqfollow:${id}:2`).map((m) => m.created_at)), hand_at: newest(marks.filter((m) => m.period === `enqfollow:${id}:hand`).map((m) => m.created_at)),
