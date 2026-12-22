@@ -117,7 +117,7 @@ function show(t){
   if(t.step==='agree'){
     const keep=t.keep_old?'You stay on as Co-owner.':'You won’t have access to it afterwards.';
     paint(`${brand(t)}<h1>${esc(t.studio?'Your studio asks':'You’re asked')} to hand ${esc(t.business)} to ${esc(t.to_email)}</h1>${hand(t,t.to_email)}
-      <p>They would become the owner: they sign in as the owner and decide who else gets in. Your website, its pages and its plan stay as they are. ${esc(keep)}</p>
+      <p>They would become the owner: they sign in as the owner and decide who else gets in. Your website, its pages and its plan stay as they are. ${esc(keep)}${t.studio?` Invoices from ${esc(t.studio)} keep going to whoever gets them now, until they change that.`:''}</p>
       <div id="msg"></div><div class="row"><button type="button" class="pri" data-do="agree">Agree</button><button type="button" data-do="decline">Say no</button></div>
       <p class="foot">Only you can agree, because you own ${esc(t.business)}. If you didn’t expect this, say no and call your studio. It lapses on ${esc(day(t.expires_at))}.</p>${also(t)}`);
   } else {

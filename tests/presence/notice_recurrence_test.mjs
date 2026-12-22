@@ -125,7 +125,8 @@ const TERMINAL_OK = [
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
   { kind: 'deal_followup', marker: 'offowner:', why: 'offowner:<hand-over id> (sales item 408) — a hand-over is accepted once; who came off the customer with it is said once, and another hand-over has its own id' },
-  { kind: 'deal_followup', marker: 'oldowner:', why: 'oldowner:<hand-over id> (builder 907) — a hand-over is accepted once; when its old owner can\'t be taken off the customer the studio is told once, and another hand-over has its own id' },
+  { kind: 'deal_followup', marker: 'peoplePeriod(', why: 'oldowner:<hand-over id>:<customer> (builder 907, sales item 421) — a hand-over is accepted once; when nothing says which person was the old owner, or they couldn\'t be taken off, the studio is asked once and answers on the customer\'s record; another hand-over has its own id' },
+  { kind: 'deal_followup', marker: 'billsPeriod(', why: 'newowner:<hand-over id>:<customer> (sales item 421) — a hand-over is accepted once; who gets the invoices from now on is asked once and answered on the customer\'s record; another hand-over has its own id' },
   { kind: 'deal_signed', marker: 'estimate:', why: 'estimate:<deal>:<estimate> — an estimate is approved once; turning THAT estimate into a proposal or an invoice is terminal, and a new estimate mints a new id' },
   // sales item 179: an Extra work estimate to price (one per change request) and its approval (one per estimate)
   { kind: 'deal_followup', marker: 'extrawork:', why: 'extrawork:<approval> — a change request beyond the included rounds is answered once; a new request mints a new id' },

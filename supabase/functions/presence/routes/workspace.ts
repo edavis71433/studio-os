@@ -500,6 +500,9 @@ export const noticeHrefFor = (n: { kind: string; period?: string | null }): stri
   // builder item 905: an update whose time passed is in the drafts; a teammate's address is on the Team card
   if (n.kind === 'update_held' && heldUpdateOf(n.period)?.late) return '/broadcasts.html';
   if (n.kind === 'reminder_email_failed' && String(n.period || '').startsWith('matemail:')) return '/settings.html#team';
+  // sales item 421: what a hand-over leaves the studio to say is on the customer's record
+  const handed = n.kind === 'deal_followup' ? /^(?:new|old)owner:[0-9a-f-]{36}:([0-9a-f-]{36})$/i.exec(String(n.period || '')) : null;
+  if (handed) return `/crm.html?client_id=${handed[1]}`;
   if (n.kind === 'deal_followup' && String(n.period || '').startsWith('offowner:')) return '/customers.html';   // sales item 408: who came off at a hand-over is put back there
   return base;
 };

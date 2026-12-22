@@ -250,7 +250,7 @@ const DECIDED = {
     'POST /reviews/google/:id/show', 'POST /reviews/google/:id/reply',   // builder items 545 and 378: a Google review on the site's wall, and a reply on Google, as with the site's own reviews
     'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/enquiries/:id/restore',   // builder item 546: an enquiry back, like a contact
     'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
-    'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
+    'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website', 'POST /sales/customers/:id/owner',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere; who gets the invoices after a site changed hands (sales item 421), as a deal’s person is
     'POST /sales/customers', 'POST /sales/deals', 'POST /sales/deals/:id/activity',
     'POST /sales/tasks', 'POST /sales/people/activity',   // sales items 85 and 106: to-dos and calls for anyone
     'PATCH /sales/logs/:id',   // sales item 186: correct or remove a call, email, meeting or note you logged

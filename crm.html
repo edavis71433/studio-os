@@ -886,6 +886,7 @@ function renderShell(){
     </div>
     <div id="pathwrap"></div>
     <div id="hlpanel"></div>
+    <div id="newowner"></div>
     <div id="custsteps"></div>
     <div id="ending"></div>
     <div class="body">
@@ -933,6 +934,18 @@ function renderTimeCard(){
   const host=$('timecard'),clientId=timeFor(); TIME=null; if(!host||!clientId)return;
   if(!TIME_JS)TIME_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/customer-time.js';s.async=true;s.onload=res;s.onerror=()=>{TIME_JS=null;s.remove();rej();};document.head.appendChild(s);});
   TIME_JS.then(()=>{if(host.isConnected)TIME=window.ddsCustomerTime.draw(host,{req:apiAg,clientId,toast});},()=>{if(!host.isConnected)return;host.innerHTML='<p class="muted">Couldn’t load the time just now. <button type="button" class="sc-link">Try again</button></p>';host.querySelector('button').addEventListener('click',renderTimeCard);});
+}
+
+// sales item 421: the site changed hands, and the studio says who gets the invoices now (new-owner.js, fetched only then)
+let OWNER_JS=null;
+function renderNewOwner(){
+  const host=$('newowner'),c=CUST;if(!host)return;
+  if(!c||!c.new_owner){host.innerHTML='';return;}
+  if(!OWNER_JS)OWNER_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/new-owner.js';s.async=true;s.onload=res;s.onerror=()=>{OWNER_JS=null;s.remove();rej();};document.head.appendChild(s);});
+  OWNER_JS.then(()=>{if(!host.isConnected||CUST!==c)return;
+    window.ddsNewOwner.draw(host,{data:c.new_owner,business:c.business_name||'This customer',day:fmtDay,send:(b)=>apiAg('/sales/customers/'+encodeURIComponent(c.client_id)+'/owner','POST',b),
+      changed:(next,words)=>{c.new_owner=next;renderNewOwner();toast(words,'ok');const t=$('noT')||$('pagehead');if(t)t.focus();loadPanels();}});
+  },()=>{if(host.isConnected)host.innerHTML='<p class="muted">We couldn’t load who gets the invoices now. Refresh this page to try again.</p>';});
 }
 
 // ── Builder item 241: a customer's two next steps, each on its own ──────────────
@@ -1249,7 +1262,7 @@ async function loadPanels(){
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderNewOwner();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
