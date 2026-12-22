@@ -1101,6 +1101,7 @@ async function renderSummary(gen){
   const plur=(n,w)=>n+' '+w+(n===1?'':'s');
   const open=s.open||{count:0,value_cents:0}, wm=s.won_month||{count:0,value_cents:0}, wr=s.win_rate||{pct:null,won:0,lost:0};
   SUM_COUNTS={total:Number(s.total)||0,open:Number(open.count)||0,lost:Number(wr.lost)||0};WON_FAILED=false;paintBoardOutcomes();   // item 121: the board's Won and Not a fit counts
+  if(s.won_month===null){WON_MONTH=null;WON_FAILED=true;const wv=$('wonV');if(wv)wv.textContent='—';}   // the server couldn't read when deals were won
   if(s.won_month){WON_MONTH=wm;const wc=$('wonCol');if(wc){wc.innerHTML=wonColInner();const sw=$('seeWon');if(sw)sw.addEventListener('click',()=>{FILTER='won';history.replaceState(null,'',listUrl());renderFilters();setView('list');});}}   // item 30: the Won column says the tile's number
   // visual refresh: four icon tiles (Open · Won this month · Win rate ·
   // Outstanding) in place of the one-line strip; the per-stage cells follow.
@@ -1115,7 +1116,7 @@ async function renderSummary(gen){
   const expSub=ex?`<span class="exp-sub"><span class="exp-sep"> · </span>${money(ex.value_cents)||'$0'} expected</span>`:'';
   const openT=open.count?tile('Open',money(open.value_cents)||'$0',`<span class="across">across ${plur(open.count,'deal')}</span>`+expSub,'open','','',ex?'has-exp':''):tile('Open','$0','nothing open right now','open','');   // item 173: the strip shows only when there are deals, so "yet" read wrong when all are closed
   const expT=ex?tile('Expected',money(ex.value_cents)||'$0','at each stage’s chance','rate','info','','st-exp'):'';
-  const wonT=wm.count?tile('Won this month',money(wm.value_cents)||'$0',plur(wm.count,'deal'),'won','good'):tile('Won this month','—','none yet','won','good');
+  const wonT=s.won_month===null?tile('Won this month','—','couldn’t be counted just now','won',''):wm.count?tile('Won this month',money(wm.value_cents)||'$0',plur(wm.count,'deal'),'won','good'):tile('Won this month','—','none yet','won','good');
   const winT=(wr.pct===null||wr.pct===undefined)?tile('Win rate','—','nothing won or ruled out yet','rate','info')
     :tile('Win rate',wr.pct+'%',`${wr.won} of ${wr.won+wr.lost}${(wr.window_days||0)>=3650?', all time':`, last ${wr.window_days||90} days`}`,'rate','info');
   STAGE_CHANCE={};(s.by_stage||[]).forEach(b=>{if(b&&b.stage&&b.chance!=null&&isFinite(Number(b.chance)))STAGE_CHANCE[b.stage]=Number(b.chance);});paintChances();

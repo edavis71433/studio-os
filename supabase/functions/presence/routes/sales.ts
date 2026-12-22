@@ -79,7 +79,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { emailConfirmed } from '../../_shared/auth.ts';   // builder item 487: the invite's door needs a confirmed sign-in
 import { UUID_RE } from '../lib/uuid.ts';
 import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_owner.ts';   // item 37: owners and Mine
-import { readCloseDates, isWonDeal } from '../lib/deal_closes.ts';
+import { readCloseDates, isWonDeal, closedLately, wonByMonth, recentWins } from '../lib/deal_closes.ts';
 import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';   // sales item 179
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
@@ -1195,7 +1195,7 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
     .then((x) => x.rows.reduce((m: Map<string, number>, i: any) => m.set(String(i.deal_id), (m.get(String(i.deal_id)) || 0) + (Number(i.amount_cents) || 0)), new Map<string, number>()))
     .catch(() => null);   // builder item 812, used below
   const [r, invR] = await Promise.all([
-    svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
+    svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
     // AR rollup — "who owes me money" across every deal, in one place (a Salesforce
     // gap: invoices were only ever visible one-deal-at-a-time). Open invoices only;
     // processing_since (migration 0132) with the pre-0132 fallback.
@@ -1217,7 +1217,12 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // Phase 3: the win rate counts every closed deal (all time), not a rolling 90
   // days — three won deals read "100% (1 of 1)" under the old window.
   // item 104: "Won this month" on the caller's month and clock (?today= and ?tzo=), the UTC one without them
-  const sum = summarizePipeline(deals, nowIso(), ALL_TIME_WINDOW_DAYS, { today, offsetMinutes: callerOffsetMinutes(new URL(req.url).searchParams.get('tzo')) });
+  // sales item 360: a win counts in the month it was won, as Analytics counts it, not the month of its last edit. Home's
+  // six-month line and Recent wins come from here too. 215 days covers those six months; when the days can't be read
+  // they aren't sent, and neither is the goal: the pages say so, or leave them out
+  const at = nowIso(), tzo = callerOffsetMinutes(new URL(req.url).searchParams.get('tzo'));
+  const closes = await readCloseDates(closedLately(deals, Date.parse(at), 215), `site_id=eq.${site.id}`);
+  const sum = summarizePipeline(deals, at, ALL_TIME_WINDOW_DAYS, { today, offsetMinutes: tzo }, closes.closedAt);
   const names = await namesP;   // item 38: the studio's own stage names
   if (names) sum.by_stage = sum.by_stage.map((s) => ({ ...s, label: names[s.stage] || s.label }));
   // item 69: "Expected" = each open deal's value times its stage's percent
@@ -1226,7 +1231,8 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   sum.by_stage = sum.by_stage.map((s) => ({ ...s, chance: chances[s.stage] ?? null, expected_cents: ex.by_stage[s.stage] ?? 0 }));
   // sales item 94: the month's goal against won this month and what open deals should still bring
   const goal = goalProgress(normalizeGoalAi(await goalP).goal_cents, sum.won_month.value_cents, ex.value_cents);
-  return json({ data: { ...sum, ar, expected: { value_cents: ex.value_cents }, goal, money_in: await moneyInP }, truncated: deals.length >= CAP }, 200, cors);
+  const wins = closes.partial ? { won_month: null, goal: null } : { goal, won_months: wonByMonth(deals, at, tzo, closes.closedAt), recent_wins: recentWins(deals, Date.parse(at), 90, 6, closes.closedAt) };
+  return json({ data: { ...sum, ar, expected: { value_cents: ex.value_cents }, ...wins, money_in: await moneyInP }, truncated: deals.length >= CAP }, 200, cors);
 }
 
 // ═══ RECEIVABLES — the "who owes me money" list behind the AR strip ═══

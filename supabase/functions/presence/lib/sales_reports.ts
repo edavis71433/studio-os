@@ -8,7 +8,7 @@
 // own day, the way the Invoices page and the bookkeeper file do).
 import { foundViaLabel } from './found_via.ts';
 import { monthIn } from './studio_clock.ts';
-import { isWonDeal } from './deal_closes.ts';
+import { closedOn, isWonDeal } from './deal_closes.ts';
 
 const DAY = 86400000;
 const n = (v: unknown) => Number(v) || 0;
@@ -118,7 +118,7 @@ function groupBy<T>(list: T[], key: (x: T) => string, value: (x: T) => number, c
 export function wonAndLost(deals: Array<Record<string, unknown>>, nowIso: string, windowDays = 365, closedAt: Record<string, string> = {}) {
   const since = Date.parse(nowIso) - windowDays * DAY;
   const isWon = isWonDeal;   // sales item 360: the one rule
-  const closeTime = (d: Record<string, unknown>) => Date.parse(String(closedAt[String(d.id)] || (isWon(d) && d.converted_at) || d.updated_at || ''));
+  const closeTime = (d: Record<string, unknown>) => Date.parse(closedOn(d, closedAt));
   const inWindow = (d: Record<string, unknown>) => { const t = closeTime(d); return Number.isFinite(t) && t >= since; };
   const won = (deals || []).filter((d) => d && isWon(d) && inWindow(d));
   const lost = (deals || []).filter((d) => d && !isWon(d) && d.stage === 'lost' && inWindow(d));

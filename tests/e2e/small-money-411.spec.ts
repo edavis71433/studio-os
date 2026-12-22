@@ -47,4 +47,12 @@ test.describe('Small money faults (sales 346, 360)', () => {
     await page.goto('/agency.html');
     await expect(page.locator('#stat-won .ss')).toHaveText('2 deals · plans count a full year');
   });
+
+  test('when the days deals were won can’t be read, Home and Pipeline say so, never “none yet”', async ({ page }) => {
+    await installApp(page, { role: 'staff', api: { '/sales/summary': { data: { ...SUMMARY.data, won_month: null } }, '/sales/deals': { data: [] } } });
+    await page.goto('/agency.html');
+    await expect(page.locator('#stat-won')).toContainText('We couldn’t count it just now');
+    await page.goto('/pipeline.html');
+    await expect(page.locator('.st', { hasText: 'Won this month' })).toContainText('couldn’t be counted just now');
+  });
 });
