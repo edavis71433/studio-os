@@ -208,7 +208,7 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   for (const [what, lines] of [['one plain amount', null], ['two lines', whole]]) {
     let g = await within(lines);
     ok(`428: ${what}, undone as the late fee runs: the payment comes off, $1,000 is owed, and the fee waits`, g.done && g.status === 200 && g.amount === 100000 && g.owed === 0 && g.fee === 0 && JSON.stringify(g.lines) === JSON.stringify(lines), JSON.stringify(g));
-    await quiet(() => LC.runInvoiceReminders(20, NOW + 3_600_000));
+    await quiet(() => LC.runInvoiceReminders(20, Date.now() + 3_600_000));   // an hour after the undo, in the evening run too
     ok('428: …the next run adds it, and the lines add up to all of it', inv().late_fee_cents === 2500 && inv().amount_cents === 102500 && total() === 102500, JSON.stringify(inv().lines));
     g = await within(lines, 'just before');
     ok(`428: ${what}, the fee just before the payment goes: the undo is refused, and the lines still count what was paid`, g.done && g.status === 409 && g.amount === 92500 && g.owed === 10000 && total() === 102500, JSON.stringify(g));
