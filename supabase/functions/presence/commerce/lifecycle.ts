@@ -2114,10 +2114,11 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // Studio audit (Oct 2026) change 8. An approval put to the client with a
 // due_date (migration 0135) gets a calm email the DAY BEFORE and then DAILY
 // once overdue, never twice in one UTC day — the gate is the row's own
-// last_reminded_at, stamped BEFORE the send with the previous value in the
-// WHERE, so two ticks racing the same approval cannot both send (one PATCH
-// matches, the other finds nothing). A send that fails after the stamp costs
-// one day, never a duplicate. The studio gets ONE dismissible notice per
+// last_reminded_at. Builder item 697 (F261): it was stamped before the send, so
+// one that failed was lost. A run takes the row first, with the previous value in
+// the WHERE, so two ticks racing the same approval cannot both send, and stamps it
+// once the email went; one that didn't go is tried again within the hour, never
+// twice (lib/reminder_once.ts). The studio gets ONE dismissible notice per
 // approval the first time it goes overdue (kind approval_overdue, period
 // approval:<project>:<approval> — the bell deep-links the project). Approvals
 // without a due date are never reminded; internal (client_visible=false) ones
@@ -2131,7 +2132,7 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // more than `limit` approvals were overdue the oldest `limit` — all stamped by
 // the day's first tick — filled the window on every later tick and the rest
 // were never reached. The pure rule still re-checks each row (defence in depth).
-export async function runApprovalReminders(limit = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number }> {
+export async function runApprovalReminders(limit = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const tomorrow = new Date(Date.parse(nowIso) + 86_400_000).toISOString().slice(0, 10);
   const todayStart = `${nowIso.slice(0, 10)}T00:00:00Z`;
@@ -2141,23 +2142,30 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
   const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
-  let reminded = 0, overdue_notices = 0, skipped_no_email = 0;
-  const due = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>;
+  let reminded = 0, overdue_notices = 0, skipped_no_email = 0, failures = 0;
+  const { holdStamp, readMarks, settle, swapMark } = await import('../lib/reminder_once.ts');   // item 697
+  const due = readMarks((Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>, Date.parse(nowIso));
   // L04 #1, L03 #5: each studio's own day and morning, not London's
   const zones = await studioZones(due.map((a) => String(a.site_id)));
   for (const a of due) {
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
     if (!kind || !a.project_id) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
-    const prev = a.last_reminded_at ? `eq.${encodeURIComponent(a.last_reminded_at)}` : 'is.null';
-    const claim = await svc(`presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}&status=eq.pending&last_reminded_at=${prev}&select=id`,
-      { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ last_reminded_at: nowIso }) });
-    if (!claim.ok || !(Array.isArray(claim.json) && claim.json[0])) continue;   // another tick got it, or it was just decided
+    // (item 697: with a hold, not the stamp; one an earlier run never finished is tried again as it was)
+    const path = `presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}`;
+    const again = a.from !== null, at = a.from ?? Date.parse(nowIso), hold = again ? String(a.was) : holdStamp(at);
+    if (!again) {
+      const got = await swapMark(`${path}&status=eq.pending`, a.was, hold);
+      if (got === 'failed') failures++;
+      if (got !== 'done') continue;   // another tick got it, or it was just decided
+    }
     // sales item 92: the studio asks by name
     const studioName = await loadEmailBrand(a.site_id).then((b) => (b.name === 'Studio OS' ? '' : b.name)).catch(() => '');
     const copy = approvalReminderCopy(a.title || '', a.due_date, kind, studioName);
-    const sent = await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html);
-    if (sent) reminded++; else skipped_no_email++;
+    const once: import('../lib/reminder_once.ts').Once = { key: `remind-${a.id}-${at}`, again };
+    await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html, { once });
+    failures += (await settle([{ path, hold, was: again ? null : a.was }], once, nowIso)).failures;
+    if (once.came === 'sent') reminded++; else if (once.came === 'nobody') skipped_no_email++;
     if (kind === 'overdue') {
       // the studio hears once per approval — send-once via the notices unique key
       const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
@@ -2167,8 +2175,9 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
       const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(a.project_id, a.id), headline: n.headline, body: n.body });
       if (fresh) overdue_notices++;
     }
+    if (once.came === 'unsure') break;   // the sending service isn't answering: the rest wait for the next run
   }
-  return { reminded, overdue_notices, skipped_no_email };
+  return { reminded, overdue_notices, skipped_no_email, failures };
 }
 
 // ── UNSIGNED-DOC REMINDERS: one fresh link to the CLIENT per sent doc ─────────
