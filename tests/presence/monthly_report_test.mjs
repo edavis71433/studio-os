@@ -33,22 +33,23 @@ ok('January looks back to December of the year before', lastMonth('2027-01-01T00
 // due
 const on = normalizeReportSetting({ enabled: true });
 // item 266 (full review of Nov 22): the 4th to 6th, once Google's month is in
-ok('not due on the 1st to 3rd any more (Google’s month isn’t in)', !reportDueNow(on, '2026-11-01T06:00:00.000Z') && !reportDueNow(on, '2026-11-03T23:00:00.000Z'));
-ok(`due from the ${REPORT_SEND_FROM}th when nothing was sent`, reportDueNow(on, `2026-11-0${REPORT_SEND_FROM}T06:00:00.000Z`));
+ok('not due on the 1st to 3rd any more (Google’s month isn’t in)', !reportDueNow(on, '2026-11-01T12:00:00.000Z') && !reportDueNow(on, '2026-11-03T23:00:00.000Z'));
+// builder item 751 (F273): from nine in the morning. It was due from midnight, so it reached people in the night
+ok(`due from the ${REPORT_SEND_FROM}th at nine in the morning when nothing was sent, never in the night`, reportDueNow(on, `2026-11-0${REPORT_SEND_FROM}T09:00:00.000Z`) && !reportDueNow(on, `2026-11-0${REPORT_SEND_FROM}T00:01:00.000Z`) && !reportDueNow(on, `2026-11-0${REPORT_SEND_FROM}T08:59:00.000Z`));
 ok(`due up to the ${REPORT_SEND_TO}th`, reportDueNow(on, `2026-11-0${REPORT_SEND_TO}T23:00:00.000Z`));
-ok('not due later in the month', !reportDueNow(on, `2026-11-0${REPORT_SEND_TO + 1}T00:00:00.000Z`) && !reportDueNow(on, '2026-11-20T00:00:00.000Z'));
-ok('not due when last month was already sent', !reportDueNow({ ...on, last_month: '2026-10' }, '2026-11-05T00:00:00.000Z'));
-ok('due again the next month', reportDueNow({ ...on, last_month: '2026-10' }, '2026-12-05T00:00:00.000Z'));
-ok('never due while off', !reportDueNow(normalizeReportSetting({ enabled: false }), '2026-11-01T00:00:00.000Z'));
+ok('not due later in the month', !reportDueNow(on, `2026-11-0${REPORT_SEND_TO + 1}T12:00:00.000Z`) && !reportDueNow(on, '2026-11-20T12:00:00.000Z'));
+ok('not due when last month was already sent', !reportDueNow({ ...on, last_month: '2026-10' }, '2026-11-05T12:00:00.000Z'));
+ok('due again the next month', reportDueNow({ ...on, last_month: '2026-10' }, '2026-12-05T12:00:00.000Z'));
+ok('never due while off', !reportDueNow(normalizeReportSetting({ enabled: false }), '2026-11-04T12:00:00.000Z'));
 
 // switching on (Nov 10 review, finding 4): the first report is next month's, as the card says
 {
   const off = normalizeReportSetting({ enabled: false });
   const onDec2 = applyReportChange(off, { enabled: true }, 'eric@example.com', '2026-12-02T10:00:00.000Z');
   ok('switched on during the send days, last month counts as handled', onDec2.enabled && onDec2.last_month === '2026-11' && !reportDueNow(onDec2, '2026-12-05T11:00:00.000Z'));
-  ok('…and the report goes out the next month', reportDueNow(onDec2, '2027-01-05T06:00:00.000Z'));
+  ok('…and the report goes out the next month', reportDueNow(onDec2, '2027-01-05T12:00:00.000Z'));
   const onMid = applyReportChange(off, { enabled: true }, null, '2026-11-10T10:00:00.000Z');
-  ok('switched on mid-month, the first report is the one for this month', onMid.last_month === '2026-10' && reportDueNow(onMid, '2026-12-05T06:00:00.000Z'));
+  ok('switched on mid-month, the first report is the one for this month', onMid.last_month === '2026-10' && reportDueNow(onMid, '2026-12-05T12:00:00.000Z'));
   const sentAlready = applyReportChange(normalizeReportSetting({ enabled: false, last_month: '2026-11' }), { enabled: true }, null, '2026-12-02T10:00:00.000Z');
   ok('switching on never moves the mark backwards', sentAlready.last_month === '2026-11');
   const noteOnly = applyReportChange(normalizeReportSetting({ enabled: true, last_month: '2026-09' }), { note: 'Hi' }, null, '2026-11-02T10:00:00.000Z');
@@ -134,13 +135,19 @@ ok('switching on for a client who can’t be emailed is refused with the reason'
   const inOct = foldReport({ month: octLA.month, label: octLA.label, startMs: Date.parse(octLA.startIso), endMs: Date.parse(octLA.endIso), visits: [visitAt6pm], enquiries: 0, publishes: [], address: '', visitsCap: 5000, timeZone: LA });
   const novFold = foldReport({ month: novLA.month, label: novLA.label, startMs: Date.parse(novLA.startIso), endMs: Date.parse(novLA.endIso), visits: [visitAt6pm], enquiries: 0, publishes: [], address: '', visitsCap: 5000, timeZone: LA });
   ok('D7: a visit at 6pm Pacific on October 31 counts in October’s report, not November’s', inOct.pageviews === 1 && novFold.pageviews === 0);
+  // builder item 955 (F512): the clocks go back in November, so it is 30 days and an hour long, and its first hour was in no report
+  const firstHour = [['2026-11-01T07:00:00.000Z', 'pageview', 'a'], ['2026-11-01T07:30:00.000Z', 'pageview', 'b'], ['2026-11-01T07:45:00.000Z', 'phone', 'b'], ['2026-11-15T20:00:00.000Z', 'pageview', 'c']].map(([ts, kind, visitor_hash]) => ({ ts, kind, path: '/', visitor_hash }));
+  const novFirst = foldReport({ month: novLA.month, label: novLA.label, startMs: Date.parse(novLA.startIso), endMs: Date.parse(novLA.endIso), visits: firstHour, enquiries: 0, publishes: [], address: '', visitsCap: 5000, timeZone: LA });
+  ok('F512: what came in the first hour of November is in November’s report', novFirst.visitors === 3 && novFirst.pageviews === 3 && novFirst.contacts.calls === 1 && novFirst.topPages[0].views === 3, JSON.stringify(novFirst));
+  const marLA = lastMonth('2027-04-02T12:00:00.000Z', LA), marFold = foldReport({ month: marLA.month, label: marLA.label, startMs: Date.parse(marLA.startIso), endMs: Date.parse(marLA.endIso), visits: ['2027-03-01T07:59:00.000Z', '2027-03-01T08:00:00.000Z', '2027-04-01T06:59:00.000Z', '2027-04-01T07:00:00.000Z'].map((ts, i) => ({ ts, kind: 'pageview', path: '/', visitor_hash: `m${i}` })), enquiries: 0, publishes: [], address: '', visitsCap: 5000, timeZone: LA });
+  ok('F512: March, an hour short, has its own first and last minute and no other month’s', marFold.pageviews === 2, JSON.stringify([marLA, marFold.pageviews]));
   const due = normalizeReportSetting({ enabled: true, last_month: '2026-09' });
-  ok('D7: due once the 4th starts on the site’s clock, not London’s', !reportDueNow(due, '2026-11-04T06:00:00.000Z', LA) && reportDueNow(due, '2026-11-04T08:00:00.000Z', LA));
-  ok('D7: Auckland’s 4th comes while London is still on the 3rd', reportDueNow(due, '2026-11-03T12:00:00.000Z', 'Pacific/Auckland') && !reportDueNow(due, '2026-11-03T12:00:00.000Z'));
-  ok('D7: due up to the 6th there, even when London is on the 7th', reportDueNow(due, '2026-11-07T06:00:00.000Z', LA) && !reportDueNow(due, '2026-11-07T09:00:00.000Z', LA));
+  ok('D7: due on the 4th from nine in the morning on the site’s clock, not London’s', !reportDueNow(due, '2026-11-04T10:00:00.000Z', LA) && !reportDueNow(due, '2026-11-04T16:59:00.000Z', LA) && reportDueNow(due, '2026-11-04T17:00:00.000Z', LA));
+  ok('D7: Auckland’s 4th comes while London is still on the 3rd', reportDueNow(due, '2026-11-03T20:00:00.000Z', 'Pacific/Auckland') && !reportDueNow(due, '2026-11-03T20:00:00.000Z'));
+  ok('D7: due up to the 6th there, even when London is on the 7th', reportDueNow(due, '2026-11-07T06:00:00.000Z', LA) && !reportDueNow(due, '2026-11-07T18:00:00.000Z', LA));
   // switched on at 6pm on October 31 in Los Angeles: September is the month handled, so October's report goes out
   const on = applyReportChange(normalizeReportSetting({ enabled: false }), { enabled: true }, null, oct31, LA);
-  ok('D7: switched on late on the 31st there, the month that just ended there still gets its report', on.last_month === '2026-09' && reportDueNow(on, '2026-11-05T12:00:00.000Z', LA));
+  ok('D7: switched on late on the 31st there, the month that just ended there still gets its report', on.last_month === '2026-09' && reportDueNow(on, '2026-11-05T18:00:00.000Z', LA));
   ok('D7: (with London’s clock the same press skipped October)', applyReportChange(normalizeReportSetting({ enabled: false }), { enabled: true }, null, oct31).last_month === '2026-10');
   // a publish at 7pm Pacific on October 20 is October 21 in London
   const pub = foldReport({ month: octLA.month, label: octLA.label, startMs: Date.parse(octLA.startIso), endMs: Date.parse(octLA.endIso), visits: [], enquiries: 0, publishes: [{ created_at: '2026-10-21T02:00:00.000Z' }], address: '', visitsCap: 5000, timeZone: LA });
