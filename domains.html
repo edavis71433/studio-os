@@ -260,7 +260,7 @@ function renewsSwitch(d){
 async function saveRenews(sel){
   const id=sel.getAttribute('data-renews');const v=sel.value;const i=DOMAINS.findIndex(x=>x.site_id===id);const before=i>=0?DOMAINS[i].renews||'unknown':'unknown';
   sel.disabled=true;
-  let r;try{r=await apiSend('PUT','/agency/domains/'+encodeURIComponent(id)+'/notes',{renews:v,renews_confirmed_at:v==='unknown'?null:new Date().toISOString().slice(0,10)});}catch(_){r={ok:false,body:{}};}
+  let r;try{r=await apiSend('PUT','/agency/domains/'+encodeURIComponent(id)+'/notes',{renews:v,renews_confirmed_at:v==='unknown'?null:ddsDate.ymd()});}catch(_){r={ok:false,body:{}};}
   sel.disabled=false;
   if(!r.ok||!r.body||!r.body.data){sel.value=before;toast((r.body&&r.body.message)||'That didn’t save.',true);return;}
   if(i>=0)DOMAINS[i]={...DOMAINS[i],renews:r.body.data.renews,renews_confirmed_at:r.body.data.renews_confirmed_at};
@@ -300,7 +300,7 @@ function chipsHtml(){
 // item 162: the list as a spreadsheet (what's on screen, in its order)
 function downloadCsv(){
   const q=(v)=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const rows=[['Domain','Site','Status','Provider','DNS at','Expires','Renews by itself','Lock','Padlock until','Last checked']].concat(ordered().map(d=>[d.domain,d.name,d.status_words,d.provider,d.dns_host||'',endDay(d)?String(endDay(d)).slice(0,10):'',d.renews==='yes'?'yes':d.renews==='no'?'no':'',d.lock===true?'on':d.lock===false?'off':'',d.padlock_until?String(d.padlock_until).slice(0,10):'',d.checked_at?String(d.checked_at).slice(0,10):'']));
+  const rows=[['Domain','Site','Status','Provider','DNS at','Expires','Renews by itself','Lock','Padlock until','Last checked']].concat(ordered().map(d=>[d.domain,d.name,d.status_words,d.provider,d.dns_host||'',endDay(d)?String(endDay(d)).slice(0,10):'',d.renews==='yes'?'yes':d.renews==='no'?'no':'',d.lock===true?'on':d.lock===false?'off':'',d.padlock_until?ddsDate.ymd(d.padlock_until):'',d.checked_at?ddsDate.ymd(d.checked_at):'']));
   const blob=new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='domains.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
 }

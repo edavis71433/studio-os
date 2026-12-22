@@ -127,7 +127,7 @@ function rowsOf(d){
   // builder item 241: a customer, and what happened to their website when they went
   for(const x of d.customers||[]){const n=peopleOf(d,x);out.push({kind:'customer',id:x.id,title:x.name+(n?` and their ${n} ${n===1?'person':'people'}`:''),name:x.name,sub:['Customer',x.email,x.site_went?'their website went to the Trash':x.site_kept?'their website stayed on Sites':''].filter(Boolean).join(' · '),at:x.deleted_at,home:'Customers',open:'/crm.html?client_id='+encodeURIComponent(x.id),site_went:!!x.site_went});}
   // builder item 546: an enquiry deleted from the Inbox, with the files that came with it
-  for(const x of d.enquiries||[])out.push({kind:'enquiry',id:x.id,title:x.name||x.email||'An enquiry',sub:['Enquiry',x.email&&x.name?x.email:'',x.created_at?'sent '+niceDay(String(x.created_at).slice(0,10)):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'the Inbox',open:'/inbox.html#enquiries'});
+  for(const x of d.enquiries||[])out.push({kind:'enquiry',id:x.id,title:x.name||x.email||'An enquiry',sub:['Enquiry',x.email&&x.name?x.email:'',x.created_at?'sent '+ddsDate.short(x.created_at):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'the Inbox',open:'/inbox.html#enquiries'});
   for(const x of d.deals||[])out.push({kind:'deal',id:x.id,title:x.title,sub:['Deal',x.stage_label,money(x.value_cents),x.person].filter(Boolean).join(' · '),at:x.deleted_at,home:'Pipeline',open:'/pipeline.html?deal='+encodeURIComponent(x.id)});
   for(const x of (d.contacts||[]).filter(c=>!taken(c)))out.push({kind:'contact',id:x.id,title:x.name,sub:['Contact',x.company,x.email].filter(Boolean).join(' · '),at:x.deleted_at,home:'Contacts',open:'/crm.html?contact='+encodeURIComponent(x.id)});
   // sales item 271: someone set aside by a merge; Restore undoes the merge, so what moved goes back with them
@@ -139,7 +139,7 @@ function rowsOf(d){
   // sales item 186: a call, email, meeting or note you removed goes back on its timeline
   for(const x of d.logs||[]){
     const what=LOG_WORD[x.kind]||'Note',body=String(x.body||'').trim();
-    out.push({kind:'log',id:x.id,title:body?(body.length>80?body.slice(0,80)+'…':body):what,sub:[what,x.for_name?'with '+x.for_name:'',x.at?'from '+niceDay(String(x.at).slice(0,10)):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'its timeline',open:x.href||'/recently-deleted.html'});
+    out.push({kind:'log',id:x.id,title:body?(body.length>80?body.slice(0,80)+'…':body):what,sub:[what,x.for_name?'with '+x.for_name:'',x.at?'from '+ddsDate.short(x.at):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'its timeline',open:x.href||'/recently-deleted.html'});
   }
   return out.sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
 }

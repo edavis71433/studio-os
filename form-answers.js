@@ -25,7 +25,7 @@
   }
   function fileName(title) {
     const slug = String(title || 'form').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'form';
-    return `${slug}-answers-${new Date().toISOString().slice(0, 10)}.csv`;
+    return `${slug}-answers-${window.ddsDate.ymd()}.csv`;
   }
   function seenLine(l) {
     if (!l) return '';

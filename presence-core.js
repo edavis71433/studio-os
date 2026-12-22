@@ -4866,7 +4866,7 @@ function renderReviews(wrap, data) {
       const row = el("label"); row.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:6px;font-size:13.5px;cursor:pointer";
       const cb = el("input"); cb.type = "checkbox"; cb.value = p.contact_id; boxes.push(cb);
       const who = el("span", null, p.name || p.email); who.style.fontWeight = "600";
-      const what = el("span", "hint", (p.purpose === "deposit" ? "Deposit" : "Paid") + (p.title ? " — " + p.title : "") + (p.paid_at ? " · " + bkWhenLabel(String(p.paid_at).slice(0, 10)) : ""));
+      const what = el("span", "hint", (p.purpose === "deposit" ? "Deposit" : "Paid") + (p.title ? " — " + p.title : "") + (p.paid_at ? " · " + bkWhenLabel(ddsDate.ymd(p.paid_at)) : ""));
       what.style.cssText = "font-size:12.5px";
       row.append(cb, who, what); cp.appendChild(row);
     });
@@ -4941,7 +4941,7 @@ function renderReviews(wrap, data) {
 let RV_GOOGLE = null;
 function rvGoogleList(host) {
   if (!RV_GOOGLE) RV_GOOGLE = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=1";
+    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=2";
     sc.onload = () => res(); sc.onerror = () => { RV_GOOGLE = null; sc.remove(); rej(new Error("not loaded")); };
     document.head.appendChild(sc);
   });
@@ -4953,7 +4953,7 @@ function rvRow(r) {
   head.appendChild(rvStars(r.rating));
   const who = el("span", null, r.reviewer_name || "A customer"); who.style.cssText = "font-weight:600";
   head.appendChild(who);
-  if (r.created_at) { const d = el("span", "hint", bkWhenLabel(String(r.created_at).slice(0, 10))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
+  if (r.created_at) { const d = el("span", "hint", bkWhenLabel(ddsDate.ymd(r.created_at))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
   row.appendChild(head);
   if (r.body) { const q = el("p", null, "“" + r.body + "”"); q.style.cssText = "margin:8px 0 0;color:var(--ink,#3d3646);font-size:14px;line-height:1.5"; row.appendChild(q); }
   if (r.owner_reply) { const rp = el("p", null, "You replied: " + r.owner_reply); rp.style.cssText = "margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--plum,#5b3fa0);color:var(--soft,#6b6478);font-size:13px;background:var(--bg,#faf9fc)"; row.appendChild(rp); }
@@ -6666,7 +6666,7 @@ async function hmPdf(btn) {
     if (!r.ok) throw new Error("bad");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
-    a.download = (/filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "") || [])[1] || ("website-health-" + new Date().toISOString().slice(0, 10) + ".pdf");
+    a.download = (/filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "") || [])[1] || ("website-health-" + ddsDate.ymd() + ".pdf");
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   } catch (_) { toast("The PDF didn’t come through. Try again in a moment.", true); }
@@ -11241,7 +11241,7 @@ function renderRankGrid() {
   // a bar a month: that month's monthly scan, the same day each month; a month with only Scan now uses its newest
   const months = [];
   mine.forEach((h) => {
-    const m = String(h.scanned_at).slice(0, 7), at = months.find((x) => x.month === m);
+    const m = (h.kind === "monthly" ? String(h.scanned_at) : ddsDate.ymd(h.scanned_at)).slice(0, 7), at = months.find((x) => x.month === m);   // builder item 735
     if (!at) months.push({ month: m, top3: h.top3, kind: h.kind });
     else if (at.kind !== "monthly" && h.kind === "monthly") { at.top3 = h.top3; at.kind = "monthly"; }
   });
@@ -11326,7 +11326,7 @@ function rgOpenHistory() {
     RG_SHOW = latest && latest.id === h.id ? null : { ...h, spacing: h.spacing || g.spacing, read: h.ranks.filter((v) => v != null).length, out: h.ranks.filter((v) => v === 0).length, change: null };
     d.close(); renderRankGrid();
   }));
-  const month = new Date().toISOString().slice(0, 7), mine = rows.filter((h) => String(h.scanned_at).slice(0, 7) === month);
+  const month = ddsDate.ymd().slice(0, 7), mine = rows.filter((h) => ddsDate.ymd(h.scanned_at).slice(0, 7) === month);
   d.body.appendChild(el("p", "hint", `This month: ${mine.length} scan${mine.length === 1 ? "" : "s"}, ${rgCost(mine.reduce((a, h) => a + (h.cost_usd || 0), 0))} at Google’s prices. Pick a date to show that scan on the card.`));
 }
 function rgBizBox(host, g, onChange) {

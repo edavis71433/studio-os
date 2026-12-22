@@ -4184,7 +4184,7 @@ function mountFormsCard() {
 let FORM_ANSWERS = null;
 function openFormAnswers(form, btn) {
   if (!FORM_ANSWERS) FORM_ANSWERS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/form-answers.js?v=1";
+    const s = document.createElement("script"); s.src = "/form-answers.js?v=2";
     s.onload = () => window.DDSFormAnswers ? res(window.DDSFormAnswers) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

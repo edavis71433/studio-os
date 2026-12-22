@@ -357,7 +357,7 @@ function roomHtml(){
   const pct=r.limit?Math.min(100,Math.round(r.used/r.limit*100)):100;
   const tone=r.full?' full':r.near?' near':'';
   const said=r.full?`Your plan is full: adding a site stops until one goes to the Trash${L.can_change?' or the limit is raised':''}.`:(r.near_words||'');
-  const setDay=L.set&&L.set.at?new Date(L.set.at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'';
+  const setDay=L.set&&L.set.at?new Date(L.set.at).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
   const set=L.set&&typeof L.set.to==='number'&&typeof L.set.from==='number'?`Changed from ${L.set.from} to ${L.set.to}${setDay?' on '+setDay:''}.`:'';
   const counts=r.archived?`${plural(r.archived,'archived site')} ${r.archived===1?'counts':'count'} too; sites in the Trash don’t.`:'Archived sites count; sites in the Trash don’t.';
   const form=L.can_change?`<form class="rlim" id="limitForm" novalidate><label for="limitIn">Site limit</label><input id="limitIn" type="number" inputmode="numeric" min="${esc(Math.max(Number(L.min)||1,r.used))}" max="${esc(Number(L.max)||1000)}" step="1" value="${esc(r.limit)}" aria-describedby="limitMsg"><button type="submit" class="btn">Save</button><span id="limitMsg" class="rmsg" role="status" aria-live="polite"></span></form>`:'';

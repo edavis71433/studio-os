@@ -2652,6 +2652,9 @@ function approvalForFile(approvals,fid){return (approvals||[]).find(a=>a&&a.subj
 // the studio's reminder sweep (lib/approvals.ts approvalReminderDue: whole days
 // to the due date < 0), in the client's LOCAL calendar like the invoice chips.
 function approvalOverdue(a){if(!a||a.status!=='pending')return false;const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(a.due_date||''));return !!m&&m[0]<portalTodayYmd();}
+// A to-do of theirs goes by the same calendar (builder item 735): the server's word for it is the studio's day, and it was
+// London's before that, so a to-do due today read "Overdue" from late afternoon.
+function todoLate(t){const d=invYmd(t&&t.due_date);return !!d&&t.status!=='done'&&d<portalTodayYmd();}
 // "answer by Oct 24, 2026" while there is time; "was due Oct 24, 2026" once it has passed
 function approvalDueText(a){if(!a||a.status!=='pending'||!a.due_date)return'';return (approvalOverdue(a)?'was due ':'answer by ')+niceDay(a.due_date);}
 function fileRowHtml(f,ap){
@@ -4401,7 +4404,7 @@ async function openTodo(pid,tid,from){
     return;
   }
   // the draft's to-do before there's a draft, and every other to-do: its own words, and Mark done when it's yours to tick
-  const due=t.due_date?`<p class="apdue${t.derived&&t.derived.overdue?' late':''}" style="margin-top:14px">${t.derived&&t.derived.overdue?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
+  const due=t.due_date?`<p class="apdue${todoLate(t)?' late':''}" style="margin-top:14px">${todoLate(t)?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
   let body='';
   if(k==='review'){
     const other=(data.approvals||[]).some(a=>a&&a.status==='pending');
@@ -4516,7 +4519,7 @@ async function openProject(id,focusSection){
   // your tasks
   // A to-do the studio settles gets NO Mark done button — and says so, so the
   // card reads as "we're watching for it", never as a broken/inert control.
-  if(acts.length){html+=`<section id="sec-todos"><h2>Your to-dos</h2>`;for(const t of acts){const done=t.status==='done';const mine=clientMayTick(t);html+=`<div class="card"><h3>${esc(t.title)}</h3><p>${done?'✓ Done':(t.derived&&t.derived.overdue?'Overdue · ':'')+esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>${done?'':(mine?`<div class="row"><button class="approve" data-taskdone="${esc(t.id)}">Mark done</button></div>`:todoAskHtml(t,data,aps))}</div>`;}html+=`</section>`;}
+  if(acts.length){html+=`<section id="sec-todos"><h2>Your to-dos</h2>`;for(const t of acts){const done=t.status==='done';const mine=clientMayTick(t);html+=`<div class="card"><h3>${esc(t.title)}</h3><p>${done?'✓ Done':(todoLate(t)?'Overdue · ':'')+esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>${done?'':(mine?`<div class="row"><button class="approve" data-taskdone="${esc(t.id)}">Mark done</button></div>`:todoAskHtml(t,data,aps))}</div>`;}html+=`</section>`;}
   // files — the Files tab's exact list anatomy (fileRowHtml .frow rows with
   // You-shared chips and honest meta — never the raw server note as body copy),
   // then the slice-12 share card preselected to THIS project (preflight,

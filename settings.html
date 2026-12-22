@@ -1088,7 +1088,7 @@ async function downloadMyData() {
     const r = await ddsApi.raw('/sales/export', { scope: SCOPE });
     if (!r.ok) { const j = await r.json().catch(() => null); toast(nice(j, 'The download didn’t start — try again in a moment.'), true); return; }
     const url = URL.createObjectURL(await r.blob());
-    const a = document.createElement('a'); a.href = url; a.download = 'studio-data-' + new Date().toISOString().slice(0, 10) + '.zip';
+    const a = document.createElement('a'); a.href = url; a.download = 'studio-data-' + ddsDate.ymd() + '.zip';
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 10000);
     toast('Downloaded — the zip is in your Downloads folder.');
   } catch (_) { toast('The download didn’t start — try again in a moment.', true); }
