@@ -299,7 +299,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
   });
 
   // the shared AI control is 44px where a finger presses it
-  test('taps are 44px and on screen', async ({ page }) => {
+  test('taps are 44px and on screen', { tag: '@touch' }, async ({ page }) => {
     const { dlg, card } = await open(page);
     await btn(card('Ana Ruiz'), 'Edit').click();
     await dlg.getByText('2 left out today, and why').click();

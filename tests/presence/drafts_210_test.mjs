@@ -519,8 +519,11 @@ start({ presence_proposals: [proposal(PB, DB, { first_viewed_at: null, title: ''
 }
 start({ presence_invoices: [invoice(IA, DA, { amount_cents: 45000 }), invoice(uuid('8'), DA, { payment_for: IA, status: 'paid', paid_at: day(-10), amount_cents: 20000, number: 43 })] });
 ok('E11 part of it paid: what is left, said as what is left', /There’s \$450\.00 left to pay on your invoice #0042/.test(of(await list(), 'invoice')?.body || ''));
+// The evening run (scripts/evening-suites.txt) moves every moment here on to the evening by itself, so it leaves out the
+// two checks that hold a moment of their own: this one, and G1's saved answers
+const EVENING = Deno.env.get('PINNED_AT') === 'evening';
 start({}, '2026-11-21T06:30:00Z');   // 10:30 pm on Friday in Burbank: already Saturday in London
-{
+if (!EVENING) {
   const r = await list();
   ok('E12 late in the evening it is still the studio’s day: twelve days late, not thirteen', /12 days ago/.test(of(r, 'invoice')?.why || '') && /in 5 days/.test(of(r, 'proposal')?.why || ''), JSON.stringify([of(r, 'invoice')?.why, of(r, 'proposal')?.why]));
 }
@@ -692,7 +695,7 @@ start();
   start(); out.designer = asSent(await list(who('designer')));
   const text = JSON.stringify(out, null, 1) + '\n', file = new URL('../e2e/helpers/drafts-210.json', import.meta.url);
   if (Deno.args.includes('--update')) await Deno.writeTextFile(file, text);
-  ok('G1 the browser tests’ answers are what this route says now (run this suite with --update and --allow-write after a change to its words)', (await Deno.readTextFile(file).catch(() => '')) === text);
+  if (!EVENING) ok('G1 the browser tests’ answers are what this route says now (run this suite with --update and --allow-write after a change to its words)', (await Deno.readTextFile(file).catch(() => '')) === text);
   ok('G2 …and they cover what the screen shows', out.list.body.data.drafts.length === 3 && out.list.body.data.left_out.length === 2 && out.list.body.data.left_out.filter((l) => l.key).length === 1
     && Object.values(out.sent).every((x) => x.status === 200) && Object.values(out.stopped).every((x) => x.body.error === 'stopped') && out.changed.body.draft && out.may_have_gone.body.error === 'may_have_gone' && out.not_sent.body.error === 'not_sent'
     && out.skip.body.data.until && out.some_failed.body.data.failed.length === 1 && out.list_failed.status === 502 && out.none.body.data.drafts.length === 0 && out.designer.status === 403 && out.home?.href === '/agency.html#drafts',
