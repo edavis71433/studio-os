@@ -1539,6 +1539,12 @@ function agreementKit(){
   KIT=new Promise((res)=>{const sc=document.createElement('script');sc.src='/agreement-kit.js';sc.onload=()=>res(!!window.agreementFromProposal);sc.onerror=()=>{KIT=null;res(false);};document.head.appendChild(sc);});
   return KIT;
 }
+// sales item 397: what sending this agreement does about its deposit, asked by every Send on this page
+async function depositAsked(conId){
+  if(!(DEAL.deposit_next&&DEAL.deposit_next.contract_id===conId))return true;
+  if(!(await agreementKit())){toast('We couldn’t check its deposit just now, so nothing was sent. Check your connection and try again.','err');return false;}
+  return askCorrectedDeposit(DEAL.deposit_next,conId);
+}
 async function checkAgreement(act,id,btn){
   const d=DEAL&&DEAL.deal; if(!d)return;
   const label=btn?btn.textContent:'';
@@ -1573,7 +1579,7 @@ function depositWords(o){
   const n=o.next;
   if(n&&n.contract_id===(o.draft?o.draft.id:'')){
     if(n.mint)return ' A deposit invoice for '+fmtC(n.amount_cents)+' goes with it.';
-    if(n.open)return ' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
+    if(n.open)return n.none?' It asks for no deposit, but the one already open, '+fmtC(n.open.amount_cents)+', stays open.':' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
     return '';
   }
   const once=o.agree?o.agree.total_cents:o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
@@ -2257,14 +2263,14 @@ function wireBilling(host,d){
   host.querySelectorAll('[data-send-con]').forEach(b=>b.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===b.getAttribute('data-send-con'));
     if(k&&k.status==='draft'&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!b.hasAttribute('data-resend')&&!(await askSend('agreement')))return;
+    if(!b.hasAttribute('data-resend')&&!((await depositAsked(b.getAttribute('data-send-con')))&&(await askSend('agreement'))))return;
     b.disabled=true;const r=await billingSend('/sales/contracts/'+b.getAttribute('data-send-con')+'/send',b.hasAttribute('data-resend')?'Signing link copied':'Agreement sent');if(r)reloadDeal();else b.disabled=false;}));
   // ONE LINK: both drafts in one go (POST /sales/deals/:id/send) — the same
   // blanks confirm the agreement's own Send runs, then one email, one page.
   const sb=host.querySelector('[data-send-both]'); if(sb)sb.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===sb.getAttribute('data-con'));
     if(k&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!(await askSend('both')))return;
+    if(!((await depositAsked(sb.getAttribute('data-con')))&&(await askSend('both'))))return;
     sb.disabled=true;const r=await billingSend('/sales/deals/'+d.id+'/send','Proposal and agreement sent',{proposal_id:sb.getAttribute('data-prop'),contract_id:sb.getAttribute('data-con')});if(r)reloadDeal();else sb.disabled=false;});
   const sm=host.querySelector('#sendMore'); if(sm){const menu=host.querySelector('#sendMoreMenu');
     sm.addEventListener('click',(e)=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;sm.setAttribute('aria-expanded',open?'true':'false');if(open){const f=menu.querySelector('button');if(f)f.focus();}});

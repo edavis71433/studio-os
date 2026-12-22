@@ -1827,9 +1827,11 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
       if (notJustNewest(c)) k.agrees = { ...agreementFigures(c), ...(late ? { billed_since: late } : {}) };
     }
     const anyVoided = conRows.some((k: any) => k.status === 'voided');
+    // sales item 397: and a first agreement beside an open deposit, which may be from an older price
+    const openDeposit = invoiceRows.some((i: any) => i.purpose === 'deposit' && i.status === 'open' && !i.processing_since);
     const deposit_next = draftCon
-      ? (draftCon.agrees && draftCon.agrees.count > 1) || openNow.length > 1 || anyVoided ? await depositNext(site, { ...draftCon, deal_id: id }, anyVoided) : null
-      : to_agree ? await depositNext(site, unwritten(id, to_agree.ids), anyVoided) : null;
+      ? (draftCon.agrees && draftCon.agrees.count > 1) || openNow.length > 1 || anyVoided || openDeposit ? await depositNext(site, { ...draftCon, deal_id: id }, anyVoided) : null
+      : to_agree || openDeposit ? await depositNext(site, unwritten(id, to_agree ? to_agree.ids : openNow.map((x: any) => String(x.id))), anyVoided) : null;
     // sales item 270: the studio's time zone, so an agreement drafted on the page is dated the studio's day, as the server dates one
     const studio_tz = await studioZone(site.id).catch(() => '');
     const last_contacted_at = lastContactedAt(eventRows);
@@ -3587,8 +3589,8 @@ export async function proposalSchedule(siteId: string, dealId: string, acceptedO
  *  mint: a deposit request of amount_cents is made with it ('fresh' when an earlier one was
  *  voided and this is the corrected agreement, or it covers work accepted since); open: the one already
  *  open goes with it as it is (`new_cents` is what this agreement's price would make; `fresh_after_void`:
- *  voiding the open one first would make that one, so the page may promise it). */
-export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; fresh_after_void?: true; warning?: string; deal?: any; unread?: true };
+ *  voiding the open one first would make that one, so the page may promise it; `none`: this agreement asks for none). */
+export type DepositPlan = { mint: boolean; amount_cents?: number; label?: string; fresh?: boolean; open?: { id: string; amount_cents: number } | null; new_cents?: number; fresh_after_void?: true; none?: true; warning?: string; deal?: any; unread?: true };
 export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = true): Promise<DepositPlan> {
   const dealId = contract?.deal_id;
   if (!dealId || !UUID_RE.test(String(dealId))) return { mint: false };
@@ -3597,8 +3599,13 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   // every part), whatever the agreement's words say
   const plan = await proposalSchedule(site.id, dealId, false, contract).catch(() => null);
   const first = plan ? signingPart(plan.parts, plan.total_cents) : null;
-  if (plan && !first) return { mint: false };
-  if (!first && !/deposit/i.test(String(contract.body || ''))) return { mint: false };   // the document made no deposit promise
+  // a read that failed is not "no deposit yet": it would have made a second one
+  const priorR = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status,amount_cents,processing_since,created_at&order=created_at.desc&limit=20`).catch(() => null);
+  if (!priorR?.ok) return { mint: false, unread: true };
+  const prior = rows(priorR), live = prior.find((i: any) => i.status !== 'void');
+  const open = live?.status === 'open' && !live.processing_since ? { id: String(live.id), amount_cents: Number(live.amount_cents) || 0 } : null;
+  // the parts, or the document's words, ask for nothing at signing; one already open is still asked for then (sales item 397)
+  if (plan ? !first : !/deposit/i.test(String(contract.body || ''))) return { mint: false, ...(open ? { open, none: true as const } : {}) };
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return { mint: false };
   // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
@@ -3617,7 +3624,6 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   // this send is the corrected agreement, and it gets a fresh deposit from the new price. So does
   // an agreement that covers work accepted after the last deposit was made (sales item 373): that
   // deposit never asked for it. One voided with neither stays the studio's own call.
-  const prior = rows(await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&purpose=eq.deposit&deleted_at=is.null&select=id,status,amount_cents,processing_since,created_at&order=created_at.desc&limit=20`));
   const freshOnce = async (): Promise<boolean> => {
     const back = await svc(`presence_contracts?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.voided&deleted_at=is.null${contract.id ? `&id=neq.${contract.id}` : ''}&select=id&limit=1`).catch(() => null);
     if (!back || !back.ok) return false;
@@ -3625,9 +3631,7 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
     const said = await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(accepted,sent)&deleted_at=is.null&select=id,status,line_items,created_at,decided_at&order=created_at.desc&limit=100`).catch(() => null);
     return !!said?.ok && coversWorkAfter(rows(said), contract, prior[0].created_at);
   };
-  const live = prior.find((i: any) => i.status !== 'void');
   if (live) {
-    const open = live.status === 'open' ? { id: String(live.id), amount_cents: Number(live.amount_cents) || 0 } : null;
     return { mint: false, open, new_cents: deposit_cents, ...(open && allowFresh && open.amount_cents !== deposit_cents && await freshOnce() ? { fresh_after_void: true as const } : {}) };
   }
   let fresh = false;
