@@ -55,6 +55,58 @@ PX.quickDeps.fetchPage = async (url) => {
 
 Deno.env.set('PLACES_KEY', 'places-key-for-tests');
 
+// ═══ sales item 354: a search's fresh look is kept on the business already saved ═══
+{
+  const day = '2026-10-01T00:00:00.000Z', nowIso = () => new Date().toISOString().slice(0, 10);
+  const id = (n) => `00000000-0000-4000-8000-00000000000${n}`;
+  const row = (n, o) => ({ id: id(n), site_id: SITE, business_name: `Saved ${n}`, phone: null, website: null, address: null, industry: 'Plumber', site_health: 'unknown', site_reason: '', score: 50, site_checked_at: day, status: 'Contacted', search_query: 'first search', source: 'Google Maps', notes: 'Spoke to Pat', deal_id: null, deleted_at: null, created_at: day, updated_at: day, ...o });
+  const place = (name, websiteUri, phone = '(818) 555-0199') => ({ displayName: { text: name }, websiteUri, nationalPhoneNumber: phone, formattedAddress: '9 New St, Burbank, CA 91501', primaryTypeDisplayName: { text: 'Contractor' } });
+  const of = (n) => db.tables.presence_prospects.find((x) => x.id === id(n));
+  const search = async () => res(await PX.handleProspectDiscover(req('POST', '/sales/prospects/discover', { trade: 'plumbers', town: 'Burbank' }), site, owner, cors));
+  world();
+  const OTHER = uuid('9');
+  db.tables.presence_prospects = [
+    row(1, { website: 'http://www.works.example/', site_health: 'unreachable', score: 85, site_reason: null }),
+    row(2, { website: 'https://robotpage.example', site_health: 'decent', score: 30 }),
+    row(3, { website: 'https://down.example', site_health: 'dated', score: 65, site_reason: 'phone' }),
+    row(4, { business_name: 'Twin Plumbing', website: 'https://first-twin.example', site_health: 'dated', score: 65, site_reason: 'phone' }),
+    row(5, { business_name: 'New Site Plumbing', phone: '+1 818-555-0105', site_health: 'no_website', score: 95 }),
+    row(6, { website: 'https://works.example', site_health: 'unreachable', score: 85, deleted_at: day }),
+    row(7, { website: 'https://works.example', site_health: 'unreachable', score: 85, site_id: OTHER }),
+    row(8, { business_name: 'Same Name Plumbing', phone: '(818) 555-0108', site_health: 'no_website', score: 95 }),
+    row(9, { website: 'https://old-diner.example', site_health: 'decent', score: 30 }),
+  ];
+  const before = structuredClone(db.tables.presence_prospects);
+  placesAnswer = { places: [place('Works Plumbing', 'https://works.example/home'), place('Robot Plumbing', 'https://robotpage.example/'), place('Down Plumbing', 'https://down.example'), place('Twin Plumbing', 'https://second-twin.example'), place('New Site Plumbing', 'https://new-site.example', '(818) 555-0105'), place('Same Name Plumbing', 'https://elsewhere.example', '(213) 555-0177'), place('Old Diner', 'https://old-diner.example/')] };
+  const r = await search();
+  ok('354: the saved row takes a fresh look: label, score, reason and the day', of(1).site_health === 'decent' && of(1).score === 30 && of(1).site_reason === '' && String(of(1).site_checked_at).slice(0, 10) === nowIso(), JSON.stringify(of(1)));
+  ok('354: …for the worse too, with why', of(9).site_health === 'dated' && of(9).score === 65 && /phone/.test(of(9).site_reason), JSON.stringify(of(9)));
+  const typed = ({ site_health, score, site_reason, site_checked_at, updated_at, ...rest }) => JSON.stringify(rest);
+  ok('354: …and nothing else on it moves: status, notes, name, phone, address, the search it came from', [1, 9].every((n) => typed(of(n)) === typed(before[n - 1])));
+  ok('354: a look that couldn’t check leaves a good one as it was, day and all', JSON.stringify(of(2)) === JSON.stringify(before[1]));
+  ok('354: …so does one that wouldn’t open today', JSON.stringify(of(3)) === JSON.stringify(before[2]));
+  ok('354: a business of the same name at another website is another website: not touched', JSON.stringify(of(4)) === JSON.stringify(before[3]) && JSON.stringify(of(8)) === JSON.stringify(before[7]));
+  ok('354: one saved without a website, same name and phone, has one now: the row takes it with its look', of(5).website === 'https://new-site.example' && of(5).site_health === 'decent' && of(5).notes === 'Spoke to Pat', JSON.stringify(of(5)));
+  ok('354: a removed row and another studio’s are left alone', JSON.stringify(of(6)) === JSON.stringify(before[5]) && JSON.stringify(of(7)) === JSON.stringify(before[6]));
+  ok('354: the page is told which rows changed, in words', JSON.stringify((r.body.data.updated || []).map((x) => [x.id, x.health_word]).sort()) === JSON.stringify([[id(1), 'Website looks fine'], [id(5), 'Website looks fine'], [id(9), of(9) && r.body.data.finds.find((f) => f.business_name === 'Old Diner').health_word]]), JSON.stringify(r.body.data.updated));
+  ok('354: the search itself still adds no business', db.tables.presence_prospects.length === before.length);
+  db.tables.presence_prospects = [row(1, { website: 'https://works.example', site_health: 'unreachable', score: 85 })];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (u, i = {}) => (i.method === 'PATCH' ? new Response('{}', { status: 500 }) : realFetch(u, i));
+  const failed = await search(); globalThis.fetch = realFetch;
+  ok('354: a save that fails doesn’t lose the search, and isn’t called updated', failed.status === 200 && failed.body.data.found > 0 && (failed.body.data.updated || []).length === 0 && of(1).site_health === 'unreachable');
+  // a label from before the fix heals when the list is opened, with no Google search
+  db.tables.presence_prospects = [row(1, { website: 'https://works.example', site_health: 'unreachable', score: 85, site_reason: null, site_checked_at: null })];
+  placesCalls = [];
+  await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors);
+  for (let i = 0; i < 50 && of(1).site_health !== 'decent'; i++) await new Promise((d) => setTimeout(d, 5));
+  ok('354: an old “Site not working” is looked at again when the list opens, and no search is paid for', of(1).site_health === 'decent' && !!of(1).site_checked_at && placesCalls.length === 0, JSON.stringify(of(1)));
+  // the email draft's look: kept, and the page is given the row
+  db.tables.presence_prospects = [row(1, { website: 'https://works.example', site_health: 'unreachable', score: 85 })];
+  const d = await res(await PX.handleProspectDraft(req('POST', `/sales/prospects/${id(1)}/draft`, {}), site, owner, id(1), cors));
+  ok('354: a draft’s fresh look is kept with its day, and comes back for the list', of(1).site_health === 'decent' && String(of(1).site_checked_at).slice(0, 10) === nowIso() && d.body.data.updated?.[0]?.health_word === 'Website looks fine' && of(1).notes === 'Spoke to Pat', JSON.stringify(d.body.data.updated));
+}
+
 // ═══ discover: search, quick-score, sort warmest first ═══
 {
   world();

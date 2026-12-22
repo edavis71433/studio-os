@@ -206,12 +206,15 @@ const looksHtml=(p)=>{
   const at=new Date(p.pack_last_viewed_at||NaN),day=isNaN(at)?'':at.toLocaleDateString('en-US',{month:'short',day:'numeric'});
   return `<div class="plook">Preview opened ${n===1?'once':n===2?'twice':n+' times'}${day?`<span> · ${n===1?'on':'last on'} ${esc(day)}</span>`:''}</div>`;
 };
+// sales item 354: a search or a draft that looked at a saved business again: its row says so without a reload
+const freshLooks=(list)=>(Array.isArray(list)?list:[]).filter(u=>{const p=SAVED.find(x=>x.id===u.id);if(p)Object.assign(p,u);return p;});
 const factsHtml=(p)=>{
   const bits=[];
   if(p.phone){const h=telOf(p.phone);bits.push(h?`<a class="pcall" href="${esc(h)}"${p.id?` data-pcall="${esc(p.id)}"`:''} aria-label="Call ${esc(p.business_name||'them')} on ${esc(p.phone)}">${esc(p.phone)}</a>`:`<span>${esc(p.phone)}</span>`);}
   if(p.website)bits.push(`<a href="${esc(p.website)}" target="_blank" rel="noopener noreferrer">${esc(String(p.website).replace(/^https?:\/\//,'').replace(/\/$/,''))}</a>`);
   else bits.push('<span>No website found</span>');
   if(p.address)bits.push(`<span>${esc(p.address)}</span>`);
+  if(p.website&&p.site_health!=='unknown'&&dayWords(p.site_checked_at))bits.push(`<span>Website checked ${esc(dayWords(p.site_checked_at))}</span>`);
   return bits.join('');
 };
 
@@ -375,6 +378,7 @@ function wire(){
     BUSY=false;
     if(r.body&&r.body.error==='places_not_configured'){FINDS=null;render();$('findNote').textContent=r.body.message||'Finding businesses isn’t switched on yet.';$('f-trade').value=trade;$('f-town').value=town;return;}
     if(!r.ok||!r.body||!r.body.data){render();$('findNote').textContent=(r.body&&r.body.message)||'That search didn’t work — try again in a minute.';$('f-trade').value=trade;$('f-town').value=town;return;}
+    if(freshLooks(r.body.data.updated).length)SAVED.sort((a,b)=>(b.score??-1)-(a.score??-1));
     FINDS=r.body.data.finds;QUERYRAN=r.body.data.query;FORM.fresh=true;render();   // a new search starts unticked
     $('f-trade').value=trade;$('f-town').value=town;
     const fc=$('findsCard');if(fc)fc.scrollIntoView({behavior:'smooth',block:'start'});
@@ -411,6 +415,8 @@ function wire(){
     b.disabled=false;b.textContent='Draft a first email';
     if(!r.ok)return toast((r.body&&r.body.message)||'The draft didn’t come — try again.','err');
     $('d-subject').value=r.body.data.subject;$('d-body').value=r.body.data.body;
+    // changed in place: the button that opened the draft stays, so closing it comes back here
+    freshLooks(r.body.data.updated).forEach(u=>{const p=SAVED.find(x=>x.id===u.id),el=document.querySelector(`[data-id="${u.id}"]`);if(!el)return;el.querySelector('.badge').outerHTML=badge(p);el.querySelector('.facts').innerHTML=factsHtml(p);});
     // sales item 255: what the studio should know about this draft, and a way to make the pack it lacks
     const dn=Array.isArray(r.body.data.notes)?r.body.data.notes:[];
     $('d-notes').hidden=!dn.length;$('d-notes').innerHTML=dn.map(x=>`<p>${esc(x)}</p>`).join('');

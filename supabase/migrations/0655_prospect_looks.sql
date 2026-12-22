@@ -1,21 +1,25 @@
--- rollback: alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views; alter table public.presence_deal_tasks drop column if exists prospect_id; alter table public.presence_prospects drop column if exists site_reason; (the kind 'pack_looked' may stay on the notices' list: it holds nothing on its own)
+-- rollback: alter table public.presence_pitch_packs drop column if exists last_viewed_at, drop column if exists views; alter table public.presence_deal_tasks drop column if exists prospect_id; alter table public.presence_prospects drop column if exists site_checked_at, drop column if exists site_reason; (the kind 'pack_looked' may stay on the notices' list: it holds nothing on its own)
 -- Sales items 255 and 253 (Dec 21 2026): the Prospects page.
 --   site_reason     why a prospect's website needs work, so the list says "Not made for phones"
 --                   and never a number;
+--   site_checked_at the day that was seen (sales item 354);
 --   prospect_id     the prospect a call-back to-do is about, so it opens them, and a new day moves
 --                   that to-do instead of adding another;
 --   views,          how many times each pitch pack was looked at, and when last. Nothing about
 --   last_viewed_at  the visitor is kept;
 --   pack_looked     the notice behind the one Needs you row for the first look.
--- Adds four columns, an index and a kind of notice; changes and removes no row. Every page works
+-- Adds five columns, an index and a kind of notice; changes and removes no row. Every page works
 -- without it: the draft and the list still work, a call-back is added as it was, nothing is counted.
 alter table public.presence_prospects add column if not exists site_reason text check (site_reason is null or char_length(site_reason) <= 60);
+alter table public.presence_prospects add column if not exists site_checked_at timestamptz;
 alter table public.presence_deal_tasks add column if not exists prospect_id uuid references public.presence_prospects(id) on delete set null;
 create index if not exists presence_deal_tasks_prospect_id_idx on public.presence_deal_tasks (prospect_id);
 alter table public.presence_pitch_packs add column if not exists views integer not null default 0 check (views >= 0);
 alter table public.presence_pitch_packs add column if not exists last_viewed_at timestamptz;
 comment on column public.presence_prospects.site_reason is
   'Sales item 255: why the quick look says their website needs work (phone, insecure, no_title; comma-separated, empty when nothing). Null on rows kept before this: the list looks at those again.';
+comment on column public.presence_prospects.site_checked_at is
+  'Sales item 354: when a look last saw how their website is. A look that could not tell does not move it. Null on rows kept before this.';
 comment on column public.presence_deal_tasks.prospect_id is
   'Sales item 255: the prospect a "Call back on" to-do is about, so the to-do opens them and a new day moves it.';
 comment on column public.presence_pitch_packs.views is

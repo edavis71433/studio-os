@@ -20,7 +20,7 @@ const diner = (over: Record<string, unknown> = {}) => saved({ id: P2, business_n
   site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', industry: 'Diner', ...over });
 
 /** The page's API, method-aware; returns the calls it saw. */
-async function withProspects(page: Page, state: { list: unknown[]; discover?: unknown }) {
+async function withProspects(page: Page, state: { list: unknown[]; discover?: unknown; draftRow?: unknown }) {
   const calls: string[] = [];
   await page.route('**/functions/v1/presence/sales/prospects**', async (route) => {
     const m = route.request().method();
@@ -32,7 +32,7 @@ async function withProspects(page: Page, state: { list: unknown[]; discover?: un
     if (path === '/sales/prospects' && m === 'GET') return ok({ data: state.list });
     if (path === '/sales/prospects' && m === 'POST') { return ok({ data: { saved: [saved()], skipped: 1 } }, 201); }
     if (/\/convert$/.test(path)) { (state.list[0] as Record<string, unknown>).deal_id = DEAL; (state.list[0] as Record<string, unknown>).status = 'In pipeline'; return ok({ data: { id: DEAL, title: 'Fresh Fades Barbershop', stage: 'lead' }, contact: { id: '44444444-4444-4444-8444-444444444444', name: 'Fresh Fades Barbershop', reused: false } }, 201); }
-    if (/\/draft$/.test(path)) return ok({ data: { subject: 'A website for Fresh Fades Barbershop', body: 'Hi there,\n\nI looked you up on Google and couldn’t find a website for Fresh Fades Barbershop.', sent: false, needs_pack: true, notes: ['There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.'] } });
+    if (/\/draft$/.test(path)) return ok({ data: { subject: 'A website for Fresh Fades Barbershop', body: 'Hi there,\n\nI looked you up on Google and couldn’t find a website for Fresh Fades Barbershop.', sent: false, needs_pack: true, updated: state.draftRow ? [state.draftRow] : [], notes: ['There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.'] } });
     if (m === 'PATCH') return ok({ data: saved({ status: 'Contacted' }) });
     if (m === 'DELETE') { state.list.shift(); return ok({ data: { removed: true } }); }
     return ok({ data: {} });
@@ -64,6 +64,25 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     await expect(page.locator('.dds-toast, #toast').last()).toContainText('Saved 1 · 1 already kept');
     expect(calls).toContain('POST /sales/prospects/discover');
     expect(calls).toContain('POST /sales/prospects');
+  });
+
+  test('sales item 354: a search or a draft that looked at a saved business again changes its label in the list', async ({ page }) => {
+    await installApp(page);
+    const row = { id: P1, site_health: 'decent', site_reason: '', score: 30, health_word: 'Website looks fine', website: 'https://old-diner.example', site_checked_at: '2026-10-26T20:00:00Z' };
+    await withProspects(page, { list: [saved({ site_health: 'unreachable', health_word: 'Site not working', score: 85, website: 'https://old-diner.example', notes: 'Spoke to Pat' })],
+      discover: { data: { query: 'diners in Burbank', found: 0, finds: [], updated: [row] } }, draftRow: { ...row, site_health: 'dated', health_word: 'Not made for phones' } });
+    await page.goto('/prospects.html');
+    const it = page.locator(`[data-id="${P1}"]`);
+    await expect(it.locator('.badge')).toHaveText('Site not working');
+    await page.getByLabel('What kind of business').fill('diners');
+    await page.getByLabel('Where').fill('Burbank');
+    await page.getByRole('button', { name: 'Find businesses' }).click();
+    await expect(it.locator('.badge')).toHaveText('Website looks fine');
+    await expect(it).toContainText('Website checked Oct 26');
+    await expect(it.getByLabel(/^Notes on/)).toHaveValue('Spoke to Pat');
+    await it.getByRole('button', { name: 'Draft a first email' }).click();
+    await expect(page.locator('#draftDlg')).toBeVisible();
+    await expect(it.locator('.badge')).toHaveText('Not made for phones');
   });
 
   test('sales item 358: a redraw keeps the search words and the ticks', async ({ page }) => {
