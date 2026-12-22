@@ -178,7 +178,7 @@ test.describe('End our work together (sales item 262)', () => {
     await expect(page.locator('.rec-sub .statuschip')).toHaveText('Leaving Jan 15');
   });
 
-  // sales item 433: the box takes a year of three digits back as it is left, so Save sent the day it had, as if that was typed
+  // sales item 433: left with a year of three digits, the box puts the year it had back, and Save sent that day without a word
   test('a new last day typed with a short year is said beside its box, and nothing is saved', async ({ page, browserName }, info) => {
     test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
     await installApp(page, { api: API({ [`/sales/customers/${CID}/ending`]: LIST() }) });
@@ -188,10 +188,10 @@ test.describe('End our work together (sales item 262)', () => {
     await page.locator('#endDay').click();
     const dlg = page.locator('#endDlg'), box = dlg.locator('#endDate'), save = dlg.getByRole('button', { name: 'Save the day' });
     const type = async (digits: string) => { await box.focus(); await page.keyboard.type(digits, { delay: 40 }); await save.focus(); await page.keyboard.press('Enter'); };
-    await type('0115202');
+    await type('1220202');
     await expect(dlg.getByText('Type the whole date, with the year.')).toBeVisible();
     await expect(box).toBeFocused();
-    await expect(box).toHaveValue('2026-12-31');
+    await expect(box).toHaveValue('2026-12-20');
     expect(sent).toEqual([]);
     await type('01152027');
     await expect(dlg).toBeHidden();
