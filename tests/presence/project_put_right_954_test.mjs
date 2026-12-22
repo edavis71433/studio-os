@@ -286,6 +286,17 @@ const feedOf = (w) => quiet(() => W.buildPortalFeed(w.jwt, w.site, w.principal))
   ok('…and shown again, it waits again', back?.needs_reply === true && back.tier === 'needs_you', JSON.stringify(back || null));
 }
 {
+  // an approval the studio kept to itself, and decided itself: nothing the client is told about
+  fresh();
+  const PD = await mod('routes/project_delivery.ts'), w = A(), c = theirs();
+  const decide = (id) => quiet(() => call(PD.handleApprovalDecide(req('POST', `/approvals/${id}/decide`, { decision: 'approved' }), w.jwt, w.site, w.principal, id, cors)));
+  row('presence_approvals', OK_LATE).client_visible = false;
+  const was = (await c.bell()).body?.unread_count, r = await decide(OK_LATE), now = (await c.bell()).body;
+  ok('an approval kept internal and decided by the studio is not on the client’s bell', r.status === 200 && now?.unread_count === was && !(now?.data || []).some((n) => n.kind === 'approval_decided'), JSON.stringify([r.body, was, now?.unread_count]));
+  const shown = await decide(OK_DRAFT), after = (await c.bell()).body;
+  ok('…one they can see is', shown.status === 200 && (after?.data || []).some((n) => n.kind === 'approval_decided'), JSON.stringify([shown.body, (after?.data || []).map((n) => n.kind)]));
+}
+{
   // "No email about it goes to them": the Wrap up card's own button, on a page opened before it was hidden
   fresh();
   await H.patch(A(), BAD, { client_visible: false, status: 'complete' });
