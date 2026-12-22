@@ -335,6 +335,7 @@ const stops = [
   ['invoice', 'paid', () => Object.assign(rowIn('presence_invoices', IA), { status: 'paid', paid_at: NOW }), /has been paid/],
   ['invoice', 'voided', () => Object.assign(rowIn('presence_invoices', IA), { status: 'void' }), /was voided/],
   ['invoice', 'deleted', () => Object.assign(rowIn('presence_invoices', IA), { deleted_at: NOW }), /isn’t here any more/],
+  ['invoice', 'one nobody ever sent', () => Object.assign(rowIn('presence_invoices', IA), { first_sent_at: null }), /hasn’t gone to them yet/],
   ['invoice', 'being paid', () => Object.assign(rowIn('presence_invoices', IA), { processing_since: NOW }), /on its way/],
   ['invoice', 'said to be paid', () => Object.assign(rowIn('presence_invoices', IA), { client_says_paid: { at: NOW } }), /say they’ve paid/],
   ['invoice', 'given a later date', () => Object.assign(rowIn('presence_invoices', IA), { due_date: ymd(9) }), /isn’t late/],
@@ -569,6 +570,9 @@ start(); db.fail.add('presence_proposals');
     ['an invoice with an old date that only went out yesterday', inv({ first_sent_at: day(-1), updated_at: day(-1) }), 'invoice', false],
     ['an invoice with no due date, eight days after it went', inv({ due_date: null, first_sent_at: day(-8), updated_at: day(-8) }), 'invoice', false],
     ['an invoice with no due date, nine days after it went', inv({ due_date: null, first_sent_at: day(-9), updated_at: day(-9) }), 'invoice', true],
+    // recording part of an invoice gives it a pay link, sent or not: only the day it first went out says it was sent
+    ['a late invoice nobody ever sent, with part of it paid', { presence_invoices: [invoice(IA, DA, { first_sent_at: null, amount_cents: 45000 }), invoice(uuid('8'), DA, { payment_for: IA, status: 'paid', paid_at: day(-10), amount_cents: 20000, number: 43 })] }, 'invoice', false],
+    ['the same with no due date, which would have to say when it went', inv({ first_sent_at: null, due_date: null }), 'invoice', false],
     ['a proposal with eight days left', pro({ expires_at: day(8) }), 'proposal', false],
     ['a proposal with seven days left', pro({ expires_at: day(7) }), 'proposal', true],
     ['a proposal with no end date', pro({ expires_at: null }), 'proposal', false],

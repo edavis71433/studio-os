@@ -46,7 +46,7 @@ export const DRAFT_KINDS: readonly DraftKind[] = ['proposal', 'invoice', 'enquir
 
 /** Why a case has no draft. The ones in LISTED are said on the list; the rest are simply not due, or finished. */
 export type StopWhy =
-  | 'gone' | 'paid' | 'settling' | 'voided' | 'no_link' | 'not_due'                                     // an invoice's own state
+  | 'gone' | 'paid' | 'settling' | 'voided' | 'unsent' | 'no_link' | 'not_due'                          // an invoice's own state
   | 'accepted' | 'declined' | 'withdrawn' | 'replaced' | 'expired' | 'not_soon' | 'closed'              // a proposal's
   | 'answered' | 'in_touch' | 'wrote_back' | 'booked' | 'customer' | 'marked' | 'not_quiet' | 'too_old'   // an enquiry's
   | 'example' | 'deleted' | 'archived'                                                                 // whose it is
@@ -130,7 +130,7 @@ function personStop(p: Person): Stop | null {
 // ── an overdue invoice ────────────────────────────────────────────────────────────────
 export interface InvoiceFacts {
   id: string; deal_id?: string | null; number?: unknown; title?: unknown; purpose?: unknown; amount_cents?: unknown; status?: unknown; deleted_at?: unknown;
-  due_date?: unknown; created_at?: unknown; updated_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown; processing_since?: unknown; payment_for?: unknown; late_fee_cents?: unknown;
+  due_date?: unknown; updated_at?: unknown; first_sent_at?: unknown; stripe_url?: unknown; processing_since?: unknown; payment_for?: unknown; late_fee_cents?: unknown;
 }
 export interface InvoiceContext {
   /** the ledger's rows for it that reached them: the leg ('before', 'due', 'after', 'again', 'now:<day>', 'latefee', or
@@ -147,12 +147,12 @@ export interface InvoiceContext {
 }
 export interface InvoiceAuto { on: boolean; after_days: number; again: boolean }
 
-/** How late an invoice is on the studio's day: its due day, or a week after it went out. Null when neither can be read. Pure. */
+/** How late an invoice is on the studio's day: its due day, or a week after it went out. Null when it never went. Pure. */
 export function lateness(inv: InvoiceFacts, day: Day): { due: string; dated: boolean; sent: string; days: number } | null {
   const today = todayOf(day);
-  const sent = dayOf(inv.first_sent_at, day.tz) || dayOf(inv.created_at, day.tz);
+  const sent = dayOf(inv.first_sent_at, day.tz);
   const explicit = /^(\d{4}-\d{2}-\d{2})/.exec(String(inv.due_date ?? ''))?.[1] ?? '';
-  if (!explicit && !sent) return null;
+  if (!sent) return null;
   const due = explicit || plusDays(sent, UNDATED_DUE_DAYS);
   return { due, dated: !!explicit, sent, days: daysFrom(due, today) };
 }
@@ -163,6 +163,8 @@ export function invoiceState(inv: InvoiceFacts, day: Day, afterDays: number): St
   if (s === 'paid') return { why: 'paid' };
   if (s !== 'open') return { why: 'voided' };
   if (inv.processing_since) return { why: 'settling' };
+  // never by its pay link: recording part of an invoice nobody sent gives it one (sales item 376)
+  if (!inv.first_sent_at) return { why: 'unsent' };
   if (!/^https:\/\//.test(String(inv.stripe_url || ''))) return { why: 'no_link' };
   const l = lateness(inv, day);
   return !l || l.days < Math.max(1, afterDays) ? { why: 'not_due' } : null;
@@ -189,9 +191,9 @@ export function invoiceCase(inv: InvoiceFacts, x: InvoiceContext, p: Person, bus
   const partDay = x.part_paid_at ? dayOf(x.part_paid_at, day.tz) : '';
   if (partDay && daysFrom(partDay, today) < REMIND_GAP_DAYS) return stop({ why: 'paid_part', at: partDay, until: plusDays(partDay, REMIND_GAP_DAYS) });
   // sent again, or changed: the row's own mark, which its first send sets too (that one waits two days)
-  if (l.sent && daysFrom(l.sent, today) < JUST_SENT_DAYS) return stop({ why: 'not_due' });
+  if (daysFrom(l.sent, today) < JUST_SENT_DAYS) return stop({ why: 'not_due' });
   const touched = dayOf(inv.updated_at, day.tz);
-  const again = touched && (!l.sent || touched > l.sent) ? touched : '';
+  const again = touched > l.sent ? touched : '';
   if (again && daysFrom(again, today) < REMIND_GAP_DAYS) return stop({ why: 'sent_again', at: again, until: plusDays(again, REMIND_GAP_DAYS) });
 
   const title = text(inv.title), plain = !title || /^(invoice|deposit)$/i.test(title), named = plain ? '' : ` (${title})`;
@@ -370,6 +372,7 @@ export function stopWords(kind: DraftKind, s: Stop, todayYmd: string): string {
     case 'paid': return 'This invoice has been paid.';
     case 'settling': return 'Their payment is on its way.';
     case 'voided': return 'This invoice was voided.';
+    case 'unsent': return 'This invoice hasn’t gone to them yet. Open it and press Send.';
     case 'no_link': return 'This invoice has no pay link right now. Open it and press Send.';
     case 'not_due': return 'This invoice isn’t late any more.';
     case 'accepted': return 'They’ve accepted this proposal.';
