@@ -207,6 +207,12 @@ test.describe('builder 966, in a table: words and prices stay whole on a phone',
       expect([got[0].over, got[3].over], `two columns fit without scrolling at ${width} wide`).toEqual([0, 0]);
       expect(got[2].over, `six columns scroll in their own box at ${width} wide`).toBeGreaterThan(40);
     }
+    // a cut that falls between two columns would hide the rest, so the edge fades while there is more to see
+    const fade = (n: number) => page.locator('.table-wrap').nth(n).evaluate((e) => parseFloat(getComputedStyle(e).maskSize));
+    expect([await fade(0), await fade(3)], 'a table that fits never fades').toEqual([0, 0]);
+    await expect.poll(() => fade(2), 'six columns fade at the right edge').toBeGreaterThan(30);
+    await page.locator('.table-wrap').nth(2).evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+    await expect.poll(() => fade(2), 'and stop once the last one is in view').toBeLessThan(1);
   });
 });
 
@@ -224,7 +230,7 @@ test.describe('builder 959: a strip that scrolls sideways can be moved with the 
       for (let i = 0; i < 40 && !(await strip.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Tab');
       await expect(strip).toBeFocused();
       expect(await strip.evaluate((e) => getComputedStyle(e).outlineStyle), `${name} shows where the keyboard is`).not.toBe('none');
-      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight', { delay: 150 });   // held as a finger holds it: Safari glides while the key is down
       await expect.poll(() => strip.evaluate((e) => e.scrollLeft), `${name} moves`).toBeGreaterThan(20);
       await expect(page.getByRole('group', { name, exact: true })).toHaveCount(1);
     }

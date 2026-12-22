@@ -2893,6 +2893,10 @@ ${EDGE_CSS}
 /* builder item 966: a word or a price in a cell stays whole, so a table too wide for a phone scrolls in its own box, where
    it used to squeeze "$120" into "$12" over "0" (its section's words may break anywhere) */
 table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem;overflow-wrap:break-word}
+/* while a wide table has more to its right, that edge fades: a cut between two columns would hide that there are others. Once
+   the last is in view, and in a table that fits, nothing fades; nor does it round the keyboard's ring, which a mask would hide */
+@supports (animation-timeline:scroll()){.block-table .table-wrap{mask:linear-gradient(90deg,#000,transparent) 100%/0 100% no-repeat,linear-gradient(#000,#000) 0/100% 100% no-repeat;animation:tw-more linear both;animation-timeline:scroll(self inline)}.block-table .table-wrap:focus-visible{mask:none}}
+@keyframes tw-more{from{mask-size:40px 100%,calc(100% - 40px) 100%}}
 table.site-table th,table.site-table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
 table.site-table thead th{font-weight:700;color:var(--ink);border-bottom:2px solid var(--line)}
 table.site-table tbody tr:last-child td{border-bottom:none}
