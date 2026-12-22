@@ -89,8 +89,8 @@ const withoutServerMeta = (meta: unknown): Record<string, unknown> => Object.fro
 // displayName's alt_text rung — the one that recovers a file's REAL uploaded
 // filename — is opt-in, because filenames routinely carry client identity and an
 // agency site holds every bridged client's uploads in one table. /assets is
-// operator-only (not in reviewerAllowed, routes/workspace.ts), so this file, and
-// only this file, opts in. A /portal/* or /client/* surface must call
+// operator-only (not in reviewerAllowed, routes/workspace.ts), so this file
+// opts in, and beside it only the Email box's file list (lib/file_owners.ts, sales item 391). A /portal/* or /client/* surface must call
 // displayName() plain, which is why the flag lives here and not at the default.
 const fileName = (a: Asset, hint?: string | null): string => displayName(a, { hint, fromAltText: true });
 
