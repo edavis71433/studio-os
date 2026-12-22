@@ -1,0 +1,396 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { installApp } from './helpers/app';
+import { smallTargets, say } from './helpers/tap-walk';
+
+// ── Builder item 776: descriptions for a site's photos, drafted from the pictures (photo-words.js) ──
+// From Files, one screen lists the photos whose description is missing, a file's name, a placeholder or
+// a stock photographer's caption. "Write descriptions" drafts one for each, a person checks them, and one
+// Save keeps them. photo_words_776_test.mjs covers the server. The AI is a stand-in; made-up shop.
+
+const id = (n: number) => `aaaaaaaa-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+const pic = (hue: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="hsl(${hue} 45% 60%)"/><circle cx="160" cy="120" r="60" fill="hsl(${hue} 45% 35%)"/></svg>`)}`;
+const PLACE = 'the Photo gallery section “Our work” on your Home page';
+type Photo = { id: string; thumb: string | null; words: string; kind: string; needs: boolean; why: string; uses: string[] };
+const photo = (n: number, words: string, kind: string, why: string, uses = [PLACE]): Photo => ({ id: id(n), thumb: pic(n * 37), words, kind, needs: kind !== 'described' && kind !== 'stand_in', why, uses });
+const NAMED = photo(1, 'IMG_2034', 'file_name', 'That is the file’s name.');
+const HOLD = photo(2, 'Placeholder', 'placeholder', 'It only says “Placeholder”.', ['the About section “Our story” on your Home page']);
+const STOCK = photo(3, 'Traditional barber pole in Lakeview, Farland', 'stock', 'That is the stock photographer’s caption.', ['your cover photo', PLACE]);
+const GUESS = photo(4, 'Front counter', 'guess', 'That is a first guess from the file’s name.');
+const DONE = photo(5, 'A barber trims a beard with small scissors', 'described', '', [PLACE, 'the update “A new chair”', 'the photo of Sam, who writes on your blog']);
+const STAND = photo(6, 'Placeholder image for Haircuts', 'stand_in', 'This is a stand-in picture. Swap it for a photo of the business, then describe that.', ['“Haircuts” on your Services page']);
+const SITE = [NAMED, HOLD, STOCK, GUESS, STAND, DONE];
+const DRAFT: Record<string, string> = { [NAMED.id]: 'A row of three black barber chairs facing a long mirror', [HOLD.id]: 'Two barbers standing beside a shop window', [STOCK.id]: 'A red, white and blue barber pole on a brick wall', [GUESS.id]: 'A wooden counter with combs and a glass jar', [DONE.id]: 'Close-up of scissors trimming a short beard' };
+
+type Sent = { ids?: string[]; again?: boolean; items?: Array<{ id: string; words: string; was: string; by: string; again?: boolean }> };
+type Reply = { status?: number; body: unknown } | null;
+interface Stand { drafts: Sent[]; saves: Sent[]; lists: number; filesRead: number; onDraft: (s: Sent, n: number) => Reply | Promise<Reply>; onSave: (s: Sent, n: number) => Reply | Promise<Reply>; onList: (n: number) => Reply }
+
+/** Files, with a pretend server behind the screen: it keeps what was sent, and each test may answer its own way. */
+async function files(page: Page, photos: Photo[] = SITE, over: { ai?: unknown; context?: unknown } = {}): Promise<Stand> {
+  const s: Stand = { drafts: [], saves: [], lists: 0, filesRead: 0, onDraft: () => null, onSave: () => null, onList: () => null };
+  const file = (p: Photo) => ({ id: p.id, name: p.words || 'Photo', kind: 'image', mime: 'image/jpeg', alt_text: p.words, tags: [], collection: '', metadata: {}, asset_status: 'approved', state: 'approved', favorite: false, in_use: true, bytes: 200000, width: 1200, height: 900, created_at: '2026-12-01T10:00:00Z', thumb: p.thumb });
+  await page.addInitScript(() => { try { localStorage.setItem('dds-display:files', 'grid'); } catch { /* denied */ } });
+  await installApp(page, { api: {
+    '/assets/collections': { data: [] },
+    '/assets/health': { data: { findings: photos.filter((p) => p.needs).map((p) => ({ kind: 'missing_alt', asset_id: p.id, detail: '' })) } },
+    '/assets': () => { s.filesRead++; return { data: { assets: photos.map(file), total: photos.length, shown: photos.length, live_count: 0, policy: 'immediate' } }; },
+    ...(over.context ? { '/portal/context': over.context } : {}),
+  } as never });
+  const answer = (route: Route, r: NonNullable<Reply>) => route.fulfill({ status: r.status || 200, contentType: 'application/json', body: JSON.stringify(r.body) });
+  await page.route(/\/functions\/v1\/presence\/assets\/words$/, async (route) => {
+    if (route.request().method() === 'GET') {
+      s.lists++;
+      const n = (k: (p: Photo) => boolean) => photos.filter(k).length;
+      return answer(route, s.onList(s.lists) || { body: { data: { photos, counts: { total: photos.length, described: n((p) => p.kind === 'described'), need: n((p) => p.needs), stand_in: n((p) => p.kind === 'stand_in') }, ai: over.ai || { ready: true }, draft_max: 8, save_max: 25 } } });
+    }
+    const sent = route.request().postDataJSON() as Sent; s.drafts.push(sent);
+    return answer(route, await s.onDraft(sent, s.drafts.length) || { body: { data: { drafts: (sent.ids || []).map((x) => ({ id: x, words: DRAFT[x] || `A draft for photo ${Number(x.slice(-2))}` })), missed: [] } } });
+  });
+  await page.route(/\/functions\/v1\/presence\/media\/words$/, async (route) => {
+    const sent = route.request().postDataJSON() as Sent; s.saves.push(sent);
+    return answer(route, await s.onSave(sent, s.saves.length) || { body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [] } } });
+  });
+  await page.goto('/files.html');
+  return s;
+}
+const screen = (page: Page) => page.getByRole('dialog', { name: 'Photo descriptions' });
+const row = (page: Page, n: number) => screen(page).locator('.phw-row').filter({ has: page.locator('.phw-where', { hasText: new RegExp(`^Photo ${n}: `) }) });
+const box = (page: Page, n: number) => screen(page).getByRole('textbox', { name: new RegExp(`^Description for photo ${n}$`) });
+const press = (page: Page, name: string | RegExp) => screen(page).getByRole('button', { name, exact: typeof name === 'string' }).click();
+const inRow = (page: Page, n: number, name: string) => row(page, n).getByRole('button', { name: `${name} photo ${n}`, exact: true });
+const close = (page: Page) => screen(page).locator('.phw-foot').getByRole('button', { name: 'Close' }).click();
+const foot = (page: Page) => screen(page).locator('.phw-say');
+const open = async (page: Page) => { await page.locator('#describe').click(); await expect(screen(page)).toBeVisible(); };
+const held = () => { let go = () => {}; const gate = new Promise<null>((r) => { go = () => r(null); }); return { gate, go }; };
+
+test.describe('Photo descriptions, drafted from the pictures (builder item 776)', () => {
+  test('Files opens it; every photo says why it is there; one Save keeps the drafts, the edited one as a person’s', async ({ page }) => {
+    const s = await files(page);
+    await expect(page.locator('.nudge')).toContainText('4 need a description');
+    await open(page);
+    await expect(screen(page).locator('.phw-count')).toHaveText('4 of the 6 photos on this site need a description.One is a stand-in picture to swap for a photo of the business.');
+    await expect(screen(page).getByRole('list', { name: 'Photos that need a description' }).locator('.phw-row')).toHaveCount(4);
+    await expect(row(page, 1)).toContainText('The Photo gallery section “Our work” on your Home page');
+    await expect(row(page, 1)).toContainText('Now: “IMG_2034”. That is the file’s name.');
+    await expect(row(page, 2)).toContainText('It only says “Placeholder”.');
+    await expect(row(page, 3)).toContainText('Your cover photo and the Photo gallery section “Our work” on your Home page');
+    await expect(row(page, 3)).toContainText('Now: “Traditional barber pole in Lakeview, Farland”. That is the stock photographer’s caption.');
+    await expect(screen(page)).toContainText('A small copy of each photo goes to the AI');
+    expect(s.drafts).toEqual([]);   // opening it asks the AI nothing
+    await expect(screen(page).getByRole('button', { name: 'Save', exact: true })).toHaveAttribute('aria-disabled', 'true');
+
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('4 are ready to check. Change any that are off, then press Save.');
+    expect(s.drafts).toEqual([{ ids: [NAMED.id, HOLD.id, STOCK.id, GUESS.id] }]);   // four photos, one question; never the described one or the stand-in
+    await expect(box(page, 1)).toHaveValue(DRAFT[NAMED.id]);
+    await expect(row(page, 1)).toContainText('Drafted by AI. Check it against the photo.');
+    await expect(screen(page).getByRole('button', { name: 'Write descriptions' })).toHaveCount(0);   // nothing left to write
+    expect(s.saves).toEqual([]);   // and nothing is saved yet
+
+    await box(page, 2).fill('Two barbers at the shop window');
+    await expect(row(page, 2)).not.toContainText('Drafted by AI');
+    await inRow(page, 4, 'Skip').click();
+    await expect(row(page, 4)).toContainText('Skipped for now. It stays on this list.');
+    await expect(inRow(page, 4, 'Undo')).toBeFocused();
+    const before = s.filesRead;
+    await press(page, 'Save 3 descriptions');
+    await expect(foot(page)).toHaveText('Saved 3 descriptions. They go live the next time this site is published.');
+    expect(s.saves).toEqual([{ items: [
+      { id: NAMED.id, words: DRAFT[NAMED.id], was: 'IMG_2034', by: 'ai' },
+      { id: HOLD.id, words: 'Two barbers at the shop window', was: 'Placeholder', by: 'person' },
+      { id: STOCK.id, words: DRAFT[STOCK.id], was: STOCK.words, by: 'ai' },
+    ] }]);
+    // the count is what is true now: the skipped photo still needs one
+    await expect(screen(page).locator('.phw-count')).toHaveText('1 of the 6 photos on this site needs a description.One is a stand-in picture to swap for a photo of the business.');
+    await expect(screen(page).getByText('4 photos already have a description')).toBeVisible();
+    await expect.poll(() => s.filesRead).toBeGreaterThan(before);   // Files behind it read its photos again
+    await close(page);
+    await expect(screen(page)).toHaveCount(0);
+    await expect(page.locator('#describe')).toBeFocused();
+    expect(s.saves).toHaveLength(1);
+  });
+
+  test('closing with words not saved asks first; nothing is saved without Save', async ({ page }) => {
+    const s = await files(page);
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
+    await page.keyboard.press('Escape');
+    const ask = page.locator('dialog.ask-yes');
+    await expect(ask).toContainText('Close without saving?');
+    await expect(ask).toContainText('4 descriptions aren’t saved yet.');
+    await ask.getByRole('button', { name: 'Keep going' }).click();
+    await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
+    await screen(page).locator('.phw-head').getByRole('button', { name: 'Close' }).click();   // the cross and the button at the foot do the same
+    await ask.getByRole('button', { name: 'Close without saving' }).click();
+    await expect(screen(page)).toHaveCount(0);
+    await expect(page.locator('#describe')).toBeFocused();
+    expect(s.saves).toEqual([]);
+    // with nothing typed or drafted, it closes at once
+    await open(page);
+    await expect(screen(page).locator('.phw-row').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(screen(page)).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
+  });
+
+  test('with the AI off it says so, offers no draft, and what a person types is saved', async ({ page }) => {
+    const s = await files(page, SITE, { ai: { ready: false, message: 'AI descriptions aren’t switched on right now. You can type each description yourself.' } });
+    await open(page);
+    await expect(screen(page)).toContainText('AI descriptions aren’t switched on right now. You can type each description yourself.');
+    await expect(screen(page).getByRole('button', { name: /Write/ })).toHaveCount(0);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+    expect(s.saves).toEqual([{ items: [{ id: NAMED.id, words: 'Three black barber chairs', was: 'IMG_2034', by: 'person' }] }]);
+    expect(s.drafts).toEqual([]);
+  });
+
+  test('the month’s AI running out part way keeps the drafts that came, says so, and leaves the rest to type', async ({ page }) => {
+    const many = Array.from({ length: 11 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
+    const s = await files(page, many);
+    s.onDraft = (_sent, n) => (n === 2 ? { status: 429, body: { error: 'ai_cost_ceiling', message: 'This month’s AI is used up on your plan. It starts again next month. You can type each description yourself.' } } : null);
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('8 are ready to check. This month’s AI is used up on your plan. It starts again next month. You can type each description yourself.');
+    expect(s.drafts.map((d) => d.ids?.length)).toEqual([8, 3]);   // eight at a time
+    await expect(box(page, 8)).toHaveValue('A draft for photo 18');
+    await expect(box(page, 9)).toHaveValue('');
+    await expect(screen(page).getByRole('button', { name: /Write/ })).toHaveCount(0);
+    await expect(screen(page).locator('.phw-ai')).toContainText('This month’s AI is used up');
+    await box(page, 9).fill('A shelf of hair wax tins');
+    await expect(screen(page).getByRole('button', { name: 'Save 9 descriptions' })).toBeVisible();
+  });
+
+  test('an answer that never comes says so and changes nothing; pressing again works', async ({ page }) => {
+    const s = await files(page);
+    s.onDraft = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'suggest_failed', message: 'The AI didn’t answer. Nothing was changed. Try again in a minute. You can type each description yourself.' } } : null);
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('The AI didn’t answer. Nothing was changed. Try again in a minute. You can type each description yourself.');
+    await expect(box(page, 1)).toHaveValue('');
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('4 are ready to check. Change any that are off, then press Save.');
+  });
+
+  test('a photo it won’t describe, or can’t open, says why and leaves its box to fill in', async ({ page }) => {
+    const s = await files(page);
+    s.onDraft = (sent) => ({ body: { data: { drafts: [{ id: NAMED.id, words: DRAFT[NAMED.id] }, { id: GUESS.id, words: DRAFT[GUESS.id] }], missed: (sent.ids || []).filter((x) => x === HOLD.id || x === STOCK.id).map((x) => (x === HOLD.id
+      ? { id: x, reason: 'refused', message: 'The AI wouldn’t describe this photo. Please type a description yourself.' }
+      : { id: x, reason: 'unreadable', message: 'This photo wouldn’t open, so there is no draft. Try again, or type a description yourself.' })) } } });
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(foot(page)).toHaveText('2 are ready to check. Change any that are off, then press Save. 2 have no draft, and each says why.');
+    await expect(row(page, 2)).toContainText('The AI wouldn’t describe this photo. Please type a description yourself.');
+    await expect(row(page, 3)).toContainText('This photo wouldn’t open, so there is no draft.');
+    await expect(box(page, 2)).toHaveValue('');
+    await expect(box(page, 2)).toBeEditable();
+  });
+
+  test('words typed while a draft is on its way stay; asked for again, the draft can be put back', async ({ page }) => {
+    const s = await files(page);
+    const first = held();
+    s.onDraft = (sent, n) => (n === 1 ? first.gate : { body: { data: { drafts: [{ id: (sent.ids || [])[0], words: n === 2 ? 'Black barber chairs in a bright shop' : 'A tidy barber shop with three chairs' }], missed: [] } } });
+    await open(page);
+    await press(page, 'Write descriptions');
+    await expect(screen(page).getByRole('button', { name: 'Stop' })).toBeVisible();
+    await box(page, 1).fill('My three chairs');
+    first.go();
+    await expect(box(page, 4)).toHaveValue(DRAFT[GUESS.id]);
+    await expect(box(page, 1)).toHaveValue('My three chairs');
+    await expect(row(page, 1)).toContainText('You were typing, so your words stayed.');
+    await expect(foot(page)).toHaveText('3 are ready to check. Change any that are off, then press Save.');   // what they typed isn't a draft to check
+    // asked for again on that one photo: the draft takes its place, and theirs can come back
+    await inRow(page, 1, 'Write again').click();
+    await expect(box(page, 1)).toHaveValue('Black barber chairs in a bright shop');
+    expect(s.drafts[1]).toEqual({ ids: [NAMED.id] });
+    await inRow(page, 1, 'Write again').click();
+    await expect(box(page, 1)).toHaveValue('A tidy barber shop with three chairs');
+    await inRow(page, 1, 'Put my words back').click();   // still theirs, however many drafts came after them
+    await expect(box(page, 1)).toHaveValue('My three chairs');
+    await expect(inRow(page, 1, 'Put my words back')).toHaveCount(0);
+  });
+
+  test('a photo skipped, or described by hand, while the drafts are being written is left out, and out of the count', async ({ page }) => {
+    const many = Array.from({ length: 11 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
+    const s = await files(page, many);
+    const first = held();
+    s.onDraft = (_sent, n) => (n === 1 ? first.gate : null);
+    await open(page);
+    await press(page, 'Write descriptions');
+    await inRow(page, 9, 'Skip').click();
+    await box(page, 10).fill('A shelf of hair wax tins');
+    first.go();
+    await expect(foot(page)).toHaveText('9 are ready to check. Change any that are off, then press Save.');
+    expect(s.drafts.map((d) => d.ids)).toEqual([many.slice(0, 8).map((p) => p.id), [many[10].id]]);
+    await expect(box(page, 10)).toHaveValue('A shelf of hair wax tins');
+  });
+
+  test('closed while Files is still reading its photos again, the focus isn’t lost', async ({ page }) => {
+    await files(page);
+    const reading = held(); let again = 0;
+    await page.route(/\/functions\/v1\/presence\/assets\?/, async (route) => { again++; await reading.gate; await route.fallback(); });
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('Saved.');
+    await expect.poll(() => again).toBe(1);
+    await page.locator('#describe').evaluate((b) => { (b as HTMLElement).dataset.old = 'yes'; });
+    await close(page);
+    await expect(page.locator('#describe')).toBeFocused();
+    reading.go();
+    await expect(page.locator('#describe')).not.toHaveAttribute('data-old', 'yes');   // the page has been drawn again
+    await expect(page.locator('#describe')).toBeFocused();
+  });
+
+  test('Stop asks for no more, and keeps what was written', async ({ page }) => {
+    const many = Array.from({ length: 20 }, (_, i) => photo(i + 11, `IMG_20${i + 11}`, 'file_name', 'That is the file’s name.'));
+    const s = await files(page, many);
+    const first = held();
+    s.onDraft = (_sent, n) => (n === 1 ? first.gate : null);
+    await open(page);
+    await screen(page).getByRole('button', { name: 'Write descriptions' }).dblclick();   // a double press starts it once, and doesn't stop it
+    await expect(foot(page)).toHaveText('Writing 20 descriptions. The first ones take a few seconds.');
+    await page.waitForTimeout(750);
+    await press(page, 'Stop');
+    await expect(foot(page)).toHaveText('Stopping after these.');
+    first.go();
+    await expect(foot(page)).toHaveText('Stopped. 8 are ready to check.');
+    expect(s.drafts).toHaveLength(1);
+    await expect(screen(page).getByRole('button', { name: 'Write descriptions' })).toBeVisible();   // twelve are left
+  });
+
+  test('a person’s own words are out of the way, and replaced only when they ask for that photo again', async ({ page }) => {
+    const s = await files(page);
+    await open(page);
+    await screen(page).getByText('One photo already has a description').click();
+    await expect(row(page, 6)).toContainText('“A barber trims a beard with small scissors”');
+    await expect(row(page, 6)).toContainText('The Photo gallery section “Our work” on your Home page and 2 other places');
+    await inRow(page, 6, 'Write again').click();
+    await expect(box(page, 6)).toHaveValue(DRAFT[DONE.id]);
+    expect(s.drafts).toEqual([{ ids: [DONE.id], again: true }]);
+    await inRow(page, 6, 'Put my words back').click();
+    await expect(box(page, 6)).toHaveValue(DONE.words);
+    await expect(screen(page).getByRole('button', { name: 'Save', exact: true })).toHaveAttribute('aria-disabled', 'true');   // back as it was: nothing to save
+    await inRow(page, 6, 'Leave it as it was').click();
+    await expect(inRow(page, 6, 'Change')).toBeFocused();
+    await inRow(page, 6, 'Change').click();
+    await box(page, 6).fill('A barber trims a short grey beard');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toContainText('Saved.');
+    expect(s.saves).toEqual([{ items: [{ id: DONE.id, words: 'A barber trims a short grey beard', was: DONE.words, by: 'person' }] }]);
+    // the stand-in is named and never offered a description
+    await screen(page).getByText('One stand-in picture to swap').click();
+    await expect(row(page, 5)).toContainText('Swap it for a photo of the business, then describe that.');
+    await expect(row(page, 5).getByRole('textbox')).toHaveCount(0);
+  });
+
+  test('words that are right as they are can be kept, and a file’s name can’t', async ({ page }) => {
+    const s = await files(page);
+    await open(page);
+    await expect(inRow(page, 1, 'Keep these words')).toHaveCount(0);
+    await inRow(page, 4, 'Keep these words').click();
+    await expect(box(page, 4)).toHaveValue('Front counter');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved.');   // nothing on the site changes, so nothing is said to go live
+    expect(s.saves).toEqual([{ items: [{ id: GUESS.id, words: 'Front counter', was: 'Front counter', by: 'person' }] }]);
+  });
+
+  test('a photo someone else described meanwhile keeps their words until the next press; one that failed can be saved again', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = (sent, n) => (n > 1 ? null : { body: { data: { saved: [{ id: STOCK.id, words: DRAFT[STOCK.id], post_left: 'Spring hours' }], left: [
+      { id: NAMED.id, reason: 'changed', message: 'Someone changed this photo’s description a moment ago, so theirs was kept.', words: 'Chairs by the mirror' },
+      { id: HOLD.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' },
+      { id: GUESS.id, reason: 'not_here', message: 'This photo isn’t on the site any more, so nothing was saved for it.' },
+    ].filter((l) => (sent.items || []).some((i) => i.id === l.id)) } } });
+    await open(page);
+    await press(page, 'Write descriptions');
+    await press(page, 'Save 4 descriptions');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published. “Spring hours” still has the old words in the post itself. Change them there. 3 didn’t save, and each says why.');
+    await expect(row(page, 1)).toContainText('Now: “Chairs by the mirror”');
+    await expect(row(page, 1)).toContainText('Someone changed this photo’s description a moment ago, so theirs was kept.');
+    await expect(row(page, 4)).toContainText('This photo isn’t on the site any more');
+    await expect(row(page, 4).getByRole('textbox')).toHaveCount(0);
+    await press(page, 'Save 2 descriptions');
+    await expect(foot(page)).toHaveText('Saved 2 descriptions. They go live the next time this site is published.');
+    expect(s.saves[1]).toEqual({ items: [
+      { id: NAMED.id, words: DRAFT[NAMED.id], was: 'Chairs by the mirror', by: 'ai', again: true },
+      { id: HOLD.id, words: DRAFT[HOLD.id], was: 'Placeholder', by: 'ai' },
+    ] });
+  });
+
+  test('a Save that fails keeps every word in its box', async ({ page }) => {
+    const s = await files(page);
+    s.onSave = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [{ id: NAMED.id, reason: 'failed', message: 'This one didn’t save. Press Save again.' }] } } } : null);
+    await open(page);
+    await box(page, 1).fill('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Those descriptions didn’t save. Nothing was changed. Press Save again.');
+    await expect(box(page, 1)).toHaveValue('Three black barber chairs');
+    await press(page, 'Save 1 description');
+    await expect(foot(page)).toHaveText('Saved. It goes live the next time this site is published.');
+  });
+
+  test('a list that won’t load says so and can be tried again; a site with nothing to do says that', async ({ page }) => {
+    const s = await files(page);
+    s.onList = (n) => (n === 1 ? { status: 502, body: { error: 'read_failed', message: 'x' } } : n === 2 ? null : { body: { data: { photos: n === 3 ? [DONE] : [], counts: {}, ai: { ready: true }, draft_max: 8, save_max: 25 } } });
+    await open(page);
+    await expect(screen(page).locator('.phw-count')).toHaveText('We couldn’t read this site’s photos just now. Nothing was changed. Try again in a moment.');
+    await press(page, 'Try again');
+    await expect(screen(page).locator('.phw-count')).toContainText('4 of the 6 photos');
+    await close(page);
+    await open(page);
+    await expect(screen(page).locator('.phw-count')).toHaveText('The one photo on this site has a description.');
+    await expect(screen(page).getByRole('button', { name: /Write descriptions/ })).toHaveCount(0);
+    await close(page);
+    await open(page);
+    await expect(screen(page).locator('.phw-count')).toHaveText('There are no photos on this site yet. Once there are, the ones that need a description show here.');
+    await close(page);
+  });
+
+  test('someone who may only look isn’t offered it', async ({ page }) => {
+    await files(page, SITE, { context: { data: { site_role: 'member', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ['website'], is_agency: false, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['view_all'], landing: '/today.html', attention_count: 0, nav: [], plan_key: 'presence', upsell: null } } });
+    await expect(page.locator('.nudge')).toContainText('need a description');
+    await expect(page.locator('#describe')).toHaveCount(0);
+    await expect(page.locator('#tidy')).toBeVisible();
+  });
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`at phone size it fills the screen and every control is big enough to tap, ${scheme}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 375, height: 812 });
+      const s = await files(page);
+      s.onDraft = () => ({ body: { data: { drafts: [{ id: NAMED.id, words: DRAFT[NAMED.id] }], missed: [{ id: HOLD.id, reason: 'refused', message: 'The AI wouldn’t describe this photo. Please type a description yourself.' }] } } });
+      await expect(page.locator('.nudge')).toBeVisible();
+      expect(say(await smallTargets(page, '.nudge')), 'the line on Files that opens it').toBe('');
+      await open(page);
+      await press(page, 'Write descriptions');
+      await expect(box(page, 1)).toHaveValue(DRAFT[NAMED.id]);
+      await screen(page).getByText('One photo already has a description').click();
+      const at = await screen(page).boundingBox();
+      expect(at && [Math.round(at.x), Math.round(at.y), Math.round(at.width)]).toEqual([0, 0, 375]);
+      expect(await page.evaluate(() => { const b = document.querySelector('.phw-body') as HTMLElement; return b.scrollWidth - b.clientWidth; }), 'nothing runs off the side').toBe(0);
+      expect(await box(page, 1).evaluate((b) => parseFloat(getComputedStyle(b).fontSize)), 'an iPhone zooms in on a box with smaller words').toBeGreaterThanOrEqual(16);
+      expect(say(await smallTargets(page, 'dialog.phw'))).toBe('');
+      const axe = await new AxeBuilder({ page }).include('dialog.phw').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+    });
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`on a computer it reads well, ${scheme}`, async ({ page }, info) => {
+      test.skip(info.project.name !== 'desktop-chromium', 'the phone size has a test of its own');
+      await page.emulateMedia({ colorScheme: scheme });
+      await files(page);
+      await open(page);
+      await press(page, 'Write descriptions');
+      await expect(box(page, 1)).toHaveValue(DRAFT[NAMED.id]);
+      await screen(page).getByText('One photo already has a description').click();
+      const axe = await new AxeBuilder({ page }).include('dialog.phw').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+      const nudge = await new AxeBuilder({ page }).include('.nudge').withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(nudge.violations.map((v) => v.id)).toEqual([]);
+    });
+  }
+});

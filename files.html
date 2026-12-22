@@ -135,9 +135,10 @@
   .fromclient{font-size:12px;font-weight:500;background:var(--good-soft);color:var(--good);border-radius:999px;padding:2px var(--dds-s2,8px);margin-left:6px;white-space:nowrap;display:inline-block}
 
   /* health nudge */
-  .nudge{background:var(--warn-soft);color:var(--warn);border-radius:var(--dds-r-lg,10px);padding:var(--dds-s3,12px) var(--dds-s4,16px);font-size:13.5px;margin-bottom:var(--dds-s4,16px);display:flex;gap:10px;align-items:center;border:1px solid transparent}
+  .nudge{background:var(--warn-soft);color:var(--warn);border-radius:var(--dds-r-lg,10px);padding:var(--dds-s3,12px) var(--dds-s4,16px);font-size:13.5px;margin-bottom:var(--dds-s4,16px);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border:1px solid transparent}
   .nudge b{font-weight:700}
-  .nudge button{margin-left:auto;background:none;border:none;color:var(--warn);font-weight:500;cursor:pointer;font-size:13px;font-family:inherit;text-decoration:underline}
+  .nudge span{flex:1 1 300px}
+  .nudge button{background:none;border:none;min-width:44px;min-height:44px;margin:-8px 0;padding:0;white-space:nowrap;color:var(--warn);font-weight:500;cursor:pointer;font-size:13px;font-family:inherit;text-decoration:underline}
 
   /* grid */
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--dds-s4,16px)}
@@ -1077,7 +1078,19 @@ const ATTN_WORDS={missing_alt:'Needs a description',unused:'Not on your site',ov
 function attnFindings(){return (S.health||[]).filter(f=>ATTN_WORDS[f.kind]);}
 function attnWhy(id){return [...new Set(attnFindings().filter(f=>f.asset_id===id).map(f=>ATTN_WORDS[f.kind]))].join(' · ');}
 function attnBar(){
-  return `<div class="fbar attnbar"><span>Showing the files that could use attention. Each says what it needs.</span><button class="btn" id="attnDone">Show all files</button></div>`;
+  return `<div class="fbar attnbar"><span>Showing the files that could use attention. Each says what it needs.</span>${attnFindings().some(f=>f.kind==='missing_alt')?describeBtn('btn'):''}<button class="btn" id="attnDone">Show all files</button></div>`;
+}
+// builder item 776: descriptions for the photos on the site, drafted from the pictures and checked by a person.
+// The screen is photo-words.js (the editor's Search tab opens the same one); a Save reads the files again.
+// Bump ?v= whenever it changes: browsers keep a .js file for a day.
+const describeBtn=(cls)=>S.canEdit?`<button class="${cls}" id="describe">Describe photos</button>`:'';
+let WORDS_KIT=null;
+async function describePhotos(b){
+  if(!WORDS_KIT)WORDS_KIT=new Promise((res)=>{const s=document.createElement('script');s.src='/photo-words.js?v=1';s.onload=()=>res(!!window.ddsPhotoWords);s.onerror=()=>{WORDS_KIT=null;res(false);};document.head.appendChild(s);});
+  if(!await WORDS_KIT){toast('That didn’t open. Check your connection and try again.','err');return;}
+  const back=()=>$('describe')||$('attnDone')||$('pagehead')||b;
+  // closed before the files were read again: the redraw takes the button that had the focus, so it goes to the new one
+  ddsPhotoWords.open({scope:scope(),button:back,onSaved:()=>load(true).then(()=>{if(document.activeElement===document.body)back().focus({preventScroll:true});})});
 }
 function renderNudge(){
   if(!S.health.length||S.col==='archive'||S.col==='attn')return'';
@@ -1088,7 +1101,7 @@ function renderNudge(){
   if(by.oversized)parts.push(`<b>${by.oversized}</b> large`);
   if(by.duplicate)parts.push(`<b>${by.duplicate}</b> look duplicated`);
   if(!parts.length)return'';
-  return `<div class="nudge">A few files could use attention: ${parts.join(' · ')}.<button id="tidy">Review</button></div>`;
+  return `<div class="nudge"><span>A few files could use attention: ${parts.join(' · ')}.</span>${by.missing_alt?describeBtn(''):''}<button id="tidy">Review</button></div>`;
 }
 function tile(a){
   const ic=svg(a.kind==='document'?IC.doc:IC.photo);
@@ -1161,6 +1174,7 @@ function wire(){
   const fx=$('fRemove');if(fx)fx.onclick=()=>removeFolder();
   // bug hunt D12: Review shows the files the line is about (it used to reload the same list)
   const tidy=$('tidy');if(tidy)tidy.onclick=()=>{S.q='';S.col='attn';S.folder='';MORE_OPEN=false;S.selected.clear();load(false,true).then(()=>{const b=$('attnDone');if(b)b.focus();});};
+  const ds=$('describe');if(ds)ds.onclick=()=>describePhotos(ds);
   const ad=$('attnDone');if(ad)ad.onclick=()=>{S.col='all';load(false,true).then(()=>{const b=$('tidy')||$('q');if(b)b.focus();});};
 }
 function togglePick(id){ if(S.selected.has(id))S.selected.delete(id); else S.selected.add(id); render();
