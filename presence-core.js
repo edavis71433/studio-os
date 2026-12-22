@@ -2496,11 +2496,14 @@ async function moveCategory(cat, dir) {
 function removedSays(col, id, words) {
   const say = words || "Removed", step = DC_UNDO.find((r) => r.kind === "remove" && r.col === col && r.id === id);
   if (!step) { toast(say); return; }
-  toastAction(say, "Undo", async () => {
-    if (!(await undoRun(step, "undo"))) { removedSays(col, id, words); return; }   // it said why; the way back stays
+  const back = async () => {
+    step.fail = (why) => window.ddsToast(why, "err", { label: "Undo", onClick: back, ms: 20000 });   // the reason stays up, with the way back beside it
+    const done = await undoRun(step, "undo"); delete step.fail;
+    if (!done) return;
     DC_UNDO = DC_UNDO.filter((r) => r !== step); updateUndoButtons();
     toast(col === "posts" ? postBackSays(step.came) : `“${UNDO_ROW[col][1](step.came)}” is back.`);
-  });
+  };
+  toastAction(say, "Undo", back);
 }
 
 /* two-tap destructive confirm, in words */
@@ -12094,7 +12097,7 @@ async function undoStep(rec, dir) {
     }
     whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
     return true;
-  } catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+  } catch (err) { whisper("topWhisper", "failed"); (rec.fail || ((why) => toast(why, true)))(nice(err)); return false; }
 }
 async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }

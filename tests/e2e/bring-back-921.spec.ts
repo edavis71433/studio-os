@@ -27,6 +27,7 @@ interface World {
   onSite: Set<string>;             // the posts the live site shows
   calls: Call[];                   // every write, in order
   refuse: Record<string, number>;  // 'POST /posts/<id>/restore' → the status it answers
+  hold?: Promise<void>;            // a save is answered only once this is settled
 }
 const post = (over: Partial<Row> & { id: string }): Row => ({ title: '', slug: '', body_md: 'A few words.', excerpt: '', hero_media_id: null, status: 'draft', published_at: null, tags: [], noindex: false, category: '', author: '', updated_at: daysFrom(NOW, -3), ...over });
 const POSTS = () => [
@@ -88,6 +89,7 @@ async function open(page: Page, hash = '#updates', set?: (w: World) => void): Pr
     if (act === 'publish') { const row = rows.find((r) => r.id === rid)!; Object.assign(row, { status: 'published', published_at: row.published_at || NOW }); w.onSite.add(rid); return json(200, { data: { status: 'live', live: true, url: `https://marlows.example/updates/${row.slug}/` } }); }
     if (method === 'POST') { const row = post({ id: id(99), ...body }); rows.unshift(row); return json(201, { data: row }); }
     if (method === 'PATCH') {
+      if (w.hold) await w.hold;
       const taken = body?.slug && [...rows, ...Object.values(w.gone).map((g) => g.row)].some((r) => r.id !== rid && r.slug === body.slug);
       if (taken) return json(409, { error: 'address_taken', message: 'A post you removed had that web address. Pick a different one.', free: `${body!.slug}-2` });
       const row = rows.find((r) => r.id === rid)!; Object.assign(row, body); return json(200, { data: row });
@@ -208,10 +210,12 @@ test.describe('builder 921: Undo beside Removed, on a blog post', () => {
     w.refuse[`POST /posts/${PATIO}/restore`] = 500;
     await removeFromCard(page, 'Summer patio is open');
     await toast(page, 'Removed').getByRole('button', { name: 'Undo' }).click();
-    await expect(toast(page, 'The database blinked.')).toBeVisible();
+    const why = toast(page, 'The database blinked.');
+    await expect(why).toHaveCount(1);   // said once, with the way back beside it
+    await expect(why).toHaveClass(/\berr\b/);
     await expect(page.locator('.bl-card')).toHaveCount(2);
     w.refuse = {};
-    await toast(page, 'Removed').getByRole('button', { name: 'Undo' }).last().click();
+    await why.getByRole('button', { name: 'Undo' }).click();
     await expect(page.locator('.bl-card')).toHaveCount(3);
     await expect(toast(page, 'is back')).toBeVisible();
   });
@@ -296,6 +300,7 @@ test.describe('builder 921: removed posts in Versions', () => {
     await expect(patio.locator('.bl-chip')).toHaveText('Ready to publish');
     await expect(patio.locator('.bl-act')).toHaveText('Edit');   // nobody is offered to email a post that isn't up
     await patio.locator('.bl-title button').click();
+    if (!isPhone(page)) await expect(page.locator('.bs-card')).toContainText('With your next publish. Publish in the bar puts it on your site now.');
     await expect(page.locator('.bs-state')).toContainText('Goes out with your next publish · Saved');
     await page.locator('.bs-pub').click();
     const menu = page.locator('.bs-menu');
@@ -306,6 +311,44 @@ test.describe('builder 921: removed posts in Versions', () => {
     await expect(page.locator('.bs-state')).toHaveText('Live');
     expect(wrote(w)).toEqual([`POST /posts/${PATIO}/restore`, `POST /posts/${PATIO}/publish`]);
   });
+});
+
+test('builder 921: an address typed by hand that a removed post had goes back, and everything else is saved', async ({ page }) => {
+  const w = await open(page);
+  await removeFromCard(page, 'Summer patio is open');
+  await card(page, 'Our autumn squash soup').locator('.bl-title button').click();
+  const settings = async () => { if (isPhone(page)) await page.locator('.bs-tools .bs-set').click(); await expect(page.locator('#bsSlug')).toBeVisible(); };
+  const done = async () => { if (isPhone(page)) await page.locator('.bs-card').getByRole('button', { name: 'Done' }).click(); };
+  const soup = () => w.rows.posts.find((p) => p.id === SOUP)!;
+  await settings();
+  await page.locator('#bsSlug').fill('summer patio is open');
+  await page.locator('#bsSlug').blur();
+  await expect(toast(page, 'web address')).toContainText('A post you removed had that web address. Pick a different one.');
+  await expect(page.locator('#bsSlug')).toHaveValue('squash-soup');
+  await done();
+  await page.locator('.bs-body').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Then the cream.');
+  await expect.poll(() => soup().body_md).toBe('A few words. Then the cream.');   // it used to wait behind the refused address for good
+  await expect(page.locator('.bs-state')).toHaveText('Draft · Saved');
+  // pressed Publish before the answer came: nothing goes out under an address nobody picked
+  let answer = () => {}; w.hold = new Promise((yes) => { answer = yes; });
+  await settings();
+  await page.locator('#bsSlug').fill('summer-patio-is-open');
+  await page.locator('#bsSlug').blur();
+  await done();
+  await page.locator('.bs-pub').click();
+  await page.locator('.bs-menu').getByRole('menuitem', { name: /Publish now/ }).click();
+  answer(); w.hold = undefined;
+  await expect(toast(page, 'web address').last()).toBeVisible();
+  await expect(page.locator('.bs-state')).toHaveText('Draft · Saved');
+  expect(wrote(w).filter((c) => c.endsWith('/publish'))).toEqual([]);
+  // one that's free is kept
+  await settings();
+  await page.locator('#bsSlug').fill('Patio soup');
+  await page.locator('#bsSlug').blur();
+  await expect.poll(() => soup().slug).toBe('patio-soup');
+  await expect(page.locator('#bsSlug')).toHaveValue('patio-soup');
 });
 
 test('builder 921: a new post with a removed one’s title takes the next free address, and publishes', async ({ page }) => {

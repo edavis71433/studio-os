@@ -282,11 +282,22 @@
       else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
       else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
     };
+    // builder item 921: an address typed by hand that another post has, a removed one's too, is the only thing refused. The box
+    // goes back to the address this post has, and the rest is saved: kept in line, it held back everything typed after it
+    let refused = false, ownAddress = false;
+    function addressBack(bad) {
+      refused = true; if (!ownAddress) p._slugTouched = false;
+      const box = card.querySelector("#bsSlug"); if (box && box.value === bad) box.value = (!p._slugTouched && p._slugDraft) || p.slug || "";
+    }
     async function flush() {
       if (!again || saving) return;
       const patch = again; again = null; saving = true; failed = false; label();
-      try { const r = await host.api("PATCH", `/posts/${p.id}`, patch); Object.assign(p, r.data || patch); if (p.status === "published" && Object.keys(patch).some((k) => k !== "status" && k !== "published_at")) liveDirty = true; host.onSaved(p); }
-      catch (err) { failed = true; again = { ...patch, ...(again || {}) }; host.toast(host.nice(err), true); }
+      try { const r = await host.api("PATCH", `/posts/${p.id}`, patch); Object.assign(p, r.data || patch); if (p.status === "published" && Object.keys(patch).some((k) => k !== "status" && k !== "published_at")) liveDirty = true; if (patch.slug) ownAddress = true; host.onSaved(p); }
+      catch (err) {
+        const bad = err && err.body && err.body.error === "address_taken" ? patch.slug : ""; if (bad) { delete patch.slug; addressBack(bad); }
+        failed = !bad; again = { ...patch, ...(again || {}) }; if (!Object.keys(again).length) again = null;
+        host.toast(host.nice(err), true);
+      }
       saving = false; label(); paintByline();
       if (again && !failed) flush();
     }
@@ -383,7 +394,7 @@
       const sum = String(p.excerpt || "");
       card.innerHTML = `
 <div class="bs-head"><h2>Post settings</h2><button type="button" class="bs-quiet" data-k="hide">${phone() ? "Done" : "Hide"}</button></div>
-${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your site’s first publish. Until then nobody can see it.</p></div>` : live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
+${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your site’s first publish. Until then nobody can see it.</p></div>` : live && waits ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your next publish. Publish in the bar puts it on your site now.</p></div>` : live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
 <div><span class="bs-lbl" id="bsWhenL">When it goes out</span>
 <div class="bs-seg" role="group" aria-labelledby="bsWhenL"><button type="button" data-k="now" aria-pressed="${!pickTime}">Now</button><button type="button" data-k="pick" aria-pressed="${pickTime}">Pick a day and time</button></div>
 <div class="bs-row" style="margin-top:8px"${pickTime ? "" : " hidden"} data-k="whenrow"><input type="date" id="bsDay" aria-label="Day" value="${sched.day}"><input type="time" id="bsTime" aria-label="Time" value="${sched.time}" step="900"></div>
@@ -479,6 +490,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     menu.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-m]"); if (!b || b.disabled) return;
       const k = b.dataset.m; closeMenu();
+      if (/^(now|update|sched|resched)$/.test(k)) { refused = false; await settle(); if (refused) return; }   // builder item 921: it just said the address is taken; nothing goes out under another
       if (k === "pick") { pickTime = true; toggleCard(true); paintCard(); setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "resched") { pickTime = true; toggleCard(true); const when = chosenTime(); if (when && when !== p.published_at) await schedule(when); else setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "sched") { const when = chosenTime(); if (when) await schedule(when); return; }

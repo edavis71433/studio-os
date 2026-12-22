@@ -2777,7 +2777,7 @@ html.bs-open .scrim{z-index:96}   /* Files and the categories card open over the
 .bl-acts{display:flex;align-items:center;gap:var(--dds-s3,12px);border-top:1px solid var(--hair);padding-top:10px;margin-top:auto}
 .bl-act{display:inline-flex;align-items:center;gap:6px;font:600 13px/1 var(--sans);color:var(--plum);background:none;border:0;padding:0;min-height:36px;cursor:pointer;text-decoration:none}
 .bl-rm{margin-left:auto;font:500 12.5px/1 var(--sans);color:var(--soft);background:none;border:0;min-height:36px;cursor:pointer}
-.bl-rm.armed{color:var(--clay)}
+.bl-rm.armed{color:var(--clay);line-height:1.25;text-align:right;text-wrap:balance}
 .bl-none{color:var(--soft);font-size:14px}
 .bl-lbl{font:600 11.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:var(--dds-s4,16px) 0 var(--dds-s2,8px)}
 .bl-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--soft-bg);margin-bottom:8px}
