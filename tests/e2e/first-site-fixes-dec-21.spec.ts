@@ -86,24 +86,37 @@ const DIVIDERS = {
     + '<div data-dds-sid="divider" data-dds-key="block_divider" data-dds-src="1" class="block wrap block-divider div-line div-medium"><hr></div>'
     + '<section data-dds-sid="richtext-2" data-dds-key="block_richtext-2" data-dds-src="2" class="block wrap"><h2>Last words</h2></section>'
     + '<div data-dds-sid="divider-2" data-dds-key="block_divider-2" data-dds-src="3" class="block-divider div-space div-medium" aria-hidden="true"></div>',
-  head: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>section{padding:60px 0}.block-divider{padding-top:0;padding-bottom:0}.block-divider hr{border:none;border-top:1px solid #999;margin:0}.div-medium{--div-gap:36px}'
+  head: '<meta name="viewport" content="width=device-width,initial-scale=1"><style>main{padding-bottom:500px}section{padding:60px 0}.block-divider{padding-top:0;padding-bottom:0}.block-divider hr{border:none;border-top:1px solid #999;margin:0}.div-medium{--div-gap:36px}'
     + '.block-divider.div-line{margin-top:var(--div-gap,36px);margin-bottom:var(--div-gap,36px)}.div-space{height:var(--div-gap,36px)}</style>',
 };
 
 test.describe('builder 747: a Divider can be picked on the page and in Layers, and hidden on phones', () => {
-  test('@touch the pointer beside the line, or a finger, picks it, and Add section stands on both sides of it', async ({ page, hasTouch }) => {
-    await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
+  test('@touch the pointer beside the line, or a finger, picks it; it can be moved and taken away, and Add section stands on both sides of it', async ({ page, hasTouch }) => {
+    const writes = await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
     const canvas = page.frameLocator('#designPreview'), bar = canvas.locator('#dds-dc-bar'), chip = canvas.locator('#dds-dc-chip');
     // the line itself is one pixel tall: the empty space beside it counts as the Divider
     for (const [what, at, off] of [['the line', '.div-line', -14], ['the empty space', '.div-space', 14]] as const) {
+      await canvas.locator(at).evaluate((e) => e.scrollIntoView({ block: 'center' }));   // a phone's dock covers the foot of the page
+      await settled(page);
       const box = (await canvas.locator(at).boundingBox())!, x = box.x + box.width * 0.6, y = box.y + off;   // clear of the dock at the left
       if (hasTouch) await page.touchscreen.tap(x, y); else await page.mouse.move(x, y);
+      await expect(canvas.locator(at), `${what} is the one picked`).toHaveClass(/dc-hot/);
       await expect(bar, `${what} shows its tools`).toHaveClass(/\bon\b/);
       await expect(chip, `${what} is named`).toContainText('Divider');
     }
     expect(await canvas.locator('.dc-ins').evaluateAll((els) => els.map((e) => e.getAttribute('data-gap'))), 'a place to add before and after every section').toEqual(['0', '1', '2', '3', '4']);
+    // the empty space is the one picked now
+    const press = async (name: string) => { const b = bar.getByRole('button', { name }); if (hasTouch) await b.tap(); else await b.click(); };
+    await press('Duplicate this section');
+    await settled(page);
+    const kinds = () => sections(writes).at(-1)?.body.blocks.map((b: any) => b.style || b.type);
+    expect(kinds(), 'a copy beside it').toEqual(['richtext', 'line', 'richtext', 'space', 'space']);
+    await page.evaluate(() => (window as any).dcMove(3, 2));
+    await settled(page);
+    expect(kinds(), 'moved up').toEqual(['richtext', 'line', 'space', 'richtext', 'space']);
   });
   test('Layers lists it in its place, a press picks it, and its card hides it on phones and keeps that when its size changes', async ({ page }) => {
+    test.slow();   // three changes, each with its save to wait for
     const writes = await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
     await page.evaluate(() => (window as any).openTrayPanel('contents'));
     const rows = page.locator('#designTreeList .dc-tree-row.block');
