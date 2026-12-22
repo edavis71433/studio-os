@@ -312,7 +312,7 @@ function render(){
     <section class="card" aria-label="Your prospects">
       <h2>Your list</h2>
       <p class="hint">${pShown().length===SAVED.length?SAVED.length+' prospect'+(SAVED.length===1?'':'s'):pShown().length+' of '+SAVED.length+' prospects'}, warmest first. “→ Deal” puts one in your pipeline, with the business as its contact; the email draft is only ever words to copy.</p>
-      ${PACKS_UNREAD?'<p class="hint" id="pkUnread" role="status">We couldn’t read your pitch packs just now. <button type="button" class="btn" id="pkReread">Read them again</button></p>':''}
+      ${PACKS_UNREAD?'<p class="hint" id="pkUnread" role="status" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 14px">We couldn’t read your pitch packs just now. <button type="button" class="btn ghost" id="pkReread">Read them again</button></p>':''}
       ${pFiltersHtml()}
       <div class="rows">
         ${pShown().length?'':'<p class="muted">None of your prospects match. Change the status or the town.</p>'}

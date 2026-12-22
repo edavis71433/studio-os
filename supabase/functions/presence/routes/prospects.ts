@@ -61,17 +61,17 @@ type Page = { ok: boolean; status: number; html: string; url?: string };
 export const quickDeps: { fetchPage?: (url: string) => Promise<Page | null> } = {};
 async function fetchPage(url: string): Promise<Page | null> {
   if (quickDeps.fetchPage) return quickDeps.fetchPage(url);
-  let at = url;
+  let at = url, answered = false;
   try {
     // builder item 204: through the guarded fetcher, so no private or internal address, on any hop
-    const r = await guardedFetch(url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'StudioOS-prospect-check/1.0' } }, { onHop: (_r, u) => { at = u; } });
+    const r = await guardedFetch(url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'StudioOS-prospect-check/1.0' } }, { onHop: (_r, u) => { at = u; answered = true; } });
     const html = (await r.text()).slice(0, 500_000);
     return { ok: r.ok, status: r.status, html, url: at };
   } catch (e) {
     // only a connection that failed at the address asked for is "wouldn't open": no answer in time, an address we
     // won't visit, or a trip that broke on a later hop says nothing about what a person sees
     const said = `${(e as Error)?.name || ''} ${(e as Error)?.message || ''}`;
-    return at !== url || /Timeout|Abort|blocked_|too_many_redirects/i.test(said) ? { ok: false, status: 0, html: '', url: at } : null;
+    return answered || /Timeout|Abort|blocked_|too_many_redirects/i.test(said) ? { ok: false, status: 0, html: '', url: at } : null;
   }
 }
 const ROBOT_TITLE = /<title[^>]*>\s*(?:just a moment|one moment,? please|attention required|access denied|please wait|checking your browser|robot challenge|are you a robot|security check|verify(?:ing)? (?:you|that you)|human verification|ddos protection)/i;
