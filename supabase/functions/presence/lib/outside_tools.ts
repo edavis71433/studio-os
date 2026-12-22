@@ -146,12 +146,13 @@ export const SHORT_LIST_WORDS: Record<string, { heading: string; button: string 
 const CALENDLY_OWN = new Set(['app', 'login', 'signup', 'event_types', 'users', 'organization', 'integrations', 'scheduled_events', 'admin', 'oauth', 'help', 'pricing', 'blog', 'legal']);
 const OPENTABLE = /^(?:www\.)?opentable\.(com|co\.uk|ca|com\.au|com\.mx|de|es|ie|it|nl|jp|hk|sg|ae)$/;
 
-/** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one
- *  inside a company's own code for a page (YouTube's or Google's iframe, Calendly's data-url, OpenTable's script). */
+/** The address in what an owner pasted: a link (its https:// put back when it was left off), or the one inside a
+ *  company's own code for a page (YouTube's or Google's iframe, Calendly's data-url or the url its pop-up opens,
+ *  OpenTable's script). The editor's forms read a paste the same way (presence-edit.js pastedLink). */
 export function pastedAddress(raw: unknown): string {
   const text = String(raw ?? '').slice(0, 4000).trim();
-  if (!text.startsWith('<')) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, LONGEST);
-  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text);
+  if (!/<[a-z!]/i.test(text)) return s(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(text) ? `https://${text}` : text, LONGEST);
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(text) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(text) || /<(?:iframe|script)\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(text);
   return m ? s(m[1].replace(/&amp;/g, '&').replace(/^\/\//, 'https://'), LONGEST) : '';
 }
 

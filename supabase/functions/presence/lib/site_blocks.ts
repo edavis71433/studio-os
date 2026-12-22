@@ -774,7 +774,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
       case 'tool': {   // item 554: an outside tool the studio named for this site, shown when the visitor presses;
         // item 290: or one on the short list (Calendly, OpenTable, a Google map), its link or its own code pasted
         const given = pastedAddress((b as any).url), short = shortListTool(given);
-        const name = s((b as any).name, 40) || short?.name, url = given.length <= 500 ? toolUrl(given) : short?.open;
+        const name = s((b as any).name, 40) || short?.name, url = (given.length <= 500 && toolUrl(given)) || short?.open || short?.link;
         const h = (b as any).height;
         if (name && url) block = { type: 'tool', title, name, url, intro: s((b as any).intro, 300) || undefined, button: s((b as any).button, 40) || undefined, ...(h === 's' || h === 'l' ? { height: h } : {}) } as SiteBlockTool;
         break;
@@ -1068,9 +1068,10 @@ export function resolveBlockMedia(blocks: StoredBlock[], ref: MediaRefFn, extras
         break;
       case 'tool': {   // item 554: a tool the studio no longer names for this site draws nothing
         const origin = (u: string) => { try { return new URL(u).origin; } catch { return ''; } };
-        const named = extras?.tools?.some((t) => origin(t.url) === origin(b.url)), short = named ? null : shortListTool(b.url);
+        const named = extras?.tools?.some((t) => origin(t.url) === origin(b.url)), list = shortListTool(b.url);
         // item 290: one on the short list needs no naming; it goes by its maker's name (`short`: what a press opens
-        // is read off its link when it is drawn)
+        // is read off its link when it is drawn). One the studio named itself, this link or by a name of its own, stays the studio's
+        const short = named && (b.name !== list?.name || extras!.tools!.some((t) => t.url === b.url)) ? null : list;
         if (short) out.push({ ...b, name: short.name, short: true } as SiteBlock);
         else if (named || !extras?.tools) out.push(b);
         break;
@@ -1641,7 +1642,7 @@ const EMPTY_WORDS: Record<string, [string, string]> = {
   image: ['Image', 'Choose a photo for this section from its panel.'],
   before_after: ['Before and after', 'Add a before photo and an after photo in this section’s panel.'],
   partners: ['Partners', 'Add the logos in this section’s panel.'],
-  tool: ['Outside tool', 'Pick the tool in this section’s panel. Your studio names the ones this site may show.'],
+  tool: ['Outside tool', 'Paste your Calendly, OpenTable or Google Maps link in this section’s panel, or choose a tool your studio added.'],
   carousel: ['Carousel', 'Add slides to this carousel from its panel.'],
 };
 // ── Item 276: a section's colour theme (tint, accent, dark) or its own background colour
