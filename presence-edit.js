@@ -2899,20 +2899,18 @@ function renderBlocksCard() {
       mode.addEventListener("change", () => { show(); commit(); });
       sub.append(mode, t, aiField(t, { field: "banner text" }), bt, u, why); show();
     } else if (def.mapSimple) {
-      const ad = el("input"), du = el("input");
-      ad.placeholder = "Your address (shown as text)"; ad.value = blk.address || "";
+      const ad = stkField(sub, "Address", stkInput(blk.address, 0, "Empty shows your business’s address")), du = stkField(sub, "Directions link (optional)", stkInput(blk.directions_url, 2000, "Made from the address when it’s empty"));
       capOn("map", { address: ad });
-      du.placeholder = "Directions link (optional — if empty, we link to a map search of your address)"; du.value = blk.directions_url || "";
-      [ad, du].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "map", title: ti.value.trim(), address: ad.value.trim(), directions_url: du.value.trim(), image_media_id: BLOCKS_WORK[idx].image_media_id || undefined }); };
       [ad, du].forEach((inp) => inp.addEventListener("change", commit));
-      sub.append(ad, du);
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
       if (blk.image_media_id) picRow.appendChild(mediaThumb(blk.image_media_id));
       const pick = el("button", null, blk.image_media_id ? "Change map image" : "Add a map image (optional)"); pick.type = "button"; pick.style.cssText = miniBtn;
       pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; renderBlocksCard(); }); });
       picRow.appendChild(pick); sub.appendChild(picRow);
-      sub.appendChild(el("div", "hint", "Privacy-safe by design: your own image plus a “Get directions” link — no third-party map embed, so no trackers on your site."));
+      // builder item 749: with no picture of its own, the page shows the map we draw of the business's address, or this says why not
+      const why = sub.appendChild(el("p", "hint live-row map-why")); why.__paint = () => { why.textContent = mapIsOurs(BLOCKS_WORK[idx]) ? mapWhyLine(dcFrameDoc()) : ""; }; why.__paint();
+      sub.appendChild(el("div", "hint", "With no picture of your own, your page shows the map we draw of your business’s address. Any other address shows without a map. Nothing from another company loads, and there’s a Get directions link."));
     } else if (def.proseSimple) {
       const ta = el("textarea"); ta.value = blk.body || ""; ta.setAttribute("data-k", "body_md");   // hook: rich-text toolbar auto-attaches (MutationObserver)
       ta.placeholder = "Write your text here…"; ta.rows = Math.max(4, (blk.body || "").split("\n").length + 1);
@@ -9346,8 +9344,25 @@ function dcChromeTokens() {
     + ";--ddsdc-shadow:" + v("--dds-shadow-pop", "0 20px 48px -12px rgba(23,21,34,.24),0 2px 6px rgba(23,21,34,.06)")
     + ";--ddsdc-sans:" + v("--dds-sans", "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif") + ";--ddsdc-foot:" + foot + "px}";
 }
+// Builder item 749: why there is no map of the business's address, in the one line the draft carries (lib/place_map.ts):
+// "" when there is a map, or no address. It shows where the map would be: on Contact, and in a Map section that has no picture
+// and no address but the business's. Only here in the editor, never on the site.
+function mapWhyLine(doc) { const m = doc && doc.querySelector('meta[name="dds-map"]'); return (m && m.getAttribute("data-line")) || ""; }
+function mapIsOurs(b) {
+  const l = S.location || {}, words = (list, by) => list.map((x) => String(x || "").trim()).filter(Boolean).join(by), key = (a) => String(a || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !!b && b.type === "map" && !b.image_media_id && (!b.address || key(b.address) === key(words([l.address_line1, l.address_line2, l.city, words([l.region, l.postal_code], " ")], ", ")));
+}
+function mapWhyShow(doc, main) {
+  main.querySelectorAll(".dds-map-why").forEach((n) => n.remove());
+  const line = mapWhyLine(doc); if (!line) return;
+  const say = () => { const p = doc.createElement("p"); p.className = "dds-map-why"; p.textContent = line; return p; };
+  const maps = Array.from(main.children).filter((n) => n.matches(".block-map"));
+  maps.forEach((n) => { const at = n.querySelector(".map-addr"), c = eeClassify(n); if (at && !n.querySelector(".map-img") && c.kind === "block" && mapIsOurs((BLOCKS_WORK || [])[c.bi])) at.before(say()); });
+  const cards = !maps.length && dcPagePath() === "/contact/" && !main.querySelector(".ct-map") ? main.querySelector(".cards") : null;
+  if (cards) cards.after(say());
+}
 function dcInjectCanvas(doc, main, live) {
-  try { panelRowsPaint(); } catch (_) { /* a line less, never the editor's marks */ }
+  try { mapWhyShow(doc, main); panelRowsPaint(); } catch (_) { /* a line less, never the editor's marks */ }
   const win = doc.defaultView;
   if (!doc.getElementById("dds-dc-style")) {
     const st = doc.createElement("style"); st.id = "dds-dc-style";
@@ -9426,6 +9441,7 @@ function dcInjectCanvas(doc, main, live) {
       // "Add section" pill on it. Clicking one opens the section picker AT that spot; it's
       // also the drop target the drag ghost snaps to. Purely an editing overlay — never served.
       "#presence-preview-badge{display:none!important}" +
+      ".dds-map-why{box-sizing:border-box;max-width:820px;margin:18px 0!important;padding:14px 16px;border:1px dashed rgba(var(--ddsdc-p-rgb),.5);border-radius:12px;background:var(--ddsdc-p-soft);color:var(--ddsdc-ink);font:500 14px/1.5 var(--ddsdc-sans);text-align:left}" +   // builder item 749
       // item 57: a Blocks section's blocks: outlined under the pointer, picked with a click, and their toolbar
       ".block-stack [data-dds-item]{cursor:pointer}" +
       ".block-stack [data-dds-item]:hover{outline:1px dashed rgba(var(--ddsdc-p-rgb),.55);outline-offset:4px}" +
