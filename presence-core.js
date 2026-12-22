@@ -4760,7 +4760,7 @@ function bkApptRow(a) {
 
 /* ── Reviews (Phase RV): the owner's reputation desk — ask for reviews, approve /
  *    hide / reply. Propose-then-approve: nothing shows on the site until approved,
- *    then it appears on the next publish. Reuses the same api()/toast()/nice() spine
+ *    then it appears where a page has a Reviews wall, on the next publish. Reuses the same api()/toast()/nice() spine
  *    as every other view; all safety + honest schema live server-side. ── */
 const RV_ICSS = "width:100%;padding:9px 11px;border:1px solid var(--line,#ddd);border-radius:9px;font:inherit;box-sizing:border-box";
 async function loadReviews() {
@@ -4790,9 +4790,49 @@ function rvStars(n) {
   const s = el("span", null, "★".repeat(full) + "☆".repeat(5 - full));
   s.style.cssText = "color:var(--plum,#5b3fa0);letter-spacing:2px;font-size:15px"; s.setAttribute("aria-label", (full) + " out of 5"); return s;
 }
+// Builder item 915: "Showing on your site" stood over every approved review, also when no page had a Reviews wall, or it
+// was approved a moment ago. The server says which pages have the wall, in the draft (`on`) and on the live site
+// (`live_on`), and which reviews a visitor reads there (`on_site`, with the reply under it). These words claim no more.
+function rvPages(names) { return "your " + (names.length < 2 ? names[0] + " page" : names.slice(0, -1).join(", ") + " and " + names[names.length - 1] + " pages"); }
+// where they show, over the approved ones; `n`: how many there are
+function rvWhere(w, n) {
+  if (S.site && S.site.edition === "monitor") return "Your website is hosted somewhere else, so they stay here.";
+  if (!w) return "They show where a page has a Reviews wall, once you publish.";
+  const on = w.on, live = w.live_on, cap = on.length && n > w.max ? " The wall shows the newest " + w.max + "." : "";
+  if (!on.length && !live.length) return "On no page yet. They show once a page has a Reviews wall.";
+  if (!on.length) return "On " + rvPages(live) + " until your next publish. The Reviews wall has been taken off " + (live.length > 1 ? "them." : "it.");
+  if (!w.published) return "On " + rvPages(on) + " once your site is published." + cap;
+  if (!live.length) return "On " + rvPages(on) + " after your next publish." + cap;
+  return (on.join("|") === live.join("|") ? "On " + rvPages(on) + "." : "On " + rvPages(live) + " now, and on " + rvPages(on) + " after your next publish.") + cap;
+}
+// what one review says for itself, where that differs from the line over them; `place`: 0 for the newest approved
+function rvMark(r, w, place) {
+  if (!w || !w.published || r.status === "pending") return "";
+  if (r.status === "hidden") return r.on_site ? "On your site until your next publish" : "";
+  if (!w.on.length) return "";
+  if (!r.on_site) return w.live_on.length && place < w.max ? "After your next publish" : "";
+  if (place >= w.max) return "On your site until your next publish";
+  if ((r.owner_reply || "") === (r.site_reply || "")) return "";
+  return r.owner_reply ? "Your reply shows after your next publish" : "Your reply comes off with your next publish";
+}
+// What each press says it did, by the same facts.
+function rvSaid(did, r, w) {
+  const next = w && w.on.length ? (w.published ? " It shows after your next publish." : " It shows once your site is published.") : "";
+  if (did === "approve") return "Approved." + (!w ? "" : !next ? " It shows once a page has a Reviews wall." : r.on_site ? " It stays on your site." : next);
+  if (did === "hide") return "Hidden." + (r.on_site ? " It comes off your site with your next publish." : " It won’t show on your site.");
+  return r.owner_reply ? "Reply saved." + (r.status === "approved" && !(r.on_site && r.owner_reply === r.site_reply) ? next : "") : "Reply removed." + (r.site_reply ? " It comes off your site with your next publish." : "");
+}
+// The wall goes to the foot of Home in the editor, where it can be seen, moved and undone.
+async function rvAddWall() {
+  go("design");
+  if (!(await dcSwitchPage("").catch(() => false))) return;   // the editor didn't load, or a save before this one was refused: both say so
+  if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();   // Edit opened just now: its list, as the section card would load it
+  dcAddAt("reviews_wall", BLOCKS_WORK.length);
+  toast("A Reviews wall is at the end of your Home page. It goes live when you publish.");
+}
 function renderReviews(wrap, data) {
   const reviews = data.reviews || [], counts = data.counts || {}, agg = data.aggregate || { count: 0, average: 0 };
-  const g = data.google || {};
+  const g = data.google || {}, wall = data.wall || null;
 
   // ── 1. Ask for a review (item 115: it can point at the Google review box) ───
   const c1 = rvCard("Ask for a review", "Send a happy customer a friendly, branded link to leave a review. They write it — nothing is posted on their behalf.");
@@ -4902,7 +4942,7 @@ function renderReviews(wrap, data) {
       a.style.cssText = "display:inline-block;margin-top:10px;font-size:13px"; cg.appendChild(a);
     }
     // builder items 545 and 378: the reviews themselves, to show on the site's wall and to answer on Google
-    rvGoogleList(cg.appendChild(el("div", "grv")));
+    rvGoogleList(cg.appendChild(el("div", "grv")), wall);
   } else {
     cg.appendChild(el("p", "hint", g.connected
       ? "Google hasn’t approved the listing connection yet. Your Google reviews will show here once it does — nothing for you to do."
@@ -4914,14 +4954,26 @@ function renderReviews(wrap, data) {
   const pending = reviews.filter((r) => r.status === "pending");
   const c2 = rvCard("Waiting for you" + (pending.length ? " (" + pending.length + ")" : ""), "New reviews from your website. Approve the ones you're happy to show, reply if you like, or hide any you'd rather not display. Nothing here is public yet.");
   if (!pending.length) c2.appendChild(el("p", "hint", "Nothing waiting. When a customer leaves a review, it appears here for your OK."));
-  pending.forEach((r) => c2.appendChild(rvRow(r)));
+  pending.forEach((r) => c2.appendChild(rvRow(r, "", wall)));
   wrap.appendChild(c2);
 
-  // ── 3. Showing on your site (approved) ──────────────────────────────────────
-  const approved = reviews.filter((r) => r.status === "approved");
-  const c3 = rvCard("Showing on your site" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""), "Approved reviews. Add the “Reviews wall” section to a page (Edit site → add a section) to display them with their stars. Google shows no stars in its results for reviews you collect on your own site. Changes appear the next time you publish.");
-  if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’ll show here."));
-  approved.forEach((r) => c3.appendChild(rvRow(r)));
+  // ── 3. Approved, and where they show (builder item 915) ─────────────────────
+  const approved = reviews.filter((r) => r.status === "approved"), day = (r) => String(r.approved_at || r.created_at || "");
+  const newest = approved.slice().sort((a, b) => day(b).localeCompare(day(a)));   // the order the wall takes them in
+  const mark = (r) => rvMark(r, wall, newest.indexOf(r));
+  const c3 = rvCard("Approved" + (agg.count ? " · " + (agg.average % 1 === 0 ? agg.average : agg.average.toFixed(1)) + "★ from " + agg.count : ""));
+  if (!approved.length) c3.appendChild(el("p", "hint", "No approved reviews yet. Approve one above and it’s listed here."));
+  else {
+    const where = el("div", "rv-where"); where.style.cssText = "display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin:6px 0 8px";
+    where.appendChild(el("p", null, rvWhere(wall, agg.count || approved.length))).style.cssText = "margin:0;font-weight:600;font-size:14px";
+    if (wall && !wall.on.length) {
+      const add = el("button", null, wall.live_on.length ? "Put it back on your Home page" : "Add one to your Home page"); add.type = "button"; add.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
+      add.addEventListener("click", rvAddWall); where.appendChild(add);
+    }
+    c3.appendChild(where);
+    c3.appendChild(el("p", "hint", "Google shows no stars in its results for reviews you collect on your own site.")).style.margin = "0 0 12px";
+  }
+  approved.forEach((r) => c3.appendChild(rvRow(r, mark(r), wall)));
   // builder item 745 (PR 702 review S2): the list shows the newest 300; say how many older ones it leaves out
   const more = Number(data.more) || 0;
   if (more > 0) c3.appendChild(el("p", "hint", "And " + more + " older review" + (more === 1 ? "" : "s") + " not listed here. The count and the stars above include them."));
@@ -4930,8 +4982,8 @@ function renderReviews(wrap, data) {
   // ── 4. Hidden (collapsed) ───────────────────────────────────────────────────
   const hidden = reviews.filter((r) => r.status === "hidden");
   if (hidden.length) {
-    const c4 = rvCard("Hidden (" + hidden.length + ")", "Kept but never shown. You can approve any of these later.");
-    hidden.forEach((r) => c4.appendChild(rvRow(r)));
+    const c4 = rvCard("Hidden (" + hidden.length + ")", "Kept, and not shown. You can approve any of these later.");
+    hidden.forEach((r) => c4.appendChild(rvRow(r, mark(r), wall)));
     wrap.appendChild(c4);
   }
 }
@@ -4939,33 +4991,34 @@ function renderReviews(wrap, data) {
 // the site's reviews wall and a Reply box that sends only when Send is pressed (google-reviews.js,
 // loaded the first time the card draws, so the editor's own script stays as it was).
 let RV_GOOGLE = null;
-function rvGoogleList(host) {
+function rvGoogleList(host, wall) {
   if (!RV_GOOGLE) RV_GOOGLE = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=1";
+    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=2";
     sc.onload = () => res(); sc.onerror = () => { RV_GOOGLE = null; sc.remove(); rej(new Error("not loaded")); };
     document.head.appendChild(sc);
   });
-  RV_GOOGLE.then(() => window.ddsGoogleReviews.mount(host, { api, toast, nice })).catch(() => { host.textContent = "Your Google reviews couldn’t load just now. Open Reviews again in a moment."; });
+  RV_GOOGLE.then(() => window.ddsGoogleReviews.mount(host, { api, toast, nice, wall })).catch(() => { host.textContent = "Your Google reviews couldn’t load just now. Open Reviews again in a moment."; });
 }
-function rvRow(r) {
-  const row = el("div"); row.style.cssText = "padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:8px";
+function rvRow(r, mark, wall) {
+  const row = el("div", "rv-row"); row.style.cssText = "padding:12px 14px;border:1px solid var(--line,#eee);border-radius:10px;margin-bottom:8px";
   const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap";
   head.appendChild(rvStars(r.rating));
   const who = el("span", null, r.reviewer_name || "A customer"); who.style.cssText = "font-weight:600";
   head.appendChild(who);
   if (r.created_at) { const d = el("span", "hint", bkWhenLabel(String(r.created_at).slice(0, 10))); d.style.cssText = "font-size:12px;color:var(--soft,#888)"; head.appendChild(d); }
   row.appendChild(head);
+  if (mark) head.appendChild(el("span", "rv-mark", mark)).style.cssText = "font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:var(--dds-warn-soft,#fef3c7);color:var(--dds-warn,#92400e)";   // builder item 915
   if (r.body) { const q = el("p", null, "“" + r.body + "”"); q.style.cssText = "margin:8px 0 0;color:var(--ink,#3d3646);font-size:14px;line-height:1.5"; row.appendChild(q); }
   if (r.owner_reply) { const rp = el("p", null, "You replied: " + r.owner_reply); rp.style.cssText = "margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--plum,#5b3fa0);color:var(--soft,#6b6478);font-size:13px;background:var(--bg,#faf9fc)"; row.appendChild(rp); }
   const acts = el("div"); acts.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px";
   if (r.status !== "approved") {
-    const ap = el("button", null, "Approve & show"); ap.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    ap.addEventListener("click", async () => { ap.disabled = true; try { await api("POST", "/reviews/" + r.id + "/approve"); toast("Approved — publish to show it on your site"); loadReviews(); } catch (err) { toast(nice(err), true); ap.disabled = false; } });
+    const ap = el("button", null, "Approve"); ap.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
+    ap.addEventListener("click", async () => { ap.disabled = true; try { await api("POST", "/reviews/" + r.id + "/approve"); toast(rvSaid("approve", r, wall)); loadReviews(); } catch (err) { toast(nice(err), true); ap.disabled = false; } });
     acts.appendChild(ap);
   }
   if (r.status !== "hidden") {
     const hd = el("button", null, "Hide"); hd.style.cssText = BK_BTN;
-    hd.addEventListener("click", async () => { hd.disabled = true; try { await api("POST", "/reviews/" + r.id + "/hide"); toast("Hidden — it won’t show on your site"); loadReviews(); } catch (err) { toast(nice(err), true); hd.disabled = false; } });
+    hd.addEventListener("click", async () => { hd.disabled = true; try { await api("POST", "/reviews/" + r.id + "/hide"); toast(rvSaid("hide", r, wall)); loadReviews(); } catch (err) { toast(nice(err), true); hd.disabled = false; } });
     acts.appendChild(hd);
   }
   const rep = el("button", null, r.owner_reply ? "Edit reply" : "Reply"); rep.style.cssText = BK_BTN;
@@ -4974,7 +5027,7 @@ function rvRow(r) {
     const box = el("div", "rv-replybox"); box.style.cssText = "margin-top:8px;display:flex;gap:8px;flex-wrap:wrap";
     const ta = el("textarea"); ta.value = r.owner_reply || ""; ta.placeholder = "A short public reply (optional)"; ta.maxLength = 1000; ta.style.cssText = RV_ICSS + ";min-height:60px;flex:1;min-width:220px";
     const sv = el("button", null, "Save reply"); sv.style.cssText = BK_BTN + ";border-color:var(--plum,#5b3fa0);color:var(--plum,#5b3fa0)";
-    sv.addEventListener("click", async () => { sv.disabled = true; try { await api("POST", "/reviews/" + r.id + "/reply", { reply: ta.value.trim() }); toast("Reply saved — publish to update your site"); loadReviews(); } catch (err) { toast(nice(err), true); sv.disabled = false; } });
+    sv.addEventListener("click", async () => { sv.disabled = true; try { await api("POST", "/reviews/" + r.id + "/reply", { reply: ta.value.trim() }); toast(rvSaid("reply", { ...r, owner_reply: ta.value.trim() }, wall)); loadReviews(); } catch (err) { toast(nice(err), true); sv.disabled = false; } });
     box.append(ta, sv); row.appendChild(box);
   });
   acts.appendChild(rep);

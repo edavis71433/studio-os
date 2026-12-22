@@ -25,13 +25,13 @@ const REVIEWS = [
   { id: 'ZzYyXx987', author: 'Sam Lee', rating: 3, text: 'Good food, slow service.', written_at: '2026-11-10T00:00:00Z', shown: true, reply: { text: 'Sorry for the wait!', at: '2026-11-11T00:00:00Z', state: 'APPROVED', state_words: '' } },
 ];
 
-async function withGoogle(page: Page, opts: { studio?: boolean; state?: string; message?: string; next?: string | null } = {}) {
+async function withGoogle(page: Page, opts: { studio?: boolean; state?: string; message?: string; next?: string | null; wall?: { on: string[]; live_on: string[]; max: number; published: boolean } } = {}) {
   const posts: Array<{ path: string; body: Record<string, unknown> }> = [];
   await page.route('**/functions/v1/presence/reviews**', async (route) => {
     const req = route.request(), m = req.method();
     const path = new URL(req.url()).pathname.replace(/^.*\/presence/, '');
     const ok = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path === '/reviews' && m === 'GET') return ok({ data: { reviews: [], counts: { pending: 0, approved: 0, hidden: 0 }, aggregate: { count: 0, average: 0 }, aggregate_text: '', google: G_LIVE, recently_paid: [] } });
+    if (path === '/reviews' && m === 'GET') return ok({ data: { reviews: [], counts: { pending: 0, approved: 0, hidden: 0 }, aggregate: { count: 0, average: 0 }, aggregate_text: '', wall: opts.wall, google: G_LIVE, recently_paid: [] } });
     if (path === '/reviews/google' && m === 'GET') {
       const more = new URL(req.url()).searchParams.get('page');
       if (more) return ok({ data: { state: 'ok', studio: !!opts.studio, can_show: true, show_max: 24, shown_count: 1, reviews: [{ id: 'Older00001', author: 'Jo Older', rating: 4, text: 'An older one.', written_at: '2026-01-02T00:00:00Z', shown: false, reply: null }], next: null } });
@@ -92,6 +92,22 @@ test('ticking shows a review on the website, unticking takes it off: one call ea
     { path: '/reviews/google/AbCdEfGh123/show', body: { show: true } },
     { path: '/reviews/google/ZzYyXx987/show', body: { show: false } },
   ]);
+});
+
+// builder item 915: "Shown on your reviews wall" was said while no page had one
+test('a tick says when it shows: once a page has the wall, once that is published', async ({ page }) => {
+  await installApp(page, { api: PAGE_API as never });
+  const wall = { on: [] as string[], live_on: [] as string[], max: 12, published: true };
+  await withGoogle(page, { wall });
+  await openReviews(page);
+  const tick = page.locator('.grv-row[data-review="AbCdEfGh123"]').getByRole('checkbox', { name: 'Show on my website' });
+  await tick.check();
+  await expect(page.locator('.dds-toast, #toast').getByText('Ticked. It shows once a page has a Reviews wall')).toBeVisible();
+  wall.on = ['Home'];
+  await page.reload();
+  await expect(page.getByText('4.6 from 128 Google reviews')).toBeVisible();
+  await tick.check();
+  await expect(page.locator('.dds-toast, #toast').getByText('Ticked. It shows after your next publish')).toBeVisible();
 });
 
 test('a reply: the box says it is public on Google, nothing goes until Send, then one call with the words', async ({ page }) => {
