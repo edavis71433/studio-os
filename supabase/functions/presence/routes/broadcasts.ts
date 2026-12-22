@@ -18,7 +18,7 @@
 //   POST  /broadcasts/lists           — keep a list of picked people {name, people} (items 31 + 39)
 //   DELETE /broadcasts/lists/:id      — remove a picked list (refused while a scheduled send uses it)
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { svc, svcCount } from '../lib/db.ts';
 import { loadEmailBrand, brandEmailShell } from '../lib/email_brand.ts';
 import { loadUpdateExtras } from '../lib/update_media.ts';
 import { anthropicModel } from '../writer/model.ts';
@@ -212,10 +212,25 @@ export async function handleBroadcastUpdate(req: Request, site: SiteRow, id: str
   return json({ data: rows(up)[0] }, 200, cors);
 }
 
-/** Sales item 375: a saved update (a draft, so nobody was sent it) can be deleted. One that went out, is going
- *  out or is scheduled stays: it is the history. */
+/** How many people an update already reached, and how many it was tried with (its send log); null when that can't be read. */
+async function reachedBy(id: string): Promise<{ tried: number; got: number } | null> {
+  const [tried, got] = await Promise.all([svcCount(`presence_broadcast_sends?broadcast_id=eq.${id}`), svcCount(`presence_broadcast_sends?broadcast_id=eq.${id}&status=eq.sent`)]);
+  return tried === null || got === null ? null : { tried, got };
+}
+const peopleGot = (n: number) => n === 1 ? '1 person' : `${n} people`;
+
+/** Sales item 375: a saved update can be deleted. One that went out, is going out or is scheduled stays: it is the
+ *  history. So does one whose send broke partway: it is a draft again, but its log says who got it, and without that
+ *  log the same words written again would go to them twice. */
 export async function handleBroadcastDelete(site: SiteRow, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'not_found' }, 404, cors);
+  const mine = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft&select=id&limit=1`);
+  if (!mine.ok) return unavailable(cors);
+  if (rows(mine)[0]) {
+    const log = await reachedBy(id);
+    if (!log) return json({ error: 'read_failed', message: 'We couldn’t check whether anyone got this update, so it wasn’t deleted. Please try again.' }, 503, cors);
+    if (log.tried) return json({ error: 'partly_sent', message: log.got ? `${peopleGot(log.got)} already got this update, so it can’t be deleted. Send it again to reach the rest: nobody gets it twice.` : 'This update was already tried, so it can’t be deleted. Its record says who with.' }, 409, cors);
+  }
   const r = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.draft`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   if (!r.ok) return unavailable(cors);
   if (!rows(r)[0]) return json({ error: 'not_deletable', message: 'Only a saved update that hasn’t been sent can be deleted.' }, 409, cors);
@@ -295,6 +310,8 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   }
   try {
     const res = await dispatchBroadcast(row);
+    // a person's place in the log couldn't be saved, so it stopped there: it was marked sent, and the rest never got it
+    if (res.more) throw new Error('stopped partway');
     // builder item 738: the last write is checked and tried twice; one that still fails leaves it
     // "sending", and the next scheduled run's look for old ones puts it right (nobody gets it twice)
     const fin = () => svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, {
@@ -310,7 +327,8 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
     // S4: another send got in first and the day's cap would now break — nothing went out
     if (e instanceof DailyCapError) return json({ error: 'daily_cap', message: dailyCapMessage(e.used, e.n, e.cap), used: e.used, cap: e.cap, recipient_count: e.n }, 429, cors);
     if (e instanceof NoMailingError) return json({ error: 'no_mailing_address', message: NO_MAILING_WORDS }, 409, cors);   // item 531
-    return json({ error: 'send_failed', message: 'The send hit a snag — nothing further went out. Try again.' }, 502, cors);
+    const log = await reachedBy(id);
+    return json({ error: 'send_failed', message: log?.got ? `The send stopped partway. ${peopleGot(log.got)} got it. Send it again and it goes only to the rest.` : 'The send hit a snag. Try again: nobody gets it twice.' }, 502, cors);
   }
 }
 
