@@ -369,7 +369,6 @@ html.dds-embed #detailWrap{padding-top:0}
   #table thead th .arrow{font-size:10px;color:var(--p)}
   #table tbody tr{cursor:pointer}
   #table tbody tr:hover{background:var(--p-soft)}
-  #table tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   #table tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   #table tbody tr:last-child td{border-bottom:none}
   #table td .dn{font-weight:600}
@@ -2082,10 +2081,10 @@ function renderTable(){
       :'—';
     // item 90: the value, close date and next step each carry a pencil that changes them right here
     const ed=(k)=>`<button type="button" class="cedit" data-cedit="${k}" data-id="${esc(d.id)}" aria-label="Change the ${CED_WORD[k]} of ${esc(d.title||'this deal')}" title="Change">${svgi('pencil')}</button>`;
-    const CELL={title:()=>`<td><span class="dn">${esc(d.title||'Untitled deal')}</span></td>`,contact:()=>`<td>${esc(cn)}</td>`,
+    const CELL={title:()=>`<td><button type="button" class="dds-rowgo dn" tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}">${esc(d.title||'Untitled deal')}</button></td>`,contact:()=>`<td>${esc(cn)}</td>`,
       stage:()=>`<td>${stageBadge(d.stage,d.agreement_signed)}${needsConvert(d)?' <span class="mut conv">· not a customer yet</span>':''}</td>`,
       value:()=>`<td class="num ced-cell">${money(d.expected_value_cents)||'—'}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
-    return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''} tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}${needsConvert(d)?' — not a customer yet':''}">
+    return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''}>
       <td class="pick"><input type="checkbox" data-pick="${esc(d.id)}" aria-label="Select ${esc(d.title||'Untitled deal')}"${PICKED.has(String(d.id))?' checked':''}></td>
       ${shownT().map(([k])=>CELL[k]()).join('')}
     </tr>`;
@@ -2113,9 +2112,8 @@ function renderTable(){
     const note=$('tsortNote'); if(note)note.textContent='Sorted by '+sc[1]+', '+(TSORT.dir>0?'ascending':'descending');
   });
   host.querySelectorAll('tr[data-id]').forEach(tr=>{
-    const open=()=>{if(tr.dataset.convert)WANT_CONVERT_NEXT=true;openDeal(tr.getAttribute('data-id'));};
-    tr.onclick=(e)=>{if(e.target.closest('input,td.pick,.cedit,.ced'))return;open();};
-    tr.onkeydown=(e)=>{if(e.target.closest('input,button,select,.ced'))return;if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};
+    // a press anywhere on the row, or its name's button (builder item 886)
+    tr.onclick=(e)=>{if(e.target.closest('input,td.pick,.cedit,.ced'))return;if(tr.dataset.convert)WANT_CONVERT_NEXT=true;openDeal(tr.getAttribute('data-id'));};
   });
   paintListMore(host);   // item 188: Show more, after every paint of the table (a pick re-draws it)
 }
@@ -2635,7 +2633,7 @@ function closeDealDetail(){
   const id=CURRENT_DEAL; CURRENT_DEAL=null;
   hideDetail();
   history.replaceState(null,'',listUrl());   // back to the roster URL — scope AND stage filter intact
-  const c=(id&&document.querySelector('#list [data-id="'+id+'"], #board [data-id="'+id+'"], #table [data-id="'+id+'"]'))||document.querySelector('#list .card, #board .bcard, #table tr[data-id]');
+  const c=(id&&document.querySelector('#list [data-id="'+id+'"], #board [data-id="'+id+'"], #table tr[data-id="'+id+'"] .dds-rowgo'))||document.querySelector('#list .card, #board .bcard, #table .dds-rowgo');
   if(c&&c.focus)c.focus();
 }
 // ── Sales items 186 + 191: one history line. A change line names a new owner from the team (only the

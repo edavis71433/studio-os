@@ -201,7 +201,6 @@
   .tscroll thead th .arrow{font-size:10px;color:var(--p)}
   .tscroll tbody tr{cursor:pointer}
   .tscroll tbody tr:hover{background:var(--p-soft)}
-  .tscroll tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   .tscroll tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   .tscroll tbody tr:last-child td{border-bottom:none}
   .tscroll td .n{font-weight:600}
@@ -1155,9 +1154,9 @@ function tableHtml(list){
   const cap=NUM_HEAD?`<div class="tcap"><span>${rolling()?`Visits: ${esc(visitsIn())}, compared with ${esc(visitsPriorWord())}. Google gives search clicks a whole month at a time: `:''}${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
   const allOn=pick&&list.length&&list.every(s=>PICKED.has(s.site_id));
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
-  const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
+  const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${META.can_open?`<button type="button" class="dds-rowgo" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website">${esc(s.name||'(unnamed)')}</button>`:esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -1374,11 +1373,8 @@ function wireTable(){
     applyView();const nb=document.querySelector('#tableHost [data-sort="'+k+'"]');if(nb)nb.focus();
   }));
   document.querySelectorAll('#tableHost [data-people]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();openPeople(b.getAttribute('data-people'),'people');}));
-  document.querySelectorAll('#tableHost tr[data-row]').forEach(tr=>{
-    const go=(e)=>{if(e.target.closest('button,a,input,label,td.pick'))return;location.href=scoped('/presence.html',tr.getAttribute('data-row'));};   // item 176: a tick box is not a way in
-    tr.addEventListener('click',go);
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button,a,input')){e.preventDefault();go(e);}});
-  });
+  // a press anywhere on the row, or its name's button (builder item 886); item 176: a tick box is not a way in
+  document.querySelectorAll('#tableHost tr[data-row]').forEach(tr=>tr.addEventListener('click',(e)=>{if(!e.target.closest('button:not(.dds-rowgo),a,input,label,td.pick'))location.href=scoped('/presence.html',tr.getAttribute('data-row'));}));
   document.querySelectorAll('#tableHost [data-menu]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();toggleMenu(b.getAttribute('data-menu'));}));
 }
 

@@ -71,7 +71,6 @@
   .tscroll thead th .arrow{font-size:10px;color:var(--p)}
   .tscroll tbody tr{cursor:pointer}
   .tscroll tbody tr:hover{background:var(--p-soft)}
-  .tscroll tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   .tscroll tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   .tscroll tbody tr:last-child td{border-bottom:none}
   .tscroll td .n{font-weight:600}
@@ -780,8 +779,8 @@ function tableHtml(list){
   }).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(c=>{
     const n=nextFor(c);
-    return `<tr data-open="${esc(c.site_id)}" tabindex="0" aria-label="Open ${esc(c.name||'(unnamed)')}">
-      <td><span class="n">${esc(c.name||'(unnamed)')}</span>${c.has_notes||c.notes?'<span class="notedot" title="Has an internal note" aria-label="Has an internal note">✎</span>':''}${c.email?`<div class="sub">${esc(c.email)}</div>`:''}${(c.tags||[]).length?`<div class="tags">${c.tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')}</div>`:''}</td>
+    return `<tr data-open="${esc(c.site_id)}">
+      <td><button type="button" class="dds-rowgo" tabindex="0" aria-label="Open ${esc(c.name||'(unnamed)')}"><span class="n">${esc(c.name||'(unnamed)')}</span></button>${c.has_notes||c.notes?'<span class="notedot" title="Has an internal note" aria-label="Has an internal note">✎</span>':''}${c.email?`<div class="sub">${esc(c.email)}</div>`:''}${(c.tags||[]).length?`<div class="tags">${c.tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')}</div>`:''}</td>
       <td>${statusPill(c)}</td>
       <td class="next">${n?`<span class="nx">${esc(n.what)}</span>`:'<span class="muted">Nothing — all quiet</span>'}</td>
       <td class="money">${owedCell(c)}</td>
@@ -863,13 +862,9 @@ function wire(){
     render();
     const nb=document.querySelector('[data-sort="'+k+'"]');if(nb)nb.focus();
   }));
-  // cards: the whole card opens; table: the row opens on click/Enter/Space
+  // cards: the whole card opens; table: a press anywhere on the row, or its name's button (builder item 886)
   document.querySelectorAll('button[data-open]').forEach(b=>b.addEventListener('click',()=>openClient(b.getAttribute('data-open'))));
-  document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    const open=(e)=>{if(e.target.closest('button,a'))return;openClient(tr.getAttribute('data-open'));};
-    tr.addEventListener('click',open);
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button,a')){e.preventDefault();openClient(tr.getAttribute('data-open'));}});
-  });
+  document.querySelectorAll('tr[data-open]').forEach(tr=>tr.addEventListener('click',(e)=>{if(!e.target.closest('button:not(.dds-rowgo),a'))openClient(tr.getAttribute('data-open'));}));
   // "Open record" → the customer hub. The ⋯ menu holds "Their website" (the
   // client's website editor in their scope), "Save as a starter kit" and the
   // housekeeping form. One menu open at a time; Escape or a click elsewhere closes it.
