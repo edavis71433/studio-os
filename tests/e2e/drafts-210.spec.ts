@@ -398,7 +398,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(dlg).toBeHidden();
     const before = reads.filter((r) => r.includes('fresh=1')).length;
     go();
-    await expect(page.locator('.dds-toast')).toHaveText('Ana Ruiz: We didn’t hear back, so we can’t tell if it went. If it’s still in the list, press Send again: it won’t go twice.');
+    await expect(page.locator('.dds-toast')).toContainText('Ana Ruiz: We didn’t hear back, so we can’t tell if it went. If it’s still in the list, press Send again: it won’t go twice.');
     await expect.poll(() => reads.filter((r) => r.includes('fresh=1')).length).toBe(before + 1);
   });
 

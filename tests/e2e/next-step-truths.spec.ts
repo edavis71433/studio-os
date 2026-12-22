@@ -8,6 +8,7 @@ import SAYS from './helpers/next-step-truths.json';
 // proposal whose agreement went in the same link is news under the bell's Updates, never something that needs them.
 // The answers are the server's own (helpers/next-step-truths.json, written by
 // tests/presence/next_step_truths_400_test.mjs, which fails when they are not what the server says). Made-up names.
+test.use({ timezoneId: 'America/Los_Angeles' });   // the bell says when in the browser's own zone, and GitHub's machines stand in London's
 test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-19T20:00:00Z', { ticking: true }); });
 
 const CTX = { data: {
