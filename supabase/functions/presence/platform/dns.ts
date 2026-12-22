@@ -147,7 +147,9 @@ export async function verifyApex(domain: string, expected: ApexExpectation, nowI
   const aRecords = zone.records.filter((r) => r.type === 'A' && r.name === domain).map((r) => r.value);
   const cnames = zone.records.filter((r) => r.type === 'CNAME' && r.name === domain).map((r) => r.value);
   const cmp = apexMatchesExpected({ aRecords, cnames }, { ...expected, ips: ours ? [...ours] : expected.ips });   // item 265: every Netlify address counts
-  return { ...cmp, aRecords, cnames };
+  // builder item 677 (F260): the host's addresses couldn't all be looked up, so one that isn't among them may still be the
+  // host's. Nothing is known then: the daily watch leaves it, as a name that doesn't answer, and never emails on it
+  return { ...cmp, ...(!cmp.ok && (!ours || ours.short) ? { resolved: false } : {}), aRecords, cnames };
 }
 
 /* ── templates — goals become exact records (PURE) ── */

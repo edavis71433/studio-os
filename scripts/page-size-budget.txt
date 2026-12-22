@@ -46,8 +46,9 @@ sales-lists        101594  customers.html contacts.html prospects.html todos.htm
 # prospects-pack: the pitch pack's build box, fetched on the first press.
 prospects-pack      1184  prospects-pack.js
 
-# The client portal: a client's updates, and the client sign-in.
-portal             98326  client.html portal.html backup-codes.js
+# The client portal: a client's updates, and the client sign-in. What the sign-in service said (sign-in-said.js) counts
+# here: the two sign-in doors, the handover page and Change password read it, and no studio page (builder item 677).
+portal             98326  client.html portal.html backup-codes.js sign-in-said.js
 
 # The shared scripts and styles: the frame every studio page names; the scripts more than one area
 # names, or the frame loads once the browser is idle (Create, What's new); and the sign-in library.

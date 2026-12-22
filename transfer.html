@@ -56,6 +56,7 @@
 <main class="box" id="box" aria-live="polite"><div class="spin" role="status" aria-label="Loading"></div></main>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script src="/fresh-code.js?v=792"></script>
+<script src="/sign-in-said.js?v=1"></script>
 <script>
 // ── Transfer ownership: the page the emails open (builder list item 53, Nov 2026) ─
 // A transfer waits on one person at a time: the owner agrees to a request their
@@ -88,9 +89,9 @@ function signInPanel(note){
     <form id="f" class="row" style="flex-direction:column;gap:8px"><label for="em">Your email</label><input type="email" id="em" autocomplete="email" required><button type="submit" class="pri" id="go">Email me a sign-in link</button></form><p class="foot" id="sent" role="status"></p>`);
   $('f').addEventListener('submit',async(e)=>{e.preventDefault();const em=$('em').value.trim();if(!em)return;$('go').disabled=true;$('sent').textContent='';
     const send=()=>sb.auth.signInWithOtp({email:em,options:{shouldCreateUser:false,emailRedirectTo:location.origin+'/transfer.html'+(WANT?'?id='+WANT:'')}});
-    // builder item 677 (F252): on its way only when the service took the request, and never whether the address has an account (fresh-code.js reads its answer)
+    // builder item 677 (F252): on its way only when the service took the request, and never whether the address has an account (sign-in-said.js reads its answer)
     const read=(x)=>x&&!(x.status>=400&&x.status<500)?{went:false,message:'That didn’t go through. Check your connection and try again.'}:{went:true};
-    const asked=window.ddsFresh&&window.ddsFresh.codeAsked?await window.ddsFresh.codeAsked(send):await send().then(r=>read(r&&r.error),read);
+    const asked=window.ddsSaid?await window.ddsSaid.codeAsked(send):await send().then(r=>read(r&&r.error),read);
     $('sent').textContent=asked.went?'If '+em+' has an account, a sign-in link is on its way. Open it on this device.':asked.message;$('go').disabled=false;});
 }
 // builder item 191: an account with two-step sign-in on types the code from its app here,

@@ -248,7 +248,7 @@ export function twinName(domain: string, registered?: string | null): string | n
  *  front ('proxy': someone other than the host answered), or by a record the lookup can't see
  *  behind ('page': the host answered, as with a flattened record). */
 export interface NameCheck { name: string; points: boolean; leftovers: string[]; via?: 'proxy' | 'page'; unsure?: true }   // unsure: item 677, a look-up failed, so nobody can say where it points
-export interface CheckLine { key: string; ok: boolean; words: string }
+export interface CheckLine { key: string; ok: boolean; words: string; unsure?: true }   // unsure: item 677, nobody could look it up, so it isn't a fault
 /** What one name's own page showed, compared with ours, and who answered the name (the Server
  *  header of its first answer, before any redirect). */
 export interface PageSeen { serving: Serving | null; server: string }
@@ -290,7 +290,7 @@ export function domainChecklist(i: { domain: string; names: NameCheck[]; padlock
   const shownAt = (name: string) => i.serving === 'latest' && name.toLowerCase() === String(i.domain || '').toLowerCase();
   for (const n of i.names) {
     const points = n.points || shownAt(n.name);
-    out.push({ key: `points:${n.name}`, ok: points, words: !points ? n.unsure ? `We couldn’t check where ${n.name} points just now` : `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here` });
+    out.push({ key: `points:${n.name}`, ok: points, words: !points ? n.unsure ? `We couldn’t check where ${n.name} points just now` : `${n.name} doesn’t point here yet` : n.via === 'proxy' ? `${n.name} points here through a proxy` : `${n.name} points here`, ...(!points && n.unsure ? { unsure: true as const } : {}) });
     for (const ip of n.leftovers) out.push({ key: `leftover:${n.name}:${ip}`, ok: false, words: ip.includes(':') ? `An old IPv6 record is still on ${n.name}: delete the AAAA record ${ip} at the provider, or many phones reach the old site` : `An old record is still on ${n.name}: delete ${ip} at the provider` });
   }
   if (i.padlockOn) {

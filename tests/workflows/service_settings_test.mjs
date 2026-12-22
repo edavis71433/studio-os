@@ -137,7 +137,7 @@ ok('…and an entry with a single * covers none of them', errorsOf(j).some((e) =
 j = judgeAuthConfig(goodAuth({ uri_allow_list: `${APP}/studio.html,${APP}/portal.html**` }), CODE);
 ok('…and a list that covers some names only the others', errorsOf(j).length === 1 && !/\/studio\.html \(/.test(errorsOf(j)[0]) && errorsOf(j)[0].includes('/agency.html'), errorsOf(j)[0]);
 j = judgeAuthConfig(goodAuth({ smtp_max_frequency: 120 }), CODE);
-ok('a new code allowed only every 120 seconds is a warning, saying the pages offer one after 60 (review S4)', !errorsOf(j).length && j.findings.some((f) => f.level === 'warning' && f.text.includes('only every 120 seconds') && f.text.includes('after 60 (fresh-code.js:')));
+ok('a new code allowed only every 120 seconds is a warning, saying the pages offer one after 60 (review S4)', !errorsOf(j).length && j.findings.some((f) => f.level === 'warning' && f.text.includes('only every 120 seconds') && f.text.includes('after 60 (sign-in-said.js:')));
 j = judgeAuthConfig(goodAuth({ smtp_host: '' }), CODE);
 ok("sign-in emails through Supabase's own test sender fail it", errorsOf(j).some((e) => e.includes("Supabase's own test sender")));
 j = judgeAuthConfig(goodAuth({ mfa_totp_verify_enabled: false }), CODE);

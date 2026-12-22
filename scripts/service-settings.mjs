@@ -86,8 +86,8 @@ export function readCode(read = readRepo) {
     min: Math.max(...doors.map((d) => d.min)), max: Math.min(...doors.map((d) => d.max)),
     at: doors.map((d) => d.at).join(' and '), doors,
   };
-  // "Send a new code" comes back after this many seconds, or longer when the service says so (both doors ask fresh-code.js).
-  const wait = find('fresh-code.js', /^  var NEXT_SECS = (\d+);/m, 'the resend wait');
+  // "Send a new code" comes back after this many seconds, or longer when the service says so (both doors ask sign-in-said.js).
+  const wait = find('sign-in-said.js', /^  var NEXT_SECS = (\d+);/m, 'the resend wait');
   const resendWait = { secs: Number(wait.m[1]), at: wait.at };
   const pw = find('set-password.html', /if \(pw\.length < (\d+)\)/, 'the shortest password');
   const rows = find('supabase/functions/presence/lib/db.ts', /^export const DB_MAX_ROWS = (\d+);$/m, 'DB_MAX_ROWS');

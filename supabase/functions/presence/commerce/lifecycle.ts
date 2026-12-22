@@ -592,8 +592,9 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
     ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
-    // builder item 677 (F260): where a name points couldn't be looked up, so the list from the last look stays
-    ...(truth ? { domain_serving: truth.serving, ...(truth.names.some((n) => n.unsure && !n.points) ? {} : { domain_checks: truth.checklist }), domain_serving_checked_at: nowIso } : {}),
+    // the list is what this look found, also when a name couldn't be looked up (its line is `unsure`): one kept from the last
+    // look read "points here" on the day a domain broke, under "Checked just now." (builder item 677, F260)
+    ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
     ...(forwards ? { forward_checks: forwards.checks } : {}),   // builder item 553 (0355)
   }) });
   // Nov 12 review, finding 13: an approved plan whose records now answer is finished (it reads the

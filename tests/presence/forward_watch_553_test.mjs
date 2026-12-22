@@ -214,7 +214,8 @@ try {
   await quiet(() => checkOneDomain({ ...SITE, forward_checks: [yesterday] }, NOW));
   const un = w.patches[0] || {}, uf = (un.forward_checks || [])[0] || {};
   ok('a forward whose look-up failed isn’t said to have stopped pointing here', uf.padlock === 'waiting' && uf.pending_since === yesterday.pending_since && uf.blocked_by === BLOCKED_OLD && uf.checked_at === NOW, JSON.stringify(uf));
-  ok('…nor is www: the main domain’s list from the last look stays, and the page is still compared', !('domain_checks' in un) && 'domain_serving' in un, JSON.stringify(un.domain_checks));
+  const www = (un.domain_checks || []).find((l) => l.key === 'points:www.bistro.example');
+  ok('…nor is www: the main domain’s list says it couldn’t be checked, and the page is still compared', !!www && www.ok === false && www.unsure === true && /couldn’t check where www\.bistro\.example points/.test(www.words) && 'domain_serving' in un, JSON.stringify(un.domain_checks));
 
   // ── a site on its own host: none of ours ──
   reset();
