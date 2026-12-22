@@ -39,7 +39,8 @@ begin
     (select string_agg(quote_literal(k), ', ' order by k) from unnest(want) as k));
 end $$;
 
--- rollback (the server from before builder item 905 goes back FIRST: a release of the new one needs 705 in the ledger):
+-- rollback (the server from before builder item 905 goes back FIRST: run "Rollback Functions", rollback.yml, on GitHub with the
+--   commit of the release before it and rollback-production typed; docs/RUN-SHEET.md, "Undo a release"). Check it is live, then
 --   run the undo written out in docs/presence/APPLY-0705-prod.sql. In one step it deletes the notices of these two kinds
 --   and puts the list back without them, so a notice written meanwhile can't stop it; every other kind and row stays.
 --   Then take the number out, or a later release goes out thinking the two are allowed:

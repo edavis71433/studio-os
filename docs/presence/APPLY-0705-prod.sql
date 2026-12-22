@@ -13,11 +13,12 @@
 --  If the deploy went first: both would go on being refused, as today; nothing else
 --  changes. The release gate stops that order.
 --
---  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: run deploy.yml from
---  the release before builder item 905, check it is live, and only then run this. The
---  old server writes the same two notices, so the undo is one step: it takes the list
---  off, deletes the notices of these two kinds, and puts the list back without them.
---  Every other kind and every other notice stays:
+--  Rollback (only if ever needed). PUT THE OLD SERVER BACK FIRST: on GitHub, Actions,
+--  run "Rollback Functions" (rollback.yml) with the commit of the release before builder
+--  item 905 and rollback-production typed, as docs/RUN-SHEET.md, "Undo a release", says.
+--  Check it is live, and only then run this. The old server writes the same two notices,
+--  so the undo is one step: it takes the list off, deletes the notices of these two
+--  kinds, and puts the list back without them. Every other kind and notice stays:
 --    do $$ declare have text[]; begin
 --      select array_agg(distinct m[1]) into have from pg_constraint c
 --        cross join lateral regexp_matches(pg_get_constraintdef(c.oid), '''([^'']+)''', 'g') as m
