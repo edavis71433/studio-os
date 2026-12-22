@@ -1775,9 +1775,9 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 141: not_sent rides along so every page's mirror of the formula reads a draft as one
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
+    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
     // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
-    const agreedTax = rows(proposals).some((p: any) => p.status === 'accepted' && proposalTotals(p.line_items).tax_cents > 0);
-    const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(!agreedTax && taxAdded(i.lines) ? { tax_extra_cents: taxAdded(i.lines) } : {}), ...(parts ? { parts_cents: parts } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    if (!rows(proposals).some((p: any) => p.status === 'accepted' && proposalTotals(p.line_items).tax_cents > 0)) for (const i of invoiceRows as any[]) { const t = taxAdded(i.lines); if (t) i.tax_extra_cents = t; }
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
     // dated note) + system events live in the same presence_deal_events table, so
     // they merge by EFFECTIVE time (occurred_at for a back-dated log). `events`
