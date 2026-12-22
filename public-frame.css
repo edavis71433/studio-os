@@ -10,6 +10,7 @@ body{margin:0;background:var(--pf-bg);color:var(--pf-ink);font-family:"Inter",-a
 .pf-studio{display:flex;align-items:center;gap:10px;min-height:36px;font-weight:600;font-size:16px;opacity:0;transition:opacity .4s ease}
 .pf-studio.pf-shown{opacity:1}
 @media (prefers-reduced-motion:reduce){.pf-studio{transition:none}}
+.pf-studio>span:last-child{min-width:0;overflow-wrap:anywhere}
 .pf-studio img{display:block;max-height:36px;max-width:220px;width:auto;height:auto}
 .pf-mark{flex:none;width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.18);display:grid;place-items:center;font-size:15px;font-weight:700}
 .pf-wrap{box-sizing:border-box;max-width:var(--pf-width);margin:-72px auto 0;padding:0 16px 16px}

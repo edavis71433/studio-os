@@ -17,15 +17,31 @@ const PAGE_LOGO_TTL = 60 * 60;
 
 /** The studio's name, colour and logo for a page. Never throws; the default when a read fails. */
 export async function studioBrandOf(siteId: string): Promise<StudioBrand> {
-  const b = await loadEmailBrand(siteId, { logoTtl: PAGE_LOGO_TTL }).catch(() => EMAIL_BRAND_DEFAULT);
-  // item 179: a studio that never filled in Business details still has a name, the one
-  // on its account. Its clients see that, never the platform's.
-  const named = b.name !== EMAIL_BRAND_DEFAULT.name;
-  const name = named ? b.name : (await accountNameOf(siteId)) || b.name;
+  const { b, name } = await namedBrandOf(siteId);
   // items 247 and 335 (direction A): the studio's cover picture and heading font go with its brand
   const look = await import('../lib/portal_settings.ts').then((m) => m.readPortalSettings(siteId)).then((s) => s.look).catch(() => ({ cover_media_id: null, heading_font: 'fraunces' as const }));
   const cover_url = look.cover_media_id ? await coverUrlOf(siteId, look.cover_media_id) : null;
   return { name, logo_url: b.logoUrl || null, accent: b.accent, is_default: name === EMAIL_BRAND_DEFAULT.name && !b.logoUrl, cover_url, font: look.heading_font };
+}
+/** A site's brand and the name to show with it (the platform's own when it has none). Never throws. */
+async function namedBrandOf(siteId: string) {
+  const b = await loadEmailBrand(siteId, { logoTtl: PAGE_LOGO_TTL }).catch(() => EMAIL_BRAND_DEFAULT);
+  // item 179: a studio that never filled in Business details still has a name, the one
+  // on its account. Its clients see that, never the platform's.
+  const named = b.name !== EMAIL_BRAND_DEFAULT.name;
+  return { b, name: named ? b.name : (await accountNameOf(siteId)) || b.name };
+}
+
+/** Builder item 774: whose page this is, for a page opened from an email (join, review, intake,
+ *  spam, unsubscribe). Ask only with the site the link's own checked token names, never one from
+ *  the address. Public things only: the name, logo and colour the business's website shows. Null
+ *  when it has no name on file: the page then names nobody, never the platform. Never throws. */
+export interface LinkStudio { name: string; logo_url: string | null; accent: string }
+export async function linkStudioOf(siteId: string): Promise<LinkStudio | null> {
+  if (!/^[0-9a-f-]{36}$/.test(siteId)) return null;
+  const { b, name } = await namedBrandOf(siteId);
+  const shown = accountNameFrom(name);
+  return shown ? { name: shown, logo_url: b.logoUrl || null, accent: b.accent } : null;
 }
 /** A signed address for the studio's cover picture (one of its own image files), good for an hour. */
 export async function coverUrlOf(siteId: string, mediaId: string): Promise<string | null> {

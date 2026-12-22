@@ -357,6 +357,7 @@ async function joinTarget(req: Request, token: unknown, cors: Record<string, str
   if (!t) return json({ error: 'bad_link', message: 'This link isn’t complete. Join again on the website.' }, 400, cors);
   return t;
 }
+const linkStudio = async (siteId: string) => (await import('./studio_brand.ts')).linkStudioOf(siteId);
 async function onList(siteId: string, email: string): Promise<{ id: string; subscribed_at: string | null } | null | false> {
   const r = await svc(`presence_contacts?site_id=eq.${siteId}&deleted_at=is.null&${emailMatch(email)}&select=id,subscribed_at&limit=1`);
   if (!r.ok) return false;
@@ -365,8 +366,9 @@ async function onList(siteId: string, email: string): Promise<{ id: string; subs
 export async function handleJoinGet(req: Request, cors: Record<string, string>) {
   const hit = await joinTarget(req, new URL(req.url).searchParams.get('t'), cors);
   if (hit instanceof Response) return hit;
-  const [brand, row] = await Promise.all([loadEmailBrand(hit.siteId), onList(hit.siteId, hit.email)]);
-  return json({ data: { business: await businessName(hit.siteId, brand.name), email: hit.email, joined: !!(row && row.subscribed_at) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
+  // builder item 774: whose list it is, by name, logo and colour (none when it has no name on file)
+  const [studio, row] = await Promise.all([linkStudio(hit.siteId), onList(hit.siteId, hit.email)]);
+  return json({ data: { business: studio?.name || '', studio, email: hit.email, joined: !!(row && row.subscribed_at) } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 export async function handleJoinPost(req: Request, cors: Record<string, string>) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
@@ -559,7 +561,7 @@ export async function handleSpamLinkGet(req: Request, cors: Record<string, strin
   const hit = await spamLinkTarget(req, new URL(req.url).searchParams.get('t'), cors);
   if (hit instanceof Response) return hit;
   const r = hit.row;
-  return json({ data: { who: r.name || r.email || r.phone || 'Someone', preview: String(r.message || '').slice(0, 280), spam: !!r.spam, at: r.created_at } }, 200, cors);
+  return json({ data: { who: r.name || r.email || r.phone || 'Someone', preview: String(r.message || '').slice(0, 280), spam: !!r.spam, at: r.created_at, studio: await linkStudio(hit.siteId) } }, 200, { ...cors, 'Cache-Control': 'no-store' });   // builder item 774: which business it was sent to
 }
 export async function handleSpamLinkPost(req: Request, cors: Record<string, string>) {
   let b: any = {}; try { b = await req.json(); } catch { /* */ }

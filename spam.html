@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pf-link>
 <head>
 <meta charset="utf-8">
 <!-- builder item 755: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
@@ -8,26 +8,23 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Mark as spam</title>
+<link rel="stylesheet" href="/fonts/brand.css">
+<!-- Builder items 349 and 774: the one public frame wears the business the link is from, told by the server from the link's token -->
+<link rel="stylesheet" href="/public-frame.css">
+<script src="/public-frame.js" defer></script>
 <style>
-  :root{--bg:#faf8f5;--ink:#1b1525;--soft:#6b6478;--line:#e4dfec;--card:#fff;--plum:#5b3fa0;--warn:#a3423a}
-  @media (prefers-color-scheme:dark){:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc;--line:#2e2740;--card:#1f1a2b;--plum:#b79ceb;--warn:#f0a39b}}
-  *{box-sizing:border-box;margin:0}
-  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
-  .center{max-width:520px;margin:12vh auto;padding:0 20px;text-align:center}
-  h1{font-weight:500;font-size:clamp(20px,5vw,26px);margin-bottom:8px}
-  .muted{color:var(--soft);font-size:15px}
-  .msg{margin:18px 0 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--card);text-align:left}
+  :root{--warn:#a3423a}
+  @media (prefers-color-scheme:dark){:root{--warn:#f0a39b}}
+  .msg{margin:18px 0 0;padding:14px 16px;border:1px solid var(--pf-line);border-radius:12px;background:var(--pf-bg);text-align:left;overflow-wrap:anywhere}
   .msg strong{display:block}
-  .msg p{color:var(--soft);font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
-  button{margin-top:18px;min-height:44px;padding:10px 20px;border:0;border-radius:999px;background:var(--plum);color:#fff;font:inherit;font-weight:600;cursor:pointer}
-  button.quiet{background:none;color:var(--ink);text-decoration:underline;font-weight:500}
-  button:disabled{opacity:.6;cursor:default}
-  .err{color:var(--warn);font-size:14px;margin-top:10px;min-height:1.4em}
-  a{color:inherit}
+  .pf-card .msg p{font-size:15px;white-space:pre-wrap;margin:0}
+  .pf-card .err{color:var(--warn);font-size:15px;margin:10px 0 0;min-height:1.4em}
 </style>
 </head>
 <body>
-<main class="center" id="state"><p class="muted">One moment…</p></main>
+<header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
+<main class="pf-wrap" id="main-content"><div class="pf-card pf-center" id="state" data-pf-card><p>One moment…</p></div></main>
+<footer class="pf-foot" data-pf-foot></footer>
 <script>
 // Builder list item 140: the "This was spam" link in an owner's new-enquiry email lands
 // here with ?t=<signed link>. It shows the message and asks first, since mail scanners
@@ -40,8 +37,11 @@
   var t=q.get('t')||'';
   var state=document.getElementById('state');
   function line(tag,cls,text){ var n=document.createElement(tag); if(cls) n.className=cls; n.textContent=text; state.appendChild(n); return n; }
-  function bad(msg){ state.innerHTML=''; line('h1','','That link didn’t work'); line('p','muted',msg||'The link looks incomplete. Open your Inbox to mark the message as spam there.'); }
-  function offline(){ state.innerHTML=''; line('h1','','This page couldn’t load'); line('p','muted','Check your connection, then reload the page.'); }
+  function bad(msg){ state.innerHTML=''; line('h1','','That link didn’t work'); line('p','',msg||'The link looks incomplete. Open your Inbox to mark the message as spam there.'); }
+  function offline(){ state.innerHTML=''; line('h1','','This page couldn’t load'); line('p','','Check your connection, then reload the page.'); }
+  // Builder item 774: the business this link is from, drawn on the frame. The frame's script is
+  // deferred, so an answer that beats it waits for it.
+  function wear(s){ if(!s||!s.name) return; if(window.PublicFrame) window.PublicFrame.paint(s); else document.addEventListener('DOMContentLoaded',function(){ if(window.PublicFrame) window.PublicFrame.paint(s); }); }
   function call(method,body){
     var url=FN+'/forms/spam'+(method==='GET'?'?t='+encodeURIComponent(t):'');
     return fetch(url,body?{method:method,headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(body)}:{method:method,headers:{Accept:'application/json'}})
@@ -57,14 +57,14 @@
     state.innerHTML='';
     if(msg.spam){
       line('h1','','It’s in Spam');
-      line('p','muted','More from this sender goes to Spam too. Changed your mind?');
+      line('p','','More from this sender goes to Spam too. Changed your mind?');
     }else{
       line('h1','','Is this message spam?');
-      line('p','muted','It moves to Spam, and more from this sender goes there too. You can undo it.');
+      line('p','','It moves to Spam, and more from this sender goes there too. You can undo it.');
     }
     show(msg);
     var b=document.createElement('button'); b.type='button';
-    if(msg.spam) b.className='quiet';
+    b.className='pf-btn'+(msg.spam?' pf-ghost':'');
     b.textContent=msg.spam?'It’s not spam':'Yes, it’s spam';
     state.appendChild(b);
     var err=line('p','err',''); err.setAttribute('role','alert');
@@ -74,14 +74,16 @@
         if(!o.r.ok){ b.disabled=false; err.textContent=(o.j&&o.j.message)||'That didn’t go through. Try again in a moment.'; return; }
         msg.spam=!!(o.j&&o.j.data&&o.j.data.spam);
         view(msg);
-        line('p','muted',msg.spam?'Done: moved to Spam.':'Done: it’s back in your Inbox, and that sender is no longer marked.').setAttribute('role','status');
+        line('p','',msg.spam?'Done: moved to Spam.':'Done: it’s back in your Inbox, and that sender is no longer marked.').setAttribute('role','status');
       }).catch(function(){ b.disabled=false; err.textContent='That didn’t go through. Check your connection and try again.'; });
     });
   }
   if(!t){ bad(''); return; }
   call('GET').then(function(o){
     if(!o.r.ok){ bad(o.j&&o.j.message); return; }
-    view(o.j.data||{});
+    var d=o.j.data||{};
+    wear(d.studio);
+    view(d);
   }).catch(offline);
 })();
 </script>
