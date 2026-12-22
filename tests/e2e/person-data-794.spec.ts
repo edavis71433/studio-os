@@ -12,7 +12,7 @@ import { pinClock } from './helpers/clock';
 const NOW = '2026-12-20T18:00:00Z';
 test.beforeEach(async ({ page }) => { await pinClock(page, NOW); });
 const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
-const ZIP = { status: 200, contentType: 'application/zip', headers: { 'access-control-expose-headers': 'Content-Disposition, X-DDS-Maybe-Notes', 'x-dds-maybe-notes': '1', 'content-disposition': 'attachment; filename="what-we-keep-jordan-ellis-2026-12-20.zip"' }, body: 'PK\u0003\u0004 stand-in' };
+const ZIP = { status: 200, contentType: 'application/zip', headers: { 'access-control-expose-headers': 'Content-Disposition, X-DDS-Maybe-Notes, X-DDS-Maybe-Prospects', 'x-dds-maybe-notes': '1', 'x-dds-maybe-prospects': '2', 'content-disposition': 'attachment; filename="what-we-keep-jordan-ellis-2026-12-20.zip"' }, body: 'PK\u0003\u0004 stand-in' };
 const CID = 'ffffffff-6666-4666-8666-ffffffffffff';
 const CLIENT_SITE = 'cccccccc-1111-4111-8111-cccccccccccc';
 const TM = '99999999-2121-4121-8121-999999999999';
@@ -60,7 +60,7 @@ test.describe('Their data, on a person’s record (builder item 794)', () => {
     const wantsFile = testInfo.project.name === 'desktop-chromium' ? page.waitForEvent('download') : null;
     await card.getByRole('button', { name: 'Download what we keep' }).click();
     await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'Downloaded. The zip is in your Downloads folder' }).first()).toBeVisible();
-    await expect(page.locator('.dds-toast, #toast').filter({ hasText: '1 note on time logged may be about them and isn’t in it. Erase this person lists it before anything goes.' }).first()).toBeVisible();   // sales item 199
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: '1 note on time logged and 2 businesses on your Prospects list may be theirs and aren’t in it. Erase this person lists them before anything goes.' }).first()).toBeVisible();   // sales item 199, builder item 871
     if (wantsFile) expect((await wantsFile).suggestedFilename()).toBe('what-we-keep-jordan-ellis-2026-12-20.zip');
     expect(copies).toEqual(['']);   // the studio's own book: no client named
     await card.getByRole('button', { name: 'Erase this person' }).click();
@@ -192,6 +192,28 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     expect(sent.find((s) => s.method === 'POST' && s.url === '/people/erase')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
     expect(sent.filter((s) => s.url.includes('@') || s.url.includes('%40'))).toEqual([]);   // review of 794a (L7): the address never in a request's address
     expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the two looks, then the erase's own
+  });
+
+  test('builder item 871: a business on the Prospects list that may be theirs is named with why, and goes only when it is ticked', async ({ page }) => {
+    const sent = await settingsWith(page);
+    const OLD = '99999999-8711-4871-8871-999999999999', why = 'its website matches their email address';
+    await page.route(/\/people\/find$/, (route: Route) => route.fulfill(json(200, { data: { name: 'info@old-diner.example', email: 'info@old-diner.example', has_record: false, nothing: false, confirm_with: 'email', stays: [], goes: [],
+      kept: ['1 business on your Prospects list may be theirs. Tick it below if it is, or it stays'], maybe: { testimonials: [], google: [], time: [], prospects: [{ id: OLD, name: 'Old Diner', phone: '(818) 555-0101', why }] } } })));
+    await page.goto('/settings.html#personData');
+    const card = page.locator('#personData');
+    await card.getByLabel('Their email address').fill('info@old-diner.example');
+    await card.getByRole('button', { name: 'Look them up' }).click();
+    await expect(card.locator('#pdFound')).toContainText('On your Prospects list, and maybe theirs');
+    await expect(card.locator('#pdFound li')).toHaveText([`Old Diner: ${why}`]);
+    await expect(card.getByRole('button', { name: 'Download what we keep' })).toHaveCount(0);   // nothing surely theirs to put in it
+    await card.getByRole('button', { name: 'Erase this person' }).click();
+    const box = page.getByRole('dialog').getByRole('checkbox', { name: `Old Diner, (818) 555-0101: ${why}` });
+    await expect(box).not.toBeChecked();
+    await box.check();
+    await page.getByLabel('Type their email address to confirm').fill('info@old-diner.example');
+    await page.getByRole('button', { name: 'Erase for good' }).click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'is erased.' }).first()).toBeVisible();
+    expect(sent.find((s) => s.url === '/people/erase')?.body).toEqual({ email: 'info@old-diner.example', confirm: 'info@old-diner.example', also: [`p:${OLD}`] });
   });
 
   test('every erase is listed, dated, by whom, never who; Erase again shows each person found, ticked, and asks for the word erase', async ({ page }) => {

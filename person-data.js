@@ -43,7 +43,9 @@
       var a = document.createElement('a'); a.href = url; a.download = m ? m[1] : 'what-we-keep.zip';
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
       var left = parseInt(r.headers.get('x-dds-maybe-notes') || '0', 10) || 0;   // sales item 199
-      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.' + (left ? ' ' + (left === 1 ? '1 note on time logged may be about them and isn’t in it.' : left + ' notes on time logged may be about them and aren’t in it.') + ' Erase this person lists ' + (left === 1 ? 'it' : 'them') + ' before anything goes.' : ''));
+      var shops = parseInt(r.headers.get('x-dds-maybe-prospects') || '0', 10) || 0;   // builder item 871
+      var out = [left ? (left === 1 ? '1 note on time logged' : left + ' notes on time logged') : '', shops ? (shops === 1 ? '1 business on your Prospects list' : shops + ' businesses on your Prospects list') : ''].filter(Boolean), one = left + shops === 1;
+      toast('Downloaded. The zip is in your Downloads folder: read it before you send it on.' + (out.length ? ' ' + out.join(' and ') + ' may be ' + (shops ? 'theirs' : 'about them') + ' and ' + (one ? 'isn’t' : 'aren’t') + ' in it. Erase this person lists ' + (one ? 'it' : 'them') + ' before anything goes.' : ''));
       return true;
     } catch (_) { toast('The download didn’t start. Try again in a moment.', true); return false; }
     finally { if (b && b.isConnected) { b.disabled = false; b.textContent = was; } }
@@ -53,7 +55,7 @@
   function dialog(p, focusBack, send, after) {
     css();
     var byEmail = p.confirm_with === 'email';
-    var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [], tn = Array.isArray(maybe.time) ? maybe.time : [];
+    var maybe = p.maybe || {}, tm = Array.isArray(maybe.testimonials) ? maybe.testimonials : [], gr = Array.isArray(maybe.google) ? maybe.google : [], tn = Array.isArray(maybe.time) ? maybe.time : [], sh = Array.isArray(maybe.prospects) ? maybe.prospects : [];
     var pick = Array.isArray(p.choose) ? p.choose : [];
     var old = document.getElementById('eraseDlg'); if (old) old.remove();
     var dlg = document.createElement('dialog'); dlg.id = 'eraseDlg'; dlg.className = 'erasedlg'; dlg.setAttribute('aria-labelledby', 'eraseH');
@@ -63,6 +65,9 @@
     // sales item 199: a note on time logged that only has their surname, say
     if (tn.length) ticks += '<fieldset><legend>Notes on time logged that may be about them. Tick the ones that are, and the words go. The time stays</legend>' +
       tn.map(function (n) { return '<label class="tick"><input type="checkbox" value="n:' + esc(n.id) + '"><span>' + esc([dayWords(n.day), n.customer].filter(Boolean).join(', ')) + ': “' + esc(n.note) + '”</span></label>'; }).join('') + '</fieldset>';
+    // builder item 871: a business on the Prospects list that only shares their phone, name or website
+    if (sh.length) ticks += '<fieldset><legend>On your Prospects list, and maybe theirs. Tick the ones that are, and they go with their notes, pitch pack and call-backs</legend>' +
+      sh.map(function (x) { return '<label class="tick"><input type="checkbox" value="p:' + esc(x.id) + '"><span>' + esc(x.name) + (x.phone ? ', ' + esc(x.phone) : '') + ': ' + esc(x.why) + '</span></label>'; }).join('') + '</fieldset>';
     if (pick.length) ticks += '<fieldset><legend>' + esc(p.chooseLegend || 'Tick who goes') + '</legend>' + pick.map(function (c) { return '<label class="tick"><input type="checkbox" value="' + esc(c.value) + '"' + (c.checked ? ' checked' : '') + '><span>' + esc(c.label) + '</span></label>'; }).join('') + '</fieldset>';
     dlg.innerHTML = '<form method="dialog" id="eraseForm" novalidate><h2 id="eraseH">' + esc(p.title || ('Erase ' + p.name + ' for good?')) + '</h2>' +
       '<p class="muted">This can’t be undone. It doesn’t go to Recently deleted.</p>' +
