@@ -127,6 +127,7 @@ export function dealChangeLine(d: any, year?: string): string {
   // sales items 180, 179: what Studio OS did with the deal's documents
   // sales item 218: the second reminder, a week after the first, says it was the second
   if (d?.change === 'reminded') return `${Number(d.nth) >= 2 ? 'Second reminder' : 'Reminder'} ${d.unsure ? 'may have gone' : 'sent'} for the ${d.what === 'contract' ? 'agreement' : String(d.what || 'document')}`;
+  if (d?.change === 'statement') return `Statement emailed, ${dayWords(d.from, year)} to ${dayWords(d.to, year)}`;   // sales item 422
   if (d?.change === 'extra_work') return 'Extra work estimate drafted' + (d.title ? ': ' + String(d.title) : '');
   if (d?.change === 'step_done') return 'Done: ' + String(d.step || 'the next step');
   if (d?.change === 'value') {
