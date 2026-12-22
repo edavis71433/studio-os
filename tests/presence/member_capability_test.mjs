@@ -656,7 +656,7 @@ const WRITE_HANDLERS = [
 
   const direct = [...Deno.readDirSync(new URL('supabase/functions/presence/routes/', ROOT))].filter((f) => f.name.endsWith('.ts') && /\bresolveSiteRole\(/.test(read(`supabase/functions/presence/routes/${f.name}`))).map((f) => f.name);
   ok('routes: none asks resolveSiteRole directly, so the seat always outranks a failed read', direct.length === 0, direct.join(', '));
-  const gate = read('supabase/functions/presence/routes/workspace.ts').split('export async function memberWriteGate')[1].split('\n}')[0];
+  const gate = read('supabase/functions/presence/lib/member_gate.ts').split('export async function memberWriteGate')[1].split('\n}')[0];
   ok('gate: there is one, and it reads both lists', gate.includes('contentWriteNeeds(route, method, fields)') && gate.includes('memberWriteNeeds(route, method)'));
   ok('gate: siteDb clearance still comes from the content list alone', gate.includes('member.cleared = !!content;'));
 }
