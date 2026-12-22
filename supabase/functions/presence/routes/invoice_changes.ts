@@ -35,7 +35,7 @@ import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
-import { studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 345
 import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { dayLabel } from '../lib/documents.ts';
@@ -250,7 +250,7 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   if (!site.client_id) return json({ error: 'bad_state', message: 'This workspace can’t send reminders.' }, 409, cors);
   const who = await dealContact(site.id, inv.deal_id);
   if (!who.email) return json({ error: 'no_email', message: 'There’s no email on this deal’s contact, so nothing can be sent. Add their email on the contact first.' }, 409, cors);
-  const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
+  const today = await studioDay(site.id);   // sales item 396: the studio's own day, whatever the page sends (it sent London's)
   // the ledger row is the once-a-day gate: the same key as the automatic reminders, so paying
   // or voiding the invoice takes it down with them
   const created = await raiseNotice({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: `invremind:${id}:now:${today}`, headline: `Reminder sent — ${inv.title || 'invoice'}`, body: 'You sent a reminder by hand.', status: 'dismissed' });

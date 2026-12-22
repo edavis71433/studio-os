@@ -27,7 +27,7 @@ import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
-import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -3774,7 +3774,8 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // Sales item 106: paid in parts — signing makes the later parts as invoices, each with its due
   // date (a "days after you sign" part counts from today). They wait on the Billing tab for the
   // studio's Send, like any open invoice. At most once: a deal that already has them is left.
-  await mintLaterParts(tok.site_id, dealId, signedAt.slice(0, 10), c).catch(() => {});
+  // sales item 396: today at the studio, the day the signed paper prints (from 4 PM in Burbank it was tomorrow)
+  await mintLaterParts(tok.site_id, dealId, await studioDay(tok.site_id, signedAt), c).catch(() => {});
 
   // The delivery checklist's step 1 is a FACT the system just established, so it
   // ticks itself rather than waiting for the studio to remember. A no-op when
@@ -4021,7 +4022,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const chosen = proposal ? proposal.status === 'accepted' : !proposal_pending;
     const contractOut = !contract ? null
       : chosen ? { id: contract.id, title: contract.title, body: contract.body, content_hash: contract.content_hash, status: contract.status, signed_at: contract.signed_at, signer_name: contract.signer_name,
-        ...(contract.status === 'signed' ? { signer_email: contract.signer_email || '', countersigned_name: contract.countersigned_name || '', countersigned_title: contract.countersigned_title || '', countersigned_at: contract.countersigned_at || null } : {}) }
+        ...(contract.status === 'signed' ? { signer_email: contract.signer_email || '', countersigned_name: contract.countersigned_name || '', countersigned_title: contract.countersigned_title || '', countersigned_at: contract.countersigned_at || null, signed_day: await studioDay(tok.site_id, String(contract.signed_at || '')) } : {}) }
       : { id: contract.id, title: contract.title, status: contract.status, locked: true };
     if (contract && chosen && !looking) opens.push(firstOpen('presence_contracts', contract.id, tok.site_id, tok.id, 'agreement'));
     let deposit: { amount_cents: number; status: string; paid_at: string | null; url: string | null; processing: boolean; emailed: boolean } | null = null;

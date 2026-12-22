@@ -125,6 +125,40 @@ const SITE_API = {
   '/health': { data: { state: 'healthy', sentence: 'Your website is live and up to date.', detail: '', first_run: false, facts: {} } }, '/settings': { data: { blocks: [], section_meta: {}, pages: [] } },
   '/site': { data: { site: { id: '00000000-0000-4000-8000-000000000001', status: 'live', edition: 'presence', custom_domain: 'copperline.example', template_slug: 'bistro', last_published_at: '2026-07-01T00:00:00Z', netlify_site_id: 'n1' }, identity: { business_name: 'Copperline Plumbing' }, location: {}, voice: {}, offerings: [], faqs: [], testimonials: [], posts: [] } },
 };
+// sales item 396: signed at 5:30 PM on Dec 21 in Burbank, already the 22nd in London
+test.describe('sales 396: an agreement signed in the evening', () => {
+  const SIGNED_AT = '2026-12-22T01:30:00Z', DEAL = '33333333-3333-4333-8333-333333333333', INV = '55555555-5555-4555-8555-555555555552';
+  test('the page they signed on says when the rest comes from the day it was signed', async ({ page }) => {
+    await pinClock(page, '2026-12-22T01:35:00Z');
+    const part = (n: number, over: Record<string, unknown>) => ({ n, of: 3, pct: 33, amount_cents: 100000, when: 'done', words: 'Due when the work is done', date: null, days: null, ...over });
+    await page.route('**/functions/v1/presence/**', (route) => route.fulfill(json({ data: { kind: 'flow', brand: { name: 'Example Studio' }, deal: { id: DEAL, title: 'New site' }, contract_pending: false,
+      proposal: { id: 'p1', title: 'New site', line_items: [{ label: 'New site', qty: 1, unit_cents: 300000 }], subtotal_cents: 300000, currency: 'usd', terms: '', status: 'accepted', expired: false,
+        schedule: [part(1, { when: 'sign', words: 'When you sign the agreement' }), part(2, { when: 'days', days: 30, words: 'Due 30 days after you sign' }), part(3, {})] },
+      contract: { id: 'k1', title: 'Service agreement', body: 'The work is paid in three parts.', content_hash: 'ab'.repeat(32), status: 'signed', signed_at: SIGNED_AT, signed_day: '2026-12-21', signer_name: 'Riley Park', signer_email: 'riley@client.example', countersigned_at: SIGNED_AT, countersigned_name: 'Alex Rivera', countersigned_title: 'Owner' },
+      deposit: { amount_cents: 100000, status: 'open', paid_at: null, url: 'https://pay.example/1' }, client: { name: 'Riley Park', business: 'Harbor Bakery' }, studio_signer: { name: 'Alex Rivera', title: 'Owner', business: 'Example Studio' } } })));
+    await page.goto('/sign.html?t=Zmxvdw.abc123');
+    await expect(page.getByRole('heading', { name: 'Signed by both of you on Dec 21, 2026' })).toBeVisible();
+    await expect(page.locator('#step-pay')).toContainText('Then $1,000 by Jan 20, 2027 and $1,000 when the work is done.');   // it said Jan 21
+  });
+
+  test('the deal: a 12-month agreement ends a year from the day it was signed, and Remind now leaves the day to the studio’s own clock', async ({ page }) => {
+    await pinClock(page, '2026-12-22T01:35:00Z');
+    const agreement = { id: 'k1', title: 'Service agreement', status: 'signed', signer_name: 'Riley Park', signed_at: SIGNED_AT, version: 1, terms_snapshot: null, body: 'This is a 12-month term beginning at signing.' };
+    const invoice = { id: INV, deal_id: DEAL, title: 'Website', amount_cents: 100000, currency: 'usd', purpose: 'service', status: 'open', stripe_url: 'https://pay.example/1', due_date: '2026-12-22', first_sent_at: '2026-12-10T18:00:00Z', created_at: '2026-12-10T18:00:00Z' };
+    await installApp(page, { api: { '/portal/context': context(), '/sales/deals': { data: [] }, '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
+      '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 300000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [] } }, [`/sales/deals/${DEAL}/tasks`]: { data: [] },
+      [`/sales/deals/${DEAL}`]: { data: { deal: { id: DEAL, title: 'New site', stage: 'contract', expected_value_cents: 300000, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: 'ct-1', converted_client_id: null, retainer: null },
+        contact: { id: 'ct-1', name: 'Riley Park', email: 'riley@client.example', phone: '', company: 'Harbor Bakery', notes: '' }, proposals: [], contracts: [agreement], events: [], timeline: [], invoices: [invoice], last_contacted_at: null } } } });
+    const reminders: string[] = [];
+    await page.route('**/functions/v1/presence/sales/invoices/*/remind**', (route) => { reminders.push(new URL(route.request().url()).pathname.replace(/^.*\/presence/, '') + new URL(route.request().url()).search); return route.fulfill(json({ data: { sent: true, to_first: 'Riley' } })); });
+    await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
+    await expect(page.locator('#con-term-k1')).toHaveValue('2027-12-21');   // it said the 22nd
+    await page.getByRole('button', { name: 'Remind now' }).click();
+    await expect(page.locator('.dds-toast')).toContainText('Reminder emailed to Riley.');
+    expect(reminders).toEqual([`/sales/invoices/${INV}/remind`]);   // it sent ?today=2026-12-22, and their email said “Due today” a day early
+  });
+});
+
 test.describe('735: the website’s own pages in the evening', () => {
   test('Reviews: one left at 6 PM, one from Google, and someone who paid then are all from today', async ({ page }) => {
     await pinClock(page, PINNED_EVENING);

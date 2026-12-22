@@ -14,7 +14,7 @@ let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
 
 // a day or a month cut from now, or from a moment's text; and a moment put in words on London's clock
-const CUT = /toISOString\(\) ?\.(?:slice|substring|substr)\(0, ?(?:10|7|16)\)|toISOString\(\) ?\.split\(['"]T['"]\)|\bnow(?:Iso|ISO)?(?:\(\))?\.slice\(0, ?(?:10|7)\)|\b\w+_at\)*\.slice\(0, ?(?:10|7)\)|\b\w+_at ?(?:\|\||\?\?) ?''\)\.slice\(0, ?(?:10|7)\)|timeZone: ?['"]UTC['"]/g;
+const CUT = /toISOString\(\) ?\.(?:slice|substring|substr)\(0, ?(?:10|7|16)\)|toISOString\(\) ?\.split\(['"]T['"]\)|\bnow(?:Iso|ISO)?(?:\(\))?\.slice\(0, ?(?:10|7)\)|\b\w+(?:_at|[a-z]At)\)*\.slice\(0, ?(?:10|7)\)|\b\w+(?:_at|[a-z]At) ?(?:\|\||\?\?) ?''\)\.slice\(0, ?(?:10|7)\)|timeZone: ?['"]UTC['"]/g;
 const HELPER = /(?:\bymd|localDay|dayOf|dayIn|todayIn|dayFor)\(/g;
 
 /** Right wherever it is written: a sum on a plain day, the reader's own minutes taken off, the last resort after a
@@ -54,7 +54,7 @@ export function clockWrong(files, keep) {
 // ═══ the check itself ═══
 const one = (l) => cuts(l).length;
 ok('it sees “today” cut from now, however it is written', ["const today = nowIso.slice(0, 10);", "const today = nowIso().slice(0, 10);", "const d = new Date().toISOString().slice(0, 10);", "const m = now.slice(0, 7);", "x = new Date().toISOString().split('T')[0]", "const d=new Date().toISOString().substring(0,10)"].every((l) => one(l) === 1));
-ok('…the day of a moment, and a moment in words', ["on: String(r.created_at || '').slice(0, 10)", "const d = row.sent_at.slice(0, 10);", "String(p.paid_at).slice(0, 7)", "new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })"].every((l) => one(l) === 1));
+ok('…the day of a moment, and a moment in words', ["on: String(r.created_at || '').slice(0, 10)", "const d = row.sent_at.slice(0, 10);", "String(p.paid_at).slice(0, 7)", "mintLaterParts(site, deal, signedAt.slice(0, 10), c)", "const base=String(signedAt||'').slice(0,10);", "new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })"].every((l) => one(l) === 1));
 ok('a sum on a plain day, the reader’s minutes, and the last resort are left alone', ["new Date(Date.parse(day + 'T12:00:00Z') + n * DAY_MS).toISOString().slice(0, 10)", "new Date(t - tzo * 60_000).toISOString().slice(0, 10)", "const today = todayIn(now, zone) || now.slice(0, 10);", "const day = todayYmd && YMD.test(todayYmd) ? todayYmd : nowIso.slice(0, 10);", "String(d.next_step_at).slice(0, 10)"].every((l) => one(l) === 0));
 ok('…and so is a moment a helper has already turned into the day there, but not one beside it', one('ddsDate.ymd(d.converted_at || d.updated_at).slice(0, 7)') === 0 && one('x.dayOf(Date.parse(i.paid_at)).slice(0, 7)') === 0 && one('f(ddsDate.ymd(a), b.paid_at.slice(0, 7))') === 1);
 ok('a comment isn’t code', one('  // it was nowIso.slice(0, 10)') === 0 && one('const a = 1;   // not nowIso.slice(0, 10)') === 0 && one("const u = 'https://x.example'; const t = nowIso.slice(0, 10);") === 1);
@@ -70,7 +70,7 @@ const WHY = {
   theirs: 'days Stripe, the host, Google or a domain company count in UTC themselves',
   shown: 'the page reads it again on its own day before showing it',
   itself: 'the helper that does this right, or its last resort',
-  near: 'a made-up example, or a “New” mark that goes away one day: a few hours either way are nothing',
+  near: 'a made-up example, a “New” mark that goes away one day, or the technical line under a count of weeks: a few hours either way are nothing',
   listed: 'not right yet: a line of its own on the list',
 };
 const S = 'supabase/functions/presence/';
@@ -78,15 +78,15 @@ const KEEP = Object.fromEntries(Object.entries({
   [S + 'agency/portal_ask.ts']: [1, 'month'], [S + 'agency/site_numbers.ts']: [3, 'visits'], [S + 'agency/usage.ts']: [2, 'itself'],
   [S + 'coach/calendar.ts']: [1, 'plain'], [S + 'coach/rules.ts']: [6, 'plain'],   // engine.ts hands the rules the studio's own day
   [S + 'commerce/entitlement_sync.ts']: [1, 'once'], [S + 'commerce/example_data.ts']: [1, 'plain'],
-  [S + 'commerce/lifecycle.ts']: [9, 'wide'], [S + 'commerce/retainer_change.ts']: [1, 'plain'], [S + 'commerce/retainers.ts']: [1, 'plain'],
-  [S + 'evidence/engine.ts']: [1, 'visits'], [S + 'lib/ai_watch.ts']: [1, 'month'], [S + 'lib/care_month.ts']: [1, 'plain'], [S + 'lib/client_leaving.ts']: [2, 'plain'],
-  [S + 'lib/day_in.ts']: [1, 'itself'], [S + 'lib/email_month.ts']: [1, 'month'], [S + 'lib/estimates.ts']: [1, 'itself'],
+  [S + 'commerce/lifecycle.ts']: [10, 'wide'], [S + 'commerce/retainer_change.ts']: [1, 'plain'], [S + 'commerce/retainers.ts']: [1, 'plain'],
+  [S + 'evidence/engine.ts']: [1, 'visits'], [S + 'evidence/providers.ts']: [4, 'near'], [S + 'lib/ai_watch.ts']: [1, 'month'], [S + 'lib/care_month.ts']: [1, 'plain'], [S + 'lib/client_leaving.ts']: [2, 'plain'],
+  [S + 'lib/email_month.ts']: [1, 'month'], [S + 'lib/estimates.ts']: [1, 'itself'], [S + 'lib/export_cover.ts']: [1, 'plain'],
   [S + 'lib/ga4.ts']: [1, 'theirs'], [S + 'lib/google_reviews.ts']: [1, 'listed'], [S + 'lib/gsc.ts']: [1, 'theirs'], [S + 'lib/handover_pack.ts']: [1, 'theirs'],
   [S + 'lib/health_center.ts']: [1, 'theirs'], [S + 'lib/health_memory.ts']: [1, 'plain'], [S + 'lib/holidays.ts']: [1, 'plain'], [S + 'lib/host_credits.ts']: [1, 'theirs'],
   [S + 'lib/money_home.ts']: [1, 'theirs'], [S + 'lib/notice.ts']: [1, 'once'], [S + 'lib/plan_pause.ts']: [1, 'once'], [S + 'lib/portal_ask.ts']: [1, 'wide'],
   [S + 'lib/portal_closing.ts']: [1, 'plain'], [S + 'lib/proposal_schedule.ts']: [1, 'plain'], [S + 'lib/rank_grid.ts']: [3, 'month'], [S + 'lib/reviews.ts']: [1, 'listed'],
   [S + 'lib/sales_ai.ts']: [3, 'itself'], [S + 'lib/stripe_ledger.ts']: [1, 'theirs'], [S + 'lib/studio_clock.ts']: [1, 'itself'], [S + 'lib/template_kit.ts']: [2, 'listed'],
-  [S + 'lib/todo_templates.ts']: [1, 'plain'], [S + 'lib/usage_meters.ts']: [4, 'month'], [S + 'lib/visit_drop.ts']: [1, 'visits'], [S + 'lib/visits.ts']: [1, 'itself'],
+  [S + 'lib/todo_templates.ts']: [1, 'plain'], [S + 'lib/usage_meters.ts']: [4, 'month'], [S + 'lib/visit_drop.ts']: [1, 'visits'],
   [S + 'lib/week_plan.ts']: [2, 'wide'], [S + 'ops/ai_checks.ts']: [1, 'month'], [S + 'ops/chore_cadence.ts']: [1, 'once'], [S + 'ops/hosting_watch.ts']: [1, 'theirs'],
   [S + 'ops/limits_watch.ts']: [1, 'month'], [S + 'ops/monthly_report.ts']: [1, 'visits'], [S + 'ops/own_domain.ts']: [2, 'theirs'], [S + 'ops/rank_grid_scans.ts']: [1, 'month'],
   [S + 'ops/traffic_spikes.ts']: [1, 'visits'], [S + 'routes/booking.ts']: [1, 'itself'], [S + 'routes/client_retainers.ts']: [1, 'once'], [S + 'routes/customer_ending.ts']: [1, 'plain'],
@@ -94,7 +94,7 @@ const KEEP = Object.fromEntries(Object.entries({
   [S + 'routes/invoice_changes.ts']: [1, 'plain'], [S + 'routes/prospects.ts']: [1, 'listed'], [S + 'routes/recurring_invoices.ts']: [1, 'wide'], [S + 'routes/sales.ts']: [1, 'shown'],
   [S + 'routes/system.ts']: [1, 'month'], [S + 'routes/visit_source.ts']: [1, 'visits'],
   // the pages
-  'admin-growth.html': [1, 'plain'], 'people.js': [1, 'near'], 'pipeline.html': [2, 'listed'], 'presence-core.js': [1, 'plain'], 'presence-edit.js': [1, 'near'],
+  'admin-growth.html': [1, 'plain'], 'people.js': [1, 'near'], 'pipeline.html': [1, 'listed'], 'presence-core.js': [1, 'plain'], 'presence-edit.js': [1, 'near'],
   'usage.html': [2, 'theirs'], 'week.html': [1, 'plain'], 'whats-new.js': [1, 'plain'],
   // on branches not merged yet on Dec 22 2026 (invoice tax and the portal's invoices; the drafts waiting for an OK)
   'crm.html': [1, 'listed'], [S + 'lib/invoice_billing.ts']: [1, 'listed'], [S + 'lib/drafts.ts']: [1, 'plain'], [S + 'routes/drafts.ts']: [1, 'wide'],

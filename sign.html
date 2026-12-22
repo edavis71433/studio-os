@@ -367,11 +367,11 @@ function headingCase(t){
 // sales item 106: the server lays the parts out (scheduleView); the page words them.
 // "Paid in 3 parts · $1,600 when you sign", as lib/proposal_schedule.ts scheduleSummary says it.
 function pillHtml(rows){if(!rows||!rows.length)return '';const f=rows[0];return `<span class="lg">Paid in </span>${rows.length} parts`+(f.when==='sign'?` · ${money(f.amount_cents)} when you sign`:'');}
-// When a later part is due, once the agreement is signed (the server dates "days after"
-// parts from the day of signing, as here)
-function laterWhen(r,signedAt){
+// When a later part is due, once the agreement is signed: from the day it was signed at the studio, as the server
+// dates its invoice and the signed paper prints it (sales item 396: it was London's day, tomorrow every evening)
+function laterWhen(r,day){
   if(r.when==='date'&&r.date)return 'by '+ymdWords(r.date);
-  if(r.when==='days'&&r.days){const base=String(signedAt||'').slice(0,10);if(/^\d{4}-\d{2}-\d{2}$/.test(base))return 'by '+ymdWords(new Date(Date.parse(base+'T00:00:00Z')+r.days*86400000).toISOString().slice(0,10));return `${r.days} day${r.days===1?'':'s'} after you sign`;}
+  if(r.when==='days'&&r.days){const base=String(day||'');if(/^\d{4}-\d{2}-\d{2}$/.test(base))return 'by '+ymdWords(new Date(Date.parse(base+'T00:00:00Z')+r.days*86400000).toISOString().slice(0,10));return `${r.days} day${r.days===1?'':'s'} after you sign`;}
   if(r.when==='sign')return 'when you sign';
   return 'when the work is done';
 }
@@ -534,7 +534,7 @@ function agreementStep(c,o){
 // what's next once it's signed: the part or deposit to pay, or that nothing is due yet
 function payHtml(dep,rows,c,paid){
   const p1=rows&&rows[0]&&rows[0].when==='sign'&&dep&&rows[0].amount_cents===dep.amount_cents;
-  const later=p1?rows.slice(1).map(r=>`${money(r.amount_cents)} ${laterWhen(r,c.signed_at)}`):[];
+  const later=p1?rows.slice(1).map(r=>`${money(r.amount_cents)} ${laterWhen(r,c.signed_day)}`):[];
   const then=later.length?`Then ${andList(later)}. Each comes with its own invoice.`:'';
   const head=p1?`Part 1 of ${rows.length}`:'Your deposit';
   if(paid)return `<div class="card next" id="step-pay"><p class="eyebrow">${esc(head)}</p><div class="ok">✓ ${p1?'Part 1 paid':'Deposit paid'} — thank you. Your studio has been told and will kick things off.</div>${then?`<p class="fine">${esc(then)}</p>`:''}</div>`;
