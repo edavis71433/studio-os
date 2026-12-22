@@ -35,6 +35,8 @@ import { resolveSite, type SiteRow } from '../lib/site.ts';
 import { resolveMemberSite } from '../lib/workspace.ts';
 import { studioMember } from '../agency/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { WARMER_MAX, WARMER_TOKENS, splitMessage, warmerAgain, warmerMessages, warmerText, type Warmer } from '../lib/warmer.ts';
+import { DRAFT_KINDS } from '../lib/drafts.ts';
 import { DEFAULT_STAGE_LABEL } from '../lib/stage_names.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import {
@@ -43,8 +45,6 @@ import {
   cleanNoteText, notesText, GOOD_TO_KNOW_MAX, GOOD_TO_KNOW_PEOPLE_MAX, type PersonNote,
   NOTES_IN_MAX, notesMessages, parseNotes,
 } from '../lib/sales_ai.ts';
-import { WARMER_MAX, WARMER_TOKENS, splitMessage, warmerAgain, warmerMessages, warmerText, type Warmer } from '../lib/warmer.ts';
-import { DRAFT_KINDS } from '../lib/drafts.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
 const who = (p: Principal) => p.email || p.userId || null;
@@ -362,30 +362,6 @@ async function supportFacts(jwt: string, site: SiteRow, principal: Principal, id
   };
 }
 
-// ── POST /sales/ai/draft { kind: 'notes' } (sales item 250) ───────────────────────────
-// Rough notes from a call (or a meeting), tidied into a clean note and one suggested to-do for
-// the owner's boxes. Through the same gate as every press (AI help on, the day's 50, the spend
-// cap) and written down with its cost like a draft, words not kept. Nothing else is read or saved:
-// the page saves the call only when the owner presses Log call.
-async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const notes = cleanNoteText(typeof b?.notes === 'string' ? b.notes : '', NOTES_IN_MAX);
-  if (!notes) return say(422, 'validation', 'Type, paste or dictate your notes first.', cors);
-  const g = await gate(jwt, site, principal, cors);
-  if (g instanceof Response) return g;
-  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
-  // is no longer a hold, and this does nothing)
-  try {
-  const today = typeof b?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
-  const m = notesMessages(notes, { who: typeof b?.who === 'string' ? b.who : '', what: typeof b?.what === 'string' ? b.what : 'call', today });
-  const asked = await askClaude(m.system, m.user, 700);
-  const got = asked.ok ? parseNotes(asked.text, notes, today) : null;
-  const key = RECORD_KEYS.find((k) => UUID_RE.test(String(b?.[k] || '')));
-  await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal, g.hold);
-  if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
-  return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
-  } finally { await release(g.hold); }
-}
-
 // ── POST /sales/ai/draft { kind: 'warmer' } (sales item 210) ──────────────────────────
 // A message in Drafts for your OK, said more warmly, for the same box. Only on a press, and through
 // the same gate. It is given the words in the box and "How I write", and reads no record. An answer
@@ -413,6 +389,30 @@ async function writeWarmer(b: any, jwt: string, site: SiteRow, principal: Princi
     }
     return json({ data: { text, from: 'your words', cost_cents: cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
   } finally { await release(g.hold); }   // the place held in the day's count, given back if anything above threw
+}
+
+// ── POST /sales/ai/draft { kind: 'notes' } (sales item 250) ───────────────────────────
+// Rough notes from a call (or a meeting), tidied into a clean note and one suggested to-do for
+// the owner's boxes. Through the same gate as every press (AI help on, the day's 50, the spend
+// cap) and written down with its cost like a draft, words not kept. Nothing else is read or saved:
+// the page saves the call only when the owner presses Log call.
+async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  const notes = cleanNoteText(typeof b?.notes === 'string' ? b.notes : '', NOTES_IN_MAX);
+  if (!notes) return say(422, 'validation', 'Type, paste or dictate your notes first.', cors);
+  const g = await gate(jwt, site, principal, cors);
+  if (g instanceof Response) return g;
+  // PR 704 review, S2: the place held in the day's count is given back if anything below throws (once recorded it
+  // is no longer a hold, and this does nothing)
+  try {
+  const today = typeof b?.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.today) ? b.today : new Date().toISOString().slice(0, 10);
+  const m = notesMessages(notes, { who: typeof b?.who === 'string' ? b.who : '', what: typeof b?.what === 'string' ? b.what : 'call', today });
+  const asked = await askClaude(m.system, m.user, 700);
+  const got = asked.ok ? parseNotes(asked.text, notes, today) : null;
+  const key = RECORD_KEYS.find((k) => UUID_RE.test(String(b?.[k] || '')));
+  await record(g.payer, 'draft', key ? `notes:${key}:${b[key]}` : 'notes', null, asked.cents, !!got, principal, g.hold);
+  if (!got) return say(502, asked.ok || asked.why !== 'refusal' ? 'ai_failed' : 'ai_refused', 'Couldn’t tidy your notes just now. They’re as you left them.', cors);
+  return json({ data: { note: got.note, todo: got.todo, check: got.check, cost_cents: asked.cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }
 }
 
 // ── POST /sales/ai/draft ──────────────────────────────────────────────────────────────

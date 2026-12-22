@@ -202,11 +202,11 @@
 # item 250); same policy as shell.js
 /sales-ai.js
   Cache-Control: no-cache, must-revalidate
-# Home's answers about money and sales (home-ask.js, sales item 249): Home loads it on the first question
-/home-ask.js
-  Cache-Control: no-cache, must-revalidate
 # Home's drafts for the studio's OK (drafts.js, sales item 210): Home loads it when the row is pressed
 /drafts.js
+  Cache-Control: no-cache, must-revalidate
+# Home's answers about money and sales (home-ask.js, sales item 249): Home loads it on the first question
+/home-ask.js
   Cache-Control: no-cache, must-revalidate
 # A person's data, Download and Erase (person-data.js, builder item 794): the record and Settings load it on the first press
 /person-data.js
