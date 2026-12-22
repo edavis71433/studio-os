@@ -194,15 +194,14 @@
   var ASKS = null;
   function asks() {
     if (!ASKS) {
-      ASKS = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = '/customer-ask.js'; s.onload = ok; s.onerror = no; document.head.appendChild(s); })
+      ASKS = new Promise(function (ok, no) { var s = document.createElement('script'); s.src = '/customer-ask.js'; s.onload = ok; s.onerror = no; setTimeout(no, 10000); document.head.appendChild(s); })
         .then(function () { return window.ddsCustomerAsk(KIT); });
       ASKS.catch(function () { ASKS = null; });
     }
     return ASKS;
   }
-  function question(which, x, typed, words) {
-    var mine = OPEN;
-    return asks().then(function (a) { if (OPEN === mine) { ready(); a[which](x, typed); } }, function () { failed(words); });
+  function question(which, x, typed, words, left) {
+    return asks().then(function (a) { if (!left()) { ready(); a[which](x, typed); } }, function () { if (!left()) failed(words); });
   }
 
   function submit(e) {
@@ -214,11 +213,13 @@
     var email = said.email, phone = said.phone || phoneToo();
     if (!email && !name) { toastWith(O, 'Enter their name too, so you know who this is.', true); $('cu-name').focus(); return; }
     var btn = $('cu-submit'), typed = { name: name, business_name: business_name, email: email, phone: phone }; btn.disabled = true; btn.textContent = 'Saving…';
+    var mine = OPEN, left = function () { return OPEN !== mine || !$('custDlg').open; };   // closed, or opened for somebody else, while this waited: nothing more is saved, started or sent
     // sales item 190: "is this someone you already have?" first, the way Add a contact asks. A server
     // without the check (or one that can't answer) saves them, as before.
     if (!SAME_OK) {
       var q = new URLSearchParams(); if (name || business_name) q.set('name', name || business_name); if (email) q.set('email', email); if (phone) q.set('phone', phone);
       return Promise.resolve().then(function () { return O.request('GET', '/sales/people/check?' + q.toString()); }).then(function (r) {
+        if (left()) return;
         var m = r && r.ok && r.body && r.body.data && Array.isArray(r.body.data.matches) ? r.body.data.matches : [];
         // sales item 407: the same email is a contact's who isn't a customer yet (answering an enquiry makes its sender
         // one): that is who this is, so they are saved as the customer. Only a customer who looks the same is still
@@ -228,9 +229,9 @@
         if (same && same.customer === null) { failed('We couldn’t check your customers just now, so nothing was saved. Try again in a moment.'); return; }
         if (contact) m = m.filter(function (x) { return x.customer === true; });
         var which = mail() ? 'same' : m.length ? 'maybe' : contact && !itsThem(same, name, email) ? 'contact' : '';
-        if (which) return question(which, which === 'maybe' ? m : mail() || same, typed, 'This may be someone you already have, and the question about it didn’t load. Nothing was saved. Check your connection and try again.');
+        if (which) return question(which, which === 'maybe' ? m : mail() || same, typed, 'This may be someone you already have, and the question about it didn’t load. Nothing was saved. Check your connection and try again.', left);
         SAME_OK = true; return submit(e);
-      }, function () { SAME_OK = true; return submit(e); });
+      }, function () { if (left()) return; SAME_OK = true; return submit(e); });
     }
     SAME_OK = false;
     // The pages go live on merge and the server only with the deploy that follows. A server from
@@ -243,23 +244,25 @@
     if (OPEN.enquiry && OPEN.enquiry.id) body.source_submission_id = OPEN.enquiry.id;   // builder item 808: the enquiry it came from leaves the queue
     if (AS_NEW) { body.new_anyway = true; AS_NEW = false; }
     return Promise.resolve().then(function () { return O.request('POST', '/sales/customers', body); }).then(function (r) {
+      if (!(r && r.ok) && left()) return 'stop';
       var gone = r && r.status === 409 && r.body && r.body.error === 'recently_deleted' && r.body.customer;   // builder item 868
-      if (gone) return question('deleted', gone, typed, r.body.message).then(function () { return 'stop'; });
+      if (gone) return question('deleted', gone, typed, r.body.message, left).then(function () { return 'stop'; });
       if (!r || !r.ok) {
         failed(r && r.status === 403 ? 'Customers are part of your plan’s business tools — an upgrade adds them.' : (r && r.body && r.body.message) || '');
         return 'stop';
       }
       var data = (r.body && r.body.data) || {};
-      return afterSave(data, ticks, typed).then(function (done) {
-        showDone(data, name, business_name, email || phone, done);
-        if (OPEN.after) try { OPEN.after(data, done); } catch (_) { /* the page's own follow-up never undoes the save */ }
+      return afterSave(data, ticks, typed, mine, left).then(function (done) {
+        if (!left()) showDone(data, name, business_name, email || phone, done);
+        else toastWith(O, (data.name || business_name || name || email || phone) + (data.requested ? ' had already been asked.' : ' had already been saved, so they’re on your Customers list.') + (done.invited ? ' The invite went to ' + email + '.' : ' Nobody was emailed.'));
+        if (mine.after) try { mine.after(data, done); } catch (_) { /* the page's own follow-up never undoes the save */ }
       });
     }).then(function (how) {
       if (how === 'stop') return;
       // the save SUCCEEDED: the list refresh is best-effort and never repaints that success as
       // a failure (SS6); its own failure gets the soft couldn't-refresh line
       return refresh('We couldn’t refresh the list just now — Refresh will catch it up.');
-    }, function () { failed(''); });
+    }, function () { if (!left()) failed(''); });
   }
 
   // the invite both boxes send: out.invited, and out.invite_msg in words when it didn't go
@@ -272,19 +275,20 @@
   }
   // builder item 808: what the ticks asked for, after the customer is saved, each said as it went.
   // done: { deal: id|null|false, invited: true|false|null, invite_msg, web: client_id|'' }
-  function afterSave(data, ticks, who) {
+  function afterSave(data, ticks, who, mine, left) {
     var done = { deal: null, invited: null, invite_msg: '', web: '' };
     var cid = data && data.client_id && !data.requested ? String(data.client_id) : '';
     if (!cid) return Promise.resolve(done);
     var chain = Promise.resolve();
-    if (ticks.deal && OPEN.enquiry) chain = chain.then(function () {
-      var e = OPEN.enquiry, found = e.found_via ? { found_via: e.found_via } : {};
+    if (ticks.deal && mine.enquiry) chain = chain.then(function () {
+      if (left()) return;
+      var e = mine.enquiry, found = e.found_via ? { found_via: e.found_via } : {};
       return Promise.resolve(O.request('POST', '/sales/contacts', Object.assign({ name: who.name || '', email: who.email || '', phone: who.phone || e.phone || '' }, found))).then(function (c) {
         var contactId = c && c.ok && c.body && c.body.data ? c.body.data.id : null;
         return O.request('POST', '/sales/deals', Object.assign({ title: who.business_name || who.name || who.email, contact_id: contactId, source: 'website_form', source_submission_id: e.id }, found));
       }).then(function (d) { done.deal = d && d.ok && d.body && d.body.data ? d.body.data.id : false; }, function () { done.deal = false; });
     });
-    if (ticks.inv && who.email && !data.connected) chain = chain.then(function () { return invite(O, cid, who.email, done); });
+    if (ticks.inv && who.email && !data.connected) chain = chain.then(function () { return left() ? null : invite(O, cid, who.email, done); });
     if (ticks.web) done.web = cid;
     return chain.then(function () { return done; });
   }
