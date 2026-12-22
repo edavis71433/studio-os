@@ -169,7 +169,7 @@ test.describe('Contacts list view', () => {
     await page.locator('[data-sort="name"]').click();
     await expect(page.locator('tbody tr').first()).toContainText('Sam Rivera');
     // the toolbar survives: + Add a contact is the header's filled action; + Add a customer and
-    // Import CSV are its others, in the row on a computer and behind ⋯ on a phone (builder item 165)
+    // Import are its others, in the row on a computer and behind ⋯ on a phone (builder item 165)
     await expect(page.locator('#new')).toBeVisible();
     await expect(await headerAction(page, '#addCust')).toBeVisible();
     await expect(page.locator('#importCsv')).toBeVisible();

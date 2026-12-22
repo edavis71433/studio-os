@@ -89,6 +89,17 @@ export async function readReservedJson(siteId: string, name: string): Promise<un
   } catch { return null; }
 }
 
+/** Builder item 765: several of a site's settings in one read, by name (the newest row of each, as
+ *  above); a name with nothing stored isn't in the map. Null when the read failed, so a caller that
+ *  must not take a failure for "nothing saved" can say so. */
+export async function readReservedMany(siteId: string, names: readonly string[]): Promise<Map<string, unknown> | null> {
+  const r = await svc(`presence_sales_templates?site_id=eq.${siteId}&kind=eq.proposal&name=in.(${names.map(encodeURIComponent).join(',')})&deleted_at=is.null&select=name,body&order=updated_at.desc&limit=50`).catch(() => null);
+  if (!r || !r.ok || !Array.isArray(r.json)) return null;
+  const out = new Map<string, unknown>();
+  for (const row of rowsOf(r)) if (!out.has(String(row.name))) out.set(String(row.name), parse(row.body));
+  return out;
+}
+
 /** Store `value` as the whole setting. Every live row of the name gets it, so a
  *  stray duplicate can never keep an old value (a calendar link "turned off" in
  *  one row stayed on in the other). Creates the row when there is none; a

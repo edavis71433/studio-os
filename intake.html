@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pf-link>
 <head>
 <meta charset="utf-8">
 <!-- builder item 755: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
@@ -9,6 +9,9 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="/fonts/brand.css">
+<!-- Builder items 349 and 774: the one public frame wears the studio that sent the form, told by the server from the link's token -->
+<link rel="stylesheet" href="/public-frame.css">
+<script src="/public-frame.js" defer></script>
 <!-- ═══════════════════════════════════════════════════════════════════════════
   The content form (builder list item 176, Nov 2026) — the page a studio SENDS
   A CLIENT before it builds their website: a few questions about the business
@@ -29,14 +32,12 @@
   *{box-sizing:border-box;margin:0}
   [hidden]{display:none!important}
   body{background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.55;-webkit-font-smoothing:antialiased}
-  .wrap{max-width:640px;margin:0 auto;padding:28px 16px 80px}
-  header.brand{display:flex;align-items:center;gap:10px;margin-bottom:22px}
-  header.brand img{height:36px;max-width:180px;object-fit:contain}
-  header.brand .mk{width:32px;height:32px;border-radius:9px;background:var(--p);color:#fff;display:grid;place-items:center;font-weight:700;font-size:15px;flex:0 0 auto}
-  header.brand .nm{font-weight:600;font-size:15px}
+  :root{--pf-width:640px}
+  .wrap{max-width:640px;margin:-72px auto 0;padding:0 16px 20px}
+  .top{background:var(--card);border-radius:24px;box-shadow:var(--shadow);padding:26px 22px 20px;margin-bottom:12px}
   h1{font-family:var(--serif);font-weight:500;font-size:clamp(26px,6vw,32px);line-height:1.2;margin-bottom:8px}
   .sub{color:var(--soft);font-size:15px}
-  .prog{margin:22px 0 18px}
+  .prog{margin:20px 0 0}
   .prog .w{font-size:12.5px;font-weight:600;color:var(--soft);margin-bottom:6px}
   .bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden}
   .bar i{display:block;height:100%;width:0;background:var(--p);border-radius:999px;transition:width .3s}
@@ -45,6 +46,7 @@
   .q label.ql,.q .ql{display:block;font-weight:600;font-size:15px;margin-bottom:2px}
   .q .hint{font-size:13px;color:var(--faint);margin-bottom:8px}
   textarea{width:100%;min-height:88px;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:vertical;outline:none}
+  textarea::placeholder{color:var(--soft);opacity:1}
   textarea:focus{border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
   .saved{font-size:12px;font-weight:600;color:var(--good);margin-top:6px;min-height:18px}
   .saved.bad{color:var(--bad)} .saved.wait{color:var(--faint)}
@@ -52,8 +54,9 @@
   .ph{position:relative;width:96px;height:96px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--field)}
   .ph img{width:100%;height:100%;object-fit:cover;display:block}
   .ph .doc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center;font-size:11px;color:var(--soft);overflow:hidden}
-  .ph .doc b{color:var(--p);font-size:13px}
+  .ph .doc b{color:var(--ink);font-size:13px}
   .ph .x{position:absolute;top:5px;right:5px;width:28px;height:28px;border-radius:999px;border:none;background:var(--card);color:var(--soft);font-weight:700;cursor:pointer;box-shadow:var(--shadow);font-size:12px}
+  .ph .x::after{content:"";position:absolute;top:-5px;right:-5px;width:44px;height:44px}   /* a finger's size, inside the picture */
   .ph .x:hover{color:var(--bad)}
   .ph.busy{display:grid;place-items:center;font-size:11.5px;color:var(--faint)}
   .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:14px;font-weight:600;border-radius:999px;padding:10px 18px;min-height:44px;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -68,17 +71,19 @@
   .end .note{font-size:13px;color:var(--faint);text-align:center;margin-top:10px}
   .banner{border-radius:14px;padding:14px 16px;margin:0 0 16px;font-size:14.5px}
   .banner.good{background:var(--good-soft);color:var(--good)} .banner b{display:block;font-size:15px;margin-bottom:2px}
-  .center{text-align:center;padding:48px 8px}
+  .center{text-align:center;padding:36px 22px}
   .center p{color:var(--soft);margin:10px auto 0;max-width:44ch}
-  .spin{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--p);border-radius:50%;animation:sp .8s linear infinite;margin:60px auto}
+  .top .spin{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--p);border-radius:50%;animation:sp .8s linear infinite;margin:20px auto}
   @keyframes sp{to{transform:rotate(360deg)}}
-  @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+  @media (prefers-reduced-motion:reduce){.top .spin{animation:none}}
   :focus-visible{outline:2px solid var(--p);outline-offset:2px}
-  .foot{font-size:12px;color:var(--faint);text-align:center;margin-top:28px}
+  .foot{font-size:13px;color:var(--faint);text-align:center;margin-top:20px}
 </style>
 </head>
 <body>
-<main class="wrap" id="main"><div class="spin" role="status" aria-label="Loading"></div></main>
+<header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
+<main class="wrap" id="main"><div class="top"><div class="spin" role="status" aria-label="Loading"></div></div></main>
+<footer class="pf-foot" data-pf-foot></footer>
 <script>
 const FN="https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence";
 const T=(new URLSearchParams(location.search).get('t')||'').toLowerCase();
@@ -88,11 +93,13 @@ const esc=(s)=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;
 let F=null,DIRTY={},TIMER=null,SAVING=null,SENDING=false;
 const LIMITS={photo:10*1024*1024,pdf:25*1024*1024};
 
-function stop(head,line){$('main').innerHTML=`<div class="center"><h1>${esc(head)}</h1><p>${esc(line)}</p></div>`;}
-function brandHtml(s){
-  if(!s)return'';
-  const mark=s.logo_url?`<img src="${esc(s.logo_url)}" alt="${esc(s.name)}">`:`<span class="mk" aria-hidden="true">${esc(String(s.name||'S').trim().charAt(0).toUpperCase())}</span>`;
-  return `<header class="brand">${mark}${s.logo_url?'':`<span class="nm">${esc(s.name)}</span>`}</header>`;
+function stop(head,line){$('main').innerHTML=`<div class="top center"><h1>${esc(head)}</h1><p>${esc(line)}</p></div>`;}
+// Builder item 774: the studio that sent the form, drawn on the shared frame (none when the server
+// can't tell). The frame's script is deferred, so an answer that beats it waits for it.
+function wear(s){
+  if(!s||!s.name)return;
+  if(window.PublicFrame)window.PublicFrame.paint(s);
+  else document.addEventListener('DOMContentLoaded',()=>{if(window.PublicFrame)window.PublicFrame.paint(s);});
 }
 // the words save as plain text: a "simple" request needs no preflight, so a save
 // is one round trip on a phone (the server reads the JSON whatever the type says)
@@ -108,15 +115,15 @@ async function load(){
   F=(await r.json()).data;
   if(F.studio&&F.studio.accent&&/^#[0-9a-f]{3,8}$/i.test(F.studio.accent)&&!matchMedia('(prefers-color-scheme: dark)').matches)document.documentElement.style.setProperty('--p',F.studio.accent);
   if(F.status==='closed'){
-    document.title=(F.studio?F.studio.name+' — ':'')+'Form closed';
-    $('main').innerHTML=brandHtml(F.studio)+`<div class="center"><h1>This form is closed</h1><p>${esc(F.studio?F.studio.name:'The studio')} has what it needs. If you’d like to change something, reply to their email.</p></div>`;
+    document.title='Form closed';wear(F.studio);
+    $('main').innerHTML=`<div class="top center"><h1>This form is closed</h1><p>${esc(F.studio?F.studio.name:'The studio')} has what it needs. If you’d like to change something, reply to their email.</p></div>`;
     return;
   }
   render();
 }
 function render(){
-  const studio=(F.studio&&F.studio.name)||'your studio';
-  document.title='Tell us about '+F.business_name;
+  const studio=(F.studio&&F.studio.name)||'your studio',Studio=(F.studio&&F.studio.name)||'Your studio';
+  document.title='Tell us about '+F.business_name;wear(F.studio);
   const qs=F.questions.map(q=>{
     const a=F.answers[q.id]||{text:'',files:[]};
     if(q.kind==='files')return `<section class="q" aria-labelledby="ql-${esc(q.id)}"><h2 class="ql" id="ql-${esc(q.id)}">${esc(q.label)}</h2>${q.hint?`<p class="hint">${esc(q.hint)}</p>`:''}
@@ -129,10 +136,10 @@ function render(){
       <textarea id="ta-${esc(q.id)}" data-q="${esc(q.id)}" maxlength="${F.limits.text}" placeholder="Type here…"${q.hint?` aria-describedby="qh-${esc(q.id)}"`:''}>${esc(a.text||'')}</textarea>
       <p class="saved" id="sv-${esc(q.id)}" aria-live="polite"></p></section>`;
   }).join('');
-  $('main').innerHTML=brandHtml(F.studio)+
-    `<h1>Tell us about ${esc(F.business_name)}</h1>
-    <p class="sub">${esc(studio)} is building your website. Your answers and photos help them get it right. It saves as you go, so you can come back to this link any time.</p>
-    <div class="prog"><p class="w" id="progW"></p><div class="bar" role="progressbar" aria-labelledby="progW" aria-valuemin="0" aria-valuemax="${F.total}" aria-valuenow="${F.answered}" id="bar"><i id="barFill"></i></div></div>
+  $('main').innerHTML=
+    `<div class="top"><h1>Tell us about ${esc(F.business_name)}</h1>
+    <p class="sub">${esc(Studio)} is building your website. Your answers and photos help them get it right. It saves as you go, so you can come back to this link any time.</p>
+    <div class="prog"><p class="w" id="progW"></p><div class="bar" role="progressbar" aria-labelledby="progW" aria-valuemin="0" aria-valuemax="${F.total}" aria-valuenow="${F.answered}" id="bar"><i id="barFill"></i></div></div></div>
     <div id="sentBanner"></div>
     ${qs}
     <div class="end"><button type="button" class="btn main" id="send">Send to ${esc(studio)}</button><p class="ferr" id="sendErr" role="alert" style="text-align:center"></p><p class="note">You can still change answers or add photos after sending.</p></div>

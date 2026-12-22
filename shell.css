@@ -381,6 +381,9 @@ html:has([aria-haspopup][aria-expanded="true"]:not(.dds-nav .it)) .dds-hint.show
 .dds-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .dds-toast.ok{background:var(--dds-good)}
 .dds-toast.err{background:#9a4242}
+/* builder item 774: dark mode's green is pale, so the Saved words need dark ink (white was 1.79 to 1) */
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dds-toast.ok{color:#171320}}
+:root[data-theme="dark"] .dds-toast.ok{color:#171320}
 .dds-toast .ico{flex:0 0 auto;font-weight:700}
 @media (prefers-reduced-motion:reduce){.dds-toast{transition:none}}
 /* Sales list item 43: beside the sidebar, the tip and the toast centre on the
@@ -622,6 +625,8 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-skip{position:fixed;top:-60px;left:8px;z-index:2147483003;background:var(--dds-p);color:#fff;
   padding:10px var(--dds-s4);border-radius:0 0 var(--dds-r-lg) var(--dds-r-lg);font:600 14px/1 var(--dds-sans);text-decoration:none;transition:top var(--dds-t-fast) var(--dds-ease)}
 .dds-skip:focus{top:0;outline:2px solid #fff;outline-offset:-4px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .dds-skip{color:#171320} :root:not([data-theme="light"]) .dds-skip:focus{outline-color:#171320}}
+:root[data-theme="dark"] .dds-skip{color:#171320} :root[data-theme="dark"] .dds-skip:focus{outline-color:#171320}
 @media (prefers-reduced-motion:reduce){.dds-skip{transition:none}}
 
 /* ── Visual refresh: the left sidebar (≥761px, html.dds-side) ──────────────────
@@ -741,6 +746,14 @@ dialog.dds-dlg::backdrop{background:rgba(23,21,34,.45)}
 .dds-toast .act{margin-left:6px;font:inherit;font-size:13px;font-weight:600;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.35);border-radius:var(--dds-r-sm,6px);padding:var(--dds-s1) 10px;cursor:pointer}
 .dds-toast .act:hover{background:rgba(255,255,255,.26)}
 .dds-toast .act:focus-visible{outline:2px solid #fff;outline-offset:1px}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]) .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}
+  :root:not([data-theme="light"]) .dds-toast.ok .act:hover{background:rgba(23,19,32,.2)}
+  :root:not([data-theme="light"]) .dds-toast.ok .act:focus-visible{outline-color:#171320}
+}
+:root[data-theme="dark"] .dds-toast.ok .act{color:#171320;background:rgba(23,19,32,.12);border-color:rgba(23,19,32,.45)}
+:root[data-theme="dark"] .dds-toast.ok .act:hover{background:rgba(23,19,32,.2)}
+:root[data-theme="dark"] .dds-toast.ok .act:focus-visible{outline-color:#171320}
 @media (max-width:760.98px){.dds-toast.has-act{pointer-events:auto}}
 
 /* ── What an invited member's role can't use ─────────────────────────────────

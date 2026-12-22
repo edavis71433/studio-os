@@ -197,6 +197,9 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   ok('…a studio inside a client, or a business, starts at Website, and Take me there opens the hours there', /^Press Website/.test(cl.steps[0].text) && cl.go.href === '/presence.html#hours' && cl.go.scoped === true && si.go.href === '/presence.html#hours');
   ok('…then Business details, the Hours card and Publish, as the drawing has it', st.steps.map((s) => s.text).slice(1).join(' / ') === 'Press Business details / Set the times in the Hours card / Press Publish');
   ok('…and the step that names the client has words for when the question names one', /\{name\}/.test(st.steps[0].named || ''));
+  // builder item 774: Ask once matched pieces of words ("steam" found "team", "postcode" found "post")
+  const pieces = ['design', 'signal', 'steam', 'postcode', 'facebook', 'planet', 'explain', 'homework'].map((q) => [q, H.answerHelp(q, 'studio')]).filter(([, a]) => a.sure || a.near.length);
+  ok('"team" and "post" are answered, but a word that only holds a piece of one of ours finds nothing', H.answerHelp('team', 'studio').sure && H.answerHelp('post', 'studio').sure && pieces.length === 0, pieces.map(([q, a]) => `${q}: ${a.id}`).join(' | '));
   const team = H.answerHelp('give my assistant access', 'studio'), teamSite = H.answerHelp('give my assistant access', 'site');
   ok('a teammate: a studio’s Team in Settings, a business’s Team & access', team.steps.some((s) => /Team$/.test(s.text)) && teamSite.steps.some((s) => /Team & access/.test(s.text)) && teamSite.go.href === '/sharing.html');
   const howto = H.answerHelp('make a new page', 'site');
@@ -319,12 +322,13 @@ const UNCLEAR = 'my clients keep asking where they stand';
   ok('…as a plain page name, never anything else', L.cleanPortalPage('Documents') === 'Documents' && L.cleanPortalPage('Your account') === 'Your account' && [null, '', '<b>x</b>', 'https://x.test', 'A'.repeat(60), 7].every((v) => L.cleanPortalPage(v) === null));
 }
 
-// ═══ 9. the browser gets the current show-me.js and ask-help.js ═══
+// ═══ 9. the browser gets the current show-me.js, ask-help.js and excel-reader.js ═══
 {
   const S = await import('../../scripts/ask-help/stamp.ts');
   const behind = await S.behind();
-  ok('every page that loads show-me.js or ask-help.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
+  ok('every page that loads show-me.js, ask-help.js or excel-reader.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
   ok('…show-me.js from ask-help.js and from shell.js, where a walk carries on; ask-help.js from Help', S.loads('show-me.js') >= 2 && S.loads('ask-help.js') >= 1);
+  ok('…excel-reader.js (builder item 795) from shell.js, for the import sheet', S.loads('excel-reader.js') >= 1);
 }
 
 const failed = results.filter((r) => !r.p);

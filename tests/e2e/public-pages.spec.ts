@@ -173,17 +173,17 @@ test.describe('unsubscribe can be taken back', () => {
 });
 
 // Builder item 532: each business keeps its own unsubscribe list. A business's link names it
-// (?s=<site id>, and ?studio= puts its name on the band), the page says whose emails stop and
+// (?s=<site id>, signed into its token), the page says whose emails stop and
 // passes the business on to the server; an older link names none and reads as before.
 test.describe('an unsubscribe names the business it is for (item 532)', () => {
   const BIZ_SITE = '53200000-0000-4000-8000-000000000001';
   async function world(page: Page) {
     const w = { urls: [] as string[], unsubscribed: false };
-    await page.route(`${FN}/public/studio/${BIZ_SITE}/brand`, (route) => json(route, 200, { data: { name: 'Pipe Pros', logo_url: null, accent: '#1f5f8b', is_default: false, contact: { email: null, phone: null } } }));
+    await page.route(`${FN}/public/studio/${BIZ_SITE}/brand`, (route) => json(route, 200, { data: { name: 'Someone Else', logo_url: null, accent: '#1f5f8b', is_default: false, contact: { email: null, phone: null } } }));
     await page.route(`${FN}/unsubscribe?**`, (route) => {
       const u = new URL(route.request().url()), m = route.request().method();
       w.urls.push(m + ' ' + u.search);
-      if (m === 'GET') return json(route, 200, { data: { valid: true, unsubscribed: w.unsubscribed, since: null, stopped: null, business: 'Pipe Pros', everyone: false } });
+      if (m === 'GET') return json(route, 200, { data: { valid: true, unsubscribed: w.unsubscribed, since: null, stopped: null, business: 'Pipe Pros', studio: { name: 'Pipe Pros', logo_url: null, accent: '#1f5f8b' }, everyone: false } });
       w.unsubscribed = u.searchParams.get('resume') !== '1';
       return json(route, 200, { data: { unsubscribed: w.unsubscribed } });
     });
@@ -194,7 +194,7 @@ test.describe('an unsubscribe names the business it is for (item 532)', () => {
     await page.goto(`/unsubscribe.html?e=pat%40client.example&t=tok&s=${BIZ_SITE}&studio=${BIZ_SITE}`);
     await expect(page.getByRole('heading', { name: 'Stop emails from Pipe Pros?' })).toBeVisible();
     await expect(page.locator('#state')).toContainText('Emails from Pipe Pros to pat@client.example stop. Other businesses’ emails don’t change.');
-    await expect(page.locator('#pf-studio')).toContainText('Pipe Pros');   // the band is the business's own
+    await expect(page.locator('#pf-studio')).toContainText('Pipe Pros');   // the band is the business's own, from the link's token (item 774), whatever ?studio= says
     await page.getByRole('button', { name: 'Yes, unsubscribe' }).click();
     await expect(page.getByRole('heading', { name: 'You’re unsubscribed' })).toBeVisible();
     await expect(page.locator('#state')).toContainText('pat@client.example won’t get emails from Pipe Pros anymore.');
