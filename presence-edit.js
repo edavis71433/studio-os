@@ -335,9 +335,8 @@ function closeCommentsPanel() {
 // and Escape leave Notes mode (closeDesignPanels).
 let CM_VIEW = "list";   // what the comments card shows: the list, or one thread
 function dcBlockName(bi) {
-  const b = (BLOCKS_WORK || [])[bi]; if (!b) return "Section";
-  const def = (typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS : []).find((x) => x.type === b.type);
-  return (def && def.name) || b.type || "Section";
+  const b = (BLOCKS_WORK || [])[bi];
+  return blockHeading(b) || blockKind(b);   // builder item 854: by its heading, as Layers names it
 }
 function cmRenderList() {
   const p = $("commentsPanel"), host = $("cmPanelBody"); if (!p || !host) return;
@@ -1464,7 +1463,8 @@ async function setSiteIcon(id, after) {
 function mediaThumb(id) {
   const m = (S.media || []).find((x) => x.id === id);
   const wrap = el("span"); wrap.style.cssText = "display:inline-block;width:52px;height:52px;border-radius:8px;overflow:hidden;background:var(--wash,#eee);vertical-align:middle";
-  if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
+  if (isFileOnly(m)) { wrap.insertAdjacentHTML("beforeend", FILE_ICON); wrap.firstChild.style.cssText = "width:26px;height:26px;margin:13px;display:block;color:var(--ink-2)"; }
+  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
   return wrap;
 }
 let BLOCK_SUGGEST = null;   // FD-T4: { blocks:[type…], note } from the server (no client-side preset map)
@@ -2680,16 +2680,20 @@ function blockWindowRow(idx, blk, sub, flat) {
   const det = flat ? el("div", "ins-when") : el("details");
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
   // A small state chip so the owner sees at a glance what's scheduled or expired.
-  let chip = "", chipCss = "";
-  if (from && from > today) { chip = "Scheduled — starts " + from; chipCss = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
-  else if (until && until < today) { chip = "Expired — ended " + until; chipCss = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
-  else if (until) { chip = "Showing until " + until; chipCss = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
-  else if (from) { chip = "Showing since " + from; chipCss = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+  const chip = el("span");
+  const paintChip = (from, until) => {
+    let say = "", css = "";
+    if (from && from > today) { say = "Scheduled — starts " + from; css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
+    else if (until && until < today) { say = "Expired — ended " + until; css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
+    else if (until) { say = "Showing until " + until; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    else if (from) { say = "Showing since " + from; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    chip.textContent = say; chip.hidden = !say; chip.style.cssText = say ? "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + css : "";
+  };
   const sum = el(flat ? "div" : "summary", flat ? "ins-lbl" : null);
   if (!flat) sum.style.cssText = "cursor:pointer;font-size:12px;font-weight:600;color:var(--soft,#6b6478);display:flex;align-items:center;gap:8px;flex-wrap:wrap";
   else sum.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap";
   sum.appendChild(document.createTextNode("Show this only for a while" + (set || flat ? "" : "  ·  optional")));
-  if (chip) { const c = el("span", null, chip); c.style.cssText = "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + chipCss; sum.appendChild(c); }
+  paintChip(from, until); sum.appendChild(chip);
   det.appendChild(sum);
   const row = el("div"); row.style.cssText = "display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:8px";
   const mk = (label, val) => {
@@ -2705,7 +2709,7 @@ function blockWindowRow(idx, blk, sub, flat) {
     if (fi.value) b.show_from = fi.value; else delete b.show_from;
     if (ui.value) b.show_until = ui.value; else delete b.show_until;
     BLOCKS_WORK[idx] = b;
-    renderBlocksCard();   // redraw so the state chip updates immediately
+    paintChip(fi.value, ui.value);   // builder item 854: the chip alone; drawing the whole card again took the date box, and the keyboard, away. The card's own listener saves it
   };
   [fi, ui].forEach((inp) => inp.addEventListener("change", commit));
   det.appendChild(row);
@@ -3516,6 +3520,7 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
 // One card per item with named fields, a date picker for events, drag (or the arrows) to
 // reorder, Remove, and "+ Add a …". The stored shape is unchanged (the same items the lines
 // made), and "Type them as lines" keeps the old box for pasting a list in.
+const aAn = (word) => (/^[aeiou]/i.test(word) ? "an " : "a ") + word;   // builder item 854: "Add an event"
 const ROW_FIELDS = {
   features: { one: "feature", fields: [["title", "Title", 80], ["text", "Short description", 240], ["icon", "Icon", 20, "icon"]], blank: { title: "A new feature", text: "Say what it is." } },
   stats: { one: "number", fields: [["value", "Number", 24], ["label", "What it counts", 60]], blank: { value: "1", label: "A new number" } },
@@ -3588,7 +3593,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
     list.appendChild(card);
   });
   sub.appendChild(list);
-  const add = el("button", "dc-actbtn", "+ Add a " + spec.one); add.type = "button";
+  const add = el("button", "dc-actbtn", "+ Add " + aAn(spec.one)); add.type = "button";
   add.addEventListener("click", () => { rows.push({ ...spec.blank }); RW_FOCUS = { idx, k: rows.length - 1, first: true }; again(); });
   sub.appendChild(add);
   const fold = el("details", "rw-fold"); fold.appendChild(el("summary", null, "Type them as lines instead"));
@@ -6063,7 +6068,7 @@ function closeDesignPanels() {
   const sc = $("dcScrim"); if (sc) sc.addEventListener("click", closeDesignPanels);
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (document.querySelector("dialog[open]")) return;   // item 171 (E7): a question (or the photo editor) answers its own Escape
+    if (document.querySelector("dialog[open], .scrim.on")) return;   // item 171 (E7): a question (or the photo editor) answers its own Escape; builder item 854: so does a sheet, such as the photo picker, which stayed up while the panel behind it closed
     if (PAGES_OPEN) {
       if (PI_OPEN) return;   // the Page menu closes itself first
       const pop = document.querySelector(".pp-pop:not(.pi-pop)"); if (pop) { e.stopPropagation(); pop.remove(); return; }   // so does a page's ⋯ menu
@@ -9475,7 +9480,7 @@ function dcInjectCanvas(doc, main, live) {
         bar.appendChild(mkBtn("Edit", "Edit this section", () => eeEditBlock(bi), { icon: "pencil" }));
         if (ROW_FIELDS[b.type] || b.type === "table") {   // item 315: a new row on the page, ready to type
           const one = b.type === "table" ? "row" : ROW_FIELDS[b.type].one;
-          const ar = mkBtn("Add a " + one, "Add a " + one + " to this section", () => dcAddRow(bi), { cls: "dc-addblk", icon: "plus" });
+          const ar = mkBtn("Add " + aAn(one), "Add " + aAn(one) + " to this section", () => dcAddRow(bi), { cls: "dc-addblk", icon: "plus" });
           ar.lastChild.className = "dc-addblk-l"; bar.appendChild(ar);
         }
         bar.appendChild(mkBtn("Duplicate", "Duplicate this section", () => dcDuplicate(bi), { icon: "copy" }));
@@ -9792,9 +9797,21 @@ function dcBuildInserts(doc, main) {
     acts.appendChild(seed); acts.appendChild(b);
     z.appendChild(t); z.appendChild(s); z.appendChild(acts);
     seed.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); dcPickAndApplyLayout(); });
-    const open = (e) => { e.preventDefault(); e.stopPropagation(); dcOpenInsertFromCanvas(0, z); };
+    const open = (e) => { e.preventDefault(); e.stopPropagation(); dcOpenInsertFromCanvas(len, z); };
     b.addEventListener("click", open);
-    z.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
+    // builder item 854: sections there are, and none that shows today (its dates have passed, or it has nothing in it yet).
+    // "Start building your page" sat over them, with nothing on the page to open them from
+    if (len) {
+      t.textContent = len === 1 ? "The section you added doesn’t show right now" : "None of the " + len + " sections you added show right now";
+      s.textContent = "It may be past its dates, or have nothing in it yet. Open " + (len === 1 ? "it" : "one") + " to see.";
+      z.setAttribute("aria-label", "Add a section"); seed.remove();
+      BLOCKS_WORK.slice(0, 4).forEach((blk, i) => {
+        const o = doc.createElement("button"); o.type = "button"; o.className = "dc-ez-btn"; const h = blockHeading(blk); o.textContent = "Open " + (h ? "“" + h + "”" : blockKind(blk));
+        o.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); eeEditBlock(i, blk.show_from || blk.show_until ? "when" : "content"); });
+        acts.insertBefore(o, b);
+      });
+    }
+    z.addEventListener("keydown", (e) => { if (e.target === z && (e.key === "Enter" || e.key === " ")) open(e); });
     main.appendChild(z);
     return;
   }
@@ -10647,11 +10664,11 @@ function dcTreeEl(el2, c) {
 function dcTreeRow(el2, c) {
   const isBlock = c && c.kind === "block";
   const b = isBlock ? (BLOCKS_WORK[c.bi] || {}) : null;
-  const def = isBlock ? BLOCK_DEFS.find((x) => x.type === b.type) : null;
+  const own = isBlock ? blockHeading(b) : "";   // builder item 854: a section goes by its heading, with its kind under it
   const heading = ((el2.querySelector("h1,h2,h3") || {}).textContent || "").trim();
-  const name = isBlock ? ((def && def.name) || b.type || "Section")
+  const name = isBlock ? own || blockKind(b)
     : (heading ? heading.slice(0, 42) : (DC_CORE_NAME[c.view] || "Section"));
-  const meta = isBlock ? (SECTION_ALIAS[b.type] || b.type || "section") : "built-in section";
+  const meta = isBlock ? (own ? blockKind(b) : SECTION_ALIAS[b.type] || b.type || "section") : "built-in section";
   const icon = isBlock ? trayIcon(b.type) : uiIcon("section");
   const row = el("div", "dc-tree-row " + (isBlock ? "block" : "core"));
   if (isBlock) row.dataset.bi = String(c.bi);   // slice C: pdTreeGaps reads these

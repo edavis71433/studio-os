@@ -213,10 +213,17 @@ const CSV_1252 = new Uint8Array([...enc('Dish,Price\r\nCaf'), 0xe9, ...enc(' au 
     ],
     presence_offerings: [], presence_posts: [], presence_settings: [{ site_id: SITE, cover_media_id: null }],
   });
-  globalThis.fetch = (url, init) => (new URL(String(url)).hostname === 'db.test' && !String(url).includes('/storage/') ? pg(url, init) : Promise.resolve(new Response('{}', { status: 404 })));
+  const signed = [];   // the store signs whatever it is asked to, a PDF's "picture" too
+  globalThis.fetch = (url, init) => {
+    const u = String(url);
+    if (new URL(u).hostname === 'db.test' && !u.includes('/storage/')) return pg(url, init);
+    signed.push(u.split('/').pop());
+    return Promise.resolve(new Response(JSON.stringify({ signedURL: '/object/sign/x?token=t0k' }), { status: 200 }));
+  };
   const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', template_slug: 'business-classic', template_version: 1 };
   const r = await handleMediaList(site, {});
-  const ids = ((await r.json()).data || []).map((m) => m.id);
+  const listed = (await r.json()).data || [], ids = listed.map((m) => m.id);
+  ok('854: a PDF is sent with no picture of itself, so nothing draws a broken one; a photo keeps its own', listed.find((m) => m.id === uuid('b')).thumb === null && /token=t0k/.test(listed.find((m) => m.id === uuid('a')).thumb) && signed.join() === 'a.jpg', signed.join());
   ok('GET /media lists the photo and the PDF, never the Word file, the SVG, the video or the HEIC', r.status === 200 && ids.length === 2 && ids.includes(uuid('a')) && ids.includes(uuid('b')));
   globalThis.fetch = pg;
 }

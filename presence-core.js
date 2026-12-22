@@ -338,6 +338,7 @@ async function loadLatest() {
     const hadSteps = DC_UNDO.length > 0 || DC_REDO.length > 0;
     DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
+    if (!unsavedLeft()) whisper("topWhisper", "");   // builder item 854: the words it couldn't save were set aside, and the bar went on saying "Not saved"
     const fresh = hadSteps ? " Undo starts again from here." : "";
     if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
     else toast("Loaded the latest version." + fresh);
@@ -1121,10 +1122,24 @@ document.querySelectorAll(".scrim").forEach((s) => {
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (document.querySelector("dialog[open]")) return;   // a question or card on top answers its own Escape (item 158: the phone code over Preview)
-  document.querySelectorAll(".scrim.on").forEach((s) => closeSheet(s.id));
+  const up = document.querySelectorAll(".scrim.on");
+  if (up.length) { up.forEach((s) => closeSheet(s.id)); return; }   // builder item 854: one press closes one thing; what the sheet opened over stays
   document.querySelectorAll(".editor").forEach(closeEditorSaved);   // builder item 442: saved first, never thrown away
   if ($("stage").classList.contains("on")) closePreview();
   if ($("ritualWrap").classList.contains("on")) closeRitual();
+});
+
+// Builder item 854: a browser sends "change" at each digit of a year, so 12212026 typed into an Until box was kept as
+// the year 0002, and the redraw took the box from under the digits still to come. No date box in the editor acts on a
+// year that's still being typed. Leaving the box on two digits means this century ("26" is 2026); any other unfinished
+// year goes back to the date the box held.
+const yearTyped = (t) => (t.type === "date" && t.value ? parseInt(t.value, 10) : 2000), yearWhole = (t) => yearTyped(t) > 999 && yearTyped(t) < 10000;
+document.addEventListener("focusin", (e) => { const t = e.target; if (t.type === "date" && yearWhole(t)) t.__held = t.value; });
+document.addEventListener("change", (e) => { const t = e.target; if (!yearWhole(t)) e.stopImmediatePropagation(); else if (t.type === "date") t.__held = t.value; }, true);
+document.addEventListener("focusout", (e) => {
+  const t = e.target, y = yearTyped(t); if (yearWhole(t)) return;
+  if (y < 10 || y > 99) { t.value = t.__held || ""; return; }
+  t.value = "20" + t.value.slice(2); t.dispatchEvent(new Event("change", { bubbles: true }));
 });
 
 /* ── whispers & autosave (identical PUTs) ── */
@@ -4116,7 +4131,7 @@ function FL_cell(a) {
   cell.title = "Open in Files — versions, where-used and replace live there";
   cell.setAttribute("aria-label", "Open " + (a.name || "file") + " in Files");
   if (a.thumb) { const img = el("img"); img.src = a.thumb; img.alt = ""; img.loading = "lazy"; cell.appendChild(img); }
-  else cell.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 13h6M9 16h6" stroke="currentColor" stroke-width="1.5"/></svg>');
+  else cell.insertAdjacentHTML("beforeend", FILE_ICON);
   if (a.kind === "document") cell.appendChild(el("span", "badge fldocb", "PDF"));
   const alt = el("span", "alt", a.name || "");
   const use = el("i", "usedline", a.in_use ? "at work: on your site" : "not used yet");
@@ -4996,13 +5011,17 @@ const EDITABLE_PHOTO = /^image\/(jpeg|png|webp)$/;
 // one. A picker for a photo shows photos only (each photo's type, sent since item 577); the
 // download section's picker asks for files and lists them all. A file of no known type stays.
 const pickerShows = (m) => PICK_FILES || ((m.kind == null || m.kind === "image") && (!m.mime || /^image\//.test(m.mime)));
+// builder item 854: a PDF has no picture of itself, so it is drawn as a file, never as a broken photo
+const isFileOnly = (m) => !!(m && m.mime && !/^image\//.test(m.mime));
+const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" stroke="currentColor" stroke-width="1.6"/><path d="M14 3v4h4M9 13h6M9 16h6" stroke="currentColor" stroke-width="1.5"/></svg>';
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
   const list = manage ? S.media : S.media.filter(pickerShows);
+  if (!manage && PICK_FILES) list.sort((a, b) => isFileOnly(b) - isFileOnly(a));   // files first, then the photos, each newest first
   if (!list.length) {
     if (manage) grid.innerHTML = `<div class="estate" style="grid-column:1/-1;padding:30px 0"><div class="eq">No photos yet.</div><div class="eh">Add a few of your best. They’ll be ready to place anywhere on your site.</div></div>`;
-    else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">No photos yet. Upload some, or pick from Stock photos.</p>`;   // item 317: the chooser says what to do next
+    else grid.innerHTML = `<p style="color:var(--ink-2);font-size:13px">${PICK_FILES ? "No files yet. Upload one, such as a menu or a price list." : "No photos yet. Upload some, or pick from Stock photos."}</p>`;   // item 317: the chooser says what to do next
     return;
   }
   list.forEach((m) => {
@@ -5013,9 +5032,10 @@ function renderMediaGrid(grid, manage, onPick, onEdit) {
 // One photograph cell + its manage actions — used by the classic grid above AND by
 // FL_render (#180), so images keep every behavior inside the Files library view.
 function mediaCell(grid, m, manage, onPick) {
-  const cell = el(onPick ? "button" : "div", "mcell"); cell.__mediaId = m.id;
-  if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
-  if (m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
+  const file = isFileOnly(m), cell = el(onPick ? "button" : "div", "mcell" + (file ? " fldoc" : "")); cell.__mediaId = m.id;
+  if (file) { cell.insertAdjacentHTML("beforeend", FILE_ICON); cell.appendChild(el("span", "badge fldocb", "PDF")); }
+  else if (m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.loading = "lazy"; cell.appendChild(img); }
+  if (!file && m.used_by && m.used_by.length) { const b = el("span", "badge", "On your site"); b.title = "At work: " + m.used_by.join(", "); cell.appendChild(b); }
   const alt = el("span", "alt", m.alt_text || "");
   if (m.used_by && m.used_by.length) alt.appendChild(el("i", "usedline", "at work: " + m.used_by.join(", ")));
   cell.appendChild(alt);
@@ -5211,9 +5231,11 @@ function photoWords(name) {
 // Every file in the list goes up, one after another, with its first description; then the
 // descriptions are asked for in one sheet (dcDescribePhotos). Resolves the photos that landed.
 async function dcUploadPhotos(files, opts) {
-  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f));
+  const docs = !!(opts && opts.files), isPdf = (f) => docs && f.type === "application/pdf";   // builder item 854: the Download section's picker takes a PDF too
+  const list = Array.from(files || []).filter((f) => PHOTO_TYPES.test(f.type) || isHeicPhoto(f) || isPdf(f));
   const skipped = Array.from(files || []).length - list.length;
-  if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
+  if (skipped && docs) toast((skipped === 1 ? "One file isn’t" : skipped + " files aren’t") + " a PDF or a photo, so " + (skipped === 1 ? "it was" : "they were") + " left out.", true);
+  else if (skipped) toast(skipped === 1 ? "One file isn’t a JPEG, PNG, WebP or iPhone photo, so it was left out." : skipped + " files aren’t JPEG, PNG, WebP or iPhone photos, so they were left out.", true);
   if (!list.length) return [];
   const wid = (opts && opts.whisper) || "topWhisper", done = [], unread = [];
   let shrunk = 0, converted = 0;
@@ -5221,21 +5243,23 @@ async function dcUploadPhotos(files, opts) {
     const f = list[i];
     whisper(wid, list.length === 1 ? "Bringing it in…" : "Bringing in " + (i + 1) + " of " + list.length + "…");
     try {
-      const out = await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
+      const out = isPdf(f) ? { mime: f.type, blob: f } : await dcShrinkPhoto(f, isHeicPhoto(f) ? { jpeg: true } : null);
       if (!out) { unread.push(f.name); continue; }   // builder item 480: an iPhone photo this browser can't open
       if (out.converted) converted++; else if (out.shrunk) shrunk++;
-      const words = photoWords(f.name);
+      const name = isPdf(f) ? f.name.replace(/\.pdf$/i, "").trim() : "", words = isPdf(f) ? (name.length >= 3 ? name : "PDF file") : photoWords(f.name);
       const r = await api("POST", "/media/upload-url", { mime: out.mime, bytes: out.blob.size, alt_text: words, width: out.width, height: out.height });
       const put = await fetch(r.data.upload_url, { method: "PUT", headers: { "Content-Type": out.mime }, body: out.blob });
       if (!put.ok) throw new Error("“" + f.name + "” didn’t finish arriving — nothing was lost, try it once more.");
-      done.push({ id: r.data.media_id, name: f.name, words });
+      if (isPdf(f)) await api("PATCH", "/assets/" + r.data.media_id, { name: words }).catch(() => {});   // its name in Files, as an upload there gives it
+      done.push({ id: r.data.media_id, name: f.name, words, file: isPdf(f) });
     } catch (err) { toast(nice(err), true); }
   }
   whisper(wid, done.length ? "saved" : "");
   if (unread.length) toast((unread.length === 1 ? "“" + unread[0] + "” is an iPhone photo this browser can’t open." : unread.length + " iPhone photos couldn’t be opened in this browser.") + " Save " + (unread.length === 1 ? "it" : "them") + " as a JPEG first: in Photos, choose File, then Export. Or add " + (unread.length === 1 ? "it" : "them") + " from Safari, which can open " + (unread.length === 1 ? "it." : "them."), true);
   if (done.length) await loadMedia();
-  if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
-  if (done.length && !(opts && opts.quiet)) dcDescribePhotos(done);
+  if (done.some((d) => d.file)) toast(done.length === 1 ? "“" + done[0].words + "” is in Files" : done.length + " files are in Files");
+  else if (done.length) toast((done.length === 1 ? "1 photo" : done.length + " photos") + " in your collection" + (shrunk ? (shrunk === 1 ? ", one made smaller for the web" : ", " + shrunk + " made smaller for the web") : "") + (converted ? (converted === 1 ? ", one iPhone photo saved as a JPEG" : ", " + converted + " iPhone photos saved as JPEGs") : ""));
+  const pics = done.filter((d) => !d.file); if (pics.length && !(opts && opts.quiet)) dcDescribePhotos(pics);
   return done;
 }
 // One sheet for the descriptions, after the photos are in: each with the words guessed from its
@@ -5270,7 +5294,7 @@ function dcDropPhotos(host, onDone) {
   if (!host || host.__dcDrop) return; host.__dcDrop = true;
   host.addEventListener("dragover", (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) { e.preventDefault(); host.classList.add("ph-over"); } });
   host.addEventListener("dragleave", () => host.classList.remove("ph-over"));
-  host.addEventListener("drop", async (e) => { host.classList.remove("ph-over"); const fs = e.dataTransfer && e.dataTransfer.files; if (!fs || !fs.length) return; e.preventDefault(); const got = await dcUploadPhotos(fs); if (onDone) onDone(got); });
+  host.addEventListener("drop", async (e) => { host.classList.remove("ph-over"); const fs = e.dataTransfer && e.dataTransfer.files; if (!fs || !fs.length) return; e.preventDefault(); const got = await dcUploadPhotos(fs, host.id === "pickerMinePane" && PICK_FILES ? { files: true } : null); if (onDone) onDone(got); });
 }
 $("btnUpload").addEventListener("click", () => $("fileInput").click());
 $("fileInput").setAttribute("multiple", "");
@@ -5304,10 +5328,15 @@ let PICK_FILES = false;   // list line 304: the download section's picker, which
 function openPicker(onPick, opts) {
   pickerCb = onPick; PICK_MANY = opts && opts.many ? [] : null; PICK_FILES = !!(opts && opts.files);
   const t = $("pickTitle"); if (t) t.textContent = PICK_FILES ? "Choose a file" : PICK_MANY ? "Choose photographs" : "Choose a photograph";
-  const none = $("btnPickNone"); if (none) none.hidden = !!PICK_MANY;
+  const none = $("btnPickNone"); if (none) { none.hidden = !!PICK_MANY; none.textContent = PICK_FILES ? "No file" : "No photograph"; }
+  // builder item 854: a file is chosen from their files, and a new one comes in there; stock has only photos
+  const say = PICK_FILES ? ["Your files", "＋ Upload a file", "or drop it here: a PDF, or a photo of one."] : ["Your photos", "＋ Upload photos", "or drop them here. Big ones are made smaller for the web; you describe them after."];
+  $("pickTabMine").textContent = say[0]; $("pickTabMine").parentNode.setAttribute("aria-label", "Where to choose a " + (PICK_FILES ? "file" : "photo") + " from"); $("pickTabStock").hidden = PICK_FILES;
+  $("pickUploadBtn").textContent = say[1]; $("pickerMinePane").querySelector(".pickUploadHint").textContent = say[2];
+  const inp = $("pickUploadIn"); inp.accept = inp.accept.replace(/^application\/pdf,/, ""); if (PICK_FILES) inp.accept = "application/pdf," + inp.accept;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
-  pickerShowTab((S.media || []).length ? "mine" : "stock");
+  pickerShowTab(PICK_FILES || (S.media || []).length ? "mine" : "stock");
   openSheet("pickerScrim");
 }
 $("btnPickNone").addEventListener("click", () => { const cb = pickerCb; closeSheet("pickerScrim"); if (cb) cb(null); });
@@ -5316,7 +5345,7 @@ $("btnPickMany").addEventListener("click", () => { const cb = pickerCb, ids = (P
 $("pickUploadBtn").addEventListener("click", () => $("pickUploadIn").click());
 $("pickUploadIn").addEventListener("change", async () => {
   const fs = Array.from($("pickUploadIn").files || []); $("pickUploadIn").value = ""; if (!fs.length) return;
-  const got = await dcUploadPhotos(fs);
+  const got = await dcUploadPhotos(fs, PICK_FILES ? { files: true } : null);
   pickerAfterUpload(got);
 });
 function pickerAfterUpload(got) {
@@ -11617,13 +11646,19 @@ function dcStepCut(word) {
   DC_STEP_WORD = word || null;
   updateUndoButtons();
 }
-// A section's name in a step's words: its own title, else the kind of section it is
+// A section's own heading: its title, or a Blocks section's first heading; "" when it has none
+const blockHeading = (b) => {
+  let t = b && typeof b.title === "string" ? b.title : "";
+  if (!t.trim() && b && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text); }
+  t = t.replace(/\s+/g, " ").trim();
+  return t.length > 40 ? t.slice(0, 39) + "…" : t;
+};
+const blockKind = (b) => { const def = typeof BLOCK_DEFS !== "undefined" && b ? BLOCK_DEFS.find((d) => d.type === b.type) : null; return (def && def.name) || (b && b.type) || "Section"; };
+// A section's name in a step's words: its own heading, else the kind of section it is
 const undoBlockName = (b) => {
   if (!b) return "a section";
-  let t = String(b.title || "").replace(/\s+/g, " ").trim();
-  if (!t && b.type === "stack" && Array.isArray(b.items)) { const h = b.items.find((it) => it && it.kind === "heading" && it.text); if (h) t = String(h.text).replace(/\s+/g, " ").trim(); }   // a Blocks section is named by its heading
-  const def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
-  return t ? "“" + (t.length > 40 ? t.slice(0, 39) + "…" : t) + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
+  const t = blockHeading(b), def = typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS.find((d) => d.type === b.type) : null;
+  return t ? "“" + t + "”" : "the " + ((def && def.name) || "section").toLowerCase() + " section";
 };
 // What changed between two lists, in words, for a change whose maker didn't say
 function dcDiffWord(beforeJson, afterJson) {

@@ -388,7 +388,7 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   const listed = ((media.json ?? []) as any[]).filter((m) => !hiddenFromPicker(m?.mime));
   const rows = await Promise.all(listed.map(async (m: any) => {
     let thumb: string | null = null;
-    try {
+    if (/^image\//.test(String(m.mime || 'image/'))) try {   // builder item 854: a PDF has no picture to sign, and one was sent that never drew
       const objectPath = m.storage_path.replace(/^presence-media\//, '');
       // expiresIn belongs in the BODY (a query-string expiresIn 400s), and a width-only
       // transform must say how to resize — both as documented in lib/media.ts.

@@ -529,6 +529,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
       top_pages: agg.topPages,
       pages: agg.pages,
       top_sources: sourceShares(agg.topSources, agg.visitors),
+      ...(agg.sources.length > agg.topSources.length ? { sources: sourceShares(agg.sources, agg.visitors) } : {}),   // builder item 854: every source, when there are more than the five
       ai_sources: agg.aiAssistants,   // list item 153: who the "AI assistants" row is
       ...engagementFrom(engageR, startMs, closed ? endMs : Infinity),   // list item 157: buttons, and time on page
       ...(speedR && (speedR as { ok?: boolean }).ok ? { speed: (({ sentence, pages }) => ({ sentence, pages }))(speedOf(arr(speedR as { json?: unknown }))) } : {}),   // list item 151

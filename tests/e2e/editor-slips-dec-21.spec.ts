@@ -1,0 +1,280 @@
+import { test, expect, type Page, type Route } from '@playwright/test';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { pinClock } from './helpers/clock';
+import { mountCanvas, draftVersion, PAGE_HTML, BLOCKS, SECTIONS, META } from './helpers/editor';
+
+// The small slips of Dec 21 2026, in the editor and Files: builder items 854 and 858. Every name here is invented.
+
+const DOT = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const fulfil = (route: Route, data: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ data }) });
+const section = (type: string, i: number, inner: string, sid = type) => `<section data-dds-sid="${sid}" data-dds-key="block_${sid}" data-dds-src="${i}" class="block block-${type}">${inner}</section>`;
+const metaOf = (sids: string[]) => ({ blocks: sids.map((sid, i) => ({ sid, key: `block_${sid}`, src_index: i })), pages: {} });
+const edit = (page: Page, bi: number) => page.evaluate((i) => (window as any).eeEditBlock(i), bi);
+type Block = Record<string, any>;
+test.beforeEach(({ page }) => pinClock(page));   // the dates below are read against one day, whenever this runs
+const lastBlocks = (puts: Array<Record<string, unknown>>) => [...puts].reverse().find((p) => Array.isArray(p.blocks))?.blocks as Block[] | undefined;
+
+test.describe('builder 854: the Download section’s picker is for files', () => {
+  const PDF = { id: 'pdf1', alt_text: 'Price list', mime: 'application/pdf', thumb: 'https://files.example/price-list.pdf', used_by: ['the Download section on your Home page'] };
+  const PHOTO = { id: 'pic1', alt_text: 'The front lawn', mime: 'image/jpeg', thumb: DOT, used_by: [] };
+  test('a PDF shows as a file, the words say files, and a PDF can be uploaded there', async ({ page }) => {
+    const media: Block[] = [PHOTO, PDF], sent: Block[] = [], names: Block[] = [];
+    const { puts } = await mountCanvas(page, {
+      html: PAGE_HTML(section('download', 0, '<h2 data-dds-field="title">Our prices</h2>')),
+      settings: { blocks: [{ type: 'download', title: 'Our prices', file_id: 'pdf1' }], section_meta: metaOf(['download']) },
+      beforeGoto: async (p) => {
+        await p.route('**/functions/v1/presence/media', (r) => fulfil(r, media));
+        await p.route('**/functions/v1/presence/media/upload-url', (r) => { sent.push(r.request().postDataJSON()); media.unshift({ id: 'pdf2', alt_text: 'Summer menu', mime: 'application/pdf', thumb: null, used_by: [] }); return fulfil(r, { media_id: 'pdf2', upload_url: 'https://files.example/put' }); });
+        await p.route('**/functions/v1/presence/assets/pdf2', (r) => { names.push(r.request().postDataJSON()); return fulfil(r, { ok: true }); });
+        await p.route('https://files.example/**', (r) => r.fulfill({ status: r.request().method() === 'PUT' ? 200 : 400, body: '' }));
+      },
+    });
+    await edit(page, 0);
+    const card = page.locator('#blocksCard'), sheet = page.locator('#pickerScrim');
+    await expect(card.getByRole('button', { name: 'Change file' })).toBeVisible();
+    await expect(card.locator('img[src*="price-list"]')).toHaveCount(0);   // the panel's own small picture of it
+    await card.getByRole('button', { name: 'Change file' }).click();
+    await expect(sheet.locator('#pickTitle')).toHaveText('Choose a file');
+    await expect(sheet.locator('#pickTabMine')).toHaveText('Your files');
+    await expect(sheet.locator('#pickTabStock')).toBeHidden();
+    await expect(sheet.getByRole('button', { name: '＋ Upload a file' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'No file', exact: true })).toBeVisible();
+    await expect(sheet).not.toContainText(/photos|photograph/i, { useInnerText: true });
+    const tile = sheet.locator('.mcell', { hasText: 'Price list' });
+    await expect(tile.locator('img')).toHaveCount(0);
+    await expect(tile.locator('svg')).toBeVisible();
+    await expect(tile.locator('.badge')).toHaveText('PDF');
+    await sheet.locator('#pickUploadIn').setInputFiles({ name: 'Summer menu.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+    await expect(sheet).toBeHidden();
+    await expect(page.locator('dialog[open]')).toHaveCount(0);   // a file has a name, nothing to describe
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ mime: 'application/pdf', alt_text: 'Summer menu' });
+    expect(names).toEqual([{ name: 'Summer menu' }]);   // its name in Files
+    await expect.poll(() => lastBlocks(puts)?.[0].file_id).toBe('pdf2');
+    // a photo's place reads as before
+    await page.evaluate(() => (window as any).openPicker(() => {}));
+    await expect(sheet.locator('#pickTitle')).toHaveText('Choose a photograph');
+    await expect(sheet.locator('#pickTabMine')).toHaveText('Your photos');
+    await expect(sheet.locator('#pickTabStock')).toBeVisible();
+    await expect(sheet.getByRole('button', { name: '＋ Upload photos' })).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'No photograph' })).toBeVisible();
+  });
+});
+
+test.describe('builder 854: Replace in Files, and its undo, stay on the file', () => {
+  const id = (n: number) => `aaaaaaaa-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+  const file = (n: number, name: string, over: Block = {}): Block => ({ id: id(n), name, alt_text: name, metadata: { title: name }, created_at: new Date(Date.now() - n * 60000).toISOString(), tags: [], asset_status: 'approved', state: 'approved', favorite: false, in_use: true, kind: 'image', mime: 'image/png', bytes: 1200, width: 10, height: 10, ...over });
+  async function open(page: Page, old: Block) {
+    const one = file(1, 'Team photo'), three = file(3, 'Van');
+    const s = { list: [one, old, three] as Block[], uploads: [] as Block[], names: [] as Block[] };
+    const all = () => new Map(s.list.map((a) => [a.id, a]));
+    const detail = (a: Block) => ({ asset: a, usage: [], usage_complete: true, versions: a.metadata.replaces ? { has_history: true, prior: { id: a.metadata.replaces, name: old.name } } : { has_history: false, prior: null }, summary: { headline: '' } });
+    await installApp(page, { api: { '/assets/collections': { data: [] }, '/assets/health': { data: { findings: [] } } } as never });
+    await page.route(/\/presence\/assets\?/, (r) => fulfil(r, { assets: s.list, total: 3, shown: 3, policy: 'immediate' }));
+    await page.route('**/functions/v1/presence/media/upload-url', (r) => { s.uploads.push(r.request().postDataJSON()); return fulfil(r, { media_id: id(9), upload_url: 'https://files.example/put' }); });
+    await page.route('https://files.example/**', (r) => r.fulfill({ status: 200, body: '' }));
+    await page.route(/\/presence\/assets\/aaaaaaaa-[^/?]+$/, (r) => {
+      const at = r.request().url().split('/').pop()!;
+      if (r.request().method() === 'PATCH') { s.names.push({ id: at, ...r.request().postDataJSON() }); return fulfil(r, { ok: true }); }
+      const a = all().get(at); return a ? fulfil(r, detail(a)) : r.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    });
+    await page.route(`**/functions/v1/presence/assets/${old.id}/replace`, (r) => {   // as the server does: the new row, its own title if it has one, first in the list
+      const named = s.names.find((n) => n.id === id(9)), up = s.uploads[0], title = named?.name || old.metadata.title;
+      s.list = [file(0, title || up.alt_text, { id: id(9), alt_text: up.alt_text, metadata: { title, replaces: old.id } }), one, three];
+      return fulfil(r, { ok: true, pending: false, requires_publish: true });
+    });
+    await page.route(`**/functions/v1/presence/assets/${id(9)}/rollback`, (r) => { s.list = [one, old, three]; return fulfil(r, { ok: true, requires_publish: true }); });
+    await page.goto('/files.html');
+    await page.locator(`[data-open="${old.id}"]`).click();
+    await expect(page.locator('#panel .ptitle')).toHaveText(old.name);
+    return s;
+  }
+  const replaceWith = async (page: Page, name: string) => {
+    await page.locator('#replacer').setInputFiles({ name, mimeType: 'image/png', buffer: PNG });
+    await page.locator('dialog[open]').getByRole('button', { name: 'Replace' }).click();
+  };
+  const marked = (page: Page) => page.locator('.tile.cur,tr.cur').evaluateAll((ts) => ts.map((t) => (t as HTMLElement).dataset.open));
+
+  test('a file still under its file name takes the new one’s, and its outline goes with it', async ({ page }) => {
+    const s = await open(page, file(2, 'photo-first-green'));
+    await replaceWith(page, 'photo-second-orange.png');
+    const panel = page.locator('#panel');
+    await expect(panel.locator('.ptitle')).toHaveText('photo-second-orange');
+    await expect(panel.locator('#f-alt')).toHaveValue('photo-second-orange');
+    await expect(panel).toContainText('This is still the file name.');
+    await expect.poll(() => marked(page)).toEqual([id(9)]);
+    expect(s.uploads[0].alt_text).toBe('photo-second-orange');
+    // and back again, with its own name
+    await panel.getByRole('button', { name: 'Undo replace' }).click();
+    await page.locator('dialog[open]').getByRole('button', { name: 'Restore' }).click();
+    await expect(panel.locator('.ptitle')).toHaveText('photo-first-green');
+    await expect.poll(() => marked(page)).toEqual([id(2)]);
+    await panel.getByRole('button', { name: 'Close file details' }).click();
+    await expect(page.locator(`[data-open="${id(2)}"]`)).toBeFocused();   // the keyboard's place too
+  });
+
+  test('words someone wrote stay, and the panel says to check them', async ({ page }) => {
+    const s = await open(page, file(2, 'Our logo', { alt_text: 'A green leaf beside our name' }));
+    await replaceWith(page, 'logo-v2.png');
+    const panel = page.locator('#panel');
+    await expect(panel.locator('.ptitle')).toHaveText('Our logo');
+    await expect(panel.locator('#f-alt')).toHaveValue('A green leaf beside our name');
+    await expect(panel).toContainText('It kept the old file’s name and description. If it shows something else now, change them here.');
+    await expect.poll(() => marked(page)).toEqual([id(9)]);
+    expect(s.names).toEqual([]);
+  });
+});
+
+test.describe('builder 854: a date typed into Until', () => {
+  const SHOWN = PAGE_HTML(section('richtext', 0, '<h2 data-dds-field="title">Holiday hours</h2><div data-dds-field="body" data-dds-md="1"><p>Closed on the 25th.</p></div>'));
+  const blocks = [{ type: 'richtext', title: 'Holiday hours', body: 'Closed on the 25th.' }];
+  test('is saved once, whole, and the box keeps the keyboard', async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
+    const { puts } = await mountCanvas(page, { html: SHOWN, settings: { blocks, section_meta: metaOf(['richtext']) } });
+    await page.evaluate(() => (window as any).eeEditBlock(0, 'when'));
+    const until = page.locator('#blocksCard').getByLabel('Until');
+    const saved = () => puts.map((p) => (p.blocks as Block[] | undefined)?.[0].show_until).filter(Boolean);
+    await until.focus();
+    await page.keyboard.type('12212026', { delay: 60 });
+    await expect(until).toHaveValue('2026-12-21');
+    await expect(until).toBeFocused();
+    await expect.poll(() => saved().at(-1)).toMatch(/^2026-12-21/);
+    expect(saved().filter((d) => !String(d).startsWith('2026'))).toEqual([]);
+    await expect(page.locator('#blocksCard')).toContainText(/2026-12-21|Dec 21/);
+    // a year typed as two digits is this century's, once the box is left
+    await page.locator('#blocksCard').getByLabel('Show from').focus(); await until.focus();   // back to the month
+    await page.keyboard.type('010527', { delay: 60 });
+    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+    await expect(until).toHaveValue('2027-01-05');
+    await expect.poll(() => saved().at(-1)).toMatch(/^2027-01-05/);
+    // a year left unfinished goes back to the one the box held
+    await page.locator('#blocksCard').getByLabel('Show from').focus(); await until.focus();
+    await page.keyboard.type('0203202', { delay: 60 });
+    await page.keyboard.press('Tab'); await page.keyboard.press('Tab');
+    await expect(until).toHaveValue('2027-02-03');
+    expect(saved().filter((d) => !/^202[67]/.test(String(d)))).toEqual([]);
+  });
+});
+
+test.describe('builder 854: a page whose own sections don’t show today', () => {
+  test('names them and opens them, instead of "Start building your page"', async ({ page }) => {
+    const { frame } = await mountCanvas(page, { html: PAGE_HTML(''), settings: { blocks: [{ type: 'richtext', title: 'Holiday hours', body: 'Closed.', show_until: '2020-12-25T23:59:59.999Z' }], section_meta: metaOf(['richtext']) } });
+    const zone = frame.locator('.dc-emptyzone');
+    await expect(zone).toBeVisible();
+    await expect(zone).not.toContainText('Start building your page');
+    await expect(zone).toContainText('The section you added doesn’t show right now');
+    await zone.getByRole('button', { name: 'Open “Holiday hours”' }).click();
+    await expect(page.locator('#settingsPanel')).toHaveClass(/\bon\b/);
+    await expect(page.locator('#blocksCard').getByLabel('Until')).toHaveValue('2020-12-25');
+  });
+  test('a page with no sections still starts there', async ({ page }) => {
+    const { frame } = await mountCanvas(page, { html: PAGE_HTML(''), settings: { blocks: [], section_meta: metaOf([]) } });
+    await expect(frame.locator('.dc-emptyzone')).toContainText('Start building your page');
+  });
+});
+
+test.describe('builder 854: the bar, once the latest is loaded', () => {
+  test('no longer says "Not saved" of words that were set aside', async ({ page }) => {
+    let v: Awaited<ReturnType<typeof draftVersion>>;
+    await mountCanvas(page, { beforeGoto: async (p) => { v = await draftVersion(p); } });
+    const bar = page.locator('#dcWhisper');
+    await edit(page, 0);
+    v!.someoneElse();
+    await page.locator('#blocksCard').getByPlaceholder('Subtitle (optional)').fill('Mine');
+    await page.locator('#blocksCard').getByPlaceholder('Subtitle (optional)').blur();
+    await expect(bar).toHaveText(/^Not saved/);
+    await page.locator('.dds-toast').getByRole('button', { name: 'Load the latest' }).click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Loaded the latest version.' })).toBeVisible();
+    await expect(bar).toHaveText('Everything saved');
+  });
+});
+
+test.describe('builder 854: Escape over a section’s panel', () => {
+  test('closes the photo picker first, then the panel', async ({ page }) => {
+    await mountCanvas(page, { html: PAGE_HTML(section('gallery', 0, '<h2 data-dds-field="title">Our work</h2>')), settings: { blocks: [{ type: 'gallery', title: 'Our work', image_ids: [] }], section_meta: metaOf(['gallery']) } });
+    await edit(page, 0);
+    const picker = page.locator('#pickerScrim'), panel = page.locator('#settingsPanel');
+    await page.locator('#blocksCard').getByRole('button', { name: '+ Add photos' }).click();
+    await expect(picker).toHaveClass(/\bon\b/);
+    await page.keyboard.press('Escape');
+    await expect(picker).not.toHaveClass(/\bon\b/);
+    await expect(panel).toHaveClass(/\bon\b/);
+    await page.keyboard.press('Escape');
+    await expect(panel).not.toHaveClass(/\bon\b/);
+  });
+});
+
+test.describe('builder 854: New site for a customer with no business name', () => {
+  const CID = 'cccccccc-0000-4000-8000-000000000001';
+  test('says their name once', async ({ page }) => {
+    const nav = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key: 'sites', label: 'Sites', href: '/sites.html' }] }, ...STUDIO_LEVEL_NAV.slice(1)];
+    await installApp(page, { api: {
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav, plan_key: 'agency', upsell: null } },
+      '/agency/sites': { data: [], partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90, room: { used: 2, limit: 25, full: false } },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+      '/agency/designs': { data: { designs: [], kinds: [] } }, '/agency/kits': { data: [] },
+      [`/sales/customers/${CID}`]: { data: { client_id: CID, business_name: 'Dana Field', person: { name: 'Dana Field' }, offers: { create_website: true } } },
+    } as never });
+    await page.goto(`/sites.html?for=${CID}`);
+    const dlg = page.locator('#newDlg');
+    await expect(dlg.locator('#newHead')).toHaveText('New website for Dana Field');
+    await expect(dlg.locator('#new-for-who')).toHaveText('Dana Field');
+    await expect(dlg.locator('.stop p')).toHaveText('For your customer. Nothing is published, and nobody is emailed.');
+  });
+});
+
+test.describe('builder 854: the words on a section’s own buttons', () => {
+  test('"Add an event" and "Add an area"', async ({ page }) => {
+    const blocks = [{ type: 'events', title: 'What’s on', items: [{ name: 'Open day', date: '2030-05-01' }] }, { type: 'service_areas', title: 'Where we go', areas: ['Burbank'] }, { type: 'features', title: 'Why us', items: [{ title: 'Fast', text: 'Very' }] }];
+    const { frame } = await mountCanvas(page, { html: PAGE_HTML(blocks.map((b, i) => section(b.type, i, `<h2 data-dds-field="title">${b.title}</h2>`)).join('')), settings: { blocks, section_meta: metaOf(blocks.map((b) => b.type)) } });
+    const says = async (bi: number, words: string) => {
+      await edit(page, bi);
+      await expect(page.locator('#blocksCard').getByRole('button', { name: '+ ' + words })).toBeVisible();
+      await page.evaluate(() => (window as any).closeSettingsPanel());
+      await frame.locator('#main > .block').nth(bi).click();
+      await expect(frame.locator('#dds-dc-bar .dc-addblk')).toHaveAttribute('aria-label', `${words} to this section`);
+    };
+    await says(0, 'Add an event');
+    await says(1, 'Add an area');
+    await says(2, 'Add a feature');
+  });
+});
+
+test.describe('builder 854: Layers calls a section by its heading', () => {
+  test('its kind goes under it, and a section with no heading goes by its kind', async ({ page }) => {
+    const blocks = [{ type: 'richtext', title: 'Our story', body: 'We began in 2011.' }, { type: 'richtext', body: 'No heading here.' }, { type: 'stack', items: [{ kind: 'heading', text: 'Come and see us' }, { kind: 'text', text: 'Any day.' }] }];
+    await mountCanvas(page, { html: PAGE_HTML(section('richtext', 0, '<h2 data-dds-field="title">Our story</h2>') + section('richtext', 1, '<p>No heading here.</p>', 'richtext-2') + section('stack', 2, '<h2 data-dds-item="0">Come and see us</h2><p data-dds-item="1">Any day.</p>')), settings: { blocks, section_meta: metaOf(['richtext', 'richtext-2', 'stack']) } });
+    await page.evaluate(() => (window as any).openTrayPanel('contents'));
+    const rows = page.locator('#designTreeList .dc-tree-row.block');
+    await expect(rows.locator('.dc-tree-name')).toHaveText(['Our story', 'Text box', 'Come and see us']);
+    await expect(rows.nth(0).locator('.dc-tree-meta')).toHaveText('Text box');
+    await expect(rows.nth(2).locator('.dc-tree-meta')).toHaveText('Blocks');
+    // the Notes list names them the same way
+    await page.evaluate(() => (window as any).closeTrayPanel());
+    expect(await page.evaluate(() => [0, 1, 2].map((i) => (window as any).dcBlockName(i)))).toEqual(['Our story', 'Text box', 'Come and see us']);
+  });
+});
+
+test.describe('builder 854: where visitors come from', () => {
+  const src = (source: string, visits: number) => ({ source, visits, share: Math.round(visits / 2) });
+  const sources = [src('Google', 88), src('Direct', 64), src('Instagram', 20), src('Yelp', 12), src('Facebook', 8), src('Bing', 5), src('Nextdoor', 3)];
+  const dash = (over: Block) => ({ data: { period: 'this_month', generated_at: '2026-07-17T14:14:00Z', sales: { pipeline: null, won: null, enquiries: null, support: null, invoices: null, recent_wins: [] }, website: { traffic: { visitors: 200, pageviews: 512, actions: 11, top_pages: [{ path: '/', views: 231 }], top_sources: sources.slice(0, 5), weekly: [10, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19, 22], has_data: true, ...over }, search: null } } });
+  test('five first, and the rest on a press', async ({ page }) => {
+    await installApp(page, { api: { '/analytics/dashboard': dash({ sources }) } as never });
+    await page.goto('/analytics.html');
+    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Where visitors come from' }) });
+    await expect(card).toContainText('Facebook');
+    await expect(card.getByText('Nextdoor')).toBeHidden();
+    await card.getByText('Show 2 more').click();
+    await expect(card.getByText('Nextdoor')).toBeVisible();
+    await expect(card.getByText('Bing')).toBeVisible();
+  });
+  test('five or fewer have nothing more to show', async ({ page }) => {
+    await installApp(page, { api: { '/analytics/dashboard': dash({ sources: sources.slice(0, 5) }) } as never });
+    await page.goto('/analytics.html');
+    const card = page.locator('section.card', { has: page.getByRole('heading', { name: 'Where visitors come from' }) });
+    await expect(card).toContainText('Facebook');
+    await expect(card.getByText(/Show \d+ more/)).toHaveCount(0);
+  });
+});

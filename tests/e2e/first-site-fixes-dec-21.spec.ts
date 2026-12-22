@@ -120,7 +120,7 @@ test.describe('builder 747: a Divider can be picked on the page and in Layers, a
     const writes = await openPage(page, DIVIDERS.blocks, DIVIDERS.main, {}, DIVIDERS.head);
     await page.evaluate(() => (window as any).openTrayPanel('contents'));
     const rows = page.locator('#designTreeList .dc-tree-row.block');
-    await expect(rows.locator('.dc-tree-name')).toHaveText([/Text/, 'Divider / space', /Text/, 'Divider / space']);
+    await expect(rows.locator('.dc-tree-name')).toHaveText(['First words', 'Divider / space', 'Last words', 'Divider / space']);   // builder item 854: by its heading
     await rows.nth(1).locator('.dc-tree-main').click();
     const canvas = page.frameLocator('#designPreview');
     await expect(canvas.locator('.div-line')).toHaveClass(/dc-hot/);

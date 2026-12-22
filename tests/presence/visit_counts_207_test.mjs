@@ -151,6 +151,10 @@ world.hasFunction = true;
     sources: [{ ref_host: 'google.com', utm_source: '', visits: 4 }, { ref_host: 'google.de', utm_source: '', visits: 2 }, { ref_host: '', utm_source: '', visits: 3 }, { ref_host: 'chatgpt.com', utm_source: '', visits: 1 }, { ref_host: '', utm_source: 'perplexity', visits: 2 }],
     devices: [{ device: 'desktop', views: 10 }, { device: 'mobile', views: 30 }], countries: [{ country: 'US', visits: 25 }], weekly: [1, 2, 3] }, 3);
   eq('shape: sources worded by the one sourceLabel, same wording added up', s.agg.topSources, [{ source: 'Google', visits: 6 }, { source: 'Direct', visits: 3 }, { source: 'AI assistants', visits: 3 }]);
+  const many = ['google.com', '', 'instagram.com', 'yelp.com', 'facebook.com', 'bing.com', 'nextdoor.com'].map((ref_host, i) => ({ ref_host, utm_source: '', visits: 70 - i * 10 }));
+  const all = V.statsFromDb({ visitors: 280, pageviews: 300, prior_visitors: null, sources: many }).agg;
+  eq('854: the five largest sources, as before, and every source beside them', [all.topSources.length, all.sources.length, all.sources.slice(0, 5), all.sources[6].visits], [5, 7, all.topSources, 10]);
+  ok('854: Analytics is sent the whole list only when there is more than the five', /\.\.\.\(agg\.sources\.length > agg\.topSources\.length \? \{ sources: sourceShares\(agg\.sources, agg\.visitors\) \} : \{\}\)/.test(read(`${P}/routes/analytics.ts`)));
   eq('shape: who the AI assistants were', s.agg.aiAssistants, [{ name: 'Perplexity', visits: 2 }, { name: 'ChatGPT', visits: 1 }]);
   eq('shape: devices as whole percents, largest first', s.agg.devices, [{ device: 'mobile', share: 75 }, { device: 'desktop', share: 25 }]);
   eq('shape: the rest', [s.agg.visitors, s.agg.pageviews, s.priorVisitors, s.agg.events, s.weekly, s.agg.topPages, s.agg.hasData, s.truncated], [10, 30, 4, { phone: 2, email: 0, cta: 1, download: 0 }, [1, 2, 3], [{ path: '/', views: 20 }, { path: '/a/', views: 10 }], true, false]);

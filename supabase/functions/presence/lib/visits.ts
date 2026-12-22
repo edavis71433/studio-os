@@ -150,6 +150,8 @@ export interface VisitAgg {
   topPages: Array<{ path: string; views: number }>;
   pages: Array<{ path: string; views: number; visitors: number }>;   // the per-page table: more rows, and people as well as views
   topSources: Array<{ source: string; visits: number }>;
+  /** Builder item 854: every source, largest first (up to 50), for Analytics' "Show more". */
+  sources: Array<{ source: string; visits: number }>;
   /** Item 153: the "AI assistants" row, by assistant (visitors each), largest first. */
   aiAssistants: Array<{ name: string; visits: number }>;
   devices: Array<{ device: string; share: number }>;
@@ -315,6 +317,7 @@ export function aggregateVisits(rows: VisitRow[], nowMs: number, windowDays: num
     topPages: topN(pages, 5).map(([path, views]) => ({ path, views })),
     pages: topN(pages, 10).map(([path, views]) => ({ path, views, visitors: pageSeen.get(path)?.size || 0 })),
     topSources: topN(sources, 5).map(([source, visits]) => ({ source, visits })),
+    sources: topN(sources, 50).map(([source, visits]) => ({ source, visits })),
     aiAssistants: topN(new Map([...aiSeen].map(([name, set]) => [name, set.size])), 5).map(([name, visits]) => ({ name, visits })),
     devices: topN(devices, 3).map(([device, n]) => ({ device, share: Math.round((n / devTotal) * 100) })),
     countries: topN(countries, 5).map(([country, visits]) => ({ country, visits })),
