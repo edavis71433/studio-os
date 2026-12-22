@@ -507,7 +507,6 @@
         return loadExcel().then(function (x) { return x.read(f); }, function () { return { why: 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.' }; });
       });
     }
-    function usd(cents) { return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }).replace(/\.00$/, ''); }
     // builder item 860: a point with exactly three digits after it reads two ways, 298.375 (dollars and part of a cent)
     // or 1.200 (twelve hundred), and one cell can't say which: its whole column can. rows (the file's, headings first)
     // come back with column i's amounts written so they read one way, 298.3750 or 1200, from a CSV and an Excel file
@@ -528,8 +527,8 @@
         else if (m) {
           var big = (groups || zero) && !point || !(threes && !groups) && m[2].slice(-1) === '0';
           var small = m[1] * 100 + Math.round(('0.' + m[2]) * 100), whole = m[1] + m[2];
-          if (big ? point || !groups : groups || !point) asks[big ? 1 : 0] = asks[big ? 1 : 0] || 'Amounts like ' + String(r[i]).trim() + ' are read as ' + usd(big ? whole * 100 : small)
-            + '. If yours means ' + usd(big ? small : whole * 100) + ', write it as ' + (big ? (small / 100).toFixed(2) : whole) + ' in the file and choose it again.';
+          if (big ? point || !groups : groups || !point) asks[big ? 1 : 0] = asks[big ? 1 : 0] || 'Amounts like ' + String(r[i]).trim() + ' are read as ' + window.ddsMoney(big ? whole * 100 : small)
+            + '. If yours means ' + window.ddsMoney(big ? small : whole * 100) + ', write it as ' + (big ? (small / 100).toFixed(2) : whole) + ' in the file and choose it again.';
           to = big ? whole : t + '0';
         }
         if (to === null) return r;
@@ -624,8 +623,8 @@
           // builder item 860: the amounts as they were read, beside the names and in all, before anything goes in
           var worth = items.reduce(function (n, it) { return n + (it.value_cents || 0); }, 0);
           prev.querySelector('p').textContent = (left ? many(all.length) + ' in the file — this imports the first ' + IMPORT_MAX + '. Put the other ' + left + ' in a second file and import that. First few: '
-            : worth ? many(items.length) + ' found, ' + usd(worth) + ' in all. First few: ' : many(items.length) + ' found — first few: ')
-            + items.slice(0, 3).map(function (it) { return o.label(it) + (it.value_cents ? ' ' + usd(it.value_cents) : ''); }).join(worth ? ' · ' : ', ') + (items.length > 3 ? '…' : '');
+            : worth ? many(items.length) + ' found, ' + window.ddsMoney(worth) + ' in all. First few: ' : many(items.length) + ' found — first few: ')
+            + items.slice(0, 3).map(function (it) { return o.label(it) + (it.value_cents ? ' ' + window.ddsMoney(it.value_cents) : ''); }).join(worth ? ' · ' : ', ') + (items.length > 3 ? '…' : '');
           asks.forEach(function (ask) { var p = document.createElement('p'); p.className = 'muted dds-csvask'; p.style.margin = '0 0 10px'; p.textContent = ask; prev.insertBefore(p, prev.querySelector('.dds-csvgo')); });
           var go = prev.querySelector('.dds-csvgo'), live = prev.querySelector('.dds-csvlive');
           go.textContent = 'Import ' + items.length;
