@@ -49,5 +49,21 @@ const SID = '11111111-1111-4111-8111-111111111111';
   ok('852: a site with no settings yet gets its first font', fresh.ok && names() === 'Acme Sans', JSON.stringify(fresh));
 }
 
+// ── 482: "What you can book" on a new site's Book a visit page holds their own services, never the layout's words ──
+{
+  const { bookingPageBlocks } = await import(`${P}/lib/new_site_answers.ts`);
+  const { layoutLineIn } = await import(`${P}/lib/sample_words_check.ts`);
+  const cardsOf = (blocks) => blocks.find((b) => b.type === 'cards')?.cards ?? null;
+  const same = (name, a, b) => ok(name, JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a));
+  same('482: services just typed go by their names, with no line telling the owner what to write', cardsOf(bookingPageBlocks(['Leak repair', 'Water heaters'])), [{ heading: 'Leak repair' }, { heading: 'Water heaters' }]);
+  same('482: a booking service that is switched on says its own length and price; one still switched off, its name alone', cardsOf(bookingPageBlocks([
+    { name: 'Lawn care', duration_min: 90, price_cents: 8950, active: true }, { name: 'Hedge trimming', duration_min: 45, price_cents: null, active: true }, { name: 'Planting', duration_min: 60, price_cents: 5000, active: false },
+  ])), [{ heading: 'Lawn care', text: '1 hour 30 minutes · $89.50' }, { heading: 'Hedge trimming', text: '45 minutes' }, { heading: 'Planting' }]);
+  for (const [what, blocks] of [['nothing typed', bookingPageBlocks([])], ['nothing typed, for one that goes to its customers', bookingPageBlocks(['  '], { goesOut: true })]]) {
+    ok(`482: ${what}: the section is left out, and the rest of the page stays`, cardsOf(blocks) === null && blocks.map((b) => b.type).join() === 'title,booking,accordion', blocks.map((b) => b.type).join());
+  }
+  ok('482: no card holds a layout’s own line', !layoutLineIn(cardsOf(bookingPageBlocks(['Leak repair']))) && layoutLineIn({ text: 'How long it takes, and the price.' }) !== '');
+}
+
 console.log(`\nfirst_site_fixes: ${pass} passed, ${fail} failed`);
 if (fail) { globalThis.Deno ? Deno.exit(1) : process.exit(1); }

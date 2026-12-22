@@ -4,8 +4,9 @@ import { pinClock } from './helpers/clock';
 
 // Builder item 482, the editor's half: Add a page > Book a visit arrived saying "A service, Another service, One more"
 // under What you can book, though the site had a real booking service. Its cards are now the site's booking services,
-// each with its length and price; with none yet, the services the site lists, keeping the layout's own line for the
-// length (the publish check names it until it is written); with neither, the ready-made page as it was.
+// each with its length and price; with none yet, the services the site lists, each with its own price if it has one;
+// with neither, or where the list is a menu or a shop's products, the section is left out (live check, Dec 21: a card
+// never keeps the layout's own "How long it takes, and the price.").
 // The ready-made Book a visit page as GET /pages/ready serves it (lib/page_layouts.ts, whose own words the server suite
 // checks). A copy, so this spec doesn't reach the server's section code: the E2E workflow decides what runs from what
 // the specs import (tests/workflows/e2e_scope_test.mjs).
@@ -128,20 +129,33 @@ test.describe('Book a visit’s What you can book is the site’s own (builder i
     expect(JSON.stringify(added.blocks)).not.toContain('Another service');
   });
 
-  test('with no booking service yet, the services the site lists, their length left to confirm', async ({ page }) => {
+  test('with no booking service yet, the services the site lists, each with its own price if it has one', async ({ page }) => {
     const seen = await mount(page, { api: { '/bookings/types': { data: { types: [] } }, '/offerings': { data: [
       { id: 'o1', name: 'Drain cleaning', category: 'Services', price_text: 'from $95', is_visible: true },
+      { id: 'o3', name: 'Leak repair', category: 'Services', price_text: '', is_visible: true },
       { id: 'o2', name: 'Hidden one', category: 'Services', is_visible: false },
     ] } } });
     await addBookAVisit(page);
     await expect.poll(() => lastWrite(seen, '/settings')?.body?.pages?.length).toBe(2);
-    expect(bookable(seen).cards).toEqual([{ heading: 'Drain cleaning', text: 'How long it takes, and the price.' }]);
+    expect(bookable(seen).cards).toEqual([{ heading: 'Drain cleaning', text: 'from $95' }, { heading: 'Leak repair' }]);
   });
 
-  test('with neither, the ready-made page as it was', async ({ page }) => {
-    const seen = await mount(page, { api: { '/bookings/types': { data: { types: [] } } } });
-    await addBookAVisit(page);
-    await expect.poll(() => lastWrite(seen, '/settings')?.body?.pages?.length).toBe(2);
-    expect(bookable(seen).cards).toEqual(BOOK.blocks.find((b) => b.type === 'cards')!.cards);
+  const DISH = { data: [{ id: 'o1', name: 'Soup of the day', category: 'Starters', price_text: '$7', is_visible: true }] };
+  for (const [when, api] of [['with neither', {}], ['a menu’s dishes aren’t things to book', { '/offerings': DISH, '/site': { data: { site: { ...SITE, template_slug: 'restaurant-classic' }, identity: { business_name: 'Marlow’s Kitchen' }, location: {} } } }]] as Array<[string, Record<string, unknown>]>) {
+    test(`${when}: the section is left out, and the rest of the page arrives`, async ({ page }) => {
+      const seen = await mount(page, { api: { '/bookings/types': { data: { types: [] } }, ...api } });
+      await addBookAVisit(page);
+      await expect.poll(() => lastWrite(seen, '/settings')?.body?.pages?.length).toBe(2);
+      expect(lastWrite(seen, '/settings')!.body.pages.at(-1).blocks.map((b: { type: string }) => b.type)).toEqual(['title', 'booking', 'accordion']);
+    });
+  }
+
+  test('chosen as the layout of an empty page, it is filled the same way', async ({ page }) => {
+    const seen = await mount(page, { pages: [{ slug: 'visit', title: 'Visit', blocks: [] }], api: { '/bookings/types': { data: { types: [{ id: 't1', name: 'Leak repair', duration_min: 60, price_cents: 8900, active: true }] } } } });
+    await page.evaluate(() => { (window as any).dcOpenPage('visit'); void (window as any).dcPickAndApplyLayout(); });
+    await card(page, 'Book a visit').click();
+    await page.locator('dialog.ap-dlg').getByRole('button', { name: 'Use this layout' }).click();
+    await expect.poll(() => lastWrite(seen, '/settings')?.body?.pages?.at(-1)?.blocks?.length).toBe(4);
+    expect(bookable(seen).cards).toEqual([{ heading: 'Leak repair', text: '1 hour · $89' }]);
   });
 });

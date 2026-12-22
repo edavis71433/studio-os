@@ -1917,22 +1917,23 @@ async function dcAddPage() {
 // ── Builder item 482: a ready-made page's "What you can book" filled from the site itself ──
 // Book a visit arrived saying "A service, Another service, One more" while a real booking service existed. Its cards
 // are now the site's booking services, each with its length and price; with none yet, the services the site lists,
-// whose length is left for the owner to confirm (the card keeps the layout's own line, which the publish check names).
+// each with its own price if it has one (not a menu's dishes or a shop's products: nobody books those). With neither
+// the section is left out: a card never keeps the layout's own line, "How long it takes, and the price."
 function bkLength(min) {
   const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
   return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
 }
 async function dcFillBookable(blocks) {
-  const card = (blocks || []).find((b) => b && b.type === "cards" && b.id === "bookable");
-  if (!card) return;
+  const at = (blocks || []).findIndex((b) => b && b.type === "cards" && b.id === "bookable");
+  if (at < 0) return;
   let types = Array.isArray(BK && BK.types) && BK.types.length ? BK.types : null;
   if (!types) { try { const t = await api("GET", "/bookings/types"); types = (t && t.data && Array.isArray(t.data.types)) ? t.data.types : []; } catch (_) { types = []; } }
   const money = (c) => (c == null || c === "" ? "" : "$" + (Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0));
-  const live = types.filter((t) => t && t.active !== false && String(t.name || "").trim());
-  if (live.length) { card.cards = live.slice(0, 12).map((t) => ({ heading: String(t.name).trim().slice(0, 120), text: [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · ") })); return; }
-  const offs = (S.offerings || []).filter((o) => o && o.is_visible !== false && String(o.name || "").trim());
-  const line = (card.cards && card.cards[0] && card.cards[0].text) || "How long it takes, and the price.";
-  if (offs.length) card.cards = offs.slice(0, 12).map((o) => ({ heading: String(o.name).trim().slice(0, 120), text: line }));
+  const named = (x) => x && String(x.name || "").trim(), said = (x, text) => ({ heading: String(x.name).trim().slice(0, 120), ...(text ? { text } : {}) });
+  const live = types.filter((t) => named(t) && t.active !== false);
+  const listed = VOCAB === OFFER_WORDS.food || VOCAB === OFFER_WORDS.retail ? [] : (S.offerings || []).filter((o) => named(o) && o.is_visible !== false);
+  const cards = live.length ? live.map((t) => said(t, [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · "))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
+  if (cards.length) blocks[at].cards = cards.slice(0, 12); else blocks.splice(at, 1);
 }
 // A page saved to the studio lands here: the server copies its photos and saved sections into
 // this site and rewrites the page list from what it has stored, so this takes a turn too.
@@ -1957,7 +1958,10 @@ async function dcAddSavedPage(saved, title, slug) {
 async function dcPickAndApplyLayout() {
   const pick = await dcChoosePageLayout({ mode: "apply", title: dcPageTitle(DC_PAGE) || "this page" });
   if (!pick || !pick.blocks || !pick.blocks.length) return;
-  BLOCKS_WORK = JSON.parse(JSON.stringify(pick.blocks)).map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
+  const raw = JSON.parse(JSON.stringify(pick.blocks)), at = DC_PAGE;
+  await dcFillBookable(raw);   // builder item 482: as Add a page fills it
+  if (DC_PAGE !== at) return;   // another page was opened meanwhile
+  BLOCKS_WORK = raw.map((b) => { if (b && b.id) b.id = uniqueBlockId(b.type + "_" + b.id); return b; });
   BLOCK_FOCUS = 0; dcCaptureScroll(); renderBlocksCard(); saveBlocks();
 }
 // ★ Save to your studio (item 216, the studio only): this page, with its sections and copies of

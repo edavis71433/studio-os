@@ -190,7 +190,7 @@ export async function startSite(o: {
     // hour, switched off: none can be booked until the owner checks its length and switches it on in Bookings, even
     // where online booking is already on.
     if (ask.make.booking) {
-      const types = rowsOf<{ name: string }>(await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name&order=sort_order.asc&limit=60`).catch(() => null));
+      const types = rowsOf<{ name: string; duration_min?: number; price_cents?: number | null; active?: boolean }>(await svc(`presence_appointment_types?site_id=eq.${siteId}&deleted_at=is.null&select=name,duration_min,price_cents,active&order=sort_order.asc&limit=60`).catch(() => null));
       const have = new Set(types.map((t) => String(t.name || '').trim().toLowerCase()));
       const toMake = ask.about.services.filter((s) => !have.has(s.toLowerCase()));
       let made = 0;
@@ -200,7 +200,7 @@ export async function startSite(o: {
         }))) }).catch(() => null);
         made = rowsOf(ins).length;
       }
-      const bookable = [...types.map((t) => t.name), ...toMake.slice(0, made)];
+      const bookable = [...types, ...toMake.slice(0, made)];
       const setR = await svc(`presence_settings?site_id=eq.${siteId}&select=pages,nav&limit=1`).catch(() => null);
       const set = rowsOf<{ pages?: Array<{ slug?: string }> | null; nav?: Array<Record<string, unknown>> | null }>(setR)[0] || {};
       const pages = Array.isArray(set.pages) ? set.pages : [];

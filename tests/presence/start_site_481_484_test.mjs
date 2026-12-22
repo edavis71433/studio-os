@@ -128,9 +128,9 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
   const layout = PL.listReadyPages().find((p) => p.key === 'book_a_visit').blocks;
   const blocks = NS.bookingPageBlocks(['Leak repair', 'Water heaters']);
   const cards = blocks.find((b) => b.type === 'cards');
-  eq('A5: item 482: What you can book names their services, each keeping the page’s own line for its length, never a length set for them', cards.cards, [{ heading: 'Leak repair', text: 'How long it takes, and the price.' }, { heading: 'Water heaters', text: 'How long it takes, and the price.' }]);
+  eq('A5: item 482: What you can book names their services, with no length set for them and no line for them to write', cards.cards, [{ heading: 'Leak repair' }, { heading: 'Water heaters' }]);
   ok('A6: the rest of the page is the ready-made one, its ids the editor’s own', blocks.length === layout.length && blocks.map((b) => b.type).join() === layout.map((b) => b.type).join() && cards.id === 'cards_bookable' && !JSON.stringify(blocks).includes('A service'));
-  ok('A7: with nothing to book, the ready-made page as it is', JSON.stringify(NS.bookingPageBlocks([]).find((b) => b.type === 'cards').cards) === JSON.stringify(layout.find((b) => b.type === 'cards').cards));
+  ok('A7: with nothing to book, the ready-made page without that section', NS.bookingPageBlocks([]).map((b) => b.type).join() === layout.map((b) => b.type).filter((t) => t !== 'cards').join());
   const post = NS.welcomePost('Ridge Plumbing', ABOUT);
   ok('A8: item 482: a blog’s first post says only their answers, plainly', post.title === 'Welcome to our new website' && post.body_md === 'Welcome to Ridge Plumbing’s new website.\n\nWe offer Leak repair, Water heaters and Drain cleaning in Burbank, CA.\n\nSame-day visits, upfront prices, and we clean up after.\n\nHave a look around, and get in touch any time.' && post.slug === 'welcome-to-our-new-website', JSON.stringify(post));
   ok('A9: no services and no words of theirs, no post', NS.welcomePost('Ridge', { services: [], town: 'Burbank', different: '' }) === null && NS.welcomePost('', ABOUT) === null);
@@ -196,7 +196,7 @@ const ABOUT_D = { ...ABOUT, services: ['Drain cleaning', 'Water heaters', 'Leaks
   const types = live('presence_appointment_types', id);
   ok('D4: item 482: each made a booking service of an hour, switched off until its length is checked, and online booking is left off', types.length === 3 && types.every((t) => t.duration_min === 60 && t.active === false) && live('presence_booking_settings', id).length === 0);
   const page = (settingsOf(id).pages || []).find((p) => p.slug === 'book-a-visit');
-  ok('D5: item 482: the Book a visit page, What you can book naming their services with the page’s own line for the length', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n, text: 'How long it takes, and the price.' }))));
+  ok('D5: item 482: the Book a visit page, What you can book naming their services', !!page && page.title === 'Book a visit' && JSON.stringify(page.blocks.find((b) => b.type === 'cards').cards) === JSON.stringify(ABOUT_D.services.map((n) => ({ heading: n }))));
   const posts = live('presence_posts', id);
   ok('D6: item 482: the blog’s first post, from their answers, and no AI was asked for anything', posts.length === 1 && posts[0].status === 'published' && posts[0].title === 'Welcome to our new website' && modelCalls === 0);
   ok('D7: the change list says what came from the questions', db.tables.presence_change_events.filter((e) => e.site_id === id && /new-site questions|Book a visit/.test(e.summary)).length >= 4);
@@ -276,7 +276,7 @@ function seedCustomer() {
   const svc = await draw({ page: 'services', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: {} });
   ok('F3: Services shows their three, with photos', svc.status === 200 && ABOUT.services.every((s) => svc.data.html.includes(s)) && (svc.data.html.match(/<img /g) || []).length >= 3);
   const book = await draw({ page: 'book', industry: 'plumber', name: 'Ridge Plumbing', about: ABOUT, make: { booking: true } });
-  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples, and no length set for them', book.status === 200 && book.data.html.includes('Leak repair') && book.data.html.includes('How long it takes, and the price.') && !book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
+  ok('F4: item 482: Book a visit shows what can be booked from their services, not the samples, and no length set for them', book.status === 200 && book.data.html.includes('Leak repair') && !book.data.html.includes('How long it takes, and the price.') && !book.data.html.includes('1 hour') && !book.data.html.includes('Another service'));
   ok('F4b: item 482: its name shows once, not as a second heading under the first (item 471’s onceNamed)', [...book.data.html.matchAll(/<h[12][^>]*>\s*Book a visit\s*</gi)].length === 1);
   ok('F5: a page the draft doesn’t have, or a design that isn’t built in, isn’t drawn', (await draw({ page: 'book', industry: 'plumber', about: ABOUT, make: {} })).status === 404 && (await draw({ slug: 'nope', page: 'home', about: ABOUT })).status === 404);
   const empty = await draw({ page: 'about', industry: 'plumber', name: '', about: { services: [], town: '', different: '' }, make: {} });
