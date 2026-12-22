@@ -134,7 +134,7 @@ const CASES: Case[] = [
   { name: 'Invoices: the day money was given back', where: '/invoices.html', date: '11202026', how: 'POST /sales/invoices/:id/money-back', want: { amount_cents: 10000, on: '2026-11-20' }, own: true,
     open: async (page) => { await invoiceMenu(page, '#0012', 'Give money back'); await page.locator('#backHow').selectOption('check'); await page.locator('#backAmt').fill('100'); return { box: page.locator('#backOn'), go: page.locator('#backGo') }; } },
   { name: 'Invoices: the bookkeeper’s own days', where: '/invoices.html', date: '02012026', how: 'GET /sales/export/accounting', want: { from: '2026-02-01', to: '2026-11-22' }, own: true,
-    open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="custom"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
+    open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="pick"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
 ];
 
 test.describe('a date without its whole year is said, and nothing is saved (sales item 433)', () => {

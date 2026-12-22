@@ -185,7 +185,7 @@ html.dds-embed #detailWrap{padding-top:0}
   .pb-total{border-top:1px solid var(--line);margin-top:4px;padding-top:8px;font-weight:700}
   /* sales item 106: how they'll pay, in parts — the editor's rows and the preview's lines */
   .pp-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
-  .pp-row>*{flex:0 0 auto}
+  .pp-row>:not(.dds-why){flex:0 0 auto}
   .pp-row .pp-n{font-size:12.5px;font-weight:600;min-width:52px}
   #propForm .pp-row .pp-pct{width:64px}#propForm .pp-row .pp-days{width:72px}
   #propForm .pp-row .pp-when{flex:1 1 170px;width:auto;min-width:150px}
@@ -742,7 +742,7 @@ const callName=(n)=>(window.ddsCallName?window.ddsCallName(n):String(n||'').trim
 function dayAtNoon(ymd){if(ymd===ddsDate.ymd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
 // sales item 433: is every date box in `form` whole, or empty? One typed without its whole year reads as no date, and an invoice
 // went out "due on receipt". Now that is said beside the box, the keyboard goes back there, and whoever asked saves nothing.
-const wholeDates=(form)=>{const half=[...form.querySelectorAll('[type=date]')].filter(x=>{const h=x.offsetWidth&&(x.validity.badInput||x.ddsHalf===x.value);x.ddsHalf=null;ddsAmount.beside(x,h?'Type the whole date, with the year.':'','.brow2,.composer-row,.pf-grid,.pp-row,.row2,.qrow,.ced');return h;});if(half[0])half[0].focus();return !half[0];};
+const wholeDates=(form)=>{const half=[...form.querySelectorAll('[type=date]')].filter(x=>{const h=x.offsetWidth&&(x.validity.badInput||x.ddsHalf===x.value);x.ddsHalf=null;ddsAmount.beside(x,h?'Type the whole date, with the year.':'','.composer-row,.pp-row,.row2,.qrow,.ced');return h;});if(half[0])half[0].focus();return !half[0];};
 const invState=(v)=>moneyState(v,localYmd());
 // upcoming / overdue = still waiting on the client; paid, processing and void are not
 const invWaits=(v)=>{const st=invState(v);return st==='upcoming'||st==='overdue'||st==='draft';};   // sales item 141: a draft still takes Send, Void and a payment by hand
@@ -1221,7 +1221,7 @@ function openPayForm(rowEl,inv,refresh,who){
   const today=localYmd(); const due=Number(inv.amount_cents)||0; const no=invNo(inv.number)||'this invoice';
   const f=document.createElement('form'); f.className='mini payform'; f.setAttribute('data-for',inv.id); f.setAttribute('aria-label','Record a payment for '+no);
   f.innerHTML=`<strong style="font-size:14px">Record a payment for ${esc(no)}</strong>
-    <div class="pf-grid"><div><label>Amount received (USD)<input type="text" name="amt" inputmode="decimal" autocomplete="off" value="${(due/100).toFixed(2)}"></label></div><label>Paid on<input type="date" name="on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" name="note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h-${esc(inv.id)}"></label></div>
+    <div class="pf-grid"><div><label>Amount received (USD)<input type="text" name="amt" inputmode="decimal" autocomplete="off" value="${(due/100).toFixed(2)}"></label></div><div><label>Paid on<input type="date" name="on" max="${today}" value="${today}"></label></div><label>Note on their receipt (optional)<input type="text" name="note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h-${esc(inv.id)}"></label></div>
     <div class="mut" id="pf-note-h-${esc(inv.id)}" style="font-size:12.5px">Shown on their receipt: the client sees this note on the receipt, its PDF and the receipt email.</div>
     <label class="pf-private">Private note, only you see it (optional)<input type="text" name="private_note" maxlength="300" placeholder="e.g. Paid late, waived the fee"></label>
     <fieldset><legend>How they paid</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l],i)=>`<label class="pf-chip"><input type="radio" name="how" value="${k}"${i===0?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
