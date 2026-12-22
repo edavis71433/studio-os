@@ -207,7 +207,8 @@
     const rhint = document.createElement('p');
     rhint.className = 'hint';
     rhint.style.margin = '8px 0 0';
-    rhint.textContent = 'One email the day after each confirmed booking, and one reminder three days later if they haven’t opened it. Each customer is asked once a month at most. Email only.';
+    // builder item 893: a booking nobody marked is asked too, as item 730 decided; most owners won't mark every visit
+    rhint.textContent = 'One email the day after each confirmed booking, even when you haven’t said how it went, and one reminder three days later if they haven’t opened it. No-show stops both. Each customer is asked once a month at most. Email only.';
     c4.append(rrow, rhint);
     const rbox = rrow.querySelector('input');
     rbox.checked = s.review_asks === true;
