@@ -29,9 +29,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.includes('/rest/v1/rpc/rate_hit')) {
     if (rateDown) return new Response('{"message":"boom"}', { status: 500 });
     const b = JSON.parse(String(init.body));
-    const k = `${b.p_bucket}|${b.p_window}`;
-    counts.set(k, (counts.get(k) || 0) + 1);
-    return new Response(JSON.stringify(counts.get(k) <= b.p_max), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const hit = (bucket, max) => { const k = `${bucket}|${b.p_window}`; counts.set(k, (counts.get(k) || 0) + 1); return counts.get(k) <= max; };
+    // rate_hit_both (0206; a booking's two limits since builder item 765): the second counts only when the first allows it
+    return new Response(JSON.stringify(b.p_first ? hit(b.p_first, b.p_first_max) && hit(b.p_second, b.p_second_max) : hit(b.p_bucket, b.p_max)), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   if (u.startsWith('https://db.test/storage/v1/object/presence-media')) {
     if (storeRefuses) return new Response('{}', { status: 500 });

@@ -223,11 +223,11 @@ test.describe('batch C — the phone', () => {
     await expect(page.locator('#colsBtn')).toBeVisible();
     await page.locator('.dds-ph-dots').click();
     const sheet = page.locator('#phMore');
-    await expect(sheet.getByRole('button')).toHaveText(['Manage services', 'Import CSV', 'Charts', 'Print', 'Download', /Refresh/])   // sales item 213: Download beside Print;
+    await expect(sheet.getByRole('button')).toHaveText(['Manage services', 'Import', 'Charts', 'Print', 'Download', /Refresh/])   // sales item 213: Download beside Print;
     const r = (await sheet.boundingBox())!;
     expect(r.x).toBeGreaterThanOrEqual(0);
     expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width);   // on screen
-    await sheet.getByRole('button', { name: 'Import CSV' }).click();
+    await sheet.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(page.locator('#csvZone')).toContainText('CSV');
     const cut = await page.locator('.stats .v').evaluateAll((vs) => vs.filter((v) => v.scrollWidth > v.clientWidth + 1).map((v) => v.textContent));
     expect(cut).toEqual([]);

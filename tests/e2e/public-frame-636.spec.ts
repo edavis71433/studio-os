@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
 
 // Builder item 636 (Dec 7 2026): a business's page must not follow a person to their studio's door.
-// The frame on the pay, unsubscribe and not-found pages (public-frame.js) used to save the business
+// The frame on the pay and not-found pages (and, until item 774, unsubscribe) (public-frame.js) used to save the business
 // a page named under 'dds-studio-brand', the key that holds the studio a sign-in left, with its
 // email and phone. A bare /portal then wore that business's name, and the app's own page not found
 // its name, email and phone. Now the frame keeps its own memory, keyed by the site it named; an entry
@@ -23,10 +23,10 @@ const stored = (page: Page, key: string) => page.evaluate((k) => JSON.parse(loca
 const businessShown = (page: Page) => page.getByText(/Juniper|juniperfloral|555-0142/);
 
 test.describe('A business’s page stays on that page (builder item 636)', () => {
-  test('after a business’s unsubscribe page, the page not found and the sign-in page still show the client’s own studio, by name only', async ({ page }) => {
+  test('after a business’s page, the page not found and the sign-in page still show the client’s own studio, by name only', async ({ page }) => {
     await installApp(page, { session: null, api: { [`/public/studio/${SHOP}/brand`]: { data: SHOP_BRAND } } });
     await seed(page, SIGNED);
-    await page.goto(`/unsubscribe.html?studio=${SHOP}`);
+    await page.goto(`/payment-canceled.html?studio=${SHOP}`);   // item 774: the unsubscribe page takes its business from its link now, never from ?studio=
     await expect(page.locator('#pf-studio')).toHaveText('JJuniper Floral');
     expect(await stored(page, 'dds-frame-brand')).toMatchObject({ site_id: SHOP, name: 'Juniper Floral' });   // remembered apart
     expect(await stored(page, 'dds-studio-brand')).toEqual(SIGNED);                                            // the sign-in's, as it was
@@ -42,7 +42,7 @@ test.describe('A business’s page stays on that page (builder item 636)', () =>
 
   test('with no sign-in on this device, the business’s page leaves the page not found blank and the sign-in page its own studio’s', async ({ page }) => {
     await installApp(page, { session: null, api: { [`/public/studio/${SHOP}/brand`]: { data: SHOP_BRAND } } });
-    await page.goto(`/unsubscribe.html?studio=${SHOP}`);
+    await page.goto(`/payment-canceled.html?studio=${SHOP}`);   // item 774: the unsubscribe page takes its business from its link now, never from ?studio=
     await expect(page.locator('#pf-studio')).toHaveText('JJuniper Floral');
     expect(await stored(page, 'dds-studio-brand')).toBeNull();
     await page.goto('/404.html');

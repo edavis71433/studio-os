@@ -9,11 +9,17 @@
 <meta name="referrer" content="no-referrer">
 <title>Your booking</title>
 <style>
-  :root{--bg:#faf8f5;--ink:#1b1525;--soft:#6b6478;--line:#e4dfec;--card:#fff;--plum:#5b3fa0;--warn:#a3423a}
-  @media (prefers-color-scheme:dark){:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc;--line:#2e2740;--card:#1f1a2b;--plum:#b79ceb;--warn:#f0a39b}}
+  :root{--bg:#faf8f5;--ink:#1b1525;--soft:#6b6478;--line:#e4dfec;--card:#fff;--plum:#5b3fa0;--btn-ink:#fff;--warn:#a3423a}
+  @media (prefers-color-scheme:dark){:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc;--line:#2e2740;--card:#1f1a2b;--plum:#b79ceb;--btn-ink:#171320;--warn:#f0a39b}}
   *{box-sizing:border-box;margin:0}
   body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
   .center{max-width:520px;margin:10vh auto;padding:0 20px 40px;text-align:center}
+  /* builder item 774: whose page this is (approve.html's line, larger): the logo on a white chip so any logo reads, or a letter and the name */
+  .brand{display:flex;align-items:center;justify-content:center;gap:10px;max-width:520px;margin:7vh auto 0;padding:0 20px;font-weight:600;font-size:17px;overflow-wrap:anywhere}
+  .brand[hidden]{display:none}
+  .brand + .center{margin-top:28px}
+  .brand .m{flex:none;width:34px;height:34px;border-radius:9px;background:var(--plum);color:var(--btn-ink);display:grid;place-items:center;font-size:16px}
+  .brand img{display:block;height:48px;width:auto;max-width:220px;object-fit:contain;background:#fff;border-radius:10px;padding:6px 10px}
   h1{font-weight:500;font-size:clamp(20px,5vw,26px);margin-bottom:8px}
   h1:focus{outline:none}
   .muted{color:var(--soft);font-size:15px;margin-top:10px}
@@ -22,7 +28,7 @@
   .msg p{color:var(--soft);font-size:15px;overflow-wrap:anywhere}
   .note{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:600}
   .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-  button{margin-top:18px;min-height:44px;padding:10px 20px;border:0;border-radius:999px;background:var(--plum);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+  button{margin-top:18px;min-height:44px;padding:10px 20px;border:0;border-radius:999px;background:var(--plum);color:var(--btn-ink);font:inherit;font-weight:600;cursor:pointer}
   button.second{background:var(--card);color:var(--ink);border:1px solid var(--line)}
   button.quiet{background:none;color:var(--ink);text-decoration:underline;font-weight:500}
   button:disabled{opacity:.6;cursor:default}
@@ -33,11 +39,11 @@
   .err{color:var(--warn);font-size:14px;margin-top:10px;min-height:1.4em}
   .cal a{white-space:nowrap}
   a{color:inherit}
-  a.paybtn{display:inline-block;margin-top:4px;min-height:44px;padding:10px 20px;border-radius:999px;background:var(--plum);color:#fff;font-weight:600;text-decoration:none}
-  @media (prefers-color-scheme:dark){a.paybtn{color:#171320}}
+  a.paybtn{display:inline-block;margin-top:4px;min-height:44px;padding:10px 20px;border-radius:999px;background:var(--plum);color:var(--btn-ink);font-weight:600;text-decoration:none}
 </style>
 </head>
 <body>
+<header class="brand" id="brand" hidden></header>
 <main class="center" id="state" aria-live="polite"><p class="muted">One moment…</p></main>
 <script>
 // Builder list item 149: the private "Pick another time or cancel" link in a booking's
@@ -62,6 +68,18 @@
   function line(tag,cls,text){ var n=node(tag,cls,text); state.appendChild(n); return n; }
   function head(text){ state.innerHTML=''; var h=line('h1','',text); h.tabIndex=-1; h.focus(); return h; }
   function btn(text,cls,fn){ var b=node('button',cls||'',text); b.type='button'; b.addEventListener('click',fn); return b; }
+  // builder item 774: the page wears the business's name, logo and colour (from the server, found by
+  // the link's own booking). A link that doesn't work has none, so the page stays plain.
+  function wear(b){
+    if(!b||!b.name) return;
+    document.title='Your booking with '+b.name;
+    if(/^#[0-9a-f]{6}$/i.test(b.accent||'')&&b.accent.toLowerCase()!=='#5b3fa0'){ var s=document.documentElement.style; s.setProperty('--plum',b.accent); s.setProperty('--btn-ink','#fff'); }   // their colour is made to carry white words
+    var box=document.getElementById('brand');
+    function named(){ box.textContent=''; var m=node('span','m',Array.from(b.name)[0].toUpperCase()); m.setAttribute('aria-hidden','true'); box.appendChild(m); box.appendChild(node('span',null,b.name)); }
+    if(/^https:\/\//.test(b.logo_url||'')){ var i=node('img'); i.alt=b.name; i.onerror=named; i.src=b.logo_url; box.textContent=''; box.appendChild(i); }
+    else named();
+    box.hidden=false;
+  }
   function call(method,path,body){
     return fetch(FN+path,body?{method:method,headers:{Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify(body)}:{method:method,headers:{Accept:'application/json'}})
       .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {r:r,j:j}; }); });
@@ -150,7 +168,7 @@
     return call('GET','/book/manage?t='+encodeURIComponent(t)).then(function(o){
       if(o.r.status===404){ bad(); return; }
       if(!o.r.ok||!o.j||!o.j.data){ offline(); return; }
-      B=o.j.data; view(note);
+      B=o.j.data; wear(B.brand); view(note);
     }).catch(offline);
   }
   function pick(){

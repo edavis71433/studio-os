@@ -19,7 +19,7 @@ import type { IntakeForm, IntakeAnswers } from '../lib/intake_form.ts';
 import { importImage, deleteMedia, signThumb, isImageMime } from '../lib/media.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
-import { studioBrandOf } from './studio_brand.ts';
+import { linkStudioOf } from './studio_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
 
 const APP = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
@@ -91,8 +91,8 @@ export async function handleIntakePublic(req: Request, token: string, rest: stri
     const hit = await open(token);
     if (!hit) return gone(cors);
     const { siteId, form } = hit;
-    const studio = form.studio_site_id ? await studioBrandOf(form.studio_site_id) : { name: 'Your studio', logo_url: null, accent: '#5b3fa0', is_default: true };
-    const brand = { name: studio.name, logo_url: studio.logo_url, accent: studio.accent };
+    // builder item 774: the studio that sent it, or none; a stand-in name was shown when it had none
+    const brand = form.studio_site_id ? await linkStudioOf(form.studio_site_id) : null;
     if (form.status === 'closed') return json({ data: { status: 'closed', business_name: form.business_name, studio: brand } }, 200, { ...cors, 'Cache-Control': 'no-store' });
     const answers = normalizeAnswers(await readReservedJson(siteId, RESERVED_NAMES.intakeAnswers));
     if (!form.opened_at) await updateReservedJson(siteId, RESERVED_NAMES.intakeForm, (cur) => { const f = normalizeForm(cur) || form; return f.opened_at ? f : { ...f, opened_at: now }; }, 'content form');
