@@ -363,20 +363,31 @@ export function weekAcrossSites(sites: WeekSite[], f: { publishes: string[]; enq
   return { lines: busy.map((r) => `${r.name}: ${r.parts.join(', ')}.`), quiet: rows.length - busy.length };
 }
 
+/** Builder item 751 (F517): the weekly email goes on Monday, from nine in the studio's morning. It went seven days after the
+ *  last one, whatever day that was. Answers that Monday's date, '' at any other time. Pure. */
+export function mondayMorning(local: { ymd: string; hour: number }): string {
+  return new Date(`${local.ymd}T12:00:00Z`).getUTCDay() === 1 && morningYet(local) ? local.ymd : '';
+}
+
 // ── Phase CP-3 (CP-5): the weekly owner digest — the Monday routine, automated ──
 // Return shape matters: sweepIssues() treats a non-skipped FALSE boolean as a
 // tick failure, so the ~671-of-672 weekly ticks where the digest correctly
 // does nothing must read as skipped_* (informational), never `sent: false` —
 // that shape marked every healthy tick failed and would page the watchdog
 // permanently. Numeric `sent` + explicit skip/failure flags.
-export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_email?: boolean; skipped_dedupe?: boolean; failures?: number }> {
+export async function runWeeklyDigest(nowMs = Date.now()): Promise<{ sent: number; skipped_no_email?: boolean; skipped_dedupe?: boolean; skipped_not_due?: boolean; failures?: number }> {
   const to = Deno.env.get('OPS_ALERT_EMAIL') || '';
   if (!to) return { sent: 0, skipped_no_email: true };
   const st = await svc('presence_ops_state?id=eq.1&select=last_digest_at');
+  const whose = await svc(`presence_identity?email=eq.${encodeURIComponent(to)}&select=site_id&limit=1`);
+  if (!st.ok || !whose.ok) return { sent: 0, failures: 1 };   // never sent on a guess: the next run asks again
+  const ownSite = whose.json?.[0]?.site_id ? String(whose.json[0].site_id) : '';
+  const tz = (await studioZones([ownSite])).get(ownSite), monday = mondayMorning(localClock(tz, nowMs));
+  if (!monday) return { sent: 0, skipped_not_due: true };
   const last = st.json?.[0]?.last_digest_at ? Date.parse(st.json[0].last_digest_at) : 0;
-  if (Date.now() - last < 7 * 86400_000) return { sent: 0, skipped_dedupe: true };
-  const since = new Date(Date.now() - 7 * 86400_000).toISOString();
-  const twoDays = new Date(Date.now() - 2 * 86400_000).toISOString();
+  if (last && localClock(tz, last).ymd >= monday) return { sent: 0, skipped_dedupe: true };
+  const since = new Date(nowMs - 7 * 86400_000).toISOString();
+  const twoDays = new Date(nowMs - 2 * 86400_000).toISOString();
   // Exact counts (svcCount) — fetch-to-count saturates at PostgREST max-rows,
   // so the digest would silently under-report at scale.
   const [subs, paused, lapsed, leads, fails] = await Promise.all([
@@ -396,8 +407,6 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
   // simply omitted — never a fabricated number, and each figure reads calmly at zero.
   let numbersHtml = '';
   try {
-    const ident = await svc(`presence_identity?email=eq.${encodeURIComponent(to)}&select=site_id&limit=1`);
-    const ownSite = Array.isArray(ident.json) ? ident.json[0]?.site_id : null;
     if (ownSite) {
       const usd = (c: number) => '$' + (Math.max(0, c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
       const { RETURNED_SELECT, returnedPayments } = await import('../lib/money_returns.ts');
@@ -473,10 +482,15 @@ export async function runWeeklyDigest(): Promise<{ sent: number; skipped_no_emai
   // leads going stale), not marketing. Without the flag one unsubscribe click
   // silently ends the Monday routine forever, and `sent` would keep reading 1.
   // Bounces/complaints still suppress it (account.ts:112-116).
-  const ok = await sendEmail(to, '[Studio OS] Your week in one glance', html, undefined, { critical: true });
-  await svc('presence_ops_state?id=eq.1', { method: 'PATCH', body: JSON.stringify({ last_digest_at: new Date().toISOString() }) });
-  // a failed weekly send IS tick-worthy (failures>0 → sweepIssues flags it)
-  return ok ? { sent: 1 } : { sent: 0, failures: 1 };
+  // F517: its key is that Monday's, and the sending service takes a key once a day, so a second try, or two runs at once, is
+  // never a second email. It is noted as sent once it went, or when it can never go; until then the next run tries again.
+  const result: import('./account.ts').SendResult = {};
+  const ok = await sendEmail(to, '[Studio OS] Your week in one glance', html, undefined, { critical: true, result, key: `weekly-${ownSite || 'studio'}-${monday}` });
+  const came = ok ? 'sent' : (await import('../lib/reminder_once.ts')).whatCame(result);
+  const noted = came !== 'sent' && came !== 'nobody' ? false
+    : (await svc('presence_ops_state?id=eq.1', { method: 'PATCH', body: JSON.stringify({ last_digest_at: new Date(nowMs).toISOString() }) })).ok;
+  // a failed weekly send IS tick-worthy (failures>0 → sweepIssues flags it), and so is a note that didn't save
+  return came === 'sent' ? { sent: 1, ...(noted ? {} : { failures: 1 }) } : { sent: 0, failures: 1 };
 }
 
 // ── P3-CRO: the day-7 free-review follow-up (OWNER-GATED outbound) ────────────
