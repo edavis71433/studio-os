@@ -3,13 +3,13 @@
 // and history summaries all speak through it. Sentences are computed at read
 // time by diffing the draft snapshot against the live snapshot — NEVER from
 // provenance (which stores field names only, by contract G1 §14).
+import { placeMapShown } from './place_map_core.ts';
 import { normalizeSnapshotContent } from './render_types.ts';
 import type { HoursDay, LocationContent, SnapshotContent } from './render_types.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
-import { placeMapShown } from './place_map_core.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
