@@ -29,7 +29,8 @@ import {
 } from '../lib/commercial.ts';
 import { validateBlocks } from '../lib/site_blocks.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
-import { validateFormValues, formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
+import { formsIn, cleanNotify, type FormDefinition } from '../lib/forms.ts';   // cleanNotify: builder item 543
+import type { FormSent } from '../lib/live_forms.ts';
 import { notSentReason } from '../lib/legal_pages.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -204,28 +205,23 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
 
   const formId = String((rawMap as any)?.form_id ?? b?.form_id ?? '').trim();
   if (formId) {
-    // builder item 923: the form as the live site has it, by its own questions, and then the draft's
-    // (lib/live_forms.ts, loaded when a form is sent). It can sit on the home page or on any of the owner's
+    // builder items 923 and 976: the form as the live site has it, or a version on its way up, read by its own
+    // questions, and then the draft's (lib/live_forms.ts, loaded when a form is sent). It can sit on the home page or on any of the owner's
     // own pages, as a Form section or as a Form block inside a Blocks section (builder item 57).
-    let def: FormDefinition | null;
-    try { def = await (await import('../lib/live_forms.ts')).formSentFrom(siteId, formId); }
+    let sent: FormSent | null;
+    try { sent = await (await import('../lib/live_forms.ts')).formSentFrom(siteId, formId, rawMap, sentFiles); }
     catch (e) {
       if (!isReadFailed(e)) throw e;   // a read that failed is never "no such form"
       console.warn(`[forms] site ${siteId}: ${(e as Error).message}, so the visitor was asked to try again`);
       if (toPage && siteOrigin) return await notSent('try_again');
       return json({ error: 'read_failed', message: TRY_AGAIN }, 502, cors);
     }
-    if (!def) {   // unknown form — treat as a plain contact fallback (never leak internals)
+    if (!sent) {   // unknown form — treat as a plain contact fallback (never leak internals)
       if (toPage && siteOrigin) return redirectTo('/contact/');
       return json({ error: 'not_found', message: 'That form is no longer available.' }, 404, cors);
     }
+    const { def, fileFields, read: fv } = sent;
     const trap = !!String((rawMap as any)?._hp ?? b?._hp ?? '').slice(0, 100).trim();
-    // item 147: only a file field's own files count; anything else sent as a file is ignored
-    const fileFields = def.fields.filter((f) => f.type === 'file').map((f) => f.key);
-    const asSent = Object.fromEntries(fileFields.map((k) => [k, (sentFiles[k] || []).map((f) => ({ name: f.name, size: f.size, type: f.type }))]));
-    // a show-or-hide rule on a file box reads its files' names, as the page's rules do
-    for (const k of fileFields) if (sentFiles[k]?.length) (rawMap as any)[k] = sentFiles[k].map((f) => f.name).join(', ');
-    const fv = validateFormValues(def, rawMap as any, asSent);
     if (!fv.ok) {
       if (toPage && siteOrigin) return await notSent(fv.error);
       return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? 'Leave an email or phone so they can reply.' : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);

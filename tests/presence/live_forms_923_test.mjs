@@ -5,7 +5,8 @@
 // days before anyone published the change ("That form is no longer available."), and a question
 // changed in the draft refused the answers to the one visitors still saw. The form is now looked for
 // in the version that is live, by its own questions, and then in the draft (lib/live_forms.ts). A read
-// that fails is never "no such form": it says try again. A real submission on the stand-in database.
+// that fails is never "no such form": it says try again. While a new version goes up (builder item 976)
+// visitors can have either page in front of them, so both are asked. A real submission on the stand-in database.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 
 const results = [];
@@ -28,6 +29,7 @@ globalThis.fetch = async (url, init = {}) => {
   const u = String(url), method = (init.method || 'GET').toUpperCase();
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
   if (u.startsWith('https://api.resend.com/')) { emails.push(JSON.parse(String(init.body || '{}'))); return new Response('{"id":"e1"}', { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+  if (u.startsWith('https://db.test/storage/v1/object/presence-media/')) return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });   // a photo sent with a message is put away
   if (u.startsWith('https://shop.example/')) return new Response(null, { status: 200 });   // the site's own "didn't send" page is there
   if (slow && method === 'GET' && u.includes(`/rest/v1/${slow}?`)) throw new DOMException('The signal has been aborted', 'TimeoutError');
   const r = await fake(url, init);
@@ -44,10 +46,10 @@ const withForm = (more = {}) => ({ ...structuredClone(CONTACT), ...more });
 const at = (n) => new Date(Date.UTC(2026, 11, n)).toISOString();
 let made = 0;
 /** One version that went out: its publish row, and the copy kept of it. */
-const version = ({ blocks = [], pages = [], offerings = [], industry = null, day = 20, status = 'live', site = SID, held = site, kept = true } = {}) => {
+const version = ({ blocks = [], pages = [], offerings = [], industry = null, day = 20, status = 'live', site = SID, held = site, kept = true, made: when = at(day), upload = null } = {}) => {
   made++;
   return {
-    pub: { id: id(made), site_id: site, kind: 'publish', status, snapshot_id: id(1000 + made), created_at: at(day) },
+    pub: { id: id(made), site_id: site, kind: 'publish', status, snapshot_id: id(1000 + made), created_at: when, netlify_deploy_id: upload },
     snap: kept ? { id: id(1000 + made), site_id: held, content: { settings: { blocks, pages, ...(industry ? { industry } : {}) }, offerings }, created_at: at(day) } : null,
   };
 };
@@ -249,6 +251,104 @@ const SAM = { form_id: 'contact', name: 'Sam', email: 'sam@visitor.example', det
   ok('a business that has no such page: the owner’s, from the draft, as before', other.status === 200 && kept()[0]?.fields?.office === 'Burbank', JSON.stringify(other));
 }
 
+// ═══ 9. a new version on its way up (builder item 976) ═══
+// The host shows the new pages a moment before the publish is marked live, and longer when the upload
+// runs past the 30 seconds it is waited for. A message from one of them was read by the version before:
+// the answer to a new question was dropped, and one without a question just taken off was refused.
+{
+  const MIN = 60_000, ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const more = (...f) => withForm({ fields: [...CONTACT.fields, ...f] });
+  const GUESTS = { key: 'guests', label: 'How many guests?', type: 'number' };
+  const ROOM = { key: 'room', label: 'Which room?', type: 'select', required: true, choices: ['Garden', 'Loft'] };
+  const live = (o) => version({ made: ago(2 * 24 * 60 * MIN), ...o });
+  const coming = (o) => version({ status: 'deploying', made: ago(20_000), ...o });
+  const last = () => kept().at(-1)?.fields || {};
+
+  // a question that is new, and one just taken off
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [more(GUESTS)] })], blocks: [more(GUESTS)] });
+  ok('an answer to a brand new question is kept while its version goes up', (await post({ ...SAM, guests: '12' })).status === 200 && last().guests === '12' && last().details === 'Do you open on Sunday?', JSON.stringify(last()));
+  ok('…and a page opened before still sends, as it is', (await post({ ...SAM, details: 'From the page as it was' })).status === 200 && kept().length === 2 && last().guests === undefined);
+  await world({ versions: [live({ blocks: [more(ROOM)] }), coming({ blocks: [withForm()] })], blocks: [withForm()] });
+  const off = await said(await post(SAM));
+  ok('a required question just taken off is not asked of a page that no longer has it', off.status === 200 && kept().length === 1, JSON.stringify(off));
+  const blank = await said(await post({ ...SAM, room: '' }));
+  ok('…a page that still has it, left blank, is refused as before', blank.status === 400 && blank.field === 'room' && kept().length === 1, JSON.stringify(blank));
+  ok('…and its answer is kept when it is given', (await post({ ...SAM, room: 'Loft' })).status === 200 && last().room === 'Loft', JSON.stringify(last()));
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [more({ ...GUESTS, required: true })] })] });
+  const need = await said(await post({ ...SAM, guests: '' }));
+  ok('a new question that needs an answer, left blank on the new page, is refused', need.status === 400 && need.field === 'guests' && !kept().length, JSON.stringify(need));
+  ok('…while the page as it was, which never asked, still sends', (await post(SAM)).status === 200 && kept().length === 1);
+
+  // the same questions, with other choices
+  await world({ versions: [live({ blocks: [more(ROOM)] }), coming({ blocks: [more({ ...ROOM, choices: ['Terrace', 'Hall'] })] })] });
+  ok('a choice either page offers is taken', (await post({ ...SAM, room: 'Garden' })).status === 200 && (await post({ ...SAM, room: 'Terrace' })).status === 200 && kept().map((k) => k.fields.room).join() === 'Garden,Terrace', JSON.stringify(kept().map((k) => k.fields)));
+  const roof = await said(await post({ ...SAM, room: 'Roof' }));
+  ok('…and one neither offers is refused', roof.status === 400 && roof.field === 'room' && kept().length === 2, JSON.stringify(roof));
+  const DAYS = { key: 'days', label: 'Which days?', type: 'checkbox', choices: ['Monday', 'Tuesday'] };
+  await world({ versions: [live({ blocks: [more(DAYS)] }), coming({ blocks: [more({ ...DAYS, choices: ['Monday', 'Tuesday', 'Friday'] })] })] });
+  await post({ ...SAM, days: 'Friday' });
+  ok('a box that is new among the ticks is kept, not dropped without a word', last().days === 'Friday', JSON.stringify(last()));
+
+  // the whole form
+  await world({ versions: [live({ blocks: [] }), coming({ blocks: [withForm({ confirmation_text: 'New words.', notify: ['new@shop.example'] })] })] });
+  const fresh = await said(await post(SAM));
+  await settled();
+  ok('a form that is new with this version takes a message, whatever the draft holds since', fresh.status === 200 && fresh.data?.message === 'New words.' && kept().length === 1, JSON.stringify(fresh));
+  ok('…and its own people are told', JSON.stringify(alerts().map((e) => e.to)) === JSON.stringify(['new@shop.example']), JSON.stringify(alerts().map((e) => e.to)));
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [] })] });
+  ok('a form this version takes away is heard until it is gone', (await post(SAM)).status === 200 && kept().length === 1);
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [withForm()] })] });
+  ok('a form neither has is refused', (await said(await post({ ...SAM, form_id: 'other' }))).error === 'not_found' && !kept().length);
+  await world({ versions: [coming({ blocks: [withForm()] })] });
+  ok('the first version a site ever sends up is asked too, before anything is live', (await post(SAM)).status === 200 && kept().length === 1);
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [more(GUESTS)] })] });
+  ok('a post nobody’s page would send is read as before, and what neither asks is dropped', (await post({ ...SAM, shoe_size: '44' })).status === 200 && last().shoe_size === undefined && last().name === 'Sam', JSON.stringify(last()));
+
+  // the services of a quote form are each version's own
+  const QUOTE = { type: 'form', id: 'quote', title: 'Request a quote', kind: 'quote', fields: [{ key: 'email', label: 'Email', type: 'email', required: true }, { key: 'service', label: 'What do you need?', type: 'select', required: true, choices: [...QUOTE_SERVICE_CHOICES] }] };
+  await world({ versions: [live({ blocks: [QUOTE], offerings: [{ name: 'Drain cleaning', sort_order: 0 }] }), coming({ blocks: [QUOTE], offerings: [{ name: 'Heat pumps', sort_order: 0 }] })] });
+  const ask = async (service) => (await post({ form_id: 'quote', form_kind: 'quote', email: 'sam@visitor.example', service })).status;
+  ok('a service either page offers is taken, and one neither offers is refused', (await ask('Drain cleaning')) === 200 && (await ask('Heat pumps')) === 200 && (await ask('Free money')) === 400 && kept().length === 2, JSON.stringify(kept().map((k) => k.fields)));
+
+  // a photo asked for only by the new page
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [more({ key: 'photo', label: 'A photo', type: 'file', required: true })] })] });
+  const jpg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1])], 'garden.jpg', { type: 'image/jpeg' });
+  const sent = await said(await post({ ...SAM, photo: jpg }));
+  ok('a photo the new page asks for is kept with the message', sent.status === 200 && last().photo === 'garden.jpg' && last().__files?.length === 1, JSON.stringify([sent, last()]));
+  const none = await said(await post({ ...SAM, photo: new File([], '') }));
+  ok('…and one it needs, left out, is asked for', none.status === 400 && none.field === 'photo' && kept().length === 1, JSON.stringify(none));
+
+  // a health practice's built-in call back form, and a form of the owner's that takes its name
+  const CALL = { form_id: 'call_back', name: 'Sam', phone: '(555) 010-0142' };
+  const OWN = { type: 'form', id: 'call_back', title: 'Call me', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text', required: true }, { key: 'phone', label: 'Phone', type: 'phone', required: true }, { key: 'office', label: 'Which office?', type: 'select', required: true, choices: ['Burbank', 'Glendale'] }] };
+  await world({ versions: [live({ industry: 'dental' }), coming({ industry: 'dental', blocks: [OWN] })], blocks: [OWN] });
+  ok('the built-in call back form still sends while a form of its name goes up, and so does that one', (await post(CALL)).status === 200 && (await post({ ...CALL, office: 'Burbank' })).status === 200 && kept().map((k) => k.fields.office || '').join() === ',Burbank', JSON.stringify(kept().map((k) => k.fields)));
+  await world({ versions: [live({ industry: 'plumber' }), coming({ industry: 'dental' })] });
+  ok('…and the built-in one sends as soon as its page is there', (await post(CALL)).status === 200 && kept().length === 1);
+
+  // only a version that can still go live counts
+  const taken = (o) => ({ versions: [live({ blocks: [more(ROOM)] }), coming({ blocks: [more(GUESTS)], ...o })] });
+  const heard = async (w) => { await world(w); const r = await said(await post({ ...SAM, guests: '12' })); return r.status === 200 && last().guests === '12' ? 'taken' : r.status === 400 && r.field === 'room' && !kept().length ? 'refused' : JSON.stringify(r); };
+  ok('a version still being uploaded, or that the host is still putting up, is asked', (await heard(taken())) === 'taken' && (await heard(taken({ made: ago(5 * MIN) }))) === 'taken' && (await heard(taken({ made: ago(20 * MIN), upload: 'dep_1' }))) === 'taken');
+  ok('a publish that failed leaves none of its questions behind', (await heard(taken({ status: 'failed' }))) === 'refused' && (await heard(taken({ status: 'failed', upload: 'dep_1' }))) === 'refused');
+  ok('…nor one that stopped part-way, once it is too old to go live', (await heard(taken({ made: ago(16 * MIN) }))) === 'refused' && (await heard(taken({ made: ago(61 * MIN), upload: 'dep_1' }))) === 'refused');
+  ok('a version that is only waiting, or still being drawn, isn’t on any page yet', (await heard(taken({ status: 'queued' }))) === 'refused');
+  ok('another site’s version on its way up is never read, nor a kept copy that isn’t this site’s', (await heard(taken({ site: OTHER }))) === 'refused' && (await heard(taken({ held: OTHER }))) === 'refused');
+  ok('the site going offline has no questions to ask', (await heard({ versions: [live({ blocks: [more(ROOM)] }), (() => { const v = coming(); v.pub.snapshot_id = null; v.snap = null; return v; })()] })) === 'refused');
+
+  // the rest is judged once, as ever
+  await world({ versions: [live({ blocks: [withForm()] }), coming({ blocks: [more(GUESTS)] })] });
+  await post({ ...SAM, guests: '3', _hp: 'http://buy.example' }); await settled();
+  ok('a robot is thanked and filed as spam once, and nobody is told', kept().length === 1 && kept()[0].spam === true && !alerts().length, JSON.stringify(kept()));
+  for (const table of ['presence_publishes', 'presence_snapshots']) {
+    await world({ versions: [live({ blocks: [] }), coming({ blocks: [withForm()] })] });
+    db.fail.add(table);
+    const r = await said(await post(SAM));
+    db.fail.delete(table);
+    ok(`the version on its way up can’t be read (${table}): the visitor is asked to try again`, r.status === 502 && r.error === 'read_failed' && !kept().length, JSON.stringify(r));
+  }
+}
+
 const passed = results.filter(Boolean).length;
-console.log(`\n════ A LIVE FORM KEEPS TAKING MESSAGES (builder item 923): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
+console.log(`\n════ A LIVE FORM KEEPS TAKING MESSAGES (builder items 923 and 976): ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);
