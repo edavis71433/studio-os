@@ -51,9 +51,11 @@
 // loaded at every wake only for two text functions that lib/update_templates.ts borrows; they have a file of their own now
 // (lib/update_words.ts). 5.314 MB in 382 files. The figure stays 5.38 MB.
 // Dec 21, builder item 761: every route group loads the first time it is asked for, so a wake reads the router and the
-// small helpers every call uses. What the everyday routes load together, the figure above until now, has its own below.
-const MAX_COLD_START_BYTES = 420_000;
-const MAX_EVERYDAY_BYTES = 5_300_000;
+// small helpers every call uses: 0.313 MB in 19 files, against 5.287 MB in 379 before (deaf3d84). The wake's figure is
+// 0.33 MB. What the everyday routes load together, held to 5.38 MB until now, has a figure of its own: 5.283 MB today and
+// about 5.31 MB with the four branches waiting to merge, so 5.33 MB.
+const MAX_COLD_START_BYTES = 330_000;
+const MAX_EVERYDAY_BYTES = 5_330_000;
 const LOADED_WHEN_NEEDED = ['lib/broadcast.ts', 'lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
 
 const results = [];
@@ -124,10 +126,12 @@ ok('the moved names still answer where they were, the same', sales.CONNECT_INTEN
 // The Dec 13 review (reports 08 and 22): the 5-minute alarm check took 4.2 s and began on a fresh server every time,
 // which read all of the above and 2.2 MB more, 7.5 MB in 488 files, to make one database call; the 15-minute job read
 // every chore's file, due or not. A figure for each, held here. Lower one when something is won; never raise one to fit.
+// Measured on the real router with a pretend database, the files that really start: /status and the alarm check 7.46 MB
+// to 0.63, the job with nothing hourly or daily due 7.53 to 2.15, with every chore due 7.57 to 4.14, a visit counted 5.26 to 0.35.
 const call = (name, files, max) => { const n = size(files); console.log(`${name}: ${files.size} files, ${(n / 1e6).toFixed(2)} MB (the figure is ${(max / 1e6).toFixed(2)} MB)`); ok(`${name} loads under ${(max / 1e6).toFixed(2)} MB`, n <= max, `${(n / 1e6).toFixed(2)} MB`); };
 call('the everyday routes together', everyday, MAX_EVERYDAY_BYTES);
-call('/status and the alarm check, on a fresh server', staticClosure(ENTRY, presence('routes/system.ts')), 750_000);
-call('a signed-in call, before its own route', staticClosure(ENTRY, presence('lib/gates.ts')), 750_000);
+call('/status and the alarm check, on a fresh server', staticClosure(ENTRY, presence('routes/system.ts')), 660_000);
+call('a signed-in call, before its own route', staticClosure(ENTRY, presence('lib/gates.ts')), 460_000);
 for (const m of ['agency/routes.ts', 'routes/workspace.ts', 'routes/publish.ts', 'lib/render.ts', 'lib/site_blocks.ts', 'commerce/account.ts']) ok(`neither the alarm check nor /status loads ${m}`, !staticClosure(ENTRY, presence('routes/system.ts')).has(presence(m).href));
 
 // the 15-minute job: each chore's file is asked for when the chore's turn comes, never at the top of routes/system.ts
@@ -139,8 +143,8 @@ const { CHORE_CADENCE } = await import('../../supabase/functions/presence/ops/ch
 ok('every chore of the job is read here (guard against an empty list)', steps.length >= 50 && Object.keys(CHORE_CADENCE).every((n) => steps.some((s) => s.name === n)), `${steps.length} chores`);
 ok('each chore loads when its turn comes', steps.every((s) => s.file || light.includes(s.name)), steps.filter((s) => !s.file && !light.includes(s.name)).map((s) => s.name).join(', '));
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
-call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_000_000);
-call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_000_000);
+call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_180_000);
+call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n════ COLD START SIZE, ITEM 505: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);

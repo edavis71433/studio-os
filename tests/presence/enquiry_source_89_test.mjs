@@ -116,7 +116,7 @@ const submission = (id, extra = {}) => ({ id, site_id: SITE, form_kind: 'contact
 }
 
 // ═══ wiring ═══
-ok('the form route notes the visit after answering the visitor', /const sentAt = Date\.now\(\), res = await handleFormSubmit\(req, m\[1\], cors\); runAfterResponse\(noteVisitSource\(req, m\[1\], sentAt\)\.catch\(\(\) => false\)\); return res;/.test(index));
+ok('the form route notes the visit after answering the visitor', /const sentAt = Date\.now\(\), res = await handleFormSubmit\(req, m\[1\], cors\); const visit = await import\('\.\/routes\/visit_source\.ts'\)\.catch\(\(\) => null\); if \(visit\) runAfterResponse\(visit\.noteVisitSource\(req, m\[1\], sentAt\)\.catch\(\(\) => false\)\); return res;/.test(index));
 ok('Inbox: the enquiry shows where the visit began and its first page', /const came=v\.from&&v\.from!=='straight to the site'\?'Came from '\+v\.from:'Came straight to the site';/.test(inbox) && /<span class="pchip src">\$\{esc\(came\)\}<\/span><span class="muted">first page: /.test(inbox) && /\$\{visitHtml\(l\)\}/.test(inbox));
 ok('Inbox: "How did they find you?" starts from the visit, until settled', /const foundOf=\(l\)=>l\.found_pick!==undefined\?l\.found_pick:/.test(inbox) && /\$\{foundHtml\(l,settled\)\}/.test(inbox) && /filled in from their visit/.test(inbox));
 // round ten (builder item 808): Make customer is the one box; the Inbox hands it the found-via, and the box carries it to the person and the deal

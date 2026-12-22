@@ -17,7 +17,7 @@
 import { svc } from '../lib/db.ts';
 import { lazyRoutes } from '../lib/lazy.ts';   // builder item 761: the publish engine loads when a post is due
 import { SITE_COLS, type SiteRow } from '../lib/site.ts';
-import { liveStateOf, publishPostsOnly } from '../lib/post_publish.ts';
+const { liveStateOf, publishPostsOnly } = lazyRoutes(() => import('../lib/post_publish.ts'));
 import { writeChangeEvent } from '../lib/provenance.ts';
 const { runPipeline } = lazyRoutes(() => import('../routes/publish.ts'));
 import { schedulerPrincipal } from '../lib/actor_kind.ts';

@@ -551,7 +551,7 @@ for (const w of WRITES) {
 
   const commerceGate = idx.slice(at("route.startsWith('/commerce/')"), at("route.startsWith('/commerce/')") + 240);
   ok('index: /commerce only skips the scope gate when there is no scope or the route is public, so its asUser reads are the caller\'s own site',
-    at("route.startsWith('/commerce/')") < at(SCOPE_READ) && commerceGate.includes("if (!req.headers.get('x-dds-scope-site') || isPublicCommerceRoute(route, method)) {"));
+    at("route.startsWith('/commerce/')") < at(SCOPE_READ) && commerceGate.includes("if (!req.headers.get('x-dds-scope-site') || (await import('./routes/commerce.ts')).isPublicCommerceRoute(route, method)) {"));
   const scopedCommerce = read('supabase/functions/presence/routes/commerce_scoped.ts');
   ok('routes: the scoped /commerce file can only reach data through db', !/\b(svc|asUser|resolveSite)\(/.test(scopedCommerce) && !/import \{[^}]*\b(svc|asUser)\b[^}]*\} from '\.\.\/lib\/db\.ts'/.test(scopedCommerce));
 

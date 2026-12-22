@@ -87,7 +87,7 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
 // name one customer to another.
 {
   const assetsRoute = read('supabase/functions/presence/routes/assets.ts');
-  const ws = read('supabase/functions/presence/routes/workspace.ts');
+  const ws = read('supabase/functions/presence/routes/workspace.ts') + read('supabase/functions/presence/lib/member_gate.ts');   // builder item 761: the reviewer's list has a file of its own
   const dam = read('supabase/functions/presence/lib/dam.ts');
   ok('files-by-client: the media→client map is built inside the OPERATOR list handler',
     /async function clientByMedia\(site: SiteRow, only\?: string\)/.test(assetsRoute) && /handleAssetsList[\s\S]*?clientByMedia\(site\)/.test(assetsRoute));
