@@ -235,10 +235,14 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // a plan lapsing writes down when (L03 #2), once; before 0550 the status alone, as before
   // PR 696 review: always with its date (a run whose first read failed used to leave it out, and the next
   // run counted from an old one); without it only when the column isn't there (before 0550)
-  const lapse = async (e: EntitlementView) => {
-    const path = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active`;
-    const r = await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
-    return r.ok ? r : await svc(path, { method: 'PATCH', body: JSON.stringify({ status: 'lapsed' }) });
+  // Sales item 358 (F469): it ends only while the date it ends on is the one read (`still`), and says whether it did. A write that finds
+  // no row answers "ok" too, so a plan paid for or ended by another run since it was read counted as ended here, and its customer was told
+  const headers = { Prefer: 'return=representation' };
+  const lapse = async (e: EntitlementView, still: string): Promise<'ended' | 'changed' | 'failed'> => {
+    const path = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active&${still}`;
+    let r = await svc(path, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
+    if (!r.ok) r = await svc(path, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lapsed' }) });
+    return !r.ok || !Array.isArray(r.json) ? 'failed' : r.json.length ? 'ended' : 'changed';
   };
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
@@ -249,8 +253,10 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // enforce trial expiry first (the revenue bug: nothing else ever flips it)
     let trialJustEnded = false;   // sales item 350 (L03 #7): this row's own flip, not the run's count
     if (shouldExpireTrial(e, nowIso)) {
-      const up = await lapse(e);
-      if (up.ok) { expired++; trialJustEnded = true; e.status = 'lapsed'; e.lapsed_at = nowIso; }
+      const up = await lapse(e, `stripe_subscription_id=is.null&trial_ends_at=eq.${encodeURIComponent(String(e.trial_ends_at))}`);
+      if (up === 'changed') continue;   // the next run reads it as it is now
+      if (up === 'failed') failures++;
+      else { expired++; trialJustEnded = true; e.status = 'lapsed'; e.lapsed_at = nowIso; }
     }
     // L4 — ENFORCE the grace clock. A past-due account stays full+live during the
     // 14-day grace (banner, not lockout), but when the anchored grace_until passes
@@ -258,13 +264,16 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
     // forever. Reconcile runs earlier in the tick, so a recovered customer has
     // already had grace_until cleared; only the genuinely-delinquent remain.
     if (e.status === 'active' && e.grace_until && Date.parse(e.grace_until) < Date.parse(nowIso)) {
-      const up = await lapse(e);
-      if (up.ok) { grace_lapsed++; e.status = 'lapsed'; e.lapsed_at = nowIso; }
+      const up = await lapse(e, `grace_until=eq.${encodeURIComponent(e.grace_until)}`);
+      if (up === 'changed') continue;
+      if (up === 'failed') failures++;
+      else { grace_lapsed++; e.status = 'lapsed'; e.lapsed_at = nowIso; }
     }
     // L03 #2: a lapsed plan with no date (lapsed by a path that didn't write one) gets today's, once
     if (hasLapsedAt && e.status === 'lapsed' && !e.lapsed_at) {
-      const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.lapsed&lapsed_at=is.null`, { method: 'PATCH', body: JSON.stringify({ lapsed_at: nowIso }) }).catch(() => ({ ok: false }));
-      if ((up as { ok?: boolean }).ok) e.lapsed_at = nowIso;
+      const up = await svc(`presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.lapsed&lapsed_at=is.null`, { method: 'PATCH', headers, body: JSON.stringify({ lapsed_at: nowIso }) }).catch(() => null);
+      if (up?.ok && Array.isArray(up.json) && !up.json.length) continue;   // it got one meanwhile, or runs again
+      if (up?.ok) e.lapsed_at = nowIso;
     }
     // Sales item 350 (review L03 #7): "Your trial has ended" rides THIS row's flip, in place of the lapse notice.
     // It was offered only while the row was still active, so after a good flip it was never sent, and the
