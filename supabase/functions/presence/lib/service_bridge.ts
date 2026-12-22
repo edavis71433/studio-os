@@ -852,10 +852,13 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     const body = cta
       ? `${html}<p class="cta"><a href="${cta.href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${cta.label} →</a></p>`
       : html;
-    const send = (to: string) => sendEmail(to, subject.slice(0, 180), body, brand, { critical: true }).catch(() => false);
+    const send = (to: string, why = '') => sendEmail(to, subject.slice(0, 180), why + body, brand, { critical: true }).catch(() => false);
     let sent = await send(to);
     // the teammate's address was refused (mail to it bounced before): the business hears it, so nobody's payment goes unsaid
-    if (!sent && business && String(to).toLowerCase() !== business.toLowerCase()) sent = await send(business);
+    if (!sent && business && String(to).toLowerCase() !== business.toLowerCase()) {
+      const whose = (mate?.name || 'a teammate').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+      sent = await send(business, `<p>This was for <b>${whose}</b>, but it couldn’t be sent to their email address. You can check it in Settings, Team.</p>`);
+    }
     const copied = copyTo ? await send(copyTo) : false;
     return sent || copied;
   } catch (e) {
