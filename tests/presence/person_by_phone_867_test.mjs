@@ -19,8 +19,9 @@ const uuid = (c, n = 0) => `${c.repeat(8)}-0000-4000-8000-${String(n).padStart(1
 const SITE = uuid('a'), DANA = uuid('c', 1), DANA_OLD = uuid('c', 2), OTHER = uuid('c', 3), PAT = uuid('c', 4), JO = uuid('c', 5), KIT = uuid('c', 6), SAM = uuid('c', 7), SAM_GONE = uuid('c', 8);
 const M = (n) => uuid('e', n), B = (n) => uuid('b', n);
 const contact = (id, name, phone, email = '', over = {}) => ({ id, site_id: SITE, name, email, phone, company: '', merged_into: null, deleted_at: null, created_at: '2026-11-01T10:00:00Z', ...over });
-const message = (id, phone, email, words, over = {}) => ({ id, site_id: SITE, form_kind: 'contact', name: 'Someone', email, phone, message: words, fields: {}, status: 'new', created_at: '2026-12-01T10:00:00Z', ...over });
-const booking = (id, phone, email, over = {}) => ({ id, site_id: SITE, contact_id: null, customer_name: 'Someone', customer_email: email, customer_phone: phone, type_name: 'Yard visit', status: 'confirmed', slot_start: '2026-12-10T18:00:00Z', slot_start_local: '2026-12-10T10:00', note: '', created_at: '2026-12-01T10:00:00Z', ...over });
+// not signed: one signed with a name that isn't theirs is somebody else's (builder 989, tests/presence/erase_shared_number_test.mjs)
+const message = (id, phone, email, words, over = {}) => ({ id, site_id: SITE, form_kind: 'contact', name: '', email, phone, message: words, fields: {}, status: 'new', created_at: '2026-12-01T10:00:00Z', ...over });
+const booking = (id, phone, email, over = {}) => ({ id, site_id: SITE, contact_id: null, customer_name: '', customer_email: email, customer_phone: phone, type_name: 'Yard visit', status: 'confirmed', slot_start: '2026-12-10T18:00:00Z', slot_start_local: '2026-12-10T10:00', note: '', created_at: '2026-12-01T10:00:00Z', ...over });
 const world = () => ({
   presence_identity: [{ site_id: SITE, business_name: 'Greenway Yards' }],
   presence_contacts: [
@@ -285,5 +286,14 @@ db.reset(two({ email: 'ana@example.com' }));
 }
 
 restoreClock();
+// ═══ builder item 989, for a second number too: what somebody with no record signed stays ═══
+{
+  const w = two(); w.presence_form_submissions.push(message(M(12), '310 555 0122', '', 'Is Saturday free?', { name: 'Bob Cruz' })); db.reset(w);
+  const d = (await find({ contact: TWO })).body.data || {};
+  ok('the window says that something left with her second number stays', (d.stays || []).some((x) => /left with \(310\) 555-0122 and no email stay/.test(x)), JSON.stringify(d.stays));
+  await erase({ contact: TWO, confirm: 'erase' });
+  ok('…and what Bob signed is still there', ids('presence_form_submissions').includes(M(12)) && !ids('presence_contacts').includes(TWO), JSON.stringify([ids('presence_form_submissions'), ids('presence_contacts')]));
+}
+
 console.log(`\n${fail ? fail + ' FAILED' : `PERSON-BY-PHONE-867: ALL PASS (${pass})`}`);
 Deno.exit(fail ? 1 : 0);

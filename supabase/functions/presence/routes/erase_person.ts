@@ -271,6 +271,8 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   // or Erase again) is whoever left it, but for what somebody with a record signed.
   const signed = (v: unknown) => String(v ?? '').trim().toLowerCase();
   const names = [who.contact, ...who.merged, ...otherRecords].map((x) => signed(x?.name)).filter(Boolean);
+  // signed with a name that isn't theirs ("Ann" is, for Ann Bell): somebody else's, record or not. A visit the owner adds by hand with a number and no email makes no record
+  const another = (v: unknown) => { const n = signed(v); return !!n && names.length > 0 && !names.some((x) => n.split(/\s+/).every((w) => x.split(/\s+/).includes(w))); };
   const byNumber = numbers.map((p, i) => {
     const sharers = rows(hasIt[i]).filter((x) => fresh(x) && (phoneHas(x.phone, p) || phoneHas(x.phone2, p)));
     const at = [
@@ -279,7 +281,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
       ...rows(bkP[i]).map((r) => ({ r, as: 'booking', phone: r.customer_phone, email: r.customer_email, name: r.customer_name })),
     ].filter((x) => phoneDigits(x.phone) === p);
     const mail = (x: { email: unknown }) => String(x.email ?? '').trim();
-    const shared = !!who.contact && (sharers.length > 0 || at.some((x) => (x.r.contact_id ? !going.has(String(x.r.contact_id)) : false) || (!!mail(x) && !emails.some((e) => sameEmail(x.email, e)))));
+    const shared = !!who.contact && (sharers.length > 0 || at.some((x) => (x.r.contact_id ? !going.has(String(x.r.contact_id)) : false) || (!!mail(x) && !emails.some((e) => sameEmail(x.email, e))) || (!x.r.contact_id && !mail(x) && another(x.name))));
     const isTheirs = (x: { r: any; name: unknown }): boolean => {
       if (x.r.contact_id) return going.has(String(x.r.contact_id));
       const n = signed(x.name);

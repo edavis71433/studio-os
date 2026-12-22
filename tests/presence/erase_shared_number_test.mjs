@@ -90,12 +90,25 @@ const bells = () => world({
       contact(DEE, 'Dee Park', DEES, { email: 'dee@example.com' }), contact(DEE_OLD, 'D. Park', DEES, { email: 'Dee@example.com', deleted_at: '2026-10-01T00:00:00Z' }),   // one person, two records
       contact(ANN, 'Ann Bell', '(213) 555-0133'),   // the same last four digits, another number
     ],
-    presence_form_submissions: [message(M(7), 'Someone', DEES), message(M(8), 'D. Park', DEES, 'dee@example.com'), message(M(9), 'Ann Bell', '(213) 555-0133')],
+    presence_form_submissions: [message(M(7), 'Dee', DEES), message(M(11), '', DEES), message(M(8), 'D. Park', DEES, 'dee@example.com'), message(M(9), 'Ann Bell', '(213) 555-0133')],
   }));
   const w = await look(DEE);
-  ok('D1: what was left with it goes, signed or not, as before', w.goes?.includes('2 messages they sent, with their files') && !(w.stays || []).length, JSON.stringify([w.goes, w.stays]));
+  ok('D1: what was left with it goes, signed with part of her name or not at all, as before', w.goes?.includes('3 messages they sent, with their files') && !(w.stays || []).length, JSON.stringify([w.goes, w.stays]));
   await call(DEE, 'POST', { confirm: 'dee@example.com' });
   eq('D2: a deleted record of their own is not somebody else, nor is a number that only ends the same', left(), { people: [ANN], messages: [M(9)], visits: [] });
+}
+
+// ═══ H. somebody else signed with the number, and has no record: a visit the owner adds by hand with a number and no email makes none ═══
+{
+  db.reset(world({
+    presence_contacts: [contact(ANN, 'Ann Bell', HOME, { email: 'ann@example.com' })],
+    presence_form_submissions: [message(M(1), 'Ann Bell', HOME), message(M(2), 'Bob Bell', HOME), message(M(3), '', HOME)],
+    presence_appointments: [booking(B(1), 'Bob Bell', HOME)],
+  }));
+  const w = await look(ANN);
+  ok('H1: what Bob signed stays, and what nobody signed; the window says so', w.goes?.includes('1 message they sent, with its files') && !w.goes?.some((x) => /booking/.test(x)) && w.stays?.some((x) => x.startsWith('3 messages and bookings left with (818) 555-0142')), JSON.stringify([w.goes, w.stays]));
+  await call(ANN, 'POST', { confirm: 'ann@example.com' });
+  eq('H2: and his coming visit is still there', left(), { people: [], messages: [M(2), M(3)], visits: [B(1)] });
 }
 
 // ═══ E. a second number counts too, and a read that fails is never “nobody” ═══
