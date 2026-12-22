@@ -1,10 +1,8 @@
-import { test, expect, Frame, Page, Route } from '@playwright/test';
-import { readFileSync } from 'node:fs';
+import { test, expect, Frame, Page } from '@playwright/test';
 import { installApp, ALL_FEATURES } from './helpers/app';
 import { mountCanvas, API as EDITOR } from './helpers/editor';
 import { pinClock } from './helpers/clock';
-import { injectPreviewBadge } from '../../supabase/functions/presence/lib/preview_env';
-import { pageInOne, onlyItsOwnScripts, type PageUse } from '../../supabase/functions/presence/lib/page_in_one';
+import { at, asJson, COMPUTER, drawn, editor, frameOf, PHONE, portalDraft, privateLink, WIDTHS, withTheAppsHeader } from './helpers/draft';
 
 // ── Every look at a draft answers a press (builder item 879) ──
 // The site's own script (the phone menu, the gallery's zoom view, the slideshow's arrows) never reached a
@@ -16,40 +14,7 @@ import { pageInOne, onlyItsOwnScripts, type PageUse } from '../../supabase/funct
 // browsers run it whole: Chrome's engine (desktop-chromium) and Safari's (mobile). The server's half, every
 // door a draft is opened by, is tests/presence/draft_scripts_879_test.mjs.
 
-const HEADER = (readFileSync('_headers', 'utf8').match(/^\/\*\n(?:\s+.*\n)*?\s+Content-Security-Policy:\s*(.+)$/m) || [])[1] || '';
-/** The app's pages, with the header the live app sends with them. */
-async function withTheAppsHeader(page: Page, baseURL: string | undefined) {
-  expect(HEADER).toContain('script-src');
-  const origin = new URL(baseURL!).origin;
-  await page.route((u) => u.origin === origin, async (route) => {
-    if (route.request().resourceType() !== 'document') return route.fallback();
-    const res = await route.fetch();
-    await route.fulfill({ response: res, headers: { ...res.headers(), 'content-security-policy': HEADER, 'x-frame-options': 'DENY' } });
-  });
-}
-
-// ── the draft: a menu with a list in it, a jump down the page, a gallery whose photos open, and a slideshow ──
-// Two pages and the two files they name, drawn by the site's own renderer and kept by tests/presence/draft_scripts_879_test.mjs
-// (G), which fails when they are no longer what it draws, and says how to write them again.
-const KEPT = ['index.html', 'our-work/index.html', 'assets/site-879.css', 'assets/site-879.js'];
-let FILES: Record<string, string> | null = null;
-const files = () => (FILES ||= Object.fromEntries(KEPT.map((name) => [name, readFileSync('tests/e2e/fixtures/draft-looks-879/' + name, 'utf8')])));
-/** One page of the draft, as the server hands it over for that use (routes/preview.ts, routes/preview_env.ts). */
-function drawn(use: PageUse, page = '/', links = (path: string) => path) {
-  const html = pageInOne(files()[page === '/' ? 'index.html' : `${page.replace(/^\/|\/$/g, '')}/index.html`].replaceAll('https://preview.invalid', ''), files(), use)
-    .replace(/href="\/(?!\/)([^"#?]*)"/g, (_m, p) => `href="${links('/' + p)}"`);
-  return injectPreviewBadge(html, 'Marlow');
-}
-const asHtml = (r: Route, body: string) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', headers: { 'access-control-allow-origin': '*' }, body });
-const asJson = (r: Route, data: unknown) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ data }) });
-
-// ── the presses ──
-const PHONE = 390, COMPUTER = 1280, WIDTHS = [PHONE, COMPUTER];
-const at = (page: Page, width: number) => page.setViewportSize({ width, height: 800 });
-const frameOf = async (page: Page, sel: string): Promise<Frame> => {
-  await expect(page.frameLocator(sel).locator('header.site')).toBeVisible();
-  return (await (await page.locator(sel).elementHandle())!.contentFrame())!;
-};
+// ── the presses (the draft and the places that show it are helpers/draft.ts) ──
 /** Menu opens and closes, and a list inside it opens where it is. On a computer the menu is a row, with no button. */
 async function pressMenu(f: Frame, width: number) {
   const btn = f.locator('header.site .menu-btn'), contact = f.locator('.site-menu').getByRole('link', { name: 'Contact' });
@@ -120,18 +85,6 @@ const VERSIONS = {
   '/launches': { data: [{ id: 'launch-1', name: 'The new look', status: 'draft', status_label: 'Draft', created_at: '2026-11-18T15:00:00Z', scheduled_for: null }] },
   '/schedule': { data: { scheduled: [{ id: 'sched-1', kind: 'publish', scheduled_for: '2026-12-24T18:00:00Z', summary: 'Holiday hours', created_at: '2026-11-20T10:00:00Z' }] } },
 };
-/** The website editor on an address, answering each ask for a page with that page. Returns what was asked for. */
-async function editor(page: Page, address: string, over: Record<string, unknown> = {}) {
-  const asked: string[] = [];
-  await installApp(page, { api: { ...EDITOR, '/settings': { data: { blocks: [], pages: [{ slug: 'our-work', title: 'Our work', blocks: [] }], section_meta: { blocks: [], pages: {} } } }, '/redirects': { data: [] }, ...over } as never });
-  await page.route('**/functions/v1/presence/preview**', (r) => {
-    const q = new URL(r.request().url()).searchParams;
-    asked.push([...q].filter(([k]) => k !== 'page').map(([k, v]) => `${k}=${v}`).join('&') + ' ' + q.get('page'));
-    return asHtml(r, drawn('frame', q.get('page') === '/our-work/' ? '/our-work/' : '/'));
-  });
-  await page.goto(address);
-  return asked;
-}
 
 test.beforeEach(async ({ page, baseURL }) => { await pinClock(page); await withTheAppsHeader(page, baseURL); });
 
@@ -172,13 +125,11 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     }
   });
 
-  test('the private links: the timed one behind Share and On my phone, and the lasting one', async ({ page }) => {
+  test('the private links: the timed one behind Share and On my phone, and the lasting one', async ({ page, baseURL }) => {
     await at(page, width);
     await installApp(page, { api: {} });
-    await page.route('**/functions/v1/presence/p/**', (r) => (r.request().method() === 'POST' ? asJson(r, { html: drawn('page') }) : asHtml(r, drawn('page'))));
     for (const door of ['s=timed-token', 't=0123456789abcdef0123']) {
-      await page.goto('/draft.html?' + door);
-      await expect(page.locator('header.site')).toBeVisible();
+      await privateLink(page, baseURL, door);
       const f = page.mainFrame();
       await pressMenu(f, width);
       await pressPhotos(f);
@@ -190,31 +141,15 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
 
   test('the client portal’s draft, full screen: the same presses, its links turn the page, and nothing else on the page can run', async ({ page }) => {
     await at(page, width);
-    const PID = '11111111-1111-4111-8111-111111111111', AW = 'a0a0a0a0-0000-4000-8000-000000000001', asked: string[] = [];
-    await installApp(page, { api: {
-      '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true, is_client_portal: false, is_managed_client: true, capabilities: ['view_all'], landing: '/client.html', attention_count: 0, nav: [], studio: { name: 'Marlow & Co', logo_url: null, accent: '#8c3b2e', is_default: false }, client_first_name: 'Maria' } },
-      '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], pending_approvals: [], last_published: null } },
-      '/client/notifications': { data: [], unread_count: 0 }, '/client/projects': { data: [{ id: PID, name: 'Website build', status: 'active' }] },
-      [`/client/projects/${PID}`]: { data: { project: { id: PID, name: 'Website build', status: 'active' }, milestones: [], tasks: [], events: [], deliverables: [], surveys: [], progress: { total: 10, done: 2, pct: 20 },
-        approvals: [{ id: AW, subject_type: 'website', subject_id: 'e0e0e0e0-0000-4000-8000-000000000000', title: 'Your website draft', summary: 'Does this feel right?', content_hash: 'hw1', status: 'pending' }] } },
-      [`/client/projects/${PID}/report`]: { data: { summary: null } }, [`/client/projects/${PID}/messages`]: { data: [] }, '/client/support': { data: [] }, '/client/billing': { data: { invoices: [] } },
-    } });
     // what a page could be made to carry, and mustn't run in the portal: a script and an image's error
     const SLIPPED = '<script>window.__ran=1</script><img alt="" src="data:," onerror="window.__ran=2"><a id="away" href="https://elsewhere.example/">Elsewhere</a>';
-    await page.route(`**/functions/v1/presence/client/approvals/${AW}/draft*`, async (r) => {
-      const slug = new URL(r.request().url()).searchParams.get('page') || ''; asked.push(slug);
-      const html = drawn('sealed', slug ? `/${slug}/` : '/', (p) => `#dds-draft-page=${encodeURIComponent(p)}`).replace(/<main[^>]*>/, (m) => m + SLIPPED);
-      return asJson(r, { approval: { id: AW, status: 'pending' }, page: slug, pages: [{ slug: '', title: 'Home' }, { slug: 'our-work', title: 'Our work' }], sections: [], notes: [], html: await onlyItsOwnScripts(html, files()) });
-    });
-    await page.goto('/client.html');
-    await page.getByRole('button', { name: 'Open — Your website draft' }).click();
-    await page.getByRole('button', { name: 'Full screen ↗' }).click();
+    const asked = await portalDraft(page, { also: SLIPPED });
     let f = await frameOf(page, '#dfull iframe');
     await pressMenu(f, width);
     await pressPhotos(f);
     await pressScripted(page, f);
     await pressJump(f);
-    // a link that leaves the draft does nothing: the page is still there, and still answers
+    // a link that leaves the draft goes nowhere: the page is still there, and still answers
     await f.locator('#away').click();
     await pressMenu(f, width);
     // it can't run anything else, or reach the portal it's shown in

@@ -153,11 +153,13 @@ const fingerprint = async (text) => btoa(String.fromCharCode(...new Uint8Array(a
   const page = `<!DOCTYPE html><html><head><link rel="stylesheet" href="/assets/site-0a.css"></head><body><main></main><script src="/assets/site-0b.js" defer></script>\n</body></html>`;
   const put = one(page, { 'assets/site-0a.css': 'a::after{content:"$&"}', 'assets/site-0b.js': said }, 'page');
   const code = runs(put);
-  ok('E: a script that says "</script>" stays one script', code.length === 1 && scripts(put).length === 1 && put.trimEnd().endsWith('</script></body></html>'), put.slice(-200));
+  // builder item 918: the lines that answer a press come after it (tests/presence/draft_presses_918_test.mjs)
+  ok('E: a script that says "</script>" stays one script', code.length === 2 && scripts(put).length === 2 && code[1].includes('This works once') && put.trimEnd().endsWith('</script></body></html>'), put.slice(-200));
   const value = (js) => { try { return new Function(`${js};return JSON.stringify([a,b,c])`)(); } catch (e) { return String(e); } };
   ok('E: …and means what it was written to mean, "$&" and all', value(code[0] || '') === value(said), `${value(code[0] || '')} ${value(said)}`);
   ok('E: the styles go in as written too', put.includes('<style>a::after{content:"$&"}</style>'));
-  ok('E: a page with no script of its own is left as it is', one('<html><head></head><body></body></html>', { 'assets/site-0b.js': said }, 'page') === '<html><head></head><body></body></html>');
+  const bare = '<html><head></head><body></body></html>', has = { 'assets/site-0b.js': said };
+  ok('E: a page with no script of its own isn’t given the site’s, and a picture of it is left as it is', runs(one(bare, has, 'page')).length === 1 && !one(bare, has, 'page').includes('var a=') && one(bare, has, 'picture') === bare);
   // every design, not the one above: each draws a page the helper knows both files of
   const { listTemplates, latestTemplateVersion } = await import(lib + 'render.ts'), without = [];
   const slugs = listTemplates().map((t) => t.slug || t);
@@ -177,36 +179,50 @@ const fingerprint = async (text) => btoa(String.fromCharCode(...new Uint8Array(a
   ok('F: only lib/page_in_one.ts swaps a page’s stylesheet link for the styles', JSON.stringify(at) === JSON.stringify(['lib/page_in_one.ts']), JSON.stringify(at));
 }
 
-// ═══ G. the draft the browser tests open and press (tests/e2e/draft-looks-879.spec.ts) ═══
-// A real site, drawn by its own renderer: a menu with a list in it, a jump down the page, a gallery whose photos open,
-// and a slideshow. It is kept in the browser tests' own folder, two pages and the two files they name, so those tests
-// read a page and not the whole renderer. --update-fixtures writes it again after a change to what the renderer draws.
+// ═══ G. the draft the browser tests open and press (tests/e2e/helpers/draft.ts) ═══
+// A real site, drawn as a draft is: a menu with a list in it, a jump down the page, a gallery whose photos open, and a
+// slideshow; and for builder item 918 what has nothing behind it in a draft (a form, a sign-up, a file, the search
+// box), a form that opens in a box of its own, and links to a part of another page. It is kept in the browser tests'
+// own folder, three pages and the two files they name, so those tests read a page and not the whole renderer.
+// --update-fixtures writes it again after a change to what the renderer draws.
 {
   const ROOT = new URL('../../', import.meta.url), TPL = new URL('supabase/functions/presence/templates/business-classic/1.0.0/', ROOT);
-  const { render } = await import(new URL('render.ts', TPL).href);
   const { validateBlocks, resolveBlockMedia } = await import(lib + 'site_blocks.ts');
-  const { injectCsp } = await import(lib + 'render.ts');
+  const { renderSnapshot } = await import(lib + 'render.ts');
   const read = (name) => JSON.parse(Deno.readTextFileSync(new URL(name, TPL)));
   const P = (n) => `1111111${n}-1111-4111-8111-111111111111`;
   const PIX = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" fill="#8c3b2e"/></svg>');
-  const blocks = (list) => resolveBlockMedia(validateBlocks(list), () => ({ alt: 'A photo', variants: { w800: PIX }, width: 800, height: 600 }));
+  const blocks = (list) => resolveBlockMedia(validateBlocks(list), (id) => (id === P(7) ? { alt: 'Price list', original: '/files/0a1b2c3d.pdf', variants: {} } : { alt: 'A photo', variants: { w800: PIX }, width: 800, height: 600 }));
   const fx = read('fixture.json');
   fx.content.settings = { ...(fx.content.settings || {}),
     blocks: blocks([
       { type: 'toc', title: 'On this page' },
       { type: 'gallery', title: 'Recent work', image_ids: [P(1), P(2), P(3)], zoom: true },
       { type: 'carousel', title: 'Slides', slides: [{ image_id: P(4), caption: 'One' }, { image_id: P(5) }, { image_id: P(6) }] },
+      { type: 'buttons', title: 'Start here', buttons: [{ label: 'Our prices', url: '/our-work/#prices' }, { label: 'Write to us', url: '#form-ask' }, { label: 'See the photos', url: '/#recent-work' }] },
+      { type: 'form', id: 'ask', title: 'Ask us', kind: 'contact', fields: [{ key: 'name', label: 'Your name', type: 'text', required: true }, { key: 'email', label: 'Email', type: 'email', required: true }, { key: 'details', label: 'Message', type: 'textarea' }] },
+      { type: 'newsletter', title: 'Stay in the loop', collect: true, text: 'One email a month.', button: 'Sign up' },
+      { type: 'download', title: 'Price list', file_id: P(7), label: 'Get the price list' },
     ]),
-    pages: [{ slug: 'our-work', title: 'Our work', blocks: blocks([{ type: 'richtext', title: 'Our work', body: 'Gardens we planted.' }]) }],
-    nav: [{ label: 'Home', href: '/' }, { label: 'Services', href: '/services/', children: [{ label: 'Our work', href: '/our-work/' }] }, { label: 'Contact', href: '/contact/' }],
+    pages: [{ slug: 'our-work', title: 'Our work', blocks: blocks([
+      { type: 'richtext', title: 'Our work', body: 'Gardens we planted.' }, { type: 'gallery', title: 'More work', image_ids: [P(1), P(2), P(3), P(4), P(5), P(6)] },
+      { type: 'richtext', title: 'Prices', body: 'From $40 a visit.', anchor: 'prices' }, { type: 'buttons', buttons: [{ label: 'Ask about a price', url: '#form-ask' }, { label: 'See the slides', url: '/#slides' }] },
+      { type: 'gallery', title: 'Still more work', image_ids: [P(1), P(2), P(3), P(4), P(5), P(6)] },
+    ]) }],
+    nav: [{ label: 'Home', href: '/' }, { label: 'Services', href: '/services/', children: [{ label: 'Our work', href: '/our-work/' }] }, { label: 'Prices', href: '/our-work/#prices' }, { label: 'Contact', href: '/contact/' }],
   };
-  const files = injectCsp(render(fx, read('manifest.json'), { baseUrl: 'https://preview.invalid' }));
+  const files = await renderSnapshot(fx, { baseUrl: 'https://preview.invalid' });
   const own = (kind) => Object.keys(files).find((k) => k.startsWith('assets/site-') && k.endsWith('.' + kind)) || '';
   // the two files keep one name each here, so a change to the styles changes the styles' file and nothing else
   const plain = (text) => String(text).replaceAll(own('css'), 'assets/site-879.css').replaceAll(own('js'), 'assets/site-879.js');
-  const keep = { 'index.html': plain(files['index.html']), 'our-work/index.html': plain(files['our-work/index.html']), 'assets/site-879.css': String(files[own('css')]), 'assets/site-879.js': String(files[own('js')]) };
-  ok('G: the draft holds all four parts, and both pages name the same two files', ['has-sub', 'ga-zoom', 'cr-slide', 'href="#slides"'].every((x) => keep['index.html'].includes(x))
-    && [keep['index.html'], keep['our-work/index.html']].every((h) => h.includes('href="/assets/site-879.css"') && h.includes('src="/assets/site-879.js"')), Object.keys(files).join(' '));
+  const pages = ['index.html', 'our-work/index.html', 'contact/index.html'];
+  const keep = { ...Object.fromEntries(pages.map((p) => [p, plain(files[p])])), 'assets/site-879.css': String(files[own('css')]), 'assets/site-879.js': String(files[own('js')]) };
+  const lacks = Object.entries({
+    'index.html': ['has-sub', 'ga-zoom', 'cr-slide', 'href="#slides"', 'class="card presence-form"', 'class="card nl-form"', 'class="sitesearch"', 'href="/files/0a1b2c3d.pdf"', 'href="/our-work/#prices"', 'href="#form-ask"'],
+    'our-work/index.html': ['id="prices"', '<dialog id="form-ask"', 'href="/#slides"'],
+  }).flatMap(([page, parts]) => parts.filter((x) => !keep[page].includes(x)));
+  ok('G: the draft holds every part that is pressed', !lacks.length, lacks.join(' '));
+  ok('G: …and its pages name the same two files', pages.every((p) => keep[p].includes('href="/assets/site-879.css"') && keep[p].includes('src="/assets/site-879.js"')), Object.keys(files).join(' '));
   for (const [name, now] of Object.entries(keep)) {
     const at = new URL(`tests/e2e/fixtures/draft-looks-879/${name}`, ROOT);
     if (Deno.args.includes('--update-fixtures')) { Deno.mkdirSync(new URL('.', at), { recursive: true }); Deno.writeTextFileSync(at, now); }

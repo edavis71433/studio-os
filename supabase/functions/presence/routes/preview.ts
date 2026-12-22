@@ -20,6 +20,7 @@ import { computeDraftHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
 import { pageInOne } from '../lib/page_in_one.ts';
+import { publishedOnce } from '../lib/site_live.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -157,7 +158,7 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
   if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, site.id);
   html = html!.replaceAll('https://preview.invalid', '');
   // builder item 879: the site's own styles and script, inside the page (a lone HTML response can't fetch them)
-  html = pageInOne(html, fileMap, 'frame');
+  html = pageInOne(html, fileMap, 'frame', publishedOnce(site));
 
   // M8: draft watermark — visible "this is a preview, not the live site" badge on
   // DRAFT/PREVIEW content only. Injected here in the preview wrapper, NEVER inside

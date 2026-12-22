@@ -88,66 +88,14 @@ footer.site table.hours th{color:#b4bdb9}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (max-width:640px){.hero{padding-top:52px;padding-bottom:36px}.block{padding-top:40px;padding-bottom:40px}}
-.stats{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
-.card.stat{text-align:center}.stat-v{font-size:2rem;font-weight:800;color:var(--accent-dark,var(--accent))}.stat-l{color:var(--soft);font-size:.95rem;margin-top:4px}
-ol.process{margin:8px 0 0 0;padding:0;list-style:none;counter-reset:step}
-ol.process li{counter-increment:step;position:relative;padding:14px 0 14px 46px;border-bottom:1px solid var(--line)}
-ol.process li::before{content:counter(step);position:absolute;left:0;top:12px;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
-.step-t{display:block;font-weight:700}.step-d{display:block;color:var(--soft);font-size:.95rem;margin-top:2px}
-ul.tier-feats,ul.certs,ul.areas{margin:10px 0 0 0;padding-left:18px}
-ul.tier-feats li,ul.certs li{margin:4px 0}
-ul.areas{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}
-ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radius:999px;font-size:.92rem}
-.block-cta .cta-inner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
-.block-cta .cta-text{font-size:1.2rem;font-weight:700;margin:0}
-.team-card .team-photo{margin:-2px 0 10px}
-.team-card .team-photo img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:10px;display:block}
-.partners{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:26px;align-items:center}
-.partners li{margin:0}
-.partners img{height:44px;width:auto;max-width:150px;object-fit:contain;display:block}
-.block-reviews .rev-inner{text-align:center}
-.rev-stars{font-size:1.6rem;letter-spacing:4px;color:var(--accent);margin:6px 0 2px}
-.rev-text{color:var(--soft);margin:0;font-size:1.02rem}
-.block-reviews-wall .rw-head{text-align:center;margin-bottom:8px}
-.rw-agg{margin:6px 0 0;font-size:1.05rem}
-.rw-agg-stars{color:var(--accent);letter-spacing:2px}
-.rw-agg-num{font-weight:700;color:var(--ink)}
-.rw-agg-count{color:var(--soft)}
-.rw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:18px}
-.rw-card{margin:0;background:var(--wash,#faf9fc);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
-.rw-stars{color:var(--accent);letter-spacing:2px;margin:0 0 8px;font-size:1.05rem}
-.rw-body{margin:0;border:0;padding:0;font-size:.98rem;color:var(--ink);line-height:1.55}
-.rw-body p{margin:0}
-.rw-author{margin-top:10px;font-weight:700;font-size:.92rem;color:var(--ink);display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.rw-date{font-weight:400;color:var(--soft);font-size:.82rem}
-.rw-reply{margin-top:10px;padding:10px 12px;border-left:3px solid var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent);border-radius:0 8px 8px 0}
-.rw-reply-lbl{margin:0 0 3px;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent-dark,var(--accent))}
-.rw-reply-body{margin:0;font-size:.9rem;color:var(--soft)}
-.block-appt{text-align:center}
-.appt-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
-.appt-cta{margin-top:14px}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 @media(max-width:620px){.gallery{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
-.block-accordion,.block-areas,.block-cards,.block-certs,.block-columns,.block-cta,.block-events,.block-features,.block-imgtext,.block-linklist,.block-map,.block-pricing,.block-process,.block-progress,.block-reviews,.block-reviews-wall,.block-richtext,.block-spotlight,.block-stack,.block-stats,.block-table,.block-tabs,.block-team,.block-titleonly{overflow-wrap:anywhere}
+.block-richtext{overflow-wrap:anywhere}
 .gallery .ga{margin:0}
 .gallery .ga img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block}
 .gallery .ga figcaption{font-size:.85rem;color:var(--soft);margin-top:5px}
-.ba-pair{margin-top:12px}
-.ba-pair .ba-fig{position:relative;margin:0 0 10px}
-/* the Before and After labels sit on the photos: a near-black of their own, as the theme's ink is light on Slate */
-.ba-pair .ba-lab{position:absolute;top:8px;left:8px;background:#111;color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 9px;border-radius:999px}
-.ba-pair .ba-fig img{width:100%;height:auto;border-radius:10px;display:block}
-.ba-cap{color:var(--soft);font-size:.95rem;margin-top:4px}
-@media(min-width:620px){.ba-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ba-pair .ba-cap{grid-column:1/-1}}
-.v-link{display:block;text-decoration:none;color:inherit;margin-top:6px}
-.v-poster{position:relative;display:block}
-.v-poster img{width:100%;height:auto;border-radius:12px;display:block}
-.v-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px}
-.v-textlink{display:inline-block;font-weight:700;color:var(--accent-dark,var(--accent));border:2px solid var(--accent);border-radius:999px;padding:10px 20px}
-.v-cap{color:var(--soft);font-size:.95rem;margin-top:8px}
 .block-newsletter{text-align:center}
 .nl-text{color:var(--soft);max-width:56ch;margin:8px auto 0}
-.nl-cta{margin-top:14px}
 .nl-form{max-width:480px;margin:16px auto 0;text-align:left}
 .nl-row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 .nl-label{flex:1 0 100%;font-weight:600;font-size:.95rem}
@@ -155,96 +103,16 @@ ul.areas li{background:var(--wash);color:var(--ink);padding:5px 12px;border-radi
 .nl-consent{margin:12px 0 0;font-size:.9rem}
 .nl-form .nl-consent label{display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:0}
 .nl-form .nl-consent input{width:auto;margin:3px 0 0;flex:none}
-ul.social{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
-ul.social a{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;border:2px solid var(--accent);color:var(--accent-dark,var(--accent))}
-ul.social svg{display:block}
-ul.events{list-style:none;margin:10px 0 0;padding:0}
-ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
-.ev-when{flex:0 0 92px;font-weight:700;color:var(--accent-dark,var(--accent))}
-.ev-time{display:block;font-weight:400;color:var(--soft);font-size:.9rem}
-.ev-when.ev-weekly{flex-basis:116px}
-.gal-follow{margin:18px 0 0}
-.tool-intro{margin:6px 0 0}.tool-box{margin:14px 0 0;padding:22px 18px;border:1px dashed var(--line);border-radius:14px;text-align:center}
-.tool-box.tool-on{padding:0;border:0}.tool-go{margin:0 0 10px}.tool-note{margin:0 auto;max-width:520px;font-size:.85rem;color:var(--soft)}
-.tool-frame{display:block;width:100%;height:640px;border:0;border-radius:12px;background:var(--card,#fff)}.tool-s .tool-frame{height:460px}.tool-l .tool-frame{height:860px}
-@media (max-width:640px){.tool-frame{height:min(640px,80vh)}}
-.ev-name{display:block;font-weight:700}
-.ev-detail{display:block;color:var(--soft);font-size:.95rem;margin-top:2px}
-.ev-place{display:block;color:var(--soft);font-size:.9rem;margin-top:2px}
-.block-map .map-img img{width:100%;height:auto;border-radius:12px;display:block}
-.map-addr{margin:10px 0 0;font-size:1.05rem}
-.map-dir{margin-top:6px}
-.map-dir a{font-weight:700;color:var(--accent-dark,var(--accent))}
-.map-credit{margin:4px 0 0;font-size:.78rem;color:var(--soft,#6b6b6b)}.map-credit a{color:inherit}
-.block-richtext .prose,.block-imgtext .it-text .prose{max-width:68ch}
-:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:first-child{margin-top:0}:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:last-child{margin-bottom:0}
-:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose h2,:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose h3{margin:1.1em 0 .4em}:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose p{margin:0 0 .8em}
-:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose ul,:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose ol{margin:0 0 .8em;padding-left:1.3em}:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose li{margin:.2em 0}
+.block-richtext .prose{max-width:68ch}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:first-child{margin-top:0}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose>*:last-child{margin-bottom:0}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose h2,:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose h3{margin:1.1em 0 .4em}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose p{margin:0 0 .8em}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose ul,:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose ol{margin:0 0 .8em;padding-left:1.3em}
+:where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose li{margin:.2em 0}
 :where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose blockquote{margin:0 0 .8em;padding-left:14px;border-left:3px solid var(--accent);color:var(--soft)}
 :where(.block-richtext,.block-accordion,.block-tabs,.block-columns,.block-spotlight,.block-stack) .prose a{color:var(--accent-dark,var(--accent))}
-/* builder item 477: colour and size on the words picked (lib/markdown.ts WORD_MARKS), in the look's own colours */
-.mk-accent{color:var(--accent)}
-.mk-dark{color:var(--accent-dark,var(--ink))}
-.mk-light{color:color-mix(in srgb,var(--accent) 45%,#fff)}
-.mk-s{font-size:.85em}
-.mk-l{font-size:1.25em}
-.mk-xl{font-size:1.6em;line-height:1.2}
-.block-image .img-fig{margin:0}
-.block-image .img-fig img{width:100%;height:auto;border-radius:12px;display:block}
-.block-image .img-fig.img-tall img{width:auto;max-width:100%;max-height:min(80vh,760px);margin-inline:auto}
-.block-image .img-fig.img-m{max-width:680px;margin-inline:auto}
-.block-image .img-fig.img-s{max-width:420px;margin-inline:auto}
-.block-image figcaption{font-size:.9rem;color:var(--soft);margin-top:6px}
-.block-image .img-link{display:block;text-decoration:none;color:inherit}
-.it-row{display:flex;flex-direction:column;gap:20px;margin-top:6px}
-.it-row .it-media img{width:100%;height:auto;border-radius:12px;display:block}
-.it-text{align-self:center}
-.it-cta{margin:14px 0 0}
-@media(min-width:620px){.it-row{flex-direction:row;align-items:center;gap:32px}.it-row .it-media,.it-row .it-text{flex:1 1 0;min-width:0}.it-row.it-right{flex-direction:row-reverse}}
-.accordion{margin-top:8px}
-.acc-item{border-bottom:1px solid var(--line);padding:0}
-.acc-item summary{cursor:pointer;font-weight:700;padding:14px 0;list-style:none;position:relative;padding-right:28px}
-.acc-item summary::-webkit-details-marker{display:none}
-.acc-item summary::after{content:"+";position:absolute;right:4px;top:50%;transform:translateY(-50%);font-weight:400;font-size:1.3rem;color:var(--accent)}
-.acc-item[open] summary::after{content:"–"}
-.acc-item .prose{padding:0 0 14px}
-.acc-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .btn-row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:8px}
-.btn-outline{background:transparent;color:var(--accent-dark,var(--accent));border:2px solid var(--accent)}
-.block-divider{padding-top:0;padding-bottom:0}
-.block-divider hr{border:none;border-top:1px solid var(--line);margin:0}
-.div-small{--div-gap:16px}.div-medium{--div-gap:36px}.div-large{--div-gap:64px}
-.block-divider.div-line{margin-top:var(--div-gap,36px);margin-bottom:var(--div-gap,36px)}
-.div-space{height:var(--div-gap,36px)}
-.block-columns .cols{display:grid;gap:24px;grid-template-columns:1fr;margin-top:6px}
-.block-columns .col-media img{width:100%;height:auto;border-radius:10px;display:block;margin-bottom:10px}
-.block-columns .col .prose{max-width:none}
-.block-columns .col-block>.block{padding-top:0;padding-bottom:0}
-.block-columns .col-block .wrap{padding-left:0;padding-right:0;max-width:none;margin:0}
-.block-columns .col-block section:first-child{margin-top:0}
-.block-columns .col-block h2{margin-top:0}
-.block-columns .col-cta{margin:12px 0 0}
-@media(min-width:620px){.block-columns .cols[data-cols="2"]{grid-template-columns:1fr 1fr}.block-columns .cols[data-cols="3"]{grid-template-columns:repeat(3,1fr)}}
-/* Layout Container: a 12-unit responsive grid. Each cell spans data-span units on
-   desktop and the full width on phones (auto-responsive). Cells wrap to new rows
-   when their spans exceed 12 — Adobe's "float to new line". */
-@media(min-width:620px){.block-columns .cols-grid{grid-template-columns:repeat(12,1fr)}.block-columns .cols-grid>.col[data-span="1"]{grid-column:span 1}.block-columns .cols-grid>.col[data-span="2"]{grid-column:span 2}.block-columns .cols-grid>.col[data-span="3"]{grid-column:span 3}.block-columns .cols-grid>.col[data-span="4"]{grid-column:span 4}.block-columns .cols-grid>.col[data-span="5"]{grid-column:span 5}.block-columns .cols-grid>.col[data-span="6"]{grid-column:span 6}.block-columns .cols-grid>.col[data-span="7"]{grid-column:span 7}.block-columns .cols-grid>.col[data-span="8"]{grid-column:span 8}.block-columns .cols-grid>.col[data-span="9"]{grid-column:span 9}.block-columns .cols-grid>.col[data-span="10"]{grid-column:span 10}.block-columns .cols-grid>.col[data-span="11"]{grid-column:span 11}.block-columns .cols-grid>.col[data-span="12"]{grid-column:span 12}}
-/* Tabs — ZERO-JS tabbed panels via the CSS radio pattern. The radios are visually
-   hidden but keyboard-focusable (arrow keys switch tabs); the checked radio reveals
-   its panel + marks its label. Stacks fine on phones (the strip wraps). */
-.block-tabs .tabs{margin-top:6px}
-.block-tabs .tab-radio{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-.block-tabs .tab-strip{display:flex;flex-wrap:wrap;gap:2px;border-bottom:2px solid var(--line);margin-bottom:2px}
-.block-tabs .tab-label{padding:10px 16px;cursor:pointer;font-weight:600;color:var(--soft);border-bottom:2px solid transparent;margin-bottom:-2px;border-radius:8px 8px 0 0}
-.block-tabs .tab-label:hover{color:var(--ink,inherit)}
-.block-tabs .tab-panel{display:none;padding:18px 2px}
-.block-tabs .tab-panel .col-media img{border-radius:10px;display:block;max-width:100%;height:auto;margin-bottom:12px}
-.block-tabs .tab-panel .prose{max-width:none}
-.block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6){color:var(--accent-dark,var(--accent));border-bottom-color:var(--accent)}
-.block-tabs .tab-radio:nth-of-type(1):checked~.tab-panels .tab-panel:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-panels .tab-panel:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-panels .tab-panel:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-panels .tab-panel:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-panels .tab-panel:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-panels .tab-panel:nth-of-type(6){display:block}
-.block-tabs .tab-radio:nth-of-type(1):focus-visible~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):focus-visible~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):focus-visible~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):focus-visible~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):focus-visible~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):focus-visible~.tab-strip .tab-label:nth-of-type(6){outline:2px solid var(--accent);outline-offset:2px}
-/* Carousel — ZERO-JS swipeable slideshow via CSS scroll-snap. The track is focusable
-   (keyboard scroll) and each slide snaps to center; images stay responsive + lazy. */
 .block-carousel .carousel{margin-top:6px;border-radius:12px}
 .block-carousel .carousel:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .block-carousel .cr-track{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;padding-bottom:4px}
@@ -253,35 +121,6 @@ ul.events .ev{display:flex;gap:16px;padding:12px 0;border-bottom:1px solid var(-
 .block-carousel .cr-cap{margin-top:8px;color:var(--soft);font-size:.95rem;text-align:center}
 .block-carousel .cr-hint{margin:8px 0 0;text-align:center;color:var(--soft);font-size:.8rem;letter-spacing:.03em}
 @media(min-width:760px){.block-carousel .cr-slide{flex-basis:72%}.block-carousel .cr-hint{display:none}}
-/* item 298: arrows and dots, added by the page's script (lib/site_blocks.ts BLOCK_JS); the track still swipes and scrolls */
-.block-carousel .cr-nav{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:10px}
-.block-carousel .cr-prev,.block-carousel .cr-next{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card,#fff);color:var(--ink);font-size:1.5rem;line-height:1;cursor:pointer}
-.block-carousel .cr-prev:hover,.block-carousel .cr-next:hover{border-color:var(--accent);color:var(--accent-dark,var(--accent))}
-.block-carousel .cr-dots{display:flex;gap:0}
-.block-carousel .cr-dot{width:44px;height:44px;border:0;background:none;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.block-carousel .cr-dot::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--line,#ccc)}
-.block-carousel .cr-dot[aria-current="true"]::before{background:var(--accent);transform:scale(1.2)}
-.block-carousel .cr-prev:focus-visible,.block-carousel .cr-next:focus-visible,.block-carousel .cr-dot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* Progress bars — labeled, animated-in, width set inline (0..100%). */
-.block-progress .pgbars{margin-top:8px;display:flex;flex-direction:column;gap:16px}
-.block-progress .pgb-head{display:flex;justify-content:space-between;font-weight:600;margin-bottom:6px}
-.block-progress .pgb-pct{color:var(--accent-dark,var(--accent))}
-.block-progress .pgb-track{background:color-mix(in srgb,var(--accent) 12%,transparent);border-radius:999px;height:12px;overflow:hidden}
-.block-progress .pgb-fill{background:var(--accent);height:100%;border-radius:999px;min-width:2px}
-/* optional icon on a feature/highlight item (decorative — aria-hidden in markup) */
-.svc-ic{font-size:1.9rem;line-height:1;margin-bottom:8px}
-/* item 304: a line icon in the site's accent colour */
-.svc-ic-line{color:var(--accent);width:36px;height:36px;margin-bottom:10px}
-.svc-ic-line svg{display:block;width:36px;height:36px}
-.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-top:8px}
-.teaser-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card,#fff)}
-a.teaser-card{text-decoration:none;color:inherit}
-.teaser-card .tc-media img{width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;display:block}
-.teaser-card .tc-body{padding:14px 16px}
-.teaser-card .tc-title{font-weight:700;margin:0 0 4px}
-.teaser-card .tc-text{color:var(--soft);font-size:.95rem;margin:0}
-.teaser-card .tc-link{display:inline-block;margin-top:10px;font-weight:700;color:var(--accent-dark,var(--accent))}
-a.teaser-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 ol.toc{margin:8px 0 0;padding-left:1.2em}
 ol.toc li{margin:.25em 0}
 ol.toc a{color:var(--accent-dark,var(--accent))}
@@ -289,188 +128,11 @@ ol.toc a{color:var(--accent-dark,var(--accent))}
 .block-download .dl{display:inline-flex;align-items:center;gap:10px;border:2px solid var(--accent);border-radius:12px;padding:12px 18px;text-decoration:none;color:var(--accent-dark,var(--accent));font-weight:700}
 .block-download .dl:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .block-download .dl svg{flex:0 0 auto}
-/* ── Item 259: an empty section's placeholder on the builder's canvas (never published) ── */
-.block-empty .empty-box{border:2px dashed var(--line,#ccc);border-radius:14px;padding:28px 20px;text-align:center;color:var(--soft)}
-.block-empty .empty-name{font-weight:700;color:var(--ink);margin:0 0 6px}
-.block-empty .empty-note{margin:0;font-size:.95rem}
-/* ── Item 260: real buttons and fields take the page's font and lose the browser's own border. A
-   template's own .btn or form.card rule still wins (a class beats a tag), so a template that gives
-   its buttons a border keeps it. Text fields stay 16px or more, so an iPhone never zooms on a tap. ── */
 button,input,select,textarea{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
 input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:max(16px,1em)}
-.nl-form .nl-row input,.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea,.bk-date{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit)}
-.nl-form .nl-row input:focus-visible,.presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible,.bk-date:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-/* ── Phase BK · native booking widget (first-party stepper) ── */
-.booking-widget{max-width:560px;margin-top:8px}
-.bk-intro{color:var(--soft);margin:0 0 12px}
-.bk-step{font-weight:700;margin:0 0 10px}
-.bk-msg{color:var(--soft)}
-.bk-services{display:grid;gap:10px}
-.bk-service{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--card,#fff);color:inherit;padding:12px 16px;cursor:pointer}
-.bk-service:hover{border-color:var(--accent)}
-.bk-service:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.bk-svc-name{font-weight:700}
-.bk-svc-meta{color:var(--soft);font-size:.9rem}
-.bk-svc-desc{color:var(--soft);font-size:.9rem;margin-top:2px}
-.bk-back{background:none;border:none;color:var(--accent-dark,var(--accent));font-weight:700;cursor:pointer;padding:0 0 10px}
-.bk-date{width:100%;max-width:240px;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px))}
-.bk-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
-.bk-slot{border:1px solid var(--line);border-radius:10px;background:var(--card,#fff);color:inherit;padding:10px 8px;cursor:pointer;font-weight:600}
-.bk-slot:hover{border-color:var(--accent)}
-.bk-slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.bk-form{display:grid;gap:12px}
-.bk-field{display:flex;flex-direction:column;gap:4px;font-weight:600}
-.bk-field input,.bk-field textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit);font:inherit}
-.bk-field textarea{min-height:80px}
-.bk-hint{font-size:.88rem;color:var(--soft,#555);margin:0}
-.bk-hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
-.bk-summary{background:var(--wash,#f5f5f5);border-radius:10px;padding:10px 14px;font-weight:600;margin:0}
-.bk-submit{justify-self:start}
-.bk-err{color:#b42318;margin:0;min-height:1em}
-.bk-done{text-align:center;padding:14px 0}
-.bk-done-ic{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--accent);color:#fff;font-size:1.5rem;margin:0 auto 8px}
-.bk-done-msg{font-weight:600;margin:0}
-/* ── Phase T-STYLE · curated per-section style options (owner picks; never raw CSS) ── */
-/* background: 'tinted' = a brand-derived, contrast-safe wash; 'plain' = clears the
-   auto-alternate band. .block.<class> ties the (0,2,0) specificity of .block.alt and
-   wins by source order (BLOCK_CSS is appended after the template's .block.alt rule). */
-.block.block--bg-tint{background:#ebe8ee}
-@supports (background:color-mix(in srgb,red,#fff)){.block.block--bg-tint{background:var(--block-tint,color-mix(in srgb,var(--accent) 8%,var(--paper,#f7f7f5)))}}
-.block.block--bg-plain{background:none;border-top:0;border-bottom:0}
-/* bold bands — a strong accent or dark section with light words throughout, whatever
-   its sections draw. Every element words sit in takes the band's words (the :is() list,
-   a form's red required mark among them); every word drawn in the site's grey follows
-   them, as --soft only ever colours words; the few coloured more specifically are named
-   here. A box with a fill of its own (review cards, the Cards section, a spotlight, area
-   pills, the booking steps) takes a darker shade of the band, outlined, so its words read
-   at least as well as the band's own; a template whose boxes are darker than its bands
-   keeps them (--band-box, Slate). .card keeps its faint white fill. A card-style call to
-   action is drawn in the band, on a plain section. Chrome over a photo keeps its own
-   white. Buttons and step numbers: BAND above.
-   tests/presence/accent_band_test.mjs and band_words_test.mjs */
-.block.block--bg-accent{background:var(--accent-band,var(--accent-dark,var(--accent)));color:#fff;--soft:currentColor}
-.block.block--bg-dark{background:#1a1622;color:#f2eef8;--soft:currentColor}
-.block.block--bg-accent :is(h1,h2,h3,h4,h5,h6,p,li,dt,dd,figcaption,blockquote,strong,em,small,cite,time,span,label,legend,caption,th,td,summary,.nm,.pr,.ds,.stat-v,.stat-l,.bk-back),.block.block--bg-dark :is(h1,h2,h3,h4,h5,h6,p,li,dt,dd,figcaption,blockquote,strong,em,small,cite,time,span,label,legend,caption,th,td,summary,.nm,.pr,.ds,.stat-v,.stat-l,.bk-back),.block.block--bg-photo.veil-dark :is(h1,h2,h3,h4,h5,h6,p,li,dt,dd,figcaption,blockquote,strong,em,small,cite,time,span,label,legend,caption,th,td,summary,.nm,.pr,.ds,.stat-v,.stat-l,.bk-back){color:inherit}
-.block.block--bg-accent.v-quotes .rw-quote-body,.block.block--bg-dark.v-quotes .rw-quote-body,.block.block--bg-photo.veil-dark.v-quotes .rw-quote-body,.block.block--bg-accent.v-list .pl-price,.block.block--bg-dark.v-list .pl-price,.block.block--bg-photo.veil-dark.v-list .pl-price,.block.block--bg-accent .acc-item summary::after,.block.block--bg-dark .acc-item summary::after,.block.block--bg-photo.veil-dark .acc-item summary::after{color:inherit}
-.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block.block-tabs.block--bg-accent .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block.block-tabs.block--bg-dark .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6){color:inherit;border-bottom-color:currentColor}
-.block.block--bg-accent .tab-strip,.block.block--bg-dark .tab-strip,.block.block--bg-photo.veil-dark .tab-strip{border-bottom-color:rgba(255,255,255,.3)}
-.block.block--bg-accent a:not(.btn),.block.block--bg-dark a:not(.btn),.block.block--bg-photo.veil-dark a:not(.btn){color:#fff;text-decoration:underline}
-.block.block--bg-accent a.teaser-card,.block.block--bg-dark a.teaser-card,.block.block--bg-photo.veil-dark a.teaser-card{text-decoration:none}
-.block.block--bg-accent .btn{background:#fff;color:var(--accent-band,var(--accent-dark,var(--accent)));border-color:#fff}
-.block.block--bg-dark .btn{background:var(--accent-band,var(--accent-dark,var(--accent)));color:#fff;border-color:var(--accent-band,var(--accent-dark,var(--accent)))}
-.block.block--bg-accent ol.process li::before,.block.block--bg-accent .bk-done-ic{background:#fff;color:var(--accent-band,var(--accent-dark,var(--accent)))}
-.block.block--bg-dark ol.process li::before,.block.block--bg-dark .bk-done-ic{background:var(--accent-band,var(--accent-dark,var(--accent)));color:#fff}
-.block.block--bg-accent .card,.block.block--bg-dark .card,.block.block--bg-photo.veil-dark .card{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
-.block.block--bg-accent :is(.rw-card,.sp-inner,.teaser-card,.bk-service,.bk-slot),.block.block--bg-dark :is(.rw-card,.sp-inner,.teaser-card,.bk-service,.bk-slot),.block.block--bg-photo.veil-dark :is(.rw-card,.sp-inner,.teaser-card,.bk-service,.bk-slot){background:var(--band-box,rgba(0,0,0,.08));border-color:rgba(255,255,255,.22)}
-.block.block--bg-accent ul.areas li,.block.block--bg-dark ul.areas li,.block.block--bg-photo.veil-dark ul.areas li,.block.block--bg-accent .bk-summary,.block.block--bg-dark .bk-summary,.block.block--bg-photo.veil-dark .bk-summary{background:var(--band-box,rgba(0,0,0,.08));box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
-.block.block-cta.v-card.block--bg-accent .cta-inner{background:var(--band-box,var(--accent-band,var(--accent-dark,var(--accent))));border-color:transparent}
-.block.block-cta.v-card.block--bg-dark .cta-inner{background:var(--band-box,#1a1622);border-color:transparent}
-.block.block--bg-accent :is(.ba-lab,.v-play),.block.block--bg-dark :is(.ba-lab,.v-play),.block.block--bg-photo.veil-dark :is(.ba-lab,.v-play){color:#fff}
-/* review Dec 13, 25 #6: a feature's line icon and a progress bar are drawn in the band's words, the bar's
-   track as a faint white: in the plain accent they were the band's own colour, all but invisible */
-.block.block--bg-accent .svc-ic-line,.block.block--bg-dark .svc-ic-line,.block.block--bg-photo.veil-dark .svc-ic-line{color:inherit}
-.block.block--bg-accent .pgb-fill,.block.block--bg-dark .pgb-fill,.block.block--bg-photo.veil-dark .pgb-fill{background:currentColor}
-.block.block--bg-accent .pgb-track,.block.block--bg-dark .pgb-track,.block.block--bg-photo.veil-dark .pgb-track{background:rgba(255,255,255,.22)}
-/* item 292: a photo behind the section, under a dark veil (light words, as on the dark band) or a light one
-   (the page's own ink). The photo is the section's first child, cropped to the band around its focal point. */
-.block.block--bg-photo{position:relative;isolation:isolate;overflow:hidden;border-top:0;border-bottom:0;background:#1a1622}
-.block--bg-photo>.bg-photo{position:absolute;inset:0;z-index:-2}
-.block--bg-photo>.bg-photo picture,.block--bg-photo>.bg-photo img{width:100%;height:100%;object-fit:cover;display:block}
-.block.block--bg-photo::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(12,10,16,.58)}
-.block.block--bg-photo.veil-dark{color:#fff;--soft:currentColor}
-.block.block--bg-photo.veil-light{background:#f4f2ee}
-.block.block--bg-photo.veil-light::before{background:rgba(255,255,255,.76)}
-.block.block--bg-photo.veil-dark .btn{background:#fff;color:#1a1622;border-color:#fff}
-.block.block--bg-photo.veil-dark .btn.ghost,.block.block--bg-photo.veil-dark .btn-outline{background:transparent;color:#fff;border-color:#fff}
-.block.block--bg-photo .sp-inner,.block.block-cta.v-card.block--bg-photo .cta-inner{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.25);backdrop-filter:blur(2px)}
-.block.block--bg-photo.veil-light .sp-inner,.block.block-cta.v-card.block--bg-photo.veil-light .cta-inner{background:rgba(255,255,255,.7);border-color:rgba(0,0,0,.08)}
-/* spacing: vertical padding, honouring the site's --spacing-scale like .block does */
-.block--space-tight{padding-top:calc(28px * var(--spacing-scale,1));padding-bottom:calc(28px * var(--spacing-scale,1))}
-.block--space-roomy{padding-top:calc(84px * var(--spacing-scale,1));padding-bottom:calc(84px * var(--spacing-scale,1))}
-/* width: Full width (review Dec 13, 25 #8). The section reaches the page's edges: its photos, gallery,
-   columns, cards and tables run nearly edge to edge (a gutter, so nothing touches the screen), and its
-   heading and words keep a measure at least as wide as a Normal section's on every template (the
-   widest template's page is 1,120 px). It once capped everything at 1,000 px, narrower than Normal on
-   six of the eight templates. */
-.block--full{max-width:none;padding-left:0;padding-right:0}
-.block--full>*{max-width:1120px;margin-left:auto;margin-right:auto;padding-left:24px;padding-right:24px}
-.block--full>:is(.gallery,.carousel,.cols,.cards,.card-grid,.svc-grid,.rw-grid,.table-wrap,.it-row,.ba-pair,.partners){max-width:none;padding-left:clamp(16px,3vw,40px);padding-right:clamp(16px,3vw,40px)}
-/* responsive visibility — hide a section on one device class */
-@media(max-width:620px){.block--hide-mobile{display:none!important}}
-@media(min-width:621px){.block--hide-desktop{display:none!important}}
-/* align: center the section's heading + short text; structured content (grids,
-   lists, tables, prose bodies) stays left-aligned so it never turns ragged. */
-.block--align-center{text-align:center}
-.block--align-center .svc-grid,.block--align-center .cards,.block--align-center .card-grid,.block--align-center .cols,.block--align-center .accordion,.block--align-center .prose,.block--align-center ul,.block--align-center ol,.block--align-center table,.block--align-center .it-row{text-align:left}
-.block--align-center .btn-row,.block--align-center .cta-inner{justify-content:center}
-/* item 225: a shaped bottom edge (EDGE_CSS above) */
-.block.block--edge{position:relative;border-bottom:0}.block--edge,.block.block--edge+*{--edge-h:clamp(20px,4vw,48px)}.block.block--edge::after{content:"";position:absolute;left:0;right:0;top:calc(100% - 1px);height:calc(var(--edge-h) + 1px);z-index:1;background:inherit;pointer-events:none;-webkit-mask:var(--edge-m) 0 0/100% 100% no-repeat;mask:var(--edge-m) 0 0/100% 100% no-repeat}.block.block--edge+*{border-top:var(--edge-h) solid transparent}main>.block--edge:last-child{margin-bottom:var(--edge-h)}.block--edge-wave{--edge-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100V5C87.5 11 62.5 -1 50 5C37.5 11 12.5 -1 0 5Z'/%3E%3C/svg%3E")}.block--edge-slant{--edge-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100L0 10Z'/%3E%3C/svg%3E")}.block--edge-curve{--edge-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100Q50 20 0 0Z'/%3E%3C/svg%3E")}.block--edge-peak{--edge-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100L50 10Z'/%3E%3C/svg%3E")}.block--edge-zigzag{--edge-m:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 10' preserveAspectRatio='none'%3E%3Cpath d='M0 0H100V3L95 10L90 3L85 10L80 3L75 10L70 3L65 10L60 3L55 10L50 3L45 10L40 3L35 10L30 3L25 10L20 3L15 10L10 3L5 10L0 3Z'/%3E%3C/svg%3E")}
-.block-titleonly .title-sub{color:var(--soft);font-size:1.05rem;margin-top:6px;max-width:60ch}
-.block-linklist ul.linklist{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
-.block-linklist ul.linklist li{margin:0}
-.block-linklist ul.linklist a{display:inline-block;padding:8px 0;color:var(--accent-dark,var(--accent));text-decoration:none;border-bottom:1px solid transparent}
-.block-linklist ul.linklist a:hover{border-bottom-color:var(--accent)}
-.block-table .table-wrap{overflow-x:auto;margin-top:12px;-webkit-overflow-scrolling:touch}
-table.site-table{border-collapse:collapse;width:100%;min-width:min(100%,480px);font-size:.97rem}
-table.site-table th,table.site-table td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
-table.site-table thead th{font-weight:700;color:var(--ink);border-bottom:2px solid var(--line)}
-table.site-table tbody tr:last-child td{border-bottom:none}
-.block-spotlight .sp-inner{padding:28px 26px;border-radius:16px;background:var(--wash,rgba(0,0,0,.04));border:1px solid var(--line);text-align:center;max-width:760px;margin:0 auto}
-.block-spotlight .sp-eyebrow{text-transform:uppercase;letter-spacing:.12em;font-size:.78rem;font-weight:700;color:var(--accent-dark,var(--accent));margin:0 0 8px}
-.block-spotlight h2{margin:0}
-.block-spotlight .sp-body{margin-top:10px;color:var(--soft)}
-.block-spotlight .sp-cta{margin-top:18px}
-/* ── Wave-1 G4 · per-block STYLE VARIANTS (Adobe Style System, curated). Classes
-   are enumerated in BLOCK_VARIANTS; a block with no variant gets NO class, so none
-   of these rules can touch a default section. Token-driven (--accent/--line/--wash/
-   --ink/--soft/--font-display), so every variant stays on-brand on all templates. */
-/* CTA 'card' — boxed + centered. .block.block-cta.v-card (0,3,0) outranks the
-   template's .block.alt band; BLOCK_CSS is appended after it, same trick as
-   .block--bg-plain. */
-.block.block-cta.v-card{background:none;border-top:0;border-bottom:0}
-.block-cta.v-card .cta-inner{flex-direction:column;text-align:center;gap:16px;background:var(--wash,rgba(0,0,0,.04));border:1px solid var(--line);border-radius:16px;padding:36px 28px;max-width:640px;margin:0 auto}
-/* Gallery 'masonry' — CSS columns; images keep their natural heights (no crop). */
-.block-gallery.v-masonry .gallery{display:block;columns:3 220px;column-gap:12px}
-.block-gallery.v-masonry .gallery .ga{break-inside:avoid;margin:0 0 12px}
-.block-gallery.v-masonry .gallery .ga img{aspect-ratio:auto;height:auto}
-/* Gallery 'filmstrip' — one horizontal, swipe/keyboard-scrollable row. */
-.block-gallery.v-filmstrip .gallery{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:6px}
-.block-gallery.v-filmstrip .gallery .ga{flex:0 0 auto;width:min(70vw,320px);scroll-snap-align:start}
-/* Accordion 'two-column' — an open Q&A grid (answers always visible, zero JS). */
-.block-accordion.v-two-column .qa-grid{display:grid;grid-template-columns:1fr;gap:22px 36px;margin-top:8px}
-@media(min-width:620px){.block-accordion.v-two-column .qa-grid{grid-template-columns:1fr 1fr}}
-.block-accordion.v-two-column .qa-q{margin:0 0 6px;font-size:1.02rem}
-.block-accordion.v-two-column .qa-item .prose{color:var(--soft);max-width:none}
-/* Pricing 'list' — atelier-style rows: name, a quiet dotted rule, price. */
-.block-pricing.v-list .price-list{margin-top:8px;max-width:720px}
-.block-pricing.v-list .pl-row{padding:14px 0;border-bottom:1px solid var(--line)}
-.block-pricing.v-list .pl-row:last-child{border-bottom:none}
-.block-pricing.v-list .pl-head{display:flex;align-items:baseline;gap:12px}
-.block-pricing.v-list .pl-name{font-weight:700}
-.block-pricing.v-list .pl-rule{flex:1;border-bottom:1px dotted var(--line);align-self:center;min-width:24px}
-.block-pricing.v-list .pl-price{font-weight:700;color:var(--accent-dark,var(--accent));white-space:nowrap}
-.block-pricing.v-list .pl-feats{margin:6px 0 0;color:var(--soft);font-size:.92rem}
-/* Reviews wall 'quotes' — large, centered pull-quotes in the display face. */
-.block-reviews-wall.v-quotes .rw-quotes{max-width:720px;margin:18px auto 0;display:flex;flex-direction:column;gap:36px}
-.block-reviews-wall.v-quotes .rw-quote{margin:0;text-align:center}
-.block-reviews-wall.v-quotes .rw-quote .rw-stars{margin:0 0 10px;letter-spacing:3px}
-.block-reviews-wall.v-quotes .rw-quote-body{margin:0;border:0;padding:0;font-family:var(--font-display,Georgia,'Times New Roman',serif);font-size:1.3rem;line-height:1.55;font-style:italic;color:var(--ink)}
-.block-reviews-wall.v-quotes .rw-quote-body p{margin:0}
-.block-reviews-wall.v-quotes .rw-quote-author{margin-top:12px;font-weight:700;font-size:.92rem;display:inline-flex;align-items:baseline;gap:10px}
-.block-reviews-wall.v-quotes .rw-reply{text-align:left;max-width:480px;margin-left:auto;margin-right:auto}
-/* Reviews wall 'strip' — the same cards in one compact scrolling band. */
-.block-reviews-wall.v-strip .rw-strip{display:flex;gap:14px;overflow-x:auto;margin-top:18px;padding-bottom:6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
-.block-reviews-wall.v-strip .rw-card{flex:0 0 auto;width:min(78vw,300px);scroll-snap-align:start}
-/* ── Wave-2 G18 · gallery tap-to-zoom lightbox — the CSS :target technique, ZERO
-   JS (platform law: blocks emit no scripts). Additive .v-zoom composes with any
-   gallery layout (grid/masonry/filmstrip). The overlay is position:fixed with its
-   OWN deliberate scrim/ink (same posture as .v-play/.ba-lab overlay chrome) so it
-   reads identically on all 8 template families; interactive states use the brand
-   --accent token. HONEST LIMIT: no JS means no Escape-key close and no focus trap
-   — mitigations: a large (48px) labelled close pill, first in the overlay's tab
-   order, plus the entire backdrop is a close link. Motion only under
-   prefers-reduced-motion:no-preference. */
+.nl-form .nl-row input,.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit)}
+.nl-form .nl-row input:focus-visible,.presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .block-gallery.v-zoom .ga-zoom{display:block;color:inherit;text-decoration:none;cursor:zoom-in;border-radius:10px}
 .block-gallery.v-zoom .ga-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .lb{display:none;position:fixed;inset:0;z-index:9999;margin:0;padding:20px;background:rgba(12,10,16,.93);flex-direction:column;align-items:center;justify-content:center}
@@ -479,136 +141,17 @@ table.site-table tbody tr:last-child td{border-bottom:none}
 .lb-frame{position:relative;display:flex;align-items:center;justify-content:center;max-width:min(1600px,100%)}
 .lb-frame picture,.lb-frame img{display:block;max-width:100%;max-height:76vh}
 .lb-frame img{width:auto;height:auto;object-fit:contain;border-radius:8px}
-.lb-cap{position:relative;margin-top:14px;color:#fff;text-align:center;font-size:.95rem;max-width:70ch}
 .lb-count{position:relative;margin-top:8px;color:rgba(255,255,255,.72);font-size:.8rem;letter-spacing:.08em}
 .lb-close{position:absolute;top:16px;right:16px;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:10px 20px;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;font-weight:700;font-size:1rem;text-decoration:none}
 .lb-close:hover{background:rgba(255,255,255,.3)}
 .lb-prev,.lb-next{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.7rem;line-height:1;text-decoration:none}
-.lb-prev{left:14px}.lb-next{right:14px}
+.lb-prev{left:14px}
+.lb-next{right:14px}
 .lb-prev:hover,.lb-next:hover{background:rgba(255,255,255,.3)}
 .lb a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 @media(max-width:640px){.lb{padding:12px}.lb-close{top:10px;right:10px}.lb-prev{left:6px}.lb-next{right:6px}}
 @media(prefers-reduced-motion:no-preference){.lb:target .lb-frame{animation:lb-zoom .16s ease-out}}
 @keyframes lb-zoom{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
-/* ── G27 · per-element style overrides (docs/design/per-element-overrides-design.md).
-   HYBRID: the owner's unbounded values (validated 6-hex only) arrive as scoped
-   custom properties in the section's style attribute (--ov-ink/--ov-bg/--ov-accent/
-   --ov-accent-dark); every RULE below is static and enumerated, so per-block styling
-   lives entirely in the HTML and content changes never touch this CSS again. A block
-   with no style gets NO ov-* class, so none of these rules can reach a default
-   section. These colors deliberately override contrast-by-construction (Eric's G27
-   reversal) — recorded + warned (styleContrastWarnings), never hard-blocked. */
-/* text: the forced-inheritance list the accent/dark bands began with, so the owner's
-   ink governs the section's text — which is exactly the pair the contrast warning
-   checked. (The bands' list has since grown: labels, spans, the site's grey.)
-   .block.ov-ink (0,2,0) sits after the band rules, so an explicit text pick wins over
-   a band's forced light text. */
-.block.ov-ink{color:var(--ov-ink)}
-.block.ov-ink :is(h1,h2,h3,h4,h5,p,li,dt,dd,figcaption,blockquote,strong,em,.nm,.pr,.ds,.stat-v,.stat-l,summary){color:inherit}
-/* background: .block.ov-bg ties .block.alt's (0,2,0) and wins by source order (the
-   .block--bg-plain trick); border resets match block--bg-plain. Never stacks with a
-   look band — validateBlocks drops look.background when style.bg_color arrives. */
-.block.ov-bg{background:var(--ov-bg);border-top:0;border-bottom:0}
-/* accent: re-map the token vocabulary INSIDE the section. Everything a block renders
-   reads var(--accent)/var(--accent-dark,…) — buttons, links, stars, process counters,
-   progress fills, icons, focus rings — so one remap restyles them all, identically
-   across all 8 template families. Custom properties inherit downward, which is the
-   point; a NESTED styled section always sets-or-resets its own --ov-* inline, so an
-   inner override never leaks out and an outer one is cleanly shadowed. The accent
-   band's colour follows too, so a template's deeper band (Slate's --accent-band) gives
-   way to the owner's pick on an accent section, as the darker accent always did. */
-.block.ov-accent{--accent:var(--ov-accent);--accent-dark:var(--ov-accent-dark,var(--ov-accent));--accent-band:var(--ov-accent-dark,var(--ov-accent))}
-/* font: a pick between the site's TWO faces only (the font_display/font_body token
-   slots). Fallback stacks follow the .rw-quote-body precedent: the token when set,
-   a face-appropriate system stack when not. The :is() list out-ranks the templates'
-   own heading/.nm face rules (0,3,0 vs 0,2,0). */
-.block.ov-font-display,.block.ov-font-display :is(h1,h2,h3,h4,h5,h6,.nm){font-family:var(--font-display,Georgia,'Times New Roman',serif)}
-.block.ov-font-body,.block.ov-font-body :is(h1,h2,h3,h4,h5,h6,.nm){font-family:var(--font-body,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif)}
-/* size: three enumerated steps (one down, one/two up), FLOORED — the down step can
-   never take body copy below ~15px (the freeform-canvas §6 floor posture). Headings
-   re-scale in em so the whole section steps together (template headings are
-   rem-sized and would otherwise ignore the section's base step). */
-.block.ov-size-s{font-size:max(.92em,.95rem)}
-.block.ov-size-l{font-size:1.15em}
-.block.ov-size-xl{font-size:1.35em}
-.block.ov-size-s h2,.block.ov-size-l h2,.block.ov-size-xl h2{font-size:1.5em}
-.block.ov-size-s h3,.block.ov-size-l h3,.block.ov-size-xl h3{font-size:1.15em}
-/* align: supersedes look.align's single 'center' by specificity + source order
-   ((0,2,0) after .block--align-center's (0,1,0)); the SAME guarded child-reset keeps
-   structured content (grids, lists, tables, prose bodies) left-aligned so it never
-   turns ragged; button rows follow the chosen edge. */
-.block.ov-align-left{text-align:left}
-.block.ov-align-center{text-align:center}
-.block.ov-align-right{text-align:right}
-.block.ov-align-center .svc-grid,.block.ov-align-center .cards,.block.ov-align-center .card-grid,.block.ov-align-center .cols,.block.ov-align-center .accordion,.block.ov-align-center .prose,.block.ov-align-center ul,.block.ov-align-center ol,.block.ov-align-center table,.block.ov-align-center .it-row,.block.ov-align-right .svc-grid,.block.ov-align-right .cards,.block.ov-align-right .card-grid,.block.ov-align-right .cols,.block.ov-align-right .accordion,.block.ov-align-right .prose,.block.ov-align-right ul,.block.ov-align-right ol,.block.ov-align-right table,.block.ov-align-right .it-row{text-align:left}
-.block.ov-align-center .btn-row,.block.ov-align-center .cta-inner{justify-content:center}
-.block.ov-align-left .btn-row,.block.ov-align-left .cta-inner{justify-content:flex-start}
-.block.ov-align-right .btn-row,.block.ov-align-right .cta-inner{justify-content:flex-end}
-/* ── G25 reversal · freeform canvas (docs/design/freeform-canvas-design.md §4-6).
-   One stored layout, two deterministic renders, ZERO JS. ≥621px: the canvas is a
-   fenced position:relative box with an enumerated aspect-ratio preset; each
-   element is absolutely positioned by its validated, quantized, numbers-only
-   inline percentages and scales linearly with viewport width. ≤620px (the block
-   layer's phone boundary): ONE static rule flips the canvas to flow — elements
-   stack in DOM order, which validation guarantees is (y,x) reading order. The
-   flip's width/height need !important to beat the element's inline style (the
-   block--hide-mobile posture); left/top/z-index go inert once position:static.
-   Text steps are clamp()ed with hard floors — nothing the owner does can render
-   body copy below ~15px. Token-driven; no new colors, no external anything. */
-.ff-canvas{position:relative;margin-top:6px}
-.ff-aspect-banner{aspect-ratio:3/1}
-.ff-aspect-standard{aspect-ratio:2/1}
-.ff-aspect-tall{aspect-ratio:4/3}
-.ff-el{position:absolute;margin:0;min-width:0;min-height:0}
-.ff-text{font-size:clamp(1rem,2vw,1.2rem);line-height:1.4;overflow:hidden}
-.ff-text.ff-size-s{font-size:clamp(.95rem,1.6vw,1.05rem)}
-.ff-text.ff-size-l{font-size:clamp(1.2rem,3vw,1.7rem)}
-.ff-text.ff-size-xl{font-size:clamp(1.5rem,4.2vw,2.4rem)}
-.ff-align-center{text-align:center}
-.ff-align-right{text-align:right}
-.ff-image picture,.ff-image img{display:block;width:100%;height:100%}
-.ff-image img{object-fit:cover;border-radius:10px}
-a.ff-el.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center}
-@media(max-width:620px){.ff-canvas{aspect-ratio:auto}.ff-canvas .ff-el{position:static;width:auto!important;height:auto!important;margin:12px 0}.ff-canvas .ff-image img{height:auto}.ff-canvas .ff-hide-phone{display:none!important}}
-/* item 57 · the Blocks section: its blocks stack in one column, in reading order, on every
-   screen. The column is 820px, 620px when Narrow, the page's width when Wide; the section's
-   colour theme, spacing and line-up are the usual section looks. */
-.block-stack .stk{max-width:820px}
-.block-stack.stk-narrow .stk{max-width:620px}
-.block-stack.stk-wide .stk{max-width:none}
-.block-stack.block--align-center .stk,.block-stack.ov-align-center .stk{margin-left:auto;margin-right:auto}
-.block-stack.ov-align-right .stk{margin-left:auto}
-.stk>.stk-b{margin-top:0;margin-bottom:0}
-.stk>.stk-b+.stk-b{margin-top:var(--stk-gap,22px)}
-.block-stack.stk-gap-tight{--stk-gap:10px}
-.block-stack.stk-gap-roomy{--stk-gap:40px}
-.block-stack.block--align-center .stk-b,.block-stack.block--align-center .stk-b.prose{text-align:center}
-.stk .stk-al{text-align:left}.stk .stk-ac{text-align:center}.stk .stk-ar{text-align:right}
-.stk h3.stk-h{font-size:1.35rem}.stk h4.stk-h{font-size:1.1rem}
-.stk-text{max-width:68ch}
-.stk-text.stk-lg{font-size:1.15rem;line-height:1.55}
-.block-stack.block--align-center .stk-text,.stk .stk-text.stk-ac{margin-left:auto;margin-right:auto}
-.stk .stk-text.stk-ar{margin-left:auto}
-.stk-img{margin-left:0;margin-right:0}
-.stk-img img{width:100%;height:auto;border-radius:12px;display:block}
-.stk-img figcaption{font-size:.9rem;color:var(--soft);margin-top:6px}
-.stk-img .img-link{display:block;text-decoration:none;color:inherit}
-.stk-img.stk-ws{max-width:320px}.stk-img.stk-wm{max-width:520px}
-.block-stack.block--align-center .stk-img,.stk .stk-img.stk-ac{margin-left:auto;margin-right:auto}
-.stk .stk-img.stk-ar{margin-left:auto}
-.stk-btns{display:flex;flex-wrap:wrap;gap:12px}
-.block-stack.block--align-center .stk-btns,.stk .stk-btns.stk-ac{justify-content:center}
-.stk .stk-btns.stk-al{justify-content:flex-start}.stk .stk-btns.stk-ar{justify-content:flex-end}
-.stk-video .v-link{margin-top:0}
-.stk-video .v-poster img{height:auto}
-.stk-space-s{height:12px}.stk-space-m{height:32px}.stk-space-l{height:72px}
-.stk-hr{border:0;border-top:1px solid var(--line);height:0;width:100%}
-.stk-hr.stk-short{width:96px}
-.block-stack.block--align-center .stk-hr.stk-short,.stk .stk-hr.stk-short.stk-ac{margin-left:auto;margin-right:auto}
-.stk .stk-hr.stk-short.stk-ar{margin-left:auto}
-.stk-map .map-img img{width:100%;height:auto;border-radius:12px;display:block}
-.block-stack.block--align-center .stk-form .presence-form,.stk .stk-form.stk-ac .presence-form{margin-left:auto;margin-right:auto;text-align:left}
-@media(max-width:620px){.stk-hide-m{display:none!important}}
 
 .sitesearch{display:flex;align-items:center;gap:6px;border:1px solid var(--line,#e2e4e1);border-radius:999px;padding:5px 12px;background:var(--card,#fff);max-width:200px}
 .sitesearch .ss-ic{color:var(--soft,#5b6572);display:inline-flex}
@@ -696,7 +239,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
-@media (max-width:720px){
+@media (max-width:758px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
 header.site .brand{font-size:1.05rem;line-height:1.2;min-height:44px;display:inline-flex;align-items:center;min-width:0}

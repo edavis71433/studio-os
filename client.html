@@ -837,6 +837,14 @@
   .dfullbar button:hover{border-color:var(--chrome-accent);color:var(--on-chrome)}
   .dfullbar button[aria-pressed="true"]{background:rgba(255,255,255,.14);border-color:var(--chrome-accent)}
   .dfullbar .dfname{font-family:var(--serif);font-size:15px;margin-right:auto}
+  .dfpages{display:contents}
+  @media(max-width:640px){   /* the draft's pages in one row that scrolls sideways, however many there are, so the draft keeps the screen */
+    .dfullbar button{min-height:44px;padding:6px 14px}
+    .dfullbar .dfname{flex:1 1 0}
+    .dfpages{order:3;flex:0 0 calc(100% + 28px);margin:0 -14px;padding:0 14px 2px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+    .dfpages::-webkit-scrollbar{display:none}
+    .dfpages button{flex:none}
+  }
   .dfull iframe{flex:1 1 auto;width:100%;border:0;background:#fff}
   /* ── item 179 part three: one door for messages (Figma page "Client portal —
      parts 2 to 4", part 3): Write, Book a call and Ask for a service at the top of
@@ -4176,10 +4184,11 @@ function apIsImage(title){return /\.(png|jpe?g|webp)$/i.test(String(title||''));
 // Builder item 879: a drawn page arrives with a rule at the top of it that lets two scripts run and nothing
 // else (lib/page_in_one.ts): the site's own, so Menu, the gallery and the slideshow work as they will once it's
 // live, and a few lines that keep its links inside it. Full size it sits in a frame with no way to the portal
-// (no allow-same-origin), so a press on another of the draft's pages asks for that page in a message. A link
-// that leaves the draft does nothing, no form is sent and no visit is counted.
-// the slug a page's path names, as a link in the draft carries it: "%2Fmenu%2F" is menu, "%2F" is Home ('')
-function draftSlugOf(p){return decodeURIComponent(p).replace(/^\/+|\/+$/g,'');}
+// (no allow-same-origin), so a press on another of the draft's pages asks for that page in a message. Builder
+// item 918: Send, a file and a link that leaves the draft say "This works once your site is live." beside them;
+// nothing is sent, and no visit is counted.
+// the page a link in the draft names, and the part of it: "%2Fmenu%2F" is menu, "%2F" is Home (''), "%2Fmenu%2F%23wine" is wine on menu
+function draftPlace(p){const [path,part='']=decodeURIComponent(p).split('#');return [path.replace(/^\/+|\/+$/g,''),part];}
 
 // ── the website draft, drawn page by page (GET /client/approvals/:id/draft) ──
 const DRAFT={aid:'',page:'',pages:[],sections:{},notes:[],notesRead:false,cache:new Map(),seq:0};
@@ -4188,7 +4197,7 @@ async function draftPage(aid,slug){
   if(DRAFT.aid===aid&&DRAFT.cache.has(key))return DRAFT.cache.get(key);
   const r=await api('/client/approvals/'+aid+'/draft?page='+encodeURIComponent(key));
   const d=r.ok&&r.body&&r.body.data;
-  if(!d||typeof d.html!=='string')return null;
+  if(!d||typeof d.html!=='string')return r.status===404?{gone:true}:null;
   if(DRAFT.aid===aid)DRAFT.cache.set(key,d);
   return d;
 }
@@ -4198,7 +4207,7 @@ async function showDraftPage(view,a,slug){
   box.innerHTML='<span class="dwait">Drawing the draft…</span>';
   const d=await draftPage(a.id,slug);
   if(view!==VIEW_SEQ||seq!==DRAFT.seq)return;
-  if(!d){box.innerHTML='<span class="dwait">The draft couldn’t be drawn just now. Please try again in a moment.</span>';return;}
+  if(!d||d.gone){box.innerHTML='<span class="dwait">The draft couldn’t be drawn just now. Please try again in a moment.</span>';return;}
   DRAFT.page=d.page||'';DRAFT.pages=Array.isArray(d.pages)?d.pages:[];DRAFT.sections[DRAFT.page]=Array.isArray(d.sections)?d.sections:[];
   if(!DRAFT.notesRead){DRAFT.notes=Array.isArray(d.notes)?d.notes:[];DRAFT.notesRead=true;}
   // the small picture runs nothing at all (no allow-scripts) and takes no presses; Full screen is the page to use
@@ -4214,31 +4223,32 @@ async function showDraftPage(view,a,slug){
   paintNotePicker();paintDraftNotes();
 }
 // Full screen: the page at its own size in an overlay. A press on a link to another of
-// the draft's pages turns the page here; the frame asks for it in a message.
+// the draft's pages turns the page here; the frame asks for it in a message. An update, or
+// the privacy page at the foot, has no button up here and opens from its link all the same.
 function openDraftFull(a,from){
   const opener=from||document.activeElement;   // Safari doesn't focus a button on a tap: the button is handed in
   let ov=$('dfull');
   if(!ov){ov=document.createElement('div');ov.id='dfull';ov.className='dfull';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');document.body.appendChild(ov);}
   ov.setAttribute('aria-label',(a.title||'Your website draft')+', full screen');
   ov.hidden=false;document.documentElement.style.overflow='hidden';
-  const onTurn=(e)=>{const f=ov.querySelector('iframe'),p=e.data&&e.data.ddsDraftPage;if(f&&e.source===f.contentWindow&&typeof p==='string')go(draftSlugOf(p));};
+  const onTurn=(e)=>{const f=ov.querySelector('iframe'),p=e.data&&e.data.ddsDraftPage;if(f&&e.source===f.contentWindow&&typeof p==='string')paint(...draftPlace(p));};
   window.addEventListener('message',onTurn);
   const close=()=>{window.removeEventListener('message',onTurn);ov.hidden=true;ov.innerHTML='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(opener&&opener.focus&&document.contains(opener))opener.focus();};
   const onKey=(e)=>{if(e.key==='Escape'){e.preventDefault();close();}};
   document.addEventListener('keydown',onKey);
   let seq=0;   // a slow page read must never draw over a page picked after it
-  const go=(slug)=>{if(DRAFT.pages.some(x=>x.slug===slug))paint(slug);};
-  const paint=async(slug)=>{
-    const my=++seq;
+  const paint=async(slug,part)=>{
+    const my=++seq,named=DRAFT.pages.find(p=>p.slug===slug)||(slug&&DRAFT.pages.find(p=>p.slug&&slug.startsWith(p.slug+'/')));
     ov.innerHTML=`<div class="dfullbar"><span class="dfname">${esc(a.title||'Your website draft')}</span>`+
-      (DRAFT.pages.length>1?DRAFT.pages.map(p=>`<button type="button" data-fpage="${esc(p.slug)}" aria-pressed="${p.slug===slug?'true':'false'}">${esc(p.title)}</button>`).join(''):'')+
-      `<button type="button" id="dfullclose">Close</button></div><iframe title="The draft, ${esc((DRAFT.pages.find(p=>p.slug===slug)||{}).title||'Home')}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`;
+      (DRAFT.pages.length>1?`<span class="dfpages">${DRAFT.pages.map(p=>`<button type="button" data-fpage="${esc(p.slug)}" aria-pressed="${p.slug===slug?'true':'false'}">${esc(p.title)}</button>`).join('')}</span>`:'')+
+      `<button type="button" id="dfullclose">Close</button></div><iframe name="${esc(part||'')}" title="The draft, ${esc(named?named.title:slug?'another page':'Home')}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`;
+    const on=ov.querySelector('.dfpages [aria-pressed="true"]');if(on)on.parentNode.scrollLeft=on.offsetLeft-on.parentNode.offsetLeft-16;   // a phone's row of pages scrolls sideways
     $('dfullclose').addEventListener('click',close);
     ov.querySelectorAll('[data-fpage]').forEach(b=>b.addEventListener('click',()=>paint(b.getAttribute('data-fpage'))));
     $('dfullclose').focus();
     const d=await draftPage(a.id,slug);
     const f=ov.querySelector('iframe');if(!f||ov.hidden||my!==seq)return;
-    f.srcdoc=d?d.html:'<p style="font:15px system-ui;padding:24px;color:#6b6478">This page couldn’t be drawn just now.</p>';
+    f.srcdoc=d&&d.html||`<p style="font:15px system-ui;padding:24px;color:#6b6478">${d?'That page isn’t in this draft.':'This page couldn’t be drawn just now.'}</p>`;
   };
   paint(DRAFT.page);
 }

@@ -7425,7 +7425,7 @@ $("devSeg").addEventListener("click", (e) => { const b = e.target.closest("butto
 $("pageWords").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; PV.page = b.dataset.page; syncStageChrome(); loadPreview(); });
 window.addEventListener("message", (e) => {
   if (e.source !== $("previewFrame").contentWindow) return;   // item 190: only the Preview page speaks here
-  if (e.data && e.data.presenceNav) { PV.page = e.data.presenceNav; syncStageChrome(); loadPreview(); }
+  if (e.data && e.data.presenceNav) { PV.page = e.data.presenceNav; syncStageChrome(); loadPreview(e.data.part); }
   if (e.data && e.data.presenceRetry && $("stage").classList.contains("on")) loadPreview();   // the proof's own Try again (experience review #13)
 });
 // Item 100: two writes to a frame a few milliseconds apart could leave it on the first. A
@@ -7503,14 +7503,16 @@ function frameMenu(doc, e) {
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
 function pvWrite(doc) { PV_FRAME.write(doc); }
-async function loadPreview() {
-  const seq = ++PV_SEQ;
+// Builder item 918: a link to a part of a page ("/our-work/#prices") opened that page at its top. The page is written
+// with the part it was opened at ("#prices"), and goes there by itself; a part of the page it is on is a jump down it.
+async function loadPreview(part) {
+  const seq = ++PV_SEQ, here = JSON.stringify([PV.page, part || ""]).replace(/</g, "\\u003c");
   pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
     const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
     let html = await apiHtml(`/preview?${q}`);
     if (seq !== PV_SEQ) return;
-    html = html.replace("</body>", `<script>document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
+    html = html.replace("</body>", () => `<script>var ddsAt=${here};if(ddsAt[1])location.replace("about:srcdoc"+ddsAt[1]);document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split(/[?#]/)[0],t=(/#.+/.exec(h)||[""])[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";if(t&&p===ddsAt[0])location.replace("about:srcdoc"+t);else parent.postMessage({presenceNav:p,part:t},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
   } catch (err) {
     if (seq !== PV_SEQ) return;
