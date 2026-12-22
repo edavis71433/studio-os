@@ -33,7 +33,7 @@ const ok = (n, p) => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}`)
 
 // ── sanitize: bound + scrub every field (never trust model output) ───────────
 {
-  const longAlt = 'a'.repeat(400);
+  const longAlt = 'A long wooden counter with a bell and a lamp '.repeat(10);
   const s = sanitizeSuggestion({ alt: longAlt, tags: [], caption: 'b'.repeat(400) });
   ok('alt is clamped to the max length', !!s && s.alt.length <= SUGGEST_MAX_ALT);
   ok('caption is clamped to the max length', !!s && s.caption.length <= SUGGEST_MAX_CAPTION);

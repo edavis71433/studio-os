@@ -4,8 +4,9 @@
 // (e2e.yml). Health said "The database is backed up every day" whatever had happened, and the
 // nightly run was red six nights in December before anyone looked.
 // The repository is public, so once an hour the job that already keeps the other outside answers
-// (ops/outside_reads.ts) asks GitHub for the last few runs of each, with no key, and keeps what it
-// learned beside them on the platform's one ops row (presence_ops_state.outside_reads.github).
+// (ops/outside_reads.ts) asks GitHub for main's own last few runs of each, with no key, and keeps what
+// it learned beside them on the platform's one ops row (presence_ops_state.outside_reads.github).
+// A run started by hand on main counts like a scheduled one.
 //   - A copy more than COPY_LATE_HOURS old is one alarm for the platform's own people: a row in
 //     Needs you (so on the bell) and one email. The next good copy clears it.
 //   - A red nightly run, and GitHub not answering, show on the Health page only.
@@ -22,8 +23,9 @@ import { runOutsideReads } from './outside_reads.ts';
 const { tellPlatform } = lazyRoutes(() => import('./hosting_watch.ts'));   // builder item 761: loaded when there is something to tell
 
 const RUNS = 'https://api.github.com/repos/edavis71433/studio-os/actions/workflows/';
-export const COPY_RUNS_URL = `${RUNS}database-copy.yml/runs?per_page=5`;
-export const NIGHTLY_RUNS_URL = `${RUNS}e2e.yml/runs?event=schedule&per_page=5`;
+export const COPY_RUNS_URL = `${RUNS}database-copy.yml/runs?branch=main&event=schedule&per_page=5`;
+export const COPY_BY_HAND_URL = `${RUNS}database-copy.yml/runs?branch=main&event=workflow_dispatch&per_page=5`;
+export const NIGHTLY_RUNS_URL = `${RUNS}e2e.yml/runs?branch=main&event=schedule&per_page=5`;
 const HOUR = 3_600_000;
 /** A copy older than this is late. One is made daily, but GitHub starts it when it can: among the first 22, all good,
  *  the longest gap was 35.4 hours. A limit of 36 would soon go off with nothing wrong. */
@@ -56,12 +58,15 @@ const EMPTY: GithubKept = { tried_at: '', copy_read_at: null, copy_at: null, cop
 const time = (v: unknown): number => Date.parse(String(v ?? ''));
 const day = (v: unknown): string | null => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);
 
-/** GitHub's answer as finished runs, newest first; null when it isn't one, or lists none (a workflow that was
- *  renamed or switched off answers with an empty list, which says nothing about the copies). Pure. */
-export function finishedRuns(json: unknown): Run[] | null {
-  const list = json && typeof json === 'object' ? (json as { workflow_runs?: unknown }).workflow_runs : null;
-  if (!Array.isArray(list) || !list.length) return null;
-  const runs = list.filter((r) => r && typeof r === 'object' && r.status === 'completed' && r.conclusion !== 'skipped')
+/** GitHub's answer as main's own finished runs, scheduled or started by hand, newest first; null when it isn't one, or
+ *  lists none (a workflow that was renamed or switched off answers with an empty list, which says nothing about the
+ *  copies). With `noneIsAnswer` an empty list is one: no run was ever started that way. Pure. */
+export function finishedRuns(json: unknown, noneIsAnswer = false): Run[] | null {
+  const all = json && typeof json === 'object' ? (json as { workflow_runs?: unknown }).workflow_runs : null;
+  if (!Array.isArray(all)) return null;
+  const list = all.filter((r) => r && typeof r === 'object' && r.head_branch === 'main' && (r.event === 'schedule' || r.event === 'workflow_dispatch'));
+  if (!list.length && !noneIsAnswer) return null;
+  const runs = list.filter((r) => r.status === 'completed' && r.conclusion !== 'skipped')
     .map((r) => ({ at: String(r.run_started_at || r.created_at || ''), ok: r.conclusion === 'success' })).filter((r) => Number.isFinite(time(r.at)));
   return runs.sort((a, b) => time(b.at) - time(a.at));
 }
@@ -133,15 +138,24 @@ export function githubHealth(k: GithubKept, nowIso: string): GithubHealth {
 }
 
 /** One list of runs, or null when GitHub refused, failed or took over 8 seconds. No key is sent. */
-async function readRuns(url: string): Promise<Run[] | null> {
+async function readRuns(url: string, noneIsAnswer = false): Promise<Run[] | null> {
   try {
     const r = await fetchT(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'health-check' } }, 8000);
     if (!r.ok) { await r.body?.cancel(); return null; }
-    return finishedRuns(await r.json());
+    return finishedRuns(await r.json(), noneIsAnswer);
   } catch { return null; }
 }
 /** The calls out; tests swap them. */
 export const copyDeps = { readRuns, tell: tellPlatform };
+
+/** One workflow's runs, newest first: the scheduled ones, and the ones started by hand too when the scheduled ones
+ *  alone don't say all is well. One read an hour while they do. Null when GitHub didn't answer. */
+async function ownRuns(scheduled: string, byHand: string, allIsWell: (runs: Run[]) => boolean): Promise<Run[] | null> {
+  const runs = await copyDeps.readRuns(scheduled);
+  if (!runs || allIsWell(runs)) return runs;
+  const more = await copyDeps.readRuns(byHand, true);
+  return more && [...runs, ...more].sort((a, b) => time(b.at) - time(a.at));
+}
 
 /** Once an hour, from the outside_reads chore: ask, keep, and email the platform once for each late copy.
  *  Counts only, none of them a word the job's own check reads as a failure. Never throws. */
@@ -151,7 +165,8 @@ export async function runGithubWatch(nowIso = new Date().toISOString(), given?: 
     if (!row) return {};
     const was = row.outside_reads, prev = keptGithub(was);
     if (prev.tried_at && time(nowIso) - time(prev.tried_at) < GITHUB_EVERY_MS) return { skipped_github_not_due: true };
-    const [copies, nightly] = await Promise.all([copyDeps.readRuns(COPY_RUNS_URL), copyDeps.readRuns(NIGHTLY_RUNS_URL)]);
+    const inTime = (runs: Run[]) => copyLate(learn(prev, runs, null, nowIso), nowIso) === false;
+    const [copies, nightly] = await Promise.all([ownRuns(COPY_RUNS_URL, COPY_BY_HAND_URL, inTime), copyDeps.readRuns(NIGHTLY_RUNS_URL)]);
     const next = learn(prev, copies, nightly, nowIso);
     // one email for each alarm, marked before it is sent: one that couldn't be remembered would go again every hour
     const words = next.alarm && !next.emailed ? lateCopyWords(next, nowIso) : null;

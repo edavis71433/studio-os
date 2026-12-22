@@ -32,6 +32,9 @@ export interface HealthMemory {
 const dayMs = (d: string) => Date.parse(String(d).slice(0, 10) + 'T00:00:00Z');
 const nOf = (r: DayRow) => (Number(r.critical) || 0) + (Number(r.warning) || 0);
 const RESOURCES_SHOWN = 5;
+/** Builder item 912: a problem's place as the owner reads it. One kept under a file's id is called by the words after the
+ *  id ("<id>:/ “The front window”"), or by nothing when there are none: an id says nothing to anyone. */
+const placeOf = (resource: unknown): string => String(resource ?? '').replace(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:?/i, '').trim();
 
 /** The newest kept day on or before `ms`, or null. `rows` newest first. */
 function onOrBefore(rows: DayRow[], ms: number): DayRow | null {
@@ -44,7 +47,7 @@ function byType(fps: string[], titles: Map<string, string>): MemoryChange[] {
   for (const fp of fps) {
     const type = typeOfFingerprint(fp);
     if (!type) continue;
-    const res = String(fp).split('|').slice(2).join('|');
+    const res = placeOf(String(fp).split('|').slice(2).join('|'));
     const cur = m.get(type) || { type, title: titleOf(type, titles.get(type)), n: 0, resources: [] };
     cur.n++;
     if (res && cur.resources.length < RESOURCES_SHOWN) cur.resources.push(res);
@@ -70,7 +73,7 @@ export function buildHealthMemory(i: { days: DayRow[] | null; items: CurrentItem
     const cur = issuesBy.get(type) || { type, title: titleOf(type, it.human), severity: sev, heading: headingOf(type), n: 0, resources: [], human: String(it.human || ''), next_action: String(it.next_action || '') };
     cur.n++;
     if (sev === 'critical') cur.severity = 'critical';
-    const res = String(it.resource || '').trim();
+    const res = placeOf(it.resource);
     if (res && cur.resources.length < RESOURCES_SHOWN && !cur.resources.includes(res)) cur.resources.push(res);
     issuesBy.set(type, cur);
   }

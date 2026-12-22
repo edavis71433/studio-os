@@ -53,7 +53,7 @@ function footerLines(brand: EmailBrand, opts: EmailShellOpts): Array<{ html: str
       if (unsub && !address) put(`Sent through ${esc(platformPostalLine())}`, `Sent through ${platformPostalLine()}`);
     }
   } else {
-    const by = brand.name === EMAIL_BRAND_DEFAULT.name ? 'Sent by Studio OS.' : `Sent by ${brand.name}.`;   // item 348: a client has never heard of Studio OS
+    const by = brand.name === EMAIL_BRAND_DEFAULT.name ? 'Sent by Studio OS.' : `Sent by ${brand.name}${/[.!?]$/.test(brand.name) ? '' : '.'}`;   // item 348: a client has never heard of Studio OS
     put(esc(by), by);
     put(esc(platformPostalLine()), platformPostalLine());
   }
@@ -116,6 +116,14 @@ export function emailFacts(rows: Array<[string, string]>, o: { big?: boolean; to
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${bg};border-radius:14px;margin:14px 0"><tr><td style="padding:11px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${tr}</table></td></tr></table>`;
 }
 
+// Builder item 972: a word of 20 letters or more (a link someone pasted, above all) may break anywhere, so no email is
+// wider than the phone it's read on. Only those words: the same rule on the whole body also cut the short ones in the
+// little tables, "Servic" with an "e" under it. The band and the footer have no tables, so there it is on the cell.
+// "&amp;" is one letter to whoever reads it, and a word is only ever taken from its start, so never from inside one.
+const ANYWHERE = 'overflow-wrap:anywhere;word-break:break-word';
+const LONG_WORD = /(<!--[\s\S]*?-->|<(?:[^"'>]|"[^"]*"|'[^']*')*>)|(?<![^\s>])(?:&#?\w+;|&(?!#?\w+;)|[^\s<&]){20,}/g;
+const breakLong = (html: string): string => html.replace(LONG_WORD, (word, tag) => tag ? word : `<span style="${ANYWHERE}">${word}</span>`);
+
 /** Wrap a body HTML fragment in the branded shell. Pure. Idempotent (a body that's
  *  already a full document is returned untouched, so nothing double-wraps). */
 export function brandEmailShell(bodyHtml: string, brand: EmailBrand = EMAIL_BRAND_DEFAULT, opts: EmailShellOpts = {}): string {
@@ -138,9 +146,9 @@ export function brandEmailShell(bodyHtml: string, brand: EmailBrand = EMAIL_BRAN
 <body style="margin:0;padding:0;background:#f4f2ef;-webkit-font-smoothing:antialiased">${preheader}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f2ef"><tr><td align="center" style="padding:28px 14px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 1px 3px rgba(27,21,37,.08)">
-<tr><td bgcolor="${brand.accent}" style="background:${brand.accent};padding:22px 30px ${mark ? '26px' : '22px'}">${logo || `<div style="font-family:${sans};font-weight:600;font-size:19px;color:#ffffff;letter-spacing:-.01em">${name}</div>`}${headline}</td></tr>
-<tr><td style="padding:24px 30px 28px;font-family:${sans};font-size:15px;line-height:1.6;color:#1b1525">${b}</td></tr>
-<tr><td style="padding:16px 30px;border-top:1px solid #eee9e0;font-family:-apple-system,'Segoe UI',sans-serif;font-size:12px;line-height:1.5;color:#938ba3">${emailFooterHtml(brand, opts)}</td></tr>
+<tr><td bgcolor="${brand.accent}" style="background:${brand.accent};padding:22px 30px ${mark ? '26px' : '22px'};${ANYWHERE}">${logo || `<div style="font-family:${sans};font-weight:600;font-size:19px;color:#ffffff;letter-spacing:-.01em">${name}</div>`}${headline}</td></tr>
+<tr><td style="padding:24px 30px 28px;font-family:${sans};font-size:15px;line-height:1.6;color:#1b1525">${breakLong(b)}</td></tr>
+<tr><td style="padding:16px 30px;border-top:1px solid #eee9e0;font-family:-apple-system,'Segoe UI',sans-serif;font-size:12px;line-height:1.5;color:#6b6478;${ANYWHERE}">${emailFooterHtml(brand, opts)}</td></tr>
 </table></td></tr></table></body></html>`;
 }
 

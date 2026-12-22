@@ -291,7 +291,7 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
     const c: HealthCheck[] = [];
     if (i.publish_failed) {
       c.push(check('A recent publish didn’t finish', 'Your latest changes may not be visible to visitors yet.', 'attention', { label: 'Try publishing again', href: '/presence.html#history' }));
-    } else if (i.has_unpublished_changes) {
+    } else if (i.has_unpublished_changes && (i.last_published_at || i.site_status === 'draft_changes')) {   // builder item 914: one never published isn't live yet, said above; it has no changes waiting
       c.push(check('You have unpublished changes', 'You’ve made edits that aren’t live yet — publish when you’re happy with them.', 'attention', { label: 'Review & publish', href: '/presence.html#history' }));
     }
     if (i.scheduled) c.push(check('An update is scheduled', 'Your next update will go live automatically — nothing to do.', 'coming', { label: 'View', href: '/presence.html#history' }));

@@ -105,6 +105,7 @@ globalThis.fetch = async (url, init = {}) => {
 const L = await import('../../supabase/functions/presence/lib/backup_codes.ts');
 const R = await import('../../supabase/functions/presence/routes/backup_codes.ts');
 const F = await import('../../supabase/functions/presence/lib/fresh_code.ts');
+const { alertWhen } = await import('../../supabase/functions/presence/lib/security_alerts.ts');
 const { handleAgency } = await import('../../supabase/functions/presence/agency/routes.ts');
 
 const sha256hex = async (s) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -141,12 +142,14 @@ const sha256hex = async (s) => Array.from(new Uint8Array(await crypto.subtle.dig
   const hashes = await L.hashSet(set.codes, set.salt);
   ok('A17: hashSet hashes a set in order; the result is a valid list', L.isHashList(hashes) && hashes[3] === await L.codeHash(set.codes[3], set.salt));
   ok('A18: setSummary counts the unused rows and the earliest created_at; none → 0 and null', JSON.stringify(L.setSummary([{ used_at: null, created_at: '2026-11-02T00:00:00Z' }, { used_at: '2026-11-03T00:00:00Z', created_at: '2026-11-01T00:00:00Z' }])) === JSON.stringify({ remaining: 1, total: 2, created_at: '2026-11-01T00:00:00Z' }) && JSON.stringify(L.setSummary([])) === JSON.stringify({ remaining: 0, total: 0, created_at: null }));
-  ok('A19: whenText reads as a plain UTC time; garbage is nothing', L.whenText('2026-11-22T14:05:09Z') === 'Sun, 22 Nov 2026 14:05 UTC' && L.whenText('soon') === '');
-  const m1 = L.offEmail('code', { at: '2026-11-22T14:05:09Z', signInUrl: 'https://app.test/portal.html' });
-  ok('A20: the backup-code email says what happened, when, how to sign in, and what to do if it wasn\'t you', m1.subject === 'Two-step sign-in was turned off with a backup code' && /backup code was used/.test(m1.html) && /22 Nov 2026 14:05 UTC/.test(m1.html) && /https:\/\/app\.test\/portal\.html/.test(m1.html) && /Wasn’t you\?/.test(m1.html) && /Change your password/.test(m1.html));
-  const m2 = L.offEmail('studio', { at: '2026-11-22T14:05:09Z', studio: 'Bright <Studio>' });
+  // builder item 972: the time comes in words, on the business's own clock (lib/security_alerts.ts alertWhen); it was in UTC
+  const at = alertWhen('2026-11-22T14:05:09Z', 'America/Los_Angeles');
+  ok('A19: the time is the business’s own, with its zone; garbage is nothing', at === 'Nov 22, 2026, 6:05 AM PST' && alertWhen('soon', '') === '' && !/ on \S/.test(L.offEmail('code', { when: '' }).html.split('.')[0]));
+  const m1 = L.offEmail('code', { when: at, signInUrl: 'https://app.test/portal.html' });
+  ok('A20: the backup-code email says what happened, when, how to sign in, and what to do if it wasn\'t you', m1.subject === 'Two-step sign-in was turned off with a backup code' && /backup code was used/.test(m1.html) && /account on Nov 22, 2026, 6:05 AM PST\./.test(m1.html) && /https:\/\/app\.test\/portal\.html/.test(m1.html) && /Wasn’t you\?/.test(m1.html) && /Change your password/.test(m1.html));
+  const m2 = L.offEmail('studio', { when: at, studio: 'Bright <Studio>' });
   ok('A21: the studio\'s email names the studio (escaped) and says the client asked', m2.subject === 'Bright <Studio> turned off your two-step sign-in' && /Bright &lt;Studio&gt; turned off two-step sign-in/.test(m2.html) && /because you asked them to/.test(m2.html) && /Didn’t ask for this\?/.test(m2.html));
-  ok('A22: without a studio name the studio email still reads', /^Your studio turned off/.test(L.offEmail('studio', { at: 'x' }).subject));
+  ok('A22: without a studio name the studio email still reads', /^Your studio turned off/.test(L.offEmail('studio', { when: '' }).subject));
   ok('A23: the change-log lines', L.offSummary('code', 'a***@x.y') === 'Two-step sign-in was turned off with a backup code (a***@x.y)' && L.offSummary('studio', 'a***@x.y') === 'Turned off two-step sign-in for a***@x.y');
   ok('A24: the fresh-code action is named and has its words (lib/fresh_code.ts)', L.TWO_STEP_OFF_ACTION === 'two_step_off' && F.FRESH_WORDS.two_step_off && /two-step/.test(F.FRESH_WORDS.two_step_off.doing) && /Confirm/.test(F.FRESH_WORDS.two_step_off.go));
   ok('A25: totpFactors lists every authenticator-app factor, verified or not, and nothing else', JSON.stringify(R.totpFactors({ factors: [{ id: 'a', factor_type: 'totp', status: 'verified' }, { id: 'b', factor_type: 'totp', status: 'unverified' }, { id: 'c', factor_type: 'phone', status: 'verified' }] })) === '["a","b"]' && R.totpFactors(null).length === 0);
@@ -341,7 +344,7 @@ F.freshDeps.now = () => freshNow * 1000;
   ok('B47a: builder item 487: the day it went off, and "studio", go on Alex\'s sign-in for the next sign-in to ask', admin.marks.length === 1 && admin.marks[0].id === ALEX && admin.users[ALEX].user_metadata?.two_step_off_by === 'studio');
   ok('B48: Alex\'s backup codes went with the second step', codesTable().filter((x) => x.user_id === ALEX).length === 0);
   const m = mails[0];
-  ok('B49: Alex is emailed under the studio\'s brand that Bright Studio turned it off', mails.length === 1 && m.to === 'alex@bloom.example' && m.subject === 'Bright Studio turned off your two-step sign-in' && /Bright Studio/.test(m.from) && /because you asked them to/.test(m.html) && !/unsubscribe/i.test(m.html));
+  ok('B49: Alex is emailed under the studio\'s brand that Bright Studio turned it off', mails.length === 1 && m.to === 'alex@bloom.example' && m.subject === 'Bright Studio turned off your two-step sign-in' && /Bright Studio/.test(m.from) && /because you asked them to/.test(m.html) && !/unsubscribe/i.test(m.html) && / on [A-Z][a-z]{2} \d{1,2}, \d{4}, \d{1,2}:\d\d [AP]M P[DS]T, because/.test(m.html));   // item 972: the business's own clock
   const ev = events()[0];
   ok('B50: the change log on the client\'s site names the owner as the actor and masks the email', events().length === 1 && ev.site_id === ALEX_SITE && /Turned off two-step sign-in for/.test(ev.summary) && !/alex@bloom\.example/.test(ev.summary) && ev.actor_user_id === OWNER);
   appCodeRecent = false;
