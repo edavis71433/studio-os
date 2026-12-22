@@ -18,7 +18,6 @@ import { injectPreviewBadge, hashPreviewPassword, verifyPreviewPassword, mintPre
 import { rateAllow, clientIp } from '../lib/ratelimit.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { signPreviewToken, verifyPreviewToken, previewLinkSecret, clampTtlSeconds } from '../lib/preview_link.ts';
-import { withOwnFontLinks } from '../lib/own_fonts_store.ts';   // builder item 554
 import { injectFeedbackPanel } from '../lib/section_comments.ts';
 import { readReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { comingSoonSince } from '../lib/coming_soon.ts';
@@ -149,7 +148,8 @@ async function stagedPreviewHtml(siteId: string, snapshotId: string, page: strin
 
   // signed images (private bucket, fresh per request) + inline the hashed stylesheet
   html = signPreviewImages(html!, await previewUrlMap(hit.mediaManifest as any[]));
-  html = await withOwnFontLinks(html!, siteId);   // builder item 554: the site's own fonts, from their private copies
+  // builder item 554: the site's own fonts, from their private copies
+  if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, siteId);
   const cssKey = Object.keys(hit.fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
   if (cssKey) html = html!.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${hit.fileMap[cssKey]}</style>`);   // a function: the developer's CSS goes in as written (review Dec 13, L08 #5)
   html = absoluteLibraryFonts(html!, appUrl());

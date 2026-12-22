@@ -18,7 +18,6 @@ import { snapshotContentUsable } from '../lib/render_types.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { injectPreviewBadge, signPreviewImages } from '../lib/preview_env.ts';
-import { withOwnFontLinks } from '../lib/own_fonts_store.ts';   // builder item 554
 import { withSampleWords } from '../lib/sample_words.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -152,7 +151,8 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
 
   // the contract-permitted wrapper: signed-image substitution + internal link rewrite
   html = signPreviewImages(html!, await previewUrlMap(mediaManifest));
-  html = await withOwnFontLinks(html!, site.id);   // builder item 554: the site's own fonts, from their private copies
+  // builder item 554: the site's own fonts, from their private copies
+  if (html!.includes('url(/fonts/own/')) html = await (await import('../lib/own_fonts_store.ts')).withOwnFontLinks(html!, site.id);
   html = html!.replaceAll('https://preview.invalid', '');
   // inline the hashed stylesheet (a lone HTML response can't fetch deploy assets)
   const cssKey = Object.keys(fileMap).find((k) => k.startsWith('assets/') && k.endsWith('.css'));

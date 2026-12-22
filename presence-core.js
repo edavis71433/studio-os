@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=6"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=7"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -4547,7 +4547,7 @@ let HOWTOS_JS = null;
 function loadHowtos() {
   if (window.DDSHowtos) return Promise.resolve(window.DDSHowtos);
   if (!HOWTOS_JS) HOWTOS_JS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/howtos.js?v=3bc83860";
+    const s = document.createElement("script"); s.src = "/howtos.js?v=2fa47326";
     s.onload = () => window.DDSHowtos ? res(window.DDSHowtos) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -12342,9 +12342,12 @@ window.addEventListener('beforeunload', (e) => {
 function blogPending() { const bs = window.DDSBlogStudio && window.DDSBlogStudio.current && window.DDSBlogStudio.current(); return !!(bs && bs.dirty && bs.dirty()); }
 let IDE = null;
 let IDE_SAVING = null;   // words just typed, on their way to the server; the canvas holds its redraw till they land
+// A page's sections as the canvas and Layers find them. A contents list is drawn as a <nav>, a Divider as a <div>
+// (builder item 747: left out here, it couldn't be picked on the page or in Layers, changed or taken away).
+const DC_SECTIONS = ":scope > section, :scope > nav.block-toc, :scope > div.block-divider";
 function dcBlockSections(main) {
   const out = [];
-  Array.prototype.forEach.call(main.querySelectorAll(":scope > section, :scope > nav.block-toc"), (el2) => {
+  Array.prototype.forEach.call(main.querySelectorAll(DC_SECTIONS), (el2) => {
     const c = eeClassify(el2); if (c && c.kind === "block") out.push({ el: el2, bi: c.bi });
   });
   return out;

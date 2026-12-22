@@ -26,7 +26,6 @@ import { leaveDarkLook } from '../lib/site_looks.ts';
 import { sanitizeBrandKit, deriveBrandTokens } from '../lib/brand_kit.ts';
 import type { BrandKit } from '../lib/brand_kit.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { saveOwnFont, readOwnFonts, fontLink } from '../lib/own_fonts_store.ts';   // builder item 554
 import { FONT_WEIGHTS } from '../lib/own_fonts.ts';
 
 /** Access rule (route logic — the role model is NOT modified): the operator, or
@@ -64,6 +63,7 @@ export async function handleDevFiles(jwt: string, site: SiteRow, principal: Prin
 
 /** Builder item 554: the site's own families as the Styles panel lists them, each file through a link that lasts an hour. */
 async function ownFontLibrary(siteId: string) {
+  const { readOwnFonts, fontLink } = await import('../lib/own_fonts_store.ts');
   const fonts = (await readOwnFonts(siteId)) || [];
   return Promise.all(fonts.map(async (f) => ({
     id: f.id, family: f.family, css: f.css, kind: 'own', own: true, fallback: 'system-ui, sans-serif',
@@ -236,7 +236,7 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
   // builder item 554: the site's own brand font rides this save, for whoever may restyle the site
   if (body && typeof body === 'object' && ('own_font' in body || 'remove_own_font' in body)) {
-    const a = await saveOwnFont(site.id, body);
+    const a = await (await import('../lib/own_fonts_store.ts')).saveOwnFont(site.id, body);
     if (!a.ok) return json({ error: a.error, message: a.message }, a.status, cors);
     await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: 'remove_own_font' in body ? 'Removed a font of the site’s own' : 'Added a font of the site’s own', principal, provenance: 'human', fields: ['own_fonts'] }).catch(() => {});
     return json({ data: { ok: true, own_fonts: a.fonts.map((f) => ({ id: f.id, family: f.family, css: f.css, weights: FONT_WEIGHTS.filter((w) => f.files[w]).map(Number) })), font_library_own: await ownFontLibrary(site.id) } }, 200, cors);
