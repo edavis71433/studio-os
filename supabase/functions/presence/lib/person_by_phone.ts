@@ -62,11 +62,13 @@ export async function byPhone(siteId: string, digits: string): Promise<ByPhone |
   }
   if (failed) return null;
 
-  const list: SharesNumber[] = [
+  const list: SharesNumber[] = [];
+  list.push(
     ...[...all.values()].map((x) => ({ contact: String(x.id), added: String(x.created_at || ''),
       label: `${[String(x.name || x.company || '').trim(), String(x.email || '').trim()].filter(Boolean).join(', ') || 'A record with no name'}${x.deleted_at ? ', in Recently deleted' : ''}` })),
     ...loose.map((e) => ({ email: e, label: e })),
-  ].sort((a, b) => a.label.localeCompare(b.label) || String(a.added || '').localeCompare(String(b.added || '')));
+  );
+  list.sort((a, b) => a.label.localeCompare(b.label) || String(a.added || '').localeCompare(String(b.added || '')));
   if (!list.length) return { phone: digits };
   if (list.length === 1) return 'contact' in list[0] ? { contactId: list[0].contact } : { email: list[0].email };
   return { several: list.map(({ added, ...x }) => (added && list.filter((y) => y.label === x.label).length > 1 ? { ...x, added } : x) as SharesNumber) };

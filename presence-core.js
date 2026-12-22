@@ -4,6 +4,7 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
+//   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
 // The two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
@@ -11,7 +12,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=8","import":"/presence-import.js?v=1"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -10564,123 +10565,8 @@ function openOldAddresses(opts) {
   loadTried();
   if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
-// ── builder item 535 (Nov 30 2026): bring in an old website ──
-// Read the old site's page list (POST /import/old-site/plan), tick what to bring, and it comes in a
-// few at a time (POST /import/old-site/bring): each page a draft page hidden from the menu, with its
-// Google headline and description; each post with its own date, its old address forwarding to it;
-// the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
-// so its next save builds on the new pages instead of writing over them.
-// Item 617 (Dec 2026): nothing starts ticked (a first press brought in all 20 pages), with Tick all
-// for a whole site; the old home page is offered first, as the home page; the box says when a
-// page's parts didn't all fit.
-// Item 878 (Dec 21 2026): an old site with no page list couldn't be brought in at all, though the line
-// said its pages can be added by address. Its home page's links are the list then (from_home), and a
-// page's address can be typed: under the list, or by itself when there is none. What came in says
-// Already in, what didn't can be pressed again, and one press after another is fine.
-document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
-function openSiteImport() {
-  const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
-  const box = el("div", "si"), row = el("div", "si-row");
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "oldsite.com"; inp.setAttribute("aria-label", "The old website’s address");
-  const read = el("button", "pillbtn sm inked", "Read its pages"); read.type = "button"; read.dataset.needs = "edit";
-  row.append(inp, read);
-  const out = el("div", "si-out"); out.setAttribute("role", "status");
-  box.append(row, out); d.body.appendChild(box);
-  setTimeout(() => inp.focus(), 30);
-  let PLAN = null;
-  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  read.addEventListener("click", async () => {
-    const v = inp.value.trim(); if (!v) { inp.focus(); return; }
-    read.disabled = true; read.textContent = "Reading…";
-    try { PLAN = (await api("POST", "/import/old-site/plan", { from: v })).data; paint(); }
-    catch (err) {
-      const b = (err && err.body) || {};
-      if (b.error === "no_sitemap" && b.host) { PLAN = { ...b, items: [] }; paint(); }
-      else { out.innerHTML = ""; out.appendChild(el("p", "hint", nice(err))); }
-    }
-    read.disabled = false; read.textContent = "Read its pages";
-  });
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
-  function paint() {
-    out.innerHTML = "";
-    const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-    const has = !PLAN.from_home ? `has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}`
-      : pages.length || posts.length ? `has no list of its pages. Its home page links to ${n(pages.length, "other page", "other pages")} and ${n(posts.length, "post", "posts")}` : "has no list of its pages, and its home page links to no others";
-    out.appendChild(el("p", "si-sum", PLAN.message || `${PLAN.host} ${has}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
-    const list = el("ul", "si-list"), rows = new Map();   // each row by its address: its tick, and the words beside it
-    const addRow = (it, word, ticked) => {
-      const li = el("li", "si-item"), lab = el("label"), cb = el("input"), k = el("span", "si-k", it.done ? "Already in" : word);
-      cb.type = "checkbox"; cb.value = it.url; cb.checked = !!ticked; cb.disabled = !!it.done;   // item 617: nothing starts ticked
-      lab.append(cb, el("code", null, it.path), k); li.appendChild(lab); list.appendChild(li); rows.set(it.url, { li, cb, k });
-      return rows.get(it.url);
-    };
-    [["home", home, "Home page"], ["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
-      if (!arr.length) return;
-      list.appendChild(el("li", "si-group", head));
-      arr.forEach((it) => addRow(it, kind === "home" ? "Home page" : kind === "page" ? "Page" : "Post"));
-    });
-    const open = () => [...list.querySelectorAll("input:not(:disabled)")];
-    const all = el("button", "linkbtn si-all", "Tick all"); all.type = "button";
-    all.addEventListener("click", () => { const on = !open().every((c) => c.checked); open().forEach((c) => { c.checked = on; }); label(); });
-    // item 878: one page by its address, "/about", "about.html" or the whole address, on this old website only
-    const add = el("div", "si-add"), addLab = el("label", null, "Add a page by its address"), addTo = el("div", "si-row"), addr = el("input"), addGo = el("button", "pillbtn sm", "Add"), said = el("p", "hint");
-    addr.type = "text"; addr.id = "siAddr"; addLab.htmlFor = "siAddr"; addr.placeholder = `${PLAN.host}/about`; addr.inputMode = "url"; addr.autocomplete = "off"; addr.autocapitalize = "off"; addr.spellcheck = false;
-    said.id = "siAddrSaid"; said.setAttribute("role", "status"); addr.setAttribute("aria-describedby", said.id); addGo.type = "button"; addGo.dataset.needs = "edit";
-    addTo.append(addr, addGo); add.append(addLab, addTo, said);
-    out.append(all, list, add);
-    const bare = (h) => String(h || "").toLowerCase().replace(/^www\./, ""), sameKey = (u) => u.pathname.replace(/\/+$/, "").toLowerCase() + u.search;
-    const pageAt = (typed) => {
-      const first = typed.split(/[/?#]/)[0], named = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(first) && !/\.(html?|php|aspx?|cfm|jsp)$/i.test(first), base = PLAN.origin || `https://${PLAN.host}`;
-      try {
-        const u = new URL(/^https?:/i.test(typed) ? typed : named ? `${base.split("//")[0]}//${typed}` : typed, base + "/"); u.hash = "";
-        return /^https?:$/.test(u.protocol) && bare(u.hostname) === bare(PLAN.host) ? u : null;
-      } catch (_) { return null; }
-    };
-    const addPage = () => {
-      const typed = addr.value.trim(), u = typed ? pageAt(typed) : null;
-      if (!u) { said.textContent = typed ? `That isn’t a page of ${PLAN.host}. Type one like ${PLAN.host}/about.` : `Type a page’s address, like ${PLAN.host}/about.`; addr.setAttribute("aria-invalid", "true"); addr.focus(); said.scrollIntoView({ block: "nearest" }); return; }
-      addr.removeAttribute("aria-invalid");
-      let r = [...rows].find(([url]) => sameKey(new URL(url)) === sameKey(u)); r = r && r[1];
-      if (r) { said.textContent = r.cb.disabled ? "That page is already in." : "It’s in the list, and ticked now."; if (!r.cb.disabled) r.cb.checked = true; }
-      else {
-        if (items.length && !list.querySelector(".si-added")) list.appendChild(el("li", "si-group si-added", "Added by address"));
-        const path = u.pathname + u.search, top = path === "/"; r = addRow({ url: u.href, path }, top ? "Home page" : "Page", true); said.textContent = top ? "Added its home page." : `Added ${path}.`;
-      }
-      addr.value = ""; label(); addr.focus(); r.li.scrollIntoView({ block: "nearest" }); go.scrollIntoView({ block: "nearest" });   // the row in its list, then the button that brings it in
-    };
-    addGo.addEventListener("click", addPage);
-    addr.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addPage(); } });
-    const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
-    const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
-    const label = () => { const k = picked().length, free = open(); go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; all.textContent = free.length && free.every((c) => c.checked) ? "Untick all" : "Tick all"; all.hidden = free.length < 2; list.hidden = go.hidden = !rows.size; };
-    list.addEventListener("change", label); label();
-    const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
-    out.append(go, prog);
-    go.addEventListener("click", async () => {
-      const urls = picked(), step = PLAN.batch || 3;
-      const busy = [go, all, addr, addGo, ...open()]; busy.forEach((x) => { x.disabled = true; }); said.textContent = "";
-      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [];
-      for (let i = 0; i < urls.length; i += step) {
-        prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
-        try {
-          const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state === "already") t.already++; else if (x.gone) gone.push(x.path); else t.failed++;
-            const r = rows.get(x.url); if (!r) return;
-            if (x.state === "in" || x.state === "already") { r.done = true; r.k.textContent = "Already in"; } else if (x.gone) r.k.textContent = "No page there";
-            if (r.done || x.gone || x.state === "full") r.cb.checked = false; });
-          t.forwards += res.forwards || 0;
-        } catch (err) { toast(nice(err), true); break; }
-      }
-      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
-      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
-      const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      const some = t.page || t.home || t.post, spots = gone.length > 3 ? `${gone.slice(0, 3).join(", ")} and ${gone.length - 3} more` : gone.join(" or ");
-      prog.textContent = (`${some ? `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.` : ""}${t.already ? ` ${n(t.already, "page was", "pages were")} in already.` : ""}${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${gone.length ? ` There is no page at ${spots}.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`).trim() || "Nothing came in.";
-      busy.forEach((x) => { x.disabled = false; }); rows.forEach((r) => { if (r.done) r.cb.disabled = true; }); label(); prog.scrollIntoView({ block: "nearest" });
-      if (some) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
-    });
-  }
-}
+// ── builder item 535: bring in an old website, from the Pages panel ── the box is presence-import.js, loaded when it's opened
+document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => ddsSiteImport.open()); });
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
 // brings tools, tasks and movers (routes/search_tab.ts); GET/PUT /visibility/follow the searches.
