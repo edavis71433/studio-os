@@ -125,6 +125,21 @@ test.describe('A proposal that is a page (sales item 178)', () => {
 
   // sales item 371 (Dec 21 live check): a second proposal, an extra to work already agreed, landed the client on the
   // first agreement once accepted, and asked again for the deposit already paid
+  // sales item 379: with no email address on file, the thank-you promised one
+  test('with no address for them, the thank-you after an extra proposal promises a link, not an email', async ({ page }) => {
+    await pinClock(page);
+    let withdrawn = false;
+    const done = { ...PAGE_PROPOSAL, status: 'accepted', line_items: [{ label: 'Growth', qty: 1, unit_cents: 390000 }] };
+    await serve(page, () => flow({ extra: true, proposal: done, ask: { email: '', needs_email: true }, ...(withdrawn ? { contract_withdrawn: true } : {}) }), () => ({ status: 200, body: {} }));
+    await page.goto(`/sign.html?t=${TOKEN}`);
+    await expect(page.locator('#step-done')).toContainText('they’ll send you the link to sign it when it’s ready');
+    await expect(page.locator('#main')).not.toContainText('email');
+    withdrawn = true;
+    await page.reload();
+    await expect(page.locator('#step-sign')).toContainText('They’ll send you the link to the new one when it’s ready');
+    await expect(page.locator('#main')).not.toContainText('email');
+  });
+
   test('an extra proposal promises no agreement, and accepting thanks them instead of opening the first one', async ({ page }) => {
     await pinClock(page);
     let accepted = false;

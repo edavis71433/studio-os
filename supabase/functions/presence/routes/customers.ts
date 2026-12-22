@@ -231,7 +231,7 @@ async function customerNextJob(site: SiteRow, clientId: string, links: Link[], w
   // review S9: the plan accepted on their deals, so a customer's own page names it as the deal's does
   const ids = (deals || []).map((d: any) => String(d?.id || '')).filter((x: string) => UUID_RE.test(x));
   const proposals = ids.length ? await svc(`presence_proposals?site_id=eq.${site.id}&deal_id=in.(${ids.join(',')})&status=eq.accepted&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`).then(rows).catch(() => [] as any[]) : [];
-  return nextStep({ customer: { client_id: clientId, website }, project, proposals, care_active: care, today: todayIn(nowIso(), tz || null) });
+  return nextStep({ customer: { client_id: clientId, website }, project, proposals, by_hand: deals !== null && !deals.length, care_active: care, today: todayIn(nowIso(), tz || null) });
 }
 
 // ═══ Create website: the site for THEIR record ════════════════════════════════════

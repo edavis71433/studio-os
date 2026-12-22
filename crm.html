@@ -1667,7 +1667,7 @@ async function writeProposal(btn){
   if(btn)btn.disabled=true;
   const sv=await apiAg('/sales/services').then(r=>(r.ok&&r.body&&Array.isArray(r.body.data))?r.body.data:[]).catch(()=>[]);
   if(btn)btn.disabled=false;
-  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
+  ddsDealPath.startProposal({dealId:d.id,value:d.expected_value_cents,extra:ddsDealPath.workAgreed(DEAL),services:sv,own:true,request:(m,path,b)=>apiAg(path,m,b),toast:(m,bad)=>toast(m,bad?'err':undefined),fallback:()=>openBilling('proposal'),
     editorUrl:(pid,ai)=>'/proposal.html?id='+encodeURIComponent(pid)+'&deal='+encodeURIComponent(d.id)+(ownBusiness()?'&client='+encodeURIComponent(ownBusiness()):'')+(ai?'&ai=1':'')+'&from=crm'});
 }
 // a declined or expired proposal: its next version, in the proposal's own editor, which brings them back here
