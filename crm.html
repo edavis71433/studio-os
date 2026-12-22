@@ -2318,6 +2318,7 @@ function billedGroupsOnDeal(){
 function billedOnDeal(){return billedGroupsOnDeal().reduce((a,g)=>a+g.job,0);}
 // sales item 343: the "+ Invoice" form names money that went back, and a dispute still open, before anything is sent
 function moneyBackWords(){
+  if(DEAL&&DEAL.tax_unclear)return [];   // what's left can't be told, so neither can what a refund adds to it
   const rets=((DEAL&&DEAL.returns)||[]).filter(Boolean),tz=(DEAL&&DEAL.studio_tz)||'America/Los_Angeles';
   const m=(c)=>{const w=Math.floor(c/100),p=c%100;return '$'+String(w).replace(/\B(?=(\d{3})+(?!\d))/g,',')+(p?'.'+String(p).padStart(2,'0'):'');};
   const no=(n)=>{const v=Math.trunc(Number(n));return v>0?' #'+String(v).padStart(4,'0'):'';};

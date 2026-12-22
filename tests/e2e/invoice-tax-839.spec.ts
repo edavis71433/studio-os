@@ -83,7 +83,7 @@ test('the customer record: with no rate set, the form is as it was; a deposit ha
 test('one proposal taxed and one not, and a hand invoice with tax: the form says what can’t be told and asks for the amount', async ({ page }) => {
   const words = 'One accepted proposal has tax and another doesn’t, and invoice #0012 had tax added by hand. We can’t tell which proposal it was for, so type the amount to bill.';
   const prop = (n: number, total: number) => ({ id: `bbbbbbbb-8390-4111-8111-bbbbbbbbbbb${n}`, title: 'P' + n, status: 'accepted', version: 1, total_cents: total, subtotal_cents: 100000, line_items: [], decided_at: '2026-12-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z' });
-  await installApp(page, { api: api({ proposals: [prop(1, 109500), prop(2, 100000)], invoices: [invoice({ status: 'paid', paid_at: '2026-12-11T10:00:00Z', amount_cents: 109500, lines: null })], tax_unclear: words }) as never }); const sent = await writes(page);
+  await installApp(page, { api: api({ proposals: [prop(1, 109500), prop(2, 100000)], invoices: [invoice({ status: 'paid', paid_at: '2026-12-11T10:00:00Z', amount_cents: 109500, refunded_cents: 1000, lines: null })], tax_unclear: words }) as never }); const sent = await writes(page);
   await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
   await expect(page.locator('#tabbody')).toContainText(words); await expect(page.locator('#mpUnbilled')).toHaveCount(0);
   await expect(page.locator('#hlpanel')).toContainText('Check what’s left to bill'); await expect(page.locator('#hlpanel')).not.toContainText('All paid up');
