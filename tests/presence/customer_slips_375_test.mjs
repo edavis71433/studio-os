@@ -33,13 +33,14 @@ const post = (b) => new Request('https://fn.test/x', { method: 'POST', body: JSO
 // ═══ whose invoice it is ═══
 const inv = (n, over) => ({ id: id('9', n), site_id: SITE, title: 'Website', amount_cents: 50000, due_date: '2026-12-01', status: 'open', stripe_url: 'https://pay.example/' + n, first_sent_at: '2026-11-20T00:00:00Z', link_gen: 1, created_at: '2026-11-20T00:00:00Z', deleted_at: null, payment_for: null, ...over });
 reset({
-  presence_contacts: [person(1, { name: 'Ivy Moss', email: 'ivy@harbor.example', client_id: CUST }), person(2, { name: 'New Lead' }), person(3, { name: 'Left', client_id: id('d', 9) })],
-  presence_deals: [deal(1, { title: 'Second site', contact_id: id('c', 1) }), deal(2, { title: 'A first site', contact_id: id('c', 2) }), deal(3, { title: 'Old work', contact_id: id('c', 3) })],
-  presence_invoices: [inv(1, { deal_id: deal(1).id }), inv(2, { deal_id: deal(2).id }), inv(3, { deal_id: deal(3).id })],
+  presence_contacts: [person(1, { name: 'Ivy Moss', email: 'ivy@harbor.example', client_id: CUST }), person(2, { name: 'New Lead' }), person(3, { name: 'Left', client_id: id('d', 9) }), person(4, { name: 'Fin Blue', email: 'fin@finch.example', client_id: OTHER })],
+  presence_deals: [deal(1, { title: 'Second site', contact_id: id('c', 1) }), deal(2, { title: 'A first site', contact_id: id('c', 2) }), deal(3, { title: 'Old work', contact_id: id('c', 3) }), deal(4, { title: 'Next job', contact_id: id('c', 4) })],
+  presence_invoices: [inv(1, { deal_id: deal(1).id }), inv(2, { deal_id: deal(2).id }), inv(3, { deal_id: deal(3).id }), inv(4, { deal_id: deal(4).id })],
 });
 const items = (await S.loadReceivables(site, '2026-11-22')).items;
 const of = (n) => items.find((i) => i.id === id('9', n)) || {};
 ok('an invoice on a customer’s second deal is that customer’s', of(1).client_id === CUST && Object.values(of(1)).includes('Harbor Bakery'), JSON.stringify(of(1)));
+ok('…so is one for a customer nobody has invited yet', of(4).client_id === OTHER && Object.values(of(4)).includes('Blue Finch'), JSON.stringify(of(4)));
 ok('…someone who isn’t a customer yet is still nobody’s', of(2).client_id === null, JSON.stringify(of(2)));
 ok('…nor is someone tied to a customer the studio no longer has', of(3).client_id === null, JSON.stringify(of(3)));
 

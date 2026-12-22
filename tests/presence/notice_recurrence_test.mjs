@@ -122,6 +122,7 @@ const TERMINAL_OK = [
   { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
+  { kind: 'deal_followup', marker: 'oldowner:', why: 'oldowner:<hand-over id> (builder 907) — a hand-over is accepted once; when its old owner can\'t be taken off the customer the studio is told once, and another hand-over has its own id' },
   { kind: 'deal_signed', marker: 'estimate:', why: 'estimate:<deal>:<estimate> — an estimate is approved once; turning THAT estimate into a proposal or an invoice is terminal, and a new estimate mints a new id' },
   // sales item 179: an Extra work estimate to price (one per change request) and its approval (one per estimate)
   { kind: 'deal_followup', marker: 'extrawork:', why: 'extrawork:<approval> — a change request beyond the included rounds is answered once; a new request mints a new id' },
