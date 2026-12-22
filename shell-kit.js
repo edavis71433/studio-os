@@ -236,7 +236,7 @@
   //   failure: it shows "!" and stays up longer; anything else is a success.
   //   action { label, onClick, ms } adds one button ("Undo") and keeps it up 8 s
   //   (or ms). A toast never covers one that holds a button, one that says what went wrong, or a tip
-  //   that's up: it sits just above. An older plain one goes as the next comes (builder item 985).
+  //   that's up: it sits just above. A plain one said a while ago goes as the next comes (builder item 985).
   function isBad(kind) { return kind === 'err' || kind === 'error' || kind === 'bad' || kind === true; }
   function toast(message, kind, action) {
     var bad = isBad(kind);
@@ -252,14 +252,15 @@
       t.appendChild(a); t.classList.add('has-act'); ms = action.ms > 0 ? action.ms : 8000;
     }
     onBody(function () {
-      // two within three seconds were drawn on top of each other: the older success goes, and so does the same words again
+      // an older success goes, and so do the same words again; two said in one breath both stay to be read
       document.querySelectorAll('.dds-toast:not(.has-act)').forEach(function (o) {
-        if (!o.matches('.err') || o.textContent === t.textContent) o.remove();
+        if (o.old || o.textContent === t.textContent) o.remove();
       });
       document.body.appendChild(t);
       liftAbove(t);
-      void t.offsetWidth;   // drawn once where it starts, so it slides in; at once, so one said in the same breath sees it
+      void t.offsetWidth;   // so it slides in
       t.classList.add('show');
+      setTimeout(function () { t.old = !bad; }, 2e3);
       setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); }, ms);
     });
     return t;
