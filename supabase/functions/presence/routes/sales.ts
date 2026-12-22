@@ -2827,9 +2827,11 @@ async function emailRetainerLink(siteId: string, dealId: string, url: string, am
     const brand = await loadEmailBrand(siteId);
     const amount = '$' + (amountCents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
     const per = interval === 'year' ? 'year' : 'month';
+    const escH = (t: string) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+    const work = await clientWorkName(siteId, dealId);   // builder item 972: what it's for, in the client's own name for it (sales item 273), never the deal's title
     const btn = `<a href="${url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Set up your ${amount}/${per} retainer →</a>`;
-    return await sendEmail(String(email), `Your retainer — ${amount} every ${per}`,
-      `<p>${brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string)) + ' has' : 'We have'} set up an ongoing retainer of <strong>${amount} every ${per}</strong>. You authorize it securely through Stripe — you’re always in control, and you can cancel any time.</p><p class="cta">${btn}</p>`,
+    return await sendEmail(String(email), `Your retainer: ${amount} every ${per}`,
+      `<p>${brand.name !== EMAIL_BRAND_DEFAULT.name ? escH(brand.name) + ' has' : 'We have'} set up an ongoing retainer${work ? ` for <strong>${escH(work)}</strong>` : ''}: <strong>${amount} every ${per}</strong>.</p><p>You approve it securely through Stripe, and you can cancel any time.</p><p class="cta">${btn}</p>`,
       brand, { critical: true, asBusiness: true, siteId, keep: 'money' });   // a payment authorization the client is expecting = transactional; their answer lands in the Inbox
   } catch { return false; }
 }
