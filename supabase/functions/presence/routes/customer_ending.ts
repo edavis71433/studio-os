@@ -405,7 +405,10 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
     if (!stripeConfigured()) return refused(cors, 503, 'unavailable', 'Stripe isn’t connected here, so the retainer can’t be cancelled from here.');
     const done: string[] = [], stillCharging: string[] = [], mainCharging: string[] = [];
     for (const r of live) {
-      const deal = one(await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`));
+      const got = await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`).catch(() => null);
+      // sales item 410: a plan that couldn't be read isn't "none running": it charges on, and the step stays open
+      if (!got || !got.ok || !Array.isArray(got.json)) return refused(cors, 502, 'read_failed', `We couldn’t read ${r.title || 'their retainer'} just now, so it hasn’t been cancelled${done.length ? ` (${done.join(' and ')} went through)` : ''}. Try again in a moment.`);
+      const deal = one(got);
       const prior: Partial<RetainerState> & { ends_at?: string | null; change?: unknown } | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
       const main = String(prior?.stripe_subscription_id || '');
       const extras = retainerSubscriptionIds(prior).filter((id) => id !== main);

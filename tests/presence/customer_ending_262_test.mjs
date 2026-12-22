@@ -40,6 +40,7 @@ const db = installFakePostgrest({
 const outside = { mails: [], stripe: [] };
 const PERIOD_END = Math.floor(Date.parse('2027-01-05T00:00:00Z') / 1000);
 let stripeDown = false;
+let dealUnread = '';   // sales item 410: one read of this deal fails in the middle of the press
 const refuseSub = new Set();   // subscriptions Stripe won't change just now (Dec 13 2026 review, L12 #4)
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -56,6 +57,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (u.pathname.startsWith('/v1/payment_links/')) return ok({ id: u.pathname.split('/').pop(), active: false });
     return ok({});
   }
+  if (dealUnread && method === 'GET' && u.pathname.endsWith('/presence_deals') && u.searchParams.get('id') === `eq.${dealUnread}`) return ok({ message: 'boom' }, 500);
   return inner(url, init);
 };
 const C = await import('../../supabase/functions/presence/routes/customers.ts');
@@ -328,6 +330,33 @@ let r0;
   ok('a yearly retainer set to end gets no "renews next week" note; one running still does', retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon, ends_at: soon }, Date.now()) === false && retainerNoteDue({ status: 'active', interval: 'year', current_period_end: soon }, Date.now()) === true);
   const view = retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon, ends_at: soon } }, []);
   ok('the portal’s retainer card: no next charge, and when it ends', view.next_charge === null && view.ends_at === soon && retainerPortalView({ id: 'd', title: 'Care', retainer: { status: 'active', amount_cents: 30000, interval: 'month', current_period_end: soon } }, []).next_charge === soon);
+}
+
+// ═══ 10b. Sales item 410: one read of the deal fails in the middle of the press ═══
+// It said "No retainer is still running", though the monthly charge went on.
+{
+  db.reset(base()); outside.stripe.length = 0;
+  await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST });
+  const ret = () => T().presence_deals.find((d) => d.id === D1).retainer;
+  dealUnread = D1;
+  const r = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
+  dealUnread = '';
+  ok('410: a deal that couldn’t be read is not "No retainer is still running": it names the plan and says try again', r.status === 502 && /couldn’t read Oak care plan/.test(r.body?.message || '') && /hasn’t been cancelled\. Try again/.test(r.body?.message || '') && !/No retainer/.test(JSON.stringify(r.body)), JSON.stringify(r.body).slice(0, 300));
+  ok('410: …nothing was asked of Stripe, and the plan is as it was', outside.stripe.length === 0 && ret().status === 'active' && !ret().ends_at);
+  const list = await route('GET', `/sales/customers/${C1}/ending`);
+  ok('410: …the step isn’t ticked', !stepOf(list, 'retainer').done);
+  const again = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
+  ok('410: pressed again once it can be read: the plan is set to end', again.status === 200 && /Done for Oak care plan/.test(again.body?.data?.said || '') && !!ret().ends_at, JSON.stringify(again.body).slice(0, 300));
+  // two plans, the second unread: the first is done and said so
+  db.reset(base()); outside.stripe.length = 0;
+  const D9 = 'c1c1c1c1-0000-4000-8000-000000000009';
+  T().presence_deals.push({ ...structuredClone(T().presence_deals.find((d) => d.id === D1)), id: D9, title: 'Oak second plan', converted_client_id: C1, updated_at: '2026-10-01T00:00:00Z' });
+  T().presence_deals.at(-1).retainer.stripe_subscription_id = 'sub_oak_2nd';
+  await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST });
+  dealUnread = D9;
+  const two = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
+  dealUnread = '';
+  ok('410: two plans, the second unread: it says which went through and which didn’t, and isn’t ticked', two.status === 502 && /couldn’t read Oak second plan/.test(two.body?.message || '') && /Oak care plan went through/.test(two.body?.message || '') && !!ret().ends_at && !stepOf(await route('GET', `/sales/customers/${C1}/ending`), 'retainer').done, JSON.stringify(two.body).slice(0, 300));
 }
 
 // ═══ 11. A retainer approved twice: a second approval Stripe won't stop stays on the deal (Dec 13 2026 review, L12 #4) ═══
