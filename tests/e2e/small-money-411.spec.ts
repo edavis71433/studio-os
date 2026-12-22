@@ -55,4 +55,10 @@ test.describe('Small money faults (sales 346, 360)', () => {
     await page.goto('/pipeline.html');
     await expect(page.locator('.st', { hasText: 'Won this month' })).toContainText('couldn’t be counted just now');
   });
+
+  test('…and Settings never works out what is left to find from “$0 won” (sales 428)', async ({ page }) => {
+    await installApp(page, { role: 'staff', api: { '/sales/summary': { data: { ...SUMMARY.data, won_month: null } }, '/sales/goal-ai': { data: { goal_cents: 800000, ai_on: false, ai_on_at: null } } } });
+    await page.goto('/settings.html#goal');
+    await expect(page.locator('#goalEx')).toHaveText('We couldn’t count what you won this month just now.');
+  });
 });

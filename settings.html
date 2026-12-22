@@ -2358,7 +2358,7 @@ function goalCentsOf(v) {   // "$8,000" or "8000.50" → cents; empty → null; 
 function paintGoalEx() {
   const el = $('goalEx'); if (!el) return;
   const c = goalCentsOf($('goalAmt').value);
-  if (!GOAL_MONTH || !c) { el.textContent = c ? '' : 'No goal yet, so Home and Pipeline show none.'; return; }
+  if (!GOAL_MONTH || !c) { el.textContent = c ? (GOAL_MONTH === false ? 'We couldn’t count what you won this month just now.' : '') : 'No goal yet, so Home and Pipeline show none.'; return; }
   const won = GOAL_MONTH.won, exp = GOAL_MONTH.expected, left = Math.max(0, c - won - exp);
   el.textContent = `This month so far: ${usd0(won)} won · ${usd0(exp)} still expected · ${usd0(left)} left to find`;
 }
@@ -2388,7 +2388,7 @@ async function loadGoalAi() {
   // sales item 359: the part shows once its read is in, like the other studio parts (only its row in the list showed it)
   const sec = $('goal'); if (sec && hasCap('configure')) sec.hidden = false;
   const sd = s && s.ok && s.body && s.body.data;
-  if (sd) GOAL_MONTH = { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
+  if (sd) GOAL_MONTH = sd.won_month === null ? false : { won: Number(sd.won_month && sd.won_month.value_cents) || 0, expected: Number(sd.expected && sd.expected.value_cents) || 0 };
   if (!r || !r.ok || !r.body || !r.body.data) { $('goalAmt').disabled = true; $('aiWriting').disabled = true; $('sw-aihelp').setAttribute('aria-disabled', 'true'); $('goalEx').textContent = (r && r.body && r.body.message) || 'The goal and AI help couldn’t load just now. Refresh to try again.'; return; }
   if (saves !== GOAL_SAVES) return;
   GOALAI = r.body.data; paintGoalAi();

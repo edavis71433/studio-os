@@ -1185,15 +1185,17 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   // included (lib/documents.ts invoiceLines), and its page and PDF draw them against that. On a
   // part-paid invoice the fee's lines were built against what was left, so they never added up and
   // the page fell back to one line: the "Late fee" line was lost, though the total was right.
-  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&deleted_at=is.null&select=amount_cents,created_at`);
+  const partsRead = await svc(`presence_invoices?payment_for=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.paid&select=amount_cents,created_at,deleted_at`);
   if (!partsRead.ok || !Array.isArray(partsRead.json)) return false;   // tried again by the next run
-  const parts = (partsRead.json as Array<{ amount_cents?: unknown }>).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
+  const partRows = partsRead.json as Array<{ amount_cents?: unknown; created_at?: unknown; deleted_at?: unknown }>;
+  const parts = partRows.filter((p) => !p.deleted_at).reduce((n, p) => n + Math.max(0, Math.round(Number(p.amount_cents) || 0)), 0);
   // Sales item 406: a part payment being saved right now has its own row before the invoice drops by it, and once the fee
   // moves the amount that payment is refused and taken back: counting it wrote lines that add up to too much. The stored
-  // lines say what the whole was; one plain amount has none, so with a payment that new its fee waits for the next run
+  // lines say what the whole was; one plain amount has none, so with a payment that new its fee waits for the next run.
+  // Sales item 428: the same while one is being undone: its row goes before its money is back on the invoice
   const stored = (Array.isArray(inv.lines) ? inv.lines as Array<{ amount_cents?: unknown }> : []).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
   const known = stored >= was && stored <= was + parts;
-  if (!known && (partsRead.json as Array<{ created_at?: unknown }>).some((p) => nowMs - Date.parse(String(p.created_at || '')) < 120_000)) return true;   // true: no reminder this run either, so the fee's email is still the day's one
+  if (!known && partRows.some((p) => nowMs - Date.parse(String(p.deleted_at || p.created_at || '')) < 120_000)) return true;   // true: no reminder this run either, so the fee's email is still the day's one
   const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, known ? stored : was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const { mintPayLink, sameLink } = await import('../lib/pay_link.ts');
