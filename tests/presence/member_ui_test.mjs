@@ -125,6 +125,7 @@ const CONTROLS = [
   ['PUT /sales/stages', 'pipeline.html', `api('/sales/stages','PUT',{note:{stage,text}})`, [['deal-path.js', 'id="snEdit" data-needs="configure"']]],
   // builder item 241: Delete customer is one box (customer-add.js), opened from the profile's More menu and a customer's preview on Customers
   ['POST /sales/customers/:id/delete', 'customer-add.js', `'/sales/customers/' + encodeURIComponent(c.client_id) + '/delete'`, ['id="cd-go" data-needs="delete"']],
+  ['PUT /sales/time/report', 'customer-time.js', `o.req('/sales/time/report', 'PUT', { client_id: o.clientId, show })`, ['<label class="ct-tick" data-needs="configure">']],   // sales item 199
   ['PUT /report/monthly', 'settings.html', `api('/report/monthly', 'PUT', patch)`, ['id="report" aria-labelledby="reportHead" hidden data-needs="configure"']],   // builder list item 58
   ['POST /report/monthly/preview', 'settings.html', `api('/report/monthly/preview', 'POST', {})`, ['id="report" aria-labelledby="reportHead" hidden data-needs="configure"']],
   ['DELETE /broadcasts/lists/:id', 'broadcasts.html', `api('/broadcasts/lists/'+encodeURIComponent(SEL.slice(5)),'DELETE')`, ['id="dropList" data-needs="delete"']],
@@ -281,7 +282,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   ok('css: it beats a page that shows the control itself', /\[data-needs="owner"\]\{display:none!important\}/.test(css));
   ok('css: a note beats the builder\'s [hidden] rule only for someone lacking it', css.includes('html[data-dds-lacks~="configure"] [data-if-lacks="configure"][hidden]{display:block!important}'));
   ok('builder: a note starts hidden, so nobody else ever sees it', SOURCE['presence.html'].includes('n.hidden = true; n.dataset.ifLacks = "configure"'));
-  const SHARED = ['deal-path.js', 'customer-add.js'];   // builder items 102 and 241: drawn into pages that load them (all of which load the shell)
+  const SHARED = ['deal-path.js', 'customer-add.js', 'customer-time.js'];   // builder items 102 and 241: drawn into pages that load them (all of which load the shell)
   ok('Delete customer’s ways in carry the mark too: the profile’s More menu and the preview on Customers', SOURCE['crm.html'].includes("label:'Delete customer…',danger:true,needs:'delete'") && SOURCE['customers.html'].includes('data-pv-del data-needs="delete"'));
   // shell-kit.js is the shell's own (item 101), loaded before every shell page's script: its Website menu
   // (builder item 370) marks the business tabs and Sharing as the website page's own menu does

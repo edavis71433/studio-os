@@ -57,7 +57,7 @@
         + (list.length ? `<ul class="ct-list">${list.map((e) => `<li class="ct-e">${form && form.id === e.id ? formHtml() : `<div class="ct-top"><b>${esc(e.words)}</b><span class="ct-by">${esc(dayWords(e.day))}</span></div>${e.note ? `<p>${esc(e.note)}</p>` : ''}<span class="ct-by">${esc(e.by)}</span>${e.can_change ? `<div class="ct-acts"><button type="button" data-edit="${esc(e.id)}" aria-label="Change ${esc(e.words)} on ${esc(dayWords(e.day))}">Change</button><button type="button" data-del="${esc(e.id)}" aria-label="Remove ${esc(e.words)} on ${esc(dayWords(e.day))}">Remove</button></div>` : ''}`}</li>`).join('')}</ul>` : '')
         + (D.entries.length > SHOWN ? `<button type="button" class="ct-more" data-all aria-expanded="${all}">${all ? 'Show fewer' : 'Show all ' + D.entries.length}</button>` : '')
         + (D.has_report ? (D.show_in_report === null ? '<p class="muted sc-none">Couldn’t read whether their report shows the time.</p>'
-          : `<label class="ct-tick"><input type="checkbox" data-tick${D.show_in_report ? ' checked' : ''}><span>Show the month’s time in their report<span>They see the total only, never your notes.${D.report_on ? '' : ' Their monthly report is off now.'}</span></span></label>`) : ''),
+          : `<label class="ct-tick" data-needs="configure"><input type="checkbox" data-tick${D.show_in_report ? ' checked' : ''}><span>Show the month’s time in their report<span>They see the total only, never your notes.${D.report_on ? '' : ' Their monthly report is off now.'}</span></span></label>`) : ''),
       adding ? '' : '<button type="button" class="sc-link" data-log>Log time</button>');
       wire();
     }
