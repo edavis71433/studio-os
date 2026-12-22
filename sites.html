@@ -273,6 +273,8 @@
   .rowmenu .danger{color:var(--bad)}
   .dbody ul.points{margin:4px 0 0;padding-left:18px;font-size:13.5px;color:var(--soft);line-height:1.5}
   .dbody ul.points li{margin:6px 0}
+  /* longer than a phone's screen: its buttons stay in sight, so it opens at the question, not at its foot */
+  #trashDlg .row2{position:sticky;bottom:-24px;margin:0 -24px -24px;padding:16px 24px 24px;background:var(--card)}
   /* builder item 534: Client is leaving, a last day and the pack, asked in one small dialog */
   .dbody label.lvpack{display:flex;align-items:center;gap:var(--dds-s2,8px);font-weight:500;color:var(--ink);font-size:13.5px;margin-top:var(--dds-s3,12px)}
   .dbody label.lvpack input{width:auto;min-width:18px;min-height:18px}

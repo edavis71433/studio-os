@@ -601,6 +601,8 @@ test.describe('Sites: the trash (item 154)', () => {
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
+    for (const part of [dlg.locator('h3'), dlg.getByRole('button', { name: 'Cancel' }), dlg.getByRole('button', { name: 'Move to trash' })]) await expect(part).toBeInViewport({ ratio: 1 });   // longer than a phone's screen: it opens at the question, with its buttons in sight
+    expect(await dlg.locator('.dbody').evaluate((b) => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3); return !!at && !!at.closest('.row2'); })).toBe(true);   // and no words show through under them
     await expect(dlg.locator('li')).toHaveCount(7);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
     await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash. A retainer, monthly or yearly, is still charged, and the note before a yearly one still goes.');
     await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
