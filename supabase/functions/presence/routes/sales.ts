@@ -68,7 +68,7 @@ import {
 } from '../crm/deal_activity.ts';
 import { composeContactDetail } from '../crm/contact_detail.ts';
 import { normalizeFieldDefs, normalizeFieldValues, applyFieldValues, type CustomFieldDef } from '../crm/custom_fields.ts';
-import { findPossibleDuplicates, phoneKey } from '../crm/dedupe.ts';
+import { findPossibleDuplicates, phoneKey, sameName } from '../crm/dedupe.ts';
 import { normalizeFoundVia } from '../lib/found_via.ts';   // sales review item 69: "How did they find you?"
 import { stageNotes, normalizeStageNotes, withStageNote, isNoteStage, STAGE_NOTE_DEFAULTS } from '../lib/stage_notes.ts';   // item 124: what to do now at each stage
 import { missingInsertColumns } from '../lib/inbound_email.ts';
@@ -1070,12 +1070,15 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     let up = await svc(`presence_contacts?id=eq.${id}&site_id=eq.${site.id}&select=id,name,email,phone,company,notes,updated_at,custom`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
     // sales item 404: the address their customer signs in with stays theirs when it is corrected. A new name with it is somebody else
     const same = (x: unknown, y: unknown) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
-    if (up.ok && rows(up)[0] && 'email' in patch && !same(patch.email, contact.email) && same(nameAfter, contact.name)) await (await import('../lib/customer_invoices.ts')).keepSignInAddress(site.id, { id, email: contact.email }, String(patch.email || ''));
+    // ("Theo" filled out to "Theo Brand" is the same person). One that couldn't be kept is said, with what puts it right
+    const kept = !(up.ok && rows(up)[0] && 'email' in patch && !same(patch.email, contact.email) && (same(nameAfter, contact.name) || sameName(nameAfter, contact.name)))
+      || await (await import('../lib/customer_invoices.ts')).keepSignInAddress(site.id, { id, email: contact.email }, String(patch.email || ''));
+    const note = kept ? {} : { warning: 'old_email_not_kept', message: `Saved, but we couldn’t keep ${contact.email} on their record just now. If they sign in with it, their next job may not show in their portal. Put it back, save, then change it again.` };
     // sales item 211, deploy-order tolerance: before APPLY-0287 the note has no column; it is saved alone, so it says so
     if (!up.ok && 'good_to_know' in patch && missingInsertColumns(up.json, up.text, ['good_to_know']).length) {
       return json({ error: 'fields_unavailable', message: '“Good to know about them” needs a quick database update before it can be saved.' }, 409, cors);
     }
-    if (up.ok && rows(up)[0] && 'good_to_know' in patch) return json({ data: { ...rows(up)[0], good_to_know: patch.good_to_know, ...('found_via' in patch ? { found_via: patch.found_via } : {}) } }, 200, cors);
+    if (up.ok && rows(up)[0] && 'good_to_know' in patch) return json({ data: { ...rows(up)[0], good_to_know: patch.good_to_know, ...('found_via' in patch ? { found_via: patch.found_via } : {}) }, ...note }, 200, cors);
     // item 89, deploy-order tolerance: before APPLY-0166 the new fields can't be saved — the
     // rest of the save still goes through, and the answer says what didn't stick
     let moreLate: string[] = [];
@@ -1098,7 +1101,7 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
       up = await svc(`presence_contacts?id=eq.${id}&site_id=eq.${site.id}&select=id,name,email,phone,company,notes,updated_at,custom`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
     }
     if (up.ok && rows(up)[0] && foundViaLate) return json({ data: rows(up)[0], warning: 'found_via_unavailable', message: 'Saved — “How did they find you?” needs a quick database update before it sticks.' }, 200, cors);
-    if (up.ok && rows(up)[0] && 'found_via' in patch) return json({ data: { ...rows(up)[0], found_via: patch.found_via } }, 200, cors);
+    if (up.ok && rows(up)[0] && 'found_via' in patch) return json({ data: { ...rows(up)[0], found_via: patch.found_via }, ...note }, 200, cors);
     // deploy-order tolerance: before 0097 the `custom` column doesn't exist — a
     // whole detail save (name/phone/notes) must not 502 over it.
     if (!up.ok && touchesCustom) {
@@ -1111,7 +1114,7 @@ export async function handleSalesContact(req: Request, site: SiteRow, principal:
     // sales item 358: a clash the look-up above didn't see (saved at the same moment) says what it is
     if (!up.ok && 'email' in patch && isUniqueViolation(up)) return json({ error: 'email_taken', message: 'Another contact already uses that email.' }, 409, cors);
     if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
-    return json({ data: rows(up)[0] }, 200, cors);
+    return json({ data: rows(up)[0], ...note }, 200, cors);
   }
 
   if (req.method === 'DELETE') {

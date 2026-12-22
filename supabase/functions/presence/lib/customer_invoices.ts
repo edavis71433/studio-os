@@ -79,13 +79,18 @@ async function whoSignsIn(people: any[], of: (p: any) => Set<string> | null | un
 }
 
 /** Sales item 404: a linked person's email was changed (their name wasn't). When the old one is what their customer signs in
- *  with, it stays on their record as another address, or their next job would leave their own portal. Best-effort. */
-export async function keepSignInAddress(siteId: string, person: { id: string; email?: unknown }, now: string): Promise<void> {
-  const was = normEmail(person.email), client = String(list(await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${siteId}&select=client_id&limit=1`).catch(() => null))?.[0]?.client_id || '');
-  if (!client) return;
+ *  with, it stays on their record as another address, or their next job would leave their own portal. False when that couldn't be checked or kept: whoever saved is told. */
+export async function keepSignInAddress(siteId: string, person: { id: string; email?: unknown }, now: string): Promise<boolean> {
+  const was = normEmail(person.email), them = list(await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${siteId}&select=client_id&limit=1`).catch(() => null));
+  if (!them) return !was;
+  const client = String(them[0]?.client_id || '');
+  if (!client) return true;
   await svc(`presence_person_emails?site_id=eq.${siteId}&contact_id=eq.${person.id}&email=eq.${encodeURIComponent(normEmail(now))}`, { method: 'DELETE' }).catch(() => null);   // their own address isn't another one
-  if (!was || !(await signInEmails([client]).catch(() => null))?.get(client)?.has(was)) return;
-  await svc('presence_person_emails?on_conflict=site_id,email', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify({ site_id: siteId, email: was, contact_id: person.id, added_by: 'email changed' }) }).catch(() => null);
+  if (!was) return true;
+  const signs = await signInEmails([client]).catch(() => null);
+  if (!signs) return false;
+  if (!signs.get(client)?.has(was)) return true;
+  return await svc('presence_person_emails?on_conflict=site_id,email', { method: 'POST', headers: { Prefer: 'return=minimal,resolution=ignore-duplicates' }, body: JSON.stringify({ site_id: siteId, email: was, contact_id: person.id, added_by: 'email changed' }) }).then((r) => r.ok, () => false);
 }
 
 /** The emails each customer signs in with; null for one nobody signs in to yet (no email and no person of their own on file,

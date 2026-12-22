@@ -1846,7 +1846,7 @@ function editContact(host){
     const r=await apiP('/sales/contacts/'+cid,'PATCH',body);
     // Every failure names itself — a 409 (two contacts, one address) is the one
     // an operator can act on, so it keeps the server's own wording.
-    if(r.ok){CONTACT_CACHE=null;toast(r.body&&(r.body.warning==='custom_unavailable'||r.body.warning==='found_via_unavailable'||r.body.warning==='fields_unavailable')?((r.body.message)||'Saved.'):'Saved.');loadDetails(host);refreshWho();}
+    if(r.ok){CONTACT_CACHE=null;toast(r.body&&r.body.warning?(r.body.message||'Saved.'):'Saved.');loadDetails(host);refreshWho();}
     else{toast((r.body&&r.body.message)||(r.status?('Couldn’t save — the server answered '+r.status+'.'):'Couldn’t save — we couldn’t reach the server.'),'err');btn.disabled=false;}
   };
   $('ec-erase').onclick=()=>openErase(cid,c.name||c.email||c.phone||'this person',$('ec-erase'));   // builder item 546

@@ -199,6 +199,17 @@ seed({ presence_person_emails: [] }); r = await save(1, { email: 'rosa@new.examp
 ok('404: somebody who doesn’t sign in with it: nothing is kept', r.status === 200 && !others().length, others());
 seed({ presence_person_emails: [] }); r = await save(2, { name: 'Ben', email: 'ben@example.com' });
 ok('404: a new name with the new address is somebody else: the old one isn’t kept on them', r.status === 200 && !others().length, others());
+// the reader's 6: the name filled out in the same save; and a keep that fails is said
+for (const [was, name] of [['Theo', 'Theo Brand'], ['Theo Brand', 'Theo'], ['Théo', 'Theo']]) {
+  seed({ presence_person_emails: [] }); db.tables.presence_contacts[1].name = was; r = await save(2, { name, email: 'theo@home.example', found_via: 'Google' });
+  ok(`404: “${was}” becomes “${name}” in the same save: he is the same person, and his next job stays in his portal`, r.status === 200 && !r.warning && same(others(), [[id('d', 2), 'theo@oak.example']]) && same(await counts(), ['Menu page,Website', ME, true, 2]), [r, others()]);
+}
+for (const [what, t, m] of [['kept', 'presence_person_emails', 'POST'], ['checked', 'clients', 'GET']]) {
+  seed({ presence_person_emails: [] }); db.failMethod.set(t, m); r = await save(2, { email: 'theo@home.example', found_via: 'Google' }); db.failMethod.clear();
+  ok(`404: his old address can’t be ${what}: the save is done, and says what to do about the portal`, r.status === 200 && r.data?.email === 'theo@home.example' && r.warning === 'old_email_not_kept' && /^Saved, but/.test(r.message || '') && r.message.includes('theo@oak.example'), r);
+}
+seed({ presence_person_emails: [] }); db.failMethod.set('presence_person_emails', 'POST'); r = await save(1, { email: 'rosa@new.example' }); db.failMethod.clear();
+ok('404: …and nothing is said for somebody who doesn’t sign in with theirs', r.status === 200 && !r.warning, r);
 
 console.log(`\n════ WHOSE DEAL IS IT (builder 907): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);
