@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, settled } from './helpers/app';
+import { installApp, settled, watchQuiet } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 
@@ -24,6 +24,7 @@ test.describe('a date typed with two digits, or left half typed (builder 992)', 
     const MANAGE = 'https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/book/manage';
     await page.route(`${MANAGE}?**`, (route) => route.fulfill(json(200, { data: { business: 'Marlow Salon', service: 'Haircut', when: 'Tuesday, Dec 8 at 10:00 AM', status: 'confirmed', state: 'open', can_move: true, date: '2026-12-08', today: '2026-12-01', max_days_ahead: 60, duration_min: 60 } })));
     await page.route(`${MANAGE}/slots?**`, (route) => { const d = dayOf(route); asked.push(d); return route.fulfill(json(200, { data: { date: d, slots: d === '2026-12-24' ? ['2026-12-24T09:00'] : [] } })); });
+    await watchQuiet(page);
     await page.goto(`/booking.html?t=${T}`);
     await page.getByRole('button', { name: 'Pick another time' }).click();
     return { box: page.getByLabel('Day'), asked, nine: page.getByRole('button', { name: '9:00 AM' }) };
@@ -35,6 +36,7 @@ test.describe('a date typed with two digits, or left half typed (builder 992)', 
     await page.route(`${BK}/slots?**`, (route) => { const d = dayOf(route); asked.push(d); return route.fulfill(json(200, { data: { slots: d === '2026-12-24' ? ['2026-12-24T09:00'] : [] } })); });
     await page.route(`${SITE}/**`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Book</title></head><body><main id="main"><h1>Book</h1><section class="block wrap block-booking"><h2>Book online</h2><div class="booking-widget" data-book="${BK}"><div class="bk-stage" aria-live="polite"></div></div></section>${bookingScript()}</main></body></html>` }));
     for (const [path, body] of Object.entries(BOOKING_FILES)) await page.route(`${SITE}${path}`, (route) => (path === BOOKING_MONTH_PATH ? route.abort('connectionrefused') : route.fulfill({ status: 200, contentType: 'text/javascript', body })));
+    await watchQuiet(page);
     await page.goto(`${SITE}/contact/`);
     await page.getByRole('button', { name: /Haircut/ }).click();
     return { box: page.locator('.bk-date'), asked, nine: page.locator('.bk-slot', { hasText: '9:00 AM' }) };
