@@ -57,6 +57,8 @@
 const MAX_COLD_START_BYTES = 330_000;
 const MAX_EVERYDAY_BYTES = 5_330_000;
 const LOADED_WHEN_NEEDED = ['lib/broadcast.ts', 'lib/footer_words.ts', 'routes/assets.ts', 'routes/sales.ts', 'commerce/lifecycle.ts', 'lib/documents.ts', 'routes/estimates.ts', 'routes/client_delivery.ts', 'routes/recurring_invoices.ts', 'lib/client_reminders.ts', 'lib/invoice_billing.ts', 'lib/money_returns.ts', 'agency/needs_you.ts'];
+// builder item 776: photo descriptions load when Files opens their screen or reads its health line
+LOADED_WHEN_NEEDED.push('routes/photo_words.ts', 'lib/photo_words.ts', 'lib/photo_look.ts');
 
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };

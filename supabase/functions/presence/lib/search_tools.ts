@@ -79,6 +79,7 @@ export interface SearchFacts {
   followed: number;
   issues: Array<{ type: string; severity: string; n: number }> | null;   // today's health problems
   review: Array<{ title: string; priority: string; fix?: string }> | null;   // the Site Review's findings
+  photos?: number | null;          // builder item 776: photos on the site with no true description; null when it couldn't be counted, or we only watch the site
   phrases?: Array<{ phrase: string; found: boolean }>;   // builder list item 160: what people type to find you, each in a page headline or not
 }
 const RANK: Record<Priority, number> = { critical: 0, high: 1, medium: 2 };
@@ -119,8 +120,9 @@ export function searchTasks(f: SearchFacts): SearchTask[] {
     add(`review:${r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`, /now/i.test(r.priority) ? 'high' : 'medium', false, r.title, String(r.fix || ''), 'review');
   }
   add('listing', 'medium', f.listing, 'Connect your Google listing', f.listing ? '' : 'Your reviews, calls and directions, here.', f.listing ? null : 'connect:listing');
-  const alt = (f.issues || []).find((i) => i.type === 'accessibility.img_alt_missing');
-  if (alt) add('health:accessibility.img_alt_missing', 'medium', false, plural(alt.n, 'Describe one photo for Google', 'Describe {n} photos for Google'), 'Alt text, in Files. Google can’t see pictures.', 'files');
+  // Site health counts only a picture with no words at all: a file's name or "Placeholder" passed (builder item 776)
+  const alt = f.photos ?? (f.issues || []).find((i) => i.type === 'accessibility.img_alt_missing')?.n ?? 0;
+  if (alt) add('health:accessibility.img_alt_missing', 'medium', false, plural(alt, 'Describe one photo for Google', 'Describe {n} photos for Google'), 'Google can’t see pictures. It reads their descriptions.', 'files');
   for (const i of f.issues || []) {
     if (i.severity !== 'warning' || headingOf(i.type) !== 'google' || i.type === 'seo.description_missing' || (i.type === 'seo.noindex' && f.hidden)) continue;
     add(`health:${i.type}`, 'medium', false, TYPE_TITLES[i.type] || 'Something Google will notice', plural(i.n, 'On one page or part.', 'On {n} pages or parts.'), 'health');

@@ -478,14 +478,16 @@ export function canDelete(asset: Asset, inUse: boolean): { ok: boolean; reason?:
 
 // ── DAM-13: asset health — plain findings, no scores ──────────────────────────
 export interface HealthFinding { kind: string; asset_id: string; detail: string }
-export function assetHealth(assets: Asset[], referencedIds: Iterable<string>): HealthFinding[] {
+/** `needWords`: the photos on the site that need a description (routes/photo_words.ts, builder item 776),
+ *  or null when that couldn't be worked out, so nothing is said about it. */
+export function assetHealth(assets: Asset[], referencedIds: Iterable<string>, needWords?: ReadonlySet<string> | null): HealthFinding[] {
   const used = new Set(referencedIds);
   const findings: HealthFinding[] = [];
   const dups = detectDuplicates(assets);
   const dupIds = new Set(dups.flatMap((d) => d.ids.slice(1))); // flag all but the first of each group
   for (const a of assets) {
-    const alt = (a.alt_text || '').trim();
-    if (alt.length < 3) findings.push({ kind: 'missing_alt', asset_id: a.id, detail: 'No description — needed for accessibility and search.' });
+    const missing = needWords === undefined ? (a.alt_text || '').trim().length < 3 : !!needWords?.has(a.id);
+    if (missing) findings.push({ kind: 'missing_alt', asset_id: a.id, detail: 'No description — needed for accessibility and search.' });
     if (!used.has(a.id) && a.asset_status !== 'archived') findings.push({ kind: 'unused', asset_id: a.id, detail: 'Not used on the site yet.' });
     if ((a.bytes || 0) > 3_000_000) findings.push({ kind: 'oversized', asset_id: a.id, detail: 'Large file — could slow the page; a smaller version would help.' });
     if (dupIds.has(a.id)) findings.push({ kind: 'duplicate', asset_id: a.id, detail: 'Looks like a duplicate of another asset.' });

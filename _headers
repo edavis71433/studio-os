@@ -221,6 +221,9 @@
 # client's page (agreement-kit.js); same policy
 /agreement-kit.js
   Cache-Control: no-cache, must-revalidate
+# Descriptions for a site's photos (photo-words.js, builder item 776): Files loads it on the first press
+/photo-words.js
+  Cache-Control: no-cache, must-revalidate
 
 # Canonical extensionless page URLs (generated from sitemap.xml) — the /*.html
 # no-cache rule does not match these, so each gets the same policy explicitly.
