@@ -15,7 +15,7 @@ import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { insertSnapshot } from '../lib/draft_settings.ts';
 import { sendEmail, platformSenderName } from '../commerce/account.ts';
-import { loadEmailBrand } from '../lib/email_brand.ts';
+import { loadEmailBrand, visitorBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
@@ -331,17 +331,12 @@ async function joinList(siteId: string, raw: Record<string, unknown>): Promise<{
   if (await autoReplyVerdict('join', siteId, email) !== 'send') return { ok: true };
   const t = await joinLinkToken(siteId, email, page);
   if (!t) return { ok: false, error: 'write_failed', message: 'That didn’t go through. Please try again in a minute.' };
-  const [brand, replyTo] = await Promise.all([loadEmailBrand(siteId), ownerReplyTo(siteId)]);
-  const business = await businessName(siteId, brand.name);
+  const [brand, replyTo] = await Promise.all([visitorBrand(siteId), ownerReplyTo(siteId)]);
+  const business = brand.name === EMAIL_BRAND_DEFAULT.name ? '' : brand.name;   // builder item 860: never the platform's
   // to a visitor who typed their address on the business's own site: from the business,
   // and an answer reaches the owner (items 72 and 78)
   const went = await sendEmail(email, joinEmailSubject(business), joinEmailHtml({ business, email, link: `${appBase()}/join.html?t=${encodeURIComponent(t)}`, accent: brand.accent }), brand, { critical: true, asBusiness: true, replyTo });
   return went ? { ok: true } : { ok: false, error: 'write_failed', message: 'We couldn’t send your email just now. Please try again later.' };
-}
-/** The business's name as its visitors know it: the business details, else its brand. */
-async function businessName(siteId: string, fallback: string): Promise<string> {
-  const ident = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null);
-  return String(ident?.json?.[0]?.business_name || fallback || '').trim();
 }
 
 // ═══ Item 203 · join.html: "Yes, add me" ═══
@@ -755,7 +750,7 @@ async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: st
   await ensureLeadContact(siteId, sub.email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const [ident, brand] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
-    loadEmailBrand(siteId),
+    visitorBrand(siteId),
   ]);
   const studio = String(ident.json?.[0]?.business_name || '').trim();
   const copy = enquiryAckCopy({ name: sub.name, studio: studio || brand.name, words: auto.auto_ack_message });

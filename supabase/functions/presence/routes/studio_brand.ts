@@ -7,7 +7,7 @@
 // guess, and is cached so a busy sign-in page costs one read an hour.
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
+import { loadEmailBrand, EMAIL_BRAND_DEFAULT, accountNameOf, accountNameFrom } from '../lib/email_brand.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { svc } from '../lib/db.ts';
 
@@ -50,22 +50,7 @@ export async function coverUrlOf(siteId: string, mediaId: string): Promise<strin
   return await studioLogoUrl(siteId, mediaId, PAGE_LOGO_TTL).catch(() => null);
 }
 
-/** The business name on a site's account (clients.name), '' when there is none or the read fails. */
-export async function accountNameOf(siteId: string): Promise<string> {
-  try {
-    if (!/^[0-9a-f-]{36}$/.test(siteId)) return '';
-    const s = await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`);
-    const clientId = s.ok && Array.isArray(s.json) ? String(s.json[0]?.client_id || '') : '';
-    if (!/^[0-9a-f-]{36}$/.test(clientId)) return '';
-    const c = await svc(`clients?id=eq.${clientId}&select=name&limit=1`);
-    return accountNameFrom(c.ok && Array.isArray(c.json) ? c.json[0]?.name : '');
-  } catch { return ''; }
-}
-/** A name fit to show: trimmed, at most 80 characters, never the platform's own. Pure. */
-export function accountNameFrom(raw: unknown): string {
-  const n = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  return n && n !== EMAIL_BRAND_DEFAULT.name ? n : '';
-}
+export { accountNameOf, accountNameFrom };   // builder item 860: moved beside the emails' own brand (lib/email_brand.ts), which uses them too
 
 /** The contact details a studio's own website already shows (its Business details: the
  *  email and phone on presence_identity, the first location's phone when the identity has

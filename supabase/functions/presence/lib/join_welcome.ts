@@ -19,10 +19,9 @@
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { renderSubject, buildEmailHtml, cleanBody, cleanSubject } from './broadcast.ts';
 import { loadUpdateExtras } from './update_media.ts';
-import { loadEmailBrand } from './email_brand.ts';
+import { visitorBrand } from './email_brand.ts';
 import { ownerReplyTo } from './service_bridge.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { svc } from './db.ts';
 
 export const WELCOME_SUBJECT = 'Welcome to {{business_name}}';
 export const WELCOME_BODY = 'Hi {{first_name}},\n\nThanks for joining our list. You’ll hear from us now and then with news, offers and what’s new.\n\nReply to this email any time if you have a question.';
@@ -93,22 +92,15 @@ export async function readWelcome(siteId: string): Promise<WelcomeSetting> {
   return normalizeWelcome(await readReservedJson(siteId, RESERVED_NAMES.joinWelcome));
 }
 
-/** The business as its visitors know it: the business details, else its brand. */
-export async function welcomeBusiness(siteId: string, brandName: string): Promise<string> {
-  const ident = await svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`).catch(() => null);
-  return String((ident && Array.isArray(ident.json) && ident.json[0]?.business_name) || brandName || '').trim();
-}
-
 /** Compose and send the welcome email to `to`, with these words. `test` marks the subject
  *  [Test] and counts nothing. True when it went. */
 export async function sendWelcomeTo(siteId: string, to: string, words: { subject: string; body: string }, opts: { firstName?: string; test?: boolean } = {}): Promise<boolean> {
-  const brand = await loadEmailBrand(siteId);
-  const [business, extras, replyTo] = await Promise.all([
-    welcomeBusiness(siteId, brand.name),
+  const [brand, extras, replyTo] = await Promise.all([
+    visitorBrand(siteId),
     loadUpdateExtras(siteId, words.body).catch(() => ({ bookingUrl: '', images: {} })),
     ownerReplyTo(siteId),
   ]);
-  const mail = welcomeEmail(words, { firstName: opts.firstName, businessName: business, bookingUrl: extras.bookingUrl, images: extras.images, accent: brand.accent });
+  const mail = welcomeEmail(words, { firstName: opts.firstName, businessName: brand.name, bookingUrl: extras.bookingUrl, images: extras.images, accent: brand.accent });
   return await sendEmail(to, (opts.test ? '[Test] ' : '') + mail.subject, mail.html, brand, { asBusiness: true, siteId, replyTo });
 }
 
