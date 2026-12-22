@@ -390,8 +390,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .smore>summary:hover,.smore[open]>summary{background:var(--p-soft);color:var(--p)}
   .smore-b{position:absolute;right:0;top:calc(100% + 4px);z-index:25;display:flex;flex-direction:column;gap:4px;min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow);padding:6px}
   .smore-b .btn{text-align:left;justify-content:flex-start}
-  .ask{display:flex;gap:10px;align-items:flex-start;padding:var(--dds-s2,8px) 0;border-bottom:1px solid var(--line);min-width:0}
-  .ask:last-child{border-bottom:none}
+  .ask:where(li){display:flex;gap:10px;align-items:flex-start;padding:var(--dds-s2,8px) 0;border-bottom:1px solid var(--line);min-width:0}
+  .ask:where(li):last-child{border-bottom:none}
   .akind{background:var(--line);color:var(--soft);flex:0 0 auto;margin-top:1px}
   .ask .amain{flex:1;min-width:0}
   .ask .at{display:block;font-size:14px;overflow-wrap:anywhere}

@@ -44,9 +44,9 @@
   .drow:last-child{border-bottom:0}
   .dic{width:36px;height:36px;border-radius:50%;background:var(--p-soft);color:var(--p);display:grid;place-items:center}
   .dic svg{width:18px;height:18px}
-  .dt{font-weight:600;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+  .dt:where(.list *){font-weight:600;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
   .ds{font-size:13.5px;color:var(--soft);overflow-wrap:anywhere}
-  .dw{font-size:13.5px;color:var(--faint);white-space:nowrap}
+  .dw:where(.list *){font-size:13.5px;color:var(--faint);white-space:nowrap}
   .rbtn{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--dds-line-strong,#d6d4e2);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 18px;min-height:40px;cursor:pointer}
   .rbtn:hover{background:var(--p-soft)}
   .rbtn[disabled]{opacity:.55;cursor:default}
@@ -71,7 +71,7 @@
   @media (max-width:767px){
     .wrap{padding:16px 16px 100px}
     .drow{grid-template-columns:auto minmax(0,1fr) auto;padding:14px 16px;align-items:start}
-    .dw{grid-column:2;grid-row:2;white-space:normal}
+    .dw:where(.list *){grid-column:2;grid-row:2;white-space:normal}
     .rbtn{grid-column:3;grid-row:1;min-height:44px}
     .kchip{min-height:44px;padding:6px 13px;flex:0 0 auto}
     .kchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 16px;padding:2px 16px 6px}   /* one row that slides, as drawn */

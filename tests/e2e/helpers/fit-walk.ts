@@ -106,6 +106,7 @@ export const barMenu = (page: Page): Promise<string[]> => page.evaluate(() => {
   const press = document.getElementById('dds-mbar-menu'), out: string[] = [];
   if (!press || !press.getClientRects().length) return out;
   press.click();
+  if (parseFloat(getComputedStyle(document.getElementById('dds-drawer')!).borderBottomLeftRadius) > 0) out.push('its corners are cut off round');
   for (const place of Array.from(document.querySelectorAll('#dds-drawer .tgrid > a'))) {
     const column = parseFloat(getComputedStyle(place.parentElement!).gridTemplateColumns), wide = place.getBoundingClientRect().width;
     if (Math.abs(wide - column) > 1) out.push(`“${place.textContent}” is ${Math.round(wide)} wide in a column of ${Math.round(column)}`);

@@ -39,10 +39,6 @@
   .invite{display:flex;gap:var(--dds-s2,8px);flex-wrap:wrap}
   .invite input{flex:1 1 180px;min-width:0;font-family:inherit;font-size:14px;padding:0 var(--dds-s3,12px);height:38px;border:1px solid var(--line);border-radius:var(--dds-r,8px);background:var(--card);color:var(--ink)}
   .invite input:focus{outline:none;border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
-  .sel{position:relative;display:inline-flex;align-items:center;height:38px;border:1px solid var(--line);background:var(--card);border-radius:var(--dds-r,8px);color:var(--ink);padding:0 10px;font-size:13.5px;font-weight:500;flex:0 0 auto}
-  .sel:focus-within{border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
-  .sel select{appearance:none;-webkit-appearance:none;font:inherit;font-weight:500;border:none;background:transparent;color:inherit;padding:0 var(--dds-s5,20px) 0 0;cursor:pointer;outline:none}
-  .sel .car{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:12px;height:12px;pointer-events:none;color:var(--soft)}
   .hint{font-size:12.5px;color:var(--faint);margin-top:10px}
   a.rowitem.pick{color:inherit;text-decoration:none}a.rowitem.pick:hover .t{text-decoration:underline}   /* item 136: the client picker */
   button{font-family:inherit;font-size:13.5px;font-weight:500;border-radius:var(--dds-r,8px);border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 var(--dds-s4,16px);height:38px;cursor:pointer;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out);display:inline-flex;align-items:center;gap:var(--dds-s2,8px)}
@@ -58,8 +54,8 @@
   .rowitem .grow{flex:1;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:1px}
   .rowitem .acts{display:flex;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
   /* surface rows: icon tile · title + description · switch · Visible/Hidden */
-  span.tile{width:34px;height:34px;border-radius:var(--dds-r,8px);display:grid;place-items:center;flex:0 0 auto;background:var(--bg);color:var(--soft)}
-  span.tile svg{width:16px;height:16px}   /* never a bare .tile: a place in the phone's Menu is one too, and was 34 wide */
+  .tile:where(span){width:34px;height:34px;border-radius:var(--dds-r,8px);display:grid;place-items:center;flex:0 0 auto;background:var(--bg);color:var(--soft)}
+  .tile:where(span) svg{width:16px;height:16px}   /* never a bare .tile: a place in the phone's Menu is one too, and was 34 wide */
   .tile.p{background:var(--p-soft);color:var(--p)} .tile.good{background:var(--good-soft);color:var(--good)} .tile.info{background:var(--info-soft);color:var(--info)} .tile.warn{background:var(--warn-soft);color:var(--warn)}
   .sw{position:relative;width:40px;height:22px;border-radius:999px;background:var(--line-strong);cursor:pointer;flex:0 0 auto;border:none;padding:0;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out)}
   .sw[aria-checked="true"]{background-color:var(--p)}   /* only the colour: the whole word would fill the finger room as well (builder item 1029) */
