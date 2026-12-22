@@ -175,27 +175,30 @@ export function drawPin(rgba: Uint8Array, w: number, h: number, px: number, py: 
 }
 
 
-/** Where an address is, from OpenStreetMap's address lookup: the first answer, or null. */
-export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | null> {
+/** Where an address is, from OpenStreetMap's address lookup: the first answer, or why there is none. `not_found` only
+ *  when the lookup answered and doesn't know it; turned away is `lookup_403` (its number), no answer `lookup_failed`
+ *  (builder item 749: both were kept as "not found", so the site's note hid the cause and it wasn't asked again for a day). */
+export async function findAddress(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ lat: number; lon: number } | { error: string }> {
   const q = String(address || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-  if (!q) return null;
+  if (!q) return { error: 'not_found' };
   // PR 703 review S4: the location's country, so a street that exists elsewhere isn't pinned there
   const cc = /^[a-z]{2}$/i.test(String(country || '').trim()) ? `&countrycodes=${String(country).trim().toLowerCase()}` : '';
   try {
     const r = await fetcher(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=0${cc}&q=${encodeURIComponent(q)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) { await r.body?.cancel().catch(() => {}); return null; }
+    if (!r.ok) { await r.body?.cancel().catch(() => {}); return { error: `lookup_${r.status}` }; }
     const j = await r.json().catch(() => null);
-    const hit = Array.isArray(j) ? j[0] : null;
+    if (!Array.isArray(j)) return { error: 'lookup_failed' };
+    const hit = j[0];
     const lat = Number(hit?.lat), lon = Number(hit?.lon);
-    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : null;
-  } catch { return null; }
+    return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180 ? { lat, lon } : { error: 'not_found' };
+  } catch { return { error: 'lookup_failed' }; }
 }
 
 /** The map picture for an address: found, its tiles fetched (three at a time, 8 seconds each,
  *  2 MB at most each), put together with the pin, as a PNG. An error in words when it can't be. */
 export async function drawPlaceMap(address: string, fetcher: typeof fetch = fetch, country = ''): Promise<{ png: Uint8Array; lat: number; lon: number } | { error: string }> {
   const at = await findAddress(address, fetcher, country);
-  if (!at) return { error: 'not_found' };
+  if ('error' in at) return at;
   const frame = mapFrame(at.lon, at.lat);
   const got: Array<{ width: number; height: number; rgba: Uint8Array } | null> = new Array(frame.tiles.length).fill(null);
   for (let i = 0; i < frame.tiles.length; i += 3) {
