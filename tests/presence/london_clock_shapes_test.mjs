@@ -28,7 +28,7 @@ const SHAPES = {
   iso: /\b(?!(?:[\w$]+\??\.)*nowIso\b)(?:[\w$]+\??\.)*(?:[\w$]*[a-z]Iso|iso)\)?\.(?:slice|substring)\(0, ?(?:10|7|4)\)/g,   // nowIso is london_clock_test.mjs's
   words: /\.toDateString\(\)|\.toLocale(?:Date|Time)String\((?![^\n]{0,260}?timeZone)|\.toLocaleString\((?![^\n]{0,260}?timeZone)(?=[^\n]{0,200}?(?:month|weekday|day|hour|dateStyle|timeStyle):)|new Intl\.DateTimeFormat\((?![^\n]{0,260}?timeZone)/g,
   now: /(?:\bnow|new Date\((?:now(?:Iso|Ms)?|Date\.now\(\))?\))\.getUTC(?:FullYear|Month|Date|Day)\(\)/g,
-  start: /Math\.(?:floor|trunc)\([^;\n]{1,80}?\/ ?(?:DAY(?:_MS|MS)?|86_?400_?000|864e5)\) ?\* ?(?:DAY|86)|setUTCHours\(0|\}-01T00:00:00/g,
+  start: /Math\.(?:floor|trunc)\((?!utcToWall\()[^;\n]{1,80}?\/ ?(?:DAY(?:_MS|MS)?|86_?400_?000|864e5)\) ?\* ?(?:DAY|86)|setUTCHours\(0|\}-01T00:00:00/g,
   limit: /\brate(?:Allow|Check)\([^\n]{1,120}?, ?86_?400\)/g,
 };
 /** The helpers on one line of a file that read a day off the front of whatever text they are given, by name. One that
@@ -90,7 +90,8 @@ ok('a day cut from a moment that is named one; not from now, which the other tes
 ok('a moment in words with no zone, on the server; not with one, not a number, not on a page', one('(on or after ${new Date(reqd.scheduled_for).toDateString()})', 'words') === 1 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words') === 1 && one("new Date(x).toLocaleString('en-US', { dateStyle: 'medium' })", 'words') === 1
   && one("new Date(x).toLocaleDateString('en-US', { month: 'long', timeZone: tz })", 'words') === 0 && one("(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })", 'words') === 0 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words', { page: true }) === 0);
 ok('this month from the server’s own clock; not from a day already worked out', one('const m = now.getUTCMonth();', 'now') === 1 && one('const y = new Date().getUTCFullYear();', 'now') === 1 && one('const y = wall.getUTCFullYear();', 'now') === 0);
-ok('the start of a day by a sum, or of a month by hand', one('const from = Math.floor(nowMs / DAY_MS) * DAY_MS;', 'start') === 1 && one('d.setUTCHours(0, 0, 0, 0);', 'start') === 1 && one('`scanned_at=gte.${month}-01T00:00:00Z`', 'start') === 1);
+ok('the start of a day by a sum, or of a month by hand', one('const from = Math.floor(nowMs / DAY_MS) * DAY_MS;', 'start') === 1 && one('d.setUTCHours(0, 0, 0, 0);', 'start') === 1 && one('`scanned_at=gte.${month}-01T00:00:00Z`', 'start') === 1
+  && one('wallToUtc(Math.floor(utcToWall(nowMs, tz) / DAY_MS) * DAY_MS, tz)', 'start') === 0);   // on the clock there: the right way
 ok('a day’s limit with no site; not one that names it, nor an hour’s', one('if (!(await rateAllow(`find:${site.id}`, 25, 86_400)))', 'limit') === 1 && one('rateAllow(`find:${site.id}`, 25, 86_400, site.id)', 'limit') === 0 && one('rateAllow(`find:${ip}`, 10, 3600)', 'limit') === 0);
 ok('a comment isn’t code', one('  // it was Math.floor(ms / DAY) * DAY', 'start') === 0 && one('const a = 1;   // not now.getUTCMonth()', 'now') === 0);
 ok('a new one is refused by its line; one on the list isn’t', /x\.ts has 1 of the shape "now" and may have 0: line 2 "const m = now\.getUTCMonth\(\)/.test(shapesWrong({ 'x.ts': 'y;\nconst m = now.getUTCMonth();' }, {})[0] || '') && shapesWrong({ 'x.ts': 'const m = now.getUTCMonth();' }, { now: { 'x.ts': [1, 'platform'] } }).length === 0);
@@ -122,22 +123,33 @@ const KEEP = {
     [P + 'commerce/lifecycle.ts']: [3, 'plain'], [P + 'lib/client_leaving.ts']: [1, 'itself'], [P + 'crm/activity.ts']: [1, 'plain'], [P + 'lib/commercial.ts']: [1, 'key'], [P + 'routes/change_log.ts']: [1, 'itself'],
     [P + 'coach/calendar.ts']: [1, 'another'], [P + 'coach/rules.ts']: [1, 'another'], [P + 'lib/health_memory.ts']: [2, 'another'], [P + 'lib/person_copy.ts']: [1, 'another'], [P + 'lib/website_timeline.ts']: [1, 'another'],
   },
-  words: { [P + 'lib/zoned_time.ts']: [1, 'itself'], [P + 'routes/foundations.ts']: [1, 'theirs'], [P + 'routes/commercial.ts']: [1, 'unseen'], [P + 'routes/schedule.ts']: [1, 'unseen'], [P + 'routes/admin.ts']: [1, 'operator'], 'supabase/functions/_shared/tools/pdf.ts': [1, 'another'] },
+  words: { [P + 'lib/zoned_time.ts']: [1, 'itself'], [P + 'routes/foundations.ts']: [1, 'theirs'], [P + 'routes/commercial.ts']: [1, 'unseen'], [P + 'routes/admin.ts']: [1, 'operator'], 'supabase/functions/_shared/tools/pdf.ts': [1, 'another'] },
   now: {
     [P + 'commerce/charge_returns.ts']: [1, 'itself'], [P + 'agency/usage.ts']: [2, 'itself'], [P + 'commerce/capacity.ts']: [2, 'platform'], [P + 'agency/site_numbers.ts']: [2, 'visits'], [P + 'lib/visit_drop.ts']: [2, 'visits'],
     [P + 'lib/gsc.ts']: [4, 'theirs'], [P + 'ops/retention.ts']: [2, 'platform'], [P + 'writer/guard.ts']: [1, 'year'], [P + 'lib/coming_soon.ts']: [1, 'year'],
   },
   start: {
     [P + 'lib/busy_calendar.ts']: [2, 'plain'], [P + 'analytics/compose.ts']: [1, 'itself'], [P + 'routes/analytics.ts']: [1, 'theirs'], [P + 'lib/auto_reply.ts']: [1, 'platform'],
-    [P + 'lib/usage_meters.ts']: [1, 'platform'], 'supabase/functions/_shared/tools/guard.ts': [1, 'platform'], 'supabase/functions/clever-api/index.ts': [1, 'platform'], [P + 'routes/rank_grid.ts']: [1, 'another'],
+    [P + 'lib/usage_meters.ts']: [1, 'platform'], 'supabase/functions/_shared/tools/guard.ts': [1, 'platform'], 'supabase/functions/clever-api/index.ts': [1, 'platform'],
   },
   limit: {
     [P + 'ops/scheduler.ts']: [1, 'quiet'], [P + 'routes/visibility.ts']: [1, 'quiet'], [P + 'routes/assets.ts']: [1, 'quiet'], [P + 'routes/proposal_answers.ts']: [1, 'quiet'], [P + 'routes/reviews.ts']: [2, 'quiet'],
-    [P + 'routes/project_survey.ts']: [1, 'quiet'], [P + 'routes/rank_grid.ts']: [1, 'another'],
+    [P + 'routes/project_survey.ts']: [1, 'quiet'],
   },
 };
 
-const COMING = [P + 'routes/schedule.ts'];   // claude/after-537-dec-22 moves commercial.ts's line into it
+// Lines that branches still waiting on Dec 22 2026 bring with them. When one is in, move its count up into the list.
+const COMING = {
+  words: { [P + 'routes/schedule.ts']: [1, 'unseen'] },        // claude/after-537-dec-22 moves commercial.ts's line into it
+  now: { [P + 'ops/retention.ts']: [2, 'platform'] },          // claude/server-leftovers-dec-22: a clean-up by whole months
+  front: { [P + 'lib/next_step.ts']: [1, 'yesno'],             // claude/next-step-truths-dec-22: a later part is asked for so many days after it was made
+    [P + 'lib/person_copy.ts']: [3, 'another'] },              // claude/people-and-prospects-dec-21: a prospect's dates, right once claude/small-faults-868 is in too
+};
+const ALLOWED = Object.fromEntries(Object.entries(KEEP).map(([shape, l]) => {
+  const all = { ...l };
+  for (const [name, [n, why]] of Object.entries(COMING[shape] || {})) all[name] = [(l[name]?.[0] || 0) + n, why];
+  return [shape, all];
+}));
 
 const files = {};
 const root = new URL('../../', import.meta.url);
@@ -147,9 +159,9 @@ const server = Object.keys(files).length;
 for (const e of Deno.readDirSync(root)) if (e.isFile && /\.(?:html|js)$/.test(e.name)) files[e.name] = Deno.readTextFileSync(new URL(e.name, root));
 ok('the server’s files and the pages are here to read', server > 300 && Object.keys(files).length - server > 60, `${server} and ${Object.keys(files).length - server}`);
 const listed = Object.entries(KEEP).flatMap(([shape, l]) => Object.entries(l).map(([name, [n, why]]) => ({ shape, name, n, why })));
-const odd = listed.find((x) => !(x.n > 0 && WHY[x.why] && (files[x.name] !== undefined || COMING.includes(x.name))));
+const odd = listed.find((x) => !(x.n > 0 && WHY[x.why] && files[x.name] !== undefined));
 ok('every line on the list has a file and one of the reasons above', !odd, JSON.stringify(odd));
-const wrong = shapesWrong(files, KEEP);
+const wrong = shapesWrong(files, ALLOWED);
 for (const w of wrong) ok(w, false);
 ok('no file cuts more days on London’s clock in these ways than it has a reason for', wrong.length === 0, `${wrong.length} files`);
 

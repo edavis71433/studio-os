@@ -56,5 +56,19 @@ ok('this computer is in Burbank', new Date(DEC21).getHours() === 16 && new Date(
   ok('the deal: a retainer paid up to 5 PM on Jan 10 ends on January 10, as the customer’s own page says', ends('2027-01-11T01:00:00Z') === 'January 10', ends('2027-01-11T01:00:00Z'));
 }
 
+// ═══ 5 · The editor: whether the announcement bar is on, in “On every page” (builder item 994) ═══
+{
+  const S = { settings: { announcement_text: 'Closed Friday' }, location: { timezone: 'America/Los_Angeles' } };
+  const { siteToday } = liftFrom('presence-core.js', ['siteTz', 'siteToday'], { scope: { S } });
+  const { pcEveryState } = liftFrom('presence-edit.js', ['pcEveryState'], { scope: { S, siteToday, pbNow: () => false } });
+  const on = (now, day, zone) => { S.location = zone ? { timezone: zone } : null; S.settings.announcement_expires_at = day && `${day}T23:59:59+00:00`; return at(now, () => pcEveryState().annOn); };
+  const LA = 'America/Los_Angeles';
+  ok('the editor: at 4:30 PM on its last day, Dec 31, the bar is still on, as it is on the website', on(DEC31, '2026-12-31', LA) === true);
+  ok('the editor: …until midnight there, not a minute longer', on('2027-01-01T07:59:00Z', '2026-12-31', LA) === true && on('2027-01-01T08:01:00Z', '2026-12-31', LA) === false);
+  ok('the editor: a business in New York reads its own midnight on a computer in Burbank', on('2027-01-01T04:30:00Z', '2026-12-31', 'America/New_York') === true && on('2027-01-01T05:30:00Z', '2026-12-31', 'America/New_York') === false);
+  ok('the editor: the night the clocks go back has its hour more', on('2026-11-02T07:30:00Z', '2026-11-01', LA) === true && on('2026-11-02T08:30:00Z', '2026-11-01', LA) === false);
+  ok('the editor: no last day is on for good, and a day gone by is off', on(DEC31, null, LA) === true && on(DEC31, '2026-12-30', LA) === false);
+}
+
 console.log(`\n════ DATES ON THE PAGES (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);

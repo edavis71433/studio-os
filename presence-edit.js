@@ -5796,8 +5796,8 @@ const pcDone = (close) => { const f = el("div", "pg-foot"); const d = el("button
 // choices are right here. What each one is stays where it was built.
 function pcEveryState() {
   const st = S.settings || {}, pop = st.popup && typeof st.popup === "object" ? st.popup : null;
-  const until = st.announcement_expires_at ? new Date(st.announcement_expires_at) : null;
-  const annOn = !!String(st.announcement_text || "").trim() && !(until && until < new Date());
+  const until = String(st.announcement_expires_at || "").slice(0, 10);   // builder item 994: its last day is a whole day where the business is, as on the website
+  const annOn = !!String(st.announcement_text || "").trim() && !(until && until < siteToday());
   const pb = pbNow();
   const tags = !!(st.google_tag_id || st.meta_pixel_id);
   return { annOn, ann: String(st.announcement_text || "").trim(), popOn: !!(pop && pop.on === true && String(pop.heading || "").trim()), pb, tags };   // the pop-up shows only switched on and with a heading (lib/popup.ts)

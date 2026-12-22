@@ -330,6 +330,8 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   d = await proof('2027-01-01T07:59:59Z', LA);
   ok('H · …a deadline that is January in London is Dec 31 there', d.line === 'Answer in Stripe by Dec 31, 11:59 PM.', d);
   ok('H · …and it says the hour in New York', (await proof('2026-12-30T23:59:59Z', NY)).line === 'Answer in Stripe by Dec 30, 6:59 PM.');
+  d = await proof('2026-12-30T23:59:59Z', 'US/Pacific-Gone').catch((e) => String(e));   // builder item 994
+  ok('H · a saved time zone that no longer exists doesn’t keep the proof from being downloaded: it says Pacific time’s hour', d.status === 200 && d.line === 'Answer in Stripe by Dec 30, 3:59 PM.', d);
   d = await proof('2026-12-30T23:59:59Z', LA, true);
   ok('H · its clock can’t be read: nothing is downloaded, and it says to try again, never a guessed hour', d.status === 502 && d.line === '', d);
 }
