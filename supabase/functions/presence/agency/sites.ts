@@ -55,7 +55,7 @@ import type { MediaManifestEntry } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { snapshotContentUsable } from '../lib/render_types.ts';
 import type { Snapshot } from '../lib/render_types.ts';
-import { computeDraftHash } from '../lib/draft_hash.ts';
+import { computeDrawnHash } from '../lib/draft_hash.ts';
 import { previewCache, previewCacheKey } from '../lib/preview_cache.ts';
 import { previewUrlMap } from '../lib/media.ts';
 import { withSampleWords } from '../lib/sample_words.ts';
@@ -556,7 +556,7 @@ export async function renderThumb(site: SiteRow, linkS = 600): Promise<{ html: s
     blockers = v.blockers.length; warnings = v.warnings.length;
     snapshot = withSampleWords(d.snapshot); mediaManifest = d.mediaManifest;
   }
-  const key = previewCacheKey(site.id, 'draft', await computeDraftHash(snapshot));
+  const key = previewCacheKey(site.id, 'draft', await computeDrawnHash(snapshot));
   const hit = previewCache.get(key);
   const fileMap = hit ? hit.fileMap : await renderForBuilder(snapshot);
   if (!hit) previewCache.set(key, { fileMap, mediaManifest, blockers, warnings });

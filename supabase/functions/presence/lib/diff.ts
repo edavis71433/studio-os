@@ -9,6 +9,7 @@ import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
+import { placeMapShown } from './place_map_core.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
@@ -259,6 +260,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
     swap(a.icon, b.icon, 'Your own browser-tab icon goes on your site.', 'Your browser-tab icon is changed.', 'Your site goes back to its usual browser-tab icon.');
     swap(a.cover, b.cover, 'The photo at the top of your home page is changed.', 'The photo at the top of your home page is changed.', 'The photo you picked for the top of your home page comes off.');
     swap(a.og_image, b.og_image, 'The picture shown when your site is shared is changed.', 'The picture shown when your site is shared is changed.', 'The picture you picked for when your site is shared comes off.');
+    swap(placeMapShown(a), placeMapShown(b), 'Your site gets a map of your address.', 'The map of your address is drawn again.', 'The map of your address comes off your site.');   // builder item 749: the server draws it, so nobody saved it
     for (const [k, who] of [['google', 'Google'], ['bing', 'Bing']] as const) say((a.verification?.[k] || '') !== (b.verification?.[k] || ''), b.verification?.[k] ? `Your verification code for ${who} goes on your site.` : `Your verification code for ${who} comes off your site.`);
   }
 
