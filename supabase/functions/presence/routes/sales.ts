@@ -54,7 +54,7 @@ import {
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
   summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
-  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, normalizeRecurring,
+  splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
 import {
@@ -2127,18 +2127,18 @@ export async function handleSalesServices(req: Request, site: SiteRow, principal
  *  accepted at $3,450 got an agreement for $3,000 and a $1,500 deposit. The newest proposal
  *  the client has seen (accepted first, else sent; never a draft or a revised-away one) wins;
  *  with none, the deal's value as before. `differs` says the two disagree, for the warning. */
-export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring']; failed?: true }> {
+export async function dealPriceCents(siteId: string, deal: { id?: unknown; expected_value_cents?: unknown } | null, agreement?: { created_at?: unknown } | null): Promise<{ cents: number; from: 'proposal' | 'deal'; proposal_cents: number | null; differs: boolean; plan?: ProposalMeta['recurring']; failed?: true }> {
   const typed = Math.max(0, Math.trunc(Number(deal?.expected_value_cents)) || 0);
   if (!deal?.id || !UUID_RE.test(String(deal.id))) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   // sales item 329: with the plan a page's starting package is paid by, so an agreement sent while a proposal priced
   // only by the month is out says the plan and asks no deposit of the deal's typed value
   // PR 712 review M1: a read that fails is a failed price, never "no proposal": the typed value would have printed as the
   // fee and asked a deposit of half of it on a plan priced only by the month
-  const pq = await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=status,line_items,page_price:page->price&order=created_at.desc&limit=20`).catch(() => null);
+  const pq = await svc(`presence_proposals?deal_id=eq.${deal.id}&site_id=eq.${siteId}&status=in.(accepted,sent)&deleted_at=is.null&select=id,status,line_items,created_at,page_price:page->price&order=created_at.desc&limit=20`).catch(() => null);
   if (!pq || !pq.ok || !Array.isArray(pq.json)) return { cents: typed, from: 'deal', proposal_cents: null, differs: false, failed: true };
-  const list = rows(pq)
-    .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by).map((x: any) => ({ ...x, line_items: linesWithPlan(x) }));
-  const p = list.find((x: any) => x.status === 'accepted') || list.find((x: any) => x.status === 'sent');
+  const all = rows(pq).map((x: any) => ({ ...x, line_items: linesWithPlan(x) })), list = all.filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  // sales item 371: for one agreement, never the price of a proposal drafted after it
+  const p = proposalForAgreement(all, agreement) || list.find((x: any) => x.status === 'accepted') || list.find((x: any) => x.status === 'sent');
   if (!p) return { cents: typed, from: 'deal', proposal_cents: null, differs: false };
   const total = Math.min(1_000_000_00, proposalTotals(p.line_items).total_cents);
   // sales item 331: a proposal whose price is only a plan (each month or year) has no project fee or deposit; the
@@ -3355,10 +3355,11 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
 /** Sales item 106: the payment parts of the proposal an agreement goes with, when it is
  *  paid in parts: the accepted one, else (unless `acceptedOnly`) the newest one sent or
  *  drafted, since the proposal and the agreement often go out together on one link. */
-export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false): Promise<{ parts: SchedulePart[]; total_cents: number; since?: string; id?: string } | null> {
-  const list = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`))
-    .filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
-  const p = list.find((x: any) => x.status === 'accepted') || (acceptedOnly ? null : (list.find((x: any) => x.status === 'sent') || list.find((x: any) => x.status === 'draft')));
+export async function proposalSchedule(siteId: string, dealId: string, acceptedOnly = false, agreement?: { created_at?: unknown } | null): Promise<{ parts: SchedulePart[]; total_cents: number; since?: string; id?: string } | null> {
+  const all = rows(await svc(`presence_proposals?deal_id=eq.${dealId}&site_id=eq.${siteId}&status=in.(accepted,sent,draft)&deleted_at=is.null&select=id,status,line_items,created_at&order=created_at.desc&limit=20`));
+  const list = all.filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
+  // sales item 371: for one agreement, never the parts of a proposal drafted after it
+  const p = proposalForAgreement(all, agreement) || list.find((x: any) => x.status === 'accepted') || (acceptedOnly ? null : (list.find((x: any) => x.status === 'sent') || list.find((x: any) => x.status === 'draft')));
   if (!p) return null;
   const sch = normalizeSchedule(splitLineItems(p.line_items).meta.schedule ?? null);
   if (!sch.ok || !sch.parts) return null;
@@ -3376,14 +3377,14 @@ export async function depositPlanFor(site: SiteRow, contract: any, allowFresh = 
   // Sales item 106: the proposal this agreement goes with is paid in parts. A first part
   // "when you sign" is the deposit; a schedule without one has no deposit (signing makes
   // every part), whatever the agreement's words say
-  const plan = await proposalSchedule(site.id, dealId).catch(() => null);
+  const plan = await proposalSchedule(site.id, dealId, false, contract).catch(() => null);
   const first = plan ? signingPart(plan.parts, plan.total_cents) : null;
   if (plan && !first) return { mint: false };
   if (!first && !/deposit/i.test(String(contract.body || ''))) return { mint: false };   // the document made no deposit promise
   const deal = await loadDeal(site.id, dealId);
   if (!deal) return { mint: false };
   // sales item 144: the deposit is half of what the agreement printed, the proposal's total when there is one
-  const price = first ? null : await dealPriceCents(site.id, deal).catch(() => null);
+  const price = first ? null : await dealPriceCents(site.id, deal, contract).catch(() => null);
   if (!first && (!price || price.failed)) return { mint: false, unread: true };   // PR 712 review M1: no deposit from a guessed price
   const deposit_cents = first ? first.amount_cents : depositSplit(price?.cents ?? deal.expected_value_cents).deposit_cents;
   // sales items 329, 370: a plan by the month or year with no one-time fee has no deposit, and the deal's value isn't
@@ -3683,7 +3684,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // Sales item 106: paid in parts — signing makes the later parts as invoices, each with its due
   // date (a "days after you sign" part counts from today). They wait on the Billing tab for the
   // studio's Send, like any open invoice. At most once: a deal that already has them is left.
-  await mintLaterParts(tok.site_id, dealId, signedAt.slice(0, 10)).catch(() => {});
+  await mintLaterParts(tok.site_id, dealId, signedAt.slice(0, 10), c).catch(() => {});
 
   // The delivery checklist's step 1 is a FACT the system just established, so it
   // ticks itself rather than waiting for the studio to remember. A no-op when
@@ -3810,8 +3811,8 @@ async function signedPdfUrl(siteId: string, contract: any): Promise<string | nul
 /** Sales item 106: the parts of a paid-in-parts proposal after the first become invoices once
  *  the agreement is signed. Idempotent: any invoice already titled "Part 2 of …" (or later)
  *  on the deal means they were made. Best-effort; the signature never waits on it. */
-export async function mintLaterParts(siteId: string, dealId: string, signedYmd: string): Promise<number> {
-  const plan = await proposalSchedule(siteId, dealId, true);
+export async function mintLaterParts(siteId: string, dealId: string, signedYmd: string, agreement?: { created_at?: unknown } | null): Promise<number> {
+  const plan = await proposalSchedule(siteId, dealId, true, agreement);
   if (!plan) return 0;
   const got = await svc(`presence_invoices?deal_id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=title,purpose,amount_cents,status,created_at&limit=100`);
   if (!got.ok) { await planNotMade(siteId, dealId, String(plan.since || ''), 'the deal’s invoices couldn’t be read just then'); return 0; }   // sales item 349: a failed read is said, never "made already"

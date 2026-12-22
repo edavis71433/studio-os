@@ -8,6 +8,7 @@ import { pinClock } from './clock.mjs';
 pinClock();
 Deno.env.set('APPROVAL_SECRET', 'sign-secret-for-tests-0123456789abcdef');
 Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_371');   // read as the module loads; nothing here calls Stripe
 const db = installFakePostgrest({});
 const outside = []; const inner = globalThis.fetch;
 globalThis.fetch = async (u, i = {}) => { const url = String(u); if (url.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200 }); if (!url.includes('/rest/v1/') && !url.includes('/auth/v1/')) { outside.push(url); return new Response('{}', { status: 200 }); } return inner(u, i); };
@@ -64,6 +65,27 @@ world([prop(P1, 'accepted', 90000), prop(P2, 'sent', 5000)]);
   flowWorld([con(CON1, '2026-11-21T19:00:00Z'), con(CON2, '2026-11-25T18:00:01Z')]);
   v = await view(P2);
   ok('an extra with an agreement of its own, sent with it, opens that one', v.body.data.contract?.id === CON2 && v.body.data.extra === true, JSON.stringify(v.body.data.contract?.id)); }
+// an agreement goes with work that was already proposed when it was written: its deposit, and the parts made at signing
+{ const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' }, CA = id('e', 5), CB = id('e', 6);
+  const at = (d, h) => `2026-11-${d}T${h}:00:00Z`;
+  const job = (pid, cents, day, meta) => ({ ...prop(pid, 'accepted', cents, meta), created_at: at(day, 10), sent_at: at(day, 11), decided_at: at(day, 12) });
+  const agr = (cid, day) => ({ id: cid, site_id: SITE, deal_id: DEAL, proposal_id: null, title: 'Service agreement', body: 'A 50% deposit is due on signing.', status: 'draft', created_at: at(day, 13), sent_at: null, deleted_at: null });
+  const paid = { id: id('f', 5), site_id: SITE, deal_id: DEAL, title: 'Deposit', purpose: 'deposit', status: 'paid', amount_cents: 30000, created_at: at('11', 14), deleted_at: null };
+  world([job(P1, 60000, '10')]);
+  ok('one job on the deal: its agreement asks half of it, $300, as ever', (await SALES.depositPlanFor(site, agr(CA, '11'))).amount_cents === 30000);
+  world([job(P1, 60000, '10'), job(P2, 5000, '15')]);
+  const late = await SALES.depositPlanFor(site, agr(CA, '11'));
+  ok('the $600 job’s agreement, sent after a $50 extra was accepted, still asks $300 (it asked $25)', late.mint === true && late.amount_cents === 30000, JSON.stringify(late.amount_cents));
+  ok('an agreement written after both goes with the newest, as before', (await SALES.depositPlanFor(site, agr(CB, '16'))).amount_cents === 2500);
+  world([job(P1, 60000, '10', { superseded_by: P3 }), { ...job(P3, 70000, '18', { revised_from: P1 }) }, job(P2, 5000, '15')]);
+  ok('a revision counts from its first version: the job’s revised price, $700, not the extra’s', (await SALES.depositPlanFor(site, agr(CA, '11'))).amount_cents === 35000);
+  world([job(P1, 60000, '10'), job(P2, 5000, '15')]); db.tables.presence_invoices.push({ ...paid });
+  ok('a deal still makes one deposit by itself, so nobody is asked twice', (await SALES.depositPlanFor(site, agr(CB, '16'))).mint === false);
+  const halves = { schedule: [{ pct: 50, when: 'sign' }, { pct: 50, when: 'done' }] };
+  world([job(P1, 60000, '10', halves), job(P2, 5000, '15')]); db.tables.presence_invoices.push({ ...paid, title: 'Part 1 of 2' });
+  await SALES.mintLaterParts(SITE, DEAL, '2026-11-20', agr(CA, '11'));
+  const made = db.tables.presence_invoices.filter((i) => i.id !== paid.id);
+  ok('signing the $600 job’s agreement makes its second half, $300, with the extra accepted (it made nothing)', made.length === 1 && made[0].amount_cents === 30000 && /^Part 2 of 2/.test(made[0].title), JSON.stringify(made.map((i) => [i.title, i.amount_cents]))); }
 ok('nothing was sent anywhere outside but the studio’s own notice email, if any', outside.every((u) => u.includes('api.resend.com')), outside.join(' | '));
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

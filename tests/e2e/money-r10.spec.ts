@@ -154,6 +154,38 @@ test.describe('370: a plan-only deal says the plan isn’t set up, and the retai
   });
 });
 
+// ── sales item 371: on Pipeline, two proposals agreed on one deal add up ──
+test.describe('371: a payment plan and a retainer count every proposal agreed', () => {
+  const PDEAL = '11111111-1111-4111-8111-111111111371';
+  const prop = (id: string, cents: number, meta: Record<string, unknown> | null, day: string) => ({ id, title: 'Proposal', status: 'accepted', version: 1, line_items: [...(cents ? [{ label: 'Work', qty: 1, unit_cents: cents }] : []), ...(meta ? [{ __meta__: meta }] : [])], created_at: `2026-12-${day}T10:00:00Z`, decided_at: `2026-12-${day}T12:00:00Z` });
+  const deal = (proposals: unknown[]) => ({ api: {
+    '/sales/deals': { data: [{ id: PDEAL, title: 'Bakery site', stage: 'contract', source: 'manual', expected_value_cents: 65000, expected_close: null, contact_id: 'ct-1', converted_client_id: null, updated_at: '2026-12-14T15:09:00Z', next_step: null, next_step_at: null, last_contacted_at: null, agreement_signed: false }] },
+    [`/sales/deals/${PDEAL}`]: { data: { deal: { id: PDEAL, title: 'Bakery site', stage: 'contract', expected_value_cents: 65000, expected_close: null, next_step: null, next_step_at: null, notes: '', contact_id: 'ct-1', converted_client_id: null, retainer: null },
+      contact: { id: 'ct-1', name: 'Monty Plan', email: 'monty@plan.example', phone: '', company: 'Plan Bakery', notes: '' },
+      proposals, contracts: [], events: [], timeline: [], invoices: [], last_contacted_at: null } },
+    [`/sales/deals/${PDEAL}/tasks`]: { data: [] },
+    '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 65000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], ar: {} } },
+    '/sales/contacts': { data: [] }, '/sales/templates': { data: [] }, '/sales/services': { data: [] },
+    '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/identity': { data: { business_name: 'Test Studio' } },
+  } as never });
+  // newest first, as the deal read lists them: the extra, the job, and the version of the job it replaced
+  const TWO = [prop('p-extra', 5000, { recurring: { label: 'Extra care', cents: 1000, every: 'month' } }, '15'), prop('p-job', 60000, { recurring: { label: 'Website care', cents: 2500, every: 'month' } }, '12'), prop('p-old', 99900, { superseded_by: 'p-job', recurring: { label: 'Old care', cents: 9900, every: 'month' } }, '10')];
+  test('the payment plan starts from both, $650 (it started from the newest, $50)', async ({ page }) => {
+    await installApp(page, deal(TWO));
+    await page.goto(`/pipeline.html?deal=${PDEAL}&dtab=billing`);
+    await page.locator('#setupPlan').click();
+    await expect(page.locator('#invForm')).toContainText('From the 2 proposals they accepted.');
+    await expect(page.locator('#pl-total')).toHaveValue('650');
+  });
+  test('the retainer opens with both plans, $35 a month (it opened with the newest, $10)', async ({ page }) => {
+    await installApp(page, deal(TWO));
+    await page.goto(`/pipeline.html?deal=${PDEAL}&dtab=billing`);
+    await page.locator('#setupRetainer').click();
+    await expect(page.locator('#ret-amt')).toHaveValue('35.00');
+    await expect(page.locator('#retForm')).toContainText('From the plans they accepted.');
+  });
+});
+
 // ── builder 811: Invoices shows the repeating bills; Not sent yet; Refund in Stripe; the late fee tick ──
 const STUDIO_CTX = { data: {
   site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
