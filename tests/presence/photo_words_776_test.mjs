@@ -9,6 +9,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 import { askServer } from './fresh_server.mjs';
+import { liftFrom } from './page_fns.mjs';
 
 pinClock('2026-12-21T18:00:00Z');   // the photos below were added this month
 const db = installFakePostgrest({ columns: true });
@@ -466,6 +467,18 @@ for (const mode of ['down', 'busy', 'limit']) {
   for (const raw of ['A brass plaque beside a hand sanitizer dispenser', 'A wooden chair with a stained back beside a lamp', 'A stained glass window above a waiting room bench', 'A plastic model of a tooth with a cavity on a desk', 'A poster about gum disease on a white wall', 'A camera and a ring light in a dental office', 'A massage chair beside a potted plant',
     'A set of white veneers on a plaster model', 'A metal tray of impression trays and tools', 'A treadmill in front of a wall of windows', 'A nurse holds a clipboard beside a desk', 'A dentist takes a book from a shelf',
   ]) ok(`rule, a health practice: ${raw}`, clinic(raw) === raw, clinic(raw));
+  // whatever the word for them: their job or sport, their hair, "the elderly"; whoever it is that gets it done; and any part of a body
+  for (const raw of ['A gymnast with a taped knee sits on a bench.', 'A schoolboy opens wide for the dentist.', 'A quarterback gets his shoulder examined.', 'A teacher sits in a dental chair with her mouth open.', 'A chef lies on a chiropractor’s table.', 'A farmer sits in a wheelchair beside a nurse.', 'A soldier in uniform rolls up a sleeve beside a nurse.',
+    'A businessman sits in a dental chair.', 'A construction worker lies on a table while a chiropractor presses on his back.', 'A member of a gym lies face down on a massage table.', 'A blonde sits in a dental chair.', 'A wheelchair user rolls down a hallway.', 'The elderly exercise with a therapist.', 'Elders sit in wheelchairs in a sunny hallway.', 'A pensioner sits in an exam room.',
+    'A pitcher gets his shoulder taped.', 'A nurse gets a flu shot.', 'A man’s ankle is wrapped in white tape.', 'Someone’s jaw is held steady by gloved hands.', 'A set of teeth before whitening.',
+    // asked again of the words as they will stand: "a Latina" and "the young" are a person and people by then, and what said that she only poses is cut off
+    'A Latina sits in a dental chair.', 'Two Asians wait in a row of chairs.', 'The young sit in a waiting room.', 'A woman with long brown hair and round glasses, in a navy blue blouse with white dots and a thin silver necklace, smiles at the camera.',
+  ]) ok(`rule, a health practice: ${raw}`, clinic(raw) === '(health)', clinic(raw));
+  for (const raw of ['A chiropractor points at a spine model', 'A physical therapist sets weights on a rack', 'A scientist looks into a microscope', 'A janitor mops a hallway', 'A member of the front desk staff answers a phone', 'Team members smile behind a front desk', 'A doctor has her arms crossed', 'A room has an exam table and a sink', 'A businessman in a suit shakes hands over a desk', 'A farmer stands in a garden outside',
+    'A poster of a firefighter on a clinic wall', 'A toy soldier on a shelf in a waiting room', 'A waiting room with hunter green walls', 'A clear night guard in a blue case', 'A bottle of bonding agent on a tray', 'A teacher’s desk with a lamp', 'A trio of potted plants on a shelf', 'The blind on the window is half open',
+  ]) ok(`rule, a health practice: ${raw}`, clinic(raw) === raw, clinic(raw));
+  // at any business: a window's blind isn't people, and "the young and old" guesses at nobody
+  for (const [raw, want] of [['Sunlight comes through the blind on the window.', 'Sunlight comes through the blind on the window'], ['The young and old dance together at a street party.', 'The young and old dance together at a street party'], ['The blind walk with canes in a parade.', 'People walk with canes in a parade'], ['The young and a few parents play a board game.', 'People and a few parents play a board game']]) ok(`rule: ${raw}`, words(raw) === want, words(raw));
   // an age or a race before any word for a person, and how old they look said in passing; the sentence still reads
   for (const [raw, want] of [
     ['A young Asian stylist blow-dries a client’s hair in a bright salon.', 'A stylist blow-dries a client’s hair in a bright salon'], ['An older barber hot-towels a man’s face.', 'A barber hot-towels a man’s face'], ['A Black pastry chef decorates a cake.', 'A pastry chef decorates a cake'], ['A young individual sits at a desk with a laptop.', 'An individual sits at a desk with a laptop'],
@@ -824,6 +837,31 @@ const meanwhile = async (id, change, items) => {
   fresh((w) => { w.presence_settings[0].industry_key = 'dental'; }); ai.words = { [NAMED]: 'A patient in a chair' };
   const h = await call(() => A.handleAssetSuggest(site, owner, NAMED, {}));
   ok('…a health practice’s too', h.status === 502 && !h.json?.data && /yourself/.test(h.json?.message || ''), JSON.stringify(h.json));
+}
+
+{
+  // Replace in Files, twice, by the page's own function and the real routes: words a person stood by stay the photo's, though
+  // they are its name too. Was: kept once and lost the second time, for the mark that says so stayed on the old version
+  fresh(); let n = 90;
+  const answer = (r) => ({ ok: r.status < 300, status: r.status, body: r.json });
+  const { stillFileName, replaceWith } = liftFrom('files.html', ['cameraName', 'titleOf', 'stillFileName', 'replaceWith'], { scope: {
+    S: {}, toast: () => {}, followFile: async () => {}, dimsOf: async () => ({}), fileHash: async () => '', fetch: async () => ({ ok: true }),
+    api: async (path, _method, body) => {
+      if (path === '/media/upload-url') { db.tables.presence_media.push(photo(ph(++n), body.alt_text)); return { ok: true, body: { data: { media_id: ph(n), upload_url: 'https://store.example/put' } } }; }
+      const [, , id, swap] = path.split('/');
+      return answer(await call(() => (swap ? A.handleAssetReplace(req(body), site, owner, id, {}) : A.handleAssetUpdate(req(body), site, owner, id, {}))));
+    },
+  } });
+  const inFiles = (id) => ({ ...row(id), kind: 'image', name: row(id).metadata.title || row(id).alt_text });
+  const replace = async (id, name) => { await replaceWith(inFiles(id), { name, type: 'image/jpeg', size: 1000 }); return ph(n); };
+  const first = await replace(KEPT, 'IMG_5521.jpg'), second = await replace(first, 'porch-in-july.jpg'), WORDS = 'Team photo on the porch';
+  ok('replaced in Files twice, a photo keeps the words a person stood by, and its name', !!row(KEPT).deleted_at && !!row(first).deleted_at && row(first).alt_text === WORDS && row(second).alt_text === WORDS && row(second).metadata.title === WORDS, JSON.stringify([row(first).alt_text, row(second).alt_text, row(second).metadata]));
+  ok('…its details never say “This is still the file name”, and the list knows whose words they are', ![first, second].some((id) => stillFileName(inFiles(id))) && of(await list(), second)?.kind === 'described', JSON.stringify([row(first).metadata, row(second).metadata]));
+  const other = await replace(SAVEDSEC, 'counter-in-july.jpg');
+  ok('…while words nobody stood by go with the old file, and the new one is not marked', row(other).alt_text === 'counter-in-july' && !('alt_ok' in row(other).metadata) && of(await list(), other)?.kind === 'file_name', JSON.stringify([row(other).alt_text, row(other).metadata, of(await list(), other)?.kind]));
+  fresh(); n = 95; db.tables.presence_media.push(photo(ph(96), 'Three neighbors on the porch'));
+  await call(() => A.handleAssetReplace(req({ with: ph(96) }), site, owner, KEPT, {}));
+  ok('…and a new file that came with words of its own is not marked with the old ones', row(ph(96)).alt_text === 'Three neighbors on the porch' && !('alt_ok' in row(ph(96)).metadata), JSON.stringify(row(ph(96)).metadata));
 }
 
 // ═══ 9. the editor's Search tab counts what the screen counts ═══
