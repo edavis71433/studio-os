@@ -1,0 +1,6 @@
+{
+ "about": "Builder item 885 (Dec 21 2026): the values the app still writes that the real database refuses, by the suite that drives the write. In that suite alone the pretend database (fake_pgrst.mjs) takes that one value, and holds it to everything else. strict_db_885_test.mjs lets no other line in. Put the app or the database's list right, then take the line out; FAKE_PGRST_CHECKS=all runs a suite with no excuse.",
+ "broadcast_resume_738_test.mjs": {"takes": "presence_plan_notices.kind = update_held", "why": "presence/lib/broadcast.ts tells the owner their update went back to their drafts because it has no mailing address. The list of notices never had this kind, so they are never told. Needs a database change."},
+ "projects_b810_test.mjs": {"takes": "presence_project_events.kind = review_asked", "why": "presence/routes/project_wrap.ts keeps when a client was asked for a review. The list of project events never had this kind, so it is never kept. Builder item 883 adds it (database change 0685)."},
+ "sales_reminders_222_test.mjs": {"takes": "presence_plan_notices.kind = reminder_email_failed", "why": "presence/commerce/lifecycle.ts tells the owner their to-do reminder emails could not be sent. The list of notices never had this kind, so they are never told. Needs a database change."}
+}

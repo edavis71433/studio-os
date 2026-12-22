@@ -38,7 +38,7 @@ const site = { id: SITE };
 const owner = (jwt = 'jwt-owner') => siteDb(jwt, site, { scope: null, member: null });
 const siteReads = () => calls.filter((c) => c.table === 'presence_sites');
 const writes = () => calls.filter((c) => c.table !== 'presence_sites' && c.method !== 'GET');
-const patch = (body = { name: 'x' }) => ({ method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });
+const patch = (body = { updated_at: '2026-11-22T12:00:00Z' }) => ({ method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(body) });   // a column all ten have
 const upsert = () => ({ method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' }, body: JSON.stringify({ site_id: SITE, tagline: 'x' }) });
 
 ok('the ten draft tables, the ones whose client rules 0294 makes read-only', OWNER_DRAFT_TABLES.size === 10 && ['presence_settings', 'presence_posts', 'presence_media', 'presence_identity', 'presence_locations', 'presence_offerings', 'presence_faqs', 'presence_testimonials', 'presence_voice', 'presence_brand_profile'].every((t) => OWNER_DRAFT_TABLES.has(t)));
@@ -51,7 +51,7 @@ ok('a read of the draft stays under the owner\'s JWT and the anon key, with no e
 // every draft table's write goes through the server, pinned, once the site is the owner's
 for (const t of OWNER_DRAFT_TABLES) {
   calls = [];
-  r = await owner()(`${t}?id=eq.row&site_id=eq.${SITE}&select=id`, patch());
+  r = await owner()(`${t}?site_id=eq.${SITE}&select=site_id`, patch());   // four of them have one row a site, and no id
   ok(`${t}: the site is read under the owner's JWT first, then the write is the service role`, r.ok && siteReads().length === 1 && siteReads()[0].role === 'user' && siteReads()[0].token === 'jwt-owner' && writes().length === 1 && writes()[0].role === 'service' && writes()[0].query.includes(`site_id=eq.${SITE}`), JSON.stringify(calls));
 }
 calls = [];
@@ -62,7 +62,7 @@ calls = [];
 const db = owner();
 await db(`presence_offerings?id=eq.row&site_id=eq.${SITE}&select=id`, patch());
 await db(`presence_faqs?id=eq.row&site_id=eq.${SITE}&select=id`, patch());
-await db('presence_posts?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: SITE, title: 'x' }) });
+await db('presence_posts?select=id', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: SITE, title: 'x', slug: 'x' }) });
 ok('three writes in one request ask the database once whose site it is', siteReads().length === 1 && writes().length === 3 && writes().every((c) => c.role === 'service'));
 
 // what stays under the JWT, and what is refused

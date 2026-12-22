@@ -459,14 +459,16 @@ export interface DispatchDeps extends SendableDeps {
 
 export type Claim = 'inserted' | { id: string } | 'duplicate' | 'error';
 /** Insert a send-log row, ignoring duplicates. The unique(broadcast_id, lower(email))
- *  index makes this the send-once guard: an already-mailed address returns an empty
- *  representation ⇒ 'duplicate'. A new row answers with its id. */
+ *  index makes this the send-once guard: on_conflict can't name a rule on lower(email), so
+ *  an already-mailed address answers 409 ⇒ 'duplicate' (builder item 885: it was read as an
+ *  error, and the run stopped there). A new row answers with its id. */
 async function defaultClaim(broadcastId: string, siteId: string, email: string): Promise<Claim> {
   const r = await svc('presence_broadcast_sends', {
     method: 'POST',
     headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
     body: JSON.stringify({ broadcast_id: broadcastId, site_id: siteId, email: email.toLowerCase(), status: 'sent' }),
   });
+  if (r.status === 409 && (r.json as { code?: string } | null)?.code === '23505') return 'duplicate';
   if (!r.ok) return 'error';
   if (!Array.isArray(r.json) || !r.json.length) return 'duplicate';
   const id = String(r.json[0]?.id || '');

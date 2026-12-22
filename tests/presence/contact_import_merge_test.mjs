@@ -19,7 +19,7 @@ const owner = { kind: 'client', userId: U, email: 'owner@studio.test', jwt: 'jwt
 const cors = {};
 const req = (method, path, b) => new Request(`https://fn.test/functions/v1/presence${path}`, { method, headers: { 'Content-Type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) });
 const res = async (r) => ({ status: r.status, body: await r.json().catch(() => null) });
-const contact = (id, extra = {}) => ({ id, site_id: SITE, name: '', email: '', phone: '', company: '', notes: '', custom: {}, client_id: null, found_via: '', job_title: '', phone2: '', address: {}, tags: [], deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', ...extra });
+const contact = (id, extra = {}) => ({ id, site_id: SITE, name: '', email: '', phone: '', company: '', notes: '', custom: {}, client_id: null, found_via: '', job_title: '', phone2: '', address: {}, tags: [], good_to_know: '', deleted_at: null, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', ...extra });
 const live = (id) => db.tables.presence_contacts.find((c) => c.id === id);
 const post = (b) => S.handleSalesContacts(req('POST', '/sales/contacts', b), site, owner, cors).then(res);
 
