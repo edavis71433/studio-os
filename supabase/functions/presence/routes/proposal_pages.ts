@@ -136,7 +136,12 @@ export async function handleProposalPageCreate(req: Request, site: SiteRow, deal
   const deal = await loadDealRow(site.id, dealId);
   if (!deal) return json({ error: 'not_found', message: 'That deal isn’t here.' }, 404, cors);
   if (deal.stage === 'lost') return json({ error: 'closed', message: 'This deal is closed as Not a fit. Reopen it to send something new.' }, 409, cors);
-  const [facts, services] = await Promise.all([seedFacts(site.id, deal), servicesOf(site.id)]);
+  // sales item 378: the deal's value counts the work already agreed (and its plan's first year), so an extra proposal that
+  // opened at it asked for the first job again. The first starts at the value; one with work already agreed, at nothing
+  const agreedIn = (table: string, status: string) => svc(`${table}?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=eq.${status}&deleted_at=is.null&select=id&limit=1`);
+  const [facts, services, said, signed] = await Promise.all([seedFacts(site.id, deal), servicesOf(site.id), agreedIn('presence_proposals', 'accepted'), agreedIn('presence_contracts', 'signed')]);
+  if (!said.ok || !signed.ok) return json({ error: 'read_failed', message: 'Couldn’t start the proposal just now. Try again.' }, 502, cors);
+  if (rows(said).length || rows(signed).length) facts.dealValueCents = 0;
   // sales item 275: from the deal's value, or the services ticked on Start (an older page sends neither)
   const start = b?.start === 'deal' ? 'deal' as const : Array.isArray(b?.packages) ? 'picked' as const : undefined;
   const page = seedPage({ ...facts, design: b?.design, services: b?.services === false ? [] : services, start, picked: start === 'picked' ? pickServices(services, b.packages) : undefined });

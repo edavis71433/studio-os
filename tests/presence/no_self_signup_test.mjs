@@ -76,7 +76,7 @@ async function ask(method, route, body) {
   ok('the box has no sign-up wording, link or price page', dlg.length > 1000 && !/cu-signup|sign up themselves|pricing\.html/.test(dlg));
   // Eric (Nov 15), builder item 241: adding a customer saves them and nothing else, so there's no choice to make
   // round ten (builder item 808): its only choices are two ticks, each starting clear unless an email is known
-  ok('the box saves the customer: no choice to set them up, and it says what saving does', !/type="radio"|<select/.test(dlg) && /Saves them to your customers, with a page for your work for them\. Nothing is made or sent unless you tick it below\./.test(dlg));
+  ok('the box saves the customer: no choice to set them up, and it says what saving does', !/type="radio"|<select/.test(dlg) && /Saves them to your customers, with a page for your work for them\. Only what’s ticked below is made or sent\./.test(dlg));
   for (const p of ['agency.html', 'customers.html', 'contacts.html']) ok(`${p}: the page sends no one to the old price page`, !/pricing\.html/.test(read(p)));
   ok('saving sends who they are and their business, as connect with save; never a set-up', /var body = \{ mode: 'connect', save: true, name: name \|\| undefined, business_name: business_name \|\| undefined, email: email \|\| undefined, phone: phone \|\| undefined \};/.test(box) && !/mode: 'provision'/.test(box));   // sales item 150: a phone does instead of an email
 }

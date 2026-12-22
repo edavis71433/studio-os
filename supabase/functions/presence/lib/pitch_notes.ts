@@ -7,6 +7,8 @@
 // in front of them. Pure, and light: Prospects' list reads it without loading
 // the scan engines.
 
+import { onSharedHost } from './prospect_keys.ts';
+
 const clean = (s: unknown, max = 200) => String(s ?? '').replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
 
 export const STUDIO_WORDS: Record<string, string> = {
@@ -20,6 +22,9 @@ export const STUDIO_WORDS: Record<string, string> = {
   ambiguous: 'Too many businesses share this name for a clean AI answer, so the pack leaves it out.',
   no_town: 'Without a town on record, the AI check can’t tell this business from namesakes, so the pack leaves it out.',
 };
+/** Does the pack hold an address of their own? Packs from before Dec 2026 say "no website" of one that wouldn't open;
+ *  a page on Facebook or the like is not their own (review 2 of Prospects, 6). Pure. */
+export const ownAddress = (you: any): boolean => !!you?.domain && !onSharedHost(`https://${you.domain}`);
 export const NO_RIVALS = 'No nearby rivals on your list yet. Save a couple with websites, then rebuild the pack.';
 const studioWord = (why: string) => STUDIO_WORDS[why] || 'This piece couldn’t be built. Rebuild the pack to try again.';
 
@@ -27,7 +32,7 @@ const studioWord = (why: string) => STUDIO_WORDS[why] || 'This piece couldn’t 
 export function packNotes(pieces: unknown): string[] {
   const p: any = pieces && typeof pieces === 'object' ? pieces : {};
   const out: string[] = [];
-  if (p.you && !p.you.summary && p.you.why) out.push(`Their website: ${studioWord(String(p.you.why))}`);
+  if (p.you && !p.you.summary && p.you.why) out.push(`Their website: ${p.you.why === 'no_site' && ownAddress(p.you) ? 'It wasn’t checked. Rebuild the pack to check it.' : studioWord(String(p.you.why))}`);
   if (Array.isArray(p.rivals)) {
     if (!p.rivals.length) out.push(NO_RIVALS);
     for (const r of p.rivals) if (r && !r.summary && r.why) out.push(`${clean(r.name, 120) || 'A nearby business'}: ${studioWord(String(r.why))}`);

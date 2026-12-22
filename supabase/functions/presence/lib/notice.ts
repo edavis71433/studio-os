@@ -213,6 +213,22 @@ export function nextStepPeriod(dealId: string, stepDate: string): string {
   return `${nextStepPeriodPrefix(dealId)}${String(stepDate || '').slice(0, 10)}`;
 }
 
+// ── reminder_email_failed (commerce/lifecycle.runDealTaskReminders) — a line a person, a day ──
+// Builder item 905. The emails about to-dos go to one person each: the business, or a teammate with
+// their own. The day at the end keeps one line for each (the newest shows), and an email that gets
+// through, or a new address in Settings, clears that person's alone.
+export function todoMailPeriodPrefix(siteId: string, mate?: string | null): string { return mate ? `matemail:${mate}:` : `todomail:${siteId}:`; }
+export function todoMailPeriod(siteId: string, mate: string | null | undefined, day: string): string { return `${todoMailPeriodPrefix(siteId, mate)}${day}`; }
+
+// ── update_held (lib/broadcast.ts) — one line an update ──────────────────────
+// Builder item 905. `update:<id>` waits for a mailing address; `update:<id>:late` was set for a time
+// that passed long ago. lib/update_held.ts says when a line has nothing left to do.
+export function updateHeldPeriod(id: string, late = false): string { return `update:${id}${late ? ':late' : ''}`; }
+export function heldUpdateOf(period: unknown): { id: string; late: boolean } | null {
+  const m = /^update:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(:late)?$/i.exec(String(period ?? ''));
+  return m ? { id: m[1].toLowerCase(), late: !!m[2] } : null;
+}
+
 // ── deal_followup stall nudge (commerce/lifecycle.runDealFollowups) ──────────
 // The clear sites live in routes/sales.ts (delete / convert) — they import
 // these same helpers, which is the whole point.

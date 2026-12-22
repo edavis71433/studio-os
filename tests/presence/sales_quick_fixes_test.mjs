@@ -27,6 +27,7 @@ const world = (over = {}) => ({
   presence_service_links: [{ project_id: PROJ, agency_site_id: SITE, customer_client_id: CUST, status: 'active' }],
   clients: [{ id: CUST, name: 'Jordan Ellis', email: 'jordan@example.com', contact_email: null }],
   presence_sales_templates: [listsRow([{ id: LIST, name: 'Spring offer', people: [{ email: 'ana@example.com', name: 'Ana' }, { email: 'stranger@elsewhere.test', name: 'Stranger' }], created_at: hoursAgo(72) }])],
+  presence_sites: [{ id: SITE, client_id: null, status: 'live' }],   // builder item 925: a website that is off emails nobody, so the update asks
   presence_broadcasts: [],
   presence_broadcast_sends: [],
   // builder item 531: an update carries a mailing address at its foot, or it doesn't go

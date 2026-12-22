@@ -119,5 +119,26 @@ const told = () => mails.filter((m) => /^Signed — /.test(m.subject));
   const view = async (inv) => { seed({ props: [prop(P1, 'accepted', 60000, 90), prop(P2, 'accepted', 5000, 20)], invoices: [inv] }); const token = await S.signSalesToken({ t: 'flow', id: DEAL, site_id: SITE, exp: now() + 3600, p: P2 }, secret); return (await (await S.handleSalesPublicView(new Request('https://fn.test/x'), token, {})).json()).data.deposit; };
   ok('a deposit emailed since the extra is known to be in their email', (await view(dep({ first_sent_at: ago(1) })))?.emailed === true);
   ok('…one saved without sending is not', (await view(dep()))?.emailed === false); }
+
+// ═══ the first job's agreement is still an unsent draft (live check, Dec 21) ═══
+{ const X = await import('../../supabase/functions/presence/lib/next_step.ts');
+  const draft = (cid, h, covers) => ({ ...con(cid, 'draft', h), sent_at: null, terms_snapshot: covers ? { covers } : {} });
+  const view = async (cons, p = P2) => { seed({ props: [prop(P2, 'accepted', 5000, 20), prop(P1, 'accepted', 60000, 90)], cons }); const token = await S.signSalesToken({ t: 'flow', id: DEAL, site_id: SITE, exp: now() + 3600, p }, secret); const d = (await (await S.handleSalesPublicView(new Request('https://fn.test/x'), token, {})).json()).data; return `${d.extra === true}/${d.contract_pending}`; };
+  ok('the extra job’s page: a draft for the first job is not its agreement, so it says thank you', await view([draft(C1, 80, [P1])]) === 'true/false', await view([draft(C1, 80, [P1])]));
+  ok('…nor is one from before drafts said what they cover', await view([draft(C1, 80)]) === 'true/false');
+  ok('…nor one written since, for the first job only', await view([draft(C1, 2, [P1])]) === 'true/false');
+  ok('a draft for the extra is: its agreement is on its way', await view([draft(C2, 2, [P1, P2])]) === 'true/true' && await view([draft(C2, 2)]) === 'true/true');
+  ok('the first job’s own page still counts its draft', await view([draft(C1, 80, [P1])], P1) === 'false/true', await view([draft(C1, 80, [P1])], P1));
+
+  // Needs you and the bell list the deal's next step in place of the notice, so the step says it is another
+  const one = [{ ...prop(P1, 'accepted', 60000, 90) }], two = [prop(P2, 'accepted', 5000, 20), ...one], step = (proposals, contracts = []) => X.nextStep({ deal: { id: DEAL, stage: 'proposal' }, proposals, contracts, invoices: [], today: '2026-12-13' });
+  ok('one yes reads as it did', step(one).title === 'They said yes. Write the agreement.' && step(one, [draft(C1, 80)]).title === 'They said yes. Write the agreement.');
+  ok('a second yes says it is another, with the first agreement a draft or not written', [step(two), step(two, [draft(C1, 80, [P1])])].every((n) => n.title === 'They accepted another proposal. Write the agreement.' && n.key.startsWith('agreement:')), JSON.stringify([step(two).title, step(two, [draft(C1, 80, [P1])]).title]));
+  const notice = { id: 'n1', site_id: SITE, client_id: CLIENT, kind: 'deal_signed', period: `accepted:${DEAL}`, headline: 'They accepted another proposal — Bakery site', body: 'x', status: 'active', tier: 'needs_you', created_at: ago(1) };
+  const list = (job, head) => N.buildNeedsYou({ sites: [], nextJobs: [{ deal_id: DEAL, deal_title: 'Bakery site', key: job.key, title: job.title, verb: 'Open', href: '/x' }], own: { site_id: SITE, notices: [{ ...notice, ...(head ? { headline: head } : {}) }], deals: { [DEAL]: { stage: 'contract', contact_name: '' } } } }).filter((r) => /^(deal|next):/.test(r.key)).map((r) => r.what);
+  ok('Needs you: one row, and it says another proposal', JSON.stringify(list(step(two))) === '["they accepted another proposal. Write the agreement."]', JSON.stringify(list(step(two))));
+  const build = { key: 'build:start', title: 'They signed. Start building.' };
+  ok('…a next step about something else doesn’t hide it', list(build).length === 2 && list(build).some((w) => /^accepted another proposal/.test(w)), JSON.stringify(list(build)));
+  ok('…and a first yes is still the next step’s one row', list(step(one), 'Proposal accepted — Bakery site').length === 1); }
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

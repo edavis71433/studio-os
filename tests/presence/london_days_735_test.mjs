@@ -265,7 +265,7 @@ const { svc } = await import(`${P}/lib/db.ts`);
   ok('…and one written that morning for a date gone by still waits a day', old.length === 0, old);
 
   // the yearly plan's own reminder: a plan paid at 6 PM renews at 6 PM
-  const renews = async (tz) => { seed({ presence_plan_notices: [], presence_publishes: [], presence_entitlements: [{ id: U(45), client_id: OWN_CLIENT, product: 'presence', term: 'annual', plan: 'presence', cancel_at_period_end: false, current_period_end: '2026-12-29T02:00:00+00:00' }] }, tz);
+  const renews = async (tz) => { seed({ presence_plan_notices: [], presence_publishes: [], presence_entitlements: [{ id: U(45), client_id: OWN_CLIENT, product: 'presence', status: 'active', term: 'annual', plan: 'presence', cancel_at_period_end: false, canceled_at: null, grace_until: null, trial_ends_at: null, deletion_requested_at: null, current_period_end: '2026-12-29T02:00:00+00:00' }] }, tz);
     await at('2026-12-22T17:00:00Z', () => LC.runRenewalReminders()); const x = db.tables.presence_plan_notices.find((r) => r.kind === 'renewal_reminder') || {}; return `${x.headline} ${x.body} ${mails.map((m) => m.subject + ' ' + m.html).join(' ')}`.match(/December \d+, 2026/g) || []; };
   const plan = [await renews(LA), await renews(NY)];
   ok('a yearly plan that renews at 6 PM on Dec 28 says December 28, on the bell and in the email', plan[0].length >= 2 && plan[0].every((d) => d === 'December 28, 2026') && plan[1].every((d) => d === 'December 28, 2026'), plan);

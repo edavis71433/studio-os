@@ -265,6 +265,11 @@ export async function isActiveClient(agencyId: string, siteId: string): Promise<
 }
 
 /** The agency's active site ids — the scope every /agency operation is fenced to. */
+/** Builder item 629: the sites marked as the studio's own (0650), which client lists leave out. A read that fails is none. */
+export async function studioOwnSiteIds(agencyId: string): Promise<Set<string>> {
+  const r = await svc(`presence_agency_clients?agency_id=eq.${agencyId}&studio_own=is.true&select=site_id&limit=1000`).catch(() => null);
+  return new Set(r && r.ok && Array.isArray(r.json) ? r.json.map((x: { site_id: string }) => String(x.site_id)) : []);
+}
 export async function agencySiteIds(agencyId: string, includeArchived = false): Promise<string[]> {
   const st = includeArchived ? '' : '&status=eq.active';
   const r = await svc(`presence_agency_clients?agency_id=eq.${agencyId}${st}&select=site_id&limit=1000`);
