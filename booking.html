@@ -177,11 +177,32 @@
     var lab=line('label','','Day'); var inp=node('input'); inp.type='date'; inp.min=B.today; inp.max=plusDays(B.today,B.max_days_ahead||60); lab.appendChild(document.createElement('br')); lab.appendChild(inp);
     var list=line('div','',''), err=line('p','err','');
     var back=line('div','row',''); back.appendChild(btn('Back','quiet',function(){ view(); }));
-    inp.addEventListener('change',function(){ if(inp.value>'1') times(inp.value,list,err); });   // builder item 872: not at each digit of the year (0002, 0020)
+    dayTyped(inp,function(day){ times(day,list,err); },function(words){ list.day=''; list.innerHTML=''; err.textContent=words; });
+  }
+  // Builder items 872 and 992: a date typed by hand counts once, when the typing stops, Enter is pressed or the box is
+  // left, not at each digit of the year (0002, 0020). Two digits mean this century ("26" is 2026), and a date that isn't
+  // whole is said. client.html and lib/site_send.ts have the same rule.
+  function dayTyped(inp,use,say){
+    var stop=0,had='';
+    function read(left){
+      clearTimeout(stop); stop=0;
+      var day=inp.value,full='20'+day.slice(2);
+      if(/^00[1-9]/.test(day)&&(left===true||full>=inp.min.slice(0,4))) inp.value=day=full;   // "20" may be the start of 2026: it waits
+      if(day>'1'){ if(day!==had) use(had=day); }
+      else if(day||inp.validity.badInput){ had=''; say('Type the whole date, with the year.'); }
+    }
+    inp.addEventListener('keydown',function(e){
+      if(e.key==='Enter') read(true);
+      else if(/^(\d|Backspace|Delete|ArrowUp|ArrowDown)$/.test(e.key)){ clearTimeout(stop); stop=setTimeout(read,700); }
+    });
+    inp.addEventListener('change',function(){ if(!stop) read(); });   // picked in the calendar: at once
+    inp.addEventListener('blur',function(){ read(true); });
   }
   function times(day,list,err){
+    list.day=day;
     list.innerHTML=''; err.textContent=''; list.appendChild(node('p','muted','Finding open times…'));
     call('GET','/book/manage/slots?t='+encodeURIComponent(t)+'&date='+encodeURIComponent(day)).then(function(o){
+      if(list.day!==day) return;   // another day was asked for meanwhile
       list.innerHTML='';
       var sl=(o.r.ok&&o.j&&o.j.data&&o.j.data.slots)||null;
       if(!sl){ err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; return; }
@@ -189,7 +210,7 @@
       var grid=node('div','slots');
       sl.forEach(function(s){ grid.appendChild(btn(hm(s),'',function(){ askMove(s); })); });
       list.appendChild(grid);
-    }).catch(function(){ list.innerHTML=''; err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; });
+    }).catch(function(){ if(list.day!==day) return; list.innerHTML=''; err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; });
   }
   function askMove(slot){
     head('Move your booking?');
