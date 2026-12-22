@@ -98,6 +98,26 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('#packDlg').getByRole('button', { name: 'Carry on building' })).toBeVisible();
   });
 
+  test('the build box is its own file, asked for on the first press: when it can’t load the page says so, and the next press tries again', async ({ page }) => {
+    let tries = 0;
+    await installApp(page, { api: { '/sales/prospects': { data: [saved({ pack_status: 'building' })] } } });
+    await page.route('**/prospects-pack.js', (r) => (++tries === 1 ? r.abort() : r.continue()));
+    await page.goto('/prospects.html');
+    const press = page.locator('.saved-row').first().getByRole('button', { name: 'Finish the pack' });
+    await expect(press).toBeVisible();
+    expect(tries).toBe(0);
+    await press.click();
+    await expect(page.locator('.dds-toast, #toast').filter({ hasText: 'The pitch pack didn’t open. Check your connection and try again.' }).first()).toBeVisible();
+    await expect(page.locator('#packDlg')).toBeHidden();
+    await press.click();
+    await expect(page.locator('#packDlg').getByRole('button', { name: 'Carry on building' })).toBeVisible();
+    await page.locator('#pk-close').click();
+    await expect(page.locator('#packDlg')).toBeHidden();
+    await press.click();
+    await expect(page.locator('#packDlg')).toBeVisible();
+    expect(tries).toBe(2);
+  });
+
   test('the public pitch page shows the comparison, the fixes and the AI result', async ({ page }) => {
     await page.route(`**/functions/v1/presence/sales/pack/${TOKEN}`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: PACK }) }));
     await page.goto(`/pitch.html?t=${TOKEN}`);
@@ -113,6 +133,7 @@ test.describe('Pitch pack — build and share (item 113)', () => {
     await expect(page.locator('.aiscore')).toContainText('35');
     await expect(page.locator('.sub').first()).toContainText('your score beside two nearby businesses');
     await expect(page.locator('.foot')).toContainText('Prepared by Davis Digital Studio');
+    await expect(page.locator('.foot')).toContainText('Opening this page is counted');   // review 2 of Prospects, 12
     await expect(page.getByRole('button', { name: 'Print / save as PDF' })).toBeVisible();
   });
   test('sales item 354: a plain date and real plurals, in front of a prospect', async ({ page }) => {

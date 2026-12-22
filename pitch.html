@@ -157,7 +157,7 @@ async function load(){
       <div class="aiwrap"><span class="aiscore">${esc(aiS.overall)}<span style="font-size:15px;color:var(--faint)"> / 100</span></span><span class="sub">${esc(aiS.label||'')} — how often AI assistants mention ${esc(d.business_name)} when asked for ${d.industry?esc(plural(d.industry.toLowerCase())):'businesses like yours'}${d.town?` in ${esc(d.town)}`:''}.</span></div>
     </section>`:''}
     <div class="cta"><p>This took us a few minutes to run, and it’s yours to keep. If you’d like the fixes handled, reply to the email this came with — a short note back, not a sales call.</p></div>
-    <p class="foot">Prepared by ${esc(d.brand?d.brand.name:'your local web studio')}${d.built_at?` · ${esc(dayWords(d.built_at))}`:''} · Scores from a standard automated review; details gladly shared.</p>
+    <p class="foot">Prepared by ${esc(d.brand?d.brand.name:'your local web studio')}${d.built_at?` · ${esc(dayWords(d.built_at))}`:''} · Scores from a standard automated review; details gladly shared. Opening this page is counted, so they know it was seen.</p>
     <button class="printbtn" onclick="print()">Print / save as PDF</button>`;
   countLook(t);
 }

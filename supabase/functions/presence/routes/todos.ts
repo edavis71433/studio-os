@@ -70,12 +70,12 @@ export async function insertTodo(siteId: string, t: { deal_id: string | null; co
 /** Sales item 255: the open call-back about this prospect, moved to its new day (and onto the deal, once there is
  *  one). null when there is none to move, or before APPLY-0655; 'failed' when it couldn't be read or moved, so a
  *  second one is never added beside it. */
-async function moveCallBack(site: SiteRow, prospectId: string, title: string, due: string | null, dealId: string | null): Promise<any | null | 'failed'> {
+async function moveCallBack(site: SiteRow, prospectId: string, due: string | null): Promise<any | null | 'failed'> {
   const r = await svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=eq.${prospectId}&status=eq.open&deleted_at=is.null&select=id&order=created_at.desc&limit=1`).catch(() => null);
   if (!r || !r.ok) return r && /prospect_id/.test(String(r.text || JSON.stringify(r.json || ''))) ? null : 'failed';
   const was = rows(r)[0];
   if (!was) return null;
-  const up = await svc(`presence_deal_tasks?id=eq.${was.id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ title, due_date: due, ...(dealId ? { deal_id: dealId } : {}) }) }).catch(() => null);
+  const up = await svc(`presence_deal_tasks?id=eq.${was.id}&site_id=eq.${site.id}&status=eq.open&deleted_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ due_date: due }) }).catch(() => null);
   if (!up || !up.ok) return 'failed';
   if (!rows(up)[0]) return null;   // ticked or deleted just now: a new one is right
   await clearDealReminders(site.client_id, { taskIds: [String(was.id)] });   // sales item 222: its "Overdue" reminder goes
@@ -131,7 +131,7 @@ export async function handleSalesTasks(req: Request, site: SiteRow, principal: P
       const p = UUID_RE.test(String(b.prospect_id)) ? rows(await svc(`presence_prospects?id=eq.${b.prospect_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id&limit=1`))[0] : null;
       if (!p) return json({ error: 'bad_target', message: 'That prospect isn’t on your list.' }, 422, cors);
       prospect = String(p.id);
-      const moved = await moveCallBack(site, prospect, title, due, t.deal_id);
+      const moved = await moveCallBack(site, prospect, due);   // its day only: its words may be somebody's since (review 2, 7)
       if (moved === 'failed') return json({ error: 'write_failed', message: 'That to-do didn’t save. Try again in a moment.' }, 502, cors);
       if (moved) return json({ data: { ...moved, moved: true } }, 200, cors);
     }

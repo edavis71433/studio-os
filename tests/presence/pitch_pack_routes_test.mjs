@@ -128,6 +128,30 @@ PP.packDeps.ai = { engines: [] };   // the AI check is "not switched on" unless 
   ok('item 119: the prospect’s page is told only that no website was found', r.body.data.you.no_site === true && !/"why"|"note"|whole story/.test(JSON.stringify(r.body.data)), JSON.stringify(r.body.data.you));
 }
 
+// ═══ review 2 of Prospects, 12: what is counted when opened is said, where they'd look ═══
+{
+  const at = (f) => Deno.readTextFileSync(new URL(`../../${f}`, import.meta.url));
+  ok('review 2, 12: the privacy page names the report among what counts as opened', /proposal, agreement, invoice or website report I sent you a link to counts as opened when you open its page/.test(at('privacy.html')));
+  ok('…and the foot of the report says so itself', /class="foot">Prepared by[^\n]*Opening this page is counted, so they know it was seen\.<\/p>/.test(at('pitch.html')));
+}
+
+// ═══ review 2 of Prospects, 6: a pack that holds an address of theirs never says there is none, however old it is ═══
+{
+  world();
+  const say = async (domain) => {
+    db.tables.presence_pitch_packs = [{ id: '00000000-0000-4000-8000-0000000000aa', site_id: SITE, prospect_id: P_FADES, token: 'a'.repeat(32), status: 'ready', views: 0, last_viewed_at: null, pieces: { you: { name: 'Fresh Fades', domain, summary: null, why: 'no_site' }, rivals: [], ai: null } }];
+    const pub = (await res(await PP.handlePackPublic('a'.repeat(32), cors))).body.data.you.no_site;
+    return [pub, (await res(await PP.handleProspectPack(req({}), site, owner, P_FADES, cors))).body.data.notes[0]];
+  };
+  let [pub, note] = await say('fresh-fades.example');
+  ok('review 2, 6: an old pack with their address in it says “not checked”, to them and to the studio', pub === false && /wasn’t checked/.test(note) && !/no working website/.test(note), JSON.stringify([pub, note]));
+  for (const d of [null, '', 'facebook.com/freshfades']) { [pub, note] = await say(d); ok(`…one with ${d || 'none'} still says none was found`, pub === true && /no working website/.test(note), JSON.stringify([pub, note])); }
+  // …and a new one: the row says "no website" from an old look, but there is an address now
+  world({ presence_prospects: [{ ...prospect(P_DINER), site_health: 'no_website' }] });
+  await PP.handleProspectPack(req({}), site, owner, P_DINER, cors);
+  ok('…a new pack looks at the address there is, whatever the row’s old label', packs()[0].pieces.you.summary?.overall === 41, JSON.stringify(packs()[0].pieces.you));
+}
+
 // ═══ review of this branch, 4: a website our look couldn't open is still a website: the pack tries it, and never tells them there is none ═══
 {
   world({ presence_prospects: [{ ...prospect(P_DINER), site_health: 'unreachable' }] });

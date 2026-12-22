@@ -99,7 +99,7 @@ export function firstEmailMessages(e: FirstEmail, writing: string): { system: st
       'You add a warm line and a sign-off to a short first email from a web studio to a business that has never heard of it. The owner reads it, changes what they like and sends it themselves.',
       `The sentences that say something are already written. Three markers stand where they go: ${WHO} (who is writing), ${FOUND} (what was found) and ${OFFER} (what is offered). Keep each exactly once, in that order, each alone on its own line. You are shown them only so your words fit around them: never repeat, answer or add to them.`,
       'Start with "Hi there," on its own line. Then you may write one short friendly line before the first marker and one short friendly line after the last, then the sign-off. Under 50 words of your own in all.',
-      'Your words are only pleasantries. Say nothing about their website, their customers or their business, nothing about the studio, its work or its clients, no number (as a word either), price, date, name or promise.',
+      'Your words are only the plainest hello and goodbye, like "I hope this finds you well.", "Hope your week is going well.", "Thanks for your time.", "Have a lovely day.", then a sign-off like "Warm regards," and the name the owner signs with. Anything else is thrown away, so say nothing about them, their website or their business, nothing about yourself or the studio, and no number, price, date or promise.',
       'Never use a dash or a hyphen of any kind.',
       'The owner wrote down how they like to write. Follow how it says to sound and to sign off. Leave its terms and prices out: this is only a hello.',
       `<how_i_write>\n${writing.slice(0, 1500)}\n</how_i_write>`,
@@ -109,22 +109,42 @@ export function firstEmailMessages(e: FirstEmail, writing: string): { system: st
   };
 }
 
-// Words that make a sentence say something: about their website or their customers, about the studio and its record, or
-// how many. The AI's own words are a hello and a goodbye, so any of these sends the plain email instead.
-const CLAIMS = new RegExp(`(?<![\\p{L}])(?:${[
-  // their website, and who comes to it
-  'web\\p{L}*', 'sites?', 'home ?page', 'pages?', 'online', 'internet', 'google', 'search\\p{L}*', 'seo', 'rank\\p{L}*', 'load\\p{L}*', 'open(?:s|ed|ing)?', 'slow\\p{L}*', 'fast\\p{L}*', 'speed\\p{L}*', 'phones?', 'mobiles?', 'screens?', 'browsers?', 'links?',
-  'secure\\p{L}*', 'security', 'broken', 'outdated', 'dated', 'missing', 'wrong', 'errors?', 'issues?', 'problems?', 'fix\\p{L}*', 'improve\\p{L}*', 'better', 'design\\p{L}*', 'redesign\\p{L}*', 'visitors?', 'traffic', 'leads?', 'customers?', 'people', 'folks', 'everyone', 'nobody', 'leav(?:e|es|ing)', 'los(?:e|es|ing|t)', 'wait(?:s|ing)? for', 'give up', 'your (?!week|day|morning|afternoon|evening|weekend|month|time|reply|inbox)\\p{L}+', 'you(?: are|\'re)(?! (?:having|doing|well|enjoying|keeping))', 'you(?: (?:need|should|will|must|could|deserve)|\'ll|\'ve)', 'loved?(?= (?:your|what|how|the))', 'looks', 'looked', 'seems?', 'notic(?:e|ed|ing)', 'saw', 'found', 'check(?:ed|ing)?', 'review(?:s|ed)?',
-  // the studio and its record
-  'we', 'we\'\\p{L}+', 'our', 'ours', 'us', 'team', 'studio', 'agency', 'company', 'clients?', 'helped', 'helping', 'built', 'build(?:s|ing)?', 'made', 'worked', 'work with', 'projects?', 'portfolio', 'years?', 'months?', 'decades?', 'experience\\p{L}*', 'expert\\p{L}*', 'speciali\\p{L}*', 'award\\p{L}*', 'trusted', 'proven', 'known for', 'leading', 'top', 'best(?! (?:wishes|regards)|,)', 'local', 'i (?:run|own|founded|started|lead|manage|have|do|make|help)', 'i\'ve',
-  // promises and prices
-  'free', 'price\\p{L}*', 'cost\\p{L}*', 'cheap\\p{L}*', 'discount\\p{L}*', 'offer\\p{L}*', 'guarante\\p{L}*', 'promise\\p{L}*', 'results?', 'boost\\p{L}*', 'increas\\p{L}*', 'grow\\p{L}*', 'more', 'sales', 'calls',
-  // how many
-  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', '\\p{L}+teen', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety', 'hundreds?', 'thousands?', 'millions?', 'dozens?', 'half', 'quarter', 'third', 'twice', 'double\\p{L}*', 'triple\\p{L}*', 'most', 'many', 'several', 'few', 'percent',
-].join('|')})(?![\\p{L}])`, 'iu');
+// The AI's own words are a hello and a goodbye, so only plain ones go in. It was a list of words not to say, and a claim
+// always found another word (review 2 of Prospects, 4). Each part between full stops, commas and "and"s is one of these, whole.
+const NICE = '(?:good|great|lovely|wonderful|nice|fantastic|pleasant|happy|relaxing|restful|productive|sunny)';
+const SPAN = '(?:day|week|weekend|morning|afternoon|evening|month|season)';
+const WELL = '(?:very |really |so )?(?:well|great|fine)';
+const NOW = '(?: today| this (?:morning|afternoon|evening|week|weekend))?';
+const HELLO = new RegExp(`^(?:${[
+  'hi', 'hello', 'hey', 'hi there', 'hello there', `good (?:morning|afternoon|evening)(?: to you)?`, 'greetings',
+  `(?:(?:i|i'm|i am|just) )?(?:really |do |truly )?hop(?:e|ing) (?:that )?(?:this|this (?:note|email|message)|my (?:note|email|message)) (?:finds|reaches) you ${WELL}${NOW}`,
+  `(?:i )?(?:really |do |truly )?hope (?:that )?(?:you are|you're|all is|all's|everything is|everything's|things are) (?:doing |keeping |going )?${WELL}(?: with you)?${NOW}`,
+  `(?:i )?(?:really |do |truly )?hope (?:that )?(?:you are|you're) (?:having|enjoying) an? ${NICE} (?:start to (?:the|your) )?${SPAN}(?: so far)?`,
+  `(?:i )?(?:really |do |truly )?hope (?:that )?(?:the|your) ${SPAN} (?:is|has been|is going|has been going) (?:treating you |going )?(?:${WELL}|off to a ${NICE} start|a ${NICE} one)(?: so far)?`,
+  '(?:just )?(?:a )?(?:quick|short|warm|friendly)(?: little)? (?:hello|hi|note)(?: from me)?', '(?:i )?just want(?:ed)? to say (?:hello|hi)', '(?:i )?wanted to say (?:hello|hi)',
+].join('|')})$`, 'i');
+const BYE = new RegExp(`^(?:${[
+  '(?:many |warm )?thanks(?: so much| very much)?(?: for (?:your time|reading|reading this|taking the time|taking the time to read(?: this)?|taking a moment(?: to read(?: this)?)?))?', '(?:i )?thank you(?: so much| very much| kindly)?(?: for (?:your time|reading|reading this|taking the time|taking the time to read(?: this)?|taking a moment(?: to read(?: this)?)?))?',
+  `have an? ${NICE} (?:${SPAN}|one|rest of (?:the|your) ${SPAN})(?: ahead)?`, `enjoy (?:the rest of )?(?:the|your) ${SPAN}`, `(?:i'm |i am )?wishing you an? ${NICE} ${SPAN}(?: ahead)?`, `i (?:wish you|hope you have) an? ${NICE} ${SPAN}(?: ahead)?`,
+  "(?:i'm |i am |i )?look(?:ing)? forward to (?:hearing from you|your reply)", '(?:take|do take) care', 'be well', '(?:all (?:the|my) )?best', '(?:with )?(?:my )?(?:best|warm|warmest|kind|kindest|good) (?:wishes|regards)', '(?:with )?(?:regards|warmth|thanks)', 'warmly', 'cheers', 'cheerfully', 'gratefully', 'sincerely', 'yours sincerely', 'sincerely yours', 'yours truly', 'yours', 'respectfully', '(?:talk|speak|chat) soon',
+].join('|')})$`, 'i');
+/** The name the owner says they sign with, in their own words, or ''. Pure. */
+function signsAs(line: string, writing: string): boolean {
+  if (!/^\p{Lu}[\p{L}'.]*(?: \p{Lu}[\p{L}'.]*){0,2}$/u.test(line)) return false;
+  const name = line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:sign(?:s|ed|ing)?(?: (?:it|off|them|my|emails?|everything))*(?: (?:as|with|by|just|using))*|(?:my )?name is|(?:i'm|i am)|call me|(?:regards|cheers|thanks|best|care|sincerely|warmly),?)[\\s:"“”,.-]{1,6}${name}(?![\\p{L}])`, 'iu').test(writing.replace(/[\u2018\u2019]/g, "'"));
+}
+/** Is this only a hello (before our sentences) or a goodbye (after them)? The last lines may be the studio's name, or
+ *  the owner's as they sign it. Pure. */
+function onlyPleasant(lines: string[], after: boolean, studio: string, writing: string): boolean {
+  const said = lines.map((l) => l.replace(/[\u2018\u2019]/g, "'").trim()).filter(Boolean);
+  if (after) while (said.length > 1 && (said[said.length - 1].replace(/\.$/, '') === studio.replace(/[\u2018\u2019]/g, "'") || signsAs(said[said.length - 1].replace(/\.$/, ''), writing))) said.pop();
+  return said.join('\n').split(/[.!,;\n]+|\s+and\s+/i).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).every((x) => HELLO.test(x) || BYE.test(x));
+}
 
-/** The email with the AI's greeting and sign-off, or '' when it lost one of our sentences or said anything itself. Pure. */
-export function checkedFrame(text: unknown, e: FirstEmail): string {
+/** The email with the AI's greeting and sign-off, or '' when it lost one of our sentences or said anything but a plain
+ *  hello and goodbye. `writing` is the owner's "How I write", for the name they sign with. Pure. */
+export function checkedFrame(text: unknown, e: FirstEmail, writing = ''): string {
   let t = String(text ?? '').replace(/\r\n/g, '\n').trim().replace(/^```[a-z]*\n?|\n?```$/g, '').replace(/^subject:[^\n]*\n+/i, '').trim();
   if (!/^hi there,/i.test(t)) return '';
   // each marker once, alone on its line, in our order
@@ -134,8 +154,8 @@ export function checkedFrame(text: unknown, e: FirstEmail): string {
   // the studio's own name is spelled its own way; everything else loses its dashes
   const own = (l: string) => (e.studio ? l.split(e.studio).map(noDashes).join(e.studio) : noDashes(l));
   const out = lines.map((l) => (MARKERS.includes(l) ? l : own(l)));
-  const said = out.filter((l) => !MARKERS.includes(l)).join('\n').replace(/[\u2018\u2019]/g, "'").split(e.studio || '\u0000').join(' ');
-  if (/[\d$€£%@#[\]<>]|https?:|www\.|\.\p{L}{2,}/iu.test(said) || CLAIMS.test(said) || said.split(/\s+/).filter(Boolean).length > 60) return '';
+  const before = out.slice(0, at[0]), after = out.slice(at[2] + 1), between = out.slice(at[0], at[2] + 1).filter((l) => l && !MARKERS.includes(l));
+  if (between.length || !onlyPleasant(before, false, e.studio, writing) || !onlyPleasant(after, true, e.studio, writing) || [...before, ...after].join(' ').split(/\s+/).filter(Boolean).length > 60) return '';
   t = out.join('\n').replace(/\n{3,}/g, '\n\n');
   return out.slice(at[2] + 1).some(Boolean) ? t : '';   // it signs off
 }
