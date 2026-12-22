@@ -101,6 +101,12 @@ export function postImageIds(body: unknown): string[] {
   return out;
 }
 
+/** A post's words with one photo in place of another, wherever they name it: the description, the
+ *  caption and every other word stay (builder item 927, Files' Replace). Pure. */
+export function swapPostImage(body: unknown, fromId: string, toId: string): string {
+  return String(body ?? '').replace(new RegExp(`media:${fromId}`, 'gi'), `media:${toId}`);
+}
+
 /** What a snapshot's post adds to the fields it always had: its category and author
  *  (resolved from the site's lists) and the photos inside it. Each key is present only
  *  when there is something, so a post without them is unchanged. Pure. */

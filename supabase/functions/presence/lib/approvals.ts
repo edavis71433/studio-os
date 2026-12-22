@@ -128,10 +128,18 @@ export function projectIdOfApprovalPeriod(period: unknown): string | null {
   const m = /^approval:([0-9a-f-]{36}):[0-9a-f-]{36}$/i.exec(String(period ?? ''));
   return m ? m[1] : null;
 }
-export function approvalOverdueCopy(title: string, dueDate: string): { headline: string; body: string } {
+/** Its words. `came` is what became of today's reminder to the client (lib/reminder_once.ts), or 'off' when the
+ *  studio turned reminders off for them (builder item 1003): they were reminded only if it went. The day it went
+ *  and the days of the rest come from OVERDUE_REMINDER_DAYS, the list the reminders themselves go by. Builder item 697: it said "reminded by email and will be again each
+ *  day" whether or not one went, and they go on three days. Pure. */
+export function approvalOverdueCopy(title: string, dueDate: string, came: string | undefined, nowIso: string, tz?: string | null): { headline: string; body: string } {
   const name = (title || '').trim() || 'an approval';
-  return {
-    headline: `Still waiting on the client — ${name}`,
-    body: `Their answer was due ${dueDateText(dueDate)}. They've been reminded by email and will be again each day — a personal note usually lands best from here.`,
-  };
+  const late = -(daysUntilDue(dueDate, nowIso, tz) ?? 0);
+  const day = (n: number) => dueDateText(new Date(Date.parse(`${String(dueDate).slice(0, 10)}T00:00:00Z`) + n * DAY_MS).toISOString()).replace(/, \d{4}$/, '');
+  const next = OVERDUE_REMINDER_DAYS.filter((n) => n > late).map(day);
+  const reminded = came === 'nobody' ? ' No reminder could be emailed to them, so let them know yourself.'
+    : came === 'off' ? ' Reminders are off for this client, so none was emailed. A personal note usually works best.'   // builder item 1003
+    : came !== 'sent' ? ' A personal note usually works best.'
+    : ` They were reminded by email on ${day(late)}${next.length ? `, and will be again on ${next.join(' and ')} if they still haven’t answered` : ', the last time'}. A personal note usually works best.`;
+  return { headline: `Still waiting on the client: ${name}`, body: `Their answer was due ${dueDateText(dueDate)}.${reminded}` };
 }

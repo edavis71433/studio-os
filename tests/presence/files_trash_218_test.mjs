@@ -178,8 +178,10 @@ const events = (summary) => T.presence_change_events.filter((e) => e.summary ===
   reset();
   const live = await answer(await handleAssetDeleteForGood(A, ME, GONE, cors));
   ok('Delete for good: not while the live site still shows it, and it says to publish first', live.status === 409 && live.body.error === 'still_live' && /Publish your site first/.test(live.body.message) && !!rowOf(GONE) && storeDeletes().length === 0);
-  const r = await answer(await handleAssetDeleteForGood(A, ME, POSTED, cors));
-  ok('Delete for good: the stored file, then the row', r.status === 200 && !rowOf(POSTED) && storeDeletes().length === 1 && storeDeletes()[0].path.endsWith(`${POSTED}.jpg`));
+  const used = await answer(await handleAssetDeleteForGood(A, ME, POSTED, cors));
+  ok('Delete for good: not while a page on the draft names it again (builder item 674)', used.status === 409 && used.body.error === 'in_use' && !!rowOf(POSTED) && storeDeletes().length === 0, JSON.stringify(used.body));
+  const r = await answer(await handleAssetDeleteForGood(A, ME, OLD, cors));
+  ok('Delete for good: the stored file, then the row', r.status === 200 && !rowOf(OLD) && storeDeletes().length === 1 && storeDeletes()[0].path.endsWith(`${OLD}.jpg`));
   ok('Delete for good: the history says so', events('Deleted a file for good').length === 1);
   ok('Delete for good: only a file in the Trash', (await answer(await handleAssetDeleteForGood(A, ME, FREE, cors))).status === 404 && !!rowOf(FREE));
   reset({ storeDeleteFails: [OLD] });

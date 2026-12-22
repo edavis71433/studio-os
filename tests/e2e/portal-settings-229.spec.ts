@@ -288,6 +288,8 @@ test.describe('items 229 and 233 — the studio’s Settings', () => {
     await expect(rows.locator('[data-portal-part="reports"] .pchip')).toHaveText('Off for Harbor Dental');
     await expect(rows.locator('[data-portal-part="help"] .pchip')).toHaveText('Same as studio');
     await expect(rows.locator('[data-portal-part="help"]').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+    // builder item 1003: Reminders covers approvals with a due date too, and its words say so
+    await expect(rows.locator('[data-portal-part="reminders"]')).toContainText('Approvals get reminders too: after 3 and 7 days, or with a due date the day before and 1, 3 and 7 days late. Off, none of these go. The email that first asks for an OK always does.');
     await page.getByRole('switch', { name: /^Files/ }).click();
     await expect.poll(() => puts.length).toBe(1);
     expect(puts[0]).toEqual({ url: `/agency/portal/clients/${S2}`, body: { part: 'files', shown: false } });

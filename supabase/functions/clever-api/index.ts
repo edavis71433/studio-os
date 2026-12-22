@@ -315,15 +315,16 @@ async function emailOk(to: string, subject: string, html: string, opts?: { from?
 }
 
 function emailWrap(body: string) {
-  return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#0f0820;font-family:'Helvetica Neue',Arial,sans-serif;">${body}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#0f0820;font-family:'Helvetica Neue',Arial,sans-serif;">${body}</body></html>`;
 }
 
 function notifyShell(heading: string, lines: string[], cta?: { label: string; href: string }) {
   // Lines can carry PUBLIC input (lead_intake) — escape them so
   // a submitted message can never inject HTML into the owner's trusted email.
   const escLine = (s: string) => String(s ?? '').replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch] as string));
+  // builder item 972: a link pasted into the message may break, so the email is never wider than a phone
   return emailWrap(`
-    <div style="max-width:560px;margin:0 auto;padding:32px 24px;">
+    <div style="max-width:560px;margin:0 auto;padding:32px 24px;overflow-wrap:anywhere;word-break:break-word;">
       <a href="https://davisdigitalstudio.com" style="font-family:Georgia,serif;font-size:18px;color:#fff;text-decoration:none;display:block;margin-bottom:20px;">Davis<span style="color:#c4aee8;">Digital</span> Studio</a>
       <div style="background:#1e1338;border-radius:16px;padding:28px;">
         <h1 style="font-family:Georgia,serif;font-size:21px;font-weight:400;color:#fff;margin:0 0 14px;">${escLine(heading)}</h1>
