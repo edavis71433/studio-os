@@ -110,6 +110,29 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     expect(await saidSignIn(page)).toBe(false);
   });
 
+  test('the connection coming back while a try is still on its way is not missed', async ({ page }) => {
+    const read = await openWith(page, gone);
+    await page.clock.install();
+    await page.goto('/todos.html');
+    await expect(page.locator('#addTitle')).toBeVisible();
+    for (const [ms, asked] of [[1_100, 2], [3_100, 3], [10_100, 4]] as const) {
+      await expect.poll(() => read.asked).toBe(asked - 1);
+      await expect(frame(page).locator('.dds-brand')).toBeVisible();
+      await page.clock.runFor(ms);
+      await expect.poll(() => read.asked).toBe(asked);
+    }
+    await expect(frame(page).getByRole('status')).toContainText(SORRY);
+    let drop = () => { /* set once the next try has gone out */ };
+    read.how = (r) => new Promise<void>((done) => { drop = () => { void gone(r).then(done); }; });
+    await page.clock.runFor(30_100);
+    await expect.poll(() => read.asked).toBe(5);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));   // back, but this try began before that, and fails
+    read.how = null;
+    drop();
+    await expect(menu(page)).toBeVisible();   // a second later, not a minute
+    expect(read.asked).toBe(6);
+  });
+
   test('a sign-in that couldn’t be renewed just now is not a missing one', async ({ page }) => {
     // the sign-in library itself, with a sign-in kept on this device that ran out an hour ago
     const token = 'e30.' + Buffer.from(JSON.stringify({ sub: 'e2e-owner', aal: 'aal1', amr: [] })).toString('base64') + '.sig';
