@@ -37,6 +37,8 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { PAGES_MAX, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
+import { pageAddresses, REDIRECT_CAP } from '../lib/forwards.ts';   // builder item 963
+import { siteVocab } from '../lib/industry_vocab.ts';
 
 /** FD-T4 / T-STARTER: everything the block library needs to lead with the RIGHT
  *  choices for this site's industry, plus one-click pre-arranged starter layouts —
@@ -431,7 +433,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     if ('media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     if ('hero_media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.hero_media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     // Item 300: a published update whose address changes keeps the old one working: a forward is added after the save
-    let oldSlug = '';
+    let oldSlug = '', comesOut = false;
     if (entity === 'posts' && typeof v.cleanBody.slug === 'string' && v.cleanBody.slug) {
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=slug,published_at&limit=1`);
       const row = cur.json?.[0];
@@ -441,6 +443,7 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
       const cur = await svc(`presence_posts?id=eq.${id}&site_id=eq.${site.id}&select=status,published_at&limit=1`);
       const row = cur.json?.[0];
       if (v.cleanBody.status === 'published' && !row?.published_at && !v.cleanBody.published_at) { v.cleanBody.published_at = new Date().toISOString(); v.fields.push('published_at'); }
+      comesOut = v.cleanBody.status === 'published' && !!row && row.status !== 'published';
       if (v.cleanBody.status === 'scheduled') {   // item 40: the time it goes out, as sent or as kept, must be ahead
         const problem = scheduleProblem('published_at' in v.cleanBody ? v.cleanBody.published_at : row?.published_at, new Date().toISOString());
         if (problem) return json({ error: 'bad_time', message: problem, fields: [{ field: 'published_at', message: problem }] }, 422, cors);
@@ -456,7 +459,10 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     const action = v.fields.length === 1 && v.fields[0] === 'is_visible' ? (v.cleanBody.is_visible ? 'show' : 'hide')
       : v.fields.length === 1 && v.fields[0] === 'sort_order' ? 'reorder' : 'update';
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: id, action, summary: `Updated ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
-    if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug));
+    if (oldSlug) await forwardPostRename(site, principal, oldSlug, String(v.cleanBody.slug), w.json[0].status === 'published');
+    // builder item 963: put on the site with the date it had, an update is what its address shows. An older forward from there
+    // steps aside by itself (lib/forwards.ts); a newer one would hide it, so that one goes
+    else if (comesOut && w.json[0].published_at) await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(`/updates/${w.json[0].slug}/`)}&created_at=gte.${encodeURIComponent(w.json[0].published_at)}`, { method: 'DELETE' }).catch(() => null);
     return json({ data: w.json[0] }, 200, cors);
   }
 
@@ -617,18 +623,35 @@ const SETTINGS_CFG = {
 
 // Item 300: an update's address changed after it went live: the old address forwards to the new
 // one, through the same redirects manager a page rename uses (below). Best-effort after the save.
-async function forwardPostRename(site: SiteRow, principal: Principal, fromSlug: string, toSlug: string): Promise<void> {
+// Builder item 963: an update that is `out` is what its new address shows, so a forward from there goes, wherever it led. One
+// that waits for its day, or was taken off the site, leaves that forward in force until it is out; only its own way back goes.
+async function forwardPostRename(site: SiteRow, principal: Principal, fromSlug: string, toSlug: string, out: boolean): Promise<void> {
   try {
     const from = `/updates/${fromSlug}/`, to = `/updates/${toSlug}/`;
-    await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(to)}&to_path=eq.${encodeURIComponent(from)}`, { method: 'DELETE' });
+    await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(to)}${out ? '' : `&to_path=eq.${encodeURIComponent(from)}`}`, { method: 'DELETE' });
     await svc(`presence_redirects?site_id=eq.${site.id}&to_path=eq.${encodeURIComponent(from)}`, { method: 'PATCH', body: JSON.stringify({ to_path: to }) });
-    const existing = await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(from)}&select=id&limit=1`);
-    if (Array.isArray(existing.json) && existing.json.length) return;
-    const cnt = await svc(`presence_redirects?site_id=eq.${site.id}&select=id&limit=51`);
-    if ((cnt.json ?? []).length >= 50) return;
-    const w = await svc('presence_redirects', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, from_path: from, to_path: to }) });
-    if (w.ok) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed an update's address ${from} → ${to} and added a forward so old links keep working`, principal, provenance: 'human', fields: ['posts', 'redirect'] });
+    const w = await forwardFrom(site, from, to, async () => {
+      const post = (await svc(`presence_posts?site_id=eq.${site.id}&slug=eq.${encodeURIComponent(toSlug)}&deleted_at=is.null&select=id,created_at,published_at&limit=1`)).json?.[0];
+      const live = await (await import('../lib/post_dates.ts')).livePosts(site.id);
+      return live.get(post?.id)?.slug === fromSlug ? Math.max(time(post.created_at), time(post.published_at)) : 0;
+    });
+    if (w?.ok) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed an update's address ${from} → ${to} and added a forward so old links keep working`, principal, provenance: 'human', fields: ['posts', 'redirect'] });
   } catch { /* best-effort — the rename itself already succeeded */ }
+}
+
+const time = (d: unknown) => Date.parse(String(d ?? '')) || 0;
+/** Forward `from` to `to`; null when nothing was written. A forward already there is somebody's own, or was made for the page
+ *  that was here before, and stays, unless this page has been live here since after it was made (`since`: from when; 0 when it
+ *  isn't live here). Then the forward only waited (lib/forwards.ts), and the address is this page's to point on (builder item
+ *  963). A site at its most gets none. */
+async function forwardFrom(site: SiteRow, from: string, to: string, since: () => number | Promise<number>) {
+  const here = (await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(from)}&select=id,created_at&limit=1`)).json?.[0];
+  if (here && !(time(here.created_at) && time(here.created_at) < await since())) return null;
+  // written as made now, so the next change of address reads it as this page's
+  if (here) return svc(`presence_redirects?id=eq.${here.id}&site_id=eq.${site.id}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ to_path: to, created_at: new Date().toISOString() }) });
+  const cnt = await svc(`presence_redirects?site_id=eq.${site.id}&select=id&limit=${REDIRECT_CAP}`);
+  if ((cnt.json ?? []).length >= REDIRECT_CAP) return null;   // the manager's cap — never blow past it silently
+  return svc('presence_redirects', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, from_path: from, to_path: to }) });
 }
 
 // Wave-1 G7 (SC-7): a page-slug RENAME automatically forwards the old address —
@@ -643,12 +666,14 @@ async function redirectsForRenames(site: SiteRow, principal: Principal, renames:
   try {
     const pub = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id&order=created_at.desc&limit=1`);
     const snapId = pub.json?.[0]?.snapshot_id;
-    let liveSlugs: Set<string> | null = null;   // null = never published → skip every forward
+    let liveSlugs: Set<string> | null = null, livePages: string[] = [], liveSince = 0;   // null = never published → skip every forward
     if (snapId) {
-      const s = await svc(`presence_snapshots?id=eq.${snapId}&site_id=eq.${site.id}&select=content&limit=1`);
-      const live = s.json?.[0]?.content;
-      const livePages = live?.settings?.pages, liveForwards = live?.redirects;
-      liveSlugs = new Set(Array.isArray(livePages) ? livePages.map((p: { slug?: unknown }) => String(p?.slug ?? '')) : []);
+      const s = await svc(`presence_snapshots?id=eq.${snapId}&site_id=eq.${site.id}&select=content,template_slug,created_at&limit=1`);
+      const live = s.json?.[0]?.content, liveForwards = live?.redirects;
+      // builder item 963: the page of what they offer is on the live site too, where its kind of business and its design had it
+      if (live) livePages = pageAddresses(live.settings?.pages, siteVocab(live.settings?.industry, s.json[0].template_slug).offeringPath);
+      liveSlugs = new Set(livePages.map((p) => p.slice(1, -1)));
+      liveSince = time(s.json?.[0]?.created_at);
       // a live forward answers at its old address too, so it counts as being on the live site
       if (Array.isArray(liveForwards)) for (const f of liveForwards) liveSlugs.add(String(f?.from_path ?? '').replace(/^\/|\/$/g, ''));
     }
@@ -660,17 +685,15 @@ async function redirectsForRenames(site: SiteRow, principal: Principal, renames:
       // reference adjust: forwards that landed on the old address follow the page (no chains)
       await svc(`presence_redirects?site_id=eq.${site.id}&to_path=eq.${encodeURIComponent(from)}`, { method: 'PATCH', body: JSON.stringify({ to_path: to }) });
       if (!liveSlugs || !liveSlugs.has(rn.from)) continue;   // never live under the old address → no forward needed
-      const existing = await svc(`presence_redirects?site_id=eq.${site.id}&from_path=eq.${encodeURIComponent(from)}&select=id&limit=1`);
-      if (Array.isArray(existing.json) && existing.json.length) continue;   // the owner already forwards it
-      const cnt = await svc(`presence_redirects?site_id=eq.${site.id}&select=id&limit=51`);
-      if ((cnt.json ?? []).length >= 50) continue;   // the manager's cap — never blow past it silently
-      const w = await svc('presence_redirects', {
-        method: 'POST', headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ site_id: site.id, from_path: from, to_path: to }),
-      });
-      if (w.ok) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed a page address ${from} → ${to} and added a forward so old links keep working`, principal, provenance: 'human', fields: ['pages', 'redirect'] });
+      const w = await forwardFrom(site, from, to, () => (livePages.includes(from) ? liveSince : 0));
+      if (w?.ok) await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Changed a page address ${from} → ${to} and added a forward so old links keep working`, principal, provenance: 'human', fields: ['pages', 'redirect'] });
     }
   } catch { /* best-effort — the rename itself already succeeded */ }
+}
+/** Builder item 963: the page of what they offer has its address from the kind of business and the design (/menu/, /services/),
+ *  so a change of either can move it. When it was live, its old address forwards to the new one, as a renamed page's does. */
+export async function offeringMoved(site: SiteRow, principal: Principal, was: string, now: string): Promise<void> {
+  if (was !== now) await redirectsForRenames(site, principal, [{ from: was.slice(1, -1), to: now.slice(1, -1) }]);
 }
 
 // ── G13 · the editor-facing sidecar (design doc §1.4) ────────────────────────
@@ -716,6 +739,13 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
     const d = detectPageRenames(payload.pages);
     payload.pages = d.pages; renames = d.renames;
   }
+  // builder item 963: a change of the kind of business can move the page of what they offer, so where it is now is read first
+  let offersAt = '';
+  if (payload && 'industry_key' in payload) {
+    const cur = await db(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`);
+    if (!cur.ok) return json({ error: 'read_failed', message: 'We couldn’t check your kind of business just now. Nothing was changed.' }, 502, cors);
+    offersAt = siteVocab(cur.json?.[0]?.industry_key, site.template_slug).offeringPath;
+  }
   // Item 155: a section the studio locked stays as it is for the client, however the save
   // comes (lib/section_lock.ts); the studio itself and platform staff are never stopped.
   // Builder item 554: only the studio names the outside tools a site may show; each is added to the site's
@@ -750,6 +780,7 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
     }
   }
   const resp = await singleton(req, db, site, principal, cors, SETTINGS_CFG, payload);
+  if (resp && resp.status === 200 && offersAt) await offeringMoved(site, principal, offersAt, siteVocab((await resp.clone().json()).data?.industry_key, site.template_slug).offeringPath);
   if (resp && resp.status === 200 && renames.length) await redirectsForRenames(site, principal, renames);
   return withSectionMeta(resp, cors);
 }

@@ -21,6 +21,11 @@ const EVIDENCE_DAYS = 180;      // presence_evidence_runs, before migration 0193
 const HEALTH_HISTORY_DAYS = 30; // item 206: findings, judgments and recommendations — readers use the latest per site
 const HEALTH_PRUNE_RUNS = 500;  // item 206: runs cleared per tick at most, so one call stays well inside the API's 8 seconds
 const HEALTH_DAYS = 400;        // presence_health_days — one small row per site per day; a year of trend lines
+// Builder item 766: four that only grew. Who an update went to (presence_broadcast_sends) is the studio's own record and stays.
+const STRIPE_EVENTS_DAYS = 90;  // stripe_webhook_events — what Stripe sent; it sends an event again for a month at most
+const SCAN_CACHE_DAYS = 30;     // tool_scan_cache — a free tool's kept scan, counted from when it ran out
+const TOOL_USAGE_MONTHS = 13;   // tool_usage_log — what each scan and AI answer cost, some with a visitor's address
+const UPTIME_MONTHS = 25;       // presence_uptime_days — one small row per site per day; two whole years side by side
 // Builder item 408: history nobody reads. Each site keeps its newest MOMENTS_KEEP moments (every
 // reader takes 300 at most) and every dismissed one; audit_log keeps AUDIT_DAYS. Bites of
 // HISTORY_BITE rows a table a tick, so the 130,000-row backlog goes over a day, never in one statement.
@@ -88,6 +93,13 @@ export async function runRetentionSweep(now: Date = new Date()): Promise<Record<
 
   // Health by day (0170): a pre-0170 environment 404s → recorded false, never throws.
   await prune('health_days', `presence_health_days?day=lt.${daysAgo(HEALTH_DAYS).slice(0, 10)}`);
+
+  // Builder item 766. Months run from the first of one, so nothing newer than that many months ever goes.
+  const monthsAgo = (m: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - m, 1)).toISOString().slice(0, 10);
+  await prune('stripe_events', `stripe_webhook_events?received_at=lt.${daysAgo(STRIPE_EVENTS_DAYS)}`);
+  await prune('scan_cache', `tool_scan_cache?expires_at=lt.${daysAgo(SCAN_CACHE_DAYS)}`);
+  await prune('tool_usage', `tool_usage_log?created_at=lt.${monthsAgo(TOOL_USAGE_MONTHS)}`);
+  await prune('uptime_days', `presence_uptime_days?day=lt.${monthsAgo(UPTIME_MONTHS)}`);
 
   // Builder item 408: moments past each site's newest 500 and audit rows past 90 days, in
   // bites, through presence_prune_history (0246). Before 0246 the function isn't there

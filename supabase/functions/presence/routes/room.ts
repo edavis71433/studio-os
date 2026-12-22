@@ -346,17 +346,14 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   }, 200, cors);
 }
 
-/** GET /media — the photo library with in-use flags (which entities use each). */
-export async function handleMediaList(site: SiteRow, cors: Record<string, string>) {
-  // 0131: a file private to a client never reaches the site's picker. The filter
-  // 400s on a database that has not run the apply pack yet, so it retries bare on
-  // that precise missing-column signal only (the 0130 deploy-order idiom).
-  const mediaPath = (filter: string) => `presence_media?site_id=eq.${site.id}&deleted_at=is.null${filter}&select=id,storage_path,alt_text,mime,width,height,bytes,created_at&order=created_at.desc`;
-  const mediaRead = (async () => {
-    let r = await svc(mediaPath('&client_private=is.false'));
-    if (!r.ok && missingColumnSignal(r.json, r.text, 'client_private')) r = await svc(mediaPath(''));
-    return r;
-  })();
+/** GET /media — the photo library with in-use flags (which entities use each). Every photo, and the pictures
+ *  the page asked for (builder item 679, lib/photo_list.ts): `url` carries ?thumbs=. */
+export async function handleMediaList(site: SiteRow, cors: Record<string, string>, url?: string) {
+  const { sitePhotos, thumbsAsked, thumbsFor, olderPhotos, isPicture, SIGN_AT_ONCE } = await import('../lib/photo_list.ts');
+  const { fewAtATime } = await import('../lib/few_at_a_time.ts');
+  const asked = thumbsAsked(url);
+  if (Array.isArray(asked)) return json({ data: await thumbsFor(site.id, asked) }, 200, cors);
+  const mediaRead = sitePhotos(site.id).then((json) => ({ json }));
   // builder item 586: a photo in a section is on the site too. This list read only services,
   // updates and the cover, so a gallery or Image section's photo wasn't marked "On your site" in
   // the editor's Photos panel while Files marked it. The sections, the logo, the share images and
@@ -397,9 +394,10 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
   // builder item 337: a file sent for the studio (a Word file, an SVG, a zip…) is never
   // offered to the website: out of the picker by its kind, derived from the mime
   const listed = ((media.json ?? []) as any[]).filter((m) => !hiddenFromPicker(m?.mime));
-  const rows = await Promise.all(listed.map(async (m: any) => {
+  const later = asked === 'first' ? await olderPhotos(site.id, listed, uses) : new Set();   // builder item 679: their pictures come when their tiles are seen
+  const rows = await fewAtATime(listed, SIGN_AT_ONCE, (async (m: any) => {
     let thumb: string | null = null;
-    if (/^image\//.test(String(m.mime || 'image/'))) try {   // builder item 854: a PDF has no picture to sign, and one was sent that never drew
+    if (!later.has(m.id) && /^image\//.test(String(m.mime || 'image/'))) try {   // builder item 854: a PDF has no picture to sign, and one was sent that never drew
       const objectPath = m.storage_path.replace(/^presence-media\//, '');
       // expiresIn belongs in the BODY (a query-string expiresIn 400s), and a width-only
       // transform must say how to resize — both as documented in lib/media.ts.
@@ -414,5 +412,5 @@ export async function handleMediaList(site: SiteRow, cors: Record<string, string
     // editor can open (its Edit button showed for none, since no photo here had one)
     return { id: m.id, alt_text: m.alt_text, mime: m.mime, width: m.width, height: m.height, created_at: m.created_at, used_by: uses.get(String(m.id).toLowerCase()) || uses.get(m.id) || (known ? [] : null), thumb };
   }));
-  return json({ data: rows }, 200, cors);
+  return json({ data: later.size ? rows.map((r) => (later.has(r.id) && isPicture(r) ? { ...r, thumb_later: true } : r)) : rows }, 200, cors);
 }

@@ -282,6 +282,11 @@ const clientRow = () => DB.clients.find((c) => c.id === CLIENT);
   ok('people: before APPLY-0177 the sheet still loads, and says transfers aren\'t ready', before.status === 200 && before.body.transfer_ready === false && before.body.transfer === null);
 }
 
+// builder item 669: the site's change log outlives an account, so a handover's lines say who by a shortened address
+const { describeEvent } = await import(`${P}/lib/change_log.ts`);
+const logged = () => DB.presence_change_events.map((e) => e.summary);
+const inPeople = () => DB.presence_change_events.every((e) => describeEvent({ ...e, created_at: NOW }).area === 'people');
+
 // ═══ 4. the owner hands the site over; the new owner accepts ═══
 {
   reset();
@@ -311,6 +316,7 @@ const clientRow = () => DB.clients.find((c) => c.id === CLIENT);
   ok('accept: the old owner is told', emails.some((e) => e.to === 'sam@maple.example' && /now owns Maple & Main Realty/.test(e.subject)));
   const twice = await answer(await quiet(async () => handleTransferAnswer(req('POST'), t.id, 'accept', principalOf('jwt-new'), cors)));
   ok('accept: pressing again changes nothing', twice.status === 404 && DB.contacts.length === 2);
+  ok('change log: the start and the accept, the new owner by a shortened address, still under People', JSON.stringify(logged()) === JSON.stringify(['Started handing the site to a***@maple.example', 'a***@maple.example accepted and owns the site now']) && inPeople(), logged().join(' | '));
 }
 
 // ═══ 5. the studio asks; the owner agrees; the new owner accepts ═══
@@ -345,6 +351,7 @@ const clientRow = () => DB.clients.find((c) => c.id === CLIENT);
   const accepted = await answer(await quiet(async () => handleTransferAnswer(req('POST'), t.id, 'accept', principalOf('jwt-new'), cors)));
   ok('accept: then it goes ahead', accepted.status === 200 && clientRow().email === 'ana@maple.example');
   ok('accept: "don\'t keep me on" leaves the old owner without a seat', !seat('sam@maple.example'));
+  ok('change log: the studio\'s ask, the owner\'s yes and the accept, the same way', JSON.stringify(logged()) === JSON.stringify(['Asked the owner to hand the site to a***@maple.example', 'The owner agreed to hand the site to a***@maple.example', 'a***@maple.example accepted and owns the site now']) && inPeople(), logged().join(' | '));
 }
 
 // ═══ 6. saying no, stopping, lapsing, and the database step ═══
@@ -359,6 +366,7 @@ const clientRow = () => DB.clients.find((c) => c.id === CLIENT);
   const t2 = open()[0];
   const stop = await answer(await quiet(async () => handleTransferCancel('jwt-studio', SITE_ROW, studio(), cors)));
   ok('stop: the studio can stop the owner\'s request too, and the new owner is told', stop.status === 200 && t2.status === 'cancelled' && emails.some((e) => e.to === 'ana@maple.example' && /was stopped/.test(e.subject)));
+  ok('change log: saying no and stopping keep the address short too', logged().includes('Stopped handing the site to a***@maple.example') && logged().length === 4 && !logged().some((x) => x.includes('ana@')) && inPeople(), logged().join(' | '));
   const none = await answer(await quiet(async () => handleTransferCancel('jwt-owner', SITE_ROW, owner(), cors)));
   ok('stop: with nothing waiting, it says so', none.status === 404);
   const coStop = await answer(await quiet(async () => handleTransferCancel('jwt-coowner', SITE_ROW, coowner(), cors)));

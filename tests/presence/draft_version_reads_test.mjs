@@ -144,7 +144,7 @@ const DRAFT_READ = {
   presence_faqs: /^site_id=eq\.[^&]+&deleted_at=is\.null&is_visible=is\.true&order=sort_order\.asc,created_at\.asc$/,
   presence_posts: /^site_id=eq\.[^&]+&deleted_at=is\.null&status=eq\.published&order=published_at\.desc$/,
   presence_media: /^site_id=eq\.[^&]+&deleted_at=is\.null&id=in\.\([^)]*\)&select=id,storage_path,alt_text,mime,width,height,focal_x,focal_y$/,   // item 208: by id
-  presence_redirects: /^site_id=eq\.[^&]+&order=from_path\.asc&select=from_path,to_path$/,
+  presence_redirects: /^site_id=eq\.[^&]+&order=from_path\.asc&select=from_path,to_path,created_at$/,
   presence_settings: /^site_id=eq\.[^&]+&limit=1$/,
   presence_dev_customizations: /^site_id=eq\.[^&]+&select=theme_tokens,custom_css,custom_html&limit=1$/,
   presence_reviews: /^site_id=eq\.[^&]+&status=eq\.approved&order=approved_at\.desc,created_at\.desc&select=[^&]+&limit=500$/,
@@ -216,7 +216,8 @@ for (const [label, method, route, body, moved] of [
   const r = await measured((v) => call('PUT', '/site/template', { slug: 'business-classic' }, v));
   ok('template: switched', r.status === 200 && T.presence_sites[0].template_slug === 'business-classic', r.text.slice(0, 120));
   ok('template: the version answered is the new template\'s (it used to name the old one\'s)', r.version === r.after && r.after !== r.before);
-  ok('template: the rows aren\'t read again, only which template the site is on', total(r.reads) === TABLES.length && calls.filter((c) => c.table === 'presence_sites' && c.query.includes('select=template_slug,template_version')).length === 1, JSON.stringify(r.reads));
+  // builder item 963: this design moves the page of what they offer, so its old address can get a forward, and forwards are part of the draft
+  ok('template: of the rows only the forwards are read again, and which template the site is on', same(extra(r.reads), { redirects: 1 }) && calls.filter((c) => c.table === 'presence_sites' && c.query.includes('select=template_slug,template_version')).length === 1, JSON.stringify(r.reads));
   const next = await call('PUT', '/settings', { announcement_text: 'After the switch' }, r.version);
   ok('template: the next save, naming that version, goes through (it was refused as someone else\'s change)', next.status === 200, `${next.status} ${next.text.slice(0, 120)}`);
 }

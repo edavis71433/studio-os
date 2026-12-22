@@ -46,7 +46,7 @@ export async function handleSiteOpen(req: Request, db: SiteDb, site: SiteRow, pr
     }
     try {
       const own = new Request(new URL(route, req.url), { method: 'GET', headers: req.headers });
-      const res = name === 'media' ? await handleMediaList(site, cors)
+      const res = name === 'media' ? await handleMediaList(site, cors, req.url)   // its ?thumbs= (builder item 679)
         : name === 'settings' ? await handleSettings(own, db, site, principal, cors)
         : name === 'publish_lock' ? await handlePublishLockGet(jwt, site, principal, cors)
         : await handleCollection(own, db, site, principal, name, null, cors);

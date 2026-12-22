@@ -21,7 +21,8 @@ const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3
 const SITE = uuid('a'), STUDIO = uuid('b'), AGENCY = uuid('d'), CLIENT = uuid('c');
 const U = { owner: uuid('1'), insider: uuid('4') };
 const USERS = { 'jwt-owner': { id: U.owner, email: 'owner@bakery.example' }, 'jwt-insider': { id: U.insider, email: 'designer@studio.example' } };
-const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': SITE, 'jwt-insider': SITE }, columns: true });   // builder item 822: a made-up column is refused
+const db = installFakePostgrest({ users: USERS, ownSite: { 'jwt-owner': SITE, 'jwt-insider': SITE }, columns: true,   // builder item 822: a made-up column is refused
+  unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => !r.deleted_at && /^__.*__$/.test(r.name) }] } });   // 0138: one row for each kept setting
 
 // ── the outside world: Name.com, counting orders ──
 const W = { orders: [], renewals: [], transfers: [], keys: [], calls: [], domains: new Map(), mode: 'ok', getMode: 'ok', priceMode: 'ok', mails: [] };
@@ -39,6 +40,7 @@ async function namecom(method, path, body, headers) {
   if (path === '/core/v1/transfers' && method === 'POST') {
     W.keys.push(headers['X-Idempotency-Key'] || null);
     if (W.mode === 'hang') throw new DOMException('The signal has been aborted', 'TimeoutError');
+    await new Promise((r) => setTimeout(r, 20));   // a moment at Name.com, so two presses overlap
     W.transfers.push(body.domainName);
     return reply({ order: 1003, totalPaid: 12.99, transfer: { domainName: body.domainName, status: 'pending' } });
   }
@@ -325,6 +327,47 @@ async function call(jwt, method, route, body) {
   const lost = await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' });
   W.mode = 'ok';
   ok('Name.com doesn\'t answer: "we couldn\'t tell", and the move stays written down, so it isn\'t paid for twice', lost.body?.error === 'unsure' && reg()?.status === 'transfer_in' && (await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' })).body?.error === 'has_domain', JSON.stringify(lost.body));
+}
+
+// ═══ 5b. builder item 683 (F57): one order at a time, whoever presses ═══
+{
+  const tr = (b, who = studioWho) => res(S.handleShopTransfer(req('POST', '/domains/shop/transfer', b), siteRow(), who, {}));
+  const both = (r) => r.map((x) => x.status).sort().join();
+  // two people at once: on a site that never kept a domain, and on one whose last move was stopped (its row is there, empty)
+  for (const [what, before] of [['never kept one', async () => {}], ['a move was stopped before', async () => { await tr({ domain: 'first-try.com', auth_code: 'CODE-0' }); await res(S.handleShopTransferCancel(siteRow(), studioWho, {})); }]]) {
+    reset(); T().presence_agency_clients[0].client_runs_site = true;
+    await before(); W.transfers = []; W.keys = [];
+    const r = await Promise.all([tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' }), tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' }, clientWho)]);
+    const no = r.find((x) => x.status === 409);
+    ok(`two people press Move it here in the same moment (${what}): one order at Name.com`, both(r) === '200,409' && W.transfers.length === 1 && W.keys.length === 1, `${JSON.stringify(r.map((x) => [x.status, x.body?.error]))} orders ${W.transfers}`);
+    ok('…the other is told that it is already on its way', no?.body?.error === 'has_domain' && /^old-bakery\.com is already on its way here\. Look at the Domain card/.test(no?.body?.message || ''), JSON.stringify(no?.body));
+    ok('…and the site holds the one that was paid for, with its order', reg()?.domain === 'old-bakery.com' && reg()?.status === 'transfer_in' && reg()?.order === 1003, JSON.stringify(reg()));
+  }
+  reset();
+  const two = await Promise.all([tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' }), tr({ domain: 'other-bakery.com', auth_code: 'CODE-2' })]);
+  ok('two different domains at once: one is moved, and it is the one the site holds', both(two) === '200,409' && W.transfers.length === 1 && reg()?.domain === W.transfers[0], `${W.transfers} ${reg()?.domain}`);
+  reset();
+  const bought = await Promise.all([buy({ domain: 'bakery-fresh.com', owner: OWNER, expect_cents: 1299 }), buy({ domain: 'bakery-other.com', owner: OWNER, expect_cents: 1299 })]);
+  ok('two different domains bought at once: one is bought, and it is the one the site holds', both(bought) === '200,409' && W.orders.length === 1 && reg()?.domain === W.orders[0] && reg()?.status === 'active', `${W.orders} ${JSON.stringify(reg())}`);
+  // the turn is taken from what is kept, so a first look that failed never writes over a domain that is here
+  for (const [what, press] of [['a move', () => tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' })], ['a purchase', () => buy({ domain: 'bakery-other.com', owner: OWNER, expect_cents: 1299 })]]) {
+    reset(); await buy({ domain: 'bakery-fresh.com', owner: OWNER, expect_cents: 1299 }); W.orders = [];
+    const real = globalThis.fetch; let first = true;
+    globalThis.fetch = (url, init = {}) => { const u = decodeURIComponent(String(url)); if (first && (init.method || 'GET') === 'GET' && u.includes('__domain_registration__')) { first = false; return Promise.resolve(reply({ message: 'boom' }, 500)); } return real(url, init); };
+    const r = await press(); globalThis.fetch = real;
+    ok(`${what} whose first look at what is kept here failed: refused, and the domain that is here stays`, r.status === 409 && r.body?.error === 'has_domain' && W.transfers.length + W.orders.length === 0 && reg()?.domain === 'bakery-fresh.com', `${r.status} ${JSON.stringify(r.body)} ${reg()?.domain}`);
+  }
+  // a turn that couldn't be written down holds nothing
+  reset();
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init = {}) => (String(url).includes('/rest/v1/presence_sales_templates') && (init.method || 'GET') !== 'GET' ? Promise.resolve(reply({ message: 'boom' }, 500)) : real(url, init));
+  const unsaved = await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' }); globalThis.fetch = real;
+  ok('a move that couldn\'t be written down isn\'t sent to Name.com', unsaved.status === 503 && unsaved.body?.error === 'not_started' && W.transfers.length === 0, JSON.stringify(unsaved.body));
+  // refused by Name.com: the turn is let go, so the next press can start
+  reset(); const inner2 = globalThis.fetch; let refuse = true;
+  globalThis.fetch = (url, init = {}) => { if (refuse && new URL(String(url)).pathname === '/core/v1/transfers' && init.method === 'POST') { refuse = false; return Promise.resolve(reply({ message: 'Invalid auth code' }, 400)); } return inner2(url, init); };
+  const wrong = await tr({ domain: 'old-bakery.com', auth_code: 'WRONG' }), right = await tr({ domain: 'old-bakery.com', auth_code: 'CODE-1' }); globalThis.fetch = inner2;
+  ok('a move Name.com refused lets go of its turn, and the next one starts', wrong.status === 502 && right.status === 200 && W.transfers.length === 1 && reg()?.domain === 'old-bakery.com', `${wrong.status} ${right.status}`);
 }
 
 // ═══ 6. L13 #2: the studio's price on top stays the studio's ═══

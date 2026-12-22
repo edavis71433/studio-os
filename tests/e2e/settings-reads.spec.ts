@@ -32,7 +32,7 @@ const MENU = (over: Record<string, unknown> = {}) => ({ data: { hidden: ['files'
 const TEAM = {
   '/agency/me': { data: { agency: 'Bright Studio', role: 'owner', plan: 'agency', branding: {}, email: 'eric@bright.example', member_id: 'm-1' } },
   '/agency/members': { data: ['eric', 'sam', 'kim', 'lee', 'pat'].map((n, i) => ({ id: 'm-' + (i + 1), email: `${n}@bright.example`, role: i ? 'designer' : 'owner', status: 'active', created_at: '2026-01-10T00:00:00Z' })) },
-  '/agency/usage': { data: { plan: 'agency', seats: { used: 5, limit: 6 } } },
+  '/agency/limits': { data: { seats: { used: 5, limit: 6 } } },
 };
 const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 const toast = (page: Page, text: string) => page.locator('.dds-toast', { hasText: text });
