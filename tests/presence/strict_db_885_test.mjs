@@ -130,7 +130,7 @@ is('rows that don’t all have the same keys are refused, unless the request nam
 is('a part that means to be refused says nothing aloud, and each is kept', [said.length, db.refused.map((x) => x.code)], [0, ['42703', 'PGRST205', 'PGRST102']]);
 
 // Two rows of one update for one address: its rule is on lower(email), which on_conflict can't name (0098).
-db = installFakePostgrest({ unique: { presence_broadcast_sends: [{ key: (x) => `${x.broadcast_id}|${String(x.email).toLowerCase()}` }] } });
+db = installFakePostgrest({ unique: { presence_broadcast_sends: [{ cols: ['broadcast_id', 'email'], name: 'presence_broadcast_sends_uq', key: (x) => `${x.broadcast_id}|${String(x.email).toLowerCase()}` }] } });
 const sent = { broadcast_id: EVENT, site_id: SITE, email: 'ana@example.com' }, QUIET = 'resolution=ignore-duplicates,return=representation';
 await ask('presence_broadcast_sends', 'POST', { id: SITE, ...sent });
 is('“ignore duplicates” with no on_conflict covers the primary key alone: any other rule answers 409', [(await ask('presence_broadcast_sends', 'POST', { id: SITE, ...sent }, QUIET)).status, (await ask('presence_broadcast_sends', 'POST', sent, QUIET)).status, (await ask('presence_broadcast_sends?on_conflict=broadcast_id,email', 'POST', sent, QUIET)).status, db.tables.presence_broadcast_sends.length], [201, 409, 201, 1]);

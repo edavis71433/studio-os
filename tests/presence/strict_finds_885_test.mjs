@@ -9,7 +9,7 @@ const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + note : ''}`); };
 
 // an update's send-once rule is on (broadcast_id, lower(email)) (0098): on_conflict can't name it, so a second row answers 409
-const db = installFakePostgrest({ unique: { presence_broadcast_sends: [{ key: (r) => `${r.broadcast_id}|${String(r.email).toLowerCase()}` }] } });
+const db = installFakePostgrest({ unique: { presence_broadcast_sends: [{ cols: ['broadcast_id', 'email'], name: 'presence_broadcast_sends_uq', key: (r) => `${r.broadcast_id}|${String(r.email).toLowerCase()}` }] } });
 const { svc } = await import('../../supabase/functions/presence/lib/db.ts');
 const { handleCollection } = await import('../../supabase/functions/presence/routes/content.ts');
 const { dispatchBroadcast } = await import('../../supabase/functions/presence/lib/broadcast.ts');
