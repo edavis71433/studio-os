@@ -445,6 +445,40 @@ for (const [what, post] of [['a draft', { status: 'draft', published_at: null }]
   ok('D11: …the same for one that is removed', removed.status === 200 && told(true).length === 1 && told().length === 0, JSON.stringify([removed, told(true).length, told().length]));
 }
 
+{
+  // a post still waits for its place on the site when something else goes live: the line stays until the post itself is on.
+  // Any publish that worked took it down, and since it is said once a post, nobody heard of the tries that failed after
+  const waits = () => told().filter((n) => /Wine dinner.*isn’t on your site yet/.test(n.headline)).length;
+  world();
+  host.refuses = true;
+  await tick();
+  const first = [told().length, waits()];
+  host.refuses = false;
+  row(OTHER).body_md = 'Come by, all day.';
+  const other = await publishNow(OTHER);
+  clockAt(20);   // a publish waits a moment after the last one
+  const same = await publishNow(OTHER);
+  ok('D12: a post whose time came fails, then another post goes live, and then the same again with nothing new: “isn’t on your site yet” stays up', first[1] === 1 && other.body.data?.status === 'live' && same.body.data?.unchanged === true && !liveNow().includes(POST) && told().length === 1 && waits() === 1, JSON.stringify([first, other, same, told().map((n) => n.headline)]));
+  host.refuses = true;
+  clockAt(75);
+  await tick();
+  const third = [told(true).filter((n) => /isn’t on your site yet/.test(n.headline)).length, waits()];
+  host.refuses = false;
+  clockAt(150);
+  await tick();
+  ok('D13: …it is still there, and still one, when the next try fails, and it comes down when the post is on', third.join() === '1,1' && status() === 'published' && liveNow().includes(POST) && told().length === 0, JSON.stringify([third, status(), told().map((n) => n.headline)]));
+  clockAt(0);
+  for (const [how, offline] of [['on a live site', null], ['on a site that is offline', ago(5)]]) {
+    world();
+    host.refuses = true;
+    await tick();
+    host.refuses = false;
+    db.tables.presence_sites[0].offline_at = offline;
+    const before = waits(), pressed = await publishNow();
+    ok(`D14: Publish now on the post itself takes the line down (${how})`, before === 1 && pressed.status === 200 && status() === 'published' && waits() === 0, JSON.stringify([before, pressed, status(), told().map((n) => n.headline)]));
+  }
+}
+
 // ═══ E. what is said to wait once a post has gone on or come off ═══
 const STUDIO = uuid('5'), BOSS = { agency_id: STUDIO, member_id: uuid('4'), email: 'boss@studio.example', role: 'owner', agency_name: 'Bright Studio', seat_limit: 5, client_limit: 25, plan: 'agency', branding: {}, home_site_id: null };
 const A = await import(`${P}/agency/routes.ts`);

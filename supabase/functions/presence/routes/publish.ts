@@ -31,7 +31,7 @@ import { PUBLISH_BLOCKED_STATES, publishRefusal } from '../lib/lifecycle.ts';
 import { parseIdempotencyKey, cooldownRemainingMs, postKeyKind, replayData } from '../lib/publish_guard.ts';
 import { deployCeiling, deployCeilingExceeded, reconcileSitePublishes } from '../lib/deploy_reconcile.ts';
 import { computeDraftHash } from '../lib/draft_hash.ts';
-import { raiseNotice, clearNotice } from '../lib/notice.ts';
+import { raiseNotice, clearPublishFailed } from '../lib/notice.ts';
 import { publishActorKind, changeActorKind, actorKindCheckViolation, legacyActorKind } from '../lib/actor_kind.ts';
 import { describeChanges } from '../lib/diff.ts';
 import { normalizeSnapshotContent } from '../lib/render_types.ts';
@@ -343,7 +343,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
       // and best-effort, like the same writes below.
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ offline_at: null }) }).catch(() => {});
       await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ next_window_at: null }) }).catch(() => {});
-      if (site.client_id) await clearNotice(site.client_id, 'publish_failed');
+      if (site.client_id) await clearPublishFailed(site.client_id);
       await tickChecklistForCustomerSite(site.id, 'site_live', 'publish', 'system').catch(() => false)
         .then((fresh) => fresh ? emailCustomerSiteLive(site.id) : false).catch(() => false);
       await writeChangeEvent({ siteId: site.id, entityType: kind, entityId: null, action: kind, summary, principal, provenance: 'human' });
@@ -385,7 +385,7 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // column doesn't exist, and the status write above must not fail over it.
   if (live) await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ next_window_at: null }) }).catch(() => {});
   // G3 — a successful publish clears any lingering publish-failed attention notice.
-  if (live && site.client_id) await clearNotice(site.client_id, 'publish_failed');
+  if (live && site.client_id) await clearPublishFailed(site.client_id);
   // Studio audit change 2 — the client is TOLD when their studio publishes for
   // them. Operator publishes only (the owner's own publish needs no echo; a
   // platform-staff repair is the admin's business, logged in History). One

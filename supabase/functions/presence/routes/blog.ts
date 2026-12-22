@@ -78,10 +78,14 @@ export async function handlePostPublish(site: SiteRow, principal: Principal, id:
   if (busy || out.done === 'failed' || (out.done === 'live' && out.response.status !== 200)) await asItWas();
   else if (!wasLive) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: id, action: 'update', summary: 'Published a blog post', principal, provenance: 'human', fields: ['status', 'published_at'], before: out.done === 'live' ? out.began : null });
   if (busy) return publishingNow(cors);
-  if (out.done === 'draft_only') return json({ data: { status: 'saved', live: false, why: out.why, message: draftOnlyMessage(out.why) } }, 200, cors);
+  // "isn't on your site yet, we try again" (its time had come and that publish failed) is over once the post is on, or goes on
+  // with the site. Only the post itself takes that line down; a publish of anything else leaves it (lib/notice.ts)
+  const noLongerWaits = async () => (await import('../lib/post_settle.ts')).notWaiting(site, id, 'post-on');
+  if (out.done === 'draft_only') { await noLongerWaits(); return json({ data: { status: 'saved', live: false, why: out.why, message: draftOnlyMessage(out.why) } }, 200, cors); }
   if (out.done === 'failed') return json({ error: 'publish_failed', message: out.message }, 502, cors);
   if (out.response.status !== 200) return out.response;
   const body = await out.response.clone().json().catch(() => null);
+  if (body?.data?.status === 'live') await noLongerWaits();
   const url = siteOrigin(site) ? `${siteOrigin(site)}/updates/${p.slug}/` : '';
   return json({ data: { ...(body?.data || {}), live: true, url, message: body?.data?.status === 'live' ? 'Your post is live.' : 'Your post is going live. This usually takes under a minute.' } }, 200, cors);
 }
