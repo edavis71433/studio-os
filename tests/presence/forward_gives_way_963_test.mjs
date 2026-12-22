@@ -285,6 +285,43 @@ ok('…and leads there once the updates are out', went(r) && shows('/updates/wee
 r = await add('/around', '/back-again/'); r = await add('/back-again', '/around/');
 ok('a circle typed by hand is still refused', r.status === 422 && /round in a circle/.test(r.body?.message || ''), JSON.stringify(r).slice(0, 240));
 
+// ═══ new prices set for later, and an update that takes its address while they wait (items 249 and 444) ═══
+{
+  const { runDuePosts } = await import('../../supabase/functions/presence/ops/scheduled_posts.ts');
+  const { runDuePublishes } = await import('../../supabase/functions/presence/ops/scheduler.ts');
+  const { handleScheduleCreate, handleScheduleList } = await import('../../supabase/functions/presence/routes/commercial.ts');
+  const { handlePostPublish } = await import('../../supabase/functions/presence/routes/blog.ts');
+  const iso = (d) => new Date(START + d * DAY).toISOString(), until = (d) => { while (day < d) nextDay(); };
+  const price = () => (/\$\d+/.exec(fileOf('/services/index.html') || '') || ['no price'])[0];
+  const waiting = async (from) => {   // set for six days after `from`, as Versions sets it
+    const w = await quiet(async () => said(await handleScheduleCreate(new Request('http://x/schedule', { method: 'POST', body: JSON.stringify({ kind: 'publish', scheduled_for: iso(from + 6) }) }), siteRow(), OWNER, {})));
+    for (const row of db.tables.presence_scheduled_publishes) { row.created_at ||= new Date().toISOString(); row.status ||= 'pending'; }
+    return w.status;
+  };
+  const aside = () => db.tables.presence_plan_notices.filter((n) => /set aside/.test(n.headline)).length;
+  const GOES_ON = ['/updates/spring/', '/updates/spring-2025/', '2026-10-20T00:00:00Z'];   // last year's was renamed
+  for (const how of ['its day comes', 'Publish now']) {
+    const at = how === 'Publish now' ? { status: 'draft', published_at: null } : { status: 'scheduled', published_at: iso(day + 4), created_at: iso(day) };
+    start({ posts: [post(SPRING, 'spring-2025', 'Spring hours, the first year'), post(LATER, 'spring', 'Spring hours, the second year', at)], forwards: [GOES_ON] });
+    await publish(); const first = day; nextDay();
+    db.tables.presence_offerings[0].price_text = '$12';
+    const set = await waiting(first); until(first + 5);
+    await quiet(async () => (how === 'Publish now' ? handlePostPublish(siteRow(), OWNER, LATER, {}) : runDuePosts(25)));
+    ok(`this year's update goes out first (${how}): it is at its address, and the prices are the old ones`, set === 200 && shows('/updates/spring/', 'Spring hours, the second year') && price() === '$9', `${set} ; ${short('/updates/spring/')} ; ${price()}`);
+    const list = JSON.stringify((await quiet(async () => said(await handleScheduleList(siteRow(), {})))).body);
+    ok('…Versions doesn’t say the prices were set aside', !/"set_aside":true/.test(list), list.slice(0, 300));
+    until(first + 7); await quiet(() => runDuePublishes(25));
+    ok('…on their day the prices go out, and nobody is told they were set aside', price() === '$12' && aside() === 0, `${price()} ; ${db.tables.presence_scheduled_publishes.map((x) => x.status + ' ' + (x.last_error || '')).join(', ')} ; ${db.tables.presence_plan_notices.map((n) => n.headline).join(' | ')}`);
+    ok('…and the update is still at its address', shows('/updates/spring/', 'Spring hours, the second year') && shows('/updates/spring-2025/', 'Spring hours, the first year'), short('/updates/spring/'));
+  }
+  // an address changed by hand and the whole site published by hand meanwhile: that is a newer site, so the one that waits is set aside
+  start({ posts: [post(SPRING, 'spring', 'Spring hours, the first year')] });
+  await publish(); const first = day; nextDay(); db.tables.presence_offerings[0].price_text = '$12';
+  await waiting(first); db.tables.presence_offerings[0].price_text = '$9'; nextDay();
+  await put(SPRING, { slug: 'spring-2025' }); await publish(); until(first + 7); await quiet(() => runDuePublishes(25));
+  ok('the whole site published by hand meanwhile, with an update’s new address: the one that waits is set aside, as before', price() === '$9' && visit('/updates/spring/') === 'on to /updates/spring-2025/' && aside() === 1, `${price()} ; ${short('/updates/spring/')} ; ${aside()}`);
+}
+
 // ═══ a site with many forwards ═══
 start({ pages: [FIRST], forwards: Array.from({ length: 60 }, (_, i) => [`/old-${i}/`, '/contact/']) });
 await publish();

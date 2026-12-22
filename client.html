@@ -3107,7 +3107,7 @@ async function renderDocuments(){
   if(view!==VIEW_SEQ)return;   // the user moved on mid-fetch — never paint over the newer view
   SHELF_DATA={snaps,docsRes,b,repRes};
   $('main').innerHTML=`<header class="shelfhead"><h1 tabindex="-1">Documents</h1><p class="sub">Everything ${esc(studioMid())} has sent you, in one place.</p>`+
-    (canShare?`<button type="button" class="shelfsend" id="fchoose" aria-label="Send your studio a file"><span aria-hidden="true">${si('upload')}</span><span>Send<span class="lg"> your studio</span> a file</span></button><input type="file" id="ffile" class="fshare-file" accept="${SHARE_ACCEPT}" aria-hidden="true" tabindex="-1">`:'')+
+    (canShare?`<button type="button" class="shelfsend" id="fchoose" aria-label="Send your studio a file"><span aria-hidden="true">${si('upload')}</span><span>Send<span class="lg"> your studio</span> a file</span></button><input type="file" id="ffile" class="fshare-file" accept="${SHARE_ACCEPT}" multiple aria-hidden="true" tabindex="-1">`:'')+
     `</header>${canShare?`<form class="fsend shelfform" id="fsend" aria-live="polite" hidden></form>`:''}<div class="shelf" id="shelf"></div>`;
   paintShelf();
   if(canShare)wireShareCard();
