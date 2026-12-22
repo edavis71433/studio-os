@@ -126,18 +126,21 @@ export async function closeMenus(page: Page): Promise<void> {
   if (stays) await page.keyboard.press('Escape');
 }
 
-/** How every switch on the page is drawn, on and off, as the browser works it out: the height of the coloured track, how
- *  far each corner reaches across and down, and the whole box a finger may press. A clear border is room, not track. */
-export const switches = (page: Page) => page.locator('button.sw:visible').evaluateAll((list) => list.flatMap((el) => ['true', 'false'].map((on) => {
-  const was = el.getAttribute('aria-checked')!, px = (v: string) => parseFloat(v) || 0;
-  el.setAttribute('aria-checked', on);
-  const s = getComputedStyle(el), box = el.getBoundingClientRect(), clear = s.backgroundClip === 'padding-box';
-  const [rx, ry = rx] = s.borderTopLeftRadius.split(' ').map(px);   // one number when both are the same
-  const fit = Math.min(1, box.width / (2 * rx), box.height / (2 * ry));   // corners too big for the box are made smaller together
-  const side = clear ? px(s.borderLeftWidth) : 0, top = clear ? px(s.borderTopWidth) : 0;
-  el.setAttribute('aria-checked', was);
-  return { name: `${el.getAttribute('aria-label') || el.id} ${on === 'true' ? 'on' : 'off'}`, high: box.height - 2 * top, across: rx * fit - side, down: ry * fit - top, room: Math.min(box.width, box.height) };
-})));
+/** How each of these pills on the page is drawn, as the browser works it out: the height of its colour, how far each corner
+ *  reaches across and down, and the whole box a finger may press. A clear border is room, not colour. A switch: on and off. */
+export const pills = (page: Page, of: string) => page.locator(`${of}:visible`).evaluateAll((list) => list.flatMap((el) => {
+  const was = el.getAttribute('aria-checked'), px = (v: string) => parseFloat(v) || 0;
+  const seen = (was === null ? [''] : ['true', 'false']).map((on) => {
+    if (on) el.setAttribute('aria-checked', on);
+    const s = getComputedStyle(el), box = el.getBoundingClientRect(), clear = s.backgroundClip === 'padding-box';
+    const [rx, ry = rx] = s.borderTopLeftRadius.split(' ').map(px);   // one number when both are the same
+    const fit = Math.min(1, box.width / (2 * rx), box.height / (2 * ry));   // corners too big for the box are made smaller together
+    const side = clear ? px(s.borderLeftWidth) : 0, top = clear ? px(s.borderTopWidth) : 0;
+    return { name: `${el.getAttribute('aria-label') || el.id || el.textContent}${on && (on === 'true' ? ' on' : ' off')}`, high: box.height - 2 * top, across: rx * fit - side, down: ry * fit - top, room: Math.min(box.width, box.height) };
+  });
+  if (was !== null) el.setAttribute('aria-checked', was);
+  return seen;
+}));
 
 // ── made-up data with the longest names people really have ──
 const LONG = 'Whitcombe & Featherstonehaugh Landscape Architecture and Garden Design';

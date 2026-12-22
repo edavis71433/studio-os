@@ -369,8 +369,9 @@
         + '.dds-tags .chip,.dds-tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--p,#5b3fa0);background:var(--p-soft,#efe9fa);border-radius:999px;padding:3px 10px;white-space:nowrap}'
         + '.dds-tags .chip button{font:inherit;font-size:11px;line-height:1;color:inherit;background:none;border:0;padding:2px;margin-right:-4px;cursor:pointer;min-width:20px;min-height:20px}'
         + 'button.dds-tag{border:0;cursor:pointer;font-family:inherit}button.dds-tag:hover{text-decoration:underline}'
-        // builder item 98: on a touch screen a tag is a 44px tap; the pill keeps its size (the extra is clear border)
-        + '@media (pointer:coarse){button.dds-tag{border:11px solid transparent;border-left-width:0;border-right-width:0;background-clip:padding-box;min-width:44px;justify-content:center}}'
+        // builder item 98: on a touch screen a tag is a 44px tap; the pill keeps its size (the extra is clear border).
+        // Its corners are the box's less that border, 11 across and 11 down: round ends, not an oval's (builder item 1029)
+        + '@media (pointer:coarse){button.dds-tag{border:11px solid transparent;border-left-width:0;border-right-width:0;border-radius:11px/22px;background-clip:padding-box;min-width:44px;justify-content:center}}'
         + '@media (pointer:coarse){.dds-tags .chip button{min-width:32px;min-height:32px}}'
         // item 86: the import's matching step
         + '.dds-csvfile{margin:10px 0 8px;font-size:13px;color:var(--soft,#5c5468)}'
