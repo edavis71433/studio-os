@@ -170,6 +170,21 @@ for (const how of ['500', 'throw']) {
     await recordImageUsage(who, 'm', 3, now); await recordUsage(who, 'm', 10, 10, now); await checkAiCeiling('c1', now);
     return [...new Set(seen.filter(Boolean))].join();
   };
+  // …and by whoever reads the count for the operator: the cost list in Admin, and Health when its database function is missing
+  const { handleAdmin } = await import(`${P}/routes/admin.ts`), { readHealthCounts } = await import(`${P}/routes/system.ts`);
+  const kept = globalThis.fetch, readers = async (iso) => {
+    const want = Date.parse(iso); pinClock(want); const off = Date.now() - want; if (off) pinClock(want - off);   // the evening run moves every pin
+    const got = [];
+    globalThis.fetch = async (url) => {
+      const u = new URL(String(url)); if (u.pathname.endsWith('/presence_ai_usage')) got.push(u.searchParams.get('period')?.slice(3));
+      return /presence_health_counts/.test(u.pathname) ? new Response('{}', { status: 404 }) : new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json', 'Content-Range': '*/0' } });
+    };
+    await handleAdmin(new Request('http://stub.local/admin/ai-usage'), '/admin/ai-usage', 'GET', {}, {}); const list = got.splice(0).join();
+    await readHealthCounts(want); globalThis.fetch = kept; pinClock(NOW, { ticking: true });
+    return [list, [...new Set(got)].join()];
+  };
+  const operator = await readers('2027-01-01T01:25:00Z'), next = await readers('2027-01-01T08:05:00Z');
+  ok('1013: the operator’s two reads of that evening ask for December too, and for January after midnight', operator.join() === '2026-12,2026-12' && next.join() === '2027-01,2027-01', JSON.stringify([operator, next]));
   const evening = await at('2027-01-01T01:25:00Z'), after = await at('2027-01-01T08:05:00Z'), summer = await at('2026-07-01T06:30:00Z');
   globalThis.fetch = was;
   ok('1013: pictures and words made on Dec 31 at 5:25 PM are December’s, and so is the limit (was: January’s)', evening === '2026-12', evening);

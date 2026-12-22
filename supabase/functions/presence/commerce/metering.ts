@@ -13,13 +13,8 @@ import type { SiteRow } from '../lib/site.ts';
 import type { PlanKey } from './catalog.ts';
 import { PLANS, planByKey, isPlanKey } from './catalog.ts';
 import { classifyAgent, generativeAllowance, overCapacity, approachingCapacity, hardCeilingUsd } from './capacity.ts';
-import { monthIn, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
+import { aiMonth } from '../lib/studio_clock.ts';
 import { estimateUsageCostUsd } from './pricing.ts';
-
-/** The month a call to the AI is counted in. Builder item 1013: by world time it turned at 4 PM Pacific on the last day, so
- *  what was made that evening stood in the next month's Usage and the limit began again. Now it turns at midnight on the
- *  studio's default clock, which is the clock Usage reads by. A studio in another zone is off by the hours between them. */
-const aiMonth = (now: Date): string => monthIn(now.toISOString(), STUDIO_DEFAULT_TZ);
 
 export interface MeterCtx { siteId: string | null; clientId: string; agent: string; }
 
