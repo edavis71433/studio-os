@@ -8,7 +8,7 @@
 // team of one: everything is theirs, and the pages show no toggle and no picker.
 import { svc } from './db.ts';
 import { UUID_RE } from './uuid.ts';
-import { studioMember } from '../agency/auth.ts';
+import { homeReach, studioMember } from '../agency/auth.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
 const rows = (r: { json?: unknown } | null) => (r && Array.isArray((r as any).json) ? (r as any).json : []) as any[];
@@ -69,8 +69,10 @@ const low = (v: unknown) => String(v ?? '').trim().toLowerCase();
  *  active seat on the team of the studio whose home this site is. Builder 783b: the home on record (else, for
  *  a studio with none, the one site its first owner owns: lib/studio_home.ts); it was any studio with an Owner
  *  of the site owner's address, so a second Owner's own business counted as the studio's. Null for the
- *  business owner's own, for no owner, or when it can't be told: the business's address then, as before. */
-export async function teammateAddress(siteId: string, userId: unknown): Promise<{ email: string; name: string } | null> {
+ *  business owner's own, for no owner, or when it can't be told: the business's address then, as before.
+ *  `money`: the alert is about a deal or money, so only a role that opens those gets it (homeReach 'full': Admin,
+ *  Account manager). Anyone may be given a deal, and a Designer was emailed "Payment received" while the business heard nothing. */
+export async function teammateAddress(siteId: string, userId: unknown, opts: { money?: boolean } = {}): Promise<{ email: string; name: string } | null> {
   const uid = String(userId ?? '');
   if (!UUID_RE.test(uid) || !UUID_RE.test(String(siteId || ''))) return null;
   const seats = rows(await svc(`presence_agency_members?user_id=eq.${uid}&status=eq.active&select=email,agency_id,role&limit=5`).catch(() => null));
@@ -85,6 +87,7 @@ export async function teammateAddress(siteId: string, userId: unknown): Promise<
   const ownerEmails = [owner?.email, owner?.contact_email].map(low).filter(Boolean);
   const seat = seats.find((m) => m.agency_id === studio);
   if (!seat || seat.role === 'owner' || ownerEmails.includes(low(seat.email))) return null;
+  if (opts.money && homeReach(seat.role) !== 'full') return null;
   // the name, once the seat has one (APPLY-0522); before it, the address alone
   const named = rows(await svc(`presence_agency_members?user_id=eq.${uid}&agency_id=eq.${studio}&select=display_name&limit=1`).catch(() => null))[0];
   return { email: low(seat.email), name: String(named?.display_name || '').trim() };

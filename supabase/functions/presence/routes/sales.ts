@@ -3349,7 +3349,7 @@ export async function handleSalesProposalDecide(req: Request, id: string, cors: 
         const e = (x: string) => x.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
         await emailOperator(tok.site_id, `They passed on the proposal — ${title}`,
           `<p>The client declined the proposal for <b>${e(String(title))}</b>.</p>${why ? `<p>What would make it a yes: ${e(why)}</p>` : '<p>They didn’t say why.</p>'}<p>Revise sends them an updated one on the same link.</p>`,
-          'proposal_declined', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: dealRow?.assigned_to }).catch(() => {});   // sales item 214: to the deal's owner
+          'proposal_declined', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: dealRow?.assigned_to, deal: dealId }).catch(() => {});   // sales item 214: to the deal's owner
       }
     } catch { /* non-fatal */ }
   }
@@ -3885,7 +3885,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
         `</table>` +
         `<p>${copyWords} ${signedDeal?.converted_client_id ? `You’ve already started their project${signedBefore ? ', and this adds to it' : ''}.` : "Press Start building on the deal when you're ready: their project starts, and you tick whether to make their website and invite them to their portal."}</p>`,
-        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to });   // sales item 214: to the deal's owner
+        'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to, deal: dealId });   // sales item 214: to the deal's owner
     } catch { /* the signature stands; its echo is best-effort */ }
   }
 

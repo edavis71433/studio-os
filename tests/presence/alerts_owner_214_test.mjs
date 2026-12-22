@@ -22,11 +22,12 @@ Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so taps are attempte
 Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'eric@studio.test' }, 'jwt-mate': { id: MATE, email: 'info@studio.test' } } });
 const inner = globalThis.fetch;
-const mails = [], stripe = {};
+const mails = [], stripe = {}, refuses = new Set();
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.includes('api.resend.com')) { const b = init.body ? JSON.parse(String(init.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: b.subject || '' }); return new Response(JSON.stringify({ id: 'em' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.startsWith('https://api.stripe.com/') && refuses.has(new URL(u).pathname.split('/').pop())) return new Response(JSON.stringify({ error: { message: 'down' } }), { status: 500, headers: { 'Content-Type': 'application/json' } });
   if (u.startsWith('https://api.stripe.com/')) { const o = stripe[new URL(u).pathname.split('/').pop()]; return new Response(JSON.stringify(o || { object: 'list', data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return inner(url, init);
 };
@@ -158,6 +159,54 @@ db.reset(world());
   mails.length = 0;
   await applyRetainerSync('customer.subscription.created', { id: 'sub_twice', object: 'subscription', status: 'active', customer: 'cus_1', metadata: { deal_id: DEAL, site_id: SITE } });
   ok('a client charged by two subscriptions: the business and the teammate', JSON.stringify(mails.map((m) => m.to)) === JSON.stringify(both), JSON.stringify(mails));
+}
+
+// ═══ 2e. a client's own cancel that leaves a second approval charging: that reaches the business too ═══
+{
+  const CLIENT = 'c0000000-0000-4000-8000-000000000002', HOME = '33333333-3333-4333-8333-333333333333';
+  const { handleClientRetainerCancel } = await import('../../supabase/functions/presence/routes/client_retainers.ts');
+  const cancel = async (extra) => {
+    db.reset(world());
+    Object.assign(db.tables.presence_deals[0], { converted_client_id: CLIENT, stage: 'won', retainer: { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_main', stripe_customer_id: 'cus_1', extra_subscription_ids: extra } });
+    stripe.sub_main = { id: 'sub_main', status: 'canceled' };
+    mails.length = 0;
+    const r = await handleClientRetainerCancel(new Request('https://fn.test/x', { method: 'POST', body: '{}' }), { id: HOME, client_id: CLIENT }, { kind: 'client', userId: STRANGER, email: 'sam@cafe.test', jwt: 'j', requestId: 't' }, DEAL, {});
+    return r.status;
+  };
+  refuses.add('sub_twice');
+  const half = await cancel(['sub_twice']);
+  ok('a $300 a month retainer approved twice, and Stripe stops only one: the business hears it, and the teammate', half === 502 && JSON.stringify(mails.map((m) => m.to)) === JSON.stringify(['hello@studio.test', 'info@studio.test']), JSON.stringify([half, mails]));
+  refuses.clear();
+  const clean = await cancel([]);
+  ok('…a cancel that stopped everything goes to the deal’s owner, as before', clean === 200 && JSON.stringify(mails.map((m) => m.to)) === JSON.stringify(['info@studio.test']), JSON.stringify([clean, mails]));
+}
+
+// ═══ 2f. a deal or money alert goes to a teammate only when their role opens deals and money ═══
+{
+  const inv = { id: 'eeeeeeee-0000-4000-8000-000000000051', site_id: SITE, deal_id: DEAL, title: 'Website', description: '', amount_cents: 109500, currency: 'usd', purpose: 'invoice', status: 'paid', paid_ref: 'manual', stripe_url: null, processing_since: null, payment_for: null, link_gen: 1, deleted_at: null, created_at: '2026-12-01T00:00:00Z' };
+  const { invoicePaidEcho } = await import('../../supabase/functions/presence/routes/commerce.ts');
+  const as = (role) => { db.tables.presence_agency_members.find((m) => m.id === M2).role = role; };
+  const to = () => JSON.stringify(mails.map((m) => m.to)), biz = JSON.stringify(['hello@studio.test']), mate = JSON.stringify(['info@studio.test']);
+  for (const [role, want] of [['designer', biz], ['support', biz], ['read_only', biz], ['developer', biz], ['content_strategist', biz], ['admin', mate], ['account_manager', mate]]) {
+    db.reset({ ...world(), presence_invoices: [{ ...inv, paid_at: new Date().toISOString() }], presence_contracts: [] }); as(role); mails.length = 0;
+    await invoicePaidEcho(inv.id);
+    ok(`“Payment received, $1,095.00” on a deal a ${role.replace('_', ' ')} owns goes to ${want === biz ? 'the business' : 'them'}`, to() === want && /1,095/.test(mails[0].subject), JSON.stringify(mails));
+  }
+  db.reset(world()); as('designer'); mails.length = 0;
+  await B.emailOperator(SITE, 'A dispute', '<p>x</p>', 'dispute_opened', undefined, { deal: DEAL, business: true });
+  ok('…a dispute sends them no copy either', to() === biz, JSON.stringify(mails));
+  db.reset(world()); as('designer'); mails.length = 0;
+  await B.emailOperator(SITE, 'They passed on the proposal', '<p>x</p>', 'proposal_declined', undefined, { owner: MATE, deal: DEAL });
+  ok('…nor does a proposal declined or signed', to() === biz, JSON.stringify(mails));
+  db.reset(world()); as('designer'); mails.length = 0;
+  db.tables.presence_settings = [{ site_id: SITE, deal_nudges: true, deal_nudge_days: 7 }];
+  await L.runDealFollowups(20);
+  ok('…and neither does “Follow up on” a quiet deal go to them', to() === biz, JSON.stringify(mails));
+  db.reset(world()); as('designer'); mails.length = 0;
+  db.tables.presence_deal_tasks = [{ id: 'eeeeeeee-0000-4000-8000-000000000052', site_id: SITE, deal_id: DEAL, title: 'Draw the logo', due_date: '2026-12-13', status: 'open', assigned_to: MATE, deleted_at: null }];
+  await L.runDealTaskReminders(20, Date.parse('2026-12-13T20:00:00Z'));
+  await B.emailOperator(SITE, 'A support request is waiting', '<p>x</p>', 'support_aging', undefined, { owner: MATE });
+  ok('a to-do and a request still go to whoever they are for', to() === JSON.stringify(['info@studio.test', 'info@studio.test']), JSON.stringify(mails));
 }
 
 // ═══ 3. "Follow up on" from a deal's call log: the caller owns the to-do ═══
