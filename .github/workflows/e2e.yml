@@ -152,6 +152,12 @@ jobs:
               # sites-fixes-dec-13.spec.ts draws a form, its rules and its words with these (review Dec 13, L06 #2).
               supabase/functions/presence/lib/forms.ts) run=true ;;
               supabase/functions/presence/lib/markdown.ts) run=true ;;
+              # built-in-address-309.spec.ts draws a site at its free address with the first of these, which reaches the rest (builder item 309).
+              supabase/functions/presence/lib/built_in_address.ts) run=true ;;
+              supabase/functions/presence/lib/render_types.ts) run=true ;;
+              supabase/functions/presence/lib/popup.ts) run=true ;;
+              supabase/functions/presence/lib/industry_vocab.ts) run=true ;;
+              supabase/functions/presence/lib/own_fonts.ts) run=true ;;
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

@@ -465,7 +465,7 @@ async function bulkMark(to,reason){
 function importCustomers(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   k.importPanel(z,{back:'#importCsv',
-    title:'Import customers from a CSV',
+    title:'Import customers from a spreadsheet',
     help:'One row per customer with their email; a name and business name help. Nobody is emailed and no account is made: anyone who already has a Studio OS account gets a request to accept you the next time they sign in, and the rest are saved to your contacts. To make one a customer, use Add a customer with their email.',
     noun:'customer',
     // item 97: "Business Phone" or "Business Street" is never the business's name, and "first"/"last"
@@ -560,7 +560,7 @@ function toolsHtml(){
     <div class="seg" role="group" aria-label="Display as"><button id="dispTable" aria-pressed="${DISPLAY==='table'?'true':'false'}">Table</button><button id="dispCards" aria-pressed="${DISPLAY==='cards'?'true':'false'}">List</button></div>
     ${DISPLAY==='table'?'<span class="colsdd"><button class="lbtn txt" id="colsBtn" type="button" aria-haspopup="true" aria-expanded="false">Columns</button></span>':''}
     <button class="lbtn txt" id="saveView" type="button">Save view</button>${CURVIEW?'<button class="lbtn txt" id="dropView" type="button">Remove view</button>':''}
-    <button class="lbtn txt" id="importCsv" type="button">Import CSV</button>
+    <button class="lbtn txt" id="importCsv" type="button">Import</button>
     <button class="lbtn txt" id="dlBtn" type="button" title="A spreadsheet (CSV) of the customers in view">Download</button>
     <button class="lbtn" id="refreshBtn" aria-label="Refresh" title="Refresh">↻</button>
   </div></div>`;

@@ -8,6 +8,9 @@
 //
 //   deno run --allow-read --allow-env --allow-net tests/presence/client_pages_look_774_test.mjs
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+pinClock('2026-12-12T18:00:00Z');
 
 Deno.env.set('APPROVAL_SECRET', 'test-approval-secret');
 Deno.env.set('APP_URL', 'https://app.example');
@@ -119,13 +122,7 @@ const intake = async (site, secret = SECRET) => { const t = site.replace(/-/g, '
   const bad = await intake(OTHER, 'cd'.repeat(20));
   ok('intake: a made-up link names nobody', bad.status === 404 && !names(bad.text));
 }
-// ── the pages ──
-const page = (f) => Deno.readTextFileSync(new URL(`../../${f}`, import.meta.url));
-for (const f of ['join.html', 'review.html', 'intake.html', 'spam.html', 'unsubscribe.html']) {
-  const h = page(f);
-  ok(`${f}: wears the shared frame, as a link page`, /<html[^>]* data-pf-link\b/.test(h) && h.includes('<link rel="stylesheet" href="/public-frame.css">') && h.includes('<script src="/public-frame.js" defer></script>') && ['data-pf-band', 'data-pf-studio', 'data-pf-foot'].every((x) => h.includes(x)));
-  ok(`${f}: never reads the business from its address, never says the product’s name`, !/get\('studio'\)/.test(h) && !/Studio OS/.test(h));
-}
+// The five pages themselves are opened in a browser: tests/e2e/client-pages-look-774.spec.ts.
 
 console.log(`\n════ CLIENT PAGES LOOK (item 774): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
