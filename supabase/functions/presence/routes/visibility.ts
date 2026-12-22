@@ -21,7 +21,7 @@ import { searchReadinessState } from '../analytics/compose.ts';
 import { readProvider } from '../connected/adapters.ts';
 import { connectionReason } from '../connected/contract.ts';
 import { providerByKey } from '../connected/providers.ts';
-import type { SiteRow } from '../lib/site.ts';
+import { waitsForDomain, type SiteRow } from '../lib/site.ts';
 import { searchTabExtras } from './search_tab.ts';
 
 // Overridable for tests: the network-facing pieces of a check.
@@ -101,6 +101,7 @@ export async function handleVisibility(site: SiteRow, cors: Record<string, strin
 
   return json({ data: {
     state: visibilityState(site, address),
+    waits_for_domain: waitsForDomain(site),   // builder item 309: on its built-in address, kept out of search
     address,
     score: reviewSummary,
     ai: aiSummary(ai, TOOLS_BASE_URL),

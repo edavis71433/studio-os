@@ -153,13 +153,18 @@ test.describe('+ Create: who it acts on', () => {
     await dlg(page).locator('#cr-who').fill('sam');
     await expect(option(page, 'Sam Lee')).toBeVisible();
     await expect(dlg(page).locator('#cr-who-hint')).not.toContainText('couldn’t load');
+    await settled(page);                                                                // Create searches the server 220 ms after the typing stops: that answer isn't a list either
+    await expect(option(page, 'Sam Lee')).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    // The second set of answers goes over the first, and none is ever taken down (builder item 660): a
+    // page.unrouteAll here left that search with no answer, and on a busy machine it asked the live server.
     await installApp(page, { api: FIXTURES });
     await server(page, { contacts: () => ({ status: 200, json: { data: null } }) });
     await page.goto('/agency.html');
     await openForm(page, 'Log a call');
     await dlg(page).locator('#cr-who').fill('finch');
+    await expect(option(page, 'Blue Finch')).toBeVisible();
+    await settled(page);
     await expect(option(page, 'Blue Finch')).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -283,6 +288,10 @@ test.describe('+ Create: who gets it, and how it loads', () => {
     // three jobs live on pages of their own: Sites (New site), Broadcasts (Send an update), Home's Add a customer
     await page.goto('/agency.html#create:site');
     await expect(page).toHaveURL(/\/sites\.html/);
+    await settled(page);
+    // Home opens first and finishes its reads (builder item 846). Opened fresh on this link, it moved itself on to Broadcasts
+    // with reads still going in 9 of 10 runs, and on Dec 21 one of them got past every answer here and turned main's run red
+    await page.goto('/agency.html');
     await settled(page);
     await page.goto('/agency.html#create:update');
     await expect(page).toHaveURL(/\/broadcasts\.html/);

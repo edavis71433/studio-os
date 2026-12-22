@@ -37,7 +37,7 @@ async function clientHome(page: Page, doNext: unknown, o: { hold?: Promise<void>
     '/moments': { data: [1, 2, 3].map((n) => ({ id: `m${n}`, headline: `A small idea ${n}`, summary: 'Worth a look when there is a minute.', moment_type: 'opportunity', dismissable: true })) },
   } as never });
   await page.route(/\/functions\/v1\/presence\/agency\/sites(\/|$|\?)/, (route) => route.fulfill(json({ data: [{ site_id: CLIENT, name: 'Harbor Labs' }], partial: false })));
-  await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/do-next$/, async (route) => { if (o.hold) await o.hold; return route.fulfill(json(doNext, o.status || 200)); });
+  await page.route(/\/functions\/v1\/presence\/agency\/sites\/[^/]+\/do-next(\?|$)/, async (route) => { if (o.hold) await o.hold; return route.fulfill(json(doNext, o.status || 200)); });
   await page.goto(`/today.html?client=${CLIENT}`);
 }
 

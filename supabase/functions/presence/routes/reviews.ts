@@ -36,6 +36,7 @@ import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, type EmailBrand } from '../lib/email_brand.ts';
+import { linkStudioOf, type LinkStudio } from './studio_brand.ts';   // builder item 774
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -47,6 +48,8 @@ import { publicBase } from '../../_shared/public_base.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+/** A value written into a page's own script: "<" is spelled out, so no name can end the script. */
+const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 const fnBase = publicBase;   // builder item 549
 const siteBase = () => appBase();
 const appUrl = () => (Deno.env.get('APP_URL') || 'https://app.davisdigitalstudio.com').replace(/\/$/, '');
@@ -87,11 +90,11 @@ export async function handleReviewPage(req: Request, siteId: string, cors: Recor
   if (!sq || !sq.ok) return new Response('<!doctype html><meta charset="utf-8"><p>This review page isn’t available right now. Please try again in a moment.</p>', { status: 503, headers: htmlHeaders });
   const found = rows(sq)[0] as { status?: string } | undefined;
   if (!found || found.status === 'deleting') return new Response('<!doctype html><meta charset="utf-8"><title>Not found</title><p>This review page could not be found.</p>', { status: 404, headers: htmlHeaders });
-  const brand = await loadEmailBrand(siteId);
+  const studio = await linkStudioOf(siteId);
   const endpoint = reviewEndpoint(siteId);
   // builder item 690 (review L14 #4): the page carries a time ticket, as the site's forms do
   const ticket = ticketsOn() ? await issueTicket(siteId, Math.floor(Date.now() / 1000)).catch(() => '') : '';
-  return new Response(reviewPageHtml(brand, endpoint, ticket), { status: 200, headers: htmlHeaders });
+  return new Response(reviewPageHtml(studio, endpoint, ticket), { status: 200, headers: htmlHeaders });
 }
 
 /** Round eight, review L14 #4: the public send's daily limits, and the quiet time between two
@@ -549,43 +552,41 @@ export async function sendReviewAsk(siteId: string, email: string, name: string,
 // A calm star picker + name + optional email + a short review. Submits via fetch to the
 // SAME endpoint (JSON); degrades to a labelled note with JS off (the widget, like
 // booking, needs JS for the live thank-you). Honeypot field `_hp` mirrors the form.
-function reviewPageHtml(brand: EmailBrand, endpoint: string, ticket = ''): string {
-  const name = esc(brand.name);
-  const accent = brand.accent, accentDark = brand.accentDark;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Leave a review — ${name}</title><meta name="robots" content="noindex,nofollow">
+/** The page a customer reviews on. Builder item 774: it wears the one public frame (public-frame.css
+ *  and .js on the app's own address, where review.html shows it), so the business's name, logo and
+ *  colour are drawn as they are on the pay and unsubscribe pages, and the product is never named. */
+function reviewPageHtml(studio: LinkStudio | null, endpoint: string, ticket = ''): string {
+  const name = studio ? esc(studio.name) : '';
+  return `<!doctype html><html lang="en" data-pf-link><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Leave a review</title><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/public-frame.css"><script src="/public-frame.js" defer></script>
 <style>
-:root{--a:${accent};--ad:${accentDark}}
-*{box-sizing:border-box}
-body{margin:0;background:#f4f2ef;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1b1525;line-height:1.55;padding:28px 14px}
-.card{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(27,21,37,.09)}
-.top{height:6px;background:var(--a)}
-.pad{padding:26px 28px}
-h1{font-size:1.35rem;margin:0 0 4px}
-.sub{color:#6b6478;margin:0 0 18px;font-size:.98rem}
-label{display:block;font-weight:600;font-size:.9rem;margin:14px 0 5px}
-input[type=text],input[type=email],textarea{width:100%;padding:10px 12px;border:1px solid #d9d5e0;border-radius:9px;font:inherit;background:#fff}
+:root{--a:var(--pf-link);--off:#8f87a0;--edge:#8f87a0;--ok:#166534;--ok-bg:#eaf7ef;--bad:#b42318;--bad-bg:#fdecea}
+@media (prefers-color-scheme:dark){:root{--a:var(--pf-link-dark);--off:#7d7393;--edge:#7d7393;--ok:#9fdcb4;--ok-bg:#1f3328;--bad:#f5b3ad;--bad-bg:#3a2222}}
+.pf-card label,.pf-card legend{display:block;padding:0;font-weight:600;font-size:15px;margin:16px 0 6px}
+.pf-card fieldset{border:0;padding:0;margin:0;min-width:0}
+input[type=text],input[type=email],textarea{box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;font:inherit;color:var(--pf-ink);background:var(--pf-bg)}
 textarea{min-height:120px;resize:vertical}
-.stars{display:flex;flex-direction:row-reverse;justify-content:flex-end;gap:4px;font-size:2rem;line-height:1}
+textarea::placeholder{color:var(--pf-muted);opacity:1}
+input[type=text]:focus-visible,input[type=email]:focus-visible,textarea:focus-visible{outline:3px solid var(--a);outline-offset:1px}
+.stars{display:flex;flex-direction:row-reverse;justify-content:flex-end}
 .stars input{position:absolute;left:-9999px}
-.stars label{margin:0;cursor:pointer;color:#d9d5e0;transition:color .1s;font-weight:400}
-.stars input:checked ~ label,.stars label:hover,.stars label:hover ~ label{color:var(--a)}
-.stars input:focus-visible + label{outline:2px solid var(--ad);outline-offset:2px;border-radius:4px}
+.pf-card .stars label{display:grid;place-items:center;width:44px;height:44px;margin:0;cursor:pointer;color:transparent;-webkit-text-stroke:1.5px var(--off);font-weight:400;font-size:34px;line-height:1}
+.pf-card .stars input:checked ~ label,.pf-card .stars label:hover,.pf-card .stars label:hover ~ label{color:var(--a);-webkit-text-stroke-color:var(--a)}
+.stars input:focus-visible + label{outline:3px solid var(--a);outline-offset:-2px;border-radius:8px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
-button{margin-top:20px;width:100%;padding:12px;border:0;border-radius:999px;background:var(--a);color:#fff;font:inherit;font-weight:600;font-size:1rem;cursor:pointer}
-button:disabled{opacity:.6;cursor:default}
-.msg{margin-top:14px;padding:12px 14px;border-radius:10px;font-size:.94rem}
-.msg.ok{background:#eaf7ef;color:#166534}.msg.err{background:#fdecea;color:#b42318}
-.foot{padding:14px 28px;border-top:1px solid #eee9e0;font-size:.78rem;color:#938ba3}
-.hint{color:#8a8398;font-size:.82rem;margin:4px 0 0}
+.pf-card .msg{margin:14px 0 0;padding:12px 14px;border-radius:10px;font-size:15px}
+.pf-card .msg.ok{background:var(--ok-bg);color:var(--ok)}.pf-card .msg.err{background:var(--bad-bg);color:var(--bad)}
+.pf-card .hint{font-size:15px;margin:6px 0 0}
 </style></head>
 <body>
-<main class="card"><div class="top"></div><div class="pad">
+<header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
+<main class="pf-wrap" id="main-content"><div class="pf-card" data-pf-card>
 <h1>Leave a review</h1>
-<p class="sub">Your feedback for ${name} — it appears on their site once they’ve seen it.</p>
+<p>${name ? `Your feedback for ${name}. It appears on their website once they’ve approved it.` : 'Your review appears on the business’s website once they’ve approved it.'}</p>
 <form id="rv" novalidate>
 <p class="hp" aria-hidden="true"><label for="rv-hp">Leave this field empty</label><input id="rv-hp" name="_hp" tabindex="-1" autocomplete="off"></p>${ticket ? `<input type="hidden" name="_t" value="${ticket.replace(/[^0-9a-f.]/g, '')}">` : ''}
-<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;font-size:.9rem;margin-bottom:5px">Your rating</legend>
+<fieldset><legend>Your rating</legend>
 <div class="stars" role="radiogroup" aria-label="Your rating, 1 to 5 stars">
 <input type="radio" name="rating" id="s5" value="5"><label for="s5" title="5 stars" aria-label="5 stars">★</label>
 <input type="radio" name="rating" id="s4" value="4"><label for="s4" title="4 stars" aria-label="4 stars">★</label>
@@ -594,16 +595,20 @@ button:disabled{opacity:.6;cursor:default}
 <input type="radio" name="rating" id="s1" value="1"><label for="s1" title="1 star" aria-label="1 star">★</label>
 </div></fieldset>
 <label for="rv-name">Your name</label><input type="text" id="rv-name" name="name" maxlength="120" autocomplete="name" required>
-<label for="rv-email">Email <span style="font-weight:400;color:#8a8398">(optional)</span></label><input type="email" id="rv-email" name="email" maxlength="200" autocomplete="email">
+<label for="rv-email">Email <span style="font-weight:400;color:var(--pf-muted)">(optional)</span></label><input type="email" id="rv-email" name="email" maxlength="200" autocomplete="email">
 <label for="rv-body">Your review</label><textarea id="rv-body" name="body" maxlength="2000" required placeholder="What was your experience like?"></textarea>
 <p class="hint">Please don’t include sensitive personal, financial, or medical information.</p>
-<button type="submit" id="rv-go">Send review</button>
-<div id="rv-msg" hidden></div>
-<noscript><p class="msg err" style="margin-top:14px">Please turn on JavaScript to leave a review, or contact ${name} directly.</p></noscript>
+<button type="submit" class="pf-btn" id="rv-go">Send review</button>
+<p id="rv-msg" hidden></p>
+<noscript><p class="msg err">Please turn on JavaScript to leave a review, or contact ${name || 'the business'} directly.</p></noscript>
 </form>
-</div><div class="foot">Powered by Studio OS · your review is held for the owner’s approval before it appears.</div></main>
+</div></main>
+<footer class="pf-foot" data-pf-foot></footer>
 <script>
 (function(){
+var S=${scriptJson(studio)};
+function wear(){if(S&&window.PublicFrame)window.PublicFrame.paint(S);}
+if(window.PublicFrame)wear();else document.addEventListener('DOMContentLoaded',wear);
 var F=document.getElementById('rv'),M=document.getElementById('rv-msg'),B=document.getElementById('rv-go');
 function show(cls,txt){M.hidden=false;M.className='msg '+cls;M.textContent=txt;M.setAttribute('role',cls==='err'?'alert':'status');}
 F.addEventListener('submit',function(e){e.preventDefault();

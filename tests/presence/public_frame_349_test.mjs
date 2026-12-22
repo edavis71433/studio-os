@@ -22,7 +22,7 @@ let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) pass++; else { fail++; console.log('FAIL  ' + n + (d ? `\n      ${d}` : '')); } };
 
 // ── 1. the pages wear the frame ──────────────────────────────────────────────
-const PAGES = ['404.html', 'terms.html', 'privacy.html', 'doc.html', 'unsubscribe.html', 'payment-canceled.html', 'payment-success.html'];
+const PAGES = ['404.html', 'terms.html', 'privacy.html', 'doc.html', 'unsubscribe.html', 'join.html', 'review.html', 'spam.html', 'payment-canceled.html', 'payment-success.html'];
 const HOOKS = ['data-pf-band', 'data-pf-studio', 'data-pf-card', 'data-pf-foot'];
 for (const f of PAGES) {
   const html = read(f);

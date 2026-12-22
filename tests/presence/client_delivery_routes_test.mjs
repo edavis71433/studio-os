@@ -90,7 +90,7 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
   const ws = read('supabase/functions/presence/routes/workspace.ts');
   const dam = read('supabase/functions/presence/lib/dam.ts');
   ok('files-by-client: the media→client map is built inside the OPERATOR list handler',
-    /async function clientByMedia\(site: SiteRow\)/.test(assetsRoute) && /handleAssetsList[\s\S]*?clientByMedia\(site\)/.test(assetsRoute));
+    /async function clientByMedia\(site: SiteRow, only\?: string\)/.test(assetsRoute) && /handleAssetsList[\s\S]*?clientByMedia\(site\)/.test(assetsRoute));
   ok('files-by-client: the join is scoped to the operator\'s OWN site on every hop',
     /presence_deliverables\?site_id=eq\.\$\{site\.id\}/.test(assetsRoute) && /presence_service_links\?agency_site_id=eq\.\$\{site\.id\}/.test(assetsRoute));
   ok('files-by-client: it is NOT the ?client= tenant switch — the customer\'s OWN site is never consulted',
@@ -106,8 +106,12 @@ ok('documents: portal view_url mints via docViewerUrl (site-origin doc.html view
     && reviewerGets.length > 0 && reviewerGets.every((l) => /portal\/context|portal\/feed/.test(l) && !/assets/.test(l)));
   ok('present(): the client fields are ADDITIVE — undefined for a file that was never delivered',
     /client_id: c\?\.client_id \|\| undefined/.test(assetsRoute) && /client_name: c\?\.client_name \|\| undefined/.test(assetsRoute) && /project_id: c\?\.project_id \|\| undefined/.test(assetsRoute));
-  ok('present(): only the LIST handler ever supplies a client — every other call site omits it',
-    (assetsRoute.match(/present\(/g) || []).length > 2 && (assetsRoute.match(/client: byClient\.get/g) || []).length === 1);
+  // builder item 596: the one-file answer names the client too. It is as operator-only as the list (the check above: a
+  // reviewer's only /assets door is POST :id/status), and without it the panel took a client's photo for the studio's own
+  const inHandler = (name) => { const at = assetsRoute.indexOf(`export async function ${name}(`); return assetsRoute.slice(at, assetsRoute.indexOf('\nexport async function ', at + 1)); };
+  ok('present(): only the LIST and the one-file answer ever supply a client — every other call site omits it',
+    (assetsRoute.match(/present\(/g) || []).length > 3 && (assetsRoute.match(/client: byClient\.get/g) || []).length === 2
+    && ['handleAssetsList', 'handleAssetDetail'].every((h) => /client: byClient\.get/.test(inHandler(h))));
   ok('files-by-client: a project with no bridge link contributes no client (the pure core refuses to guess)',
     /if \(!client\) continue;/.test(dam));
 

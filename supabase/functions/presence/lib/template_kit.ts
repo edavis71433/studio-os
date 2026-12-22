@@ -13,6 +13,7 @@
 // tag filter and the Open now line. Every interpolation is escaped, markdown goes
 // through the sanitizer, links through safeHref. The site's kind of business picks
 // the words, paths and schema.org types (lib/industry_vocab.ts).
+import { siteZone } from './content_window.ts';   // builder item 851
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
 import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
 import { siteLink } from './section_links.ts';
@@ -1223,11 +1224,11 @@ export function makeRender(look: TemplateLook): RenderFn {
     // builder item 749: the map drawn of that address (lib/place_map.ts), for the Contact page and Map sections
     const placeMap = !goesOut(c) ? c.settings?.place_map?.image || undefined : undefined;
     const place = l0 && l0.address_line1 && !goesOut(c) ? { name: i.business_name, address: [l0.address_line1, l0.address_line2, l0.city, [l0.region, l0.postal_code].filter(Boolean).join(' ')].map((x) => String(x || '').trim()).filter(Boolean).join(', ') } : undefined;
-    const blocks = renderSiteBlocks(withoutTreatmentNames(c.settings?.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
+    const blocks = renderSiteBlocks(withoutTreatmentNames(c.settings?.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, tz: siteZone(c.locations), src: c.settings?.blocks_src, place, placeMap });   // Phase T-BLOCKS (+ FB form blocks + BK booking + EXP window)
     const ldBiz = ldBusiness(c, site, v, !!classic?.reservations, ogImg || '');
     // Phase RV: fold the HONEST reviews schema (AggregateRating + Review, approved rows
     // only) onto the ONE business node — home only, where the reviews_wall is visible.
-    const rSchema = reviewsSchema(c.settings?.blocks, snapshot.created_at);
+    const rSchema = reviewsSchema(c.settings?.blocks, snapshot.created_at, siteZone(c.locations));
     const ldBizHome = rSchema ? { ...ldBiz, ...rSchema } : ldBiz;
     page('/', { title: siteTitle, description: siteDesc, ...(i.short_description ? { shareDescription: i.short_description } : {}), ld: [ldBizHome, ...ldPlaces(c, site, v.schemaType), ldSite(c, site), ...blocks.flatMap((b) => (b.ld ? [b.ld] : []))], ogImage: ogImg, active: 'home', body: homeBody(look, c, v, words, blocks, op, cardKind ? heroCard(cardKind, c, v, site) : '', sides, styleTokens.open_now !== 'off') });
     page(v.offeringPath, { ...seoOv('offerings', `${v.offeringLabel} — ${i.business_name}${town ? `, ${town}` : ''}`, words.offeringsDescription(v.offeringLabel, i.business_name)), ld: [ldOfferings(c, site, v)], ogImage: ogImg, active: 'offerings', body: offeringsBody(look, c, v) });
@@ -1236,7 +1237,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // own page that serves each (its companion), drawn with the same engine and stamps as any page's.
     const more = (kind: 'about' | 'contact') => {
       const cp = (c.settings?.pages || []).find((p) => companionKind(p) === kind);
-      const bl = cp ? renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap }) : [];
+      const bl = cp ? renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, tz: siteZone(c.locations), src: cp.blocks_src, place, placeMap }) : [];
       return { html: bl.map((b) => b.html).join(''), ld: bl.flatMap((b) => (b.ld ? [b.ld] : [])) };
     };
     const aboutMore = more('about'), contactMore = more('contact');
@@ -1304,8 +1305,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     let reviewsShown = !!rSchema;
     for (const cp of (c.settings?.pages || [])) {
       if (companionKind(cp)) continue;   // builder item 618: drawn on About or Contact, above
-      const cblocks = renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, src: cp.blocks_src, place, placeMap });
-      const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at);
+      const cblocks = renderSiteBlocks(withoutTreatmentNames(cp.blocks, healthSite), { esc, attr, safeHref, formEndpoint: site.formEndpoint, bookEndpoint: site.bookEndpoint, services, now: snapshot.created_at, tz: siteZone(c.locations), src: cp.blocks_src, place, placeMap });
+      const cpReviews = reviewsShown ? null : reviewsSchema(cp.blocks, snapshot.created_at, siteZone(c.locations));
       if (cpReviews) reviewsShown = true;
       page(`/${cp.slug}/`, {
         ...seoOv(`page:${cp.slug}`, `${cp.title} — ${i.business_name}`, pageWords(ownWords(cp.blocks)) || `${cp.title} at ${i.business_name}${town ? ` in ${town}` : ''}.`),

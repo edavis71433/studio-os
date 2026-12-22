@@ -498,8 +498,8 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(band.locator('[data-filter="live"] .v')).toHaveText('1');
     await expect(band.locator('[data-filter="needs"] .v')).toHaveText('1');
     await expect(band.locator('[data-filter="changes"] .v')).toHaveText('0');       // Cafe's changes don't count: it was never published
-    await expect(band.locator('[data-filter="domains"] .v')).toHaveText('1');       // bistro.example, within 30 days
-    await expect(band.locator('[data-filter="domains"] .n')).toContainText('bistro.example in');
+    await expect(band.locator('[data-filter="domains"] .v')).toHaveText('1');       // bistro.example, within 30 days or past its date
+    await expect(band.locator('[data-filter="domains"] .n')).toHaveText(/^(In \d+ days?|Today|Expired \d+ days? ago) · bistro\.example$/);   // small-polish-774 has the words
     await band.locator('[data-filter="live"]').click();
     await expect(band.locator('[data-filter="live"]')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.scard:visible')).toHaveCount(1);

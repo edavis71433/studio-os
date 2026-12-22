@@ -120,7 +120,7 @@ test.describe('Pipeline table view', () => {
   });
 });
 
-// builder item 165: ↻ is in the page header; on a phone it waits behind the header's ⋯ (a sheet that stays open)
+// builder item 165: ↻ is in the page header; on a phone it waits behind the header's ⋯
 async function tapRefresh(page: import('@playwright/test').Page) {
   if (!(await page.locator('#refreshBtn').isVisible()) && await page.locator('.dds-ph-dots').isVisible()) await page.locator('.dds-ph-dots').click();
   await page.locator('#refreshBtn').click();
