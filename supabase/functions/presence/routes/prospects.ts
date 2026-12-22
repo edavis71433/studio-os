@@ -31,6 +31,9 @@ import { emailMatch } from '../lib/contact_email.ts';
 import { townOf, addressParts } from '../lib/town.ts';
 import { businessKey, onSharedHost } from '../lib/prospect_keys.ts';   // sales item 354
 import { packNotes } from '../lib/pitch_notes.ts';
+import { firstEmail, fillEmail, healthWord, reasonsOf } from '../lib/first_email.ts';   // sales item 255
+import { appBase } from '../../_shared/app_url.ts';
+import { afterResponseOrNow } from '../lib/after_response.ts';
 import { normalizeAddress } from '../lib/contact_fields.ts';
 import { digitsOf, phonePattern } from '../lib/record_search.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
@@ -52,17 +55,18 @@ const host = (u: unknown) => businessKey(u);
 // ── the quick site look: one bounded GET, no redirects off-page, 6 s ─────────
 // Scores OPPORTUNITY, not quality: the worse their web presence, the warmer the
 // prospect. Overridable for tests.
-export const quickDeps: { fetchPage?: (url: string) => Promise<{ ok: boolean; status: number; html: string } | null> } = {};
-async function fetchPage(url: string): Promise<{ ok: boolean; status: number; html: string } | null> {
+export const quickDeps: { fetchPage?: (url: string) => Promise<{ ok: boolean; status: number; html: string; url?: string } | null> } = {};
+async function fetchPage(url: string): Promise<{ ok: boolean; status: number; html: string; url?: string } | null> {
   if (quickDeps.fetchPage) return quickDeps.fetchPage(url);
   try {
     // builder item 204: through the guarded fetcher, so no private or internal address, on any hop
-    const r = await guardedFetch(url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'StudioOS-prospect-check/1.0' } });
-    const html = (await r.text().catch(() => '')).slice(0, 120_000);
-    return { ok: r.ok, status: r.status, html };
+    let at = url;
+    const r = await guardedFetch(url, { signal: AbortSignal.timeout(6000), headers: { 'User-Agent': 'StudioOS-prospect-check/1.0' } }, { onHop: (_r, u) => { at = u; } });
+    const html = (await r.text()).slice(0, 500_000);
+    return { ok: r.ok, status: r.status, html, url: at };
   } catch { return null; }
 }
-export async function quickSiteLook(website: string): Promise<{ health: string; score: number }> {
+export async function quickSiteLook(website: string): Promise<{ health: string; score: number; reason?: string }> {
   const site = clean(website, 300);
   if (!site) return { health: 'no_website', score: 95 };
   let url: URL; try { url = new URL(site); } catch { return { health: 'unreachable', score: 85 }; }
@@ -76,13 +80,18 @@ export async function quickSiteLook(website: string): Promise<{ health: string; 
   if (page && !page.ok && [401, 403, 429].includes(page.status)) return { health: 'unknown', score: 50 };
   if (!page || !page.ok) return { health: 'unreachable', score: 85 };
   const html = page.html.toLowerCase();
-  // the two cheap tells of a site nobody maintains: not phone-ready, or not on https
-  const dated = url.protocol === 'http:' || !/<meta[^>]+name=["']?viewport/.test(html) || !/<title[\s>]/.test(html);
-  return dated ? { health: 'dated', score: 65 } : { health: 'decent', score: 30 };
+  // sales item 255: a robot check that answers "ok" with an empty page, or a page cut off before its
+  // head ended, says nothing about the site
+  if (page.status === 202 || !/<\/head>|<body|<title[\s>]/.test(html)) return { health: 'unknown', score: 50 };
+  // the cheap tells, each kept so the list can say which: not phone-ready, not secure, no title. Secure is
+  // read where the visitor ends up: Google lists many sites at http:// that move on to https://
+  const reason = [
+    !/<meta[^>]+name=["']?viewport/.test(html) ? 'phone' : '',
+    String(page.url || url.href).startsWith('http:') ? 'insecure' : '',
+    !/<title[\s>]/.test(html) ? 'no_title' : '',
+  ].filter(Boolean).join(',');
+  return reason ? { health: 'dated', score: 65, reason } : { health: 'decent', score: 30 };
 }
-export const HEALTH_WORDS: Record<string, string> = {
-  no_website: 'No website', unreachable: 'Site not working', dated: 'Dated site', decent: 'Decent site', unknown: 'Not checked',
-};
 
 // ── discover: Places text search + the quick look; saves nothing ─────────────
 export async function handleProspectDiscover(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -128,7 +137,7 @@ export async function handleProspectDiscover(req: Request, site: SiteRow, _princ
   const looks = await Promise.all(finds.map((f) => quickSiteLook(f.website || '')));
   const data = finds.map((f, i) => ({
     ...f, site_health: looks[i].health, score: looks[i].score,
-    health_word: HEALTH_WORDS[looks[i].health] || 'Not checked',
+    site_reason: looks[i].reason || '', health_word: healthWord(looks[i].health, looks[i].reason),
     already_saved: keptNames.has(norm(f.business_name)) || (!!f.website && keptHosts.has(host(f.website))),
   })).sort((a, b) => b.score - a.score);
   return json({ data: { query, found: data.length, finds: data } }, 200, cors);
@@ -137,10 +146,13 @@ export async function handleProspectDiscover(req: Request, site: SiteRow, _princ
 // ── the saved list: GET (list) + POST (save the ticked finds) ────────────────
 export async function handleProspects(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (req.method === 'GET') {
-    const r = await svc(`presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&select=${COLS}&order=score.desc.nullslast,created_at.desc&limit=500`).catch(() => null);
+    const r = await readProspects((cols) => `presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&select=${cols}&order=score.desc.nullslast,created_at.desc&limit=500`);
     if (!r || !(r as any).ok) return r && tableMissing(r as any) ? needsUpdate(cors) : json({ error: 'read_failed', message: 'We couldn’t load your prospects just now.' }, 502, cors);
     // item 113: each row knows its pitch pack (one read; before APPLY-0150 there are simply none)
     // item 119: and the studio's notes on it (what it couldn't check), which the public pack never shows
+    // sales item 255: rows kept before the reason was (site_reason null) are looked at again, ten a visit, after the answer
+    const old = rows(r).filter((p: any) => p.site_reason === null && p.site_health === 'dated').slice(0, 10);
+    if (old.length) await afterResponseOrNow(Promise.all(old.map((p: any) => lookAgain(site.id, p))));
     const packs = new Map<string, any>();
     const pk = await svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`).catch(() => null);
     if (pk && (pk as any).ok) for (const row of rows(pk)) packs.set(String(row.prospect_id), row);
@@ -163,11 +175,15 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
       if (seenNames.has(norm(name)) || (site_ && seenHosts.has(host(site_)))) { skipped++; continue; }
       const health = HEALTH.has(String(f?.site_health)) ? String(f.site_health) : 'unknown';
       const score = Number.isFinite(Number(f?.score)) ? Math.min(100, Math.max(0, Math.trunc(Number(f.score)))) : null;
-      const ins = await svc(`presence_prospects`, { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify({
+      const row_: Record<string, unknown> = {
         site_id: site.id, business_name: name, phone: clean(f?.phone, 40) || null, website: site_ || null,
         address: clean(f?.address, 200) || null, industry: clean(f?.industry, 80) || null,
         site_health: health, score, search_query: clean(b.query ?? f?.search_query, 160) || null,
-      }) }).catch(() => null);
+        site_reason: health === 'dated' ? reasonsOf(f?.site_reason).join(',') || null : '',   // null: looked at again when the list is next read
+      };
+      const add = () => svc(`presence_prospects`, { method: 'POST', headers: { 'Prefer': 'return=representation' }, body: JSON.stringify(row_) }).catch(() => null);
+      let ins = await add();
+      if (ins && !(ins as any).ok && missingInsertColumns((ins as any).json, (ins as any).text, ['site_reason']).length) { delete row_.site_reason; ins = await add(); }   // before APPLY-0650
       if (ins && !(ins as any).ok && tableMissing(ins as any)) return needsUpdate(cors);
       const row = ins && (ins as any).ok ? rows(ins)[0] : null;
       if (row) { saved.push(withWord(row)); seenNames.add(norm(name)); if (site_) seenHosts.add(host(site_)); } else skipped++;
@@ -177,10 +193,24 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
   return json({ error: 'method_not_allowed' }, 405, cors);
 }
 
-function withWord(p: any) { return { ...p, health_word: HEALTH_WORDS[String(p.site_health)] || 'Not checked' }; }
+function withWord(p: any) { return { ...p, health_word: healthWord(p.site_health, p.site_reason) }; }
+/** Sales item 255: a fresh quick look at one prospect's website, kept on its row. A look that couldn't
+ *  tell keeps what was known. Before APPLY-0650 (no site_reason) the answer is used and not kept. */
+async function lookAgain(siteId: string, p: any): Promise<any> {
+  const look = await quickSiteLook(p.website || '').catch(() => null);
+  if (!look) return p;
+  const seen = { site_health: look.health, site_reason: look.reason || '', score: look.score };
+  await svc(`presence_prospects?id=eq.${p.id}&site_id=eq.${siteId}`, { method: 'PATCH', body: JSON.stringify(seen) }).catch(() => null);
+  return { ...p, ...seen };
+}
+/** A read of prospects with why each website needs work, or as it was before APPLY-0650. */
+async function readProspects(path: (cols: string) => string) {
+  const r = await svc(path(`${COLS},site_reason`)).catch(() => null);
+  return r && !(r as any).ok && !tableMissing(r as any) ? await svc(path(COLS)).catch(() => null) : r;
+}
 async function loadProspect(siteId: string, id: string): Promise<any | null> {
   if (!UUID_RE.test(id)) return null;
-  const r = await svc(`presence_prospects?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${COLS}&limit=1`).catch(() => null);
+  const r = await readProspects((cols) => `presence_prospects?id=eq.${id}&site_id=eq.${siteId}&deleted_at=is.null&select=${cols}&limit=1`);
   return r && (r as any).ok ? rows(r)[0] || null : null;
 }
 
@@ -279,33 +309,37 @@ export async function handleProspectConvert(_req: Request, site: SiteRow, princi
 }
 
 // ── "Draft a first email": words to copy. NOTHING here sends — by design. ────
-export async function handleProspectDraft(_req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
-  const p = await loadProspect(site.id, id);
+// Sales item 255: from the pitch pack's own findings and with its link; with no pack, from a fresh
+// quick look, and `notes` says so (for the studio, beside the draft, never in it).
+export async function handleProspectDraft(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, jwt = ''): Promise<Response> {
+  let p = await loadProspect(site.id, id);
   if (!p) return json({ error: 'not_found', message: 'That prospect isn’t on your list.' }, 404, cors);
-  const identR = await svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null);
+  const [identR, packR] = await Promise.all([
+    svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null),
+    svc(`presence_pitch_packs?site_id=eq.${site.id}&prospect_id=eq.${p.id}&select=token,status,pieces,built_at&limit=1`).catch(() => null),
+  ]);
+  // a pack that couldn't be read is not "no pack yet": the email would go out without its link
+  if (!packR || (!(packR as any).ok && !tableMissing(packR as any))) return json({ error: 'read_failed', message: 'We couldn’t read their pitch pack just now. Try again in a moment.' }, 502, cors);
   const studio = clean(identR && (identR as any).ok ? rows(identR)[0]?.business_name : '', 120) || 'our studio';
-  const town = townOf(p);   // item 119: the same reader as the pitch pack (Google's addresses end with the country)
-  const near = town ? ` here in ${town}` : ' nearby';
-  const opening: Record<string, string> = {
-    no_website: `I looked for ${p.business_name} online and couldn’t find a website — just your listing. These days most people check a business out online before they call, so that’s likely costing you work.`,
-    unreachable: `I tried to open your website today and it wouldn’t load for me. If customers are hitting the same wall, that’s likely costing you work.`,
-    dated: `I had a look at your website today, and it seems it hasn’t had attention in a while — on a phone especially, where most people will see it first.`,
-    decent: `I came across ${p.business_name} and had a look at your website. It’s a solid start, and I think a few changes could bring you more enquiries from it.`,
-    unknown: `I came across ${p.business_name} and had a look at how you show up online.`,
-  };
-  const subject = p.site_health === 'no_website' ? `A website for ${p.business_name}` : `Your website — a quick thought`;
-  const body = [
-    `Hi,`,
-    ``,
-    `I’m writing from ${studio} — we build and look after websites for local businesses${near}.`,
-    ``,
-    opening[String(p.site_health)] || opening.unknown,
-    ``,
-    `If it’s useful, I’d be glad to put together a free, no-strings look at what I’d do differently — a short note, not a sales call. Just reply and I’ll send it over.`,
-    ``,
-    `Either way, all the best with the business.`,
-  ].join('\n');
-  return json({ data: { subject, body, sent: false, note: 'This is only a draft to copy — Studio OS doesn’t send it.' } }, 200, cors);
+  const pack = (packR as any).ok ? rows(packR)[0] || null : null;
+  const ready = pack?.status === 'ready';
+  const you = ready ? pack.pieces?.you : null, issues = Array.isArray(you?.summary?.top_issues) ? you.summary.top_issues : [];
+  if (!issues.length) p = await lookAgain(site.id, p);   // what the email says about their website is true today
+  const e = firstEmail({
+    business: clean(p.business_name, 200), studio, town: townOf(p), health: String(p.site_health || ''), reason: p.site_reason,
+    link: ready ? `${appBase()}/pitch.html?t=${pack.token}` : '',
+    pack: ready ? { issues, rivals: (Array.isArray(pack.pieces?.rivals) ? pack.pieces.rivals : []).filter((r: any) => r?.summary).length } : null,
+  });
+  const mine = await (await import('./sales_ai.ts')).firstEmailInMyWords(e, jwt || String((principal as any).jwt || ''), site, principal, String(p.id)).catch(() => ({ frame: '', why: 'failed' }));
+  const notes: string[] = [];
+  if (!pack) notes.push('There’s no pitch pack for them yet, so this has no preview link and only says what a quick look found.');
+  else if (!ready) notes.push('Their pitch pack isn’t finished, so this has no preview link and only says what a quick look found.');
+  else if (!issues.length && p.site_health !== 'no_website' && p.site_health !== 'unreachable') notes.push('Their pitch pack has no findings about their website, so the email names only what a quick look found.');
+  if (issues.length && Date.now() - Date.parse(String(pack.built_at || '')) > 30 * 86_400_000) notes.push('Their pitch pack is more than 30 days old. Rebuild it before you send this, in case they’ve fixed something.');
+  if (!mine.why) notes.push('Written the way “How I write” says. About 1¢ of AI help.');
+  else if (mine.why === 'off') notes.push('AI help is off, so this doesn’t follow “How I write”. Switch it on in Settings, under Goal and AI help.');
+  else if (mine.why === 'failed') notes.push('This is the plain version: “How I write” couldn’t be followed just now.');
+  return json({ data: { subject: e.subject, body: fillEmail(mine.frame || e.frame, e), sent: false, notes, needs_pack: !ready, note: 'This is only a draft to copy. Studio OS doesn’t send it.' } }, 200, cors);
 }
 
 // ── Free-tool leads (sales review item 114) ──────────────────────────────────
@@ -442,11 +476,11 @@ export async function handleToolLeadConvert(_req: Request, site: SiteRow, princi
 
 // ── export: the saved list as one CSV ────────────────────────────────────────
 export async function handleProspectsExport(site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
-  const r = await svc(`presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&select=${COLS}&order=score.desc.nullslast,created_at.desc&limit=2000`).catch(() => null);
+  const r = await readProspects((cols) => `presence_prospects?site_id=eq.${site.id}&deleted_at=is.null&select=${cols}&order=score.desc.nullslast,created_at.desc&limit=2000`);
   if (!r || !(r as any).ok) return r && tableMissing(r as any) ? needsUpdate(cors) : json({ error: 'read_failed', message: 'We couldn’t load your prospects just now.' }, 502, cors);
   const csv = toCsv(
-    ['Business', 'Phone', 'Website', 'Address', 'Trade', 'Their site', 'Score', 'Status', 'Found by searching', 'Saved'],
-    rows(r).map((p: any) => [p.business_name, p.phone, p.website, p.address, p.industry, HEALTH_WORDS[String(p.site_health)] || 'Not checked', p.score, p.status, p.search_query, String(p.created_at || '').slice(0, 10)]),
+    ['Business', 'Phone', 'Website', 'Address', 'Trade', 'Their site', 'Status', 'Found by searching', 'Saved'],
+    rows(r).map((p: any) => [p.business_name, p.phone, p.website, p.address, p.industry, healthWord(p.site_health, p.site_reason), p.status, p.search_query, String(p.created_at || '').slice(0, 10)]),
   );
   return new Response(csv, { status: 200, headers: { ...cors, 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="prospects.csv"' } });
 }

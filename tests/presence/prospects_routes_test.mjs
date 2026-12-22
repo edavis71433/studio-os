@@ -36,6 +36,9 @@ const world = () => { db.reset({ presence_sites: [{ id: SITE, client_id: OWNER }
 // the quick look is faked per-URL: what each prospect's site looks like
 PX.quickDeps.fetchPage = async (url) => {
   if (url.includes('down.example')) return null;
+  if (url.includes('plain.example')) return { ok: true, status: 200, url: 'http://plain.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
+  if (url.includes('moved.example')) return { ok: true, status: 200, url: 'https://moved.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
+  if (url.includes('robotpage.example')) return { ok: true, status: 202, html: '<html><head><meta http-equiv="refresh" content="0"></head></html>' };
   if (url.includes('old-diner.example')) return { ok: true, status: 200, html: '<html><body>Welcome to our diner</body></html>' };
   return { ok: true, status: 200, html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
 };
@@ -162,7 +165,7 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   // item 119: Google's addresses end with the country; the draft's town is the town all the same
   db.tables.presence_prospects.find((x) => x.id === p.id).address = '2 Main St, Burbank, CA 91501, USA';
   const g = await res(await PX.handleProspectDraft(req('POST', `/sales/prospects/${p.id}/draft`), site, owner, p.id, cors));
-  ok('item 119: the draft reads “here in Burbank” from Google’s address', /here in Burbank\./.test(g.body.data.body), g.body.data.body);
+  ok('item 119: the draft reads Burbank from Google’s address, and claims nothing about where the studio is', /while looking at businesses in Burbank\./.test(g.body.data.body) && !/here in/.test(g.body.data.body), g.body.data.body);
   const src = Deno.readTextFileSync(new URL('../../supabase/functions/presence/routes/prospects.ts', import.meta.url));
   ok('tripwire: the prospects routes import no email sender at all', !/sendEmail|resend|broadcast/i.test(src.replace(/\/\/[^\n]*/g, '')));
 }
@@ -186,6 +189,100 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   const r = await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors));
   ok('before the database update, the list answers 503 with a plain sentence', r.status === 503 && /one-time database update/.test(r.body.message));
   globalThis.fetch = real;
+}
+
+// ═══ sales item 255: a first email Eric could send as it is ═══
+{
+  const DASH = /[-\u2010-\u2015\u2212]/;
+  const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const P = uuid('b');
+  const real = globalThis.fetch;
+  let asks = [], reply = '';
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://api.anthropic.com/')) { asks.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ content: [{ type: 'text', text: reply }], stop_reason: 'end_turn', usage: { input_tokens: 500, output_tokens: 120 } }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
+    if (u.includes('/rpc/tool_spend_today')) return new Response('0', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return real(url, init);
+  };
+  const seed = (over = {}, pack = null, setting = null) => db.reset({
+    presence_sites: [{ id: SITE, client_id: OWNER }], presence_identity: [{ site_id: SITE, business_name: 'Harbor Web Studio' }],
+    presence_prospects: [{ id: P, site_id: SITE, business_name: 'Old Diner', phone: null, website: 'https://old-diner.example', address: '1 Main St, Burbank, CA 91501, USA', industry: 'Diner', site_health: 'dated', site_reason: 'phone', score: 65, status: 'New', deleted_at: null, deal_id: null, ...over }],
+    presence_pitch_packs: pack ? [{ id: uuid('c'), site_id: SITE, prospect_id: P, token: TOKEN, status: 'ready', built_at: new Date().toISOString(), ...pack }] : [],
+    presence_sales_templates: setting ? [{ id: 'g', site_id: SITE, kind: 'proposal', name: '__sales_goal_ai__', title: '', body: JSON.stringify(setting), deleted_at: null, updated_at: '2026-12-01T00:00:00Z' }] : [],
+    presence_sales_ai: [],
+  });
+  const draft = async () => { const r = await res(await PX.handleProspectDraft(req('POST', `/sales/prospects/${P}/draft`), site, owner, P, cors, 'jwt-owner')); return { ...r, d: r.body?.data || {}, notes: (r.body?.data?.notes || []).join(' ') }; };
+  const pieces = (issues, rivals = 2) => ({ pieces: { you: { name: 'Old Diner', domain: 'old-diner.example', summary: { overall: 41, label: 'Needs work', top_issues: issues } }, rivals: [{ name: 'A', summary: { overall: 80 } }, { name: 'B', summary: { overall: 70 } }].slice(0, rivals), ai: null } });
+  const FINDS = ['Your phone number can’t be tapped to call', 'No robots.txt file', 'Images slow the first view — on a mobile-friendly page', 'A fourth thing'];
+
+  seed({}, pieces(FINDS));
+  let r = await draft();
+  ok('255: it opens with a full greeting', r.d.body.startsWith('Hi there,\n\n'), r.d.body);
+  ok('255: it names the pack’s own findings, three at most, in plain words', /1\. Your phone number can’t be tapped to call\n2\. Your site has no robots\.txt, the short file Google reads first\n3\. Images slow the first view, on a mobile friendly page\n/.test(r.d.body) && !/fourth/.test(r.d.body), r.d.body);
+  ok('255: it carries the preview’s full link', r.d.body.includes(`https://app.davisdigitalstudio.com/pitch.html?t=${TOKEN}`) && /beside two other businesses nearby/.test(r.d.body));
+  ok('255: no dash of any kind in the subject or the email', !DASH.test(r.d.subject) && !DASH.test(r.d.body), r.d.subject + r.d.body);
+  ok('255: the subject counts what it names, and there is no score', r.d.subject === 'Three things about your website' && !/41|out of 100/.test(r.d.body));
+  ok('255: with a pack, nothing says one is missing', r.d.needs_pack === false && !/no pitch pack/.test(r.notes) && r.d.sent === false);
+  seed({}, { ...pieces(FINDS), built_at: new Date(Date.now() - 40 * 86400000).toISOString() });
+  ok('255: an old pack says to rebuild before sending', /more than 30 days old/.test((await draft()).notes));
+  seed({ business_name: 'Cea-Lo Grill', address: '1 Main St, Winston-Salem, NC 27101, USA' }, pieces(FINDS.slice(0, 1), 0));
+  r = await draft();
+  ok('255: a name with a dash in it is left out, never misspelled', !DASH.test(r.d.body + r.d.subject) && !/Cea|Winston/.test(r.d.body) && /came across your business\./.test(r.d.body) && !/beside/.test(r.d.body), r.d.body);
+
+  // no pack: it says so, and says only what the quick look saw today
+  seed();
+  r = await draft();
+  ok('255: with no pack it says so and offers one, and the email has no link', r.d.needs_pack === true && /no pitch pack for them yet/.test(r.notes) && !/http|pitch\.html/.test(r.d.body), r.notes);
+  ok('255: …and says only what the look found', /isn’t set up for phones/.test(r.d.body) && !/Not secure/.test(r.d.body) && !DASH.test(r.d.body), r.d.body);
+  seed({ website: 'https://shiny.example' });
+  r = await draft();
+  ok('255: a website since fixed is not called broken: the look is made again, and kept', !/stood out|phones/.test(r.d.body) && db.tables.presence_prospects[0].site_health === 'decent', r.d.body);
+  seed({ website: null, site_health: 'no_website', site_reason: '' }, { pieces: { you: { why: 'no_site', summary: null }, rivals: [], ai: null } });
+  r = await draft();
+  ok('255: no website: said as it is, with the pack’s link', /couldn’t find a website for Old Diner/.test(r.d.body) && r.d.body.includes(TOKEN) && !/stood out/.test(r.d.body), r.d.body);
+  // the pack can't be read: not "no pack"
+  seed({}, pieces(FINDS)); db.fail.add('presence_pitch_packs');
+  ok('255: a pack that couldn’t be read is never “no pack yet”', (await draft()).status === 502);
+  db.fail.delete('presence_pitch_packs');
+
+  // "How I write"
+  Deno.env.set('ANTHROPIC_KEY', 'test-key'); Deno.env.set('DAILY_SPEND_CAP_USD', '10');
+  seed({}, pieces(FINDS), { ai_on: true, writing: 'Short and warm. Sign off as Sam.' });
+  reply = 'Hi there,\n\nHope the week is treating you well — I run a small web studio.\n\n[[FOUND]]\n\nIt is all on one page, free to keep:\n[[LINK]]\n\nHappy to help if you want it.\n\nSam';
+  asks = []; r = await draft();
+  ok('255: with “How I write” saved, the words around the facts follow it', asks.length === 1 && asks[0].system.includes('Short and warm. Sign off as Sam.') && /treating you well, I run/.test(r.d.body) && /\nSam$/.test(r.d.body) && /How I write/.test(r.notes), r.d.body);
+  ok('255: …and the findings and the link go in word for word, with no dashes', /1\. Your phone number can’t be tapped to call/.test(r.d.body) && r.d.body.includes(TOKEN) && !DASH.test(r.d.body) && !/\[\[/.test(r.d.body));
+  ok('255: the press is written down like every other', (db.tables.presence_sales_ai || []).length === 1 && db.tables.presence_sales_ai[0].subject === `prospect:${P}`);
+  for (const [what, bad] of [['drops the findings', reply.replace('[[FOUND]]', '')], ['drops the link', reply.replace('[[LINK]]', '')], ['makes up a number', reply.replace('Happy to help', 'You lose 40 customers')], ['adds an address', reply.replace('Happy to help', 'See www.other.example')]]) {
+    seed({}, pieces(FINDS), { ai_on: true, writing: 'Short.' }); reply = bad; r = await draft();
+    ok(`255: AI help that ${what} is not used: the plain email stands`, /I’m writing from Harbor Web Studio/.test(r.d.body) && /plain version/.test(r.notes), r.d.body);
+  }
+  asks = []; seed({}, pieces(FINDS), { ai_on: false, writing: 'Short.' }); r = await draft();
+  ok('255: AI help off: nothing is asked, and it says why', asks.length === 0 && /AI help is off/.test(r.notes));
+  asks = []; seed({}, pieces(FINDS), { ai_on: true, writing: '' }); r = await draft();
+  ok('255: nothing saved under “How I write”: nothing asked, nothing said', asks.length === 0 && !/How I write/.test(r.notes));
+  globalThis.fetch = real;
+}
+
+// ═══ sales item 255: the reason in words, never a number ═══
+{
+  const look = (u) => PX.quickSiteLook(u);
+  ok('255: the look keeps why', (await look('https://old-diner.example')).reason === 'phone,no_title' && (await look('http://plain.example')).reason === 'insecure', JSON.stringify(await look('https://old-diner.example')));
+  ok('255: a Google listing at http:// that moves on to https:// is not “Not secure” (every plumber read “Dated site 65”)', (await look('http://moved.example')).health === 'decent');
+  ok('255: a robot check that answers “ok” says nothing about the site', (await look('https://robotpage.example')).health === 'unknown');
+  world();
+  placesAnswer = { places: [{ displayName: { text: 'Old Diner' }, websiteUri: 'https://old-diner.example' }, { displayName: { text: 'Fresh Fades' } }] };
+  const f = (await res(await PX.handleProspectDiscover(req('POST', '/sales/prospects/discover', { trade: 'diners', town: 'Burbank' }), site, owner, cors))).body.data.finds;
+  ok('255: the search says the reason in words, warmest first', f[0].health_word === 'No website' && f[1].health_word === 'Not made for phones, no page title', JSON.stringify(f));
+  await PX.handleProspects(req('POST', '/sales/prospects', { prospects: f }), site, owner, cors);
+  let list = (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body.data;
+  ok('255: …and the saved list says the same', list.map((p) => p.health_word).join('|') === 'No website|Not made for phones, no page title', JSON.stringify(list));
+  // a row saved before the reason was kept is looked at again
+  const old = db.tables.presence_prospects.find((p) => p.business_name === 'Old Diner'); old.site_reason = null;
+  list = (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body.data;
+  ok('255: a row from before says it plainly, and is looked at again for next time', list[1].health_word === 'Website needs work' && old.site_reason === 'phone,no_title', JSON.stringify(old));
+  const csv = await (await PX.handleProspectsExport(site, owner, cors)).text();
+  ok('255: the download has the words and no score', !/Score|\b65\b|\b95\b/.test(csv) && /Not made for phones/.test(csv), csv);
 }
 
 // ═══ sales item 354: true words about a stranger's website ═══

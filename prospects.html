@@ -136,14 +136,16 @@
 </dialog>
 <dialog id="draftDlg" aria-label="First email draft">
   <form class="dbody" method="dialog">
-    <h3>A first email — yours to copy</h3>
+    <h3>A first email, yours to copy</h3>
     <p class="note">Studio OS doesn’t send this. Copy it into your own email, change what you like, and send it yourself.</p>
+    <div class="pnotes" id="d-notes" hidden></div>
     <label for="d-subject">Subject</label>
     <input id="d-subject" readonly>
     <label for="d-body">Email</label>
     <textarea id="d-body" readonly></textarea>
     <div class="row2">
       <button type="button" class="btn ghost" id="d-close">Close</button>
+      <button type="button" class="btn ghost" id="d-pack" hidden>Make a pitch pack</button>
       <button type="button" class="btn" id="d-copy">Copy the email</button>
     </div>
   </form>
@@ -189,9 +191,9 @@ const scope=()=>new URLSearchParams(location.search).get('client')||'';
 const api=(path,method,body)=>ddsApi(path,{method,body,scope:scope()});
 const toast=(m,kind,action)=>ddsToast(m,kind,action);   // the shell's one toast: 'err' shows a failure as one
 
-// warmth: the server's score, read as a word the page colors by
+// warmth: the server's reason, in words the page colors by; never its number (sales item 255)
 const heat=(p)=>p.site_health==='no_website'||p.site_health==='unreachable'?'hot':p.site_health==='dated'?'warm':'cool';
-const badge=(p)=>`<span class="badge ${heat(p)}">${esc(p.health_word||'Not checked')}${Number.isFinite(Number(p.score))?' · '+esc(p.score):''}</span>`;
+const badge=(p)=>`<span class="badge ${heat(p)}">${esc(p.health_word||'Not checked')}</span>`;
 // sales item 189 (item 89's rule): a phone number is a tap to call
 const telOf=(ph)=>{const d=String(ph||'').trim().replace(/[^\d+]/g,'').replace(/(?!^)\+/g,'');return d.replace(/\D/g,'').length>=3?'tel:'+d:'';};
 const factsHtml=(p)=>{
@@ -390,11 +392,17 @@ function wire(){
     await load();
   }));
   document.querySelectorAll('[data-draft]').forEach(b=>b.addEventListener('click',async()=>{
-    b.disabled=true;
+    b.disabled=true;b.textContent='Writing…';   // “How I write” can take a few seconds
     const r=await api('/sales/prospects/'+b.dataset.draft+'/draft','POST',{});
-    b.disabled=false;
+    b.disabled=false;b.textContent='Draft a first email';
     if(!r.ok)return toast((r.body&&r.body.message)||'The draft didn’t come — try again.','err');
     $('d-subject').value=r.body.data.subject;$('d-body').value=r.body.data.body;
+    // sales item 255: what the studio should know about this draft, and a way to make the pack it lacks
+    const dn=Array.isArray(r.body.data.notes)?r.body.data.notes:[];
+    $('d-notes').hidden=!dn.length;$('d-notes').innerHTML=dn.map(x=>`<p>${esc(x)}</p>`).join('');
+    const pk=SAVED.find(x=>x.id===b.dataset.draft);
+    $('d-pack').hidden=!r.body.data.needs_pack;$('d-pack').textContent=pk&&pk.pack_status==='building'?'Finish the pitch pack':'Make a pitch pack';
+    $('d-pack').onclick=()=>{$('draftDlg').close();openPack(b.dataset.draft);};
     $('draftDlg').showModal();
   }));
   document.querySelectorAll('[data-pack]').forEach(b=>b.addEventListener('click',()=>openPack(b.dataset.pack)));
@@ -463,8 +471,8 @@ function wire(){
   $('pk-close').addEventListener('click',()=>$('packDlg').close());
   $('pk-go').addEventListener('click',buildPack);
   $('d-copy').addEventListener('click',async()=>{
-    try{await navigator.clipboard.writeText('Subject: '+$('d-subject').value+'\n\n'+$('d-body').value);toast('Copied — paste it into your own email.');}
-    catch(_){$('d-body').select();document.execCommand('copy');toast('Copied — paste it into your own email.');}
+    try{await navigator.clipboard.writeText('Subject: '+$('d-subject').value+'\n\n'+$('d-body').value);toast('Copied. Paste it into your own email.');}
+    catch(_){$('d-body').select();document.execCommand('copy');toast('Copied. Paste it into your own email.');}
   });
 }
 
