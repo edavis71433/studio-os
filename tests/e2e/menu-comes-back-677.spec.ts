@@ -62,10 +62,13 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
     await page.clock.runFor(1_500);
     await expect(frame(page).getByRole('status')).toContainText(SORRY);
     expect(await saidSignIn(page)).toBe(false);
-    await page.clock.pauseAt(new Date(Date.now() + 3600_000));   // from here nothing asks by itself
+    await page.clock.pauseAt(new Date(Date.now() + 3600_000));   // the try that was due goes out with the jump, and from here nothing asks by itself
+    const again = frame(page).getByRole('button', { name: 'Try again' });
+    await again.press('Enter');
+    await expect(again).toBeVisible();   // still out: "Trying…", then offered again. So nothing is on its way now
     const before = read.asked;
     read.how = null;
-    await frame(page).getByRole('button', { name: 'Try again' }).press('Enter');
+    await again.press('Enter');
     await expect(menu(page)).toBeVisible();
     expect(read.asked).toBe(before + 1);
     await expect(frame(page)).not.toContainText(SORRY);
