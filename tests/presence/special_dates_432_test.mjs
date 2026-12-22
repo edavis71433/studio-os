@@ -51,6 +51,9 @@ const GONE = { date: '2026-11-20', label: 'Staff day', closed: true, intervals: 
     [true, { ok: false, message: 'Special dates can be set up to a year ahead.' }]);
   ok('B4: something that isn’t a list of real dates is refused', ['soon', [{ date: '2026-11-31' }], [{ label: 'no date' }], [null]].every((v) => !SD.cleanSpecialDates(v, '2026-11-23').ok));
   const forty = (n) => Array.from({ length: n }, (_, i) => ({ date: SD.plusDays('2026-11-24', i), closed: true }));
+  // builder item 867: midnight to midnight is the whole day, as a weekday's hours are read; kept as closed, it told visitors the opposite
+  const day = (open, close) => SD.cleanSpecialDates([{ date: '2026-12-24', closed: false, intervals: [{ open, close }] }], '2026-11-23').list[0];
+  eq('B4b: open round the clock is kept open; the same time twice, that isn’t midnight, is no opening', [day('00:00', '00:00'), day('09:00', '09:00').closed], [{ date: '2026-12-24', label: '', closed: false, intervals: [{ open: '00:00', close: '00:00' }] }, true]);
   eq('B5: forty at most', [SD.cleanSpecialDates(forty(40), '2026-11-23').ok, SD.cleanSpecialDates(forty(41), '2026-11-23')], [true, { ok: false, message: 'You can keep up to 40 special dates.' }]);
   const content = { identity: { business_name: 'x' }, locations: [{ timezone: LA, hours: [], holiday_exceptions: [GONE, THANKSGIVING] }, { timezone: LA, hours: [], holiday_exceptions: [] }] };
   const asOf = SD.specialAsOf(content, '2026-11-23T18:00:00Z');

@@ -108,6 +108,19 @@ test.describe('Special dates (builder item 432)', () => {
     await expect(rows(page).nth(2).locator('.sd-hours')).toHaveText('5pm to 8pm');
   });
 
+  test('open round the clock that day: midnight to midnight is taken, and the list says Open 24 hours, as the site does', async ({ page }) => {
+    const saves = await open(page);
+    await page.getByRole('button', { name: 'Add a date' }).click();
+    await page.locator('#sdDate').fill('2026-12-31');
+    await page.locator('#sdClosed').uncheck();
+    await page.locator('#sdOpen').fill('00:00');
+    await page.locator('#sdClose').fill('00:00');
+    await page.getByRole('button', { name: 'Add this date' }).click();
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0][2]).toEqual({ date: '2026-12-31', label: '', closed: false, intervals: [{ open: '00:00', close: '00:00' }] });
+    await expect(rows(page).nth(2).locator('.sd-hours')).toHaveText('Open 24 hours');
+  });
+
   test('what can’t be saved is said in plain words, and nothing is sent', async ({ page }) => {
     const saves = await open(page);
     await page.getByRole('button', { name: 'Add a date' }).click();

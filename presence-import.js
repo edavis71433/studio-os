@@ -14,7 +14,8 @@
 // Item 878 (Dec 21 2026): an old site with no page list couldn't be brought in at all, though the line
 // said its pages can be added by address. Its home page's links are the list then (from_home), and a
 // page's address can be typed: under the list, or by itself when there is none. What came in says
-// Already in, what didn't can be pressed again, and one press after another is fine.
+// Already in, what didn't can be pressed again, and one press after another is fine. One thing at a time:
+// no other website is read while pages come in, and a list goes as the next website is read.
 (function () {
   function openSiteImport() {
     const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
@@ -29,12 +30,12 @@
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
     read.addEventListener("click", async () => {
       const v = inp.value.trim(); if (!v) { inp.focus(); return; }
-      read.disabled = true; read.textContent = "Reading…";
+      read.disabled = true; read.textContent = "Reading…"; out.innerHTML = "";
       try { PLAN = (await api("POST", "/import/old-site/plan", { from: v })).data; paint(); }
       catch (err) {
         const b = (err && err.body) || {};
         if (b.error === "no_sitemap" && b.host) { PLAN = { ...b, items: [] }; paint(); }
-        else { out.innerHTML = ""; out.appendChild(el("p", "hint", nice(err))); }
+        else out.appendChild(el("p", "hint", nice(err)));
       }
       read.disabled = false; read.textContent = "Read its pages";
     });
@@ -96,7 +97,7 @@
       out.append(go, prog);
       go.addEventListener("click", async () => {
         const urls = picked(), step = PLAN.batch || 3;
-        const busy = [go, all, addr, addGo, ...open()]; busy.forEach((x) => { x.disabled = true; }); said.textContent = "";
+        const busy = [go, all, addr, addGo, inp, read, ...open()]; busy.forEach((x) => { x.disabled = true; }); said.textContent = "";
         const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0, already: 0 }, gone = [];
         for (let i = 0; i < urls.length; i += step) {
           prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
