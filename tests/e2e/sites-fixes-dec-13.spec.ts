@@ -288,6 +288,38 @@ test.describe('a form’s rules let go as well as take hold (review L06 #2)', ()
   });
 });
 
+// ── Builder item 856: the red star is where an answer is needed ──
+// It was drawn once, from the question's own setting: a rule that made Phone optional let it be left
+// empty, and the page still marked it required. Every kind of question, since each writes its label its own way.
+const KINDS = ['text', 'textarea', 'select', 'radio', 'checkbox', 'consent', 'rating', 'date', 'file'];
+const starForm = renderForm({
+  type: 'form', id: 'stars', title: 'Ask us', kind: 'contact', submit_label: 'Send',
+  fields: [
+    { key: 'mode', label: 'Which way?', type: 'select', choices: ['Swap'] },
+    ...KINDS.flatMap((type) => [true, false].map((required) => ({ key: `${type}_${required ? 'yes' : 'no'}`, label: `A ${type} question`, type, required, choices: ['One', 'Two'] }))),
+  ],
+  rules: KINDS.flatMap((type) => [['optional', 'yes'], ['require', 'no']].map(([action, target]) => ({ when: { field: 'mode', op: 'equals', value: 'Swap' }, then: { action, target: `${type}_${target}` } }))),
+} as unknown as Parameters<typeof renderForm>[0], { esc, attr, safeHref, formEndpoint: EP_FORM });
+
+test.describe('a form’s red star follows its rules (builder 856)', () => {
+  test('it goes from a question a rule makes optional, and comes to one a rule makes required, whatever its kind', async ({ page }) => {
+    await serveAt(page, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ask</title></head><body><main id="main">${starForm}</main></body></html>`);
+    /** The questions with a star a visitor can see, and how many stars each has. */
+    const starred = () => page.locator('[data-field]').evaluateAll((all) => Object.fromEntries(all.map((f) => [f.getAttribute('data-field'), [...f.querySelectorAll('.ff-req')].filter((s) => s.getClientRects().length > 0 && s.textContent === '*').length]).filter(([, n]) => n)));
+    const set = (which: string) => Object.fromEntries(KINDS.map((type) => [`${type}_${which}`, 1]));
+    expect(await starred(), 'as the owner set them').toEqual(set('yes'));
+    for (let i = 0; i < 2; i++) {   // there and back twice: never a second star
+      await page.locator('#f-stars-mode').selectOption('Swap');
+      expect(await starred(), 'the rules hold').toEqual(set('no'));
+      await page.locator('#f-stars-mode').selectOption('');
+      expect(await starred(), 'the rules let go').toEqual(set('yes'));
+    }
+    await page.locator('#f-stars-mode').selectOption('Swap');
+    expect(await page.locator('.ff-req:not([aria-hidden="true"])').count(), 'a star is never read out; the box itself says it is required').toBe(0);
+    expect(await page.locator('[data-field="text_no"] label').textContent()).toBe('A text question *');
+  });
+});
+
 // ── Review 02 #7: the welcome photo under the words, on an iPhone ──
 // Drawn 173% of the phone's width (a photo four by three), the photo was fetched as the 1,600 px file
 // even at the two thirds a sharp phone is asked for. Under the veil, half is plenty: the 1,200 px file.

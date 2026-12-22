@@ -637,7 +637,8 @@ function prefillScript(dom: string, keys: string[]): string {
  *  Review Dec 13, L06 #2: a shown box's "required" is set both ways, from the rules as they stand
  *  (a radio group on its first choice; a group of tick boxes never, the server checks it). It was
  *  only ever turned on, so a box a rule made optional, or that a rule had required before the
- *  answer changed back, stayed required and the page refused to send what the server takes. */
+ *  answer changed back, stayed required and the page refused to send what the server takes.
+ *  Builder item 856: the red star goes with it. It was drawn once, from the question's own setting. */
 function ruleScript(def: FormDefinition, dom: string): string {
   if (!def.rules || def.rules.length === 0) return '';
   const rules = jsData(def.rules);
@@ -664,6 +665,9 @@ function ruleScript(def: FormDefinition, dom: string): string {
     `else if(a.action==='require')req[a.target]=true;else if(a.action==='optional')req[a.target]=false;}` +
     `for(var m=0;m<w.length;m++){var wf=w[m],key=wf.getAttribute('data-field'),show=vis[key]!==false;` +
     `wf.hidden=!show;var ins=wf.querySelectorAll('input,select,textarea');` +
+    `var L=wf.querySelector('legend')||wf.querySelector('label'),st=wf.querySelector('.ff-req');` +
+    `if(req[key]&&L&&!st){st=document.createElement('span');st.className='ff-req';st.setAttribute('aria-hidden','true');st.textContent='*';L.appendChild(document.createTextNode(' '));L.appendChild(st);}` +
+    `if(st)st.hidden=!req[key];` +
     `for(var n=0;n<ins.length;n++){var e=ins[n];if(!show){e.required=false;continue;}if(e.type==='checkbox'&&ins.length>1)continue;` +
     `var on=!!req[key]&&(e.type!=='radio'||n===0);e.required=on;if(on)e.setAttribute('aria-required','true');else e.removeAttribute('aria-required');}}}` +
     `F.addEventListener('input',apply);F.addEventListener('change',apply);apply();})();`;
