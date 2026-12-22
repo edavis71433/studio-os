@@ -26,6 +26,7 @@
 //
 // Pure: no DB, no network, no clock (nowIso is an input). routes.ts gathers the
 // rows (fixed query count) and calls needsYouPayload().
+import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
@@ -148,7 +149,7 @@ export interface NeedsInput {
     messages?: Array<{ type?: string | null; tier?: string | null; client_id?: string | null; client?: string | null; project?: string | null; project_id?: string | null; count?: number | null; created_at?: string | null; href?: string | null; thread_key?: string | null;
       /** builder 805 + 812: what the client sent since the studio's last word (lib/inbox_feed.ts), when this reader last
        *  opened the conversation, and the customer's own site */
-      asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string } | null; seen_at?: string | null; customer_site_id?: string | null }>;
+      asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string; sent_files?: Array<{ title?: string; media_id?: string | null }> } | null; seen_at?: string | null; customer_site_id?: string | null }>;
     notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
@@ -218,8 +219,9 @@ const providerLabel = (k: string) => PROVIDER_LABEL[k] || k.replace(/[_-]+/g, ' 
 /** Builder 812: a clean approval the studio hasn't seen stays on the list this many days at most. */
 export const APPROVAL_NEW_DAYS = 14;
 /** Builder 805 + 812: what the client sent since the studio's last word, in a few words after their name:
- *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Pure. */
-export function askWords(asks: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }> }, approved: Array<{ approval_id?: string }>, titles: Record<string, string>): string {
+ *  "sent you 2 messages and a file", "asked for changes to “Homepage”", "approved “Homepage”". Builder 837: a file
+ *  goes by its name, "sent you a message and “menu.pdf”"; past two, the newest two and how many more. Pure. */
+export function askWords(asks: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; sent_files?: Array<{ title?: string }> }, approved: Array<{ approval_id?: string }>, titles: Record<string, string>): string {
   const n = (x: unknown) => Math.max(0, Math.floor(Number(x) || 0));
   const one = (k: number, w: string) => (k === 1 ? `a ${w}` : `${k} ${w}s`);
   const named = (list: Array<{ approval_id?: string }>) => {
@@ -234,8 +236,11 @@ export function askWords(asks: { messages?: number; files?: number; decisions?: 
   if (noes.length) parts.push(`said no to ${named(noes)}`);
   const other = decided.filter((d) => d.decision !== 'approved' && d.decision !== 'changes_requested' && d.decision !== 'rejected');
   if (other.length) parts.push(`answered ${named(other)}`);   // review N3: a decision of a kind not named here yet still says something
-  const sent = [n(asks.messages) ? one(n(asks.messages), 'message') : '', n(asks.files) ? one(n(asks.files), 'file') : ''].filter(Boolean);
-  if (sent.length) parts.push(`sent you ${sent.join(' and ')}`);
+  const files = n(asks.files), names = (asks.sent_files || []).map((f) => String(f?.title || '').trim()).filter(Boolean).slice(0, Math.min(files, 2)).map((t) => `“${t.length > 40 ? t.slice(0, 39).trimEnd() + '…' : t}”`);
+  const rest = files - names.length;
+  const fileWords = !files ? [] : !names.length ? [one(files, 'file')] : rest > 0 ? [...names, `${rest} more ${rest === 1 ? 'file' : 'files'}`] : names;
+  const sent = [n(asks.messages) ? one(n(asks.messages), 'message') : '', ...fileWords].filter(Boolean);
+  if (sent.length) parts.push(`sent you ${sent.length > 1 ? `${sent.slice(0, -1).join(', ')} and ${sent[sent.length - 1]}` : sent[0]}`);
   if (approved.length) parts.push(`approved ${named(approved)}`);
   if (parts.length > 2) return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
   return parts.join(' and ');
@@ -410,13 +415,16 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     const siteId = siteFor(m.customer_site_id, m.client_id);
     const words = asks ? askWords(asks, approvedNew, i.approvalTitles || {}) : '';
     const pid = String(m.project_id || '');
+    // builder 837: one file and nothing else waiting, and the row opens the file; more, and it opens the conversation, where each has its line
+    const oneFile = replyWaits && Number(asks?.files) === 1 && !Number(asks?.messages) && !approvedNew.length && !(asks?.decisions || []).some((d) => d && d.decision && d.decision !== 'approved');
+    const fileHref = oneFile ? clientFileHref(asks?.sent_files?.[0]?.media_id, pid) : null;
     push({ key: `message:${tk}`, kind: 'message', site_id: siteId, client_id: m.client_id || null,
       // sales item 285: the name every page gives them, the business first; the conversation's own is the stored one, often the person
       name: nameOf(siteId, m.client_id || null, String(m.client || m.project || '').trim() || 'A customer'),
       what: words || (Number(m.count || 0) > 1 && !asks ? `${Number(m.count)} messages are waiting for your reply` : 'is waiting for your reply'),
       when: ago((replyWaits ? asks?.newest : approvedNew[0]?.at) || m.created_at, today).replace(/^\w/, (c) => c.toUpperCase()),
-      verb: replyWaits ? 'Reply' : 'Open',
-      href: replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`,
+      verb: replyWaits && !fileHref ? 'Reply' : 'Open',
+      href: fileHref || (replyWaits || !pid ? String(m.href || '/inbox.html') : `/crm.html?project=${encodeURIComponent(pid)}&tab=delivery`),
       since: (asks?.newest || m.created_at) || null,
       ...(asks ? { waiting: Number(asks.waiting) || 0 } : {}),
       ...(!replyWaits && /^client:/.test(String(m.thread_key || '')) ? { seen: { thread_key: String(m.thread_key) } } : {}) });

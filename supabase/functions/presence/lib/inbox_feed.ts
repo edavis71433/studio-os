@@ -269,6 +269,13 @@ export interface ConversationAsks {
   waiting: number;
   /** when the newest of them came in, or '' */
   newest: string;
+  /** Builder 837: the files among them, newest first (five at most), each by name, with its id in Files when the event kept it */
+  sent_files: Array<{ title: string; media_id: string | null }>;
+}
+/** Builder 837: what a file a client sent opens: the file itself in Files when its id is known, else the project it's on. */
+export function clientFileHref(mediaId: unknown, projectId: unknown): string | null {
+  const m = String(mediaId ?? ''), p = String(projectId ?? '');
+  return UUID_RE.test(m) ? `/files.html?focus=${m}` : UUID_RE.test(p) ? `/projects.html?project=${p}` : null;
 }
 
 const fromOf = (e: ConversationEvent): string => String(((e?.detail || {}) as Record<string, unknown>).from ?? '');
@@ -315,7 +322,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     const when = at(e);
     const isClient = fromOf(e) === 'client';
     const cur = out.get(pid);
-    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false, asks: { messages: 0, files: 0, decisions: [], waiting: 0, newest: '' } });
+    if (!cur) out.set(pid, { latest: e, count: 1, latestClientAt: isClient ? when : null, needsReply: false, asks: { messages: 0, files: 0, decisions: [], waiting: 0, newest: '', sent_files: [] } });
     else {
       cur.count++;
       if (when > at(cur.latest)) cur.latest = e;
@@ -332,6 +339,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
   }
   // Builder 805 + 812 (round ten): what the client sent since the studio's last word, by kind.
   // A to-do they ticked or a survey is progress, not something sent to the studio.
+  const filesOf = new Map<string, Array<{ title: string; media_id: string | null; at: string }>>();
   for (const e of events || []) {
     const pid = String(e?.project_id ?? '');
     const row = pid ? out.get(pid) : undefined;
@@ -341,7 +349,13 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     const kind = String(e?.kind ?? '');
     const a = row.asks;
     if (kind === 'message') a.messages++;
-    else if (kind === 'client_upload') a.files++;
+    else if (kind === 'client_upload') {
+      a.files++;
+      const d = (e?.detail || {}) as Record<string, unknown>;
+      const list = filesOf.get(pid) || [];
+      list.push({ title: String(d.title ?? '').trim(), media_id: UUID_RE.test(String(d.media_id ?? '')) ? String(d.media_id) : null, at: when });
+      filesOf.set(pid, list);
+    }
     else if (kind === 'approval_decided') {
       const d = (e?.detail || {}) as Record<string, unknown>;
       const decision = String(d.decision ?? '');
@@ -350,6 +364,7 @@ export function shapeClientConversations(events: ConversationEvent[]): Map<strin
     } else continue;
     if (when > a.newest) a.newest = when;
   }
+  for (const [pid, list] of filesOf) out.get(pid)!.asks.sent_files = list.sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map(({ title, media_id }) => ({ title, media_id }));
   for (const row of out.values()) {
     row.asks.decisions.sort((x, y) => y.at.localeCompare(x.at));
     row.asks.waiting = row.asks.messages + row.asks.files + row.asks.decisions.filter((d) => d.decision !== 'approved').length;

@@ -67,3 +67,26 @@ test.describe('builder 828: the data card looks like the rest of Settings and li
     await expect(page.locator('#pdFound li')).toHaveText(['1 message they sent, with its files']);
   });
 });
+
+test.describe('builder 837: a file a client sends is a line in the conversation, and the line opens it', () => {
+  const FILE = '77777777-7777-4777-8777-777777777777', PID = 'aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa';
+  const row = { type: 'message', project: 'New website', project_id: PID, client_id: 'c-1', client: 'Jordan Ellis', created_at: '2026-12-21T18:00:00Z', needs_reply: true, count: 1, thread_key: 'client:c-1', unread: true, tier: 'needs_you', priority: false, href: `/crm.html?project=${PID}&tab=messages`,
+    asks: { messages: 0, files: 1, decisions: [], waiting: 1, newest: '2026-12-21T18:00:00Z', sent_files: [{ title: 'menu.pdf', media_id: FILE }] } };
+  const api = {
+    '/portal/context': AGENCY_CTX,
+    '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], pending_approvals: [], last_published: null, enquiries: [], client_messages: [row] } },
+    '/forms/inbox': { data: { submissions: [], unread: 0 } },
+    '/notifications': { data: [], unread_count: 0 },
+    '/crm/activity': { data: { upcoming: [], items: [{ id: 'conv:client_file:e1', kind: 'client_file', type: 'message', title: 'The client sent a file: menu.pdf', body: null, at: '2026-12-21T18:00:00Z', meta: 'File', href: `/files.html?focus=${FILE}` }], reply_to: `/projects/${PID}/messages`, reply_support_to: null } },
+  };
+  test('the list names the file, and its line in the conversation opens it in Files', async ({ page }) => {
+    await installApp(page, { api: api as never });
+    await page.goto('/inbox.html');
+    const item = page.locator('#rows [role=option]').filter({ hasText: 'Jordan Ellis' }).first();
+    await expect(item).toContainText('Sent you “menu.pdf”');
+    await item.click();
+    const line = page.locator('#pbody').getByRole('link', { name: /The client sent a file: menu\.pdf/ });
+    await expect(line).toBeVisible();
+    await expect(line).toHaveAttribute('href', `/files.html?focus=${FILE}`);
+  });
+});

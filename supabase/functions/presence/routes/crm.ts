@@ -488,7 +488,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
     // past the cap the NEWEST rows survive) and are reversed below. Best-effort
     // channels answer null on failure and are left out, as before.
     const em = ident.emails.map((e) => encodeURIComponent(`"${e.replace(/"/g, '')}"`)).join(',');
-    const [msgs, supByProject, supByClient, supByKeys, enquiry, bookings, dealEventRows, sends] = await Promise.all([
+    const [msgs, supByProject, supByClient, supByKeys, enquiry, bookings, dealEventRows, sends, files] = await Promise.all([
       projectIds.length ? svc(`presence_project_messages?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&deleted_at=is.null&select=id,project_id,audience,body,author_kind,created_at&order=created_at.desc&limit=300`).then(arr) : Promise.resolve([] as any[]),
       projectIds.length ? svc(`presence_support_requests?site_id=eq.${AS}&project_id=in.(${projectIds.join(',')})&deleted_at=is.null&select=id,subject,body,status,requester_kind,created_at&order=created_at.desc&limit=100`).then(arr) : Promise.resolve([] as any[]),
       // F3: PREFER the write-time client_id stamp (0115) — a stamped project-less
@@ -508,6 +508,8 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       // opened each; before APPLY-0144 there is no opened_at, so read without it
       ident.emails.length ? svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at,opened_at&order=created_at.desc&limit=50`)
         .then((r) => r.ok ? arr(r) : svc(`presence_broadcast_sends?site_id=eq.${AS}&status=eq.sent&email=in.(${em})&select=broadcast_id,created_at&order=created_at.desc&limit=50`).then(arr)).catch(() => null) : Promise.resolve([] as any[]),
+      // builder 837: the files the client sent, from the event each upload writes (routes/client_delivery.ts)
+      projectIds.length ? svc(`presence_project_events?project_id=in.(${projectIds.join(',')})&site_id=eq.${AS}&kind=eq.client_upload&select=id,project_id,detail,created_at&order=created_at.desc&limit=100`).then(arr).catch(() => [] as any[]) : Promise.resolve([] as any[]),
     ]);
     // newest open wins — computed across the UNION (project-scoped + project-less)
     // sorted by created_at, so an older project-less ticket can never outrank a
@@ -541,6 +543,11 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       for (const r of [...(repliesOf.get(String(x.id)) || [])].reverse()) {
         items.push({ id: r.id, kind: 'support_reply', support_id: x.id, from: isClientKind(r.author_kind) ? 'client' : 'studio', body: String(r.body || ''), created_at: r.created_at });
       }
+    }
+    for (const f of [...files].reverse()) {
+      const d = (f.detail && typeof f.detail === 'object') ? f.detail : {};
+      if (d.from !== 'client') continue;
+      items.push({ id: f.id, kind: 'client_file', from: 'client', project_id: f.project_id, subject: String(d.title || ''), media_id: d.media_id || null, body: '', created_at: f.created_at });
     }
     if (enquiry) items.push({ id: enquiry.id, kind: 'enquiry', from: 'client', subject: 'Website enquiry', body: String(enquiry.message || ''), created_at: enquiry.created_at });
     for (const a of [...(bookings || [])].reverse()) {

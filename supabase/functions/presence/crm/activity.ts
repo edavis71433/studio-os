@@ -17,6 +17,7 @@
 import type { TimelineItem } from './contract.ts';
 import { describeSystemEvent, isActivityRow, usd, writtenByStudioOs, newestFirst } from './deal_activity.ts';
 import { moneyState } from '../lib/money_state.ts';
+import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 
 // The six timeline types — each drives one icon + one connector color on the
 // record page. Everything must land in exactly one of these.
@@ -24,7 +25,7 @@ export type ActivityType = 'message' | 'email' | 'call' | 'task' | 'note' | 'sys
 
 export interface ActivityItem {
   id: string;
-  kind: string;            // source channel (message|support|support_reply|enquiry|booking|broadcast|activity|deal_event|task|publish|change|connected|moment|approval|note|lead)
+  kind: string;            // source channel (message|support|support_reply|client_file|enquiry|booking|broadcast|activity|deal_event|task|publish|change|connected|moment|approval|note|lead)
   type: ActivityType;      // drives the icon/color
   title: string;           // the actor line ("You logged a call…")
   body: string | null;     // expandable detail; null = nothing to expand
@@ -97,6 +98,8 @@ export function mapConversationItem(m: any, viewer = ''): ActivityItem | null {
         body, at, meta: `Support${m.status ? ' · ' + str(m.status).replace(/_/g, ' ') : ''}`,
         href: m.support_id ? `/projects.html?support=${str(m.support_id)}` : null,
       };
+    case 'client_file':   // builder 837: a file the client sent, one line that opens it
+      return { id, kind: 'client_file', type: 'message', title: `The client sent a file${str(m.subject) ? `: ${str(m.subject)}` : ''}`, body: null, at, meta: 'File', href: clientFileHref(m.media_id, m.project_id) };
     case 'support_reply':
       return { id, kind: 'support_reply', type: 'message', title: mine ? 'You replied' : 'The client replied', body, at, meta: 'Support', href: m.support_id ? `/projects.html?support=${str(m.support_id)}` : null };
     case 'enquiry':
