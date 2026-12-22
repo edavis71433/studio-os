@@ -387,7 +387,7 @@
     {
      "key": "password",
      "label": "Change your password",
-     "href": "/set-password.html",
+     "href": "/set-password.html?for=me",
      "desc": "Choose a new password for signing in.",
      "hidden": true
     }
@@ -628,7 +628,7 @@
     {
      "key": "password",
      "label": "Change your password",
-     "href": "/set-password.html",
+     "href": "/set-password.html?for=me",
      "desc": "Choose a new password for signing in.",
      "hidden": true
     }

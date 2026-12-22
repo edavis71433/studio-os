@@ -113,8 +113,9 @@ function designerNav(c: NavContext): NavSection[] {
 
 const PHOTOS_DESC = 'The website’s photos: set the logo, the main picture and the one shown when it’s shared.';
 const VERSIONS_DESC = 'Every version of the website: go back to an earlier one, or undo a publish.';
-/** Everyone's own sign-in: a new password, one search away ("password" found nothing). */
-const passwordItem = (): NavItem => ({ key: 'password', label: 'Change your password', href: '/set-password.html', desc: 'Choose a new password for signing in.', hidden: true });
+/** Everyone's own sign-in: a new password, one search away ("password" found nothing). ?for=me: for whoever is signed
+ *  in here; the plain address asks for the email and the code, as an email's own words do (builder item 935). */
+const passwordItem = (): NavItem => ({ key: 'password', label: 'Change your password', href: '/set-password.html?for=me', desc: 'Choose a new password for signing in.', hidden: true });
 
 /** Build the visible navigation for a caller. Empty sections are dropped, so
  *  every edition/role feels intentionally designed. */
