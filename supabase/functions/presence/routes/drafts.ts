@@ -37,7 +37,7 @@ import { raiseNoticeDetailed, type RaiseOutcome } from '../lib/notice.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
 import { wordsHtml, QUOTE_EXPIRY_LEAD_DAYS } from '../lib/follow_ups.ts';
-import { loadEmailBrand } from '../lib/email_brand.ts';
+import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { dealOutcome, readCloseDates } from '../lib/deal_closes.ts';
 import { sendEmail, fromFor, platformSenderName, type SendResult } from '../commerce/account.ts';
 import { automationSettings, followupSettingsOf, lateFeeDue, saidPaidPauses, invoiceReminderPeriod, AUTOMATION_COLS_0451, type AutomationSettings, type LateFeeSetting } from '../commerce/lifecycle.ts';
@@ -97,6 +97,8 @@ async function skipsOf(agencyId: string, nowIso: string): Promise<Row[]> {
   }
 }
 // ── what every case is judged on ──────────────────────────────────────────────────────
+/** With no name in Settings, the one the business's email goes out under, asked of the email itself, so a card never says another. */
+const mailName = async (siteId: string): Promise<string> => { const { name } = await loadEmailBrand(siteId); return name === EMAIL_BRAND_DEFAULT.name ? '' : name; };
 async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<Ctx> {
   const nowIso = new Date(nowMs).toISOString();
   const [tz, sets, who, skips] = await Promise.all([
@@ -108,7 +110,7 @@ async function context(site: SiteRow, agencyId: string, nowMs: number): Promise<
   const day: Day = { nowMs, tz: tz || null };
   const returns = once(async () => (await readAll<Row>(`presence_money_returns?site_id=eq.${site.id}&status=in.(pending,succeeded,open,lost)&select=id,invoice_id,deal_id,kind,status,happened_at`, { order: 'happened_at.asc', what: 'refunds and disputes' })).rows);
   return {
-    site, agencyId, clientId: String(site.client_id || ''), day, business: String(who[0]?.business_name || '').trim(), auto: automationSettings(sets[0]), fee: sets[0] || null,
+    site, agencyId, clientId: String(site.client_id || ''), day, business: String(who[0]?.business_name || '').trim() || await mailName(site.id), auto: automationSettings(sets[0]), fee: sets[0] || null,
     skips: new Map(skips.map((r) => [String(r.row_key), String(r.until)])), returns,
     // customers whose site the studio archived or put in the Trash (nothing is asked of either, as on Home), and those it
     // deleted: by their site, by their customer record, and by address

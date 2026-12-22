@@ -158,6 +158,8 @@ const world = (more = {}) => ({
   presence_money_returns: [], presence_deleted_customers: [], presence_needs_snoozes: [], suppressed_emails: [], presence_appointments: [], presence_support_requests: [], presence_support_messages: [], presence_project_messages: [], presence_site_members: [], contacts: [], presence_deal_events: [], presence_person_events: [], presence_contracts: [], presence_inbound_held: [], presence_person_emails: [], presence_estimates: [],
   ...more,
 });
+// a studio with no name anywhere, neither in Settings nor on its account
+const NAMELESS = { presence_identity: [{ site_id: STUDIO, business_name: '' }], clients: [{ id: STUDIO_CLIENT, name: '', email: 'owner@studio.test', deleted_at: null }, { id: CLIENT_A, name: 'Ana Ruiz', email: 'ana@juniper.example', deleted_at: null }] };
 const start = (more = {}, at = NOW) => { moveTo(at); AGENCY.forgetKeptNeeds(); AUTH.forgetAgencyMembers(); mail.mode = 'ok'; mail.out = []; mail.hold = null; gate.slow = null; gate.before = null; gate.missing = ''; gate.lost = ''; gate.url = ''; db.reset(world(more)); db.honourSelect = true; };
 const call = async (method, route, body, as = owner, site = studio) => {
   if (!D.handleDrafts) return { status: 0, data: null, error: 'the route is not built' };
@@ -1007,6 +1009,9 @@ for (const [kind, whose] of [['invoice', 'ana@juniper.example'], ['proposal', 'b
 }
 start({ presence_identity: [{ site_id: STUDIO, business_name: '' }] });
 { const from = (await list()).data?.from || ''; await press('invoice'); const sent = /^"?([^"<]+?)"? </.exec(mail.out.at(-1)?.from || '')?.[1];
+  ok('R4 with a name on the account and none in Settings, the list names whoever the email goes out under', !!sent && from.split(', because')[0] === sent, JSON.stringify([from, mail.out.at(-1)?.from])); }   // builder 860 sends it under the account's name
+start({ ...NAMELESS });
+{ const from = (await list()).data?.from || ''; await press('invoice'); const sent = /^"?([^"<]+?)"? </.exec(mail.out.at(-1)?.from || '')?.[1];
   ok('R3 with no business name on file it goes out under the platform’s, and the list says so, and why', !!sent && from === `${sent}, because your business has no name in Settings yet`, JSON.stringify([from, mail.out.at(-1)?.from])); }
 
 // ═══ E. only what the record holds, and a failed read is said ═══
@@ -1021,7 +1026,7 @@ start();
   ok('E5 no agreement, earlier reminder, phone call or apology it can’t know about', (r.data?.drafts || []).length === 3 && r.data.drafts.every((d) => !/as agreed|agreement|remind(ed|er)|we (called|phoned|spoke)|sorry|haven’t (replied|heard|answered)|as promised/i.test(d.body)), r.data?.drafts.map((d) => d.body).join('\n---\n'));
   ok('E6 “opened it” only when the page was opened', /They’ve opened it/.test(pro?.why || ''));
 }
-start({ presence_proposals: [proposal(PB, DB, { first_viewed_at: null, title: '' })], presence_contacts: [contact(CA, '', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example')], presence_invoices: [invoice(IA, DA, { due_date: null, title: 'Invoice', number: null, late_fee_cents: 2500 })], presence_identity: [{ site_id: STUDIO, business_name: '' }] });
+start({ presence_proposals: [proposal(PB, DB, { first_viewed_at: null, title: '' })], presence_contacts: [contact(CA, '', 'ana@juniper.example'), contact(CB, 'Ben Cole', 'ben@cole.example')], presence_invoices: [invoice(IA, DA, { due_date: null, title: 'Invoice', number: null, late_fee_cents: 2500 })], ...NAMELESS });
 {
   const r = await list(), inv = of(r, 'invoice'), pro = of(r, 'proposal');
   ok('E7 no due date on file: it says the day it was sent, never a due date', /We sent your invoice for \$650\.00 on November 1,/.test(inv?.body || '') && !/due/.test(inv.body), inv?.body);
@@ -1320,7 +1325,7 @@ start();
   await full(); db.fail.add('presence_proposals'); out.some_failed = asSent(await list());
   await full(); db.fail.add('presence_settings'); out.list_failed = asSent(await list());
   // a studio whose business has no name yet, and an invoice with no due date
-  start({ presence_identity: [{ site_id: STUDIO, business_name: '' }], presence_invoices: [invoice(IA, DA, { due_date: null })] }); out.unnamed = asSent(await list());
+  start({ ...NAMELESS, presence_invoices: [invoice(IA, DA, { due_date: null })] }); out.unnamed = asSent(await list());
   start({ presence_invoices: [], presence_proposals: [], presence_form_submissions: [] }); out.none = asSent(await list());
   start(); out.designer = asSent(await list(who('designer')));
   const text = JSON.stringify(out, null, 1) + '\n', file = new URL('../e2e/helpers/drafts-210.json', import.meta.url);
