@@ -5,10 +5,12 @@
 // Burbank and, where it matters, one in New York. Every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
+Deno.env.set('TZ', 'UTC');   // the server's own clock, whatever this computer's is
 Deno.env.set('APPROVAL_SECRET', 'business-days-secret-0123456789abcdef');
+Deno.env.set('RESEND_KEY', 'test');   // so an email is built and handed to the stand-in for Resend (part F)
 const U = (n, k = '7') => `${k.repeat(8)}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const STUDIO = U(1), OWNER = U(2), EAST = U(3), EAST_OWNER = U(4), CLIENT = U(5), SITE = U(6), DEAL = U(7), EAST_CLIENT = U(8), EAST_DEAL = U(9), PROJECT = U(10);
-const db = installFakePostgrest({ unique: { presence_care_months: [['deal_id', 'month']], presence_plan_notices: [['client_id', 'kind', 'period']] } });
+const db = installFakePostgrest({ users: { 'jwt-owner': { id: U(20), email: 'owner@studio.example' } }, ownSite: { 'jwt-owner': SITE }, unique: { presence_care_months: [['deal_id', 'month']], presence_plan_notices: [['client_id', 'kind', 'period']] } });
 const P = '../../supabase/functions/presence';
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, typeof note === 'string' ? note : JSON.stringify(note)); } };
@@ -154,6 +156,131 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   propertyZone = NY;
   w = await read('2027-01-01T05:30:00Z');
   ok('C · a property that counts in New York is on Jan 1 at half past midnight there, so Dec 31 is a whole day', w === '2026-12-02 to 2026-12-31', w);
+  globalThis.fetch = inner;
+}
+
+// ═══ D · The day beside a search result is the studio's own (review F522) ═══
+{
+  const { handleCrmSearch } = await import(`${P}/routes/crm.ts`);
+  const AG = U(21), NOTE = '2026-12-22T00:30:00Z';
+  const seed = (zone) => db.reset({
+    presence_agency_members: [{ id: U(22), agency_id: AG, email: 'owner@studio.example', role: 'owner', status: 'active', user_id: U(20) }],
+    presence_agencies: [{ id: AG, name: 'Studio', status: 'active', seat_limit: 3, client_limit: 50, plan: 'studio', branding: {} }],
+    presence_sites: [{ id: STUDIO, client_id: OWNER, status: 'live', edition: 'presence' }],
+    presence_locations: [{ id: U(1, '9'), site_id: STUDIO, timezone: zone, created_at: '2026-01-01T00:00:00Z' }],
+    presence_form_submissions: [
+      { id: U(1, 'a'), site_id: STUDIO, name: 'Wren', email: 'wren@example.com', phone: '', message: 'Wren wants a menu page', spam: false, created_at: NOTE },
+      { id: U(2, 'a'), site_id: STUDIO, name: 'Wren in July', email: 'wren2@example.com', phone: '', message: 'Hello', spam: false, created_at: '2026-07-16T00:30:00Z' },
+      { id: U(3, 'a'), site_id: STUDIO, name: 'Wren late', email: 'wren3@example.com', phone: '', message: 'Hello', spam: false, created_at: '2026-12-22T05:30:00Z' },
+    ],
+    presence_estimates: [{ id: U(4, 'a'), site_id: STUDIO, deal_id: DEAL, title: 'Wren estimate', status: 'draft', created_at: NOTE, deleted_at: null }],
+    presence_deal_tasks: [{ id: U(5, 'a'), site_id: STUDIO, deal_id: DEAL, title: 'Call Wren', due_date: '2026-12-22', status: 'open', created_at: NOTE, deleted_at: null }],
+    presence_support_requests: [{ id: U(6, 'a'), site_id: STUDIO, subject: 'Wren asked', body: 'x', created_at: NOTE, deleted_at: null }],
+    presence_support_messages: [{ id: U(7, 'a'), site_id: STUDIO, request_id: U(6, 'a'), body: 'To Wren, it is done', created_at: NOTE, deleted_at: null }],
+    presence_project_messages: [{ id: U(8, 'a'), site_id: STUDIO, project_id: PROJECT, body: 'Wren sent photos', created_at: NOTE, deleted_at: null }],
+    presence_deal_events: [{ id: U(9, 'a'), site_id: STUDIO, deal_id: DEAL, kind: 'note', detail: { activity_kind: 'call', body: 'Rang Wren', occurred_at: NOTE }, created_at: NOTE }],
+    presence_person_events: [{ id: U(10, 'a'), site_id: STUDIO, contact_id: U(11, 'a'), client_id: null, kind: 'note', body: 'Wren likes texts', subject: null, via: null, occurred_at: NOTE, created_at: NOTE, deleted_at: null }],
+    presence_contacts: [{ id: U(11, 'a'), site_id: STUDIO, name: 'Ana', email: 'ana@example.com', phone: '', company: '', notes: '', deleted_at: null, updated_at: NOTE }],
+  });
+  const owner = { kind: 'client', userId: U(20), email: 'owner@studio.example', jwt: 'jwt-owner', requestId: 't' };
+  const find = async () => {
+    const r = await at(DEC21, () => handleCrmSearch(new Request('https://x/crm/search?q=wren'), 'jwt-owner', { id: STUDIO, client_id: OWNER, status: 'live', edition: 'presence' }, owner, {}));
+    const b = await r.json();
+    return { status: r.status, partial: b.data?.partial, subs: Object.fromEntries((b.data?.results || []).map((x) => [x.label.replace(/[“”]/g, ''), x.sub])) };
+  };
+
+  seed(LA);
+  const la = await find();
+  const dated = Object.entries(la.subs).filter(([, sub]) => / · Dec 2\d$/.test(sub) && !/due /.test(sub));
+  ok('D · what came in at 4:30 PM on Dec 21 in Burbank says Dec 21, wherever it was found', dated.length === 8 && dated.every(([, sub]) => sub.endsWith('Dec 21')), la.subs);
+  ok('D · …and at 5:30 PM on July 15, in summer time, July 15', la.subs['Wren in July'] === 'Enquiry · Jul 15', la.subs);
+  ok('D · a to-do’s due day has no hour, and stays the day it says', la.subs['Call Wren'] === 'To-do · due Dec 22', la.subs);
+  seed(NY);
+  const ny = await find();
+  ok('D · in New York that was 7:30 in the evening of the 21st, and half past midnight is the 22nd', ny.subs.Wren === 'Enquiry · Dec 21' && ny.subs['Wren late'] === 'Enquiry · Dec 22', ny.subs);
+  seed(LA); db.fail.add('presence_locations');
+  const blind = await find();
+  ok('D · its clock can’t be read: everything is found, with no day rather than a guessed one', blind.status === 200 && blind.subs.Wren === 'Enquiry' && blind.subs['Call Wren'] === 'To-do · due Dec 22', blind);
+  db.fail.clear();
+}
+
+// ═══ E · “A busy day” is one of the site's own days, and names it (review F478) ═══
+{
+  const { runTrafficSpikes } = await import(`${P}/ops/traffic_spikes.ts`);
+  const WEST = SITE, EASTERN = U(12);
+  const views = (site, n, iso, stepMin = 1) => Array.from({ length: n }, (_, i) => ({ id: crypto.randomUUID(), site_id: site, kind: 'pageview', ts: new Date(Date.parse(iso) + i * stepMin * 60_000).toISOString() }));
+  // ten page views at noon Pacific on each of the seven days before `day`
+  const usual = (site, day) => Array.from({ length: 7 }, (_, i) => views(site, 10, new Date(Date.parse(day + 'T20:00:00Z') - (i + 1) * 86_400_000).toISOString())).flat();
+  const seed = (visits, west = LA) => db.reset({
+    presence_sites: [WEST, EASTERN].map((id, i) => ({ id, client_id: i ? EAST_CLIENT : CLIENT, status: 'live', edition: 'presence', custom_domain: i ? 'diner.example' : 'bakery.example', netlify_site_id: null, last_published_at: '2026-10-01T00:00:00Z' })),
+    presence_locations: [{ id: U(1, '9'), site_id: WEST, timezone: west, created_at: '2026-01-01T00:00:00Z' }, { id: U(2, '9'), site_id: EASTERN, timezone: NY, created_at: '2026-01-01T00:00:00Z' }],
+    presence_visits: visits, presence_plan_notices: [],
+  });
+  const run = async (iso) => { const r = await at(iso, () => runTrafficSpikes(200, iso)); return { r, told: db.tables.presence_plan_notices.map((n) => `${n.headline} (${n.period})`).sort().join(' | ') }; };
+  const LATE_RUN = '2026-12-22T00:15:00.000Z';   // its one run: 4:15 PM on Dec 21 in Burbank
+
+  // Dec 20 was busy all day, its evening too; today, Dec 21, is an ordinary day so far
+  seed([...usual(WEST, '2026-12-20'), ...views(WEST, 20, '2026-12-20T18:00:00Z'), ...views(WEST, 25, '2026-12-21T02:00:00Z'), ...views(WEST, 6, '2026-12-21T18:00:00Z')]);
+  let t = await run(LATE_RUN);
+  ok('E · the day before is all of Dec 20 in Burbank, its evening with it, and nothing of today', t.told === 'A busy day: 45 page views on Dec 20 (day:2026-12-20)', t);
+  ok('E · …said once, however often the hour comes round', (await run('2026-12-22T00:30:00.000Z')).told === t.told);
+
+  // Dec 20 was ordinary and today is busy: today isn't over, so it is said tomorrow
+  seed([...usual(WEST, '2026-12-20'), ...views(WEST, 10, '2026-12-20T20:00:00Z'), ...views(WEST, 48, '2026-12-21T16:00:00Z')]);
+  t = await run(LATE_RUN);
+  ok('E · a busy today is not said that same afternoon, as if it were over', t.told === '' && t.r.spikes === 0, t);
+  t = await run('2026-12-23T00:15:00.000Z');
+  ok('E · …it is said the day after', t.told === 'A busy day: 48 page views on Dec 21 (day:2026-12-21)', t);
+
+  // New York in the same run: 11:30 PM on Dec 20 there is yesterday, half past midnight is today
+  seed([...usual(EASTERN, '2026-12-20'), ...views(EASTERN, 29, '2026-12-21T04:30:00Z'), ...views(EASTERN, 29, '2026-12-21T05:30:00Z')]);
+  t = await run(LATE_RUN);
+  ok('E · each site by its own clock: New York’s day turns at midnight there', t.told === '' , t);
+  seed([...usual(EASTERN, '2026-12-20'), ...views(EASTERN, 30, '2026-12-21T04:30:00Z'), ...views(EASTERN, 29, '2026-12-21T05:30:00Z')]);
+  t = await run(LATE_RUN);
+  ok('E · …thirty before it is three times a usual day, and is said', t.told === 'A busy day: 30 page views on Dec 20 (day:2026-12-20)', t);
+
+  // Nov 1 2026, when the clocks go back, lasts 25 hours: from 7:00 on Nov 1 in London to 8:00 on Nov 2
+  seed([...usual(WEST, '2026-11-01'), ...views(WEST, 15, '2026-11-01T07:00:00Z', 2), ...views(WEST, 15, '2026-11-02T07:30:00Z'), ...views(WEST, 15, '2026-11-02T08:00:00Z')]);
+  t = await run('2026-11-03T00:15:00.000Z');
+  ok('E · the day the clocks go back is counted from its first minute to its last', t.told === 'A busy day: 30 page views on Nov 1 (day:2026-11-01)', t);
+
+  seed([...usual(WEST, '2026-12-20'), ...views(WEST, 45, '2026-12-20T18:00:00Z')]); db.fail.add('presence_locations');
+  t = await run(LATE_RUN);
+  ok('E · their clocks can’t be read: nothing is said, and the job says it fell short', t.told === '' && t.r.failures === 1, t);
+  db.fail.clear();
+}
+
+// ═══ F · The day an account closes, in the email about it (review F478) ═══
+{
+  const { handleCommerce } = await import(`${P}/routes/commerce.ts`);
+  const inner = globalThis.fetch;
+  let mail = [];
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).startsWith('https://api.resend.com/')) return inner(url, init);
+    mail.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: 'sent' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const close = async (iso, zone) => {
+    mail = [];
+    db.reset({
+      presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' }],
+      presence_locations: [{ id: U(1, '9'), site_id: SITE, timezone: zone, created_at: '2026-01-01T00:00:00Z' }],
+      clients: [{ id: CLIENT, name: 'Corner Bakery', email: 'bakery@example.com' }], presence_account_deletions: [], presence_plan_notices: [], presence_entitlements: [],
+    });
+    if (!zone) db.fail.add('presence_locations');
+    const r = await at(iso, () => handleCommerce(new Request('https://x/commerce/delete-request', { method: 'POST', headers: { 'x-dds-user-jwt': 'jwt-owner' }, body: '{}' }), '/commerce/delete-request', 'POST', { kind: 'system' }, {}));
+    db.fail.clear();
+    const said = mail.map((m) => m.text.replace(/\s+/g, ' ')).join(' ');
+    return { status: r.status, sent: mail.length, day: (/Deletion completes after 30 days[^.]*\./.exec(said) || [said])[0] };
+  };
+  let c = await close(DEC21, LA);
+  ok('F · asked for at 4:30 PM on Dec 21 in Burbank: it closes on Jan 20, as Settings says', c.status === 200 && c.sent === 1 && c.day === 'Deletion completes after 30 days (on or after Jan 20, 2027).', c);
+  c = await close('2026-12-22T04:30:00Z', NY);
+  ok('F · …and for one in New York at 11:30 that evening', c.day === 'Deletion completes after 30 days (on or after Jan 20, 2027).', c);
+  c = await close('2027-02-21T07:30:00Z', LA);
+  ok('F · 30 days on from 11:30 PM on Feb 20, across the change to summer time, is half past midnight on Mar 23', c.day === 'Deletion completes after 30 days (on or after Mar 23, 2027).', c);
+  c = await close(DEC21, '');
+  ok('F · its clock can’t be read: the email still goes, with the 30 days and no guessed date', c.sent === 1 && c.day === 'Deletion completes after 30 days.', c);
   globalThis.fetch = inner;
 }
 
