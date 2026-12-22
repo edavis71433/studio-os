@@ -1,9 +1,10 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installApp, settled } from './helpers/app';
+import { APP_PAGES } from './helpers/app-pages';
 import { editHome, homeLine, lastPut, mountPages, undo } from './helpers/editor';
 
 // ── Builder item 142: the site as Netlify publishes it, packed and fingerprinted, still works ──
@@ -35,9 +36,6 @@ async function servePacked(page: Page, baseURL: string | undefined) {
   });
   return asked;
 }
-
-// The signed-in app's pages: the ones that load the shell.
-const APP_PAGES = () => readdirSync(ROOT).filter((f) => f.endsWith('.html') && /src="\/shell\.js"/.test(readFileSync(join(ROOT, f), 'utf8')));
 
 test.describe('the packed site (item 142)', () => {
   test('the build packs the code and points the app pages at fingerprinted copies', async () => {

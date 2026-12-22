@@ -420,13 +420,14 @@
   .dkv span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dkv .muted{color:var(--faint);font-size:12.5px}
   .dkv a{color:var(--p);text-decoration:none} .dkv a:hover{text-decoration:underline}
+  @media (pointer:coarse){.dkv a{max-width:100%;white-space:normal;overflow-wrap:anywhere}}   /* shell.css makes it a 44px box there, and a box is cut off with no "…" */
   .composer-tabs button{font-size:12.5px;padding:var(--dds-s2,8px) var(--dds-s2,8px);border-bottom-width:2px}
   @media (max-width:359.98px){.composer-tabs{gap:0}.composer-tabs button{padding-inline:6px}}   /* builder item 985: Note ended past the edge of the screen */
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
   /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
-  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fchips button{flex:1 0 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -451,7 +452,7 @@
   /* ══ Bold redesign — the record (Nov 2026): the verbs sit in the header, five
      facts in one strip, and the path's one button names the next stage ══ */
   .rec-head{align-items:center;flex-wrap:wrap;gap:12px 16px}
-  .rec-head .rec-who{min-width:0;flex:1 1 300px}
+  .rec-head .rec-who{min-width:0;flex:1 1 300px;overflow-wrap:anywhere}
   .rec-head .obj-ic{width:56px;height:56px;min-width:56px;border-radius:50%;font-size:19px;font-weight:700;color:#fff;background:var(--dds-grad-brand,var(--p))}
   .rec-head .actbar{margin:0;flex:0 1 auto;justify-content:flex-end;align-items:center}
   .rec-head .abtn{border-radius:999px;padding:9px 16px;font-weight:600}

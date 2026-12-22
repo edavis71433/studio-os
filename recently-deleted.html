@@ -40,12 +40,12 @@
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .kchip[aria-pressed="true"]{color:#171320}}
   :root[data-theme="dark"] .kchip[aria-pressed="true"]{color:#171320}
   .list{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
-  .drow{display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
+  .drow{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line)}
   .drow:last-child{border-bottom:0}
   .dic{width:36px;height:36px;border-radius:50%;background:var(--p-soft);color:var(--p);display:grid;place-items:center}
   .dic svg{width:18px;height:18px}
-  .dt{font-weight:600;font-size:15px;line-height:1.35}
-  .ds{font-size:13.5px;color:var(--soft)}
+  .dt{font-weight:600;font-size:15px;line-height:1.35;overflow-wrap:anywhere}
+  .ds{font-size:13.5px;color:var(--soft);overflow-wrap:anywhere}
   .dw{font-size:13.5px;color:var(--faint);white-space:nowrap}
   .rbtn{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--dds-line-strong,#d6d4e2);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 18px;min-height:40px;cursor:pointer}
   .rbtn:hover{background:var(--p-soft)}
@@ -70,13 +70,14 @@
   @keyframes sp{to{transform:rotate(360deg)}}
   @media (max-width:767px){
     .wrap{padding:16px 16px 100px}
-    .drow{grid-template-columns:auto 1fr auto;padding:14px 16px;align-items:start}
+    .drow{grid-template-columns:auto minmax(0,1fr) auto;padding:14px 16px;align-items:start}
     .dw{grid-column:2;grid-row:2;white-space:normal}
     .rbtn{grid-column:3;grid-row:1;min-height:44px}
     .kchip{min-height:44px;padding:6px 13px;flex:0 0 auto}
     .kchips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px 16px;padding:2px 16px 6px}   /* one row that slides, as drawn */
     .kchips::-webkit-scrollbar{display:none}
   }
+  @media (max-width:359.98px){.drow{grid-template-columns:auto minmax(0,1fr)}.rbtn{grid-column:2;grid-row:3;justify-self:start}}   /* beside Restore a name had room for one word */
 </style>
 <link rel="stylesheet" href="/shell.css"><script src="/shell.js" defer></script>
 </head>

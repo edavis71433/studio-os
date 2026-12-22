@@ -99,7 +99,8 @@
   .tedit .te-save{background:var(--p);color:#fff;border-color:transparent}
   .tedit .te-del{margin-left:auto;color:var(--bad,#a3423a)}
   .trow.isdone .ttl{color:var(--soft);font-weight:500;text-decoration:line-through;text-decoration-color:var(--faint)}
-  .who{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 10px;text-decoration:none;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .who{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:500;color:var(--p);background:var(--p-soft);border-radius:999px;padding:3px 10px;text-decoration:none;max-width:min(280px,100%);overflow:hidden;white-space:nowrap}
+  .who span{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .who:hover{text-decoration:underline}
   .who svg{width:14px;height:14px;flex:0 0 auto}
   .kind{font-size:12.5px;font-weight:600;color:var(--soft);background:var(--tag);border-radius:999px;padding:3px 10px;white-space:nowrap}

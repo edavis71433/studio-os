@@ -325,6 +325,7 @@ html.dds-embed .dds-waffle{display:none!important}
   .dds-brand .mark{margin-block:11px}   /* as tall as the line, so a name with no room beside it wraps out of sight */
   #dds-scope-exit::before{content:"";position:absolute;inset:0}   /* inside a client the name alone was the way out: 23px tall, its mark dead */
   .dds-search{flex:1 1 44px;min-width:44px;padding:0 10px;container:dds-search/inline-size}
+  .dds-search kbd{display:none}   /* a computer's window made this narrow: “Ctrl K” ran out of the box over the chip */
 }
 @container dds-search (max-width:5em){.dds-search span:first-child{margin:auto}.dds-search span:not(:first-child),.dds-search kbd{display:none}}
 @media (max-width:480px){#dds-new{display:none}}
