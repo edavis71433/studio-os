@@ -534,7 +534,8 @@
         if (opener && opener.isConnected && opener.focus) try { opener.focus(); } catch (_) { /* */ }
       });
       file.addEventListener('change', function (e) {
-        var f = e.target.files && e.target.files[0]; if (!f || run.running) return;
+        var f = e.target.files && e.target.files[0]; if (run.running) return;
+        if (!f) { say.textContent = ''; return; }   // the picker was opened again and cancelled, perhaps while a file was being read
         prev.innerHTML = ''; say.textContent = 'Reading the file…';   // never the last file's rows beside this one's name
         fileRows(f).catch(function () { return { why: 'That file couldn’t be opened, so check it’s still there and choose it again.' }; }).then(function (got) {
           if (run.stop || run.running || file.files[0] !== f) return;   // closed, started, or another file picked while this one was read

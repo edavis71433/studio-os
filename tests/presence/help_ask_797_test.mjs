@@ -319,12 +319,13 @@ const UNCLEAR = 'my clients keep asking where they stand';
   ok('…as a plain page name, never anything else', L.cleanPortalPage('Documents') === 'Documents' && L.cleanPortalPage('Your account') === 'Your account' && [null, '', '<b>x</b>', 'https://x.test', 'A'.repeat(60), 7].every((v) => L.cleanPortalPage(v) === null));
 }
 
-// ═══ 9. the browser gets the current show-me.js and ask-help.js ═══
+// ═══ 9. the browser gets the current show-me.js, ask-help.js and excel-reader.js ═══
 {
   const S = await import('../../scripts/ask-help/stamp.ts');
   const behind = await S.behind();
-  ok('every page that loads show-me.js or ask-help.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
+  ok('every page that loads show-me.js, ask-help.js or excel-reader.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
   ok('…show-me.js from ask-help.js and from shell.js, where a walk carries on; ask-help.js from Help', S.loads('show-me.js') >= 2 && S.loads('ask-help.js') >= 1);
+  ok('…excel-reader.js (builder item 795) from shell.js, for the import sheet', S.loads('excel-reader.js') >= 1);
 }
 
 const failed = results.filter((r) => !r.p);

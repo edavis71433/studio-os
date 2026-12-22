@@ -76,9 +76,9 @@ function workbook(what: Sheet[] | Cell[][], o: BookHow = {}): Buffer {
   const file = (i: number) => `worksheets/sheet${sheets.length - i}.xml`;
   return zip({
     '[Content_Types].xml': HEAD + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>',
-    '_rels/.rels': HEAD + `<Relationships xmlns="${PACK}"><Relationship Id="rId3" Type="${REL}/extended-properties" Target="docProps/app.xml"/><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    '_rels/.rels': HEAD + tidy(`<Relationships xmlns="${PACK}"><Relationship Id="rId3" Type="${REL}/extended-properties" Target="docProps/app.xml"/><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
     'xl/workbook.xml': HEAD + tidy(`<workbook xmlns="${MAIN}" xmlns:r="${REL}"><workbookPr${o.mac1904 ? ' date1904="1"' : ''} defaultThemeVersion="166925"/><sheets>${sheets.map((sh, i) => `<sheet name="${esc(sh.name)}" sheetId="${i + 4}"${sh.state ? ` state="${sh.state}"` : ''} r:id="rId${i + 11}"/>`).join('')}</sheets></workbook>`),
-    'xl/_rels/workbook.xml.rels': HEAD + `<Relationships xmlns="${PACK}">${sheets.map((_, i) => `<Relationship Id="rId${i + 11}" Type="${REL}/worksheet" Target="${file(i)}"/>`).join('')}<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/sharedStrings" Target="/xl/sharedStrings.xml"/></Relationships>`,
+    'xl/_rels/workbook.xml.rels': HEAD + tidy(`<Relationships xmlns="${PACK}">${sheets.map((_, i) => `<Relationship Id="rId${i + 11}" Type="${REL}/worksheet" Target="${file(i)}"/>`).join('')}<Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/sharedStrings" Target="/xl/sharedStrings.xml"/></Relationships>`),
     'xl/styles.xml': HEAD + tidy(`<styleSheet xmlns="${MAIN}"><numFmts count="${formats.length}">${own}</numFmts><cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs><cellXfs count="${formats.length + 1}"><xf numFmtId="0"/>${formats.map((f, i) => `<xf numFmtId="${typeof f === 'string' ? 164 + i : f}" applyNumberFormat="1"/>`).join('')}</cellXfs><dxfs count="1"><dxf><numFmt numFmtId="164" formatCode="yyyy"/></dxf></dxfs></styleSheet>`),
     'xl/sharedStrings.xml': HEAD + tidy(`<sst xmlns="${MAIN}" count="${shared.length}" uniqueCount="${shared.length}">${shared.map((s) => `<si>${s}</si>`).join('')}</sst>`),
     ...Object.fromEntries(files.map((x, i) => ['xl/' + file(i), x])),
@@ -191,15 +191,17 @@ test.describe('item 795: an Excel file goes in as it is', () => {
       ['Menu', { v: '33.333333333333336', f: '100/3' }, null, null],
       ['Sign', '$1,250.50', null, 'March 3, 2027'],
       ['Leaflet', { v: '4.0999999999999996' }],
+      ['Mural', '1.200'],   // words, not a number: twelve hundred, as it is in a CSV
     ], { formats: ['"$"#,##0.00', 14, '[$-409]mmmm\\ d\\,\\ yyyy\\ h:mm\\ AM/PM'] }));
-    await expect(zone(page)).toContainText('5 deals found');
-    await importAll(page, 5);
+    await expect(zone(page)).toContainText('6 deals found');
+    await importAll(page, 6);
     const by = (title: string) => deals.find((d) => (d as { title: string }).title === title);
     expect(by('Website rebuild')).toEqual({ title: 'Website rebuild', stage: 'proposal', expected_value_cents: 240000, expected_close: '2026-12-01', source: 'import' });
     expect(by('Photo day')).toEqual({ title: 'Photo day', stage: 'qualified', expected_value_cents: 29838, expected_close: '2027-01-15', source: 'import' });
     expect(by('Menu')).toEqual({ title: 'Menu', stage: 'lead', expected_value_cents: 3333, source: 'import' });
     expect(by('Sign')).toEqual({ title: 'Sign', stage: 'lead', expected_value_cents: 125050, expected_close: '2027-03-03', source: 'import' });
     expect(by('Leaflet')).toEqual({ title: 'Leaflet', stage: 'lead', expected_value_cents: 410, source: 'import' });
+    expect(by('Mural')).toEqual({ title: 'Mural', stage: 'lead', expected_value_cents: 120000, source: 'import' });
   });
 });
 
@@ -298,13 +300,14 @@ test.describe('item 795: every kind of cell comes out as it was typed', () => {
     expect(sent[0].rows).toEqual([{ name: 'Ana Ruiz', email: 'ana@harbor.example', phone: '555 0100' }, { email: 'bo@northside.example' }]);
   });
 
-  test('files written in other ways read the same: long sizes, parts left unsqueezed, names with a prefix', async ({ page }) => {
+  test('files written in other ways read the same: long sizes, parts left unsqueezed, names with a prefix, Excel’s strict kind', async ({ page }) => {
     await contacts(page);
     const list: Cell[][] = [['Name', 'Since'], ['Ana Ruiz', { v: serial('2026-03-09'), s: 1 }]];
     const prefixed = (x: string) => x.replace(/xmlns="/, 'xmlns:x="').replace(/<(\/?)(?=[a-z])/gi, '<$1x:');
-    for (const how of [{ zip: { big: true } }, { zip: { stored: true } }, { zip: { big: true, streamed: true } }, { tidy: prefixed }] as BookHow[]) {
+    const strict = (x: string) => x.replaceAll(MAIN, 'http://purl.oclc.org/ooxml/spreadsheetml/main').replaceAll(REL, 'http://purl.oclc.org/ooxml/officeDocument/relationships');
+    for (const [what, how] of [['long sizes', { zip: { big: true } }], ['unsqueezed', { zip: { stored: true } }], ['long, and sizes last', { zip: { big: true, streamed: true } }], ['a prefix', { tidy: prefixed }], ['strict', { tidy: strict }]] as Array<[string, BookHow]>) {
       await pick(page, 'other.xlsx', workbook(list, { formats: [14], ...how }));
-      expect(await shown(page), JSON.stringify(how)).toEqual({ Name: 'Ana Ruiz', Since: '2026-03-09' });
+      expect(await shown(page), what).toEqual({ Name: 'Ana Ruiz', Since: '2026-03-09' });
       await pick(page, 'between.csv', 'Name\nBo Lee\n');
       expect(await shown(page)).toEqual({ Name: 'Bo Lee' });
     }
@@ -534,6 +537,21 @@ test.describe('item 795: the reader is its own file, fetched when it is needed',
     // the reader has come; the first file's read runs to its end now, and must leave the second one's step alone
     await page.evaluate(async (b64) => { const x = (window as unknown as { ddsExcel: { read: (f: File) => Promise<unknown> } }).ddsExcel; await x.read(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'slow.xlsx')); }, small().toString('base64'));
     await expect(zone(page).locator('.dds-csvfile')).toContainText('quick.csv');
+    expect(await shown(page)).toEqual({ Name: 'Bo Lee' });
+  });
+
+  test('the box emptied while a file is being read: the sheet stops saying it is, and a list already shown stays', async ({ page }) => {
+    // Chrome empties the box when its picker is opened again and cancelled
+    await contacts(page);
+    const box = zone(page).locator('input[type=file]'), says = zone(page).getByRole('status').first();
+    await page.route(FILE, () => { /* never answered */ });
+    await pick(page, 'slow.xlsx', small());
+    await expect(says).toHaveText('Reading the file…');
+    await box.setInputFiles([]);
+    await expect(says).toHaveText('');
+    await pick(page, 'a.csv', 'Name\nBo Lee\n');
+    expect(await shown(page)).toEqual({ Name: 'Bo Lee' });
+    await box.setInputFiles([]);
     expect(await shown(page)).toEqual({ Name: 'Bo Lee' });
   });
 });
