@@ -66,6 +66,19 @@ test.describe('builder 868: Add a customer, for somebody in Recently deleted', (
     expect(calls[2].body).toEqual(calls[0].body);   // the same Save goes on, with what was typed
   });
 
+  test('when the question can’t load, it says where they are, nothing changes, and the next press asks it', async ({ page }) => {
+    let away = true;
+    await page.route('**/customer-ask.js', (r) => (away ? r.abort() : r.continue()));
+    const { calls, box } = await customersPage(page);
+    await type(page);
+    await expect(toast(page)).toContainText('Willow & Ash Bakery is in Recently deleted. Restore them there, or use another email.');
+    await expect(page.getByLabel('Email or phone')).toHaveValue('maya@willowash.example');
+    away = false;
+    await page.getByRole('button', { name: 'Save customer' }).click();
+    await expect(box.getByRole('heading', { name: 'Willow & Ash Bakery is in Recently deleted' })).toBeVisible();
+    expect(calls.map((c) => c.at)).toEqual(['save', 'save']);
+  });
+
   test('Save as new leaves the deleted one where it is', async ({ page }) => {
     const { calls, box } = await customersPage(page);
     await type(page);
