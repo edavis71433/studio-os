@@ -85,6 +85,7 @@
   :root[data-theme="dark"] .acts .main{color:#171320}
   .already{font-size:12.5px;color:var(--faint);font-weight:600}
   /* item 119: the studio's own notes on a pitch pack (never on the public pack) */
+  .saved-row.here{outline:2px solid var(--p);outline-offset:3px;border-radius:var(--dds-r,8px)}
   .pnotes{grid-column:1 / -1;font-size:13px;color:var(--soft);background:var(--p-soft);border-radius:var(--dds-r,8px);padding:8px 12px}
   .pnotes b{color:var(--ink);font-weight:600}
   .pnotes ul{margin:4px 0 0;padding-left:18px}
@@ -273,7 +274,8 @@ const todayYmd=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMo
 function keepForm(){const t=$('f-trade'),w=$('f-town');if(t)FORM.trade=t.value;if(w)FORM.town=w.value;const ticks=document.querySelectorAll('[data-find]');if(FORM.fresh){FORM.ticked=null;FORM.fresh=false;}else if(ticks.length)FORM.ticked=new Set([...ticks].filter(x=>x.checked).map(x=>x.getAttribute('data-find')));}
 function putForm(){const t=$('f-trade'),w=$('f-town');if(t&&FORM.trade!=null)t.value=FORM.trade;if(w&&FORM.town!=null)w.value=FORM.town;if(FORM.ticked)document.querySelectorAll('[data-find]').forEach(x=>{x.checked=FORM.ticked.has(x.getAttribute('data-find'));});}
 const FORM={trade:null,town:null,ticked:null,fresh:false};
-const CB_TASK={};   // sales item 359: the call-back to-do made for each prospect on this visit
+const CB_TASK={};   // sales item 359: the call-back to-do made for each prospect on this visit, for a server that doesn't keep whose it is
+const cbDay=(p)=>/^\d{4}-\d{2}-\d{2}/.test(String(p.call_back&&p.call_back.due||''))?String(p.call_back.due).slice(0,10):'';
 function render(){
   keepForm();
   const m=$('main');
@@ -319,7 +321,7 @@ function render(){
             <div class="facts">${factsHtml(p)}</div>
             ${BACK&&BACK.id===p.id?`<div class="pback" role="group" aria-label="Back from your call"><span>Back from your call with ${esc(p.business_name)}?</span><button type="button" data-pback="talked" id="pbackFirst">We talked</button><button type="button" data-pback="none">No answer</button><button type="button" data-pback="x" aria-label="Not now">Not now</button></div>`:''}
             <div class="pwork"><label class="sr-only" for="pn-${esc(p.id)}">Notes on ${esc(p.business_name)}</label><textarea id="pn-${esc(p.id)}" rows="1" maxlength="2000" data-pnote="${esc(p.id)}" placeholder="Add a note: who you spoke to, what they said">${esc(p.notes||'')}</textarea>
-              <label class="cb">Call back on <input type="date" data-pcb="${esc(p.id)}" aria-label="Call ${esc(p.business_name)} back on (adds it to your To-dos)"></label></div>
+              <label class="cb">Call back on <input type="date" data-pcb="${esc(p.id)}" value="${esc(cbDay(p))}" aria-label="Call ${esc(p.business_name)} back on (on your To-dos)"></label></div>
             ${packNotesHtml(p)}
           </div>`).join('')}
       </div>
@@ -424,15 +426,18 @@ function wire(){
     p.notes=t.value.trim();toast('Note saved.');
   }));
   document.querySelectorAll('input[data-pcb]').forEach(d=>d.addEventListener('change',async()=>{
-    const p=SAVED.find(x=>x.id===d.dataset.pcb);if(!p||!d.value)return;
-    if(d.value<todayYmd()){toast('Pick today or a day ahead.','err');d.value='';return;}
+    const p=SAVED.find(x=>x.id===d.dataset.pcb);if(!p)return;
+    // sales item 255: the box shows the call-back that is set; emptied, it stays set (To-dos is where one is ticked or deleted)
+    if(!d.value){const was=cbDay(p);if(was){d.value=was;toast('Still on your To-dos for '+shortDay(was)+'. Tick it or delete it there.',false,{label:'Open To-dos',onClick:()=>{location.href='/todos.html';}});}return;}
+    if(d.value<todayYmd()){toast('Pick today or a day ahead.','err');d.value=cbDay(p);return;}
     d.disabled=true;
     // sales item 359: a new day moves the call-back made on this visit (each change added another), and once
     // the business is a deal the to-do is on that deal, so it leads back to it
     const prior=CB_TASK[p.id];
     let r=prior?await api('/sales/deal-tasks/'+encodeURIComponent(prior),'PATCH',{due_date:d.value}):null;
-    if(!r||(!r.ok&&r.status===404)){delete CB_TASK[p.id];r=await api('/sales/tasks','POST',{title:('Call back '+p.business_name+(p.phone?' on '+p.phone:'')).slice(0,200),due_date:d.value,...(p.deal_id?{deal_id:p.deal_id}:{})});if(r.ok&&r.body&&r.body.data&&r.body.data.id)CB_TASK[p.id]=r.body.data.id;}
+    if(!r||(!r.ok&&r.status===404)){delete CB_TASK[p.id];r=await api('/sales/tasks','POST',{title:('Call back '+p.business_name+(p.phone?' on '+p.phone:'')).slice(0,200),due_date:d.value,prospect_id:p.id,...(p.deal_id?{deal_id:p.deal_id}:{})});if(r.ok&&r.body&&r.body.data&&r.body.data.id&&!r.body.data.prospect_id)CB_TASK[p.id]=r.body.data.id;}   // sales item 255: the server moves the one it has
     if(!r.ok){d.disabled=false;toast((r.body&&r.body.message)||'That didn’t go on your To-dos. Try again.','err');return;}
+    p.call_back={id:(r.body&&r.body.data&&r.body.data.id)||'',due:d.value};
     await addNoteLine(p,'Call back '+shortDay(d.value)+'.');
     render();
     toast('On your To-dos for '+shortDay(d.value)+'.',false,{label:'Open To-dos',onClick:()=>{location.href='/todos.html';}});
@@ -523,6 +528,14 @@ async function buildPack(){
     steps.innerHTML+='<p>Still going — press “Carry on building” to finish.</p>';
   }
 }
+// sales item 255: a to-do or a Needs you row opens this page at the prospect it is about (?prospect=)
+let GONE_TO=false;
+function goTo(){
+  const id=new URLSearchParams(location.search).get('prospect')||'';if(!id)return;
+  const row=[...document.querySelectorAll('.saved-row[data-id]')].find(x=>x.dataset.id===id);
+  if(!row){toast('That business isn’t on your list any more.','err');return;}
+  row.classList.add('here');row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});
+}
 async function load(){
   // the free-tool leads ride along; 403 (not platform staff) just hides the section
   const [r,lr]=await Promise.all([api('/sales/prospects'),api('/sales/tool-leads')]);
@@ -534,6 +547,7 @@ async function load(){
     trouble();return;
   }
   SAVED=r.body.data||[];LOADED=true;
+  if(!GONE_TO){GONE_TO=true;setTimeout(goTo,0);}
   setTimeout(offerBack,0);   // sales item 189: a page the phone reloaded during the call still asks
   render();
 }

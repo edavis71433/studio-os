@@ -16,8 +16,8 @@ const saved = (over: Record<string, unknown> = {}) => ({
   notes: null, deal_id: null, created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z',
   health_word: 'No website', ...over,
 });
-const diner = () => saved({ id: P2, business_name: 'Old Diner', phone: null, website: 'https://old-diner.example',
-  site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', industry: 'Diner' });
+const diner = (over: Record<string, unknown> = {}) => saved({ id: P2, business_name: 'Old Diner', phone: null, website: 'https://old-diner.example',
+  site_health: 'dated', score: 65, site_reason: 'phone', health_word: 'Not made for phones', industry: 'Diner', ...over });
 
 /** The page's API, method-aware; returns the calls it saw. */
 async function withProspects(page: Page, state: { list: unknown[]; discover?: unknown }) {
@@ -141,6 +141,23 @@ test.describe('Prospects — find, keep, pitch (item 112)', () => {
     await withProspects(page, { list: [saved(), diner()] });
     await page.goto('/prospects.html');
     await expect(page.locator('.saved-row .badge')).toHaveText(['No website', 'Not made for phones']);
+  });
+
+  test('sales item 255: a call-back shows its day, moves with a new one, and its to-do opens the prospect', async ({ page }) => {
+    await installApp(page);
+    await withProspects(page, { list: [saved(), diner({ call_back: { id: 't1', due: '2099-01-05' } })] });
+    const sent: unknown[] = [];
+    await page.route('**/functions/v1/presence/sales/tasks', (r) => { sent.push([r.request().method(), JSON.parse(r.request().postData() || '{}')]); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 't1', prospect_id: P2, moved: true } }) }); });
+    await page.goto('/prospects.html?prospect=' + P2);
+    const row = page.locator(`.saved-row[data-id="${P2}"]`);
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+    const box = row.getByLabel(/Call Old Diner back on/);
+    await expect(box).toHaveValue('2099-01-05');
+    for (const day of ['2099-01-08', '2099-01-09']) { await box.fill(day); await expect.poll(() => JSON.stringify(sent.at(-1) || '')).toContain(day); await expect(box).toBeEnabled(); }
+    expect(sent.length).toBe(2);
+    expect(sent.every((x) => (x as [string, { prospect_id: string }])[0] === 'POST' && (x as [string, { prospect_id: string }])[1].prospect_id === P2)).toBe(true);
+    await expect(box).toHaveValue('2099-01-09');
   });
 
   test('Remove asks twice; a name with markup stays text', async ({ page }) => {

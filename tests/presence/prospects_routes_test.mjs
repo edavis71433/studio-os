@@ -302,5 +302,47 @@ Deno.env.set('PLACES_KEY', 'places-key-for-tests');
   ok('354: …while the same page again is still the same business', second.body.data.skipped === 1 && kept().length === 2);
 }
 
+// ═══ sales item 255: a call-back opens its prospect, and a new day moves it ═══
+{
+  const TD = await import('../../supabase/functions/presence/routes/todos.ts');
+  const P = uuid('b'), OTHER = uuid('d');
+  const prospect = (id, over = {}) => ({ id, site_id: SITE, business_name: 'Old Diner', website: null, site_health: 'no_website', site_reason: '', score: 95, status: 'New', deleted_at: null, deal_id: null, ...over });
+  db.reset({ presence_sites: [{ id: SITE, client_id: OWNER }], presence_prospects: [prospect(P), prospect(OTHER, { site_id: uuid('e'), business_name: 'Not Ours' })], presence_deal_tasks: [], presence_deals: [] });
+  const add = async (body) => res(await TD.handleSalesTasks(req('POST', '/sales/tasks', body), site, owner, cors));
+  const open = () => db.tables.presence_deal_tasks.filter((t) => t.status === 'open' && !t.deleted_at);
+  let r = await add({ title: 'Call back Old Diner', due_date: '2027-01-05', prospect_id: P });
+  ok('255: the call-back keeps which prospect it is about', r.status === 201 && open().length === 1 && open()[0].prospect_id === P, JSON.stringify(r.body));
+  const list = (await res(await TD.handleSalesTasks(req('GET', '/sales/tasks'), site, owner, cors))).body.data.items;
+  ok('255: on To-dos (and Home) it opens that prospect, by name', list.length === 1 && list[0].href === `/prospects.html?prospect=${P}` && list[0].context === 'Old Diner' && list[0].for === 'prospect', JSON.stringify(list));
+  r = await add({ title: 'Call back Old Diner', due_date: '2027-01-09', prospect_id: P });
+  ok('255: a new day moves the same to-do (each change of date added another)', r.status === 200 && r.body.data.moved === true && open().length === 1 && open()[0].due_date === '2027-01-09', JSON.stringify(open()));
+  const row = (await res(await PX.handleProspects(req('GET', '/sales/prospects'), site, owner, cors))).body.data[0];
+  ok('255: the prospect shows the day it is set for', row.call_back && row.call_back.due === '2027-01-09', JSON.stringify(row));
+  open()[0].status = 'done';
+  r = await add({ title: 'Call back Old Diner', due_date: '2027-01-12', prospect_id: P });
+  ok('255: once ticked, the next call-back is a new to-do', r.status === 201 && open().length === 1 && db.tables.presence_deal_tasks.length === 2);
+  r = await add({ title: 'Call back', due_date: '2027-01-12', prospect_id: OTHER });
+  ok('255: another studio’s prospect is refused', r.status === 422 && open().length === 1);
+  db.failMethod.set('presence_deal_tasks', 'GET');
+  r = await add({ title: 'Call back Old Diner', due_date: '2027-01-15', prospect_id: P });
+  db.failMethod.delete('presence_deal_tasks');
+  ok('255: when the one already there can’t be read, no second one is added beside it', r.status === 502 && open().length === 1);
+  db.tables.presence_prospects[0].deleted_at = '2026-12-20T00:00:00Z';
+  const gone = (await res(await TD.handleSalesTasks(req('GET', '/sales/tasks'), site, owner, cors))).body.data.items[0];
+  ok('255: a prospect taken off the list leaves an ordinary to-do', gone.for === 'me' && gone.href === '/todos.html');
+  // before APPLY-0650 there is no prospect_id: it is added as it was
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    const all = decodeURIComponent(String(url)) + String(init.body || '');
+    if (/prospect_id/.test(all) && /presence_deal_tasks/.test(String(url))) return new Response(JSON.stringify({ code: '42703', message: 'column presence_deal_tasks.prospect_id does not exist' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+    return real(url, init);
+  };
+  db.tables.presence_prospects[0].deleted_at = null; db.tables.presence_deal_tasks = [];
+  r = await add({ title: 'Call back Old Diner', due_date: '2027-01-05', prospect_id: P });
+  const before = await res(await TD.handleSalesTasks(req('GET', '/sales/tasks'), site, owner, cors));
+  globalThis.fetch = real;
+  ok('255: before the database update the to-do still saves and lists', r.status === 201 && !r.body.data.prospect_id && before.body.data.items.length === 1 && before.body.data.partial === false, JSON.stringify([r.body, before.body]));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

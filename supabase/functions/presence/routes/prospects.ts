@@ -154,9 +154,14 @@ export async function handleProspects(req: Request, site: SiteRow, _principal: P
     const old = rows(r).filter((p: any) => p.site_reason === null && p.site_health === 'dated').slice(0, 10);
     if (old.length) await afterResponseOrNow(Promise.all(old.map((p: any) => lookAgain(site.id, p))));
     const packs = new Map<string, any>();
-    const pk = await svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`).catch(() => null);
+    const backs = new Map<string, any>();   // sales item 255: the open call-back about each (before APPLY-0650, none)
+    const [pk, cb] = await Promise.all([
+      svc(`presence_pitch_packs?site_id=eq.${site.id}&select=prospect_id,token,status,pieces&limit=1000`).catch(() => null),
+      svc(`presence_deal_tasks?site_id=eq.${site.id}&prospect_id=not.is.null&status=eq.open&deleted_at=is.null&select=id,prospect_id,due_date&order=created_at.asc&limit=1000`).catch(() => null),
+    ]);
+    if (cb && (cb as any).ok) for (const t of rows(cb)) backs.set(String(t.prospect_id), { id: t.id, due: t.due_date || null });
     if (pk && (pk as any).ok) for (const row of rows(pk)) packs.set(String(row.prospect_id), row);
-    return json({ data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), pack_status: k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
+    return json({ data: rows(r).map((p: any) => { const k = packs.get(String(p.id)); const ready = k?.status === 'ready'; return { ...withWord(p), call_back: backs.get(String(p.id)) || null, pack_status: k?.status || null, pack_url: ready ? `/pitch.html?t=${k.token}` : null, pack_notes: ready ? packNotes(k.pieces) : [] }; }) }, 200, cors);
   }
   if (req.method === 'POST') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
