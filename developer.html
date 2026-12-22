@@ -269,31 +269,35 @@ async function loadRealPreview(){
   }catch(_){if(note)note.textContent='Couldn’t render the real page just now.';}
   if(btn){btn.disabled=false;btn.textContent='Preview real page →';}
 }
-// what the server last kept, so a box left unchanged sends nothing
-let LAST='',SAVING=null,AGAIN=false,SAID=null;
-const sentOf=()=>({theme_tokens:STATE.cust.theme_tokens,custom_css:STATE.cust.custom_css,custom_html:STATE.cust.custom_html});
+// what the server last kept, box by box, so a box left unchanged sends nothing. Builder item 937: a save sends
+// only what was changed here (all three went each time, and put back the colors as this page had read them)
+const BOXES=['theme_tokens','custom_css','custom_html'];
+let KEPT={},SAVING=null,AGAIN=false,SAID=null;
+const sentOf=()=>Object.fromEntries(BOXES.filter((k)=>JSON.stringify(STATE.cust[k])!==KEPT[k]).map((k)=>[k,STATE.cust[k]]));
 function said(ok,words){
   SAID=ok==null?null:{ok,words};
   const slot=$('devSaved');if(!slot)return;
   clearTimeout(slot._t);slot.className='fs';slot.textContent='';
   if(ok===true){slot.className='fs ok';slot.textContent=words||'Saved';slot._t=setTimeout(()=>{if(slot.classList.contains('ok')){slot.className='fs';slot.textContent='';SAID=null;}},5000);}
-  else if(ok===false){slot.className='fs bad';slot.textContent='Couldn’t save · ';const b=document.createElement('button');b.type='button';b.className='again';b.textContent='Try again';b.addEventListener('click',()=>{LAST='';save();});slot.appendChild(b);}
+  else if(ok===false){slot.className='fs bad';slot.textContent='Couldn’t save · ';const b=document.createElement('button');b.type='button';b.className='again';b.textContent='Try again';b.addEventListener('click',()=>{save();});slot.appendChild(b);}
 }
 // One save at a time; a change made while one is out goes next, with everything as it stands.
 // The boxes keep what you typed whatever the answer: nothing is redrawn under you.
 async function save(){
   collect();
   if(SAVING){AGAIN=true;return SAVING;}
-  const body=sentOf(),key=JSON.stringify(body);
-  if(key===LAST)return true;   // nothing changed since the last save
+  const body=sentOf(),key=JSON.stringify(body),keys=Object.keys(body);
+  if(!keys.length){if(SAID&&!SAID.ok)said(null);return true;}   // nothing changed since the last save, or it was typed back as it was
   SAVING=(async()=>{
     said(null);
     const r=await api('/dev/customization','PUT',body);
     if(!r.ok){said(false);return false;}
-    LAST=key;
     const d=r.body.data||{};
     // what the server kept, for the preview and the next save (a box being typed in keeps its words)
-    if(d.saved){STATE.cust.theme_tokens=d.saved.theme_tokens||{};STATE.cust.custom_css=d.saved.custom_css||'';STATE.cust.custom_html=d.saved.custom_html||'';LAST=JSON.stringify(sentOf());}
+    for(const k of keys){
+      const got=d.saved&&d.saved[k]!=null?d.saved[k]:body[k],still=JSON.stringify(STATE.cust[k])===JSON.stringify(body[k]);
+      KEPT[k]=JSON.stringify(got);if(still)STATE.cust[k]=got;   // changed again while it was out: that goes next, also from a file you've left
+    }
     const adj=[];
     if(d.rejected_tokens&&d.rejected_tokens.length)adj.push(`${d.rejected_tokens.length} color or type value${d.rejected_tokens.length>1?'s weren’t':' wasn’t'} allowed`);
     if(d.sanitized&&d.sanitized.html)adj.push('HTML that could run code was taken out');
@@ -325,8 +329,10 @@ async function load(){
   if(!f.ok){trouble();return;}
   STATE.files=f.body.data.files||[];STATE.template=f.body.data.template||{};
   const c=await api('/dev/customization');
-  if(c.ok)STATE.cust={...STATE.cust,...(c.body.data||{})};
-  LAST=JSON.stringify(sentOf());   // what is saved: leaving a box untouched sends nothing
+  if(c.status===403){notEnabled();return;}
+  if(!c.ok){trouble();return;}   // builder item 937: never boxes that weren't read. They showed empty, and could be saved over the site's own code
+  STATE.cust={...STATE.cust,...(c.body.data||{})};
+  BOXES.forEach((k)=>{KEPT[k]=JSON.stringify(STATE.cust[k]);});   // what is saved: leaving a box untouched sends nothing
   STATE.active=(STATE.files.find(x=>x.editable)||{}).path||'theme/tokens.json';
   paint();
 }

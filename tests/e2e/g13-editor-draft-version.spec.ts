@@ -104,7 +104,8 @@ test.describe('G13 in-place canvas text editor — the draft version a write nam
     const reads = v.reads;
     await duplicate(page);
     await expect.poll(() => v.reads, { timeout: 6000 }).toBe(reads + 1);
-    await pageMenu(page, 'About', 'Hide from menu');               // a write that doesn't ask for a read of its own
+    // a write that doesn't ask for a read of its own (the page's menu did until builder item 889)
+    await page.evaluate(() => (window as any).settingsPut(() => ({ pages: (0, eval)('dcPagesArr()').map((x: any) => (x.slug === 'about' ? { ...x, hideNav: true } : x)) })));
     await expect.poll(() => v.landed.length, { timeout: 6000 }).toBe(2);
     await settled(page, { requests: false });   // nothing else is coming to read the draft
     expect(v.reads).toBe(reads + 1);
