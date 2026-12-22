@@ -141,7 +141,7 @@
   .ed-pricing label{font-size:14px;font-weight:600;color:var(--ed-sub);display:block;margin-bottom:6px}
   .ed-pricing select,.ed-pricing input,.ed-pricing textarea{font:inherit;font-size:15px;min-height:44px;border-radius:10px;border:1px solid #D6D4E2;padding:8px 12px;background:#fff;color:var(--ed-ink);width:100%}
   .ed-pricing textarea{min-height:88px;resize:vertical}
-  .ed-pricing .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .ed-pricing .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}   /* side by side where Discount can still show "$1,200.50": on a phone it was cut (builder item 996) */
   .ed-said{font-size:13px;line-height:1.4;min-height:1.4em;margin-top:4px;color:var(--ed-sub)}   /* builder item 996: what Discount was read as */
   .ed-canvas .dds-why{font-family:var(--dds-sans);font-size:13px;letter-spacing:0;white-space:normal}
   /* the photo picker */
@@ -368,7 +368,7 @@ function wirePricing(box){
 // "free" was $0. While a text isn't one amount, the page and every save keep the amount from before it; leaving the box says
 // so under it, and Save draft and Send wait. WRONG holds such a text by its box, so drawing the page again keeps it.
 const MOST=100000000;   // $1,000,000, the server's own limit (lib/proposal_page.ts)
-let WRONG={},WAS={},SAY=0;
+let WRONG={},WAS={};
 const boxKey=(el)=>el.dataset.path||el.id,waiting=()=>Object.keys(WRONG).length>0;
 const boxAt=(k)=>document.querySelector(k==='edDisc'||k==='edTax'?'#'+k:`#canvas [data-money][data-path="${k}"]`);
 function forget(k){if(k){delete WRONG[k];delete WAS[k];}else{WRONG={};WAS={};}}
@@ -386,12 +386,13 @@ function typedAmount(el){
   if(k==='edDisc'){if(v)$('edDiscMode').value=v.mode;$('edDiscSay').textContent='';}
   refresh();changed();
 }
-// said a moment after the box is left, so the words under it don't move the button being pressed
+// said a moment after the box is left, so the words under it don't move the button being pressed. Each box has its own
+// moment: with one for all, two wrong ones left one right after the other said only the second
 function leftAmount(el){
   const k=boxKey(el);
   if(k==='edDisc')$('edDiscSay').textContent=WRONG[k]?'':discSaid();
   if(!WRONG[k]){delete WAS[k];return;}
-  clearTimeout(SAY);SAY=setTimeout(()=>{const x=WRONG[k]&&boxAt(k);if(x&&x.getAttribute('aria-invalid')!=='true')ddsAmount.read(x,{...boxOf(x).how,still:true});},250);
+  setTimeout(()=>{const x=WRONG[k]&&boxAt(k);if(x&&x.getAttribute('aria-invalid')!=='true')ddsAmount.read(x,{...boxOf(x).how,still:true});},250);
 }
 function keepWrong(){
   for(const k of Object.keys(WRONG)){
