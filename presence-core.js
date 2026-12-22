@@ -1574,7 +1574,8 @@ function specialFromState() {
   const today = sdToday(), list = S.location && Array.isArray(S.location.holiday_exceptions) ? S.location.holiday_exceptions : [];
   return list.filter((e) => e && sdIsDay(e.date) && e.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
-const sdHours = (e) => (e.closed || !(e.intervals || []).length ? "Closed" : e.intervals.map((i) => sdTime(i.open) + " to " + sdTime(i.close)).join(", "));
+const sdAllDay = (i) => i.open === "00:00" && (i.close === "00:00" || i.close === "23:59");   // builder item 867: as the site reads it (lib/phone_bar.ts isAllDay)
+const sdHours = (e) => (e.closed || !(e.intervals || []).length ? "Closed" : e.intervals.some(sdAllDay) ? "Open 24 hours" : e.intervals.map((i) => sdTime(i.open) + " to " + sdTime(i.close)).join(", "));
 function renderSpecialDates() {
   const list = $("sdList"); if (!list) return;
   const rows = specialFromState(), add = $("btnSdAdd");
@@ -1705,7 +1706,7 @@ async function sdSubmit(ev) {
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
   if (day > sdPlus(today, SD_DAYS_AHEAD)) return sdSay("Pick a date within the next year.", $("sdDate"));
-  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || i.open === i.close);   // builder item 578: each opening
+  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || (i.open === i.close && !sdAllDay(i)));   // builder item 578: each opening
   if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
