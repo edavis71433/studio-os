@@ -46,6 +46,7 @@
   .q label.ql,.q .ql{display:block;font-weight:600;font-size:15px;margin-bottom:2px}
   .q .hint{font-size:13px;color:var(--faint);margin-bottom:8px}
   textarea{width:100%;min-height:88px;font:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:vertical;outline:none}
+  textarea::placeholder{color:var(--soft);opacity:1}
   textarea:focus{border-color:var(--p);box-shadow:0 0 0 3px var(--p-soft)}
   .saved{font-size:12px;font-weight:600;color:var(--good);margin-top:6px;min-height:18px}
   .saved.bad{color:var(--bad)} .saved.wait{color:var(--faint)}
@@ -53,7 +54,7 @@
   .ph{position:relative;width:96px;height:96px;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--field)}
   .ph img{width:100%;height:100%;object-fit:cover;display:block}
   .ph .doc{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center;font-size:11px;color:var(--soft);overflow:hidden}
-  .ph .doc b{color:var(--p);font-size:13px}
+  .ph .doc b{color:var(--ink);font-size:13px}
   .ph .x{position:absolute;top:5px;right:5px;width:28px;height:28px;border-radius:999px;border:none;background:var(--card);color:var(--soft);font-weight:700;cursor:pointer;box-shadow:var(--shadow);font-size:12px}
   .ph .x::after{content:"";position:absolute;top:-5px;right:-5px;width:44px;height:44px}   /* a finger's size, inside the picture */
   .ph .x:hover{color:var(--bad)}

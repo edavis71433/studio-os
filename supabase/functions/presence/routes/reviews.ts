@@ -567,11 +567,12 @@ function reviewPageHtml(studio: LinkStudio | null, endpoint: string, ticket = ''
 .pf-card fieldset{border:0;padding:0;margin:0;min-width:0}
 input[type=text],input[type=email],textarea{box-sizing:border-box;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--edge);border-radius:10px;font:inherit;color:var(--pf-ink);background:var(--pf-bg)}
 textarea{min-height:120px;resize:vertical}
+textarea::placeholder{color:var(--pf-muted);opacity:1}
 input[type=text]:focus-visible,input[type=email]:focus-visible,textarea:focus-visible{outline:3px solid var(--a);outline-offset:1px}
 .stars{display:flex;flex-direction:row-reverse;justify-content:flex-end}
 .stars input{position:absolute;left:-9999px}
-.pf-card .stars label{display:grid;place-items:center;width:44px;height:44px;margin:0;cursor:pointer;color:var(--off);transition:color .1s;font-weight:400;font-size:34px;line-height:1}
-.pf-card .stars input:checked ~ label,.pf-card .stars label:hover,.pf-card .stars label:hover ~ label{color:var(--a)}
+.pf-card .stars label{display:grid;place-items:center;width:44px;height:44px;margin:0;cursor:pointer;color:transparent;-webkit-text-stroke:1.5px var(--off);font-weight:400;font-size:34px;line-height:1}
+.pf-card .stars input:checked ~ label,.pf-card .stars label:hover,.pf-card .stars label:hover ~ label{color:var(--a);-webkit-text-stroke-color:var(--a)}
 .stars input:focus-visible + label{outline:3px solid var(--a);outline-offset:-2px;border-radius:8px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .pf-card .msg{margin:14px 0 0;padding:12px 14px;border-radius:10px;font-size:15px}
@@ -582,7 +583,7 @@ input[type=text]:focus-visible,input[type=email]:focus-visible,textarea:focus-vi
 <header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
 <main class="pf-wrap" id="main-content"><div class="pf-card" data-pf-card>
 <h1>Leave a review</h1>
-<p>${name ? `Your feedback for ${name}. It` : 'It'} appears on their website once they’ve approved it.</p>
+<p>${name ? `Your feedback for ${name}. It appears on their website once they’ve approved it.` : 'Your review appears on the business’s website once they’ve approved it.'}</p>
 <form id="rv" novalidate>
 <p class="hp" aria-hidden="true"><label for="rv-hp">Leave this field empty</label><input id="rv-hp" name="_hp" tabindex="-1" autocomplete="off"></p>${ticket ? `<input type="hidden" name="_t" value="${ticket.replace(/[^0-9a-f.]/g, '')}">` : ''}
 <fieldset><legend>Your rating</legend>
