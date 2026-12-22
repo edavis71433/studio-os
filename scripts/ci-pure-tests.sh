@@ -39,6 +39,11 @@ fi
 JOBS="${PURE_JOBS:-4}"; case "$JOBS" in ''|*[!0-9]*|0) JOBS=1 ;; esac
 work=$(mktemp -d "${TMPDIR%/}/pure-sweep.XXXXXX") || exit 1
 export DENO pre work
+# Builder item 885 (Dec 21): the suites' pretend database (tests/presence/fake_pgrst.mjs) holds every suite to the
+# migrations. They are read once here for all of them; a suite run on its own reads them itself.
+if [ -f tests/presence/schema_from_migrations.mjs ] && "$DENO" run --allow-read tests/presence/schema_from_migrations.mjs > "$work/schema.json"; then
+  export FAKE_PGRST_SCHEMA="$work/schema.json"
+fi
 one='"$DENO" run $pre --allow-read --allow-env --allow-net "$1" > "$work/$0.out" 2>&1; echo $? > "$work/$0.part"; mv "$work/$0.part" "$work/$0.rc"'
 names=(); alone=""
 for i in "${!suites[@]}"; do

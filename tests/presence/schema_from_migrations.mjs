@@ -8,6 +8,8 @@
 //   import { schemaFromMigrations } from './schema_from_migrations.mjs';
 //   const S = schemaFromMigrations();   // S.presence_contacts.email => { notNull: true, hasDefault: true }
 //
+// A column of the table's primary key has key: true as well.
+//
 // Builder item 885: and each list a column is held to, `check (x in ('a', 'b'))` or
 // `check (x = any (array['a', 'b']))`, under the rule's own name:
 //   S.presence_contacts.came_in.lists => [{ name: 'presence_contacts_came_in_check', allowed: ['', 'import', 'prospect'] }]
@@ -15,7 +17,7 @@
 // rule written without a name gets the one Postgres gives it, so a later drop finds it. The rules a
 // `do` block works out as it runs are followed too, in the shapes the migrations use (doBlock, below):
 // every rule that says a word is dropped, and a list is rebuilt from the words in it now. A block that
-// changes a table in some other way lands in `unread`, and schema_lists_885_test.mjs fails until it is
+// changes a table in some other way lands in `unread`, and strict_db_885_test.mjs fails until it is
 // taught here: a list read wrong is worse than none. A length, a range or a rule across two columns is
 // kept by name (`rules`) but is not a list, and the stand-in doesn't check it.
 //
@@ -133,10 +135,14 @@ export function schemaFromSql(files) {
   const column = (t, def) => {
     const m = /^("?\w+"?) (.*)$/s.exec(def); if (!m) return () => {};
     const said = blanked(m[2]);
-    S[t][ident(m[1])] = { notNull: /\bnot null\b|\bprimary key\b/i.test(said), hasDefault: /\bdefault\b|\bgenerated\b|\b(small|big)?serial\b/i.test(said) };
+    S[t][ident(m[1])] = { notNull: /\bnot null\b|\bprimary key\b/i.test(said), hasDefault: /\bdefault\b|\bgenerated\b|\b(small|big)?serial\b/i.test(said), ...(/\bprimary key\b/i.test(said) ? { key: true } : {}) };
     return () => { for (const c of said.matchAll(/(?:\bconstraint ("?\w+"?) )?\bcheck ?\(/gi)) addRule(t, c[1], inside(m[2], c.index + c[0].length - 1)); };
   };
-  const tableRule = (t, def) => { const m = /^(?:constraint ("?\w+"?) )?check ?\(/i.exec(def); if (m) addRule(t, m[1], inside(def, m[0].length - 1)); return !!m; };
+  const tableRule = (t, def) => {
+    const m = /^(?:constraint ("?\w+"?) )?(?:check|(primary key)) ?\(/i.exec(def); if (!m) return;
+    const said = inside(def, m[0].length - 1);
+    if (m[2]) { for (const c of Object.values(S[t])) delete c.key; for (const c of said.split(',')) S[t][ident(c.trim())].key = true; } else addRule(t, m[1], said);
+  };
 
   // one change to a table, as alter table lists them
   const change = (t, a) => {
@@ -163,7 +169,7 @@ export function schemaFromSql(files) {
       const defs = splitTop(inside(st, m[0].length - 1)), later = [];
       for (const def of defs) if (!/^(constraint|primary key|unique|foreign key|check|exclude)\b/i.test(def)) later.push(column(t, def));
       for (const rules of later) rules();
-      for (const def of defs) if (/^(constraint|check)\b/i.test(def)) tableRule(t, def);
+      for (const def of defs) if (/^(constraint|check|primary key)\b/i.test(def)) tableRule(t, def);
     } else if ((m = /^drop table (?:if exists )?(.+)$/i.exec(st))) { for (const t of m[1].split(',')) { delete S[ident(t.trim().split(' ')[0])]; delete R[ident(t.trim().split(' ')[0])]; } }
     else if ((m = /^create (?:or replace )?(?:materialized )?view (?:if not exists )?([\w."]+)/i.exec(st))) views.add(ident(m[1]));
     else if ((m = /^drop (?:materialized )?view (?:if exists )?(.+)$/i.exec(st))) { for (const v of m[1].split(',')) views.delete(ident(v.trim().split(' ')[0])); }
@@ -226,3 +232,6 @@ export function allowedLists(tables = schemaFromMigrations()) {
   }
   return out;
 }
+
+// Run on its own it prints what fake_pgrst.mjs holds a suite to, which a sweep reads once for all of them (FAKE_PGRST_SCHEMA).
+if (import.meta.main) { const { tables, views } = readMigrations(); console.log(JSON.stringify({ tables, views: [...views] })); }

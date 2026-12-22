@@ -12,7 +12,7 @@
 // in.(…) / like / ilike / match / imatch / gte / lte / gt / lt / cs.{…} (array contains), not.<op>, or=(…) with quoted
 // values, and a jsonb path column (detail->>key); select is ignored (whole rows
 // come back); order (every key, in turn), offset and limit apply. POST honours on_conflict + Prefer resolution=ignore|merge-
-// duplicates, and the `unique` keys (with an optional row predicate, for a
+// duplicates (with no on_conflict, for the primary key alone, as PostgREST does), and the `unique` keys (with an optional row predicate, for a
 // partial unique index, or a key function, for an expression index) answer 409 like the database. PATCH and DELETE apply
 // to every matching row. Filters are read the way PostgREST reads them (checked on the real server, Nov 12
 // 2026, sales item 121): a part with no "=" (`&title.ilike.*x*`) is quietly IGNORED, so a search written that
@@ -23,30 +23,48 @@
 // a value in a `uuid` column that isn't one answers 400 22P02, one outside a `check` list 400 23514
 // naming <table>_<column>_check. `sameKeys: true` refuses a many-row insert whose rows don't all have
 // the same keys, 400 PGRST102 "All object keys must match", as PostgREST does for every table: sales
-// item 238's plan, with only its later parts carrying send_on_due, was refused that way live on Dec 7.
+// item 238's plan, with only its later parts carrying send_on_due, was refused that way live on Dec 7
+// (every table is held to this now, below, and says so aloud; sameKeys says nothing).
 // A request that names its columns (?columns=, as contacts_more.ts insertMany does) is taken whatever
 // keys its rows have, as PostgREST takes it.
-// Without it nothing is checked, as before.
-// Builder item 885: three switches hold every table to what the migrations say, read by schema_from_migrations.mjs:
-//   columns: true   a request that names a column its table doesn't have, or a table there isn't, is refused
-//   checks: true    a write of a value outside a column's list, check (kind in ('a', 'b')), is refused (400 23514)
-//   notNull: true   a write that leaves a NOT NULL column empty is refused (400 23502)
-// FAKE_PGRST_COLUMNS=all, FAKE_PGRST_CHECKS=all and FAKE_PGRST_NOT_NULL=all turn one on for every suite. Each refusal a
-// suite didn't ask for is said on a line of its own, with the line of the app that sent the request, since the app
-// often carries on as if nothing happened; every refusal is kept in db.refused.
+// Builder item 885: every suite is held to what the migrations say (schema_from_migrations.mjs):
+//   columns   a request that names a column its table doesn't have, or a table there isn't, is refused, and so is an
+//             insert whose rows don't all have the same keys
+//   checks    a write of a value outside a column's list, check (kind in ('a', 'b')), is refused
+//   notNull   a write that leaves a NOT NULL column empty is refused: with notNull: true, and for every suite in the
+//             nightly strict run (FAKE_PGRST_NOT_NULL=all)
+// strict_excused.json has the values the app still writes that the real lists don't have: the suite that drives one is
+// let write it, and only it, until it is put right (checks: true, or FAKE_PGRST_CHECKS=all for every suite, lets none).
+// The app often carries on when the database refuses it, so a refusal is said as a line that starts FAIL, which fails the
+// suite in the sweep (scripts/ci-pure-tests.sh), with the line of the app that sent the request. A part of a suite that
+// means to be refused sets db.refusedOnPurpose = true around it, and nothing is said; db.refused keeps every one.
+// (columns: true, in older suites, asked for what every suite has now.)
 // `exclude` (review Dec 13, 22 #1) holds an exclusion rule as `exclude using gist (…) where (…)` does:
 //   exclude: { presence_appointments: [{ where: (r) => …, clash: (a, b) => … }] }
 // an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 409 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
 import { readMigrations } from './schema_from_migrations.mjs';
+// The migrations are read once. A sweep reads them once for all its suites and names the file (scripts/ci-pure-tests.sh).
 let READ = null;
-const migrations = () => (READ ||= readMigrations());
+const migrations = () => {
+  if (READ) return READ;
+  const shared = Deno.env.get('FAKE_PGRST_SCHEMA');
+  if (!shared) return (READ = readMigrations());
+  const { tables, views } = JSON.parse(Deno.readTextFileSync(shared));
+  return (READ = { tables, views: new Set(views) });
+};
+export const EXCUSED = JSON.parse(Deno.readTextFileSync(new URL('./strict_excused.json', import.meta.url)));
+const SUITE = String(Deno.mainModule || '').split('/').pop();
+// A suite may mute the console while the app runs; a refusal is said all the same.
+const say = console.error.bind(console);
 
 export function installFakePostgrest(opts = {}) {
   const SERVICE = opts.service || 'svc-key';
   const strict = opts.strict || {};
   const UUIDV = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const TABLES = migrations().tables;
+  const loud = (no) => Object.defineProperty(no, 'loud', { value: true });   // to be said aloud; the answer itself doesn't show it
   // builder item 654: columns the database holds NOT NULL refuse a null as it does (23502). presence_appointments'
   // three are always held: the owner's Add a booking sent null for a blank email, phone or note, and only the live
   // database said no. strict[table].notNull adds others for a suite that wants them
@@ -54,30 +72,26 @@ export function installFakePostgrest(opts = {}) {
   // Builder item 681 (Dec 13): with opts.notNull === true, every table's NOT NULL columns, read from the
   // migrations (schema_from_migrations.mjs), refuse a null as the database does, and an insert that
   // leaves out one with no default is refused too: a route that writes `x || null` into one fails here
-  // as it does live. FAKE_PGRST_NOT_NULL=all turns it on for every suite, to see which suites' made-up
-  // rows still hold nulls a real row never would (the hand-over lists them); once those are fixed it
-  // becomes the default.
-  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? migrations().tables : {};
-  // Builder item 558: with opts.columns === true, a request that names a column its table doesn't have, as the migrations
-  // leave it, is refused as PostgREST refuses it (42703 for a read, PGRST204 for a write). A read of a made-up column came
-  // back empty here and failed every time on the live app. FAKE_PGRST_COLUMNS=all turns it on for every suite, and says
-  // each one it meets, since a read that is refused can fail quietly.
-  const COLUMNS = opts.columns === true || Deno.env.get('FAKE_PGRST_COLUMNS') === 'all' ? migrations().tables : null;
-  // Builder item 885: with opts.checks === true, a value outside the list its column is held to is refused as the database
-  // refuses it (23514, naming the rule). A project event of a kind the list never had was refused live every time, and
-  // passed here. A null passes a list, as it does there.
-  const CHECKS = opts.checks === true || Deno.env.get('FAKE_PGRST_CHECKS') === 'all' ? migrations().tables : {};
-  const by = (kind, no) => Object.defineProperty(no, 'by', { value: kind });   // which switch said no; JSON doesn't show it
+  // as it does live. FAKE_PGRST_NOT_NULL=all turns it on for every suite.
+  const SCHEMA = opts.notNull === true || Deno.env.get('FAKE_PGRST_NOT_NULL') === 'all' ? TABLES : {};
+  // Builder item 558: a request that names a column its table doesn't have, as the migrations leave it, is refused as
+  // PostgREST refuses it (42703 for a read, PGRST204 for a write). A read of a made-up column came back empty here and
+  // failed every time on the live app.
+  // Builder item 885: a value outside the list its column is held to is refused as the database refuses it (23514, naming
+  // the rule). A project event of a kind the list never had was refused live every time, and passed here. A null passes a
+  // list, as it does there.
+  const takes = opts.checks === true || Deno.env.get('FAKE_PGRST_CHECKS') === 'all' ? '' : EXCUSED[SUITE]?.takes;
   const offList = (table, rec) => {
-    const cols = CHECKS[table]; if (!cols) return null;
-    const off = [];
-    for (const [c, v] of Object.entries(rec)) for (const { name, allowed } of (v !== null && v !== undefined && cols[c]?.lists) || []) if (!allowed.some((a) => (typeof a === 'number' ? a === Number(v) : String(a) === String(v)))) off.push(name);
-    return off.length ? by('checks', { code: '23514', details: 'Failing row contains (…).', hint: null, message: `new row for relation "${table}" violates check constraint "${off.sort()[0]}"` }) : null;   // the first by name, as Postgres tries them
+    const cols = TABLES[table] || {}, off = [];
+    for (const [c, v] of Object.entries(rec)) for (const { name, allowed } of (v !== null && v !== undefined && cols[c]?.lists) || []) {
+      if (!allowed.some((a) => (typeof a === 'number' ? a === Number(v) : String(a) === String(v))) && `${table}.${c} = ${v}` !== takes) off.push(name);
+    }
+    return off.length ? loud({ code: '23514', details: 'Failing row contains (…).', hint: null, message: `new row for relation "${table}" violates check constraint "${off.sort()[0]}"` }) : null;   // the first by name, as Postgres tries them
   };
   const NOT_COLUMNS = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns', 'or', 'and', 'not.or', 'not.and']);
   const unknownColumn = (table, params, body, method) => {
-    if (!COLUMNS || table.startsWith('rpc/')) return null;
-    const cols = COLUMNS[table];
+    if (table.startsWith('rpc/')) return null;
+    const cols = TABLES[table];
     if (!cols) return migrations().views.has(table) ? null : { code: 'PGRST205', details: null, hint: null, message: `Could not find the table 'public.${table}' in the schema cache` };
     const bare = (x) => String(x).trim().replace(/^[a-z_][a-z0-9_]*:(?!:)/i, '').replace(/::.*$/, '').replace(/->.*$/, '').trim();
     const top = (t) => { const out = []; let d = 0, cur = ''; for (const ch of String(t || '')) { if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.filter((x) => x.trim() && !x.includes('(')); };
@@ -96,13 +110,13 @@ export function installFakePostgrest(opts = {}) {
     return null;
   };
   const refusal = (table, rec, isInsert = false) => {
-    const cols = SCHEMA[table] || {}, asked = [...(NOT_NULL[table] || []), ...((strict[table] || {}).notNull || [])];
+    const cols = SCHEMA[table] || {}, asked = (strict[table] || {}).notNull || [];
     const empty = (c) => ({ code: '23502', details: null, hint: null, message: `null value in column "${c}" of relation "${table}" violates not-null constraint` });
-    for (const c of [...asked, ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
-      if (c in rec && rec[c] === null) return asked.includes(c) ? empty(c) : by('notNull', empty(c));
+    for (const c of [...(NOT_NULL[table] || []), ...asked, ...Object.keys(cols).filter((k) => cols[k].notNull)]) {
+      if (c in rec && rec[c] === null) return asked.includes(c) ? empty(c) : loud(empty(c));
     }
     if (isInsert) for (const [c, r] of Object.entries(cols)) {
-      if (r.notNull && !r.hasDefault && !(c in rec)) return by('notNull', empty(c));
+      if (r.notNull && !r.hasDefault && !(c in rec)) return loud(empty(c));
     }
     const off = offList(table, rec); if (off) return off;
     const s = strict[table]; if (!s) return null;
@@ -119,7 +133,7 @@ export function installFakePostgrest(opts = {}) {
   Deno.env.set('SERVICE_ROLE_KEY', SERVICE);
   Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
   const users = opts.users || {}, ownSite = opts.ownSite || {}, unique = opts.unique || {}, exclude = opts.exclude || {}, maxRows = Number(opts.maxRows) || 0;
-  const db = { tables: {}, log: [], refused: [], fail: new Set(), failMethod: new Map() };
+  const db = { tables: {}, log: [], refused: [], refusedOnPurpose: false, fail: new Set(), failMethod: new Map() };
   // a clock that always moves: every write gets a later updated_at, like a touch trigger
   let clock = Date.parse('2026-11-08T12:00:00Z');
   const tick = () => new Date(clock += 1000).toISOString();
@@ -130,10 +144,10 @@ export function installFakePostgrest(opts = {}) {
     const keep = Error.stackTraceLimit; Error.stackTraceLimit = 40; const stack = new Error().stack || ''; Error.stackTraceLimit = keep;
     return [...stack.matchAll(/\/(?:supabase\/functions\/|(tests\/presence\/))([^\s:)]+):(\d+):\d+/g)].map((m) => `${m[1] || ''}${m[2]}:${m[3]}`).filter((x) => !/^tests\/presence\/fake_pgrst|\/lib\/(db|clients)\.ts:/.test(x)).slice(0, 4).join(' < ') || 'a line not in the stack';
   };
-  // a request refused: kept in db.refused, and said on a line of its own when it was a switch the suite didn't turn on itself
+  // a request refused: kept in db.refused, and said as a failure unless the suite means it
   const refuse = (no, method, u, status = 400) => {
     const from = sender(); db.refused.push({ method, table: u.pathname.slice('/rest/v1/'.length), code: no.code, message: no.message, from });
-    if (no.by && opts[no.by] !== true) console.error(`REFUSED  ${no.message} (${method} ${decodeURIComponent(u.pathname + u.search).slice(9, 200)}) from ${from}`);
+    if (no.loud && !db.refusedOnPurpose) say(`FAIL  the real database refuses this: ${no.message} (${method} ${decodeURIComponent(u.pathname + u.search).slice(9, 200)}) from ${from}`);
     return reply(no, status);
   };
   const unq = (v) => { v = String(v); return v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v; };
@@ -225,7 +239,7 @@ export function installFakePostgrest(opts = {}) {
     const unparsable = params.find(([k, v]) => !META.has(k) && !['columns', 'or', 'and', 'not.or', 'not.and'].includes(k) && !OPS.test(v));
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
     const made = unknownColumn(table, params, body, method);
-    if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(by('columns', made), method, u, made.code === 'PGRST205' ? 404 : 400); }
+    if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(loud(made), method, u, made.code === 'PGRST205' ? 404 : 400); }
     if (token !== SERVICE) {
       if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? (db.tables.presence_sites || []).filter((s) => s.id === ownSite[token]) : []);
       return reply([]);
@@ -247,9 +261,9 @@ export function installFakePostgrest(opts = {}) {
       // one statement, like the database: a many-row insert with one clash writes none of them
       // (sales item 122 sends a hundred people a request and falls back to one by one)
       const pending = [];
-      if (strict[table]?.sameKeys && !u.searchParams.has('columns') && Array.isArray(body) && body.length > 1) {
-        const keysOf = (r) => Object.keys(r || {}).sort().join(',');
-        if (body.some((r) => keysOf(r) !== keysOf(body[0]))) return reply({ code: 'PGRST102', details: null, hint: null, message: 'All object keys must match' }, 400);
+      if (!u.searchParams.has('columns') && Array.isArray(body) && body.length > 1) {
+        const keysOf = (r) => Object.keys(r || {}).sort().join(','), uneven = { code: 'PGRST102', details: null, hint: null, message: 'All object keys must match' };
+        if (body.some((r) => keysOf(r) !== keysOf(body[0]))) return refuse(strict[table]?.sameKeys ? uneven : loud(uneven), method, u);
       }
       for (const rec0 of (Array.isArray(body) ? body : [body])) {
         const no = refusal(table, rec0 || {}, true);
@@ -258,9 +272,11 @@ export function installFakePostgrest(opts = {}) {
         const rec = { id: rec0.id || crypto.randomUUID(), created_at: now, updated_at: now, deleted_at: null, ...rec0 };
         const pool = [...rows, ...pending];
         const clash = conflictCols.length ? pool.find((r) => conflictCols.every((k) => String(r[k]) === String(rec[k]))) : clashOf(table, pool, rec);
+        // builder item 885: with no on_conflict, PostgREST forgives a clash on the primary key alone; one on any other rule is a 409
+        const cols = TABLES[table] || {}, forgiven = conflictCols.length || Object.keys(cols).filter((c) => cols[c].key).every((c) => String(clash?.[c]) === String(rec[c]));
         if (clash) {
-          if (prefer.includes('ignore-duplicates')) continue;
-          if (prefer.includes('merge-duplicates') && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
+          if (prefer.includes('ignore-duplicates') && forgiven) continue;
+          if (prefer.includes('merge-duplicates') && forgiven && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
           return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
         }
         if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 400);

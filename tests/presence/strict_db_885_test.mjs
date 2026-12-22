@@ -5,13 +5,13 @@
 // and an export filtered on a column its table doesn't have, so the file could never arrive. This holds
 //   · the reader (schema_from_migrations.mjs): each list a column is held to, followed through the
 //     migrations by the rule's own name, so the last one wins, on made-up SQL and on real tables;
-//   · the stand-in (fake_pgrst.mjs): a value off the list, a column or a table that isn't there, each
-//     answered as PostgREST answers it.
+//   · the stand-in (fake_pgrst.mjs): a value off the list, a column or a table that isn't there, rows that
+//     don't match, each answered as PostgREST answers it, and said aloud, so a suite can't pass over one;
+//   · what is still excused (strict_excused.json): the three values named at the end, and no others.
 // The reader was held against a real Postgres when it was written (Dec 21 2026: every migration but the
-// fenced three, run on PGlite): 193 tables, 2,517 columns and 198 lists, name by name, no difference.
-// The made-up SQL below was put to it too.
+// fenced three, run on PGlite): 193 tables, their primary keys, 2,517 columns and 198 lists, name by
+// name, no difference. The made-up SQL below was put to it too.
 import { allowedLists, listOf, readMigrations, schemaFromSql } from './schema_from_migrations.mjs';
-import { installFakePostgrest } from './fake_pgrst.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } else { fail++; console.log('FAIL ', n, note); } };
@@ -37,6 +37,8 @@ const start = `create table public.jobs (
 const made = read(start);
 is('a list in create table, in the column’s own line and in a rule of its own, quotes and comments and all', lists(made), { 'jobs.kind': ['a;b', 'c)--d', "e'f"], 'jobs.size': [1, 2], 'jobs.state': ['on', 'off'] });
 is('…the columns beside them as before', [made.tables.jobs.kind.notNull, made.tables.jobs.kind.hasDefault, made.tables.jobs.size.notNull, made.tables.jobs.note.hasDefault], [true, true, false, false]);
+const keyOf = (r, t) => Object.keys(r.tables[t]).filter((c) => r.tables[t][c].key);
+is('…the primary key, in a column’s own line, in a rule of its own, and made again', [keyOf(made, 'jobs'), keyOf(read('create table t (a int, b int, primary key (a, b));'), 't'), keyOf(read('create table t (a int primary key, b int);', 'alter table t drop constraint t_pkey; alter table t add constraint t_pkey primary key (b);'), 't')], [['id'], ['a', 'b'], ['b']]);
 is('…each rule under the name Postgres gives it', Object.keys(made.rules.jobs), ['jobs_kind_check', 'jobs_size_check', 'jobs_note_check', 'jobs_state_ok', 'jobs_check']);
 is('a list on add column, and none when the column is already there', lists(read(start, `alter table public.jobs add column if not exists via text not null default '' check (via in ('', 'web')), add column if not exists size int check (size in (9));`)), { ...lists(made), 'jobs.via': ['', 'web'] });
 is('dropped and added again, the last one wins', lists(read(start, `alter table jobs drop constraint if exists jobs_kind_check; alter table jobs add constraint jobs_kind_check check (kind in ('a;b', 'new')) not valid;`, `alter table jobs drop constraint jobs_state_ok, add constraint jobs_state_ok check (state in ('on'));`)), { 'jobs.kind': ['a;b', 'new'], 'jobs.size': [1, 2], 'jobs.state': ['on'] });
@@ -80,17 +82,26 @@ is('a plan’s states, widened in a do block (0082)', L['presence_entitlements.s
 is('a website enquiry’s states, widened in two (0085, 0129)', L['presence_form_submissions.status'], ['new', 'read', 'replied', 'archived', 'not_a_fit', 'converted']);
 is('a map scan’s sizes, as numbers', L['presence_rank_grid_scans.size'], [5, 7]);
 
-// ── The stand-in ──
-const SITE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const said = []; const err = console.error; console.error = (...a) => said.push(a.join(' '));
-const ask = async (path, method = 'GET', body) => { const r = await fetch(`https://db.test/rest/v1/${path}`, { method, headers: { Authorization: 'Bearer svc-key', Prefer: 'return=representation' }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
-const env = (on) => { for (const k of ['COLUMNS', 'CHECKS', 'NOT_NULL']) { if (on) Deno.env.set(`FAKE_PGRST_${k}`, 'all'); else Deno.env.delete(`FAKE_PGRST_${k}`); } };
-const before = Object.fromEntries(['COLUMNS', 'CHECKS', 'NOT_NULL'].map((k) => [k, Deno.env.get(`FAKE_PGRST_${k}`)])); env(false);
+is('a primary key made again (0331), and one that isn’t an id', [keyOf(R, 'suppressed_emails'), keyOf(R, 'stripe_webhook_events')], [['email', 'scope'], ['event_id']]);
+const shared = Deno.env.get('FAKE_PGRST_SCHEMA');
+if (shared) is('what the sweep read once for all its suites is what the migrations say', JSON.parse(Deno.readTextFileSync(shared)), JSON.parse(JSON.stringify({ tables: R.tables, views: [...R.views] })));
 
-let db = installFakePostgrest({ checks: true });
+// ── The stand-in ──
+// What it says aloud is caught here; then the console is muted, as a suite may mute it while the app runs.
+const said = [], err = console.error; console.error = (...a) => said.push(a.join(' '));
+const { installFakePostgrest, EXCUSED } = await import('./fake_pgrst.mjs');
+console.error = () => {};
+const SITE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', EVENT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const ask = async (path, method = 'GET', body, prefer = 'return=representation') => { const r = await fetch(`https://db.test/rest/v1/${path}`, { method, headers: { Authorization: 'Bearer svc-key', Prefer: prefer }, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
+const SWITCHES = ['FAKE_PGRST_CHECKS', 'FAKE_PGRST_NOT_NULL'], before = SWITCHES.map((k) => Deno.env.get(k));
+const env = (v) => { for (const k of SWITCHES) { if (v) Deno.env.set(k, v); else Deno.env.delete(k); } };
+env('');   // the sweep this runs in may have them on
+
+let db = installFakePostgrest();
 let r = await ask('presence_project_events', 'POST', { site_id: SITE, kind: 'made_up_kind' });
-is('a kind the list never had is refused, as PostgREST says it', [r.status, r.body?.code, r.body?.message], [400, '23514', 'new row for relation "presence_project_events" violates check constraint "presence_project_events_kind_check"']);
+is('a kind the list never had is refused, as PostgREST says it, in a suite that asked for nothing', [r.status, r.body?.code, r.body?.message], [400, '23514', 'new row for relation "presence_project_events" violates check constraint "presence_project_events_kind_check"']);
 is('…and nothing is written', db.tables.presence_project_events, []);
+ok('…and it is said aloud, muted or not, as a failure, with the rule and the line that sent it', said.length === 1 && /^FAIL  the real database refuses this: .*presence_project_events_kind_check.* \(POST presence_project_events\) from .*strict_db_885_test\.mjs:\d+/.test(said[0]), said.join(' | '));
 r = await ask('presence_project_events', 'POST', [{ site_id: SITE, kind: 'note' }, { site_id: SITE, kind: 'made_up_kind' }]);
 is('one row off the list refuses them all', [r.status, db.tables.presence_project_events.length], [400, 0]);
 r = await ask('presence_project_events', 'POST', { site_id: SITE, kind: 'note' });
@@ -104,23 +115,47 @@ is('a number passes as a number or as its words', [r.status, (await ask('presenc
 r = await ask('presence_invoices', 'POST', { site_id: SITE, purpose: 'gift', status: 'open', dispute_status: 'maybe' });
 ok('two off their lists: the rule first by name answers', /"presence_invoices_dispute_status_check"/.test(r.body?.message || ''), JSON.stringify(r.body));
 is('each refusal is kept, with what sent it', [db.refused.length, db.refused[0].method, db.refused[0].table, db.refused[0].code, /strict_db_885_test\.mjs:\d+/.test(db.refused[0].from)], [5, 'POST', 'presence_project_events', '23514', true]);
-is('a switch the suite turned on itself says nothing aloud', said.length, 0);
 
-db = installFakePostgrest({ columns: true });
-r = await ask(`presence_sites?or=(status.eq.live,and(status.eq.draft,made_up.eq.1))`);
+said.length = 0; db = installFakePostgrest(); db.refusedOnPurpose = true;
+r = await ask('presence_sites?or=(status.eq.live,and(status.eq.draft,made_up.eq.1))');
 is('a made-up column inside or=(…) is refused as one in a filter is', [r.status, r.body?.code, r.body?.message], [400, '42703', 'column presence_sites.made_up does not exist']);
 r = await ask('presence_made_up?select=id');
 is('a table there isn’t is refused', [r.status, r.body?.code], [404, 'PGRST205']);
 is('…a view and a database function are not', [(await ask('v_partnership_overview?select=*')).status, (await ask('rpc/presence_made_up', 'POST', {})).status], [200, 201]);
+const uneven = [{ site_id: SITE, kind: 'note' }, { site_id: SITE, kind: 'note', actor: 'Ana' }];
+r = await ask('presence_project_events', 'POST', uneven);
+is('rows that don’t all have the same keys are refused, unless the request names its columns', [r.status, r.body?.code, (await ask('presence_project_events?columns=site_id,kind,actor', 'POST', uneven)).status], [400, 'PGRST102', 201]);
+is('a part that means to be refused says nothing aloud, and each is kept', [said.length, db.refused.map((x) => x.code)], [0, ['42703', 'PGRST205', 'PGRST102']]);
 
-db = installFakePostgrest();
-r = await ask('presence_project_events?made_up=eq.1');
-is('with nothing asked for, nothing is checked', [r.status, (await ask('presence_project_events', 'POST', { site_id: null, kind: 'made_up_kind' })).status, said.length], [200, 201, 0]);
-env(true); db = installFakePostgrest(); env(false);
-is('FAKE_PGRST_…=all turns each on for a suite that didn’t ask', [(await ask('presence_project_events?made_up=eq.1')).body?.code, (await ask('presence_project_events', 'POST', { site_id: SITE, project_id: SITE, kind: 'made_up_kind' })).body?.code, (await ask('presence_project_events', 'POST', { site_id: null, project_id: SITE, kind: 'note' })).body?.code], ['42703', '23514', '23502']);
-ok('…and says each refusal aloud, with the rule and what sent it', said.length === 3 && said.every((s) => /^REFUSED  .* from .*strict_db_885_test\.mjs:\d+/.test(s)) && /presence_project_events_kind_check/.test(said[1]), said.join(' | '));
-for (const [k, v] of Object.entries(before)) if (v !== undefined) Deno.env.set(`FAKE_PGRST_${k}`, v);
-console.error = err;
+// Two rows of one update for one address: its rule is on lower(email), which on_conflict can't name (0098).
+db = installFakePostgrest({ unique: { presence_broadcast_sends: [{ key: (x) => `${x.broadcast_id}|${String(x.email).toLowerCase()}` }] } });
+const sent = { broadcast_id: EVENT, site_id: SITE, email: 'ana@example.com' }, QUIET = 'resolution=ignore-duplicates,return=representation';
+await ask('presence_broadcast_sends', 'POST', { id: SITE, ...sent });
+is('“ignore duplicates” with no on_conflict covers the primary key alone: any other rule answers 409', [(await ask('presence_broadcast_sends', 'POST', { id: SITE, ...sent }, QUIET)).status, (await ask('presence_broadcast_sends', 'POST', sent, QUIET)).status, (await ask('presence_broadcast_sends?on_conflict=broadcast_id,email', 'POST', sent, QUIET)).status, db.tables.presence_broadcast_sends.length], [201, 409, 201, 1]);
+
+const noSite = { site_id: null, project_id: SITE, kind: 'note' };
+installFakePostgrest(); r = await ask('presence_project_events', 'POST', noSite);
+installFakePostgrest({ notNull: true }); const held = await ask('presence_project_events', 'POST', noSite);
+env('all'); installFakePostgrest(); const all = await ask('presence_project_events', 'POST', noSite); env('');
+is('a NOT NULL column left empty is refused when the suite asks, or FAKE_PGRST_NOT_NULL=all does', [r.status, held.body?.code, all.body?.code], [201, '23502', '23502']);
+
+// ── What is still excused ──
+const codes = async (opts) => { installFakePostgrest(opts); const out = []; for (const kind of ['made_up_kind', 'another']) out.push((await ask('presence_project_events', 'POST', { site_id: SITE, kind })).status); return out; };
+EXCUSED['strict_db_885_test.mjs'] = { takes: 'presence_project_events.kind = made_up_kind' };
+const excused = [await codes(), await codes({ checks: true })]; env('all'); excused.push(await codes()); env('');
+delete EXCUSED['strict_db_885_test.mjs'];
+is('an excused suite may write its one value and no other, and not with checks: true or FAKE_PGRST_CHECKS=all', excused, [[201, 400], [400, 400], [400, 400]]);
+console.error = err; SWITCHES.forEach((k, i) => { if (before[i] !== undefined) Deno.env.set(k, before[i]); });
+
+const MAY = ['broadcast_resume_738_test.mjs', 'projects_b810_test.mjs', 'sales_reminders_222_test.mjs'];   // Dec 21 2026: a name goes when its line does, and none is added
+const { about: _, ...left } = EXCUSED, wrong = [];
+for (const [name, { takes, why }] of Object.entries(left)) {
+  const [, column, value] = /^(\w+\.\w+) = (\S+)$/.exec(takes) || [];
+  if (!MAY.includes(name)) wrong.push(`${name} isn't one of the ${MAY.length} there were: fix the app, the database's list or the suite's row instead`);
+  else if (!L[column] || !String(why || '').trim()) wrong.push(`${name} has to say the column and value it takes, and why`);
+  else if (L[column].includes(value)) console.log(`NOTE  ${column} takes ${value} now: ${name}'s line in strict_excused.json does nothing and can go`);
+}
+ok(`${Object.keys(left).length} suites still write one value the real database refuses, and only fewer from here`, wrong.length === 0, wrong.join(' | '));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);
