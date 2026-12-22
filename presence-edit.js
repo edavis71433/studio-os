@@ -1210,12 +1210,22 @@ let OWN_FONTS_OPEN = false;
 let FONT_LIB_OPEN = false;   // stays open across the card's remount after a pick
 async function mountDesignCard(fresh = true) {
   const host = $("designHost") || $("view-business"); if (!host || $("designCard")) return;
-  if (fresh) {   // a remount right after this page's own save already holds the tokens
+  if (fresh || !DESIGN_DEV) {   // a remount right after this page's own save already holds the tokens
     try {
       const r = await api("GET", "/dev/customization"); DESIGN_DEV = r.data || null; DESIGN_TOKENS = (r.data && r.data.theme_tokens) || {}; DESIGN_FONTS = (r.data && r.data.font_library) || [];
       STYLE_LOOKS = (r.data && Array.isArray(r.data.looks)) ? r.data.looks : []; LOOK_CLEAR = (r.data && r.data.look_clear) || {};
     }
-    catch (_) { return; } // not an owner/developer on this site → no card
+    catch (e) {
+      if (e && e.status === 403) return;   // not an owner/developer on this site → no card
+      // Builder item 937: a look that couldn't be read is never drawn as one with nothing set: a pick there
+      // would save over the site's own colours and fonts. It says so, and the rest of the editor is there.
+      DESIGN_DEV = null;
+      const no = el("div", "field"), again = el("button", "dc-actbtn", "Try again");
+      no.id = "designCard"; no.style.marginTop = "18px"; again.type = "button";
+      again.addEventListener("click", designCardRedraw);
+      no.append(el("p", "hint", "Your site’s look couldn’t load just now. Nothing has changed."), again);
+      return designCardIn(host, no);
+    }
   }
  
   await mountBrandKitCard();   // FD-T9: brand kit is the source of truth, above the granular controls
@@ -1305,6 +1315,9 @@ async function mountDesignCard(fresh = true) {
   if (DESIGN_TOKENS && Object.keys(DESIGN_TOKENS).length && !PALETTES.some((p) => p.accent && String(DESIGN_TOKENS.accent || "").toLowerCase() === p.accent) && DESIGN_TOKENS.accent) {
     card.appendChild(el("div", "hint", "A developer set custom colours. Picking a palette replaces them.")).dataset.stab = "colours";
   }
+  designCardIn(host, card);
+}
+function designCardIn(host, card) {   // the colours and fonts card, then the cards after it
   host.appendChild(card);
   mountSectionsCard();
   mountBlocksCard();
@@ -1350,7 +1363,7 @@ async function mountDevCssCard() {
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const r = await api("PUT", "/dev/customization", { theme_tokens: DESIGN_TOKENS, custom_css: ta.value });
+      const r = await api("PUT", "/dev/customization", { custom_css: ta.value });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
       const saved = (r.data && r.data.saved && r.data.saved.custom_css) || "";
       ta.value = saved;   // reflect exactly what was stored (post-sanitize)
       const adjusted = r.data && r.data.sanitized && r.data.sanitized.css;
