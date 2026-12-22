@@ -5119,7 +5119,7 @@ async function loadAssetHealth() {
   const bits = [];
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
-  if (count("oversized")) bits.push(count("oversized") + " large enough to slow a page");
+  if (count("oversized")) bits.push(count("oversized") + (count("oversized") === 1 ? " large file that takes" : " large files that take") + " a while to open");
   if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
   const attn = bits.length > 0;
   host.hidden = false;

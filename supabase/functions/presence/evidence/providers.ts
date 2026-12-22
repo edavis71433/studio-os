@@ -7,6 +7,8 @@
 import type { ObservationInput } from './collect.ts';
 import type { EvidenceItem } from './contract.ts';
 import { makeEmit } from './contract.ts';
+import { HEAVY_KB } from './photos.ts';
+import { isImageMime } from '../lib/media.ts';
 import { OPTIMIZATION_PROVIDERS } from '../optimization/providers.ts';
 import { connectedProvider } from '../connected/evidence.ts';
 import { PACK_PROVIDERS } from '../industry/compose.ts';
@@ -116,10 +118,14 @@ export const PROVIDERS: Provider[] = [
   } },
 
   { name: 'performance', provide(i, emit) {
-    const LIMIT_KB = 600, PAGE_KB = 150;
+    const PAGE_KB = 150;
+    // builder item 912: a photo is weighed as a visitor gets it, never as it was uploaded, and only one a page shows. Its
+    // place is its page and its own words, after its id (which tells two apart, and lib/health_memory.ts leaves out)
+    const shown = new Map((i.photosShown || []).map((p) => [p.id, p]));
     for (const m of i.mediaRows) {
-      const kb = Math.round((m.bytes ?? 0) / 1024);
-      if (kb > LIMIT_KB) emit('performance.image_oversized', 'media', m.id, { id: m.id, alt: m.alt_text, kb, limit: LIMIT_KB });
+      const on = shown.get(m.id); if (!on) continue;
+      const alt = (m.alt_text || '').trim(), kb = on.sent_kb ?? 0;
+      if (kb > HEAVY_KB) emit('performance.image_oversized', 'live', `${m.id}:${on.page}${alt ? ` “${alt}”` : ''}`, { id: m.id, alt, kb, limit: HEAVY_KB, page: on.page });
       if (m.width == null || m.height == null) emit('performance.image_dimensions_missing', 'media', m.id, { id: m.id, alt: m.alt_text });
     }
     for (const p of i.pages) {
@@ -221,7 +227,7 @@ export const PROVIDERS: Provider[] = [
       if (alt && alt.length < 8) emit('media.alt_short', 'media', m.id, { id: m.id, alt, length: alt.length, floor: 8 });
     }
     const used = new Set(i.usedMediaIds);
-    const unused = i.mediaRows.filter((m) => !used.has(m.id)).length;
+    const unused = i.mediaRows.filter((m) => isImageMime(m.mime) && !used.has(m.id)).length;   // builder item 912: a PDF is no photograph
     if (unused > 0) emit('media.unused', 'media', '', { count: unused });
     const noPhoto = (i.draft.offerings || []).filter((o) => o.is_visible !== false && !o.media).length;
     if (noPhoto > 0) emit('media.offering_photo_missing', 'draft', '', { count: noPhoto });

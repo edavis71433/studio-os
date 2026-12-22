@@ -487,7 +487,8 @@ export function assetHealth(assets: Asset[], referencedIds: Iterable<string>): H
     const alt = (a.alt_text || '').trim();
     if (alt.length < 3) findings.push({ kind: 'missing_alt', asset_id: a.id, detail: 'No description — needed for accessibility and search.' });
     if (!used.has(a.id) && a.asset_status !== 'archived') findings.push({ kind: 'unused', asset_id: a.id, detail: 'Not used on the site yet.' });
-    if ((a.bytes || 0) > 3_000_000) findings.push({ kind: 'oversized', asset_id: a.id, detail: 'Large file — could slow the page; a smaller version would help.' });
+    // builder item 912: a photo goes out as small copies, however big it was uploaded; a document goes out as it is
+    if ((a.bytes || 0) > 3_000_000 && used.has(a.id) && fileKind(a.mime) !== 'image') findings.push({ kind: 'oversized', asset_id: a.id, detail: 'Large file. It takes a while to open, so a smaller one would help.' });
     if (dupIds.has(a.id)) findings.push({ kind: 'duplicate', asset_id: a.id, detail: 'Looks like a duplicate of another asset.' });
     if (used.has(a.id) && a.asset_status === 'pending') findings.push({ kind: 'used_unapproved', asset_id: a.id, detail: 'In use but still awaiting approval.' });
   }

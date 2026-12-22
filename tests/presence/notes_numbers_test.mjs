@@ -72,7 +72,7 @@ const tpl = (key) => TEMPLATES.find((t) => t.key === key);
 }
 {
   const m = one(rec('media_quality', [ev('performance.image_oversized', 'm1', { kb: 900 }), ev('performance.image_oversized', 'm2', { kb: 700 }), ev('media.offering_photo_missing', '', { count: 5 })]));
-  ok('heavy photos: how many, and the items without one', m.headline === '2 photos are slowing your pages down.' && /And 5 items have no picture yet\./.test(m.summary), `${m.headline} ${m.summary}`);
+  ok('heavy photos: how many, and the items without one', m.headline === '2 photos on your site are heavy to load.' && /And 5 items have no picture yet\./.test(m.summary), `${m.headline} ${m.summary}`);
   const b = one(rec('media_quality', [ev('media.offering_photo_missing', '', { count: 1 })]));
   ok('items without a picture, alone', b.headline === '1 item has no picture yet.', b.headline);
   const odd = one(rec('media_quality', [ev('media.unused', '', { count: 3 })]));

@@ -152,13 +152,14 @@ export const TEMPLATES: MomentTemplate[] = [
 
   { recRule: 'rec_media_quality', key: 'photographs', type: 'opportunity', tone: 'encouraging', mergeable: true, bundleWord: 'photographs', ttlDays: 21,
     headline: 'Your photographs could do more.',
-    summary: 'A couple are heavy enough to slow the page down, and some menu items have no picture at all. Both are quick to put right.',
+    summary: 'An item may have no picture yet, or a photo may be heavy to load on a phone. Both are quick to put right.',
     counted: (ev) => {
       const heavy = ofType(ev, 'performance.image_oversized').length;
       const bare = num(ofType(ev, 'media.offering_photo_missing')[0]?.facts.count);
-      const smaller = 'Upload a smaller copy of each in Files. A phone photo is plenty, and your pages load faster for everyone.';
-      if (heavy) return { headline: `${heavy} ${plural(heavy, 'photo is', 'photos are')} slowing your pages down.`,
-        summary: bare ? `${smaller} And ${bare} ${plural(bare, 'item has', 'items have')} no picture yet.` : smaller,
+      // builder item 912: heavy as a visitor gets it. A smaller upload wouldn't help, since every photo goes out resized
+      const lighter = plural(heavy, 'In the website editor, crop it shorter or choose another one, and its page opens faster on a phone.', 'In the website editor, crop each one shorter or choose another, and their pages open faster on a phone.');
+      if (heavy) return { headline: `${heavy} ${plural(heavy, 'photo on your site is', 'photos on your site are')} heavy to load.`,
+        summary: bare ? `${lighter} And ${bare} ${plural(bare, 'item has', 'items have')} no picture yet.` : lighter,
         bundleWord: `${heavy} heavy ${plural(heavy, 'photo', 'photos')}` };
       if (bare) return { headline: `${bare} ${plural(bare, 'item has', 'items have')} no picture yet.`,
         summary: 'A photo beside an item helps it sell itself. Add one from that item’s line in your list.',
