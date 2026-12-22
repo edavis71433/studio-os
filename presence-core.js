@@ -859,7 +859,8 @@ function go(view, early) {
   if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
-  try { history.replaceState(null, "", "#" + view); } catch (_) {}
+  const mirror = () => { try { history.replaceState(null, "", "#" + view); } catch (_) {} };
+  if (window.ddsSteps) ddsSteps.after(mirror); else mirror();   // builder item 920: from Preview, once its steps of Back are gone
 }
 // PT-2C: one-time contextual education per surface (reuses the shell hint system).
 const VIEW_HINTS = {
@@ -7551,11 +7552,19 @@ function frameWriter(frame) {
   const w = { count: 0, doc: "", redos: 0 };
   const sb = frame.getAttribute("sandbox"), sealed = sb !== null && !/\ballow-same-origin\b/.test(sb);
   const stamp = (n) => (sealed ? `<script>parent.postMessage({ ddsProof: ${n} }, "*")<\/script>` : `<!--dds-proof ${n}-->`);
-  w.write = (doc) => { w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; frame.srcdoc = w.doc; };
+  // Builder item 920: a page written to a sealed frame is a page of another site to the browser, so each one added a
+  // step of Back that led nowhere. Taken out and put back, the frame starts afresh with it and adds none.
+  const put = () => {
+    if (!sealed) { frame.srcdoc = w.doc; return; }
+    const home = frame.parentNode, next = frame.nextSibling, focused = document.activeElement === frame;
+    frame.remove(); frame.srcdoc = w.doc; home.insertBefore(frame, next);
+    if (focused) frame.focus();   // a link pressed in the page: the keyboard stays in it
+  };
+  w.write = (doc) => { if (!doc && !w.doc) return; w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; put(); };
   const shows = (shown) => {
     if (!w.doc) return;
     if (shown === w.count) w.redos = 0;
-    else if (shown && shown < w.count && w.redos++ < 2) frame.srcdoc = w.doc;
+    else if (shown && shown < w.count && w.redos++ < 2) put();
   };
   if (sealed) window.addEventListener("message", (e) => { if (e.source === frame.contentWindow && e.data && Number.isInteger(e.data.ddsProof)) shows(e.data.ddsProof); });
   else frame.addEventListener("load", () => {
@@ -7596,7 +7605,16 @@ function frameWall(html) {
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
-function pvWrite(doc) { PV_FRAME.write(doc); }
+// Every page Preview shows, and its closing (""), is written here, so its steps of Back are kept here (builder item
+// 920, back-steps.js): Back turns to the page before, and from the first page it closes Preview.
+let PV_STEPS = null;
+function pvWrite(doc) {
+  if (doc && window.ddsSteps) {
+    PV_STEPS = PV_STEPS || ddsSteps((page) => { PV.page = page; syncStageChrome(); loadPreview(); }, closePreview);
+    PV_STEPS.to(PV.page);
+  } else if (PV_STEPS) { PV_STEPS.end(); PV_STEPS = null; }
+  PV_FRAME.write(doc);
+}
 async function loadPreview() {
   const seq = ++PV_SEQ;
   pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);

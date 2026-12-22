@@ -946,6 +946,7 @@
 
 <script src="/fresh-code.js?v=191"></script>
 <script src="/backup-codes.js?v=694"></script>
+<script src="/back-steps.js?v=920"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // The simplified Client Portal (A7.2). Consumes ONLY /portal/context + /portal/feed
@@ -4222,10 +4223,12 @@ function openDraftFull(a,from){
   ov.setAttribute('aria-label',(a.title||'Your website draft')+', full screen');
   ov.hidden=false;document.documentElement.style.overflow='hidden';
   let watch=0;   // WebKit runs no outside click handler in a scripts-off frame: a page link shows up as the frame's own address instead
-  const close=()=>{clearInterval(watch);ov.hidden=true;ov.innerHTML='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(opener&&opener.focus&&document.contains(opener))opener.focus();};
+  const close=()=>{steps.end();clearInterval(watch);ov.hidden=true;ov.innerHTML='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(opener&&opener.focus&&document.contains(opener))opener.focus();};
   const onKey=(e)=>{if(e.key==='Escape'){e.preventDefault();close();}};
   document.addEventListener('keydown',onKey);
   let seq=0;   // a slow page read must never draw over a page picked after it
+  // builder item 920: Back left the portal. It turns to the page before, and from the first one closes the full screen
+  const steps=window.ddsSteps?ddsSteps((slug)=>paint(slug),close):{to(){},end(){}};
   const go=(slug)=>{if(DRAFT.pages.some(x=>x.slug===slug))paint(slug);};
   const paint=async(slug)=>{
     const my=++seq;clearInterval(watch);
@@ -4235,6 +4238,7 @@ function openDraftFull(a,from){
     $('dfullclose').addEventListener('click',close);
     ov.querySelectorAll('[data-fpage]').forEach(b=>b.addEventListener('click',()=>paint(b.getAttribute('data-fpage'))));
     $('dfullclose').focus();
+    steps.to(slug);
     const d=await draftPage(a.id,slug);
     const f=ov.querySelector('iframe');if(!f||ov.hidden||my!==seq)return;
     if(!d){f.srcdoc='<p style="font:15px system-ui;padding:24px;color:#6b6478">This page couldn’t be drawn just now.</p>';return;}
