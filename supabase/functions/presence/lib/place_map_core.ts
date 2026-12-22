@@ -1,5 +1,7 @@
 // Builder item 749: the map's small pure parts, for the draft read and the drawing (loaded at every
 // start; the drawing itself, map_picture.ts and place_map.ts, loads only when a map is drawn).
+import { companionKind } from './page_access.ts';
+import type { MediaRef, SnapshotContent } from './render_types.ts';
 
 /** The credit OpenStreetMap's licence asks for under a map made from its data. */
 export const MAP_CREDIT_HTML = 'Map © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap</a> contributors';
@@ -27,4 +29,13 @@ export function placeMapFor(note: unknown, loc: PlaceMapLoc): { media_id: string
   const address = placeMapAddress(loc);
   if (!n || !n.media_id || !address || mapKey(n.address) !== mapKey(address)) return null;
   return { media_id: String(n.media_id), address };
+}
+
+/** The map drawn of the address, when a page shows it (lib/template_kit.ts): Contact does, unless its own sections
+ *  hold a map, and so does a Map section with no picture of its own. For the list of changes. Pure. */
+export function placeMapShown(s: SnapshotContent['settings']): MediaRef | null {
+  const map = s?.place_map, pages = (s?.pages || []).filter((p) => p.access !== 'private');
+  const maps = (blocks: typeof pages[number]['blocks'] | undefined) => (blocks || []).flatMap((b) => (b?.type === 'map' ? [b] : []));
+  const its = [s, ...pages].flatMap((p) => maps(p?.blocks)).some((b) => !b.image && (!b.address || mapKey(b.address) === mapKey(map?.address || '')));
+  return map && (its || !pages.some((p) => companionKind(p) === 'contact' && maps(p.blocks).length)) ? map.image : null;
 }

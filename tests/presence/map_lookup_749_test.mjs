@@ -300,6 +300,34 @@ const noteNow = () => { const row = (db.tables.presence_sales_templates || []).f
   globalThis.fetch = inner; Object.defineProperty(Deno, 'resolveDns', { configurable: true, value: names }); delete globalThis.EdgeRuntime;
 }
 
+// ═══ J · the list of changes names it ═══
+{
+  // The map goes up with the next publish and nobody saved it, so it was in no list. Said only when a page shows it, which is
+  // held here against the drawn pages themselves.
+  const { fixture } = await import('./full_fixture.mjs'), { renderSnapshot } = await import(`${P}/lib/render.ts`), { describeChanges } = await import(`${P}/lib/diff.ts`), { placeMapAddress } = await import(`${P}/lib/place_map_core.ts`), { liveContent } = await import(`${P}/lib/page_access.ts`);
+  const GETS = 'Your site gets a map of your address.', AGAIN = 'The map of your address is drawn again.', OFF = 'The map of your address comes off your site.';
+  const pic = (name) => ({ alt: name, variants: { w400: `/img/${name}-400.webp`, w800: `/img/${name}-800.webp` }, width: 768, height: 432 });
+  const said = (draft, live) => describeChanges(draft.content, live.content, { template: draft.template_slug }).changes.map((c) => c.sentence).filter((x) => /map of your address/.test(x));
+  const drawnOn = async (snap) => Object.values(await renderSnapshot({ ...snap, content: liveContent(snap.content, new Set()).content }, { baseUrl: 'https://bakery.example' })).some((f) => typeof f === 'string' && /\/img\/themap/.test(f));
+  const of = (slug, settings, map = 'themap') => { const s = fixture(slug); s.content.settings = { ...s.content.settings, ...settings, ...(map ? { place_map: { address: placeMapAddress(s.content.locations[0]), image: pic(map) } } : {}) }; return s; };
+  const contact = (blocks) => ({ slug: 'more-contact', title: 'Contact', serves: 'contact', blocks }), OWN = { type: 'map', title: 'Find us', image: pic('own') }, BARE = { type: 'map', title: 'Find us', image: null };
+  const CASES = [
+    ['Contact, on every site with an address', {}, true],
+    ['Contact has a map of the owner’s own', { pages: [contact([OWN])] }, false],
+    ['…and a Map section elsewhere has no picture', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [BARE] }] }, true],
+    ['…or it is for another address', { pages: [contact([OWN]), { slug: 'visit', title: 'Visit', blocks: [{ ...BARE, address: '9 Elm St, Townsville' }] }] }, false],
+    ['Contact’s own Map section has no picture', { pages: [contact([BARE])] }, true],
+    ['the only place for it is a page kept private', { pages: [contact([OWN]), { slug: 'staff', title: 'Staff', access: 'private', blocks: [BARE] }] }, false],
+  ];
+  const no = [];
+  for (const slug of ['harbor', 'business-classic', 'restaurant-classic']) for (const [what, settings, shows] of CASES) {
+    const live = of(slug, settings, ''), draft = of(slug, settings), up = said(draft, live).join(), off = said(live, draft).join();
+    if (up !== (shows ? GETS : '') || off !== (shows ? OFF : '') || (await drawnOn(draft)) !== shows) no.push(`${slug}, ${what}: ${up || 'nothing'} / ${off || 'nothing'}`);
+  }
+  ok('a map the next publish puts up, or takes off, is in the list, and only when a page shows it', !no.length, no.join(' | '));
+  ok('…drawn for a new address, it says so; the same map says nothing', said(of('harbor', {}, 'themap2'), of('harbor', {})).join() === AGAIN && !said(of('harbor', {}), of('harbor', {})).length);
+}
+
 restoreClock();
 const failed = results.filter((p) => !p).length;
 console.log(`\n════ MAP LOOKUP, ITEM 749: ${results.length - failed}/${results.length} ${failed ? 'FAILED' : 'PASSED'} ════`);
