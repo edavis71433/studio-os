@@ -239,18 +239,25 @@ export function statementPdf(s: StatementIn, brandIn?: Partial<DocBrand> | null)
   const t = tones(brand);
   const f = head(pdf, brand, { label: canPrint(s.who) ? `Statement for ${s.who}` : 'Statement', title: `${s.from.slice(5, 7)}/${s.from.slice(8, 10)}/${s.from.slice(0, 4)} to ${s.to.slice(5, 7)}/${s.to.slice(8, 10)}/${s.to.slice(0, 4)}`, sub: `Issued ${s.issued}`, figureLabel: 'Balance', figure: s.closing });
   boxes(f, [{ title: 'From', lines: partyLines({ ...s.studio, name: brand.name }) }, { title: 'For', lines: partyLines(s.billTo) }, { title: 'Days', lines: [`Opening balance ${s.opening}`, `Closing balance ${s.closing}`, `${s.lines.length} line${s.lines.length === 1 ? '' : 's'}`] }]);
-  // the table: Day · What · Owed · Paid · Balance
+  // the table: Day · What · No. · Owed · Paid · Balance. Sales item 418: each column of numbers is as wide as its
+  // widest one, so the invoice's number is never printed on the amount owed
   const size = 9.5, lead = 13;
-  const col = { day: L, what: L + 70, ref: L + 290, owed: R - 170, paid: R - 90, bal: R };
-  f.need(24);
-  f.pdf.text(col.day, f.y - 10, 'DAY', { font: 'B', size: 8, color: SOFT }); f.pdf.text(col.what, f.y - 10, 'WHAT', { font: 'B', size: 8, color: SOFT }); f.pdf.text(col.ref, f.y - 10, 'NO.', { font: 'B', size: 8, color: SOFT });
-  f.pdf.textRight(col.owed, f.y - 10, 'OWED', { font: 'B', size: 8, color: SOFT }); f.pdf.textRight(col.paid, f.y - 10, 'PAID', { font: 'B', size: 8, color: SOFT }); f.pdf.textRight(col.bal, f.y - 10, 'BALANCE', { font: 'B', size: 8, color: SOFT });
-  f.gap(16); f.rule(INK);
+  const wide = (cells: string[], least: number, font: PdfFont = 'R') => cells.reduce((w, c) => Math.max(w, textWidth(c, font, size)), least);
+  const paid = R - wide([s.opening, ...s.lines.map((l) => l.balance)], 56, 'B') - 18, owed = paid - wide(s.lines.map((l) => l.paid), 50) - 18;
+  const col = { day: L, what: L + 70, ref: owed - wide(s.lines.map((l) => l.owed), 42) - 18 - wide(s.lines.map((l) => l.ref), 26), owed, paid, bal: R };
+  const names = () => {
+    const y = f.y - 10, o = { font: 'B' as PdfFont, size: 8, color: SOFT };
+    f.pdf.text(col.day, y, 'DAY', o); f.pdf.text(col.what, y, 'WHAT', o); f.pdf.text(col.ref, y, 'NO.', o);
+    f.pdf.textRight(col.owed, y, 'OWED', o); f.pdf.textRight(col.paid, y, 'PAID', o); f.pdf.textRight(col.bal, y, 'BALANCE', o);
+    f.gap(16); f.rule(INK);
+  };
+  f.need(44); names();
   f.need(20); f.pdf.text(col.what, f.y - 13, 'Balance before these days', { size, color: SOFT }); f.pdf.textRight(col.bal, f.y - 13, s.opening, { size, color: SOFT }); f.gap(lead + 6); f.rule();
   for (const l of s.lines) {
-    const what = wrapText(l.what, 'R', size, col.ref - col.what - 8);
-    const h = what.length * lead + 8;
+    const what = wrapText(l.what, 'R', size, col.ref - col.what - 12);
+    const h = what.length * lead + 8, page = f.pdf.pageCount;
     f.need(h);
+    if (f.pdf.pageCount !== page) names();   // a new page names its columns again
     f.pdf.text(col.day, f.y - 13, l.day, { size, color: SOFT });
     what.forEach((w, i) => f.pdf.text(col.what, f.y - 13 - i * lead, w, { size, color: INK }));
     f.pdf.text(col.ref, f.y - 13, l.ref, { size, color: SOFT });
