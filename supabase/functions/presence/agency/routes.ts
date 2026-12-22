@@ -1645,6 +1645,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
           }
           ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
+          await (await import('../lib/accepted_notice.ts')).markAgreementsOut(own.id, ownFeed.notices || [], ownDeals, (nextJobs || []).map((j) => String(j.deal_id)));   // sales item 399
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
       }

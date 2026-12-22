@@ -26,7 +26,7 @@
 //
 // Pure: no DB, no network, no clock (nowIso is an input). routes.ts gathers the
 // rows (fixed query count) and calls needsYouPayload().
-import { clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
+import { agreementWithThem, clientFileHref } from '../lib/inbox_feed.ts';   // builder 837
 import { OPEN_DEAL_STAGES } from '../lib/deal_stages.ts';   // sales item 146: the one list of open stages
 import { hostOutOfCredits, OUT_OF_CREDITS_ROW, hostingNeed, type HostPlanRead } from '../lib/host_credits.ts';   // builder item 358
 import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type WaitingBooking } from '../lib/client_site_needs.ts';   // builder items 516, 517: the one rule for a client site's waiting booking and enquiry
@@ -753,7 +753,7 @@ export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: st
 }
 /** Deal notices whose deal no longer waits on that step. Pure. `deals` holds
  *  every deal that could be read; null = the read failed (keep everything). */
-export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null }> | null): T[] {
+export function staleDealNotices<T extends { kind?: string | null; period?: string | null; created_at?: string | null; body?: unknown }>(notices: T[], deals: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; agreement_out?: boolean | null }> | null): T[] {
   if (!deals) return [];
   const out: T[] = [];
   for (const n of notices || []) {
@@ -768,7 +768,9 @@ export function staleDealNotices<T extends { kind?: string | null; period?: stri
     // sales item 371: becoming a customer settles what they had said yes to by then. A proposal accepted or an
     // agreement signed since is new work, and was cleared before the studio saw it. Times not known: settled, as before
     const since = isSigned && Date.parse(String(n.created_at || '')) > Date.parse(String(d?.converted_at || ''));
-    if (gone || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
+    // sales item 399: it asks for an agreement that is already with them (markAgreementsOut says which deals)
+    const sent = m[1] === 'accepted' && !!d?.agreement_out && !agreementWithThem(n);
+    if (gone || sent || (isSigned && !!d?.converted_client_id && !since) || (isQuiet && d?.stage === 'won')) out.push(n);
   }
   return out;
 }

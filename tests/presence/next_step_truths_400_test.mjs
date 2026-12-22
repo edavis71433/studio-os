@@ -270,5 +270,112 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   ok('400 H6 the days are the ones the two plan chores keep', LC.PLAN_PART_LEAD_DAYS === N.PART_DAYS && LC.DRAFT_NUDGE_DAYS === N.PART_DAYS, JSON.stringify([LC.PLAN_PART_LEAD_DAYS, LC.DRAFT_NUDGE_DAYS, N.PART_DAYS]));
 }
 
+// ═══ 399: "send the agreement" goes when it is sent, and comes back when it is taken back ═══
+{
+  const W = await import('../../supabase/functions/presence/routes/workspace.ts'), F = await import('../../supabase/functions/presence/lib/inbox_feed.ts');
+  await new Promise((r) => setTimeout(r, 100));   // the morning notes above have tried their pushes by now
+  Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so a phone is tried: a test phone's keys never encrypt, which counts on its row
+  Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
+  const P2 = id('c', 2), CON2 = id('e', 2), PERIOD = `accepted:${DEAL}`, PHONE = { id: id('5', 1), site_id: SITE, user_id: OWNER, email: 'owner@studio.test', endpoint: 'https://push.example.com/a', p256dh: 'x', auth: 'y', failures: 0 };
+  const line = (cents) => ({ label: 'Website', qty: 1, unit_cents: cents }), plan = (cents) => ({ __meta__: { recurring: { label: 'Care', cents, every: 'month' } } });
+  const prop = (pid, status, days, lines = [line(10000)]) => ({ id: pid, site_id: SITE, deal_id: DEAL, title: 'Proposal', status, version: 1, line_items: lines, subtotal_cents: lines.reduce((n, l) => n + (l.unit_cents || 0), 0), currency: 'usd', sent_at: ago(days), decided_at: status === 'accepted' ? ago(days - 1) : null, created_at: ago(days + 1), deleted_at: null });
+  const con = (cid, status, days, covers) => ({ id: cid, site_id: SITE, deal_id: DEAL, proposal_id: null, title: 'Service agreement', body: 'Terms.', content_hash: 'h1', terms_snapshot: covers ? { covers } : {}, status, signed_at: status === 'signed' ? ago(days - 0.5) : null, signer_name: '', signer_email: '', sent_at: status === 'draft' ? null : ago(days), created_at: ago(days + 0.1), deleted_at: null });
+  const told = (days, x = {}) => ({ id: id('4', 1), site_id: SITE, client_id: CLIENT, kind: 'deal_signed', period: PERIOD, headline: 'Proposal accepted — Bakery site', body: 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.', status: 'active', created_at: ago(days), ...x });
+  const begin = ({ props, cons = [], notices = [], deal = {}, invoices = [], more = {} }) => seed({ contract: null, deal: { stage: 'proposal', ...deal }, invoices, more: { presence_proposals: props, presence_contracts: cons, presence_plan_notices: notices, presence_push_subscriptions: [{ ...PHONE }], ...more } });
+  const row = () => db.tables.presence_plan_notices.find((n) => n.period === PERIOD), is = () => row()?.status, body = () => row()?.body;
+  const answer = async (fn) => quiet(async () => { const r = await fn(); return { status: r.status, ...(await r.json().catch(() => ({}))) }; });
+  const accept = async (pid) => { const token = await S.signSalesToken({ t: 'proposal', id: pid, site_id: SITE, exp: Math.floor(Date.now() / 1000) + 3600 }, S.linkSecret());
+    return answer(() => S.handleSalesProposalDecide(new Request('https://fn.test/x', { method: 'POST', body: JSON.stringify({ token, decision: 'accepted', name: 'Sam Lee' }) }), pid, {})); };
+  const sendIt = (cid = CON) => answer(() => S.handleSalesContractSend(new Request('https://fn.test/x', { method: 'POST', body: '{}' }), site, principal, cid, {}));
+  const takeBack = (cid = CON) => answer(() => S.handleSalesContractWithdraw(site, principal, cid, {}));
+  const tapped = () => Number(db.tables.presence_push_subscriptions[0].failures || 0), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const taps = async (want = 0) => { for (let k = 0; k < 150 && tapped() < want; k++) await wait(20); await wait(80); return tapped(); };
+  // Home's rows about this deal, whichever way they are keyed; and how the bell files the notice, with the count beside it
+  const about = async () => (await home()).rows.filter((r) => /^(deal:(accepted|signed)|next):/.test(r.key)).map((r) => `${r.key.split(':')[0]}: ${r.what}`);
+  const bell = async () => { const feed = await quiet(() => W.buildPortalFeed('jwt', site, principal)), n = (feed.notices || []).find((x) => x.period === PERIOD);
+    return n ? [n.tier, n.headline, n.body] : null; };
+  const count = (rows) => F.studioBellCount({ notices: rows, newEnquiries: 0, proposedPlans: 0, proposedWrites: 0, filesPending: 0, openFeedback: 0, openSupport: 0, clientEvents: [], lastSeenAt: null });
+
+  begin({ props: [prop(PROP, 'sent', 5)], cons: [con(CON, 'draft', 5)] });
+  await accept(PROP);
+  same('399 A1 they accept: the studio is told once, asked for the agreement, and Home has the job', [is(), body(), await taps(1), await about()], ['active', 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.', 1, ['next: they said yes. Write the agreement.']]);
+  const saidAt = row().created_at, out = await sendIt();
+  same('399 A2 the agreement goes out: the notice goes with it, and Home asks for nothing on this deal', [out.status, is(), await about()], [200, 'dismissed', []]);
+  const back = await takeBack();
+  same('399 A3 taken back: the same notice asks again, in its own words, from the day they said yes, and the phone stays quiet', [back.status, is(), row().headline, body(), row().created_at === saidAt, await taps(1)], [200, 'active', 'Proposal accepted — Bakery site', 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.', true, 1]);
+  ok('399 A4 …Home has one row for it, the job', (await about()).length === 1 && /^next: /.test((await about())[0]), JSON.stringify(await about()));
+  db.tables.presence_contracts.push(con(CON2, 'draft', 0.2, [PROP])); await sendIt(CON2);
+  same('399 A5 a new one goes out: it goes again', [is(), await about()], ['dismissed', []]);
+
+  // two yeses
+  const ANOTHER = { headline: 'They accepted another proposal — Bakery site', body: 'It adds to what they already agreed on this deal. Bill it, or send its agreement, when you’re ready.' };
+  begin({ props: [prop(PROP, 'accepted', 9), prop(P2, 'accepted', 4)], cons: [con(CON, 'draft', 2, [PROP]), con(CON2, 'draft', 1, [P2])], notices: [told(3, ANOTHER)] });
+  await sendIt(CON); const one = is(); await sendIt(CON2);
+  same('399 B1 two accepted, an agreement each: it stays until the second is out too', [one, is()], ['active', 'dismissed']);
+  await takeBack(CON2);
+  same('399 B2 …and the second taken back brings it back as it was', [is(), row().headline, body()], ['active', ANOTHER.headline, ANOTHER.body]);
+  begin({ props: [prop(PROP, 'accepted', 9), prop(P2, 'accepted', 4)], cons: [con(CON, 'draft', 2, [PROP, P2])], notices: [told(3, ANOTHER)] });
+  await sendIt(CON); same('399 B3 one agreement for both: it goes', is(), 'dismissed');
+  const billed = { id: HAND, site_id: SITE, deal_id: DEAL, title: 'Website', status: 'paid', purpose: 'service', amount_cents: 10000, created_at: ago(7), created_by: 'owner@studio.test', payment_for: null, deleted_at: null };
+  begin({ props: [prop(PROP, 'accepted', 9), prop(P2, 'accepted', 4)], cons: [con(CON, 'draft', 2, [P2])], notices: [told(3, ANOTHER)], invoices: [billed] });
+  await sendIt(CON); same('399 B4 the first was billed and paid with no agreement: the second’s is the only one to send, so it goes', is(), 'dismissed');
+  begin({ props: [prop(PROP, 'accepted', 9), prop(P2, 'accepted', 4)], cons: [con(CON, 'sent', 6)], notices: [told(3, ANOTHER)] });
+  ok('399 B5 a second yes since the first agreement went out still asks, on Home too', (await about()).some((x) => /accepted another proposal/.test(x)) && is() === 'active', JSON.stringify([await about(), is()]));
+
+  // a customer already: the rule that lists a deal's next job leaves customers out, so the notice is Home's only row
+  const CONVERTED = { stage: 'won', converted_client_id: CUSTOMER, converted_at: ago(20) };
+  begin({ props: [prop(P2, 'accepted', 4)], cons: [con(CON2, 'draft', 1, [P2])], notices: [told(3, ANOTHER)], deal: CONVERTED });
+  const before = await about(); await sendIt(CON2); const after = await about(); await takeBack(CON2);
+  same('399 C1 a customer says yes to more: Home asks for its agreement, stops when it is out, asks again when it is back', [before, after, await about()], [['deal: accepted another proposal — bill it or send its agreement'], [], ['deal: accepted another proposal — bill it or send its agreement']]);
+  begin({ props: [prop(PROP, 'accepted', 40)], cons: [con(CON, 'sent', 38, [PROP])], notices: [told(39, { status: 'dismissed' })], deal: CONVERTED });
+  await takeBack(CON); same('399 C2 …the yes from before they became a customer was settled then, and stays settled', is(), 'dismissed');
+
+  // the agreement went in the same link, before they said yes
+  begin({ props: [prop(PROP, 'draft', 2)], cons: [con(CON, 'draft', 1)] });
+  const both = await answer(() => S.handleSalesDealSend(new Request('https://fn.test/x', { method: 'POST', body: '{}' }), site, principal, DEAL, {}));
+  await accept(PROP);
+  same('399 D1 the proposal and the agreement went in one link: the yes is told, and says whose move it is', [both.sent, is(), body(), await taps(1)], [{ proposal: true, contract: true }, 'active', 'The client accepted your proposal. The agreement is with them to sign.', 1]);
+  same('399 D2 …with nothing asked on Home', await about(), []);
+  same('399 D3 …and the bell has it as news, not as something that needs them', [is(), await bell(), count([row()])], ['active', ['update', 'Proposal accepted — Bakery site', 'The client accepted your proposal. The agreement is with them to sign.'], 0]);
+  await takeBack(CON);
+  same('399 D4 …taken back, it asks for an agreement in the usual words, and counts again', [is(), await bell(), count([row()])], ['active', ['needs_you', 'Proposal accepted — Bakery site', 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.'], 1]);
+  // every way a yes is worded, there and back
+  const ways = [
+    ['a price', [line(10000)], [], 'The client accepted your proposal. The agreement is with them to sign.', 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.'],
+    ['a price and a plan', [line(10000), plan(5000)], [], 'The client accepted your proposal: $100, then $50 a month. The agreement is with them to sign. Set up the retainer for the $50 a month from the deal (its amount is filled in).', 'The client accepted your proposal: $100, then $50 a month. Prepare the agreement to sign, and set up the retainer for the $50 a month from the deal (its amount is filled in).'],
+    ['a plan alone', [plan(5000)], [], 'The client chose a plan of $50 a month, with no one-time fee. Set up the retainer from the deal (its amount is filled in). The agreement is with them to sign.', 'The client chose a plan of $50 a month, with no one-time fee. Set up the retainer from the deal (its amount is filled in), and prepare the agreement to sign.'],
+    ['a second yes', [line(10000)], [prop(P2, 'accepted', 30)], 'It adds to what they already agreed on this deal. Its agreement is with them to sign.', 'It adds to what they already agreed on this deal. Bill it, or send its agreement, when you’re ready.'],
+  ];
+  for (const [what, lines, others, there, ask] of ways) {
+    begin({ props: [prop(PROP, 'sent', 2, lines), ...others], cons: [con(CON, 'sent', 1.5, [PROP]), ...(others.length ? [con(CON2, 'signed', 28, [P2])] : [])] });
+    await accept(PROP); const with_them = body(), listed = (await about()).filter((x) => /agreement/.test(x)); await takeBack(CON);   // a second yes: the first agreement is signed, so Start building is on Home, rightly
+    same(`399 D5 ${what}, with its agreement out, then taken back`, [with_them, listed, body()], [there, [], ask]);
+  }
+
+  // a second plan while a retainer runs: its words are about the amount, so what is said of the agreement is added
+  begin({ props: [prop(PROP, 'sent', 2, [plan(5000)]), prop(P2, 'accepted', 30, [plan(10000)])], cons: [con(CON, 'sent', 1.5, [PROP]), con(CON2, 'signed', 28, [P2])], deal: { retainer: { status: 'active', amount_cents: 10000, interval: 'month' } } });
+  await accept(PROP); const short = body(); await takeBack(CON);
+  ok('399 D6 a second plan accepted while a retainer runs: the amount first, then whose move the agreement is', /^The client accepted another proposal with a plan\. They agreed to \$150 a month\. .* Its agreement is with them to sign\.$/.test(short) && body() === short.replace('Its agreement is with them to sign.', () => 'Bill it, or send its agreement, when you’re ready.'), JSON.stringify([short, body()]));
+  // drafted before the proposal, sent with it: the deal's own page says "The agreement is with them", so the notice does too
+  begin({ props: [{ ...prop(PROP, 'sent', 2), created_at: ago(2.5) }], cons: [{ ...con(CON, 'sent', 2), created_at: ago(4) }], deal: { stage: 'contract' } });
+  await accept(PROP);
+  same('399 D7 an agreement drafted before their one proposal goes with it, as the deal’s own page says', [body(), await about(), (await theDeal()).title], ['The client accepted your proposal. The agreement is with them to sign.', [], 'The agreement is with them.']);
+  begin({ props: [{ ...prop(PROP, 'sent', 2), created_at: ago(2.5) }], cons: [con(CON, 'signed', 9)], deal: { stage: 'contract' } });
+  await accept(PROP);
+  same('399 D8 …and one they had signed before it was written doesn’t: it still asks', body(), 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.');
+
+  // rows from before this: Home settles them for good
+  begin({ props: [prop(PROP, 'accepted', 5)], cons: [con(CON, 'sent', 2, [PROP])], notices: [told(4)], deal: { stage: 'contract' } });
+  same('399 E1 a notice from before this, its agreement out since: opening Home puts it right, for good', [await about(), is()], [[], 'dismissed']);
+  begin({ props: [prop(PROP, 'accepted', 2)], cons: [con(CON, 'sent', 2)], notices: [told(1)], deal: { stage: 'contract' } });
+  same('399 E2 …and one whose agreement went in the same link', [await about(), is()], [[], 'dismissed']);
+
+  // what can't be read
+  begin({ props: [prop(PROP, 'accepted', 5)], cons: [con(CON, 'draft', 2, [PROP])], notices: [told(4)] });
+  world.down = (u) => u.includes('/presence_contracts?') && u.includes('deal_id=in.'); const blind = await sendIt(), kept = is(); const unread = await about(), still = is(); world.down = null;
+  same('399 F1 the agreements can’t be read: the send goes ahead, and the notice stays until it can be told', [blind.status, kept, still, unread.length], [200, 'active', 'active', 1]);
+  same('399 F2 …the next look at Home puts it right', [await about(), is()], [[], 'dismissed']);
+}
+
 console.log(`\nWhat the next step may ask for (sales items 399 to 401): ${pass} passed, ${fail} failed`);
 if (fail) { console.log('FAILED:'); for (const n of failed) console.log('  ' + n); Deno.exit(1); }

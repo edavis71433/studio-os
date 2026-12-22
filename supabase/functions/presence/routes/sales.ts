@@ -58,6 +58,7 @@ import {
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
+import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from '../lib/accepted_notice.ts';   // sales item 399
 import { agreementFigures, billedSinceDraft, coversWorkAfter, proposalsOfAgreement, proposalsToAgree, toAgree, type AgreementPlan, paymentPlanOf } from '../lib/agreement_covers.ts';   // sales item 373
 import {
   isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt,
@@ -3043,7 +3044,7 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
   try {
     const site = rows(await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`))[0];
     if (!site?.client_id) return false; // no owning client → nowhere calm to surface it
-    const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=title,converted_client_id,retainer&limit=1`))[0];
+    const [deal, out] = await Promise.all([svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&select=title,converted_client_id,retainer&limit=1`).then((r) => rows(r)[0]), event === 'accepted' && agreementOut(siteId, dealId)]);
     const title = deal?.title || 'a deal', started = !!deal?.converted_client_id;
     // sales item 371: a second yes says it is one (needs_you.ts reads the deal's title after these words)
     const headline = event === 'signed' ? (another ? `They signed another agreement — ${title}` : `Agreement signed — ready to start building ${title}`)
@@ -3056,7 +3057,7 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
         : 'The client signed. Press Start building on their deal whenever you’re ready: their project starts, and you tick whether to make their website and invite them to their portal.'   // builder item 818: one name for it
       : short ? `The client accepted another proposal with a plan. ${short.words} ${short.fix}`
       : planWords(accepted) || (another ? 'It adds to what they already agreed on this deal. Bill it, or send its agreement, when you’re ready.' : 'The client accepted your proposal. Prepare the agreement to sign when you’re ready.');
-    const fresh = await raiseNoticeAgain({ siteId, clientId: site.client_id, kind: 'deal_signed', period: `${event}:${dealId}`, headline, body });
+    const fresh = await raiseNoticeAgain({ siteId, clientId: site.client_id, kind: 'deal_signed', period: `${event}:${dealId}`, headline, body: out ? saysItIsOut(body) : body });   // sales item 399: sent in the same link, their agreement is with them already
     // "Proposal accepted — prepare the agreement" is done once the agreement is
     // signed; leaving it up listed both steps side by side (sales review B3).
     if (event === 'signed') await clearNotice(site.client_id, 'deal_signed', `accepted:${dealId}`);
@@ -3102,6 +3103,7 @@ async function markContractSent(site: SiteRow, principal: Principal, c: any): Pr
   const up = await svc(`presence_contracts?id=eq.${c.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso() }) });
   if (!up.ok || !rows(up)[0]) return { row: null, deposit: { minted: false } };
   await dealEvent(site.id, c.deal_id, 'contract_sent', principal, { detail: { contract_id: c.id } });
+  await agreementWentOut(site, c.deal_id);   // sales item 399: "Proposal accepted, prepare the agreement" is done
   // sales item 369: Agreement out, now that one is, once no proposal is still waiting for their answer (sent with
   // the proposal in one link, it moves when they accept, as before)
   const waiting = rows(await svc(`presence_proposals?deal_id=eq.${c.deal_id}&site_id=eq.${site.id}&status=eq.sent&deleted_at=is.null&select=line_items&limit=20`).catch(() => ({ json: [] }))).filter((x: any) => !splitLineItems(x.line_items).meta.superseded_by);
@@ -3627,6 +3629,7 @@ export async function handleSalesContractWithdraw(site: SiteRow, principal: Prin
   if (!rows(up)[0]) return json({ error: 'already_signed', message: 'They signed it just now, so it stays on the record.' }, 409, cors);
   await docChangeLine(site.id, c.deal_id, principal, { change: 'withdrawn', what: 'agreement', title: String(c.title || '') });
   if (site.client_id) await clearNotice(site.client_id, 'deal_followup', `remind:${id}`);   // its reminder row, if one is up
+  await agreementTakenBack(site, c.deal_id);   // sales item 399: what they accepted waits for one again
   return json({ data: rows(up)[0], open_deposit: await openDepositOf(site.id, c.deal_id) }, 200, cors);
 }
 

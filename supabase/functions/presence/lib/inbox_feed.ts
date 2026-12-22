@@ -151,9 +151,12 @@ export const MONEY_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'payment_trouble', 'account_lapsed', 'invoice_void_paid', 'retainer_status', 'trial_ended',
   'client_said_paid',   // sales item 172: the client says they paid another way; the studio confirms or says not received
 ]);
-export function noticeTier(kind: unknown): FeedTier {
-  return UPDATE_NOTICE_KINDS.has(String(kind ?? '')) ? 'update' : 'needs_you';
+export function noticeTier(kind: unknown, body?: unknown): FeedTier {
+  return UPDATE_NOTICE_KINDS.has(String(kind ?? '')) || agreementWithThem({ kind, body }) ? 'update' : 'needs_you';
 }
+/** Sales item 399: they said yes, and the agreement to sign was already with them, in the same link: news, with nothing
+ *  for the studio to do. By its words (lib/accepted_notice.ts), which ask again when the agreement is taken back. */
+export const agreementWithThem = (n: { kind?: unknown; body?: unknown }): boolean => n.kind === 'deal_signed' && /agreement is with them to sign/.test(String(n.body ?? ''));
 /** Approvals and money sit on top. An unpaid-invoice reminder rides the shared
  *  deal_followup kind, so (as everywhere else) only its period can tell. */
 export function noticePriority(kind: unknown, period: unknown): boolean {
@@ -163,8 +166,8 @@ export function noticePriority(kind: unknown, period: unknown): boolean {
 }
 
 export interface BellInput {
-  /** active presence_plan_notices rows (kind only is used) */
-  notices: Array<{ kind?: unknown }>;
+  /** active presence_plan_notices rows (kind, and body for the one notice that can be either tier) */
+  notices: Array<{ kind?: unknown; body?: unknown }>;
   /** presence_form_submissions with status=new (raw count — deduped here) */
   newEnquiries: number;
   proposedPlans: number;
@@ -219,7 +222,7 @@ export function studioBellCount(i: BellInput): number {
   // F1: the client-portal notices are the email throttle key, not a count.
   // Benchmark 8: an UPDATE (money landed, the studio published) is news, not an
   // ask — it renders under the bell's Updates tab and never rings the badge.
-  const countedNotices = notices.filter((n) => !CLIENT_ACTIVITY_NOTICE_KINDS.has(String(n?.kind ?? '')) && noticeTier(n?.kind) === 'needs_you').length;
+  const countedNotices = notices.filter((n) => !CLIENT_ACTIVITY_NOTICE_KINDS.has(String(n?.kind ?? '')) && noticeTier(n?.kind, n?.body) === 'needs_you').length;
   // detail.from='client' is stamped ONLY by the client door (client_delivery.ts /
   // inbound_email.ts) — actor_kind can't tell the customer from the studio owner
   // (both 'client'), and the studio's own actions must never ring its own bell.
