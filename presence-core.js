@@ -3869,19 +3869,24 @@ async function renderMonitorCard() {
   try {
     const r = await api("GET", "/monitor/connection");
     const c = r.data;
+    // builder item 947: one whose address is on its card on Sites is watched already, so the address isn't asked for again
+    const known = !c && monitorEdition && S.site.custom_domain;
     $("btnMonitorConnect").hidden = !!c;
-    if (!c) return;
+    if (monitorEdition) $("btnMonitorConnect").textContent = known ? "Show that it’s yours" : "Add the website’s address";
+    if (!c && !known) return;
     const card = el("div", "deskopt");
-    card.appendChild(el("div", "dol", c.status === "verified" ? "watching over it" : "waiting on verification"));
-    card.appendChild(el("div", "dop", c.url));
-    if (c.status !== "verified") {
-      // What verification does and doesn't gate, in plain words — the address
-      // alone already feeds the search numbers (gsc_sync deliberately doesn't
-      // wait on 'verified'); the tag only unlocks the active watching. Without
-      // this line the card reads as a blocker on everything, which it isn't.
-      const why = el("p", "aihint", "This proves you're authorized to watch this site (it may well be your client's — placing the tag is something you do with their access, or as part of a rebuild). It unlocks the up/down checks only. The search numbers don't wait on it: they come from Google once Search Console is connected. If the site is being replaced soon, it's fine to leave this until the new one goes live with the tag already on it.");
+    card.appendChild(el("div", "dol", c && c.status === "verified" ? "watching over it" : monitorEdition ? "watched from outside" : "waiting on verification"));
+    card.appendChild(el("div", "dop", c ? c.url : "https://" + known + "/"));
+    if (!c || c.status !== "verified") {
+      // What the tag does and doesn't start, in plain words. Builder item 947: it said it unlocks the up/down checks,
+      // which run from the address alone (monitor/watched_uptime.ts), as the search numbers do. It starts the daily look
+      // at the pages and Google's speed test; for a website being replaced here, only the look at how ready it is to move.
+      const why = el("p", "aihint", monitorEdition
+        ? "We check every 15 minutes that it answers, and we watch its domain’s renewal date. Its Google search numbers come once Search Console is connected. None of that waits for a tag. A tag on the website shows it is yours, or your client’s with their say-so. With one in place we also look at its pages once a day, and Google’s speed test runs each week."
+        : "Its Google search numbers come once Search Console is connected, and don’t wait for this. A tag on the website shows it is yours, or your client’s with their say-so. With one in place your studio can also see how ready the website is to move. If the new one replaces it soon, you can leave the tag out.");
       why.style.marginTop = "6px";
       card.appendChild(why);
+      if (!c) { wrap.appendChild(card); return; }   // its tag comes with the button below
       const how = el("p", "aihint", c.instructions);
       how.style.marginTop = "6px";
       card.appendChild(how);
@@ -3891,11 +3896,11 @@ async function renderMonitorCard() {
     }
     const acts = el("div", "doa");
     if (c.status !== "verified") {
-      const v = el("button", "textact", "I’ve placed it — check now");
+      const v = el("button", "textact", "I’ve placed it, check now");
       v.addEventListener("click", async () => {
         try {
           const res = await api("POST", "/monitor/verify");
-          toast(res.data.verified ? "Verified — observation begins." : res.data.note, !res.data.verified);
+          toast(!res.data.verified ? res.data.note : monitorEdition ? "Found it. We look at its pages once a day from now on." : "Found it.", !res.data.verified);
           renderMonitorCard();
         } catch (err) { toast(nice(err), true); }
       });
@@ -3903,7 +3908,7 @@ async function renderMonitorCard() {
     }
     const d = el("button", "quietact", "Disconnect");
     d.addEventListener("click", async () => {
-      try { await api("DELETE", "/monitor/connection"); toast("Disconnected."); renderMonitorCard(); }
+      try { await api("DELETE", "/monitor/connection"); if (monitorEdition) S.site.custom_domain = null; toast(monitorEdition ? "Disconnected. Nothing here checks it any more." : "Disconnected."); renderMonitorCard(); }   // one address: it goes from its card on Sites too
       catch (err) { toast(nice(err), true); }
     });
     acts.appendChild(d);
@@ -3911,16 +3916,21 @@ async function renderMonitorCard() {
     wrap.appendChild(card);
   } catch { /* quiet */ }
 }
-$("btnMonitorConnect").addEventListener("click", () => inlineAdd("monitorAddWrap",
-  [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]],
-  async (b, done) => {
+async function monitorConnect(url, done) {
+  try {
+    await api("POST", "/monitor/connect", { url, method: "meta" });
+    done(); await renderMonitorCard();
+    toast("Saved. The tag to put on it is here.");
+  } catch (err) { toast(nice(err), true); }
+}
+$("btnMonitorConnect").addEventListener("click", async (e) => {
+  const btn = e.currentTarget, known = S.site?.edition === "monitor" && S.site.custom_domain;
+  if (known) { btn.disabled = true; await monitorConnect("https://" + known, () => {}); btn.disabled = false; return; }
+  inlineAdd("monitorAddWrap", [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]], async (b, done) => {
     if (!b.url) { toast("The website address is needed.", true); return; }
-    try {
-      await api("POST", "/monitor/connect", { url: b.url, method: "meta" });
-      done(); renderMonitorCard();
-      toast("Connected — one small step proves it’s yours.");
-    } catch (err) { toast(nice(err), true); }
-  }, "Connect it"));
+    await monitorConnect(b.url, done);
+  }, "Connect it");
+});
 
 // ── M10: Business Knowledge Import — papers in, quiet awareness out ──
 async function renderKnowledgeDocs() {
@@ -6811,7 +6821,7 @@ function renderHealthCard() {
   } else if (h.ok_count) {
     card.appendChild(el("div", "note", `✓ ${h.ok_count} check${h.ok_count === 1 ? "" : "s"} pass.`));
   }
-  const usable = ueHealthBlock(); if (usable) card.appendChild(usable);   // item 150: the same list, from the last check
+  const usable = S.site?.edition === "monitor" ? null : ueHealthBlock(); if (usable) card.appendChild(usable);   // item 150: the same list, from the last check of the draft, so (item 947) not for a website on its own host
 }
 // ── Builder list item 150: "Usable by everyone" ─────────────────────────────
 // (Figma "A · Accessibility check, with a fix list".) The editor reads each page of the draft

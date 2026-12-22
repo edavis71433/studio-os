@@ -32,6 +32,7 @@ export const out = {
   /** the email service remembers an email's key: the same key and message again sends nothing more, and the same key with other words is refused (as Resend does). `repeats`: the keys that came again */
   keys: new Map(), repeats: [], mailLost: 0,   // mailLost: this many emails are taken, and the answer never arrives
   stopAt: null,
+  dns: new Map(),   // records other than addresses, by "MX name" or "TXT name"
 };
 const isAt = (f, method, full, sent) => (f.method || 'GET') === method && full.includes(f.has) && (!f.body || sent.includes(f.body));
 /** Runs `job` until the request `at` ({ method, has, body?, answered? }), where the run is cut off as when the server is stopped: nothing after it happens. `answered`: that request itself still lands. */
@@ -74,7 +75,8 @@ const answer = async (url, init = {}) => {
   if (u.hostname === 'api.netlify.com') return reply({ message: 'Not Found' }, 404);
   if (u.hostname === 'api.stripe.com') return reply(u.pathname.endsWith('/payment_links') ? { id: 'plink_' + (++links), url: 'https://pay.test/' + links } : { id: 'price_x', object: 'list', data: [] });
   if (u.hostname === 'cloudflare-dns.com' || u.hostname === 'dns.google') {   // every name is at its old host, but for the hosting's own
-    const name = String(u.searchParams.get('name'));
+    const name = String(u.searchParams.get('name')), kept = out.dns.get(`${u.searchParams.get('type')} ${name}`);
+    if (kept) return reply({ Status: 0, Answer: kept.map((data) => ({ name: name + '.', type: { MX: 15, TXT: 16 }[u.searchParams.get('type')], data })) });
     return reply({ Status: 0, Answer: ['A', '1'].includes(u.searchParams.get('type')) ? [{ name: name + '.', type: 1, data: /netlify/.test(name) ? '75.2.60.5' : '198.51.100.7' }] : [] });
   }
   if (u.hostname !== DB_HOST) {

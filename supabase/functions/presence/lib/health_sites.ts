@@ -30,7 +30,7 @@ export type FactState = 'ok' | 'attention' | 'off' | 'unknown';
 export interface Fact { state: FactState; words: string; href?: string }
 export interface HealthSiteIn {
   id: string; name: string; edition: string | null; status: string | null; last_published_at: string | null;
-  offline_at?: string | null; custom_domain?: string | null; address_unread?: boolean;
+  offline_at?: string | null; custom_domain?: string | null; address_unread?: boolean; no_card?: boolean;
   uptime_ok?: boolean | null; uptime_fail_streak?: number | null; uptime_checked_at?: string | null;
   cert_expires_at?: string | null; cert_pending_since?: string | null; cert_state?: string | null;
   domain_expires_at?: string | null; domain_statuses?: string[] | null; domain_serving?: string | null;
@@ -122,7 +122,7 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // domain: the Domains page's own words
   let domain: Fact;
   if (!s.custom_domain) {
-    domain = s.address_unread ? noAddress
+    domain = s.address_unread || (watched && s.no_card) ? noAddress   // builder item 947: only one with a card on Sites is sent there to add it
       : watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
   } else {
     const name = String(s.custom_domain).toLowerCase();
@@ -168,11 +168,11 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const cols = 'id,client_id,edition,status,last_published_at,offline_at,custom_domain,netlify_site_id,uptime_ok,uptime_fail_streak,uptime_checked_at,cert_expires_at,cert_pending_since,cert_state,domain_expires_at,domain_statuses,domain_serving,domain_checks,domain_lookup_status';
   const [siteQ, listQ, studiosQ] = await Promise.all([
     svc(`presence_sites?select=${cols}&edition=in.(presence,monitor)&status=not.in.(archived,deleting)&order=created_at.asc&limit=${HEALTH_SITES_MAX}`).catch(soft),
-    svc(`presence_agency_clients?select=site_id,status,agency_id&limit=${HEALTH_SITES_MAX * 2}`).catch(soft),
+    svc(`presence_agency_clients?select=site_id,status,agency_id,portal_only&limit=${HEALTH_SITES_MAX * 2}`).catch(soft),
     svc('presence_agencies?select=id,home_site_id&limit=1000').catch(soft),
   ]);
   if (!(siteQ as Q).ok) return json({ error: 'unavailable', message: 'The sites couldn’t be read just now. Try again in a minute.' }, 503, cors);
-  const list = rowsOf<{ site_id: string; status: string; agency_id?: string | null }>(listQ as Q);
+  const list = rowsOf<{ site_id: string; status: string; agency_id?: string | null; portal_only?: boolean | null }>(listQ as Q);
   const listed = new Map(list.map((r) => [String(r.site_id), String(r.status)]));
   const all = rowsOf<HealthSiteIn & { client_id: string | null }>(siteQ as Q);
   // Builder item 650: a draft is counted only where Sites lists it, on an active list row. A studio's
@@ -212,8 +212,14 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   for (const r of rowsOf<{ client_id: string; value: number }>(clickQ as Q)) clicksBy.set(r.client_id, (clicksBy.get(r.client_id) || 0) + (Number(r.value) || 0));
   // builder item 945: a website on its own host is where the one rule says, on its card on Sites or on the customer's record, and its renewal date is watched either way
   const whereItIs = (s: HealthSiteIn) => s.edition !== 'monitor' ? { custom_domain: s.custom_domain || null } : { custom_domain: elsewhereHost(s, { domain: watchHosts?.get(s.id) }) || null, address_unread: !watchHosts };
-  const rows = shown.map((s) => healthSiteRow(
-    { ...s, ...whereItIs(s), name: nameOf.get(s.id) || whereItIs(s).custom_domain || 'A website without a name' },
+  // builder item 947: a customer with only a portal has no website to look after and no card on Sites to add one on, so there is no row to say so.
+  // Which one that is can't be told while the list or the addresses can't be read: then the row stays, and sends nobody anywhere
+  const portalOnly = new Set(list.filter((r) => r.portal_only === true).map((r) => String(r.site_id)));
+  for (const r of list) if (r.portal_only !== true) portalOnly.delete(String(r.site_id));
+  const noWebsite = (s: HealthSiteIn) => s.edition === 'monitor' && portalOnly.has(s.id) && !!watchHosts && !whereItIs(s).custom_domain;
+  const no_card = !(listQ as Q).ok;
+  const rows = shown.filter((s) => !noWebsite(s)).map((s) => healthSiteRow(
+    { ...s, ...whereItIs(s), no_card, name: nameOf.get(s.id) || whereItIs(s).custom_domain || 'A website without a name' },
     { speed: speedBy.get(s.id) || [], failedPublishAt: failBy.get(s.id) || null, gsc: gsc.has(s.id), clicks: s.client_id && clicksBy.has(s.client_id) ? clicksBy.get(s.client_id)! : null },
     nowIso, m.label, zones.get(clockOf(s.id))));
   const partial = watchHosts === null || [listQ, namesQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;

@@ -45,7 +45,7 @@ export function elsewhereHost(site: { edition?: string | null; custom_domain?: s
 /** The watched-site record of one site: the row, null when there is none, or 'failed' when it
  *  couldn't be read (never taken as "none"). */
 export async function readRecordedAddress(siteId: string): Promise<RecordedAddress | null | 'failed'> {
-  const r: Reply = await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=site_id,domain,url,status&limit=1`).catch(() => null);
+  const r: Reply = await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=site_id,domain,url,status,verified_at&limit=1`).catch(() => null);
   if (!r || !r.ok || !Array.isArray(r.json)) return 'failed';
   return (r.json[0] as RecordedAddress | undefined) || null;
 }

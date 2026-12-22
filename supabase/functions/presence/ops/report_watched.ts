@@ -9,13 +9,16 @@ import { dayIn } from '../lib/day_in.ts';
 import { foldChecks, type WatchedMonth } from '../lib/report_watched.ts';
 import type { SiteRow } from '../lib/site.ts';
 
-type Kept = (RecordedAddress & { status?: string | null }) | null;
+type Kept = (RecordedAddress & { status?: string | null; verified_at?: string | null }) | null;
 /** Where the website is, with its record: `host` is '' when nobody gave an address and null when that couldn't be read;
  *  `proven` when its owner proved it is theirs, so the daily checks read that website and not the empty draft kept here. */
 export async function whereWatched(site: Pick<SiteRow, 'id' | 'edition' | 'custom_domain'>): Promise<{ host: string | null; kept: Kept; proven: boolean }> {
   const r = await readRecordedAddress(site.id), kept = (r === 'failed' ? null : r) as Kept;
   return { host: elsewhereHost(site, kept) || (r === 'failed' ? null : ''), kept, proven: kept?.status === 'verified' };
 }
+
+/** Its checks go over https, so an answer means its padlock works; one proved at a plain address is checked there. Pure. */
+export const checkedSecurely = (at: { kept: Kept; proven: boolean }) => !(at.proven && /^http:/i.test(String(at.kept?.url || '')));
 
 /** What was watched in a month ("2026-11"). `historic`: a month drawn long after it ended. */
 export async function watchedMonth(site: SiteRow, at: { host: string | null; kept: Kept; proven: boolean }, month: string, historic = false): Promise<WatchedMonth> {
@@ -28,7 +31,7 @@ export async function watchedMonth(site: SiteRow, at: { host: string | null; kep
   const d = row && row.ok && Array.isArray(row.json) ? row.json[0] as { domain_expires_at?: string | null; domain_registrar?: string | null; domain_registered_name?: string | null } | undefined : undefined;
   const host = at.host || '';
   return {
-    host, secure: !(at.proven && /^http:/i.test(String(at.kept?.url || ''))),
+    host, secure: checkedSecurely(at),
     checks: days && days.ok && Array.isArray(days.json) ? foldChecks(days.json, month) : null,
     ...(historic ? {} : { renews: d?.domain_expires_at ? { on: dayIn(d.domain_expires_at, zone), past: Date.parse(d.domain_expires_at) < Date.now(), name: d.domain_registered_name || host, registrar: String(d.domain_registrar || '') } : null }),
   };

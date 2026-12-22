@@ -47,8 +47,9 @@ function speedFor(r: unknown) {
 /** Builder list item 183: the kept days (0170) and the problems of the run behind the
  *  newest one. `null` with `ready: false` before the migration; a failed read is
  *  `null` with `ready: true`, and the card leaves the memory out. */
-export async function loadHealthMemory(site: SiteRow, nowIso: string, hidden = false): Promise<{ memory: HealthMemory | null; ready: boolean }> {
-  const since = new Date(Date.parse(nowIso) - 62 * 86_400_000).toISOString().slice(0, 10);
+export async function loadHealthMemory(site: SiteRow, nowIso: string, hidden = false, provenAt = ''): Promise<{ memory: HealthMemory | null; ready: boolean }> {
+  // builder item 947: a website on its own host is looked at from the day after it was proved; until then the days hold our empty draft's
+  const since = new Date(Math.max(Date.parse(nowIso) - 62 * 86_400_000, (Date.parse(provenAt) || 0) + 86_400_000)).toISOString().slice(0, 10);
   const d = await svc(`presence_health_days?site_id=eq.${site.id}&day=gte.${since}&select=day,critical,warning,fingerprints,run_id&order=day.desc&limit=70`).catch(() => ({ ok: false, status: 0, json: null as unknown, text: '' }));
   if (!d.ok) return { memory: null, ready: !(d.status === 404 || /PGRST205|42P01/.test(String(d.text || ''))) };
   const days = arr(d);
@@ -75,6 +76,10 @@ export async function handleWebsiteHealthPdf(site: SiteRow, cors: Record<string,
   const nowIso = new Date().toISOString();
   const data = await websiteHealthData(site);
   if (!data) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
+  // builder item 947: a PDF of the daily look at a website's own pages, so without one there is nothing to put in it
+  const away = 'pages' in data ? data : null;
+  if (away && away.pages === 'unread') return json({ error: 'read_failed', message: 'We couldn’t read what the daily check found just now. Try again in a moment.' }, 502, cors);
+  if (away && away.pages !== 'read') return json({ error: 'not_looked_at', message: 'Nobody has looked at this website’s pages yet, so there’s nothing to put in a PDF.' }, 409, cors);
   const link = await svc(`presence_service_links?customer_site_id=eq.${site.id}&status=eq.active&select=agency_site_id&order=created_at.desc&limit=1`).catch(() => ({ ok: false, json: null as unknown }));
   const studioSite = ok(link) && arr(link)[0]?.agency_site_id ? String(arr(link)[0].agency_site_id) : site.id;
   const [brand, ident, today] = await Promise.all([
@@ -84,7 +89,7 @@ export async function handleWebsiteHealthPdf(site: SiteRow, cors: Record<string,
   ]);
   const name = (ok(ident) && String(arr(ident)[0]?.business_name || '').trim()) || 'Your website';
   const memory = data.memory || buildHealthMemory({ days: [], items: [], live: true, todayIso: nowIso });
-  const bytes = healthPdf(memory, { studio: { name: brand.name, accent: (brand as { accent?: string }).accent }, site: name, address: siteOrigin(site), facts: healthFacts(data), todayIso: today });
+  const bytes = healthPdf(memory, { studio: { name: brand.name, accent: (brand as { accent?: string }).accent }, site: name, address: away ? away.address : siteOrigin(site), facts: healthFacts(data), todayIso: today });
   const file = `${name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-health-${today}.pdf`;
   // Expose-Headers: the page is on another host, and can't read the file's name otherwise
   return new Response(bytes, { status: 200, headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${file}"`, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Cache-Control': 'no-store' } });
@@ -101,6 +106,8 @@ export function healthFacts(h: { categories?: Array<{ key?: string; checks?: Arr
 async function websiteHealthData(site: SiteRow) {
   const now = new Date().toISOString();
   const nowMs = Date.parse(now);
+  // builder item 947: one on its own host is told what is watched there, never "not published yet" or "connect a domain"
+  if (site.edition === 'monitor') return (await import('../lib/health_watched.ts')).watchedHealth(site, now, loadHealthMemory);
 
   // reused projections + the honest launch probes, in parallel with the small
   // evidence reads (contact-form message received, a saved version exists) and
