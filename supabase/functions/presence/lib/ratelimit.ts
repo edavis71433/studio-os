@@ -64,20 +64,35 @@ export function windowFiledAt(windowSec: number, nowMs = Date.now()): string {
   return new Date(windowSec > 86_400 ? start + ms : start).toISOString();
 }
 
+/** Builder item 735: a limit whose words say "today … tomorrow" counts the business's own day. The windows above turn at midnight in
+ *  London, 4 PM in Burbank, so "try again tomorrow" came true that same afternoon and was still untrue the next morning. Its row is
+ *  filed under the moment the day ends where `daySite` is; when that clock can't be read, the limit keeps London's day. */
+async function filedAt(windowSec: number, nowMs: number, daySite?: string): Promise<string> {
+  if (daySite) {
+    try {
+      const [{ studioZone, STUDIO_DEFAULT_TZ }, { todayIn }, { dayEndIn }] = await Promise.all([import('./studio_clock.ts'), import('./special_dates.ts'), import('./content_window.ts')]);
+      const tz = (await studioZone(daySite)) || STUDIO_DEFAULT_TZ;
+      return dayEndIn(todayIn(new Date(nowMs).toISOString(), tz), tz);
+    } catch { /* London's day, below */ }
+  }
+  return windowFiledAt(windowSec, nowMs);
+}
+
 /** Returns true if the hit is ALLOWED, false if the bucket is over `max` in this
  *  window. Fail-open on any limiter error. `bucket` is a stable key naming what is
  *  limited first (e.g. `forms:<ip>` or `forms:<siteId>:<ip>`); it is stored
- *  scrambled (storedBucket), never as written. */
-export async function rateAllow(bucket: string, max: number, windowSec: number): Promise<boolean> {
-  return (await rateCheck(bucket, max, windowSec)) !== 'over';   // fail open: 'down' allows
+ *  scrambled (storedBucket), never as written. `daySite`: the site whose own day
+ *  this counts, for a limit that tells the person "today" or "tomorrow" (filedAt). */
+export async function rateAllow(bucket: string, max: number, windowSec: number, daySite?: string): Promise<boolean> {
+  return (await rateCheck(bucket, max, windowSec, daySite)) !== 'over';   // fail open: 'down' allows
 }
 
 /** Builder 694: the same hit, saying which of three it was: 'ok' under the cap, 'over' past it,
  *  'down' when the limiter couldn't be asked. A guard that must not fail open (the emailed sign-in
  *  code's sends) refuses on 'down'; everything else uses rateAllow. */
-export async function rateCheck(bucket: string, max: number, windowSec: number): Promise<'ok' | 'over' | 'down'> {
+export async function rateCheck(bucket: string, max: number, windowSec: number, daySite?: string): Promise<'ok' | 'over' | 'down'> {
   try {
-    const window = windowFiledAt(windowSec);
+    const window = await filedAt(windowSec, Date.now(), daySite);
     const r = await svc('rpc/rate_hit', {
       method: 'POST',
       body: JSON.stringify({ p_bucket: storedBucket(bucket, window), p_window: window, p_max: max }),
@@ -92,9 +107,9 @@ export async function rateCheck(bucket: string, max: number, windowSec: number):
 
 /** Builder 708 (review L14 #5): give a single-use allowance back, for a send that didn't go (a bucket
  *  whose max is 1: its row is the one hit). Best-effort. */
-export async function rateGiveBack(bucket: string, windowSec: number, nowMs = Date.now()): Promise<void> {
+export async function rateGiveBack(bucket: string, windowSec: number, nowMs = Date.now(), daySite?: string): Promise<void> {
   try {
-    const window = windowFiledAt(windowSec, nowMs);
+    const window = await filedAt(windowSec, nowMs, daySite);
     await svc(`rate_limit_state?bucket_key=eq.${encodeURIComponent(storedBucket(bucket, window))}&window_start=eq.${encodeURIComponent(window)}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
   } catch { /* the window ends on its own */ }
 }

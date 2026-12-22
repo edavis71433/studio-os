@@ -218,7 +218,7 @@ export async function handleMapsFind(req: Request, site: SiteRow, principal: Pri
   const b = await readBody(req);
   const query = clean(b.query, 160) || await defaultQuery(site.id);
   if (query.length < 3) return json({ error: 'validation', message: 'Type the business’s name and its town.' }, 400, cors);
-  if (!(await rateAllow(`rank_grid_find:${site.id}`, GRID_FINDS_PER_DAY, 86_400))) return json({ error: 'too_many', message: 'That’s plenty of searches for today. Try again tomorrow.' }, 429, cors);
+  if (!(await rateAllow(`rank_grid_find:${site.id}`, GRID_FINDS_PER_DAY, 86_400, site.id))) return json({ error: 'too_many', message: 'That’s plenty of searches for today. Try again tomorrow.' }, 429, cors);
   const r = await findPlaces(key, query);
   if (!r.ok) return json({ error: r.reason, message: SCAN_WORDS[r.reason] }, 502, cors);
   return json({ data: { query, found: r.found, cost_words: costWords(PRICES.find) } }, 200, cors);
@@ -230,7 +230,7 @@ export async function handleMapsNames(req: Request, site: SiteRow, principal: Pr
   if (!key) return noKey(cors);
   const ids = [...new Set(String(new URL(req.url).searchParams.get('ids') || '').split(',').map((x) => x.trim()).filter((x) => PLACE_ID_RE.test(x)))].slice(0, 6);
   if (!ids.length) return json({ error: 'validation', message: 'Say which places to name.' }, 400, cors);
-  if (!(await rateAllow(`rank_grid_names:${site.id}`, GRID_NAME_ASKS_PER_DAY, 86_400))) return json({ error: 'too_many', message: 'That’s plenty of names for today. They come back tomorrow.' }, 429, cors);
+  if (!(await rateAllow(`rank_grid_names:${site.id}`, GRID_NAME_ASKS_PER_DAY, 86_400, site.id))) return json({ error: 'too_many', message: 'That’s plenty of names for today. They come back tomorrow.' }, 429, cors);
   const names = await placeNames(key, ids);
   return json({ data: { names, cost_words: costWords(PRICES.name * ids.length) } }, 200, cors);
 }

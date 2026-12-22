@@ -415,5 +415,77 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   ok('L · …and for a studio in New York', ny === '$300 2026-12-23', ny);
 }
 
+// ═══ M · A limit that says “today … tomorrow” turns at the business's own midnight ═══
+{
+  const under = globalThis.fetch;
+  let hits = new Map(), mailGoes = true;
+  const say = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url), q = new URL(u);
+    if (u.includes('/rpc/rate_hit')) {   // the limiter's own table, with one of each allowance left: the first press is the last allowed
+      const b = JSON.parse(String(init.body)), key = `${b.p_bucket}|${b.p_window}`;
+      hits.set(key, (hits.get(key) ?? b.p_max - 1) + 1);
+      return say(hits.get(key) <= b.p_max);
+    }
+    if (u.includes('/rest/v1/rate_limit_state') && init.method === 'DELETE') { hits.delete(`${q.searchParams.get('bucket_key').slice(3)}|${q.searchParams.get('window_start').slice(3)}`); return say([]); }
+    if (u.startsWith('https://api.resend.com/emails')) return mailGoes ? say({ id: 'e1' }) : say({ message: 'no' }, 500);
+    return /\/(rest|auth)\/v1\//.test(u) ? under(url, init) : say({ places: [] });   // Google and the client's own website, with nothing to say
+  };
+  Deno.env.set('PLACES_KEY', 'made-up');
+  const site = { id: SITE, client_id: CLIENT, status: 'live', edition: 'agency', custom_domain: 'bakery.example', netlify_site_id: null, last_published_at: '2026-10-01T00:00:00Z' };
+  const studio = { kind: 'client', userId: OWNER, email: 'owner@studio.example', scope: { site_id: SITE, name: 'Corner Bakery' } };
+  const post = (b) => new Request('https://x/', { method: 'POST', body: JSON.stringify(b) });
+  const [{ handleProspectDiscover }, { handleVisibilityCheck }, { handleMapsFind, handleMapsNames }, { handleProspectPack }, { handleConnectionAsk }] = await Promise.all(['prospects', 'visibility', 'rank_grid', 'pitch_pack', 'connections'].map((f) => import(`${P}/routes/${f}.ts`)));
+  let shop = 0;
+  const press = {
+    'finding prospects': () => handleProspectDiscover(post({ trade: 'plumbers', town: 'Burbank' }), site, studio, {}),
+    'checking a site': () => handleVisibilityCheck(site, {}),
+    'finding a business on the map': () => handleMapsFind(post({ query: 'Corner Bakery, Burbank' }), site, studio, {}),
+    'naming the places on it': () => handleMapsNames(new Request('https://x/?ids=ChIJmadeupplace00000000001'), site, studio, {}),
+    'making a pitch pack': () => handleProspectPack(post({}), site, studio, U(++shop, '5'), {}),
+    'making one again': () => handleProspectPack(post({ rebuild: true }), site, studio, U(9, '5'), {}),
+    'asking a client to connect Google': () => handleConnectionAsk(post({}), site, studio, {}),
+  };
+  const seed = (zone) => {
+    hits = new Map(); shop = 0; mailGoes = true;
+    const prospect = (n) => ({ id: U(n, '5'), site_id: SITE, business_name: `Shop ${n}`, phone: '', website: '', address: 'Burbank, CA', industry: 'Florist', site_health: 'no_website', score: 5, status: 'New', source: 'manual', notes: '', deal_id: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' });
+    db.reset({
+      presence_sites: [site], clients: [{ id: CLIENT, name: 'Dana Baker', email: 'dana@bakery.example' }],
+      presence_locations: [{ id: U(1, '9'), site_id: SITE, timezone: zone, created_at: '2026-01-01T00:00:00Z' }],
+      presence_prospects: [1, 2, 3, 9].map(prospect),
+      presence_pitch_packs: [{ id: U(9, '4'), site_id: SITE, prospect_id: U(9, '5'), token: 'made-up', status: 'ready', pieces: {}, built_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' }],
+      presence_entitlements: [], presence_connections: [], presence_connection_events: [], presence_plan_notices: [], presence_service_links: [], email_suppressions: [], tool_usage: [], presence_identity: [], presence_settings: [], presence_contacts: [],
+    });
+  };
+  const said = async (fn, iso) => {
+    if (fn === press['making one again']) Object.assign(db.tables.presence_pitch_packs[0], { status: 'ready' });
+    const r = await at(iso, fn), b = await r.json();
+    return r.status === 429 ? (/today/.test(b.message || '') ? 'no more today' : `429 ${b.message}`) : r.status >= 500 && !['failed', 'resting'].includes(b.error) ? `${r.status} ${b.error}` : 'goes';
+  };
+  const days = async (zone, name, times) => { seed(zone); const out = []; for (const t of times) out.push(await said(press[name], t)); return out.join(', '); };
+  const TWO = '2026-12-21T22:00:00Z';   // 2 PM on Dec 21 in Burbank
+  for (const name of Object.keys(press)) {
+    let d = await days(LA, name, [TWO, DEC21, '2026-12-22T08:05:00Z']);
+    ok(`M · ${name}: the day's last at 2 PM in Burbank, none at 4:30, and again five past midnight`, d === 'goes, no more today, goes', d);
+    d = await days(LA, name, [DEC21, '2026-12-22T17:00:00Z']);
+    ok(`M · …and the day's last at 4:30 PM: “tomorrow” is true at 9 the next morning`, d === 'goes, goes', d);
+  }
+  let d = await days(NY, 'finding prospects', ['2026-12-31T23:00:00Z', '2027-01-01T04:30:00Z', '2027-01-01T05:05:00Z']);
+  ok('M · in New York: 6 PM on Dec 31, none at 11:30, and again five minutes into January', d === 'goes, no more today, goes', d);
+  d = await days(LA, 'finding prospects', ['2026-11-01T07:30:00Z', '2026-11-02T07:30:00Z', '2026-11-02T08:05:00Z']);
+  ok('M · the day the clocks go back is one day, its 25 hours', d === 'goes, no more today, goes', d);
+
+  seed(LA); mailGoes = false;
+  const ask = async (iso) => { const r = await at(iso, press['asking a client to connect Google']); return (await r.json()).data?.emailed; };
+  const none = await ask(DEC21); mailGoes = true;
+  ok('M · an ask whose email didn’t go is given back: the next press sends it', none === false && (await ask('2026-12-22T01:35:00Z')) === true, none);
+
+  seed(LA); db.fail.add('presence_locations');
+  d = [await said(press['finding prospects'], TWO), await said(press['finding prospects'], '2026-12-21T22:05:00Z')].join(', ');
+  db.fail.clear();
+  ok('M · its clock can’t be read: the limit still holds', d === 'goes, no more today', d);
+  globalThis.fetch = under; Deno.env.delete('PLACES_KEY');
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
