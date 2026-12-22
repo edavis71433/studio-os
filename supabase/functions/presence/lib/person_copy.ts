@@ -7,6 +7,7 @@
 // Pure, apart from reading the server's key for the fingerprints.
 import { toCsv, zipStore } from './zip_csv.ts';
 import { filesOf } from './form_files.ts';
+import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
 import { linkKey, linkRoots, deriveLinkKey, hmacSha256 } from '../../_shared/link_keys.ts';
 
 /** An email address as the forms keep it: trimmed, lower case; '' when it isn't one. */
@@ -55,6 +56,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['deal_notes', 'note on a deal', 'notes on deals'], ['todos', 'to-do', 'to-dos'], ['other_addresses', 'other address', 'other addresses'],
   ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
+  ['survey_answers', 'project survey answer', 'project survey answers'],   // builder item 863
   ['other_records', 'other record of theirs', 'other records of theirs'],
 ];
 /** Pure: one erase in a line of counts, never who it was. "Their record, 2 messages and 1 booking." */
@@ -81,6 +83,8 @@ export interface PersonCopy {
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[];
   sentEmails: any[]; heldEmails: any[]; newsletters: Array<Record<string, any>>; threads: Array<Record<string, any>>; outbox: any[];
   timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; signing: any[];
+  /** builder item 863: their answers to "How did it go?", and each project's name */
+  surveys: Array<SurveyAnswer & { project: string }>;
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -132,6 +136,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...c.agreements.map((k) => ['Agreement', s(k.title), '', s(k.status), when(k.signed_at || k.sent_at || k.created_at), [s(k.signer_name), s(k.signer_email)].filter(Boolean).join(', ')]),
     ...c.signing.map((g) => ['Signing record', s(g.doc_kind), '', 'Signed', when(g.created_at), [s(g.signer_name), g.ip ? `from ${s(g.ip)}` : ''].filter(Boolean).join(' ')]),
   ];
+  const surveys = c.surveys.map((a) => { const w = surveyCells(a.message); return [when(a.at), a.project, w.rating, w.words]; });
   const counted = (k: number, one: string, many: string) => (k ? [`  ${n(k, one, many)}`] : []);
   const who = c.name && c.name !== c.email ? `${c.name}${c.email ? ` (${c.email})` : ''}` : c.email || c.name || 'this person';
   const readme = [
@@ -145,13 +150,14 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...counted(c.reviews.length, 'review', 'reviews'),
     ...counted(emails.length, 'email to or from them', 'emails to or from them'),
     ...counted(history.length, 'call, note or to-do about them', 'calls, notes and to-dos about them'),
+    ...counted(surveys.length, 'answer to your project survey', 'answers to your project survey'),
     ...counted(records.length, 'deal, invoice or agreement', 'deals, invoices and agreements'),
     ...(c.doNotEmail ? [`  they are on the do-not-email list since ${day(c.doNotEmail.since)}`] : []),
     // re-review of 794a (6): the look-up counts these and the copy doesn't (M4), so it says so
     'A message or booking that shares only their phone number, with no email, is left out: it may be someone else’s.',
     '',
     'The files:',
-    '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv and records.csv open in Excel, Numbers or Google Sheets.',
+    '  messages.csv, bookings.csv, reviews.csv, emails.csv, history.csv, survey-answers.csv and records.csv open in Excel, Numbers or Google Sheets.',
     '  everything.json holds all of it in one file, for a computer to read.',
     '  Files they sent with a message are named in messages.csv. They are kept with the message in your Inbox.',
     '',
@@ -177,6 +183,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     conversations: c.threads.map(strip), emails_waiting: c.outbox.map(strip),
     timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip),
     invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
+    project_survey_answers: c.surveys.map(strip),
     do_not_email: c.doNotEmail,
   };
   return [
@@ -186,6 +193,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     { name: 'reviews.csv', data: enc.encode(toCsv(['Written', 'Stars', 'Words', 'Shown on the website', 'Your reply'], reviews)) },
     { name: 'emails.csv', data: enc.encode(toCsv(['When', 'Which way', 'Subject', 'Words', 'Status'], emails)) },
     { name: 'history.csv', data: enc.encode(toCsv(['When', 'What', 'Subject', 'Words'], history)) },
+    { name: 'survey-answers.csv', data: enc.encode(toCsv(['Answered', 'Project', 'Rating', 'What they wrote'], surveys)) },
     { name: 'records.csv', data: enc.encode(toCsv(['Kind', 'Title', 'Amount', 'Status', 'Date', 'Signed by'], records)) },
     { name: 'everything.json', data: enc.encode(JSON.stringify(everything, null, 2)) },
   ];

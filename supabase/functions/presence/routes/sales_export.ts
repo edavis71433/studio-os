@@ -39,6 +39,7 @@ import { leadReplies, leadNote } from './commercial.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item 233: the studio's own day
 import { invoiceNo } from '../lib/documents.ts';
 import { invoiceNotSent } from '../lib/money_state.ts';
+import { surveyAnswersFor, surveyCells } from '../lib/survey_answers.ts';   // builder item 863
 import { PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 
 // Bug hunt F6 (Nov 10): one read used to ask for 5,000 rows, but the database answers at
@@ -212,6 +213,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   }
   const id = site.id;
   const labelsP = loadStageLabels(id).catch(() => null);
+  const surveysP = surveyAnswersFor(id);   // builder item 863: null when they can't be read, and READ-ME.txt says so
   const reads = await Promise.all([
     readAll(`presence_contacts?site_id=eq.${id}&select=*`),
     readAll(`presence_deals?site_id=eq.${id}&select=*`),
@@ -235,6 +237,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     readNew(`presence_customer_costs?site_id=eq.${id}&select=*`),   // sales item 233 (APPLY-0250; before it, none yet)
   ]);
   const labels = await labelsP;
+  const surveys = await surveysP;
   const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs] = reads.map((r) => (r ? r.rows : null));
   // which reads reached the bound, by the file each one fills (said so in READ-ME.txt)
   const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv'];
@@ -298,6 +301,9 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
       rows: support && support.map((r) => [r.subject, clientById.get(s(r.client_id))?.name || (s(r.requester).includes('@') ? r.requester : ''), r.status, r.priority, day(r.created_at), day(r.resolved_at), r.body]) },
     { name: 'history.csv', header: HISTORY_HEADER, rows: history },
     { name: 'messages.csv', header: MESSAGES_HEADER, rows: messages },
+    // builder item 863: what clients said when a project was done
+    { name: 'survey-answers.csv', header: ['Project', 'Customer', 'Email', 'Rating', 'What they wrote', 'Answered'],
+      rows: surveys && surveys.map((a) => { const w = surveyCells(a.message); return [s(projectById.get(s(a.project_id))?.name), clientName(a.client_id) || a.name, a.email, w.rating, w.words, day(a.at)]; }) },
     { name: 'tasks.csv', header: ['For', 'Task', 'Due', 'Status'],
       rows: dealTasks && tasks ? [
         // sales item 360: a person's or a customer's to-do says whose ("Deal: " with nothing after it), and your own says so
@@ -312,7 +318,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     `Your studio's data, downloaded ${today}.`,
     '',
     'Each file opens in Excel, Numbers or Google Sheets. Amounts are in dollars.',
-    'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers.',
+    'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers. survey-answers.csv holds what clients said when their project was done.',
     'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on.',
     `Dates are your studio's own day (${zone || 'America/Los_Angeles'}).`,
     ...(missing.length ? ['', `These couldn't be read just now, so they aren't included: ${missing.join(', ')}. Download again in a minute to get them.`] : []),

@@ -18,6 +18,8 @@
 //     round eight (review 07 #5): Google reviews, Recently deleted, the AI helper's drafts,
 //     costs paid for customers, the team, site hand-overs, prospects, documents' words,
 //     emails waiting to go, spare sign-in codes, and the portal's questions;
+//   · builder item 863: a studio's answers to its project survey, kept in an old table that names
+//     only the client (lib/survey_answers.ts says which are this studio's);
 //   · the business's own Stripe link is marked disconnected;
 //   · the media library's rows are marked deleted.
 // Every other table with a site id is named in KEPT_TABLES with the reason it stays, and a test
@@ -178,7 +180,11 @@ export async function eraseSiteData(siteId: string, deps: EraseDeps = eraseDeps)
     if (!files) return { ok: false, step: `files in ${folder}` };
     for (let i = 0; i < files.length; i += 100) if (!(await deps.remove(files.slice(i, i + 100)))) return { ok: false, step: `files in ${folder}` };
   }
-  // 2. the rows that held people
+  // 2. the rows that held people. Builder item 863: the project survey's answers first, while the
+  //    studio's projects still say which are its own
+  const { surveyAnswersFor, removeSurveyAnswers } = await import('../lib/survey_answers.ts');
+  const answers = await surveyAnswersFor(siteId);
+  if (!answers || !(await removeSurveyAnswers(answers.map((a) => a.id)))) return { ok: false, step: 'survey_responses' };
   for (const table of ERASE_TABLES) {
     const r = await svc(`${table}?site_id=eq.${siteId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
     if (!r.ok) return { ok: false, step: table };

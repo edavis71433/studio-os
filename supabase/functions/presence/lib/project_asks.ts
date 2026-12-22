@@ -9,6 +9,8 @@
 // makes the same request each old button made, and reads one list back here, the answers in it.
 // Pure: the route reads the rows, this says what the list is.
 import { isQuestionnaireTitle } from './starter_questionnaire.ts';
+import type { SurveyAnswer } from './survey_answers.ts';
+import { surveySaid } from './survey_answers.ts';   // builder item 863: the project survey's answers
 import { remindedSince } from './project_steps.ts';   // builder item 437's rule: a reminder counts since it was last asked
 
 /** What the one door takes. */
@@ -67,6 +69,8 @@ export interface ClientAsk {
   reminded_at?: string | null;
   /** how many answered a survey with more than one question (Show answers reads them) */
   answers?: number;
+  /** builder item 863: the project survey's answer, question by question (lib/survey_answers.ts) */
+  said?: Array<{ label: string; text: string }>;
 }
 
 type ApprovalRow = { id?: unknown; subject_type?: unknown; subject_id?: unknown; title?: unknown; status?: unknown; due_date?: unknown; requested_at?: unknown; created_at?: unknown; decided_at?: unknown; decision_note?: unknown; last_reminded_at?: unknown; deleted_at?: unknown };
@@ -82,7 +86,7 @@ const DECIDED: Record<string, AskState> = { approved: 'approved', changes_reques
  *  date. A replaced approval (superseded: a newer ask for the same thing took its place) is left out,
  *  so is anything removed. What still waits on them comes first, newest first; then what came back,
  *  newest answer first. Pure. */
-export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; responses: ResponseRow[] }, today: string): ClientAsk[] {
+export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; responses: ResponseRow[]; after?: SurveyAnswer[] }, today: string): ClientAsk[] {
   const out: ClientAsk[] = [];
   for (const a of inp.approvals || []) {
     if (!a || a.deleted_at) continue;
@@ -119,6 +123,12 @@ export function asksOf(inp: { approvals: ApprovalRow[]; surveys: SurveyRow[]; re
       ...(kind === 'questionnaire' || kind === 'survey' ? { answers: got.length } : {}),
       ...(state === 'waiting' && remindedSince(s.last_reminded_at, s.asked_at) ? { reminded_at: iso(s.last_reminded_at) } : {}),
     });
+  }
+  // builder item 863: the survey that goes with Wrap up's "Ask for a review". Only what came back is
+  // listed: the card above already says when it was asked, and nobody is reminded to answer it
+  for (const a of inp.after || []) {
+    out.push({ id: `after-${a.id}`, kind: 'survey', title: 'How did it go?', state: 'answered', overdue: false, due_date: null,
+      asked_at: iso(a.asked_at), answered_at: iso(a.at), answer: '', said: surveySaid(a.message) });
   }
   const at = (x: ClientAsk) => String((x.state === 'waiting' ? x.asked_at : x.answered_at || x.asked_at) || '');
   return out.sort((x, y) => {
