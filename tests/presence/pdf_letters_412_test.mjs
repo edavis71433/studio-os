@@ -7,6 +7,8 @@
 // routes make theirs, over the stand-in database and a pretend mail service. Every name is made up.
 for (const [k, v] of Object.entries({ SITE_URL: 'https://app.example', APPROVAL_SECRET: 'doc-link-secret-for-tests-0123456789', RESEND_KEY: 'test-resend-key', EMAIL_FROM: 'Example Studio <hello@example.com>' })) Deno.env.set(k, v);
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+pinClock('2026-12-22T18:00:00Z');   // the documents here hold dates, and the last part makes links that run out
 const db = installFakePostgrest({ url: 'https://example.supabase.co' });
 const mail = [], pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
