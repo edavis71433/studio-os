@@ -586,7 +586,7 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
     // item 164 (review domains finding 13): the first day every check passes, "your website is live"
-    if (truth && truth.all_ok) await (await domainEmails()).announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
+    if (truth && truth.all_ok) await domainEmails().then((m) => m.announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso)).catch(() => {});   // the rest of the look goes on without it; tomorrow's says it
     const caa = caaMemo();   // one check asks each name's record once
     if (nfs && nfs.ok && nfs.site) {
       // round eight, review 06 #3: a site connected while its hosting name couldn't be held asks again, once a day

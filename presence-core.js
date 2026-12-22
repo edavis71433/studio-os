@@ -2480,10 +2480,11 @@ function dishEditor(o) {
   return ed;
 }
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
-// answer unless it is in use.
+// answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
+// 60 minutes and no price in its place.
 function svcBookInto(ed, o) {
   const was = ed.querySelector(".svc-book");
-  if (was && !was.matches(".wait") && (was.contains(document.activeElement) || was.querySelector("[data-book]").disabled || was.querySelector("[aria-invalid]"))) return;
+  if (was && !was.matches(".wait") && (was.contains(document.activeElement) || was.querySelector("[data-book]").disabled || was.querySelector("[aria-invalid]") || ed._bookHeld())) return;
   if (was) was.remove();
   if (SVC_BOOK === null) return;
   ed.querySelector(".eacts").insertAdjacentHTML("beforebegin", svcBookHtml(o));
@@ -2494,6 +2495,7 @@ function svcBookInto(ed, o) {
   let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes)
   const bookSave = (want) => { const s = sent = { at: at() }; return s.out = svcBook(o, want, ed).then((ok) => { s.out = null; if (ok) booked = s.at; return ok; }); };
   const bookDone = () => (!bk.checked || at() === (sent.out ? sent.at : booked) ? sent.out || true : bookSave(true));
+  ed._bookHeld = () => !!sent.out || (bk.checked && at() !== booked);
   bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
   [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
   ed._flush = async () => {
