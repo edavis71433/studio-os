@@ -27,7 +27,7 @@ import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, typ
 import { lockedEdits, lockedMessage } from '../lib/section_lock.ts';
 import { isHealthPractice } from '../lib/health_practice.ts';   // builder item 555
 import { publishActorKind } from '../lib/actor_kind.ts';
-import { normalizeTools } from '../lib/outside_tools.ts';   // builder item 554
+import { mayHoldVideo, normalizeTools } from '../lib/outside_tools.ts';   // builder items 554, 290
 import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
@@ -743,6 +743,13 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
       const fresh = bad.filter((f) => !had.has(f.key));
       if (fresh.length) return json({ error: 'form_needs_contact', message: `The form “${fresh[0].title}” asks for no email or phone number, so nobody could send it. Add an Email or a Phone question.`, forms: fresh.map((f) => f.id) }, 422, cors);
     }
+  }
+  // builder item 290: a video with no cover of the owner's own gets its own picture, copied into the site's
+  // Files here, once. Last of all, so a save refused above copies nothing in.
+  if (payload && (Array.isArray(payload.blocks) || Array.isArray(payload.pages)) && mayHoldVideo([payload.blocks, payload.pages])) {
+    const { ownPictures } = await import('../lib/video_picture.ts');
+    const stale = await ownPictures(site.id, [payload.blocks, payload.pages], () => guardStaleDraft(req, site, cors));
+    if (stale) return stale;
   }
   const resp = await singleton(req, db, site, principal, cors, SETTINGS_CFG, payload);
   if (resp && resp.status === 200 && renames.length) await redirectsForRenames(site, principal, renames);

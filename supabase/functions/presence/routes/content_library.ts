@@ -8,6 +8,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { cleanLibraryName, validateLibraryBlock } from '../lib/content_library.ts';
 import { linkedUsageMap } from '../lib/linked_sections.ts';
+import { mayHoldVideo } from '../lib/outside_tools.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -29,6 +30,9 @@ export async function handleContentLibraryList(site: SiteRow, cors: Record<strin
   return json({ data: rows.map((x: any) => ({ id: x.id, name: x.name, kind: x.kind, block: x.payload, created_at: x.created_at, used_on: usage[x.id] ?? [] })) }, 200, cors);
 }
 
+// Builder item 290: a video in a saved section gets its own picture too, as one on a page does (lib/video_picture.ts).
+const withPictures = async (siteId: string, block: unknown) => { if (mayHoldVideo(block)) await (await import('../lib/video_picture.ts')).ownPictures(siteId, block); };
+
 export async function handleContentLibrarySave(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   let body: any = {}; try { body = await req.json(); } catch { /* */ }
   const name = cleanLibraryName(body?.name);
@@ -37,6 +41,7 @@ export async function handleContentLibrarySave(req: Request, site: SiteRow, prin
   if (!block) return json({ error: 'bad_block', message: 'That isn’t a saveable content block yet — fill it in first.' }, 422, cors);
   const cnt = await svcCount(`presence_content_library?site_id=eq.${site.id}`);   // item 90: counted, not fetched
   if (cnt !== null && cnt >= MAX_ITEMS) return json({ error: 'library_full', message: `Your content library holds up to ${MAX_ITEMS} items — remove one first.` }, 422, cors);
+  await withPictures(site.id, block);
   const ins = await svc('presence_content_library', {
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: site.id, name, kind: 'block', payload: block, created_by: principal.userId }),
@@ -62,6 +67,7 @@ export async function handleContentLibraryUpdate(req: Request, site: SiteRow, pr
   if (body?.block !== undefined) {
     const block = validateLibraryBlock(body.block);
     if (!block) return json({ error: 'bad_block', message: 'That isn’t a saveable content block yet — fill it in first.' }, 422, cors);
+    await withPictures(site.id, block);
     patch.payload = block;
   }
   if (!Object.keys(patch).length) return json({ error: 'nothing_to_update', message: 'Nothing to change.' }, 422, cors);

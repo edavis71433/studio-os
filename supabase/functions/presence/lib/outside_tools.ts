@@ -117,6 +117,10 @@ export function playableVideo(raw: unknown): PlayableVideo | null {
   return null;
 }
 
+/** Whether anything being saved may hold such a video: the quick look before the file that brings its own
+ *  picture in is loaded (lib/video_picture.ts). */
+export const mayHoldVideo = (saving: unknown): boolean => /youtu|vimeo/i.test(JSON.stringify(saving ?? ''));
+
 // ── Item 290 · the short list of tools ──
 
 /** A tool any owner may add by pasting its link. */
