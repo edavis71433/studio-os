@@ -284,6 +284,33 @@ test.describe('+ Create', () => {
     expect(calls.find((c) => c.path.endsWith('/invoice'))!.body).toMatchObject({ amount_cents: 50000, late_fee: false });
   });
 
+  // builder item 839. The first line's row has no words box, and reading the lines tripped on it: nothing added up and the
+  // invoice couldn't be sent with a second line
+  test('send an invoice: another line adds up and goes with it; with a tax rate, each line has a tick', async ({ page }) => {
+    let rate = 0;
+    await installApp(page, { api: { ...FIXTURES, '/settings': () => ({ data: { late_fee_mode: 'off', invoice_tax_rate: rate } }) } as never });
+    const calls = await salesServer(page);
+    for (rate of [0, 9.5]) {
+      await page.goto('/agency.html');
+      await openForm(page, 'Send an invoice');
+      await option(page, 'Jane Doe').click();
+      await expect(dlg(page).locator('#cr-late-off')).toBeVisible();   // Settings has answered
+      await expect(dlg(page).locator('#cr-tax input')).toHaveCount(rate ? 1 : 0);
+      await dlg(page).locator('#cr-what').fill('Sign'); await dlg(page).locator('#cr-amt').fill('100');
+      await dlg(page).locator('#cr-addline').click();
+      await dlg(page).locator('.cr-ll').fill('Hours'); await dlg(page).locator('.cr-la').fill('50');
+      await expect(dlg(page).locator('#cr-amt')).toHaveValue('$150');
+      if (rate) await dlg(page).getByRole('checkbox', { name: 'Tax the first line (9.5%)' }).check();
+      await expect(dlg(page).locator('#cr-preview .cr-paybtn')).toHaveText(rate ? 'Pay $159.50' : 'Pay $150');
+      await dlg(page).locator('.cr-go').click();
+      await expect(page.locator('.dds-toast').last()).toContainText('Invoice sent');
+    }
+    const [plain, taxed] = calls.filter((c) => c.path.endsWith('/invoice')).map((c) => c.body!);
+    expect(plain).toMatchObject({ amount_cents: 15000, lines: [{ label: 'Sign', qty: 1, amount_cents: 10000 }, { label: 'Hours', qty: 1, amount_cents: 5000 }] });
+    expect(plain).not.toHaveProperty('tax_pct');
+    expect(taxed).toMatchObject({ amount_cents: 15000, tax_pct: 9.5, lines: [{ label: 'Sign', qty: 1, amount_cents: 10000, taxed: true }, { label: 'Hours', qty: 1, amount_cents: 5000 }] });
+  });
+
   test('send an invoice: with late fees off, one quiet line says where to turn them on, and the send says nothing of one', async ({ page }) => {
     await installApp(page, { api: { ...FIXTURES, '/settings': { data: { late_fee_mode: 'off', late_fee_value: 500, late_fee_days: 7 } } } });
     const calls = await salesServer(page);

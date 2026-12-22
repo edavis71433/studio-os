@@ -103,5 +103,30 @@ seed(0, { presence_recurring_invoices: [sched] });
 r = await R.sendRecurringNow(sched, { localYmd: '2026-12-13', clientId: site.client_id });
 ok('the rate was taken off later: it pauses and says why, and bills nothing', r.result === 'paused' && r.reason === 'no_tax_rate' && !invs().length && /no tax rate/.test(JSON.stringify(db.tables.presence_plan_notices)), r);
 
+// ═══ what the pages show before saving is the same sum (shell-kit.js ddsTax, run as the page runs it) ═══
+const kit = Deno.readTextFileSync(new URL('../../shell-kit.js', import.meta.url)), at = kit.indexOf('window.ddsTax = {');
+const page$ = new Function(`const window = {}; ${kit.slice(at, kit.indexOf('\n  };', at) + 5)} return window.ddsTax;`)();
+let off = 0;
+for (let i = 0; i < 4000; i++) {
+  const ls = Array.from({ length: 1 + (i % 4) }, (_, k) => L(((i * 7919 + k * 104729) % 250000) - 9000, (i + k) % 3 !== 0)), pct = ((i * 37) % 30000 + 1) / 1000;
+  if (page$.on(ls, pct) !== T.taxOn(ls, pct)) off++;
+}
+ok('the pages’ sum and the server’s agree on 4,000 made-up invoices', off === 0, String(off));
+ok('…and on which rate an invoice has, which line is its tax, and which is a proposal’s own', page$.rateOf(stored.lines) === 9.5 && page$.bare(stored.lines).length === 2 && !page$.own(stored.lines) && page$.own([{ label: 'Tax (8.5%)' }]) && !page$.own([{ label: 'Tax form page design' }]));
+v = V.validateInvoiceEdit({ lines: two, tax_pct: 11 }, stored, 0, '2026-12-13', 9.5);
+ok('a change that showed another rate is refused, and says so', !v.ok && v.error === 'rate_changed', v);
+
+// ═══ the deal's page ═══
+seed(9.5, { presence_invoices: [{ id: 'eeeeeeee-0000-4000-8000-000000000009', site_id: SITE, deal_id: DEAL, status: 'open', title: 'Shop sign', amount_cents: 15950, currency: 'usd', purpose: 'service', lines: stored.lines, late_fee_cents: 0, refunded_cents: 0, deleted_at: null, created_at: '2026-12-10T00:00:00Z' }],
+  presence_proposals: [{ id: 'eeeeeeee-0000-4000-8000-000000000031', site_id: SITE, deal_id: DEAL, status: 'accepted', title: 'Sign', line_items: [{ label: 'Sign', qty: 1, unit_cents: 30000 }], subtotal_cents: 30000, deleted_at: null, created_at: '2026-12-01T00:00:00Z', decided_at: '2026-12-02T00:00:00Z' }] });
+r = await S.handleSalesDeal(new Request('https://fn.test/sales/deals/' + DEAL), site, me, DEAL, {}); r = { status: r.status, body: await r.json() };
+ok('the deal says the rate, and which of an invoice is tax on top of the price', r.status === 200 && r.body.data.tax_rate === 9.5 && r.body.data.invoices[0].tax_extra_cents === 950, r.body?.data?.invoices || r);
+seed(9.5, { presence_invoices: db.tables.presence_invoices.map((x) => ({ ...x, status: 'paid' })), presence_proposals: db.tables.presence_proposals });
+r = await make({ title: 'Balance' });
+ok('…and a blank amount bills the rest of the price, the tax left out: $300 less $150', r.status < 300 && invs().at(-1).amount_cents === 15000, { r, i: invs().at(-1) });
+seed(9.5, { presence_proposals: db.tables.presence_proposals });
+r = await make({ lines: [{ label: 'Rest', qty: 1, amount_cents: 0, taxed: true }] });
+ok('a tick with the amount left blank is said, never quietly dropped', r.status === 422 && !invs().length, r);
+
 console.log(`\n════ SALES TAX ON AN INVOICE (builder 839): ${pass}/${pass + fail} PASSED ════`);
 if (fail) Deno.exit(1);

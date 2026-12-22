@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
@@ -7,7 +7,7 @@ import { pinClock } from './helpers/clock';
 test('Settings: a tax rate is saved as typed, blank is off, and it never says what is taxed', async ({ page }) => {
   const saved: Record<string, unknown>[] = [];
   let rate = 0;
-  await pinClock(page, '2026-12-13T18:00:00Z');
+
   await installApp(page, { api: { '/identity': { data: { site_id: 's1', business_name: 'Bright Studio' } }, '/settings': () => ({ data: { industry_key: 'generic', late_fee_mode: 'off', late_fee_value: 0, late_fee_days: 7, invoice_tax_rate: rate } }), '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: {} } } } as never });
   await page.route(/\/presence\/settings(\?.*)?$/, async (route) => {
     if (route.request().method() === 'GET') return route.fallback();
@@ -24,4 +24,124 @@ test('Settings: a tax rate is saved as typed, blank is off, and it never says wh
   await expect(page.locator('#fs-f-taxrate')).toContainText('from 0 to 30');
   await box.fill(''); await box.press('Tab');
   await expect.poll(() => saved.map((s) => s.invoice_tax_rate)).toEqual([9.5, 0]);
+});
+
+// ── the forms: a tick per line once a rate is set, nothing without one ──
+const CLIENT_DEAL = 'dddddddd-8390-4111-8111-dddddddddddd', CID = 'cccccccc-8390-4111-8111-cccccccccccc', INV = 'aaaaaaaa-8390-4111-8111-aaaaaaaaaaaa';
+type Body = Record<string, unknown>;
+const TAXED = [{ label: 'Sign', qty: 1, amount_cents: 10000, taxed: true }, { label: 'Hours', qty: 1, amount_cents: 5000 }, { label: 'Tax (9.5%)', qty: 1, amount_cents: 950, tax_pct: 9.5 }];
+const invoice = (over: Body = {}) => ({ id: INV, title: 'Shop sign', amount_cents: 15950, currency: 'usd', purpose: 'service', status: 'open', stripe_url: 'https://pay.example/a', due_date: null, created_at: '2026-12-10T10:00:00Z', first_sent_at: '2026-12-10T10:00:00Z', not_sent: false, lines: TAXED, number: 12, link_gen: 1, ...over });
+const api = (over: Body = {}, more: Body = {}) => ({
+  '/crm/record': { data: { identity: { contact_id: CID, deal_id: CLIENT_DEAL, client_id: null, customer_site_id: null, project_id: null }, header: { name: 'Corner Café', person: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '', status: 'lead' }, highlights: {}, sections: { overview: false, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'deal', value: CLIENT_DEAL } } },
+  [`/sales/deals/${CLIENT_DEAL}`]: { data: {
+    deal: { id: CLIENT_DEAL, title: 'Corner Café', stage: 'won', expected_value_cents: 0, contact_id: CID, converted_client_id: null, next_step: null, next_step_at: null, expected_close: null, notes: '', retainer: null },
+    contact: { id: CID, name: 'Sam Lee', email: 'sam@example.com', phone: '', company: 'Corner Café', notes: '' },
+    proposals: [], contracts: [], events: [], timeline: [], invoices: [], estimates: [], recurring: [], last_contacted_at: null, retainer_paid: { cents: 0, count: 0, last_at: null }, studio_tz: 'America/Los_Angeles', tax_rate: 9.5, ...over } },
+  [`/sales/deals/${CLIENT_DEAL}/tasks`]: { data: [] }, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
+  '/sales/services': { data: [] }, '/sales/templates': { data: [] }, '/identity': { data: { business_name: 'Bright Studio' } }, ...more });
+/** What the pages write, recorded; every write is answered as saved. */
+async function writes(page: Page) {
+  const out: { path: string; body: Body }[] = [];
+  await page.route(/\/functions\/v1\/presence\/sales\//, async (route) => {
+    const req = route.request(); if (req.method() === 'GET') return route.fallback();
+    out.push({ path: req.method() + ' ' + new URL(req.url()).pathname.replace(/^.*\/presence/, ''), body: req.postDataJSON() || {} });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ saved: true, changed: true, words: ['the lines'], data: { id: INV, recurring: { id: 'rec-839' }, sent: null } }) });
+  });
+  return out;
+}
+test.beforeEach(async ({ page }) => { await pinClock(page, '2026-12-13T18:00:00Z', { ticking: true }); });
+
+test('the customer record: tick one of two lines, the tax and the total show, and the send says which', async ({ page }) => {
+  await installApp(page, { api: api() as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  const form = page.locator('#bform');
+  await form.locator('.dl-l').fill('Sign'); await form.locator('.dl-a').fill('100');
+  await form.getByRole('button', { name: '+ another line' }).click();
+  await form.locator('.dl-l').nth(1).fill('Hours'); await form.locator('.dl-a').nth(1).fill('50');
+  await expect(form.locator('#bf-total')).toHaveText(/^\$150(\.00)?$/); await expect(form.locator('#bf-tax')).toBeHidden();
+  await expect(form.locator('.dl-tax')).toHaveCount(2);
+  await form.getByRole('checkbox', { name: 'Tax this line (9.5%)' }).first().check();
+  await expect(form.locator('#bf-tax')).toHaveText('Tax (9.5%)$9.50'); await expect(form.locator('#bf-total')).toHaveText('$159.50');
+  await form.getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ amount_cents: 15000, tax_pct: 9.5, send: false, lines: [{ label: 'Sign', amount_cents: 10000, taxed: true }, { label: 'Hours', amount_cents: 5000 }] });
+  expect((sent[0].body.lines as Body[])[1]).not.toHaveProperty('taxed');
+});
+
+test('the customer record: with no rate set, the form is as it was; a deposit has no tick either way', async ({ page }) => {
+  await installApp(page, { api: api({ tax_rate: null }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  await expect(page.locator('#bform .dl')).toHaveCount(1); await expect(page.locator('#bform .dl-tax')).toHaveCount(0);
+  await page.locator('#bform .dl-l').fill('Sign'); await page.locator('#bform .dl-a').fill('100');
+  await page.locator('#bform').getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body).not.toHaveProperty('lines'); expect(sent[0].body.amount_cents).toBe(10000);
+});
+
+test('Change on the record: the tax line isn’t a line to edit, and its own rate is used, not the new one', async ({ page }) => {
+  await installApp(page, { api: api({ invoices: [invoice()], tax_rate: 11 }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('[data-edit-inv]').first().click();
+  const form = page.locator('.editform');
+  await expect(form.locator('.dl')).toHaveCount(2); await expect(form.locator('#ef-tax')).toHaveText('Tax (9.5%)$9.50'); await expect(form.locator('#ef-total')).toHaveText('$159.50');
+  await form.locator('.dl-a').first().fill('200');
+  await expect(form.locator('#ef-total')).toHaveText(/^\$269(\.00)?$/);
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ amount_cents: 26900, tax_pct: 9.5 }); expect(sent[0].body.lines).toHaveLength(2);
+});
+
+const LIST = { deal_id: CLIENT_DEAL, business: 'Corner Café', person: 'Sam Lee', first: 'Sam', has_email: true, processing: false, returned: [], paid_at: null, paid_method: '', payment_for: null, refunded_cents: 0, status: 'open', state: 'upcoming', not_sent: false, went_out: true, has_link: true, pay_url: 'https://pay.example/a', due_date: '2026-12-28', issued_at: '2026-12-10T10:00:00Z' };
+async function change(page: Page, n: string) {
+  await page.getByRole('button', { name: `More for invoice ${n}` }).locator('visible=true').click();
+  await page.getByRole('menuitem', { name: 'Change it' }).click();
+  return page.getByRole('dialog', { name: 'Change this invoice' });
+}
+test('Change on Invoices: a taxed one does its sum again, and a plain one opens as a line to tick', async ({ page }) => {
+  const items = [{ ...LIST, id: INV, number_label: '#0012', title: 'Shop sign', amount_cents: 15950, lines: TAXED }, { ...LIST, id: INV.replace(/a$/, 'b'), number_label: '#0013', title: 'Logo', amount_cents: 10000, lines: [] }];
+  await installApp(page, { api: { '/sales/invoices': { data: { today: '2026-12-13', partial: false, items, tax_rate: 11, repeating: [{ kind: 'recurring', id: 'rec-839', deal_id: CLIENT_DEAL, title: 'Website care', amount_cents: 10000, taxed: true, every: 'month', status: 'active', next_on: '2027-01-01', business: 'Corner Café', person: '' }] } } } as never });
+  const sent = await writes(page);
+  await page.goto('/invoices.html');
+  let dlg = await change(page, '#0012');
+  await expect(dlg.locator('.eline')).toHaveCount(2); await expect(dlg.locator('#editTax')).toHaveText('Tax (9.5%): $9.50, in the amount above.');
+  await dlg.locator('.el-tax').first().uncheck();
+  await expect(dlg.locator('#editAmt')).toHaveValue('150.00'); await expect(dlg.locator('#editTax')).toBeHidden();
+  await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body.amount_cents).toBe(15000); expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body.lines).toHaveLength(2);
+  dlg = await change(page, '#0013');
+  await dlg.getByRole('checkbox', { name: 'Tax this line (11%)' }).check();
+  await expect(dlg.locator('#editAmt')).toHaveValue('111.00');
+  await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].body).toMatchObject({ amount_cents: 11100, tax_pct: 11, lines: [{ label: 'Logo', amount_cents: 10000, taxed: true }] });
+  await page.getByRole('button', { name: /^Repeating/ }).click();
+  await expect(page.locator('.amt', { hasText: 'plus tax' }).locator('visible=true')).toHaveText('$100 plus tax every month');
+});
+
+test('the deal: one tick taxes the invoice, and a recurring one says its tax is on top', async ({ page }) => {
+  const rec = { id: 'rec-839', title: 'Website care', amount_cents: 10000, every: 'month', next_on: '2027-01-01', times: null, sent_count: 0, status: 'active', paused_reason: '', taxed: true };
+  await installApp(page, { api: api({ recurring: [rec] }) as never }); const sent = await writes(page);
+  const open = async () => { await page.goto(`/pipeline.html?deal=${CLIENT_DEAL}&dtab=billing`); await expect(page.locator('#sendInvoice')).toBeVisible(); };
+  await open();
+  await expect(page.locator('[data-rec="rec-839"]')).toContainText('$100 plus tax every month');
+  await page.locator('#sendInvoice').click();
+  await page.locator('#inv-tax').check(); await page.getByRole('button', { name: 'Save without sending' }).click();
+  await expect(page.locator('.dds-toast').filter({ hasText: 'Type the amount to add tax to it.' })).toBeVisible(); expect(sent).toHaveLength(0);
+  await page.locator('#mf-amount').fill('100');
+  await expect(page.locator('#inv-tax-say')).toHaveText('Add tax (9.5%): $9.50, $109.50 in all');
+  await page.getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, send: false, lines: [{ label: 'Corner Café', amount_cents: 10000, taxed: true }] });
+  await open(); await page.locator('#setupRecurring').click();
+  const form = page.locator('#recForm');
+  await form.locator('[data-rf="title"]').fill('Care'); await form.locator('[data-rf="amt"]').fill('50');
+  await form.getByRole('checkbox', { name: /Add tax to each one, at the rate in Settings the day it goes out \(9\.5% now\)/ }).check();
+  await form.getByRole('button', { name: 'Save, start later' }).click();
+  await expect.poll(() => sent.length).toBe(2); expect(sent[1].body).toMatchObject({ amount_cents: 5000, taxed: true, start: false });
+  await open(); await page.locator('[data-rec-change="rec-839"]').click();
+  await page.locator('#recForm-rec-839 [data-rf="tax"]').uncheck(); await page.locator('#recForm-rec-839').getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => sent.length).toBe(3); expect(sent[2].body).toEqual({ taxed: false });
 });
