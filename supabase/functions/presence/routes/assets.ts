@@ -163,14 +163,21 @@ function siteRefs(map: Map<string, UsageRef[]>): Set<string> {
 /** The media ids actually on the CURRENT live site — the live snapshot's manifest.
  *  Lets "where used" distinguish live vs pending-next-publish. */
 export async function liveMediaIds(site: Pick<SiteRow, 'id'>): Promise<Set<string>> {
+  return (await liveMediaIdsIfRead(site)) ?? new Set();
+}
+/** The same, or null when it couldn't be read. Builder item 674: what deletes for good asks this one. A read that failed
+ *  gave an empty list, which said the live site shows none of them, and a photo it does show was deleted for good. */
+export async function liveMediaIdsIfRead(site: Pick<SiteRow, 'id'>): Promise<Set<string> | null> {
   try {
     const pub = await svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id&order=created_at.desc&limit=1`);
+    if (!pub.ok || !Array.isArray(pub.json)) return null;
     const snapId = arr(pub)[0]?.snapshot_id;
     if (!snapId) return new Set();
     const snap = await svc(`presence_snapshots?id=eq.${snapId}&select=media_manifest&limit=1`);
+    if (!snap.ok || !Array.isArray(snap.json)) return null;
     const mm = arr(snap)[0]?.media_manifest;
     return new Set(Array.isArray(mm) ? mm.map((m: any) => m.media_id).filter(Boolean) : []);
-  } catch { return new Set(); }
+  } catch { return null; }
 }
 
 // ── the CLIENT dimension: which of my clients does this file belong to? ──────
@@ -1130,7 +1137,9 @@ export async function handleAssetsTrash(site: SiteRow, cors: Record<string, stri
 /** POST /assets/:id/put-back — out of the Trash and back in Files, in the folder it was in.
  *  Refused when the site is full, as an upload would be. */
 export async function handleAssetPutBack(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
-  const row = arr(await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,bytes,storage_path,alt_text,mime,metadata&limit=1`))[0] as Asset | undefined;
+  const rowQ = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,bytes,storage_path,alt_text,mime,metadata&limit=1`);
+  if (!rowQ.ok) return json({ error: 'put_back_failed', message: 'That didn’t come back. Try again.' }, 502, cors);   // a failed read isn't "not in the Trash"
+  const row = arr(rowQ)[0] as Asset | undefined;
   if (!row) return json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
   const q = mediaQuota();
   const cap = limitFor(getTemplate(site.template_slug, site.template_version)?.manifest, 'media');   // builder item 527: 500 a site, as the upload door
@@ -1147,13 +1156,17 @@ export async function handleAssetPutBack(site: SiteRow, principal: Principal, id
  *  still shows it: publishing first takes it off, and Back online keeps working until then. */
 export async function handleAssetDeleteForGood(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
   const [rowQ, live] = await Promise.all([
-    svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,storage_path,alt_text,mime,metadata&limit=1`),
-    liveMediaIds(site),
+    svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,storage_path,alt_text,mime,metadata,trashed_at&limit=1`),
+    liveMediaIdsIfRead(site),
   ]);
-  const row = arr(rowQ)[0] as Asset | undefined;
-  if (!row) return json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
+  if (!rowQ.ok || !live) return json({ error: 'usage_unknown', message: 'We couldn’t check whether your live site still shows it, so it wasn’t deleted. Try again in a moment.' }, 502, cors);
+  const row = arr(rowQ)[0] as (Asset & { trashed_at?: string | null }) | undefined;
+  const gone = () => json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
+  if (!row) return gone();
   if (live.has(id)) return json({ error: 'still_live', message: `“${fileName(row)}” is still on your live site. Publish your site first: your draft doesn’t use it, so the next publish takes it off. Then it can be deleted for good.` }, 409, cors);
-  if (!(await deleteFromTrash(site.id, row))) return json({ error: 'delete_failed', message: 'That didn’t delete just now. It’s still in the Trash; try again.' }, 502, cors);
+  const done = await deleteFromTrash(site.id, row);
+  if (done === 'not_in_trash') return gone();   // builder item 674: put back a moment ago
+  if (done === 'failed') return json({ error: 'delete_failed', message: 'That didn’t delete just now. It’s still in the Trash; try again.' }, 502, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'delete', summary: 'Deleted a file for good', principal, provenance: 'human' });
   return json({ data: { ok: true } }, 200, cors);
 }
