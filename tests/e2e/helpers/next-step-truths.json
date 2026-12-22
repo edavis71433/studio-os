@@ -1,0 +1,62 @@
+{
+ "accepted": {
+  "total": 1,
+  "rows": [
+   {
+    "key": "next:b0000000-0000-4000-8000-000000000001:agreement:send",
+    "kind": "deal",
+    "site_id": null,
+    "client_id": null,
+    "name": "Bakery",
+    "what": "they said yes. Write the agreement.",
+    "when": "Bakery site",
+    "verb": "Check and send",
+    "href": "/crm.html?deal=b0000000-0000-4000-8000-000000000001&next=1"
+   }
+  ]
+ },
+ "sent": {
+  "total": 0,
+  "rows": []
+ },
+ "together": {
+  "total": 0,
+  "rows": []
+ },
+ "news": {
+  "kind": "deal_signed",
+  "period": "accepted:b0000000-0000-4000-8000-000000000001",
+  "headline": "Proposal accepted — Bakery site",
+  "body": "The client accepted your proposal. The agreement is with them to sign.",
+  "href": "/pipeline.html?deal=b0000000-0000-4000-8000-000000000001",
+  "dismissible": true,
+  "tier": "update",
+  "priority": false
+ },
+ "path": {
+  "step": "golive",
+  "done": [
+   "enquiry",
+   "proposal",
+   "build"
+  ],
+  "state": "todo",
+  "key": "golive:site",
+  "title": "Finish their website and publish it.",
+  "words": "It shows what’s left before it can go live.",
+  "button": {
+   "label": "Open their website",
+   "act": "finish_site",
+   "id": "a0000000-0000-4000-8000-000000000008"
+  },
+  "after": [
+   "You publish: it goes live, and you can undo it from the receipt."
+  ],
+  "note_stage": "won",
+  "value_cents": 10000,
+  "skipped": {
+   "agreement": "Not signed",
+   "deposit": "Not paid"
+  }
+ }
+}

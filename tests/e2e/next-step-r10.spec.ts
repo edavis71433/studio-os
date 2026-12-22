@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, onAsk } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import TRUTHS from './helpers/next-step-truths.json';   // sales items 399 to 401: the server's own answers
 
 // Round ten (Dec 19 2026), drawn in Figma (2:2, 2:233, 2:466) and approved by Eric on Dec 15: "i want
 // this whole thing to be intuitive and have them not need help as much as possible."
@@ -653,7 +654,7 @@ for (const scheme of ['light', 'dark'] as const) {
 // ── Sales items 400 and 401 (the live checks of Dec 22): the path ticks what happened, and a payment nobody sent isn't due ──
 test.describe('sales 401: a step is ticked when it happened, never by its place', () => {
   const GO = { step: 'golive', state: 'todo', key: 'golive:site', title: 'Finish their website and publish it.', words: 'It shows what’s left before it can go live.', button: { label: 'Open their website', act: 'finish_site', id: null }, after: [], note_stage: 'won', value_cents: 10000 };
-  const UNSIGNED = { ...GO, done: ['enquiry', 'proposal', 'build'], skipped: { agreement: 'Not signed', deposit: 'Not paid' } };
+  const UNSIGNED = TRUTHS.path;   // the live check's own customer, as the deal's own read answers
   const OWN_WAY = { ...GO, done: ['enquiry', 'proposal', 'build'], skipped: { agreement: 'Not used', deposit: 'Not used' } };
   const ALL = { ...GO, done: ['enquiry', 'proposal', 'agreement', 'deposit', 'build'] };
   const open = async (page: Page, next: Record<string, unknown>) => { await installApp(page, { api: API({ stage: 'won', converted_client_id: CUSTOMER }, { next_job: next }) }); await page.goto(`/crm.html?deal=${DEAL}`); await expect(card(page).locator('.nx-t')).toHaveText('Finish their website and publish it.'); };

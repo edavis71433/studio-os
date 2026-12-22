@@ -375,6 +375,24 @@ const HALVES = [{ label: 'Deposit', amount_cents: 5000, due_date: null, purpose:
   world.down = (u) => u.includes('/presence_contracts?') && u.includes('deal_id=in.'); const blind = await sendIt(), kept = is(); const unread = await about(), still = is(); world.down = null;
   same('399 F1 the agreements can’t be read: the send goes ahead, and the notice stays until it can be told', [blind.status, kept, still, unread.length], [200, 'active', 'active', 1]);
   same('399 F2 …the next look at Home puts it right', [await about(), is()], [[], 'dismissed']);
+
+  // ── the server's own answers, for the browser tests (tests/e2e/next-step-truths.spec.ts) ──
+  const rowsOf = async () => { const h = await home(); return { total: h.total, rows: h.rows.map(({ key, kind, site_id, client_id, name, what, when, verb, href }) => ({ key, kind, site_id, client_id, name, what, when, verb, href })) }; };
+  const out399 = {};
+  begin({ props: [prop(PROP, 'sent', 5)], cons: [con(CON, 'draft', 5)] });
+  await accept(PROP); out399.accepted = await rowsOf(); await sendIt(); out399.sent = await rowsOf();
+  begin({ props: [prop(PROP, 'sent', 5)], cons: [con(CON, 'sent', 5)] });
+  await accept(PROP); out399.together = await rowsOf();
+  const { id: _id, created_at: _at, unread: _un, ...news } = (await quiet(() => W.buildPortalFeed('jwt', site, principal))).notices.find((n) => n.period === PERIOD); out399.news = news;
+  // the live check's own customer: the agreement out unsigned, its deposit unpaid, the website being built
+  begin({ props: [prop(PROP, 'accepted', 5)], cons: [con(CON, 'sent', 4)], deal: { stage: 'won', converted_client_id: CUSTOMER, converted_at: ago(3), converted_site_id: HERS },
+    invoices: [{ id: DEP, site_id: SITE, deal_id: DEAL, title: 'Deposit', status: 'open', purpose: 'deposit', amount_cents: 5000, stripe_url: 'https://pay.example/d', first_sent_at: ago(4), created_at: ago(4), created_by: 'owner@studio.test', payment_for: null, due_date: null, deleted_at: null }],
+    more: { presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence', last_published_at: ago(300) }, { id: HERS, client_id: CUSTOMER, status: 'draft', edition: 'presence', last_published_at: null }] } });
+  out399.path = await theDeal();
+  ok('399 G1 the live check’s own customer, from the deal’s own read: Agreement not signed, Deposit not paid', out399.path.done.join() === 'enquiry,proposal,build' && JSON.stringify(out399.path.skipped) === '{"agreement":"Not signed","deposit":"Not paid"}', JSON.stringify(out399.path));
+  const text = JSON.stringify(out399, null, 1) + '\n', file = new URL('../e2e/helpers/next-step-truths.json', import.meta.url);
+  if (Deno.args.includes('--update')) await Deno.writeTextFile(file, text);
+  if (Deno.env.get('PINNED_AT') !== 'evening') ok('399 G2 the browser tests’ answers are what the server says now (run this suite with --update after a change to its words)', (await Deno.readTextFile(file).catch(() => '')) === text, text.slice(0, 500));
 }
 
 console.log(`\nWhat the next step may ask for (sales items 399 to 401): ${pass} passed, ${fail} failed`);
