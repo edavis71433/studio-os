@@ -671,7 +671,12 @@
     var a = plain(words).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-/, '');
     return /[a-z]/.test(a) || !/\p{L}/u.test(words) ? a.slice(0, max || 40).replace(/-$/, '') : '';
   }
+  // What a search compares, on both sides (builder item 973): ddsBare('Café Luna’s') → "cafe luna's"
+  function bare(s) {
+    return plain(String(s == null ? '' : s).replace(/[‘’ʼ`´]/g, "'")).toLowerCase().replace(/[\u055b\u055c\u055e]/g, '');
+  }
   window.ddsPlain = plain;
+  window.ddsBare = bare;
   window.ddsAddress = address;
   // ── A picked file's words, whatever program saved it (sales item 420) ─────────
   //   ddsFileText(file) → Promise<{ text, older }>, or null inside it for a photo or anything else that isn't words

@@ -4089,17 +4089,21 @@ function findDataset() {
   return ds;
 }
 function findMatch(query) {
-  const q = String(query || "").toLowerCase().trim();
+  // builder item 973: found with or without its accents, the letters as typed first
+  const low = (s) => String(s || "").normalize("NFC").toLowerCase(), bare = window.ddsBare;
+  const q = low(query).trim(), bareQ = bare(q);
   if (!q) return [];
-  const toks = q.split(/\s+/).filter(Boolean);
+  const toks = q.split(/\s+/).filter(Boolean).map((tk) => [tk, bare(tk)]);
   return findDataset().map((d, i) => {
-    const title = (d.title || "").toLowerCase();
-    const hay = (title + " " + (d.text || "")).toLowerCase();
+    const title = low(d.title), hay = title + " " + low(d.text), bareTitle = bare(title), bareHay = bare(hay);
     let score = 0, ok = true;
-    toks.forEach((tk) => { if (title.indexOf(tk) >= 0) score += 3; else if (hay.indexOf(tk) >= 0) score += 1; });
-    toks.forEach((tk) => { if (hay.indexOf(tk) < 0) ok = false; });
-    if (!ok || score === 0) return null;
-    if (title.indexOf(q) === 0) score += 4; else if (hay.indexOf(q) >= 0) score += 2;
+    toks.forEach(([tk, b]) => {
+      if (hay.indexOf(tk) >= 0) score += title.indexOf(tk) >= 0 ? 103 : 101;
+      else if (b && bareHay.indexOf(b) >= 0) score += bareTitle.indexOf(b) >= 0 ? 3 : 1;
+      else ok = false;
+    });
+    if (!ok) return null;
+    if (bareTitle.indexOf(bareQ) === 0) score += 4; else if (bareHay.indexOf(bareQ) >= 0) score += 2;
     return { d: d, score: score, i: i };
   }).filter(Boolean).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 20).map((x) => x.d);
 }

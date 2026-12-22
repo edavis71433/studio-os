@@ -15,6 +15,12 @@ export function plainLetters(s: unknown): string {
   }).normalize('NFC');
 }
 
+/** What a search compares, the words and what was typed alike (builder item 973): small letters without their
+ *  accents, one kind of apostrophe, and none of the marks Armenian puts inside a word (՛ ՜ ՞). Pure. */
+export function bareLetters(s: unknown): string {
+  return plainLetters(String(s ?? '').replace(/[‘’ʼ`´]/g, "'")).toLowerCase().replace(/[\u055b\u055c\u055e]/g, '');
+}
+
 /** An address made of a name: "Niños y piñatas" gives "ninos-y-pinatas", at most `max` long. '' when the name
  *  has letters and none of them is from a to z ("Մեր մասին 2026"): whoever asks says what to do then. Pure. */
 export function addressOf(name: unknown, max = 40): string {
