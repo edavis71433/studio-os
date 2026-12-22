@@ -249,7 +249,7 @@ db.reset(world());
   // builder item 935: the set-password page says whose password it sets, by the name on their own seat
   const who = async (ask, member = mateMember) => (await (await A.handleAgency(new Request('https://fn.test/functions/v1/presence/agency/me' + ask), '/agency/me', 'GET', member, mateP, {})).json()).data;
   const asked = await who('?name=1'), nameless = await who('?name=1', { ...mateMember, member_id: M1 });
-  ok('who am I: the name on your own seat, when it’s asked for; "" when there is none', asked.name === 'Maya O. b' && asked.email === 'info@studio.test' && nameless.name === '' && !('name' in await who('')), JSON.stringify([asked, nameless]));
+  ok('who am I: the name on your own seat, when it’s asked for; "" when there is none', asked.name === 'Maya Ortiz' && asked.email === 'info@studio.test' && nameless.name === '' && !('name' in await who('')), JSON.stringify([asked, nameless]));
   const answering = globalThis.fetch;
   globalThis.fetch = async (url, init) => String(url).includes('/presence_agency_members?') ? new Response('{"message":"down"}', { status: 500 }) : answering(url, init);
   const unread = await who('?name=1');
