@@ -116,7 +116,7 @@ world();
   const s = await res(await SALES.handleSalesProposalSend(req('POST', `/sales/proposals/${NEW}/send`), site, owner, NEW, cors));
   const v = await view(tokOf(s.body?.url));
   ok('320: Copy link on the new proposal opens the new proposal', s.status === 200 && s.body?.already_sent === true && v.status === 200 && v.body?.data?.proposal?.id === NEW && v.body?.data?.proposal?.status === 'sent', JSON.stringify({ url: s.body?.url, shown: v.body?.data?.proposal?.id }));
-  ok('320: …with nothing of the agreement to read until they answer it', v.body?.data?.contract === null && v.body?.data?.contract_pending === true);
+  ok('320: …with nothing of the agreement to read until they answer it', v.body?.data?.contract === null && v.body?.data?.contract_pending === false);   // sales item 371: the draft here is the first job's, so the extra's page doesn't say its agreement is on its way
   ok('320: …and the client opening it marks it opened', !!row('presence_proposals', NEW).first_viewed_at);
   const old = await view(await plain());
   ok('320: a link sent before this opens what it always did: the accepted one, the agreement on its way', old.body?.data?.proposal?.id === OLD && old.body?.data?.contract_pending === true, JSON.stringify(old.body?.data?.proposal?.id));
