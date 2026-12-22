@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { installApp, settled, ALL_FEATURES, STUDIO_NAV, STUDIO_LEVEL_NAV, CLIENT_NAV, type Answer } from './helpers/app';
 import { AGENCY_API } from './tap-targets-98.fixtures';
+import { pinClock, PINNED_NOW, daysFrom } from './helpers/clock';
 
 // ── Builder item 980 (Dec 22 2026): the bar at the top fits every phone ──
 // A to-do due today or late puts a chip in the bar. The search kept its 150px and the name its full
@@ -18,7 +19,8 @@ const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', OTHER = 'bbbbbbbb-2222-42
 const LONG = 'Whitcombe & Featherstonehaugh Landscape Architecture and Garden Design';
 const phone = () => test.skip(!/mobile/.test(test.info().project.name), 'a phone’s bar: the wider screens have the sidebar');
 
-const ymd = (n: number) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+test.beforeEach(async ({ page }) => { await pinClock(page); });   // the to-dos are late, and the news is new, on every day this runs
+const ymd = (n: number) => daysFrom(PINNED_NOW, n).slice(0, 10);
 const DUE = { data: { partial: false, total: 14, items: Array.from({ length: 14 }, (_, i) => ({
   kind: 'deal_task', id: `t${i}`, parent_id: OTHER, title: `Send the revised quote, part ${i + 1}`, due: ymd(i < 11 ? -2 : 0), context: LONG, href: `/pipeline.html?deal=${OTHER}`, blocked: false, later: false, order: null,
 })) } };
@@ -125,7 +127,7 @@ test.describe('980: the bar at the top fits every phone', () => {
   test('the client’s portal: the bell and every tab', async ({ page }) => {
     await installApp(page, { api: {
       '/portal/context': { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true, is_client_portal: false, is_managed_client: true, capabilities: ['view_all'], landing: '/client.html', attention_count: 0, nav: [], studio: { name: LONG, logo_url: null, accent: '#5b3fa0', is_default: false, site_id: OTHER }, client_first_name: 'Maria', portal: { off: [], welcome: '', home_off: [], signin: { google: false, password: true }, reply: { within: 'within one business day', hours: '' } } } },
-      '/client/notifications': { data: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, kind: 'message', title: `A new message, number ${i + 1}`, created_at: '2026-12-18T17:00:00Z', read_at: null })), unread_count: 12 },
+      '/client/notifications': { data: Array.from({ length: 12 }, (_, i) => ({ id: `n${i}`, kind: 'message', title: `A new message, number ${i + 1}`, created_at: daysFrom(PINNED_NOW, -4), read_at: null })), unread_count: 12 },
       '/client/projects': { data: [] }, '/client/billing': { data: { invoices: [{ id: 'i1', name: 'Deposit', number: '#0001', amount: 500, status: 'open', due_date: '2099-07-20', pay_url: 'https://pay.example/i1' }], summary: { open_count: 1, paid_count: 0 } } },
       '/client/documents': { data: { documents: [] } }, '/client/reports': { data: { reports: [] } }, '/client/faq': { data: { html: '', faq: { items: [] } } }, '/client/kit': { data: null }, '/client/ask': { data: { on: false } },
       '/client/portal-pages': { data: { pages: [{ id: 'p1', title: 'How we work together from start to finish' }], links: [{ label: 'Book a call', kind: 'url', url: 'https://example.com/book' }] } },

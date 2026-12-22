@@ -1,5 +1,6 @@
 // Builder item 98's tap-target walk borrows this spec's made-up fixtures, copied as they are from tests/e2e/pipeline-phone-numbers.spec.ts.
 import { installApp } from './helpers/app';
+import { WALK_NOW } from './helpers/clock';
 
 // Bold redesign leftovers (Nov 2026): on a phone, Pipeline's four numbers share one short row
 // (item 58) at the phone size, as in the design's phone frame. The look refresh made them 24px,
@@ -9,7 +10,7 @@ import { installApp } from './helpers/app';
 // and a 360px phone (two by two) keep the big numbers.
 
 const D = (n: number) => `aaaaaaaa-0000-4000-8000-00000000000${n}`;
-const ago = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+const ago = (d: number) => new Date(Date.parse(WALK_NOW) - d * 86_400_000).toISOString();
 const api = (openCents: number) => ({
   '/sales/deals': { data: [
     { id: D(1), title: 'Juniper Floral — new site', stage: 'qualified', expected_value_cents: 320000, created_at: ago(20), updated_at: ago(2) },
