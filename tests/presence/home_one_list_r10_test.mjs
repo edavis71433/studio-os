@@ -245,6 +245,10 @@ const rowsOf = (d) => [...(d.rows || []), ...(d.rest || [])];
   db.reset(world()); A.forgetKeptNeeds?.(); db.fail.add('presence_project_events');
   const s5 = (await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data || {};
   ok('S5: the conversations couldn’t be read: partial, never "nothing waiting" alone', s5.partial === true && !rowsOf(s5).some((r) => r.kind === 'message'), JSON.stringify({ partial: s5.partial }));
+  // sales item 403: whose one of the invoices is can't be read (the only read that failed)
+  const PX = id('d1000000', 9), whose = { presence_contacts: [{ id: PX, site_id: SITE, client_id: cc(3), name: 'Nora', email: 'nora@home.test', deleted_at: null, created_at: ago(9000) }], presence_person_emails: [], presence_deals: world().presence_deals.map((d) => ({ ...d, contact_id: PX, converted_client_id: null, converted_site_id: null })) };
+  const seen = []; for (const broken of [false, true]) { db.reset(world(whose)); A.forgetKeptNeeds?.(); if (broken) db.fail.add('presence_person_emails'); seen.push((await call(`/agency/needs-you?fresh=1&today=${TODAY}`)).body?.data?.partial); db.fail.clear(); }
+  ok('403: an invoice whose customer couldn’t be read: Home’s list says that part of it couldn’t be checked', seen[1] === true && seen[0] === false, JSON.stringify(seen));
   const note = await needsOf({ presence_project_events: [ev(1, 1, 'message', 300, { from: 'studio' }), ev(1, 2, 'message', 200, { from: 'client' }), ev(1, 3, 'message', 100, { from: 'client' }), { ...ev(1, 4, 'message', 50, { from: 'studio' }), client_visible: false }] });
   const h = rowsOf(note).find((r) => r.client_id === cc(1) && r.kind === 'message');
   ok('S4: a teammate’s internal note after their messages leaves them waiting', h && h.what === 'sent you 2 messages', JSON.stringify(h || rowsOf(note).map((r) => r.key)));

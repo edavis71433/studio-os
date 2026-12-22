@@ -281,6 +281,18 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   reset({ presence_broadcasts: [update(-60)] }); c = await cancel(); ok('938: one that reached nobody is canceled with nothing more to say', c.data?.status === 'canceled' && c.data?.sent_count === 0, c);
   reset({ presence_broadcasts: [update(-60)] }); refuse = (u) => u.includes('/presence_broadcast_sends?'); c = await cancel(); refuse = null;
   ok('938: who has it can’t be read: it is canceled, and the answer doesn’t claim that nobody has it', c.data?.status === 'canceled' && c.data?.sent_count === null, c);
+  // the reader's 8: five pieces that nothing noticed when they were taken away
+  reset({ presence_contacts: people(6), presence_broadcasts: [update(5)] }); service = (to) => /^person[123]@/.test(to) ? 500 : 0; await run(); const held3 = got(); await run();
+  ok('938: three who can’t be reached at the top of the list hold up the other three for one run, never more', held3 === '' && got() === 'person4,person5,person6', [held3, got()]);
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const wasLine = log().find((x) => x.email.startsWith('person2')); const marked = [wasLine.status, wasLine.reason].join(); service = null; await run();
+  const line2 = log().find((x) => x.email.startsWith('person2')); ok('938: once a late person has it, their line says sent, with no reason left on it', marked === 'failed,again:1' && line2.status === 'sent' && line2.reason === '', [marked, line2]);
+  reset({ presence_broadcasts: [update(5)] }); onMail = (n) => { if (n === 1) db.tables.suppressed_emails.push({ email: 'person2@example.test', reason: 'unsubscribed' }); }; await run();
+  const l2 = log().find((x) => x.email.startsWith('person2')); ok('938: somebody who unsubscribes while it goes out isn’t waited for', got() === 'person1,person3' && row().status === 'sent' && !/^again/.test(l2?.reason || ''), [got(), row().status, l2]);
+  Deno.env.set('BROADCAST_DAILY_CAP', '3'); reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); service = null;
+  T('presence_broadcast_sends').push(...[1, 2, 3].map((k) => ({ id: id('6', k), broadcast_id: UP2, site_id: STUDIO, email: `other${k}@example.test`, status: 'sent', created_at: ago(30) }))); await run(); const full = [got(), row().status].join(' '); Deno.env.delete('BROADCAST_DAILY_CAP');
+  ok('938: with the day’s limit used up by another update, the one still waiting is not sent past it', full === 'person1,person3 scheduled', full);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person1') ? 500 : 0; refuse = (u, m, b) => m === 'POST' && u.includes('/presence_broadcast_sends') && b.includes('person2'); const cut = await press(); refuse = null;
+  ok('938: stopped by the database with one person waiting, Send now says that it stopped, not that the email service said no', cut.error === 'send_failed' && !cut.data && row().status === 'draft', [cut, row().status]);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
