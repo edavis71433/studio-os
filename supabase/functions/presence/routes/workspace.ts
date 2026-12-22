@@ -27,6 +27,7 @@ import { svc, svcCount } from '../lib/db.ts';
 import { displayName } from '../lib/dam.ts';
 import { resolveSiteRoleCached, listSiteMembers, addSiteMember, changeSiteMemberRole, resendSiteInvite, revokeSiteMember, loadShares, overrideFor, setShare, isSharedStudioSite, listBusinesses } from '../lib/workspace.ts';
 import { shownProjects } from '../lib/service_bridge.ts';   // builder 954
+import { newsOnly } from '../lib/notifications.ts';
 import { loadThreadMarks, newestClientMessageAt, threadUnread } from '../lib/thread_reads.ts';
 import { shapeClientConversations, studioBellCount, noticeDismissible, NOTICE_ACCOUNT_KINDS, freshEnquiries, invoiceReminderIds, renderableNotices, noticeTier, noticePriority, stalePublishedNotices, noticeHeadline, newEnquiryLine } from '../lib/inbox_feed.ts';
 import { clearNotice } from '../lib/notice.ts';
@@ -307,7 +308,7 @@ export async function handlePortalContext(jwt: string, site: SiteRow, principal:
         const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at&order=created_at.desc&limit=50`) : Promise.resolve({ json: [] as any[] }),
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = (seen.json as any[])?.[0]?.last_seen_at || null;
         attention_count = (attention_count || 0) + ((ev.json as any[]) || []).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;
@@ -873,7 +874,7 @@ export async function buildPortalFeed(jwt: string, site: SiteRow, principal: Pri
         const s = links[0].agency_site_id; const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954
         const [seen, ev] = await Promise.all([
           svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + site.client_id)}&select=last_seen_at&limit=1`),
-          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at&order=created_at.desc&limit=50`) : Promise.resolve({ json: [] as any[] }),
+          ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=created_at,detail&order=created_at.desc&limit=100`).then(newsOnly) : Promise.resolve({ json: [] as any[] }),   // builder 895: the studio's, not their own
         ]);
         const lastSeen = ((seen.json as any[]) || [])[0]?.last_seen_at || null;
         const unread = (((ev.json as any[]) || [])).filter((e) => !lastSeen || String(e.created_at) > String(lastSeen)).length;

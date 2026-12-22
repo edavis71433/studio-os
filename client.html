@@ -90,6 +90,7 @@
   .chip{flex:0 0 auto;font-size:13px;font-weight:600;padding:7px 15px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;white-space:nowrap}
   .chip:hover{border-color:var(--p);color:var(--p)}
   section[id^="sec-"],#sec-overview{scroll-margin-top:64px}
+  [id^="approval-"]{scroll-margin-top:80px}   /* builder item 895: one card opened from the bell stops under the bar too, its name showing */
   .welcome{border-left:3px solid var(--p);position:relative;background:linear-gradient(135deg,var(--p-soft),var(--card) 60%)}
   .welcome .x{position:absolute;top:12px;right:14px;width:30px;height:30px;padding:0;border-radius:999px;font-size:16px;line-height:1;color:var(--soft);border-color:transparent}
   .welcome h3{padding-right:34px}
@@ -261,6 +262,7 @@
     .navpanel[hidden]{display:none}
     .chipbar{top:52px}
     section[id^="sec-"],#sec-overview{scroll-margin-top:118px}
+    [id^="approval-"]{scroll-margin-top:132px}
   }
   /* ── slice 12: the share card (dashed, on a project page) + the file rows the
      project page and the papers shelf draw. All class names are f-prefixed (the
@@ -4072,7 +4074,8 @@ function notifPanelHtml(notifs,failed){
   for(const g of groups){
     h+=`<div class="ngroup">${esc(g.bucket)}</div>`;
     for(const it of g.items){
-      h+=`<button class="nitem${it.read?'':' unread'}" data-nav="${esc(it.href||'')}"><span class="nt">${esc(it.label||'Activity')}</span><span class="nw">${esc(rel(it.created_at))}</span></button>`;
+      const w=it.detail&&projEventItem(it);   // builder item 895: the project's own timeline has the words, and what it is about (an older server sends no detail)
+      h+=`<button class="nitem${it.read?'':' unread'}" data-nav="${esc(it.href||'')}"><span class="nt">${esc((w&&w.title)||it.label||'Activity')}</span><span class="nw">${esc(rel(it.created_at))}</span></button>`;
     }
   }
   return h;
@@ -4109,6 +4112,8 @@ function wireBellAt(bellId,panelId){
     // "N updates since you last looked" (the server cursor, not the queue).
     const since=(!PORTAL.notifsFailed&&PORTAL.notifs.length)?`<div class="nsince">${esc(bellSinceLabel(PORTAL.unread))}</div>`:'';
     panel.innerHTML=since+notifPanelHtml(PORTAL.notifs,PORTAL.notifsFailed);
+    // builder item 895: with more than one project, each line says whose it is
+    if(PORTAL.projects.length>1)panel.querySelectorAll('[data-nav^="/projects/"] .nw').forEach(w=>{const p=PORTAL.projects.find(x=>x&&w.parentNode.getAttribute('data-nav').startsWith('/projects/'+x.id));if(p)w.append(' · '+projName(p));});
     panel.querySelectorAll('[data-nav]').forEach(b=>b.addEventListener('click',()=>{close();navFromHref(b.getAttribute('data-nav'));}));
     // a FAILED notifications read: the honest panel above, and NOTHING seen to
     // mark — persisting the last_seen_at cursor for a read we never got would
@@ -4652,31 +4657,32 @@ async function loadThread(id){
 const PTL_ICON={message:si('message'),task:si('check'),file:si('paperclip'),approve:si('thumbsup'),note:si('pencil'),system:si('cog')};
 function projEventItem(e){
   if(!e||!e.created_at||e.kind==='message')return null;
-  const dd=e.detail||{};const mine=dd.from==='client';const t=dd.title?' — '+String(dd.title):'';
+  const dd=e.detail||{};const mine=dd.from==='client';const t=dd.title||dd.subject?': '+String(dd.title||dd.subject):'';
   if(e.kind==='approval_decided'){
     const word=dd.decision==='approved'?'approved a change':dd.decision==='changes_requested'?'requested changes':dd.decision==='rejected'?'declined a change':'decided an approval';
     return{type:'approve',title:(mine?'You ':'Someone ')+word,body:null,at:e.created_at};
   }
   const M={
     project_created:['system','Your project began'],
-    status_change:['system','Project status changed'],
+    status_change:['system',e.kind==='status_change'&&dd.to?'Your project is now '+projectWord(dd.to).toLowerCase():'Project status changed'],
+    client_action:['task','A to-do for you'+t],
     task_created:['task','A to-do was added'+t],
-    task_status_change:['task','A to-do moved along'+t],
+    task_status_change:['task',(dd.to==='done'?'A to-do is done':'A to-do moved along')+t],
     task_done:['task',(mine?'You':'Your studio')+' marked a to-do done'+t],
     milestone_created:['system','A milestone was set'+t],
     milestone_completed:['approve','Milestone complete'+t],
     deliverable_added:['file','Your studio shared a file'+t],
     client_upload:['file','You sent a file'+t],
     approval_requested:['approve','Your OK was requested'+t],
-    survey_requested:['task','A survey is ready for you'],
+    survey_requested:['task','A survey is ready for you'+t],
     survey_submitted:['task',(mine?'You':'Someone')+' answered a survey'],
-    support_opened:['message',(mine?'You':'Your studio')+' opened a support request'],
+    support_opened:['message',(mine?'You':'Your studio')+' opened a support request'+t],
     support_message:['message','New reply on a support request'],
     support_resolved:['message','A support request was resolved'],
     note:['note','A note was shared with you'],
   };
   // sales item 261: the studio's monthly care note shows its words ("This month we …")
-  if(e.kind==='note'&&e.detail&&e.detail.care_month&&e.detail.text){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text),at:e.created_at};}
+  if(e.kind==='note'&&e.detail&&e.detail.care_month){const t2=Date.parse(String(e.detail.care_month)+'-15T12:00:00Z');const mw=isFinite(t2)?new Date(t2).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'}):'';return{type:'note',title:'What your studio did'+(mw?' in '+mw:''),body:String(e.detail.text||''),at:e.created_at};}
   const m=M[e.kind]||['system',String(e.kind||'activity').replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())];
   return{type:m[0],title:m[1],body:null,at:e.created_at};
 }

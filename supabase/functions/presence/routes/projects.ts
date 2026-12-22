@@ -512,7 +512,7 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
       const patch: Record<string, unknown> = { status: to, completed_at: to === 'done' ? nowIso() : null };
       const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&status=eq.${task.status}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
       if (!up.ok || !rows(up)[0]) return json({ error: 'conflict', message: 'That task just changed — refresh and try again.' }, 409, cors);
-      await projectEvent(site.id, projectId, 'task_status_change', principal, task.client_visible, { task_id: taskId, from: task.status, to });
+      await projectEvent(site.id, projectId, 'task_status_change', principal, task.client_visible, { task_id: taskId, title: task.title, from: task.status, to });   // title: the client's bell and timeline say which (builder 895)
       if (to === 'done') await followPhase(site.id, projectId, task.milestone_id, principal);   // builder item 810: the last step done completes its phase
       return json({ data: rows(up)[0] }, 200, cors);
     }

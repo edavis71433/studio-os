@@ -20,7 +20,7 @@ import { canDecideApproval, isDecision } from '../lib/approvals.ts';
 import { roundsUsed, roundOf, nextRoundWords, type Rounds } from '../lib/revision_rounds.ts';   // sales item 179
 import { normalizeAnswers, isSupportPriority, composeServiceBrief } from '../lib/intake.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
-import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
+import { notifHref, notifLabel, notifAbout, newsToClient, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
@@ -608,7 +608,7 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
   const ids = await shownProjects(links.filter((l) => l.agency_site_id === s).map((l) => l.project_id), s);   // builder 954: no news of one hidden from them or deleted
   const limit = clampLimit(new URL(req.url).searchParams.get('limit'));
   const [evR, supR, seenR] = await Promise.all([
-    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit}`) : Promise.resolve({ json: [] }),
+    ids.length ? svc(`presence_project_events?site_id=eq.${s}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=kind,detail,project_id,created_at&order=created_at.desc&limit=${limit * 4}`) : Promise.resolve({ json: [] }),   // four times: what they did themselves is left out below
     svc(`presence_support_requests?site_id=eq.${s}&requester=eq.${encodeURIComponent(readerKey(principal))}&deleted_at=is.null&select=id,subject,status,resolved_at,requester,updated_at&order=updated_at.desc&limit=${SUPPORT_POOL}`),   // F6: not just the 25 newest-updated
     svc(`presence_activity_reads?site_id=eq.${s}&reader=eq.${encodeURIComponent('client:' + me)}&select=last_seen_at&limit=1`),
   ]);
@@ -621,23 +621,24 @@ export async function handleClientNotifications(req: Request, site: SiteRow, pri
       const newest = newestPerRequest(mr.ok ? rows(mr) : [], Object.fromEntries(supRows.map((x: any) => [String(x.id), String(x.requester || '')])));
       for (const r of supRows) {
         const news = clientSupportNews(r, newest[String(r.id)]?.studioAt || null);
-        if (news) supportNews.push({ kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
+        if (news) supportNews.push({ about: String(r.id), kind: 'support_message', label: clean(news.label, 90), href: `/client.html?support=${r.id}`, created_at: news.at, read: isRead(news.at, lastSeen) });
       }
     } catch { supportNews = []; }
   }
+  // builder item 895: a reply on a request, and its being resolved, have their own line below, by the request's name
+  const told = new Set(supportNews.map((n) => n.about));
   const items = [
-    // The reader's OWN message sends (kind='message' events stamped
-    // detail.from='client' by the client door, the only writer of that stamp)
-    // are not news TO them — deriving them lit false "the studio replied" dots
-    // after every reload. Only that pairing is excluded; other own-action kinds
-    // keep their existing derivations.
-    ...rows(evR).filter((e) => !(e.kind === 'message' && (e.detail || {}).from === 'client'))
-      .map((e) => ({ kind: e.kind, label: notifLabel(e.kind), href: notifHref(e.kind, e.project_id, e.detail || {}), created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
+    // The reader's OWN side's work (stamped detail.from='client' by the client's
+    // door, the only writer of that stamp) is not news TO them: their messages lit
+    // false "the studio replied" dots after every reload, and a file they sent was
+    // counted as news (builder item 895).
+    ...rows(evR).filter((e) => newsToClient(e) && !(/^support_(message|resolved)$/.test(e.kind) && told.has((e.detail || {}).request_id)))
+      .map((e) => ({ kind: e.kind, label: notifLabel(e.kind), detail: notifAbout(e.kind, e.detail), href: notifHref(e.kind, e.project_id, e.detail || {}), created_at: e.created_at, read: isRead(e.created_at, lastSeen) })),
     // Client portal walk (Nov 8): a request is news when the STUDIO replied or it
     // was resolved — never on updated_at, which the client's own filing, a
     // one-time customer link or a triage change also move (the July requests
     // lit "3 updates since you last looked"). lib/support_activity.ts.
-    ...supportNews,
+    ...supportNews.map(({ about: _about, ...n }) => n),
   ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit);
   return json({ data: items, unread_count: items.filter((i) => !i.read).length }, 200, cors);
 }

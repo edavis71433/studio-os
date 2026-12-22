@@ -286,8 +286,8 @@ test.describe('Client portal — Home queue + project record page', () => {
     await installApp(page, { api: CLIENT_API });
     await page.goto(`/client.html?project=${PID}`);
     const tl = page.locator('#ptl');
-    await expect(tl.locator('.ti.t-file')).toContainText('Your studio shared a file — Homepage mockup');
-    await expect(tl.locator('.ti.t-approve')).toContainText('Milestone complete — Design');
+    await expect(tl.locator('.ti.t-file')).toContainText('Your studio shared a file: Homepage mockup');
+    await expect(tl.locator('.ti.t-approve')).toContainText('Milestone complete: Design');
     await expect(tl.locator('.ti.t-message')).toContainText('Your studio sent a message');
     await expect(tl.locator('.ti.t-message .ti-body')).toHaveText('Welcome aboard!');
   });
