@@ -287,7 +287,7 @@ export function factsFrom(i: {
   const papersOff = off.includes('proposals') && off.includes('agreements');
   const papers: FactPaper[] | null = i.documents && !papersOff ? i.documents.slice(0, 30).map((d: any) => ({
     kind: d.kind === 'contract' ? 'agreement' : String(d.kind || 'paper'), title: words(d.title, 120), status: statusWords(d.status),
-    amount_cents: d.amount != null && Number(d.amount) > 0 ? centsOf(d.amount) : null, signed_on: dayWords(d.signed_at, tzo), sent_on: dayWords(d.created_at, tzo),
+    amount_cents: d.amount != null && Number(d.amount) > 0 ? centsOf(d.amount) : null, signed_on: dayWords(d.signed_on || d.signed_at, tzo), sent_on: dayWords(d.created_at, tzo),
   })) : null;
   const reports = i.reports && !off.includes('reports') ? i.reports.slice(0, 24).map((r: any) => words(r?.label || r?.month, 40)).filter(Boolean) : null;
   const t = Date.parse(i.todayYmd + 'T12:00:00Z');

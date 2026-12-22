@@ -23,6 +23,8 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
+import { signedFacts } from '../lib/signed_time.ts';
+import { studioZones } from '../lib/studio_clock.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
@@ -364,7 +366,8 @@ export async function handleClientDocuments(_req: Request, site: SiteRow, _princ
   const { linesWithPlan } = await import('../lib/proposal_page.ts');
   for (const p of rows(props)) { const li = linesWithPlan(p); documents.push({ kind: 'proposal', id: p.id, title: clean(p.title, 200) || 'Proposal', status: p.status, amount: proposalTotals(li).total_cents / 100, plan: acceptedValueCents(li).plan, created_at: p.created_at, view_url: await mk('proposal', p.id, p.site_id) }); }
   for (const e of rows(ests)) documents.push({ kind: 'estimate', id: e.id, title: clean(e.title, 200) || 'Estimate', status: e.status, amount: proposalTotals(e.line_items).total_cents / 100, created_at: e.created_at, view_url: await mk('estimate', e.id, e.site_id) });
-  for (const c of rows(cons)) documents.push({ kind: 'contract', id: c.id, title: clean(c.title, 200) || 'Agreement', status: c.status, signed_at: c.signed_at, created_at: c.created_at, view_url: await mk('contract', c.id, c.site_id) });
+  const zones = await studioZones(rows(cons).filter((c) => c.signed_at).map((c) => String(c.site_id))).catch(() => new Map<string, string>());
+  for (const c of rows(cons)) documents.push({ kind: 'contract', id: c.id, title: clean(c.title, 200) || 'Agreement', status: c.status, signed_at: c.signed_at, ...signedFacts(c, c.signed_at ? zones.get(String(c.site_id)) : ''), created_at: c.created_at, view_url: await mk('contract', c.id, c.site_id) });
   documents.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   // builder list item 229: proposals and estimates, or agreements, the studio turned off for this client
   const { portalOffFor } = await import('../lib/portal_settings.ts');

@@ -2129,7 +2129,7 @@ function renderBillingTab(host){
     if(k.status==='draft'&&!both)acts+=act(`data-send-con="${esc(k.id)}"`,'Send for signature');
     else if(k.status==='sent')acts+=act(`data-send-con="${esc(k.id)}" data-resend="1"`,'Copy signing link');
     acts+=act(`data-doc="contracts:${esc(k.id)}"`,k.status==='signed'?'View signed copy':'View / print');
-    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
+    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(k.signed_words||atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
   }).join(''):`<p class="muted" style="font-size:13.5px;margin:0">No agreement yet. <a class="link" href="${esc(link)}">Draft one in the pipeline →</a></p>`);
   html+=`<section><h2>Proposals and papers</h2><div class="card papers">${papers}</div></section>`;
   // ── ongoing money: the retainer and the recurring invoice, in one card ──

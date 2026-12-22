@@ -2936,7 +2936,7 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const view=shelfUrl(d.view_url);const amt=d.amount?fmtMoney(d.amount):'';
     if(d.kind==='contract'){
       const signed=!!d.signed_at||d.status==='signed';
-      rows.push({cat:'agreements',kind:'Agreement',title:d.title||'Agreement',info:signed?'signed '+shelfDay(d.signed_at||d.created_at,now):'waiting for your signature',when:String(d.created_at||''),
+      rows.push({cat:'agreements',kind:'Agreement',title:d.title||'Agreement',info:signed?'signed '+(d.signed_words||shelfDay(d.signed_at||d.created_at,now)):'waiting for your signature',when:String(d.created_at||''),
         chip:signed?'Signed':'Your signature',tone:signed?'sig':'ask',act:view?{verb:signed?'View':'Look',href:view}:null});
       continue;
     }

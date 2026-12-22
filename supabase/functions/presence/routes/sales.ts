@@ -30,6 +30,7 @@ import { studioTaxRate } from '../lib/tax_rate.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { signedFacts, signedWords } from '../lib/signed_time.ts';
 import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -1851,7 +1852,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 374: the retainer bills less than the plans they agreed to, and what to do about it
     const plan_short = readsOk ? planShort(proposalRows, deal.retainer, Array.isArray(recurring) ? recurring : []) : null;
     const next_job = readsOk ? await dealNextJob(site, principal, deal, { proposals: proposalRows, contracts: conRows, invoices: invoiceRows, recurring: Array.isArray(recurring) ? recurring : [], last_contacted_at, tz: studio_tz }) : null;
-    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows, events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, costs_waiting_cents: costs ? costs.waiting_cents : null, left_to_bill_cents, deposit_next, to_agree, plan_short, payment_plan: paymentPlanOf(rows(invoices)), studio_tz, late_fee, tax_rate, ...(lateFeeRead === 'unread' ? { tax_unread: true } : {}), ...(tax_unclear ? { tax_unclear } : {}), ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
+    return json({ data: { deal, contact: rows(contact)[0] || null, proposals: proposalRows, contracts: conRows.map((k: any) => ({ ...k, ...signedFacts(k, studio_tz) })), events: eventRows, timeline, history_before: historyBefore, rounds, last_contacted_at, costs_waiting_cents: costs ? costs.waiting_cents : null, left_to_bill_cents, deposit_next, to_agree, plan_short, payment_plan: paymentPlanOf(rows(invoices)), studio_tz, late_fee, tax_rate, ...(lateFeeRead === 'unread' ? { tax_unread: true } : {}), ...(tax_unclear ? { tax_unclear } : {}), ...(lateFeeRead === 'unread' ? { late_fee_unread: true } : {}), next_job, invoices: invoiceRows, estimates, recurring, retainer_paid, returns: returned } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
@@ -3833,7 +3834,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   const c = rows(r)[0];
   if (!c) return json({ error: 'not_found' }, 404, cors);
   if (!tokenCovers(tok, 'contract', id, c.deal_id)) return json({ error: 'invalid_link', message: 'This link isn’t valid or has expired.' }, 403, cors);
-  if (c.status === 'signed') return json({ data: { status: 'signed', signed_at: c.signed_at }, already: true }, 200, cors); // idempotent
+  if (c.status === 'signed') return json({ data: { status: 'signed', signed_at: c.signed_at, ...signedFacts(c, await studioZone(tok.site_id).catch(() => '')) }, already: true }, 200, cors); // idempotent
   // sales item 221: a deleted deal's agreement can't be signed
   const gone = await dealGoneState(tok.site_id, c.deal_id);
   if (gone === 'unknown') return json({ error: 'unavailable', message: 'We couldn’t check this agreement just now. Try again in a moment.' }, 503, cors);
@@ -3933,6 +3934,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // EXECUTED COPY: the email is the durable record ("you'll always be able to ask
   // for a copy" — now they don't have to ask). Full agreement text + signature
   // facts, on the studio's brand, to the signer (falls back to the deal contact).
+  const signedWhen = signedFacts({ signed_at: signedAt, countersigned_at: signedAt }, await studioZone(tok.site_id).catch(() => ''));   // the page, both emails and the PDF say the same time
   let copyEmailed = false;
   let copyState: 'sent' | 'queued' | 'refused' = 'refused';   // sales item 350: what became of their copy
   try {
@@ -3954,7 +3956,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         const row = await docRow('contract', id, tok.site_id);
         if (row && row.status === 'signed') { const ctx = await docContextFor(tok.site_id, 'contract', row); const { deal_id: _d, ...data } = row; signedPdf = { filename: pdfFileName('contract', row), content: documentPdf('contract', data, brand, ctx) }; }
       } catch { signedPdf = null; }
-      // Signature certificate: name · timestamp (UTC) · document fingerprint —
+      // Signature certificate: name · timestamp (the studio's time, zone named) · document fingerprint —
       // only facts this request already holds; deliberately no IP or device data.
       // sales item 88: the agreement laid out with its headings and numbered sections, signed by both
       const counterLine = counter && counter.name ? `Countersigned for ${escHtml(counter.business || 'the studio')} by: <strong>${escHtml(counter.name)}</strong>${counter.title ? ', ' + escHtml(counter.title) : ''}<br>` : '';
@@ -3966,7 +3968,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `<p style="font-size:13px;color:#6b6478;margin:14px 0 4px"><strong>Signature certificate</strong></p>` +
         `<div style="border:1px solid #e5e0d6;border-radius:12px;padding:12px 18px;font-size:13px;color:#6b6478;line-height:1.7">` +
         `Signed by: <strong>${escHtml(signerName)}</strong> (${escHtml(signerEmail)})<br>` + counterLine +
-        `Signed at: ${signedAt.slice(0, 19).replace('T', ' ')} UTC<br>` +
+        `Signed at: ${escHtml(signedWhen.signed_words || '')}<br>` +
         `Document fingerprint: <span style="font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere">${String(c.content_hash || '')}</span></div>` +
         docLine + (signedPdf ? `<p style="font-size:13px;color:#6b6478;margin:8px 0 0">The signed agreement is attached as a PDF.</p>` : ''),
         brand, { critical: true, asBusiness: true, siteId: tok.site_id, keep: 'agreement', ...(signedPdf ? { attachments: [signedPdf] } : {}), result: copyResult }).catch(() => false);   // their signed legal record = transactional; their answer lands in the Inbox
@@ -3992,7 +3994,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
         `<table style="margin:8px 0;border-collapse:collapse">` +
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Deal</td><td><b>${esc(dealTitle)}</b></td></tr>` +
         `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed by</td><td>${esc(signerName)}${signerEmail ? ` · ${esc(signerEmail)}` : ''}</td></tr>` +
-        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${signedAt.slice(0, 19).replace('T', ' ')} UTC</td></tr>` +
+        `<tr><td style="padding:2px 12px 2px 0;color:#666">Signed at</td><td>${esc(signedWhen.signed_words || '')}</td></tr>` +
         `</table>` +
         `<p>${copyWords} ${signedDeal?.converted_client_id ? `You’ve already started their project${signedBefore ? ', and this adds to it' : ''}.` : "Press Start building on the deal when you're ready: their project starts, and you tick whether to make their website and invite them to their portal."}</p>`,
         'contract_signed', { label: 'Open the deal', href: `${base}/pipeline.html?deal=${dealId}` }, { owner: signedDeal?.assigned_to, deal: dealId });   // sales item 214: to the deal's owner
@@ -4010,7 +4012,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
     const dep = rows(depR)[0];
     if (dep?.stripe_url) pay = { url: String(dep.stripe_url), amount_cents: Number(dep.amount_cents) || 0 };
   } catch { /* optional */ }
-  return json({ data: { status: 'signed', pay_url: pay?.url || null, pay_amount_cents: pay?.amount_cents || null, copy_emailed: copyEmailed } }, 200, cors);
+  return json({ data: { status: 'signed', signed_at: signedAt, ...signedWhen, pay_url: pay?.url || null, pay_amount_cents: pay?.amount_cents || null, copy_emailed: copyEmailed } }, 200, cors);
 }
 
 // Sales item 88: who signs for the studio, shown beside the client's signature before they
@@ -4167,7 +4169,7 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     const chosen = proposal ? proposal.status === 'accepted' : !proposal_pending;
     const contractOut = !contract ? null
       : chosen ? { id: contract.id, title: contract.title, body: contract.body, content_hash: contract.content_hash, status: contract.status, signed_at: contract.signed_at, signer_name: contract.signer_name,
-        ...(contract.status === 'signed' ? { signer_email: contract.signer_email || '', countersigned_name: contract.countersigned_name || '', countersigned_title: contract.countersigned_title || '', countersigned_at: contract.countersigned_at || null } : {}) }
+        ...(contract.status === 'signed' ? { signer_email: contract.signer_email || '', countersigned_name: contract.countersigned_name || '', countersigned_title: contract.countersigned_title || '', countersigned_at: contract.countersigned_at || null, ...signedFacts(contract, await studioZone(tok.site_id).catch(() => '')) } : {}) }
       : { id: contract.id, title: contract.title, status: contract.status, locked: true };
     if (contract && chosen && !looking) opens.push(firstOpen('presence_contracts', contract.id, tok.site_id, tok.id, 'agreement'));
     let deposit: { amount_cents: number; status: string; paid_at: string | null; url: string | null; processing: boolean; emailed: boolean } | null = null;
@@ -4220,8 +4222,8 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
   const { deal_id: conDeal, ...c } = rows(cq)[0] || {} as any;
   if (!c.id) return json({ error: 'not_found' }, 404, cors);
   if (!looking) await firstOpen('presence_contracts', tok.id, tok.site_id, conDeal, 'agreement');   // item 69; sales item 293: not the studio's own look
-  const [cSigner, cPc, cPdf] = await Promise.all([pageSigner(tok.site_id, c), pageContact(tok.site_id, conDeal), signedPdfUrl(tok.site_id, c)]);
-  return json({ data: { kind: 'contract', brand, ...c, ...(cPdf ? { pdf_url: cPdf } : {}), studio_signer: cSigner, ask: cPc.ask, client: cPc.client } }, 200, cors); // content_hash is presented back on sign (version integrity)
+  const [cSigner, cPc, cPdf, cZone] = await Promise.all([pageSigner(tok.site_id, c), pageContact(tok.site_id, conDeal), signedPdfUrl(tok.site_id, c), c.signed_at ? studioZone(tok.site_id).catch(() => '') : '']);
+  return json({ data: { kind: 'contract', brand, ...c, ...signedFacts(c, cZone), ...(cPdf ? { pdf_url: cPdf } : {}), studio_signer: cSigner, ask: cPc.ask, client: cPc.client } }, 200, cors); // content_hash is presented back on sign (version integrity)
 }
 
 // ═══ BRANDED DOCUMENT OF RECORD (token) — a printable, keepable copy ═════════

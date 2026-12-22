@@ -16,6 +16,7 @@
 // the same lib/email_brand.ts path the emails use (name + contrast-safe accent);
 // line-item math reuses lib/sales_lifecycle.ts so the document can never disagree
 // with the proposal it renders. Escaping reuses lib/markdown.ts `esc`.
+import { signedWords } from './signed_time.ts';
 import { signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: links signed before still open
 import { esc } from './markdown.ts';
 import { splitLineItems, computeProposalTotals, subtotalOf, readQty, type LineItem } from './sales_lifecycle.ts';
@@ -77,12 +78,6 @@ export function money(cents: unknown, currency = 'usd'): string {
   const sym = CUR_SYMBOL[String(currency || 'usd').toLowerCase()] || '$';
   const n = (Math.round(Number(cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return sym + n;
-}
-/** The stored ISO timestamp as an unambiguous UTC stamp, e.g. "2026-07-11 14:03:22 UTC". */
-export function utcStamp(iso: unknown): string {
-  const s = String(iso || '');
-  if (!s) return '';
-  return s.slice(0, 19).replace('T', ' ') + ' UTC';
 }
 // ── sales item 81: what a proper invoice carries beyond its own row ──────────
 /** A party on the page: the studio (From) or the client (Billed to). */
@@ -676,7 +671,7 @@ export function renderContractDocument(c: any, brandIn?: Partial<DocBrand> | nul
   let cert = '';
   if (signed) {
     // The certificate of record: rendered ENTIRELY from existing immutable data —
-    // the typed signer, the ONE signing timestamp (UTC), the document fingerprint
+    // the typed signer, the ONE signing timestamp (lib/signed_time.ts: the studio's time, zone named), the document fingerprint
     // (content_hash — signing bound to it, so it identifies the exact executed
     // text), and where it was signed from (sales item 184: the internet address and
     // browser kept privately with the signature, presence_sign_evidence).
@@ -684,7 +679,7 @@ export function renderContractDocument(c: any, brandIn?: Partial<DocBrand> | nul
     rows.push(`<div class="kv"><span class="k">Signed by</span><span>${esc(String(c?.signer_name || ''))}</span></div>`);
     if (c?.signer_email) rows.push(`<div class="kv"><span class="k">Signer email</span><span>${esc(String(c.signer_email))}</span></div>`);
     if (c?.countersigned_name) rows.push(`<div class="kv"><span class="k">Countersigned by</span><span>${esc(String(c.countersigned_name))}${c?.countersigned_title ? ', ' + esc(String(c.countersigned_title)) : ''} for ${esc(brand.name)}</span></div>`);   // sales item 88
-    rows.push(`<div class="kv"><span class="k">Signed at</span><span>${esc(utcStamp(c?.signed_at || ev?.at))}</span></div>`);
+    rows.push(`<div class="kv"><span class="k">Signed at</span><span>${esc(signedWords(c?.signed_at || ev?.at, ctx?.tz))}</span></div>`);
     rows.push(`<div class="kv"><span class="k">Document fingerprint (SHA-256)</span><span class="mono">${esc(hash)}</span></div>`);
     for (const [k, v] of signedFromLines(c?.sign_evidence)) rows.push(`<div class="kv"><span class="k">${esc(k)}</span><span${k === 'Browser' ? ' class="mono"' : ''}>${esc(v)}</span></div>`);
     cert = `<div class="cert" id="certificate"><h2>Certificate of record</h2><p class="certsub">Proof of who signed, when, from where, and exactly which words.</p>${rows.join('')}
@@ -711,12 +706,12 @@ export function renderContractDocument(c: any, brandIn?: Partial<DocBrand> | nul
  *  them, and the studio's, added at the same moment. Pure. */
 export function signaturesHtml(c: any, brand: DocBrand, ctx?: DocContext | null): string {
   const tz = ctx?.tz || null;
-  const day = dayLabel(c?.signed_at, tz);
+  const day = signedWords(c?.signed_at, tz);
   const clientName = String(ctx?.billTo?.company || ctx?.billTo?.name || '').trim();
   const one = (k: string, name: string, who: string) => `<div class="sig"><div class="k">${esc(k)}</div><div class="sgn">${esc(name)}</div><div class="line"></div><div class="who">${esc(who)}</div></div>`;
   const client = one(clientName ? `For ${clientName}` : 'For the client', String(c?.signer_name || ''), [String(c?.signer_name || ''), String(c?.signer_email || ''), day].filter(Boolean).join(' · '));
   const studio = c?.countersigned_name
-    ? one(`For ${brand.name}`, String(c.countersigned_name), [String(c.countersigned_name) + (c?.countersigned_title ? ', ' + String(c.countersigned_title) : ''), dayLabel(c?.countersigned_at || c?.signed_at, tz) + ' (countersigned)'].filter(Boolean).join(' · '))
+    ? one(`For ${brand.name}`, String(c.countersigned_name), [String(c.countersigned_name) + (c?.countersigned_title ? ', ' + String(c.countersigned_title) : ''), signedWords(c?.countersigned_at || c?.signed_at, tz) + ' (countersigned)'].filter(Boolean).join(' · '))
     : '';
   return `<div class="sigs">${client}${studio}</div>`;
 }
