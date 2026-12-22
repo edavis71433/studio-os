@@ -144,7 +144,7 @@ test.describe('App shell', () => {
     const util = page.locator('#dds-shell .dds-nav .dds-util .sec');
     await expect(util).toHaveText(['Settings']);                                                    // …they sit under the rule (Connections + Help are ⌘K-only)
     if (testInfo.project.name !== 'mobile') await expect(util.first()).toBeVisible();              // drawn in the sidebar; the top-bar layout keeps them in the account menu
-    for (const gone of ['Contacts', 'Broadcasts', 'Visual Studio', 'Business info', 'Connections', 'Help']) {
+    for (const gone of ['Contacts', 'Broadcasts', 'Make an image', 'Business info', 'Connections', 'Help']) {
       await expect(page.locator('#dds-shell .dds-nav')).not.toContainText(gone);
     }
     await expect(page.locator('#dds-settings')).toHaveCount(0);                                   // the gear went with the cut
@@ -625,7 +625,7 @@ test.describe('Context bar (slice 7)', () => {
     for (const label of ['Today', 'Website', 'Customers', 'Pipeline', 'Projects', 'Inbox', 'Files', 'Analytics', 'Settings']) {
       await expect(panel).toContainText(label);
     }
-    for (const gone of ['Business info', 'Visual Studio', 'Contacts', 'Help']) await expect(panel).not.toContainText(gone);   // ⌘K-only since the cut
+    for (const gone of ['Business info', 'Make an image', 'Contacts', 'Help']) await expect(panel).not.toContainText(gone);   // ⌘K-only since the cut
     // Escape closes the sheet and hands focus back to the control that opened it
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();

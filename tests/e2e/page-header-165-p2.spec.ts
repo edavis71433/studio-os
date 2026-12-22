@@ -4,7 +4,7 @@ import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { expectOneHeader } from './helpers/page-header';
 
 // Builder item 165 (Figma 295:3), group 2: the one page header on Customers, Contacts, the Inbox
-// (and a client's Messages), Send an update, Analytics, Files, Visual Studio, Help and the Health
+// (and a client's Messages), Send an update, Analytics, Files, Make an image, Help and the Health
 // Center. Each page loads with fixtures shaped like its own spec's, then the shared helper checks
 // the header the same way on every page, and axe reads the header in light and dark. Every name
 // here is made up.
@@ -84,7 +84,7 @@ const FILES_API = {
   ], total: 3, shown: 3, live_count: 2, policy: 'immediate' } },
 };
 
-// ── Visual Studio: visual-studio.spec's kinds ──
+// ── Make an image: visual-studio.spec's kinds ──
 const KINDS = { data: { available: true, kinds: [
   { kind: 'hero', label: 'Page banner', purpose: 'The wide image across the top of a page.', width: 1600, height: 900, aspect: '16:9' },
   { kind: 'general', label: 'General image', purpose: 'A general-purpose image for anywhere on your site.', width: 1024, height: 1024, aspect: '1:1' },
@@ -123,8 +123,8 @@ const PAGES: Array<{ name: string; open: Open; want: Want; ready?: string }> = [
     want: { title: 'Analytics', icon: 'analytics', line: /^Your business at a glance\. Numbers only where they’re real\.\s*·\s*As of /, filled: null } },
   { name: 'Files', open: async (page) => { await installApp(page, { api: FILES_API }); await page.goto('/files.html'); },
     want: { title: 'Files', icon: 'files', line: /^2 files · 1 private to a client · Updated just now/, filled: '+ Add files' } },
-  { name: 'Visual Studio', open: async (page) => { await installApp(page, { api: { '/visual/kinds': KINDS, '/visual/plans': { data: [] } } }); await page.goto('/visual-studio.html'); },
-    want: { title: 'Visual Studio', icon: 'spark', trail: 'Files', line: /^Make images for your website/, filled: null } },
+  { name: 'Make an image', open: async (page) => { await installApp(page, { api: { '/visual/kinds': KINDS, '/visual/plans': { data: [] } } }); await page.goto('/visual-studio.html'); },
+    want: { title: 'Make an image', icon: 'spark', trail: 'Files', line: /^A page banner, a social post or a link preview for your website/, filled: null } },
   { name: 'Help', open: async (page) => { await installApp(page); await page.goto('/help.html'); },
     want: { title: 'Help', icon: 'help', line: /^How can we help\?$/, filled: null } },
   { name: 'Health Center', open: async (page) => { await installApp(page, { api: { '/admin/health-center': HC } }); await page.goto('/admin-health.html#behind'); },

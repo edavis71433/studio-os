@@ -978,7 +978,7 @@ async function mountBrandKitCard() {
 }
 // G30 imagery half, honestly scoped: AI-made images re-GENERATE in the brand
 // palette through the existing approval-gated /visual routes (options land in
-// AI Visual Studio to review and approve). Uploaded photos are never recolored —
+// Make an image to review and approve). Uploaded photos are never recolored —
 // repainting a real photo would misrepresent it — and the report says so.
 function renderBrandImageryReport(host, d) {
   host.innerHTML = "";
@@ -988,7 +988,7 @@ function renderBrandImageryReport(host, d) {
   const box = el("div"); box.style.cssText = "margin-top:10px;border:1px solid var(--plum-line,#e6ddf5);background:var(--plum-tint,#faf7ff);border-radius:10px;padding:10px 12px";
   box.appendChild(Object.assign(el("div", null, "Your images, on-brand"), { style: "font-size:12px;font-weight:600;margin-bottom:4px" }));
   if (list.length) {
-    box.appendChild(el("div", "hint", "These AI-made images can be re-created in your brand palette — each comes back as options to review and approve in the Visual Studio."));
+    box.appendChild(el("div", "hint", "These AI-made images can be re-created in your brand palette — each comes back as options to review and approve on the Make an image page."));
     list.forEach((it) => {
       const rowEl = el("div"); rowEl.style.cssText = "display:flex;align-items:center;gap:10px;padding:6px 0";
       rowEl.appendChild(mediaThumb(it.media_id));
@@ -1001,12 +1001,12 @@ function renderBrandImageryReport(host, d) {
         try {
           await api("POST", "/visual/generate", { kind: it.kind || "general", subject: it.brief || it.alt_text || "the same image, in my brand colours", palette: d.palette || [], count: 2 });
           b.textContent = "Options ready ✓";
-          toast("Options ready — review and approve them in the Visual Studio");
+          toast("Options ready — review and approve them on the Make an image page");
         } catch (err) { toast(nice(err), true); b.disabled = false; b.textContent = "Re-create in my palette"; }
       });
       rowEl.append(lbl, b); box.appendChild(rowEl);
     });
-    const lk = el("a", null, "Open the Visual Studio to review →");
+    const lk = el("a", null, "Open Make an image to review →");
     lk.href = "/visual-studio.html"; lk.style.cssText = "font-size:12.5px;color:var(--plum,#5b3fa0);font-weight:600;text-decoration:none";
     box.appendChild(lk);
   }

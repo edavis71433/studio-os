@@ -3,10 +3,11 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { headerAction } from './helpers/page-header';
+import { pinClock } from './helpers/clock';
 
 // Sales item 366 (the Dec 13 review): seven small slips in words and for screen readers. What a person
-// gets from each is checked here; the Opened line's own words are the server's
-// (tests/presence/record_email_203_test.mjs, sales_extras_3b_test.mjs). Made-up names only.
+// gets from each is checked here, all but one: sending an agreement that was taken back says so since
+// sales item 358 (tests/presence/sales_slips_358_test.mjs). Made-up names only.
 const PRIYA = 'cccccccc-0000-4000-8000-0000000003a2', ANA = 'cccccccc-0000-4000-8000-0000000003a1';
 const CLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
 const ctx = (scope: unknown = null) => ({ data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
@@ -27,6 +28,8 @@ const show = (page: Page, list: string, how: 'table' | 'cards') =>
 const heading = (page: Page) => page.locator('#cprev').getByRole('heading', { level: 2 });
 // the record a contact opens, answered here so the test sees only where the press went
 const stopAtRecord = (page: Page) => page.route(/\/crm\.html\?/, (r: Route) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Record</title>' }));
+
+test.beforeEach(({ page }) => pinClock(page));
 
 test.describe('sales item 366: a row reads as a row, and its own button opens it', () => {
   test('Customers: every cell is read, and the name is the button that opens the preview and gets the focus back', async ({ page }) => {

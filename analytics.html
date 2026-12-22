@@ -653,7 +653,7 @@ function salesBand(d){
       money(iv.outstanding_cents),'outstanding',
       [{c:'var(--good)',text:`Paid · ${money(iv.paid_cents)}`},{c:'var(--c2)',text:`Sent · ${money(iv.sent_cents)}`},{c:'var(--bad)',text:`Overdue · ${money(iv.overdue_cents)}`}]
     )+`<p class="chartnote">Outstanding · ${money(iv.outstanding_cents)}</p>`:emptyState('No invoices yet','Invoices you send from a deal will total up here.');
-    h+=card('','Invoices',based(periodLabel(),s.truncated_invoices),body,['/pipeline.html','View invoices']);
+    h+=card('','Invoices',based(periodLabel(),s.truncated_invoices),body,[inClient()?'/crm.html?tab=billing':'/invoices.html','View invoices']);   // sales item 366: it opened Pipeline; a client's own are on their record
   }
   h+=`</div>`;
   return h;

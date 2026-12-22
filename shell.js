@@ -108,7 +108,7 @@
     documents: 'proposal estimate quote agreement contract sign',
     invoices: 'invoice bill billing who owes me owed money unpaid paid payment cancel void refund',
     files_all: 'photo picture image logo upload document library brand',
-    files_visual: 'make image ai picture generate design graphic',
+    files_visual: 'make image ai picture generate design graphic visual studio',   // sales item 366: its old name still finds it
     analytics: 'number stat statistic visitor traffic report chart',
     content: 'website site web page',
     business_info: 'hour opening open closed holiday phone address name email contact detail location',
@@ -1114,7 +1114,7 @@
           + '<textarea id="' + idp + 'Body" class="dm-b" rows="7" maxlength="8000" placeholder="Write your email…" aria-label="Your email to ' + esc3(fn) + '">' + esc3(v.body || '') + '</textarea>'
           + '<div class="dm-files"' + (d.files_max ? '' : ' hidden') + '><div class="dm-fr"><span class="dm-l">Files</span><button type="button" class="dm-att" data-att="files">From Files</button><button type="button" class="dm-att" data-att="computer">From your computer</button><input type="file" class="dm-in" multiple hidden accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf" aria-label="Files from your computer"></div>'
           + '<ul class="dm-fl" aria-label="Files this email carries"></ul><div class="dm-pick" hidden></div><p class="dm-fhint" hidden>Each file goes as a link in the email. A file from your computer goes into Files too.</p></div>'
-          + (d.track_opens ? '<label class="dm-track"><input type="checkbox" class="dm-tr"> Tell me when it’s opened</label>' : '')   // sales item 203: off unless ticked
+          + (d.track_opens ? '<div><label class="dm-track"><input type="checkbox" class="dm-tr" aria-describedby="' + idp + 'TrWhy"> Tell me when it’s opened</label><p class="dm-hint" id="' + idp + 'TrWhy">Some mail apps open every email by themselves, so an opened mark isn’t proof they read it.</p></div>' : '')   // sales item 203: off unless ticked; 366: what the mark can and can't say
           + (d.unsubscribed ? '<p class="dm-hint">' + esc3(fn) + ' unsubscribed from your updates. An email you write to just them still reaches them.</p>' : '')
           + '<div class="dm-f"><p class="dm-n">' + MAIL + '<span>Sent as <b>' + esc3(d.as || 'your studio') + '</b>' + (d.from ? ' from ' + esc3(d.from) : '') + ' · ' + esc3(back) + '</span></p><button type="submit" class="dm-go">Send email</button></div>'
           + '<p class="dm-err" role="alert"></p></form>';
@@ -3726,7 +3726,7 @@
   // typed address would open a page of errors. The page's own content goes (shell.css), and this
   // says what the role sees, with the way back.
   var DESIGNER_PAGES = /^\/(presence|files|help)(\.html)?$/;
-  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'Customer details', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Visual Studio', developer: 'Developer tools', week: 'Plan my week' };
+  var PAGE_NAMES = { today: 'Home', agency: 'Home', inbox: 'Inbox', customers: 'Customers', contacts: 'Contacts', crm: 'Customer details', pipeline: 'Pipeline', invoices: 'Invoices', documents: 'Documents', projects: 'Projects', todos: 'To-dos', analytics: 'Analytics', settings: 'Settings', sharing: 'Sharing', connections: 'Connections', broadcasts: 'Updates', prospects: 'Prospects', sites: 'Sites', domains: 'Domains', 'visual-studio': 'Make an image', developer: 'Developer tools', week: 'Plan my week' };
   function guardRolePage(ctx) {
     if (!ctx || ctx.site_role !== 'designer' || ctx.scope || ctx.is_operator) return;
     if (DESIGNER_PAGES.test(location.pathname) || document.getElementById('dds-notyours')) return;

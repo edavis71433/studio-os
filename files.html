@@ -91,7 +91,7 @@
         its one filled action; Table/Grid, Make an image, ↻ and Select are its others ── */
   .lbtn{flex:0 0 auto;font:inherit;border:none;background:none;color:var(--soft);font-size:15px;border-radius:var(--dds-r,8px);padding:var(--dds-s1,4px) var(--dds-s2,8px);cursor:pointer}
   .lbtn:hover{color:var(--p);background:var(--p-soft)}
-  /* Oct 2026 nav cut: Visual Studio left the menu — "Make an image" lives here, on Files */
+  /* Oct 2026 nav cut: it left the menu — "Make an image" lives here, on Files */
   a.lmake{flex:0 0 auto;display:inline-flex;align-items:center;font-size:12.5px;font-weight:600;color:var(--p);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:var(--dds-s1,4px) var(--dds-s3,12px);white-space:nowrap}
   a.lmake:hover{background:var(--p-soft);border-color:var(--p)}
   /* the storage meter sits under the header */
@@ -947,7 +947,7 @@ function lheadHtml(shown){
   const priv=(S.full||[]).filter(r=>r.client_private).length;
   return filesHead(`${shown} file${shown===1?'':'s'}${priv?` · ${priv} private to a client`:''} · ${updatedLabel()}${DISPLAY==='table'?` · Sorted by ${sortCol[1]} — ${SORT.dir>0?'ascending':'descending'}`:''}`,
     `<div class="seg" role="group" aria-label="Display as"><button id="dispTable" aria-pressed="${DISPLAY==='table'?'true':'false'}">Table</button><button id="dispGrid" aria-pressed="${DISPLAY==='grid'?'true':'false'}">Grid</button></div>
-      <a class="lmake" id="makeImage" href="/visual-studio.html" data-needs="approve" title="Make an image with Visual Studio">Make an image</a>
+      <a class="lmake" id="makeImage" href="/visual-studio.html" data-needs="approve" title="A banner, a social post or a link preview, shaped by your brand">Make an image</a>
       ${S.canEdit&&DISPLAY==='grid'&&S.assets.length?`<button class="btn" id="selbtn">${S.selectMode?'Done':'Select'}</button>`:''}`,
     S.canEdit?`<button class="btn primary dds-ph-fill" id="add">+ Add files</button>`:'')
     +storageHtml();
