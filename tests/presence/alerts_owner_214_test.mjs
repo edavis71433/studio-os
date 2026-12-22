@@ -15,15 +15,17 @@ const SITE = '11111111-1111-4111-8111-111111111111', OWNER_CLIENT = 'c0000000-00
 const DEAL = 'dddddddd-0000-4000-8000-000000000001';
 const M1 = 'bbbbbbbb-0000-4000-8000-000000000001', M2 = 'bbbbbbbb-0000-4000-8000-000000000002', M3 = 'bbbbbbbb-0000-4000-8000-000000000003';
 Deno.env.set('RESEND_KEY', 'test-resend-key');
+Deno.env.set('STRIPE_SECRET', 'sk_test_fake_335');
 Deno.env.set('VAPID_PUBLIC_KEY', 'BPtest-public-key');   // so taps are attempted: a test device's keys fail to encrypt, which counts on its row
 Deno.env.set('VAPID_PRIVATE_KEY', 'test-private-key');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: OWNER, email: 'eric@studio.test' }, 'jwt-mate': { id: MATE, email: 'info@studio.test' } } });
 const inner = globalThis.fetch;
-const mails = [];
+const mails = [], stripe = {};
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url);
   if (u.includes('api.resend.com')) { const b = init.body ? JSON.parse(String(init.body)) : {}; mails.push({ to: [].concat(b.to || []).join(','), subject: b.subject || '' }); return new Response(JSON.stringify({ id: 'em' }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   if (u.includes('/rest/v1/rpc/rate_hit')) return new Response('true', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  if (u.startsWith('https://api.stripe.com/')) { const o = stripe[new URL(u).pathname.split('/').pop()]; return new Response(JSON.stringify(o || { object: 'list', data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }); }
   return inner(url, init);
 };
 const world = () => ({
@@ -133,6 +135,27 @@ db.reset(world());
   mails.length = 0;
   await (await import('../../supabase/functions/presence/routes/invoice_bounced.ts')).tellBounced(inv.id);
   ok('…and so does a bank payment that didn’t go through', mails.length === 1 && mails[0].to === 'info@studio.test', JSON.stringify(mails));
+}
+
+// ═══ 2d. what can only be answered in Stripe always reaches the business, whoever owns the deal ═══
+{
+  // a teammate has no Stripe sign-in, and a dispute has a deadline: the business hears first, the deal's owner too
+  const INV = 'eeeeeeee-0000-4000-8000-000000000041', now = Math.floor(Date.now() / 1000), both = ['hello@studio.test', 'info@studio.test'];
+  const paid = { id: INV, site_id: SITE, deal_id: DEAL, title: 'Website', description: '', amount_cents: 100000, currency: 'usd', purpose: 'invoice', status: 'paid', paid_ref: 'pi_test1aaaa', paid_at: new Date().toISOString(), deleted_at: null, created_at: '2026-12-01T00:00:00Z' };
+  stripe.ch_test1aaaa = { id: 'ch_test1aaaa', object: 'charge', amount: 100000, amount_refunded: 0, disputed: true, currency: 'usd', payment_intent: 'pi_test1aaaa', payment_method_details: { type: 'card' }, metadata: {}, livemode: false, created: now - 86400 };
+  stripe.du_test1aaaa = { id: 'du_test1aaaa', object: 'dispute', amount: 100000, charge: 'ch_test1aaaa', payment_intent: 'pi_test1aaaa', currency: 'usd', created: now, reason: 'product_not_received', status: 'needs_response', evidence_details: { due_by: now + 14 * 86400, has_evidence: false, past_due: false, submission_count: 0 }, balance_transactions: [], payment_method_details: { type: 'card', card: { brand: 'visa' } }, livemode: false, metadata: {} };
+  const { syncDispute } = await import('../../supabase/functions/presence/commerce/charge_returns.ts');
+  const { applyRetainerSync } = await import('../../supabase/functions/presence/commerce/retainers.ts');
+  const open = async (assigned_to) => { db.reset({ ...world(), presence_invoices: [{ ...paid }], presence_money_returns: [] }); db.tables.presence_deals[0].assigned_to = assigned_to; mails.length = 0; await syncDispute('du_test1aaaa'); return mails.map((m) => m.to); };
+  const mates = await open(MATE);
+  ok('a dispute on a teammate’s deal goes to the business’s address, and to the teammate too', JSON.stringify(mates) === JSON.stringify(both), JSON.stringify(mails));
+  const none = await open(null);
+  ok('…on a deal nobody owns: the business, once', JSON.stringify(none) === JSON.stringify(['hello@studio.test']), JSON.stringify(mails));
+  db.reset(world());
+  db.tables.presence_deals[0].retainer = { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_main', stripe_customer_id: 'cus_1' };
+  mails.length = 0;
+  await applyRetainerSync('customer.subscription.created', { id: 'sub_twice', object: 'subscription', status: 'active', customer: 'cus_1', metadata: { deal_id: DEAL, site_id: SITE } });
+  ok('a client charged by two subscriptions: the business and the teammate', JSON.stringify(mails.map((m) => m.to)) === JSON.stringify(both), JSON.stringify(mails));
 }
 
 // ═══ 3. "Follow up on" from a deal's call log: the caller owns the to-do ═══

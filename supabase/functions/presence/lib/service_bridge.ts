@@ -823,7 +823,7 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
  *  — a caller building its own button has to hardcode an accent colour, and a
  *  hardcoded accent is wrong for every studio but one. Never throws; returns
  *  whether a send was actually accepted. */
-export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown }): Promise<boolean> {
+export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown; business?: boolean }): Promise<boolean> {
   try {
     if (!agencySiteId) return false;
     // sales item 335: an alert about a deal can name the deal, and its owner is read here
@@ -836,7 +836,10 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
       import('./email_brand.ts'),
       ownerId ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, ownerId)).catch(() => null) : Promise.resolve(null),
     ]);
-    const to = mate?.email || business;
+    // `business`: what can only be answered in Stripe goes to the business's address whoever owns the deal (a teammate
+    // has no Stripe sign-in, and a dispute has a deadline); the teammate gets a copy
+    const to = opts?.business ? business || mate?.email : mate?.email || business;
+    const copyTo = opts?.business && mate?.email && mate.email.toLowerCase() !== String(to).toLowerCase() ? mate.email : '';
     if (!to) {
       console.warn(`[operator-mail] no operator recipient for site ${agencySiteId} (presence_identity.email and the owner's client email are both empty) — skipping ${what} (non-fatal)`);
       return false;
@@ -847,7 +850,9 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     const body = cta
       ? `${html}<p class="cta"><a href="${cta.href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${cta.label} →</a></p>`
       : html;
-    return await sendEmail(to, subject.slice(0, 180), body, brand, { critical: true });
+    const sent = await sendEmail(to, subject.slice(0, 180), body, brand, { critical: true });
+    if (copyTo) await sendEmail(copyTo, subject.slice(0, 180), body, brand, { critical: true }).catch(() => false);
+    return sent;
   } catch (e) {
     console.warn(`[operator-mail] ${what} failed for site ${agencySiteId}: ${String((e as Error)?.message || e)} (non-fatal)`);
     return false;

@@ -574,7 +574,7 @@ export async function syncDispute(disputeId: string): Promise<ReturnSync> {
           try {
             const { emailOperator } = await import('../lib/service_bridge.ts');
             const answer = bank && !inquiry ? '' : `<p><a href="${esc(stripeDisputeUrl(disputeId, d.livemode))}">Answer it in Stripe</a></p>`;
-            await emailOperator(m.siteId, copy.headline, `<p>${esc(copy.body)}</p>${answer}`, 'dispute_opened', { label: 'Open the deal', href: dealHref(m.dealId) }, { deal: m.dealId });
+            await emailOperator(m.siteId, copy.headline, `<p>${esc(copy.body)}</p>${answer}`, 'dispute_opened', { label: 'Open the deal', href: dealHref(m.dealId) }, { deal: m.dealId, business: true });
           } catch { /* the line carries it */ }
         }
         await historyLine(m, { dispute: again ? 'reopened' : 'opened', stripe_dispute: disputeId, amount_cents: amount, inquiry, bank });
