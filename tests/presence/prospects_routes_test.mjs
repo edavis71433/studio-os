@@ -38,7 +38,7 @@ const world = () => { db.reset({ presence_sites: [{ id: SITE, client_id: OWNER }
 // the quick look is faked per-URL: what each prospect's site looks like
 PX.quickDeps.fetchPage = async (url) => {
   if (url.includes('down.example')) return null;
-  if (url.includes('plain.example')) return { ok: true, status: 200, url: 'http://plain.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
+  if (url.includes('plain.example')) return url.startsWith('https:') ? null : { ok: true, status: 200, url: 'http://plain.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
   if (url.includes('moved.example')) return { ok: true, status: 200, url: 'https://moved.example/', html: '<html><head><title>Hi</title><meta name="viewport" content="width=device-width"></head></html>' };
   if (url.includes('robotpage.example')) return { ok: true, status: 202, html: '<html><head><meta http-equiv="refresh" content="0"></head></html>' };
   if (url.includes('old-diner.example')) return { ok: true, status: 200, html: '<html><body>Welcome to our diner</body></html>' };
