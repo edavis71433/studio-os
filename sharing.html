@@ -85,7 +85,7 @@
 <div class="wrap">
   <header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a class="back" href="/settings.html">Settings</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="sharing" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Sharing &amp; access</h1></div><p class="dds-ph-line" id="phLine">Who can sign in, each with a role, and what your clients see</p></div></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Sharing &amp; access</h1></div><p class="dds-ph-line" id="phLine">Who can sign in, each with a role, and what a reviewer sees</p></div></div>
   </header>
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
@@ -118,14 +118,15 @@ const scopeId=()=>{try{const v=new URLSearchParams(location.search).get('client'
 const api=(p,m,b)=>ddsApi(p,{method:m,body:b,scope:scopeId()});
 const toast=(m,kind,action)=>ddsToast(m,kind,action);   // the shell's one toast: 'err' shows a failure as one
 
-// surfaces the owner can share with a client reviewer + their default posture
+// surfaces the owner can share with a client reviewer + their default posture. Read by a studio inside a client and
+// by an owner on their own site, so each line says "the site" (builder 969, F822)
 const SURFACES=[
-  {k:'business_moments',t:'Overview',d:'Their calm daily updates',def:true,ic:'home',tone:'p'},
+  {k:'business_moments',t:'Overview',d:'Calm daily updates about the site',def:true,ic:'home',tone:'p'},
   {k:'reports',t:'Analytics',d:'Reviews & findings',def:true,ic:'chart',tone:'info'},
-  {k:'media',t:'Photos',d:'Your photos & media',def:true,ic:'image',tone:'good'},
-  {k:'connected',t:'Visitor and review numbers',d:'From the accounts their site is connected to',def:true,ic:'link',tone:'info'},
+  {k:'media',t:'Photos',d:'The site’s photos & media',def:true,ic:'image',tone:'good'},
+  {k:'connected',t:'Visitor and review numbers',d:'From the accounts the site is connected to',def:true,ic:'link',tone:'info'},
   {k:'drafts',t:'Drafts',d:'Work in progress',def:false,ic:'edit',tone:'warn'},
-  {k:'visual_assets',t:'Images made for you',d:'Pictures made for their site',def:false,ic:'spark',tone:'p'},
+  {k:'visual_assets',t:'Images made for you',d:'Pictures made for the site',def:false,ic:'spark',tone:'p'},
   {k:'files',t:'Documents',d:'Documents & deliverables',def:false,ic:'doc',tone:''},
   {k:'internal_notes',t:'Internal notes',d:'Private to your studio',def:false,internal:true,ic:'lock',tone:'warn'},
 ];
@@ -165,7 +166,7 @@ function render(){
   html+=`<h2 class="seclab" id="seesH">What a reviewer sees</h2><div class="card" role="group" aria-labelledby="seesH">`;
   for(const s of SURFACES){const on=(SHARES[s.k+':*']!=null)?SHARES[s.k+':*']:s.def;/* switch gets an accessible name below */
     html+=`<div class="rowitem${s.internal?' locked':''}"><span class="tile ${s.tone}" aria-hidden="true">${svg(s.ic)}</span><span class="grow"><span class="t">${esc(s.t)}${s.internal?' <span class="pill">Private by default</span>':''}</span><span class="d">${esc(s.d)}</span></span>
-      <button class="sw" role="switch" aria-label="Share ${esc(s.t)} with clients" aria-checked="${on}" data-surface="${esc(s.k)}"></button><span class="state${on?' on':''}" data-state="${esc(s.k)}">${on?'Visible':'Hidden'}</span></div>`;}
+      <button class="sw" role="switch" aria-label="Share ${esc(s.t)} with reviewers" aria-checked="${on}" data-surface="${esc(s.k)}"></button><span class="state${on?' on':''}" data-state="${esc(s.k)}">${on?'Visible':'Hidden'}</span></div>`;}
   html+=`</div>`;
   // (Developer Mode is fully built and appears under Settings when the account has
   //  that capability — no "coming soon" placeholder belongs here.)
@@ -185,7 +186,7 @@ async function toggle(btn){if(btn.getAttribute('aria-busy')==='true')return;
   btn.setAttribute('aria-checked',String(next));paintState(surface,next);
   let r;try{r=await api('/portal/shares','POST',{surface,shared:next});}catch(_){r={ok:false};}
   btn.removeAttribute('aria-busy');
-  if(r&&r.ok){SHARES[surface+':*']=next;toast(next?'Shared with clients.':'Kept internal.');}
+  if(r&&r.ok){SHARES[surface+':*']=next;toast(next?'Shared with reviewers.':'Hidden from reviewers.');}
   else{btn.setAttribute('aria-checked',String(!next));paintState(surface,!next);toast('That didn’t save.','err');}
 }
 function notOwner(){$('main').innerHTML=`<div class="center"><h2>Only the account owner can manage sharing.</h2><p class="muted">Ask your studio if you need access changed.</p></div>`;}

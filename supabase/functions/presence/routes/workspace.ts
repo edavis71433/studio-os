@@ -1154,5 +1154,5 @@ export async function handleShareSet(req: Request, jwt: string, site: SiteRow, p
   const surface = String(body?.surface || '').trim();
   if (!surface) return json({ error: 'bad_request', message: 'Which kind of item?' }, 400, cors);
   const ok = await setShare(site.id, surface, body?.item_id ?? null, !!body?.shared, principal.userId || 'owner');
-  return ok ? json({ data: { ok: true, message: body?.shared ? 'Shared with your client.' : 'Kept internal.' } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+  return ok ? json({ data: { ok: true, message: body?.shared ? 'Shared with reviewers.' : 'Hidden from reviewers.' } }, 200, cors) : json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
 }
