@@ -41,15 +41,8 @@ async function whoAsks(site: SiteRow, principal: Principal): Promise<{ studio: b
   const m = await teamSeatHere(site, principal);
   return m.ok ? { studio: !!m.seat, owner: m.seat?.role === 'owner', agencyId: String(m.seat?.agency_id || '') } : null;
 }
-/** Is this customer the business's, and their website? The rule customerOfThisStudio reads, but a read
- *  that failed throws: it must not say "isn't on your list". */
-async function customerHere(siteId: string, clientId: string): Promise<{ ok: boolean; customerSiteId: string }> {
-  const read = async (path: string) => { const r = await svc(path); if (!r.ok) throw new Error('customer read failed'); return rows(r)[0]; };
-  const lk = await read(`presence_service_links?agency_site_id=eq.${siteId}&customer_client_id=eq.${clientId}&status=eq.active&select=customer_site_id&order=created_at.desc&limit=1`);
-  if (lk) return { ok: true, customerSiteId: String(lk.customer_site_id || '') };
-  const d = await read(`presence_deals?site_id=eq.${siteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=converted_site_id&limit=1`);
-  return d ? { ok: true, customerSiteId: String(d.converted_site_id || '') } : { ok: false, customerSiteId: '' };
-}
+/** Is this customer the business's, and their website: the one rule their page opens by. A read that failed throws. */
+const customerHere = async (siteId: string, clientId: string) => (await import('./crm.ts')).customerOfThisStudio(siteId, clientId);
 async function names(agencyId: string, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!agencyId || !ids.length) return out;

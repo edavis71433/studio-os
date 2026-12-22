@@ -26,15 +26,13 @@ export function bareCustomer(f: { client: { email?: string | null; contact_email
 }
 
 /** The time this studio logged on a customer it let go for good. True when it is gone, was never there (or its table
- *  isn't yet), or the customer is theirs again (the rule their page opens by: a link or a won deal). */
+ *  isn't yet), or the customer is theirs again (the rule their page opens by). */
 async function timeLetGo(studioSiteId: string, clientId: string): Promise<boolean> {
   if (!UUID_RE.test(studioSiteId) || !UUID_RE.test(clientId)) return true;
-  const [l, w] = await Promise.all([
-    svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id&limit=1`),
-    svc(`presence_deals?site_id=eq.${studioSiteId}&converted_client_id=eq.${clientId}&deleted_at=is.null&select=id&limit=1`),
-  ]);
-  if (!l.ok || !w.ok) return false;
-  if (rows(l).length || rows(w).length) return true;
+  const { customerOfThisStudio } = await import('../routes/crm.ts');
+  const theirs = await customerOfThisStudio(studioSiteId, clientId).catch(() => null);   // a read that failed throws
+  if (!theirs) return false;
+  if (theirs.ok) return true;
   const gone = await svc(`presence_customer_time?site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
   return gone.ok || tableMissing(gone);
 }
