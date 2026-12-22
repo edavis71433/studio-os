@@ -77,6 +77,7 @@ const DESIGNER_DECIDED = [
   'GET /identity', 'PUT /identity', 'GET /location', 'PUT /location', 'GET /settings', 'PUT /settings', 'GET /brand/profile', 'PUT /brand/profile', 'GET /brand/studio',
   ...['offerings', 'testimonials', 'faqs', 'posts'].flatMap((c) => [`GET /${c}`, `POST /${c}`, `GET /${c}/:id`, `PUT /${c}/:id`, `PATCH /${c}/:id`]),
   'POST /posts/:id/publish', 'POST /posts/:id/unpublish',
+  'GET /posts/deleted', ...['offerings', 'testimonials', 'faqs', 'posts'].map((c) => `POST /${c}/:id/restore`),   // builder item 921: a removed one back, as with a page
   'GET /pages/ready', 'GET /pages/refs', 'GET /pages/deleted', 'POST /pages/duplicate', 'POST /pages/deleted/:id/restore',
   'GET /page-locks', 'POST /page-locks', 'GET /blocks/suggested', 'GET /content-tree',
   'GET /redirects', 'POST /redirects', 'GET /redirects/suggest',

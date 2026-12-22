@@ -153,6 +153,7 @@ export function contentWriteNeeds(route: string, method: string, settingsFields:
   if (method === 'POST' && route === '/pages/duplicate') return 'edit';
   if (method === 'POST' && /^\/pages\/deleted\/[0-9a-f-]{36}\/restore$/.test(route)) return 'edit';   // item 154: putting a deleted page back is an edit of the pages
   if (method === 'PUT' && route === '/settings') return settingsFields.every((f) => SETTINGS_CONTENT_FIELDS.has(f)) ? 'edit' : 'configure';
+  if (method === 'POST' && /^\/(?:offerings|testimonials|faqs|posts)\/[0-9a-f-]{36}\/restore$/.test(route)) return 'edit';   // builder item 921: so is putting back a removed post, service, review or question
   const m = route.match(/^\/(?:offerings|testimonials|faqs|posts)(\/[0-9a-f-]{36})?$/);
   if (!m) return null;
   if (method === 'POST' && !m[1]) return 'edit';
@@ -425,6 +426,7 @@ const DESIGNER_ROUTES: string[] = [
   `POST /posts/${ID}/(publish|unpublish)`,
   // pages
   'GET /pages/(ready|refs|deleted)', 'POST /pages/duplicate', `POST /pages/deleted/${ID}/restore`,
+  'GET /posts/deleted', `POST /(offerings|testimonials|faqs|posts)/${ID}/restore`,   // builder item 921: putting one back, as with a page
   '(GET|POST) /page-locks', 'GET /blocks/suggested', 'GET /content-tree',
   '(GET|POST) /redirects', 'GET /redirects/suggest',   // a moved page's old address, in the page's own settings
   '(GET|POST) /redirects/old', 'POST /redirects/old/check', 'GET /redirects/missed',   // builder item 524: the old site's page list, the check, the addresses people tried

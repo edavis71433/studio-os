@@ -293,6 +293,7 @@ export function installFakePostgrest(opts = {}) {
       if (no) return refuse(no, method, u);
       const hit = filterRows(rows, params);
       if (hit.some((r) => excludedBy(table, rows, { ...r, ...body }, r))) return reply(EXCLUDED, 400);
+      if (hit.some((r) => { const others = rows.filter((x) => x !== r); return !clashOf(table, others, r) && clashOf(table, others, { ...r, ...body }); })) return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);   // builder item 921: a change into a taken key is refused as an add is
       for (const r of hit) { Object.assign(r, body); if ('updated_at' in r) r.updated_at = tick(); }
       return rep ? reply(hit.map((r) => ({ ...r }))) : reply(null, 204);
     }
