@@ -96,8 +96,8 @@ test.describe('motion: a long section comes in from where it stands (builder ite
       await expect(async () => {
         await open(page, moving(style, LONG));
         await page.evaluate(() => scrollTo(0, document.getElementById('twelve')!.offsetTop + 600));
-        // WebKit notes the place a moment after a scroll: on a still page too, a reload within 60ms starts at the top
-        await page.waitForTimeout(400);
+        // WebKit notes the place a moment after a scroll (on a still page too, a reload within 60ms starts at the top): wait until the page has rested there
+        await page.evaluate(() => new Promise<void>((rested) => { let still = 0, at = -1; const look = () => { still = scrollY === at ? still + 1 : 0; at = scrollY; if (still > 24) rested(); else requestAnimationFrame(look); }; look(); }));
         if (how === 'reload') await page.reload(); else { await page.goto('/zz-site/about/'); await page.goBack(); }
         expect(await place(), `${style}, ${how}: at the same place`).toBe(600);
       }).toPass({ timeout: 20_000 });
