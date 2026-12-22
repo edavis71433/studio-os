@@ -55,7 +55,7 @@ import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange,
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
 import { brandFromKit } from '../lib/email_brand.ts';
-import { partLost } from '../lib/part_lost.ts';
+import { partLost, partNeeded } from '../lib/part_lost.ts';
 import '../industry/compose.ts';   // fills industry/registry.ts's list as it loads: the engines brought it in until they loaded late (builder item 761)
 import { computeReadiness } from '../routes/monitor.ts';
 import { handlePublish } from '../routes/publish.ts';
@@ -649,7 +649,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
 
   // ── builder list item 184: one Do next list per client, with Done and Not relevant; loaded only when asked for ──
   if (/^\/agency\/sites\/[^/]+\/do-next(\/decide)?$/.test(route)) {
-    const { handleDoNext } = await import('./do_next.ts');
+    const { handleDoNext } = await import('./do_next.ts').catch(partNeeded('Do next'));   // builder item 984: a list that can't load rings the alarm
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
     const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
