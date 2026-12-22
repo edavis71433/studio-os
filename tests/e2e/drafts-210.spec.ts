@@ -327,17 +327,33 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(btn(card('Ben Cole'), 'Send')).toBeDisabled();
     await dlg.getByText('2 left out today, and why').click();
     await dlg.getByRole('button', { name: 'Bring it back: Dee Fox' }).click();
-    await expect.poll(() => posts.length).toBe(2);
-    await expect(card('Ben Cole')).toBeVisible();
-    expect(reads.filter((r) => r === 'list')).toHaveLength(1);
+    await expect(dlg).toContainText('A message is still going out. The list is read again right after.');
+    await expect(dlg.getByRole('article')).toHaveCount(0);   // so no press lands on another one's Send when it is drawn again
+    expect(posts).toHaveLength(2); expect(reads.filter((r) => r === 'list')).toHaveLength(1);
     go();
     await expect(dlg.getByRole('article')).toHaveCount(2);
     await expect(dlg.getByRole('status')).toHaveText('Ben Cole: Sent to ben@cole.example. It’s on their record.');
     await expect(dlg.getByRole('status')).toBeInViewport();
+    expect(await focused(page)).toContain('Sent to ben@cole.example');   // read out
     expect(reads.filter((r) => r === 'list')).toHaveLength(2);
     expect(posts.filter((p) => p.path.endsWith('/send'))).toHaveLength(1);
     expect(await axeFaults(page)).toEqual([]);
     await noOverflow(page);
+  });
+
+  test('words written for one that changed are still there to copy when the list is read again', async ({ page }) => {
+    const now = { ...FX.list, body: { data: { ...FX.list.body.data, drafts: [PRO, FX.changed.body.draft, ENQ] } } };
+    const { dlg, card } = await open(page, { lists: [FX.list, now], sends: [FX.changed] });
+    const c = card('Ana Ruiz');
+    await btn(c, 'Edit').click();
+    await c.getByRole('textbox').fill('Hi Ana, a nudge about the $650.00.');
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('What you had written, to copy from:');
+    await dlg.getByText('2 left out today, and why').click();
+    await dlg.getByRole('button', { name: 'Bring it back: Dee Fox' }).click();
+    await expect(c.getByRole('alert')).toBeHidden();
+    await expect(c.locator('.dr-body')).toContainText('$800.00');
+    await expect(c).toContainText('What you had written, to copy from:Hi Ana, a nudge about the $650.00.');
   });
 
   test('a list that couldn’t be read never says there is nothing; a part that couldn’t is named; Try again reads it again', async ({ page }) => {
@@ -372,6 +388,18 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await expect(dlg).toBeHidden();
     go();
     await expect(page.locator('.dds-toast')).toContainText('Ana Ruiz: This invoice has been paid. Nothing was sent.');
+  });
+
+  test('closing the list while one is going out, and no answer comes: it can’t tell, says so, and Home counts again', async ({ page }) => {
+    let go = () => {}; const wait = new Promise<void>((r) => { go = r; });
+    const { dlg, card, reads } = await open(page, { sends: [{ status: 546, body: { code: 'WORKER_LIMIT', message: 'Function failed' }, wait }] });
+    await btn(card('Ana Ruiz'), 'Send').click();
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+    const before = reads.filter((r) => r.includes('fresh=1')).length;
+    go();
+    await expect(page.locator('.dds-toast')).toHaveText('Ana Ruiz: We didn’t hear back, so we can’t tell if it went. If it’s still in the list, press Send again: it won’t go twice.');
+    await expect.poll(() => reads.filter((r) => r.includes('fresh=1')).length).toBe(before + 1);
   });
 
   test('the bell’s link opens it from another page, and “Go through them” steps aside for it', async ({ page }) => {
