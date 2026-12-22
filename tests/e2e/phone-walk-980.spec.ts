@@ -3,7 +3,7 @@ import { installApp, settled } from './helpers/app';
 import { APP_PAGES } from './helpers/app-pages';
 import { pinClock, WALK_NOW } from './helpers/clock';
 import { previewHtml } from './helpers/editor';
-import { closeMenus, longNames, misfits, pressMenu } from './helpers/fit-walk';
+import { closeMenus, drawn, longNames, misfits, pressMenu } from './helpers/fit-walk';
 import { DOORS, EVERY, INSIDE, INSIDE_PAGES, OPENED, OWNER, OWNER_PAGES, PAGE_DATA, PORTAL_API, PORTAL_VIEWS, STUDIO } from './phone-walk-980.fixtures';
 
 // ── Builder item 980, the walk (Dec 22 2026): every page fits every phone ──
@@ -20,11 +20,6 @@ type Api = Record<string, unknown>;
 /** Four phones as Safari shows them with its bars up: a Pro Max, a 15, an SE, and an SE set to Larger Text. The page is
  *  looked at on all four; its menus and its boxes are opened on the 15 and on the smallest, or the walk passes its minute. */
 const PHONES = [[430, 740, false], [393, 660, true], [375, 550, false], [320, 460, true]] as const;
-/** Two frames on, with every movement at its end. */
-const drawn = (page: Page) => page.evaluate(async () => {
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  for (const a of document.getAnimations()) try { a.finish(); } catch (_) { /* a spinner has no end */ }
-});
 
 async function open(page: Page, at: string, context: Api, api: Api) {
   // the names a page shows are made long; who is signed in, and what they may do, stays as it is

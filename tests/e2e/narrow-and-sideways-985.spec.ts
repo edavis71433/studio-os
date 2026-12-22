@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, settled } from './helpers/app';
 import { pinClock, WALK_NOW } from './helpers/clock';
-import { misfits } from './helpers/fit-walk';
+import { drawn, misfits } from './helpers/fit-walk';
 import { EVERY, INSIDE, INSIDE_PAGES, PAGE_DATA, PORTAL_API, STUDIO } from './phone-walk-980.fixtures';
 
 // ── Builder item 985 (Dec 22 2026): narrow phones, a phone held sideways, and two notes at once ──
@@ -18,7 +18,6 @@ const open = async (page: Page, at: string, context: Api, api: Api) => {
   await page.goto(at);
   await settled(page);
 };
-const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 test.beforeEach(async ({ page }) => { await pinClock(page, WALK_NOW); });
 
 test.describe('985: a narrow phone', () => {
@@ -37,7 +36,7 @@ test.describe('985: a narrow phone', () => {
       const wrong: string[] = [];
       for (const width of [360, 340, 320]) {
         await page.setViewportSize({ width, height: 740 });
-        await frames(page);
+        await drawn(page);
         for (const f of await misfits(page, row)) wrong.push(`${width} wide: ${f}`);
         const cut = await page.locator(row).evaluate((strip) => {
           const words = document.createRange(), card = strip.closest('.card');
@@ -63,7 +62,7 @@ test.describe('985: the menu of views stays on the screen', () => {
         await page.setViewportSize({ width, height: 780 });
         if (!(await page.locator(menu).isVisible())) await page.locator(button).click();
         await expect(page.locator(menu)).toBeVisible();
-        await frames(page);
+        await drawn(page);
         for (const f of await misfits(page)) wrong.push(`${width} wide: ${f}`);
       }
       expect(wrong).toEqual([]);
@@ -86,7 +85,7 @@ test.describe('985: a phone held sideways', () => {
     await expect(page.locator('html')).toHaveClass(/dds-side/);
     for (const [width, height] of [[844, 340], [932, 400], [780, 460]]) {
       await page.setViewportSize({ width, height });
-      await frames(page);
+      await drawn(page);
       await page.locator('#dds-shell').evaluate((b) => { b.scrollTop = 0; });
       const home = (await page.locator('#dds-shell .dds-nav .it').first().boundingBox())!;
       expect(home.y + home.height, `Home shows at ${width} by ${height}`).toBeLessThanOrEqual(height);
@@ -94,7 +93,7 @@ test.describe('985: a phone held sideways', () => {
     }
     // a computer's window keeps its menu as it was: the foot stays put and only the list slides
     await page.setViewportSize({ width: 1280, height: 640 });
-    await frames(page);
+    await drawn(page);
     expect(await page.locator('#dds-shell').evaluate((b) => getComputedStyle(b).overflowY)).toBe('visible');
     expect(await outOfReach(page), 'out of reach at 1280 by 640').toEqual([]);
   });

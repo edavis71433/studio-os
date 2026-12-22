@@ -5,6 +5,13 @@
 // that slides is fine, a box that cuts what sticks out is not, and neither is the edge of the window.
 import type { Page } from '@playwright/test';
 
+/** Two frames on, with every movement at its end. A button that takes 120 ms to move into place, or a sheet still
+ *  sliding in, isn't yet where a person will see it. */
+export const drawn = (page: Page) => page.evaluate(async () => {
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  for (const a of document.getAnimations()) try { a.finish(); } catch (_) { /* a spinner has no end */ }
+});
+
 /** Every control in `within` that is partly off the screen, or cut, with no way to scroll to the rest of it, or
  *  whose words run out of it over what is beside it; and first, a line for the page itself when it slides sideways. */
 export async function misfits(page: Page, within = 'body'): Promise<string[]> {
