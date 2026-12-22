@@ -129,14 +129,14 @@ export function bookingPageBlocks(services: ReadonlyArray<string | { name: strin
     .map((b) => ({ ...b, ...(bookable(b) ? { cards } : {}), ...(typeof b.id === 'string' ? { id: `${b.type}_${b.id}` } : {}) })) as unknown as StoredBlock[];   // the editor's own ids for a page it adds
 }
 
-/** Item 482: a blog's first post from their answers alone, when there's no first draft to write one. Null with
- *  nothing to say. Pure. */
+/** Item 482: a blog's first post from their answers alone, when there's no first draft to write one, or the draft
+ *  came without one (builder item 739). Null with nothing typed. Pure. */
 export function welcomePost(name: string, a: StartAbout): { title: string; slug: string; body_md: string; excerpt: string } | null {
   const biz = line(name, 120);
-  if (!biz || (!a.services.length && !a.different)) return null;
+  if (!biz || (!a.services.length && !a.different && !a.town)) return null;
   const parts = [
     `Welcome to ${biz}’s new website.`,
-    a.services.length ? `We offer ${listWords(a.services.map(midSentence))}${a.town ? ` in ${a.town}` : ''}.` : '',
+    a.services.length ? `We offer ${listWords(a.services.map(midSentence))}${a.town ? ` in ${a.town}` : ''}.` : a.town ? `We’re in ${a.town}.` : '',
     a.different ? a.different.replace(/([^.!?])$/, '$1.') : '',
     'Have a look around, and get in touch any time.',
   ].filter(Boolean);

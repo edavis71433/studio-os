@@ -19,7 +19,7 @@
 // holds, and only a draft that failed can be tried again.
 import { json } from '../../_shared/http.ts';
 import { svc, svcCount } from '../lib/db.ts';
-import { generateDraft, acceptDraft } from '../writer/engine.ts';
+import { generateDraft, acceptDraft, sameQuestion } from '../writer/engine.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { loadPlan, draftingDenial } from '../commerce/enforce.ts';
 import { meterModel, raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
@@ -28,7 +28,7 @@ import { DRAFT_TONES, OLD_TONES } from '../lib/design_gallery.ts';
 import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
-import { ownWordsPlace } from '../lib/new_site_answers.ts';
+import { ownWordsPlace, welcomePost } from '../lib/new_site_answers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -74,10 +74,35 @@ export function starterRequest(ask: FirstDraftAsk, kind: string, name: string): 
   };
 }
 
-/** Builder items 481 and 482: what the draft lands with, from what the writer gave. Its line under the name stays
- *  the owner's own words when they gave some, and its update post goes only when the blog was ticked. Null when
- *  nothing needs changing (the writer's words land as written). Pure. */
-export function draftEdits(payload: Record<string, unknown> | null | undefined, ask: FirstDraftAsk): Record<string, unknown> | null {
+/* ── builder item 739: only the services they typed ──
+   The writer is told to keep their names, and still words one its own way ("Water heater installation" for "Water
+   heaters", "Drain cleaning."). Each landed as another service beside theirs, and theirs stayed without a line. */
+const SMALL_WORDS = new Set(['a', 'an', 'and', 'the', 'of', 'for', 'in', 'with', 'our', 'your', 'service', 'services']);
+/** A service's words without their endings, so "Water heaters" and "water heater" are the same. */
+const stems = (name: unknown): Set<string> => new Set(sameQuestion(name).split(' ').filter((w) => w && !SMALL_WORDS.has(w)).map((w) => {
+  const s = w.replace(/ies$/, 'y').replace(/(?:ations?|ments?|ings?|ers?|ed|es|s|e)$/, '');
+  return (s.length >= 3 ? s : w.replace(/s$/, '')).replace(/(.)\1$/, '$1');
+}));
+const within = (a: Set<string>, b: Set<string>) => a.size > 0 && [...a].every((w) => b.has(w));
+/** What was drafted for each service they typed, under the name they typed: the one with the same name, else the same
+ *  words, else one whose words hold all of the other's. Each is used once; one that fits none is left out. Pure. */
+export function onlyTheirServices<T extends { name: string }>(typed: readonly string[], drafted: readonly T[]): T[] {
+  const left = drafted.map((o) => ({ o, name: sameQuestion(o?.name), words: stems(o?.name) })), got = new Map<string, T>();
+  const fits: Array<(name: string, words: Set<string>, d: typeof left[number]) => boolean> = [
+    (name, _w, d) => !!name && d.name === name, (_n, w, d) => within(w, d.words) && within(d.words, w), (_n, w, d) => within(w, d.words) || within(d.words, w),
+  ];
+  for (const fit of fits) for (const t of typed) {
+    const at = got.has(t) ? -1 : left.findIndex((d) => fit(sameQuestion(t), stems(t), d));
+    if (at >= 0) got.set(t, { ...left.splice(at, 1)[0].o, name: t });
+  }
+  return typed.flatMap((t) => got.get(t) ?? []);
+}
+
+/** Builder items 481, 482 and 739: what the draft lands with, from what the writer gave. Its line under the name stays
+ *  the owner's own words when they gave some. Its services are the ones they typed. Its update post goes only when the
+ *  blog was ticked, and with the blog ticked there is always one: a short welcome from their own answers when the
+ *  writer sent none. Null when nothing needs changing (the writer's words land as written). Pure. */
+export function draftEdits(payload: Record<string, unknown> | null | undefined, ask: FirstDraftAsk, name = ''): Record<string, unknown> | null {
   if (!payload || typeof payload !== 'object') return null;
   const out: Record<string, unknown> = structuredClone(payload);
   let changed = false;
@@ -87,6 +112,14 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
   const own = ownWordsPlace(ask.different);
   if (own.tagline && ident && 'tagline' in ident && ident.tagline !== own.tagline) { ident.tagline = own.tagline; changed = true; }
   if (ask.blog !== true && out.post) { delete out.post; changed = true; }
+  if (ask.blog === true && !out.post) {
+    const own = welcomePost(name, { services: ask.services, town: ask.town, different: ask.different || '' });
+    if (own) { out.post = { title: own.title, body_md: own.body_md, excerpt: own.excerpt }; changed = true; }
+  }
+  if (Array.isArray(out.offerings_new)) {
+    const theirs = onlyTheirServices(ask.services, out.offerings_new as Array<{ name: string }>);
+    if (JSON.stringify(theirs) !== JSON.stringify(out.offerings_new)) { out.offerings_new = theirs; changed = true; }
+  }
   return changed ? out : null;
 }
 
@@ -271,9 +304,9 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
         : 'The first draft didn’t come through. Nothing was changed; the site is ready with sample words. Try again in a moment.';
       return json({ error: 'generate_failed', message: msg }, 502, cors);
     }
-    // builder items 481 and 482: their own words stay their own, and a post only with the blog ticked
+    // builder items 481, 482 and 739: their own words and services stay their own, and a post when the blog is ticked, never else
     const opt = await svc(`presence_ai_drafts?id=eq.${gen.draft_id}&site_id=eq.${site.id}&select=options&limit=1`).catch(() => null);
-    const edits = draftEdits(((one<{ options?: Array<{ payload?: Record<string, unknown> }> }>(opt)?.options || [])[0] || {}).payload, ask);
+    const edits = draftEdits(((one<{ options?: Array<{ payload?: Record<string, unknown> }> }>(opt)?.options || [])[0] || {}).payload, ask, String(ident.business_name || ''));
     const acc = await acceptDraft(site, gen.draft_id, 0, edits, principal);
     if (!acc.ok) console.warn('[first-draft] the accept didn’t land:', acc.error);
     if (!acc.ok) return json({ error: 'apply_failed', message: 'The draft was written but didn’t land in the site. Nothing was changed; try again in a moment.' }, 502, cors);

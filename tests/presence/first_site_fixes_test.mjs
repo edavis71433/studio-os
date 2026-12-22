@@ -65,5 +65,41 @@ const SID = '11111111-1111-4111-8111-111111111111';
   ok('482: no card holds a layout’s own line', !layoutLineIn(cardsOf(bookingPageBlocks(['Leak repair']))) && layoutLineIn({ text: 'How long it takes, and the price.' }) !== '');
 }
 
+// ── 739: the ticked blog always gets its first post, and only the services the owner typed land ──
+{
+  const F = await import(`${P}/agency/first_draft.ts`), EN = await import(`${P}/writer/engine.ts`);
+  const facts = { industry: 'plumber', offerings: [], voice: {} };
+  const TYPED = ['Leak repair', 'Water heaters', 'Drain cleaning'];
+  const ask = (o) => F.cleanAsk({ services: TYPED, town: 'Burbank, CA', blog: true, ...o });
+
+  // six first drafts in a row landed with no post: the writer wasn't told what a post's parts are called, and one under other names was dropped
+  for (const [what, post] of [['body', { title: 'Welcome', body: 'We are open.' }], ['content', { title: 'Welcome', content: 'We are open.' }]]) {
+    ok(`739: a post whose words come as "${what}" is kept`, EN.sanitizePayload({ post }, 'starter_site', facts).post?.body_md === 'We are open.');
+  }
+  db.reset({ presence_identity: [{ site_id: SID, business_name: 'Ridge Plumbing' }], presence_settings: [{ site_id: SID, industry_key: 'plumber' }] });
+  let asked = '';
+  await EN.generateDraft({ id: SID, template_slug: 'business-classic', template_version: '1.0.0' }, F.starterRequest(ask({}), 'plumber', 'Ridge Plumbing'), async (_s, user) => { asked = user; return { ok: false, text: '', model: 'm', error: 'stop' }; });
+  ok('739: the writer is told the parts of a post, a question and a service', /payload\.post[^.]*title, body_md/.test(asked) && /payload\.faqs[^.]*question, answer/.test(asked) && /payload\.offerings_new[^.]*name/.test(asked), asked.slice(asked.indexOf('Fill:'), asked.indexOf('Fill:') + 420));
+
+  const none = { identity: { description: 'x' } };
+  const own = F.draftEdits(none, ask({ different: 'We answer the phone ourselves' }), 'Ridge Plumbing');
+  ok('739: ticked, and the writer sent no post: a short welcome from their own answers', /Ridge Plumbing/.test(own?.post?.body_md || '') && /Leak repair, Water heaters and Drain cleaning in Burbank, CA/.test(own.post.body_md) && /We answer the phone ourselves\./.test(own.post.body_md) && !!own.post.title, JSON.stringify(own?.post));
+  const town = F.draftEdits(none, ask({ services: [] }), 'Ridge Plumbing');
+  ok('739: a site with only its town typed gets one too', /We’re in Burbank, CA\./.test(town?.post?.body_md || ''), JSON.stringify(town?.post));
+  ok('739: the writer’s own post stays as written', F.draftEdits({ ...none, post: { title: 'Hello', body_md: 'We are open.' } }, ask({}), 'Ridge Plumbing') === null);
+  ok('739: with the blog not ticked, no post is made up', !F.draftEdits({ ...none, post: { title: 'Hello', body_md: 'Hi' } }, ask({ blog: false }), 'Ridge Plumbing').post && F.draftEdits(none, ask({ blog: false }), 'Ridge Plumbing') === null);
+
+  const drafted = [{ name: 'leak repair', category: 'Services', description: 'Drips fixed.' }, { name: 'Water heater installation', category: 'Services', description: 'New tanks fitted.' }, { name: 'Drain cleaning.', category: 'Services', description: 'Clogs cleared.' }, { name: 'Emergency call-outs', category: 'Services', description: 'Day or night.' }];
+  const edits = F.draftEdits({ offerings_new: drafted }, ask({ blog: false }), 'Ridge Plumbing');
+  const got = (edits?.offerings_new || []).map((o) => `${o.name}: ${o.description}`).join(' | ');
+  ok('739: each line lands on the service as the owner typed it, and a service they didn’t type is left out', got === 'Leak repair: Drips fixed. | Water heaters: New tanks fitted. | Drain cleaning: Clogs cleared.', got);
+  ok('739: with no service typed, none is added', !F.draftEdits({ identity: { description: 'x' }, offerings_new: drafted }, ask({ services: [], blog: false }), 'Ridge Plumbing').offerings_new.length);
+  const pair = F.draftEdits({ offerings_new: [{ name: 'Water heater repair', description: 'Repairs.' }, { name: 'Water heaters', description: 'All of it.' }] }, ask({ services: ['Heater repair', 'Water heaters'], blog: false }), 'R');
+  ok('739: two services alike each get their own line', pair.offerings_new.map((o) => `${o.name}: ${o.description}`).join(' | ') === 'Heater repair: Repairs. | Water heaters: All of it.', JSON.stringify(pair.offerings_new));
+  const site = { identity: {}, offerings: TYPED.map((name, i) => ({ id: `o${i}`, name, category: 'Services', description: '', price_text: '', sort_order: i + 1 })), faqs: [], posts: [] };
+  const merged = EN.composeMerged(site, { offerings_new: [{ name: 'Drain  cleaning.', category: 'Services', description: 'Clogs cleared.' }] }, null);
+  ok('739: a drafted name that differs only by a full stop or a space is the same service', merged.offerings.length === 3 && merged.offerings[2].description === 'Clogs cleared.', String(merged.offerings.length));
+}
+
 console.log(`\nfirst_site_fixes: ${pass} passed, ${fail} failed`);
 if (fail) { globalThis.Deno ? Deno.exit(1) : process.exit(1); }
