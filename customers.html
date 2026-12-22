@@ -30,6 +30,8 @@
   /* ── builder item 165: the page header is the shared one (shell.css .dds-ph). The view
         picker (#viewBtn, .dds-ph-pick) sits beside the title; its menu hangs under it ── */
   .viewdd{position:relative;min-width:0;max-width:100%}
+  /* builder item 985: on a phone it hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  @media (max-width:760.98px){.dds-ph-tl{position:relative}.viewdd{position:static}}
   /* Second walk (Nov 8, item 59): on a phone "All customers" broke onto two centred
      lines beside the icon. The view name stays on one line and trims with … */
   #viewBtn{max-width:100%;min-width:0}

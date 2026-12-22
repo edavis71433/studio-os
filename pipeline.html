@@ -333,7 +333,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .nd-same{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
   .nd-same[hidden]{display:none}
   .nd-same h3{margin:0 0 2px;font-size:15px;font-weight:600}
-  .nd-same-m{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:8px 0}
+  .nd-same-m{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin:8px 0}
+  .nd-same-m > div{min-width:0}.nd-same-m > .btn{max-width:100%}   /* sales item 414: a long name or address stays in the box, on it and on its button */
   .nd-same .btn{min-height:44px}
   /* activity quick-log + merged timeline */
   .qlog{border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);padding:var(--dds-s3,12px);background:var(--bg);margin-bottom:var(--dds-s3,12px)}
@@ -398,6 +399,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .bempty{font-size:12px;text-align:center;padding:10px var(--dds-s1,4px);opacity:.7}
   /* sales review item 31: the Views menu and the Columns picker beside the toolbar's buttons */
   .pvwrap,.colsdd{position:relative}
+  /* builder item 985: on a phone it hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  @media (max-width:760.98px){.dds-ph-tl{position:relative}.pvwrap{position:static}}
   /* builder item 165: Manage services, Import, Charts and Print moved into the page header, behind its ⋯ on a
      phone; the toolbar keeps Columns and List · Board · Table, one row on a phone */
   .pvmenu{position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:240px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.14));padding:6px}

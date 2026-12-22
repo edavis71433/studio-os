@@ -3065,8 +3065,8 @@
     if (drawer) return;
     // builder item 980: Account is in Menu too. Sign out, Switch studio, notifications, light or dark and the rest
     // had one way in, a button at the bar's far end, and a phone could lose it; this one opens the same box
-    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><button type="button" class="dacct">' + icon('account') + 'Account</button><div class="dlist"></div></div></div>');
-    drawer.querySelector('.dacct').addEventListener('click', function () { toggleProfile(true); });   // closes this sheet as it opens
+    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><button type="button">' + icon('account') + 'Account</button><div class="dlist"></div></div></div>');
+    drawer.querySelector('button').addEventListener('click', function () { toggleProfile(true); });   // closes this sheet as it opens
     // clicks INSIDE the panel (links navigate) must not bubble to the
     // document-level outside-click closer; the dimmed page around the phone's
     // sheet is the panel's own box, and a tap there closes it without reaching

@@ -253,8 +253,8 @@
     }
     onBody(function () {
       // two within three seconds were drawn on top of each other: the older success goes, and so does the same words again
-      Array.prototype.forEach.call(document.querySelectorAll('.dds-toast:not(.has-act)'), function (o) {
-        if (!o.classList.contains('err') || o.textContent === t.textContent) o.remove();
+      document.querySelectorAll('.dds-toast:not(.has-act)').forEach(function (o) {
+        if (!o.matches('.err') || o.textContent === t.textContent) o.remove();
       });
       document.body.appendChild(t);
       liftAbove(t);
@@ -269,17 +269,12 @@
   // stays to be read; one that comes after goes just above, clear of every one on its way up. The same
   // for a tip that's up where the toast would land (the editor's first-visit tip in Edit mode, on a phone).
   function liftAbove(t) {
-    var up = Array.prototype.filter.call(document.querySelectorAll('.dds-toast, .dds-hint'), function (o) { return o !== t && o.classList.contains('show'); });
-    for (var n = up.length; n > 0; n--) {
-      var me = t.getBoundingClientRect(), top = Infinity;
-      up.forEach(function (o) {
-        var r = o.getBoundingClientRect();
-        if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
-        if (r.top < top) top = r.top;
-      });
-      if (top === Infinity) return;
-      t.style.bottom = Math.max(0, Math.round(window.innerHeight - top + 12)) + 'px';   // 12: clear of it while it slides in
-    }
+    var up = document.querySelectorAll('.dds-toast.show, .dds-hint.show');   // not t itself: it shows once it has its place
+    for (var n = up.length; n--;) up.forEach(function (o) {
+      var me = t.getBoundingClientRect(), r = o.getBoundingClientRect();
+      if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
+      t.style.bottom = Math.max(0, Math.round(window.innerHeight - r.top + 12)) + 'px';   // 12: clear of it while it slides in
+    });
   }
 
   // ── The one styled confirm, and its small prompt ────────────────────────────

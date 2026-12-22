@@ -32,6 +32,8 @@
   /* ── builder item 165: the page header is the shared one (shell.css .dds-ph). The view
         picker (#viewBtn, .dds-ph-pick) sits beside the title; its menu hangs under it ── */
   .viewdd{position:relative;min-width:0;max-width:100%}
+  /* builder item 985: on a phone it hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  @media (max-width:760.98px){.dds-ph-tl{position:relative}.viewdd{position:static}}
   /* sales review item 31: saved views in the view menu; the text buttons beside it */
   #viewMenu .vsep{font-size:11.5px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.04em;padding:8px 10px 4px;border-top:1px solid var(--line);margin-top:4px}
   .lbtn.txt{font-size:13px;font-weight:600;color:var(--p);padding-left:0;padding-right:0}
@@ -212,6 +214,7 @@
   .field-row select{width:auto}
   .field-row .fr-del{border:1px solid var(--line);background:transparent;border-radius:var(--dds-r,8px);cursor:pointer;padding:var(--dds-s2,8px) var(--dds-s3,12px);color:var(--soft);flex:none}
   .dupe-match{border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:10px var(--dds-s3,12px);margin-bottom:var(--dds-s2,8px);display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+  .dupe-match > div{min-width:0}.dupe-match > .btn{max-width:100%;white-space:normal}   /* sales item 414: a long name or address stays in the box, on it and on its button */
   .dupe-match .dm-name{font-weight:600;font-size:14px}
   .dupe-match .dm-why{font-size:12px;color:var(--faint)}
   /* ── row actions (edit · new deal · delete) ──

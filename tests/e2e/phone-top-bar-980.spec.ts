@@ -196,7 +196,7 @@ test.describe('980: the bar at the top fits every phone', () => {
       await page.locator('#dds-mbar-menu').tap();
       await expect(way).toBeVisible();
       await sheet.locator('.dsheet').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
-      expect(await faults(page, '#dds-drawer .dsheet > .dacct')).toEqual([]);
+      expect(await faults(page, '#dds-drawer .dsheet > button')).toEqual([]);
       const b = (await way.boundingBox())!, h = (await sheet.locator('.dh').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }));
       expect(b.height).toBeGreaterThanOrEqual(44);
       expect(b.x, 'clear of the word Menu').toBeGreaterThan(h + 8);
