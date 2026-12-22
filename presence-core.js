@@ -11,7 +11,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=6"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=7"};
 const DDS_PART_AT = {};
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
@@ -2474,6 +2474,8 @@ const blogLists = () => ({
   authors: Array.isArray(S.settings && S.settings.post_authors) ? S.settings.post_authors : [],
 });
 const siteTz = () => (S.location && S.location.timezone) || "America/Los_Angeles";
+// builder item 851: today for the business, as YYYY-MM-DD. The UTC day is already tomorrow from 4 PM in Burbank
+const siteToday = () => { const f = (tz) => new Date().toLocaleDateString("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }); try { return f(siteTz()); } catch (_) { return f("America/Los_Angeles"); } };
 const blogWhen = (iso) => new Date(iso).toLocaleString("en-US", { timeZone: siteTz(), weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(/, (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => " · " + t + " " + ap.toLowerCase());
 const postState = (p) => (p.status === "published" ? "live" : p.status === "scheduled" ? "sched" : "draft");
 // builder item 458: the one live rule's "has it gone live once" (GET /site's live.published), so a site

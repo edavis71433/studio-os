@@ -2667,7 +2667,7 @@ function blockStyleRow(idx, blk, sub, flat) {
 function blockWindowRow(idx, blk, sub, flat) {
   const from = (blk && blk.show_from ? String(blk.show_from) : "").slice(0, 10);
   const until = (blk && blk.show_until ? String(blk.show_until) : "").slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = siteToday();   // builder item 851: the business's own day
   const set = !!(from || until);
   const det = flat ? el("div", "ins-when") : el("details");
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
@@ -10566,7 +10566,7 @@ function dcPageTreeRow(pg, cur) {
 // The sections of the currently-open page, nested (indented) under its page row.
 function dcTreeSectionRows(host, main) {
   const secs = main.querySelectorAll(":scope > section, :scope > nav.block-toc");
-  if (!secs.length) { host.appendChild(el("div", "dc-tree-empty2", "No sections yet — use ＋ Add section on the canvas.")); cmOrphanRows(host, main); return; }
+  if (!secs.length) { host.appendChild(el("div", "dc-tree-empty2", "No sections yet — use ＋ Add section on the canvas.")); dcTreeOffRows(host, main); cmOrphanRows(host, main); return; }
   Array.prototype.forEach.call(secs, (el2) => {
     const c = eeClassify(el2);
     const row = dcTreeRow(el2, c); row.classList.add("under-page"); host.appendChild(row);
@@ -10581,7 +10581,34 @@ function dcTreeSectionRows(host, main) {
       }
     }
   });
+  dcTreeOffRows(host, main);
   cmOrphanRows(host, main);   // G11: feedback whose section was removed still surfaces
+}
+// Builder item 851: a section outside its dates, and an Events section whose events have all passed, draw nothing, so
+// nothing on the page opened them again. They stay in Layers, each saying why, and open from here.
+function offPageWhy(b) {
+  if (!b) return "";
+  const today = siteToday(), from = String(b.show_from || "").slice(0, 10), until = String(b.show_until || "").slice(0, 10), day = (d) => (window.ddsDate ? ddsDate.short(d) : d);
+  if (from && until && from > until) return "Never shows: it ends before it starts";
+  if (until && until < today) return "Ended " + day(until);
+  if (from && from > today) return "Starts " + day(from);
+  const items = b.type === "events" && Array.isArray(b.items) ? b.items : [];
+  return items.length && items.every((it) => it && it.repeat !== "weekly" && /^\d{4}-\d{2}-\d{2}$/.test(it.date || "") && it.date < today) ? "All its events have passed" : "";
+}
+function dcTreeOffRows(host, main) {
+  if (CM_ON) return;   // item 99: Comments mode has no settings to open
+  const drawn = new Set(); Array.prototype.forEach.call(main.children, (n) => { const c = eeClassify(n); if (c && c.kind === "block") drawn.add(c.bi); });
+  const off = (BLOCKS_WORK || []).map((b, bi) => ({ b, bi, why: drawn.has(bi) ? "" : offPageWhy(b) })).filter((x) => x.why);
+  if (!off.length) return;
+  host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Not on the page now"));
+  off.forEach(({ b, bi, why }) => {
+    const def = BLOCK_DEFS.find((x) => x.type === b.type), row = el("div", "dc-tree-row block under-page off");
+    const go = el("button", "dc-tree-main"); go.type = "button"; go.title = "Open its settings";
+    go.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: trayIcon(b.type) }));
+    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", (def && def.name) || b.type || "Section")); txt.appendChild(el("span", "dc-tree-meta", why));
+    go.appendChild(txt); go.addEventListener("click", () => eeEditBlock(bi, b.show_from || b.show_until ? "when" : "content"));
+    row.appendChild(go); host.appendChild(row);
+  });
 }
 // the quiet ⠿ drag handle on tree rows: touch-action:none (like the canvas grip)
 // so touch drags actually drag instead of panning; any pointer type starts here.
