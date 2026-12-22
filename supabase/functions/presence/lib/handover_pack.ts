@@ -15,6 +15,7 @@
 import { toCsv } from './zip_csv.ts';
 import { todayIn } from './special_dates.ts';   // sales item 363: the studio's day
 import { invoiceNotSent } from './money_state.ts';
+import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
 import { STUDIO_DEFAULT_TZ } from './studio_clock.ts';
 
 export const PACK_MAX_FILE = 12 * 1024 * 1024;     // one file larger than this comes as a link
@@ -59,7 +60,7 @@ export function customerCsvs(x: { submissions: any[]; appointments: any[]; revie
     { name: 'customers/enquiries-and-sign-ups.csv', count: x.submissions.length, text: toCsv(['Date', 'Kind', 'Name', 'Email', 'Phone', 'Message', 'Page', 'Status'],
       x.submissions.map((s) => [day(s.created_at), s.form_kind === 'newsletter' ? 'Sign-up' : 'Enquiry', s.name, s.email, s.phone, s.message, s.source_page, s.status])) },
     { name: 'customers/bookings.csv', count: x.appointments.length, text: toCsv(['Starts', 'Service', 'Name', 'Email', 'Phone', 'Minutes', 'Price', 'Status', 'Note'],
-      x.appointments.map((a) => [String(a.slot_start_local || a.slot_start || ''), a.type_name, a.customer_name, a.customer_email, a.customer_phone, a.duration_min, a.price_cents ? dollars(a.price_cents) : '', a.status, a.note])) },
+      x.appointments.map((a) => [String(a.slot_start_local || a.slot_start || ''), a.type_name, a.customer_name, a.customer_email, a.customer_phone, a.duration_min, a.price_cents ? dollars(a.price_cents) : '', bookingStands(a.status), a.note])) },
     { name: 'customers/reviews.csv', count: x.reviews.length, text: toCsv(['Date', 'Name', 'Email', 'Stars', 'Review', 'Shown on the site', 'Your reply'],
       x.reviews.map((r) => [day(r.created_at), r.reviewer_name, r.reviewer_email, r.rating, r.body, r.status === 'approved' ? 'Yes' : 'No', r.owner_reply])) },
   ];

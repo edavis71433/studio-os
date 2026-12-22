@@ -124,15 +124,17 @@ const answer = (over = {}) => ({ type: 'survey_response', clientName: '', client
 }
 
 // ═══ 4. limits ═══
+// for strangers: a customer's signed link is counted by itself (builder item 735, review F343; survey_link_497_test has its limits)
 {
   let lastStatus = 0, through = 0;
-  for (let i = 0; i < 11; i++) { const r = await call(null, 'POST', '/survey', answer({ message: `try ${i}` }), '198.51.100.5'); lastStatus = r.status; if (r.status === 200) through++; }
+  for (let i = 0; i < 11; i++) { const r = await call(null, 'POST', '/survey', answer({ message: `try ${i}`, meta: {} }), '198.51.100.5'); lastStatus = r.status; if (r.status === 200) through++; }
   ok('one sender: ten an hour go through, the eleventh is told to try later', through === 10 && lastStatus === 429);
   let dayStop = 0;
-  for (let i = 0; i < 60 && !dayStop; i++) { const r = await call(null, 'POST', '/survey', answer({ message: `day ${i}` }), `192.0.2.${i + 1}`); if (r.status === 429) dayStop = i; }
-  // 16 of the day's 50 went above (6 in part 2, 10 from the one sender); the eleventh from that
-  // sender was stopped by its own hour and never counted against the day. So 34 more, then no.
-  ok('all senders together: fifty a day, and a sender stopped by their own hour doesn\'t use the day up', dayStop === 34, `stopped at ${dayStop}`);
+  for (let i = 0; i < 60 && !dayStop; i++) { const r = await call(null, 'POST', '/survey', answer({ message: `day ${i}`, meta: {} }), `192.0.2.${i + 1}`); if (r.status === 429) dayStop = i; }
+  // 13 of the day's 50 went above (3 in part 2 with no signed link, 10 from the one sender); the eleventh
+  // from that sender was stopped by its own hour and never counted against the day. So 37 more, then no.
+  ok('all senders together: fifty a day, and a sender stopped by their own hour doesn\'t use the day up', dayStop === 37, `stopped at ${dayStop}`);
+  ok('…and a customer with their own link still gets through after the strangers\' day is used up', (await call(null, 'POST', '/survey', answer({ message: 'mine' }), '192.0.2.200')).status === 200);
   ok('a visitor\'s address is never stored in a limit bucket', [...counts.keys()].every((k) => !/(\d{1,3}\.){3}\d{1,3}/.test(k)));
 }
 

@@ -146,7 +146,7 @@ export async function handleProspectDiscover(req: Request, site: SiteRow, _princ
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const trade = clean(b.trade, 60), town = clean(b.town, 80);
   if (trade.length < 2 || town.length < 2) return json({ error: 'validation', message: 'Say what kind of business and where — like “plumbers” in “Burbank”.' }, 422, cors);
-  if (!(await rateAllow(`prospect_discover:${site.id}`, SEARCHES_PER_DAY, 86_400))) {
+  if (!(await rateAllow(`prospect_discover:${site.id}`, SEARCHES_PER_DAY, 86_400, site.id))) {
     return json({ error: 'too_many', message: 'That’s plenty of searches for today. Try again tomorrow.' }, 429, cors);
   }
   const query = `${trade} in ${town}`;

@@ -8,7 +8,8 @@
 //   2  the 5-minute check reads them there, in the read of the ops row it already made: no call
 //      goes out; with nothing kept, or kept over 26 hours ago, it asks fresh and keeps that;
 //      before 0426 it asks fresh as before
-//   3  the Health page still asks both fresh, waiting for the host's count
+//   3  the Health page still asks both fresh, waiting for the host's count; an answer that couldn't be
+//      had is said, never read as "no key is set", and is written where a crash is (builder item 761)
 //   4  the uptime round probes every live site, more at once as the fleet grows, within a budget
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -92,6 +93,18 @@ try {
   hc = await S.computeHealthCenter({ db_ok: true });
   ok('the Health page asks both fresh, whatever is kept', out.pexels === 1 && out.netlify >= 1 && area(hc, 'stock')?.state === 'attention' && !/Old plan/.test(area(hc, 'hosting')?.detail || ''), JSON.stringify(area(hc, 'stock')));
   pexelsRefuses = false;
+  // the file that asks both fails, on a server that has both keys: Health said neither key was set
+  const { BUILD } = await import('../../supabase/functions/presence/lib/build_stamp.ts');
+  const readNow = O.outsideDeps.readNow;
+  O.outsideDeps.readNow = async () => { throw new Error('this file could not be loaded'); };
+  db.reset({ presence_ops_state: [{ id: 1 }], ops_errors: [] });
+  hc = await check();
+  ok('neither answer could be had: Hosting and Stock photos say so, never that a key isn\'t set', area(hc, 'hosting')?.state === 'attention' && area(hc, 'hosting')?.detail === 'The host’s plan couldn’t be read just now.' && area(hc, 'stock')?.state === 'unknown' && area(hc, 'stock')?.detail === 'Whether the stock photo library answers couldn’t be checked just now.', JSON.stringify([area(hc, 'hosting'), area(hc, 'stock')]));
+  ok('…and it is written once where a crash is, for the version running now, so the alarm rings for it', db.tables.ops_errors.length === 1 && db.tables.ops_errors[0].kind === 'presence:Health part ops/outside_reads.ts' && /could not be loaded/.test(db.tables.ops_errors[0].detail) && db.tables.ops_errors[0].version === BUILD, JSON.stringify(db.tables.ops_errors));
+  O.outsideDeps.readNow = readNow;
+  db.reset({ presence_ops_state: [{ id: 1, outside_reads: { at: iso(), host: null, stock: null } }], ops_errors: [] });
+  hc = await check();
+  ok('nothing was kept for a service whose key is set: the same words, and no crash', /couldn’t be read just now/.test(area(hc, 'hosting')?.detail || '') && /couldn’t be checked just now/.test(area(hc, 'stock')?.detail || '') && db.tables.ops_errors.length === 0, JSON.stringify([area(hc, 'hosting'), area(hc, 'stock')]));
 
   // ═══ 4. the uptime round ═══
   ok('a round runs 6 probes at once, more for a large fleet, never above 16', H.roundConcurrency(2) === 6 && H.roundConcurrency(48) === 6 && H.roundConcurrency(80) === 10 && H.roundConcurrency(500) === 16);

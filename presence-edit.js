@@ -335,9 +335,8 @@ function closeCommentsPanel() {
 // and Escape leave Notes mode (closeDesignPanels).
 let CM_VIEW = "list";   // what the comments card shows: the list, or one thread
 function dcBlockName(bi) {
-  const b = (BLOCKS_WORK || [])[bi]; if (!b) return "Section";
-  const def = (typeof BLOCK_DEFS !== "undefined" ? BLOCK_DEFS : []).find((x) => x.type === b.type);
-  return (def && def.name) || b.type || "Section";
+  const b = (BLOCKS_WORK || [])[bi];
+  return blockHeading(b) || blockKind(b);   // builder item 854: by its heading, as Layers names it
 }
 function cmRenderList() {
   const p = $("commentsPanel"), host = $("cmPanelBody"); if (!p || !host) return;
@@ -851,6 +850,7 @@ async function mountBrandKitCard() {
     if (st.logo_media_id === ((S.settings && S.settings.logo_media_id) || null)) return;
     try {
       await settingsPut({ logo_media_id: st.logo_media_id });
+      if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();
       toast(id ? "Logo saved. Publish to show it on your live site." : "Logo taken off. Publish to take it off your live site.");
       scheduleChangesRefresh(); refreshDesignPreview();
       if ($("hfCard") && $("hfCard").dataset.which === "header") renderHFCard("header");
@@ -902,7 +902,11 @@ async function mountBrandKitCard() {
   colorRow.append(colorInput, hexInput); card.appendChild(colorRow);
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
   // have now, as the Styles tab does (designCardRedraw calls this after every such save)
-  BRAND_KIT_FOLLOW = () => { const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; } };
+  // Builder item 858: and the logo the site has now: after a restore this card kept the one that went
+  BRAND_KIT_FOLLOW = () => {
+    const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; }
+    if (S.settings && "logo_media_id" in S.settings && (S.settings.logo_media_id || null) !== st.logo_media_id) { st.logo_media_id = S.settings.logo_media_id || null; showLogo(); }
+  };
   // Colours from my logo: read the logo's main colours and offer each as the brand colour
   const fromLogo = el("div", "st-logo");
   const lb = el("button", "dc-actbtn", "Colours from my logo"); lb.type = "button"; lb.title = "Read the main colours in your logo and offer them as the brand colour";
@@ -1206,12 +1210,22 @@ let OWN_FONTS_OPEN = false;
 let FONT_LIB_OPEN = false;   // stays open across the card's remount after a pick
 async function mountDesignCard(fresh = true) {
   const host = $("designHost") || $("view-business"); if (!host || $("designCard")) return;
-  if (fresh) {   // a remount right after this page's own save already holds the tokens
+  if (fresh || !DESIGN_DEV) {   // a remount right after this page's own save already holds the tokens
     try {
       const r = await api("GET", "/dev/customization"); DESIGN_DEV = r.data || null; DESIGN_TOKENS = (r.data && r.data.theme_tokens) || {}; DESIGN_FONTS = (r.data && r.data.font_library) || [];
       STYLE_LOOKS = (r.data && Array.isArray(r.data.looks)) ? r.data.looks : []; LOOK_CLEAR = (r.data && r.data.look_clear) || {};
     }
-    catch (_) { return; } // not an owner/developer on this site → no card
+    catch (e) {
+      if (e && e.status === 403) return;   // not an owner/developer on this site → no card
+      // Builder item 937: a look that couldn't be read is never drawn as one with nothing set: a pick there
+      // would save over the site's own colours and fonts. It says so, and the rest of the editor is there.
+      DESIGN_DEV = null;
+      const no = el("div", "field"), again = el("button", "dc-actbtn", "Try again");
+      no.id = "designCard"; no.style.marginTop = "18px"; again.type = "button";
+      again.addEventListener("click", designCardRedraw);
+      no.append(el("p", "hint", "Your site’s look couldn’t load just now. Nothing has changed."), again);
+      return designCardIn(host, no);
+    }
   }
  
   await mountBrandKitCard();   // FD-T9: brand kit is the source of truth, above the granular controls
@@ -1301,6 +1315,9 @@ async function mountDesignCard(fresh = true) {
   if (DESIGN_TOKENS && Object.keys(DESIGN_TOKENS).length && !PALETTES.some((p) => p.accent && String(DESIGN_TOKENS.accent || "").toLowerCase() === p.accent) && DESIGN_TOKENS.accent) {
     card.appendChild(el("div", "hint", "A developer set custom colours. Picking a palette replaces them.")).dataset.stab = "colours";
   }
+  designCardIn(host, card);
+}
+function designCardIn(host, card) {   // the colours and fonts card, then the cards after it
   host.appendChild(card);
   mountSectionsCard();
   mountBlocksCard();
@@ -1346,7 +1363,7 @@ async function mountDevCssCard() {
   save.addEventListener("click", async () => {
     save.disabled = true;
     try {
-      const r = await api("PUT", "/dev/customization", { theme_tokens: DESIGN_TOKENS, custom_css: ta.value });
+      const r = await api("PUT", "/dev/customization", { custom_css: ta.value });   // builder item 937: the CSS alone. This card never reads the HTML, and the colours are no part of it
       const saved = (r.data && r.data.saved && r.data.saved.custom_css) || "";
       ta.value = saved;   // reflect exactly what was stored (post-sanitize)
       const adjusted = r.data && r.data.sanitized && r.data.sanitized.css;
@@ -1464,7 +1481,8 @@ async function setSiteIcon(id, after) {
 function mediaThumb(id) {
   const m = (S.media || []).find((x) => x.id === id);
   const wrap = el("span"); wrap.style.cssText = "display:inline-block;width:52px;height:52px;border-radius:8px;overflow:hidden;background:var(--wash,#eee);vertical-align:middle";
-  if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
+  if (isFileOnly(m)) { wrap.insertAdjacentHTML("beforeend", FILE_ICON); wrap.firstChild.style.cssText = "width:26px;height:26px;margin:13px;display:block;color:var(--ink-2)"; }
+  else if (m && m.thumb) { const img = el("img"); img.src = m.thumb; img.alt = m.alt_text || ""; img.style.cssText = "width:100%;height:100%;object-fit:cover;display:block"; wrap.appendChild(img); }
   return wrap;
 }
 let BLOCK_SUGGEST = null;   // FD-T4: { blocks:[type…], note } from the server (no client-side preset map)
@@ -1570,7 +1588,7 @@ async function dcMakeCompanion(key) {
   const title = dcPageTitle("~" + key);
   try { await settingsPut(() => ({ pages: [...dcPagesArr(), { slug, title, hideNav: true, serves: key, blocks: [] }] })); }
   catch (err) { toast(nice(err), true); return false; }
-  dcOpenPage(slug); renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); scheduleChangesRefresh();
+  dcOpenPage(slug); dcPagesDone();
   return true;
 }
 // The page tabs live in the Pages card now (renderPagesCard, drawn with the Pages tab's lists).
@@ -1596,6 +1614,7 @@ function pagesBarReveal() {
 async function dcSavePendingEdits(keepSession) {
   if (IDE && !keepSession) ideEnd(true);
   await Promise.all([IDE_SAVING, IDE_ROW_SAVING, debounceFlush("identity:"), debounceFlush("location:")]);
+  await CARDS_FOLLOWING;   // builder item 859: a service renamed on the page takes its card with it
   for (;;) {
     if (IPE && !keepSession) ipeCommit();
     const put = BLOCKS_PUT || (IPE_SAVE_T != null || IPE_SAVE_PENDING ? ipeSaveNow() : blocksDirty() ? blocksSaveNow() : null);
@@ -1908,9 +1927,9 @@ async function dcAddPage() {
       if (pgHasCustomNav() && S.settings.nav.length < PG_NAV_MAX) body.nav = [...S.settings.nav, { label: title.slice(0, 40), href: "/" + slug + "/" }];
       return body;
     });
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during that write stays on its own page
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }   // anything typed during that write stays on its own page
     dcOpenPage(slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast("Page “" + title + "” created. Change its words, then publish.");
   } catch (err) { toast(nice(err), true); }
 }
@@ -1919,20 +1938,16 @@ async function dcAddPage() {
 // are now the site's booking services, each with its length and price; with none yet, the services the site lists,
 // each with its own price if it has one (not a menu's dishes or a shop's products: nobody books those). With neither
 // the section is left out: a card never keeps the layout's own line, "How long it takes, and the price."
-function bkLength(min) {
-  const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
-}
 async function dcFillBookable(blocks) {
   const at = (blocks || []).findIndex((b) => b && b.type === "cards" && b.id === "bookable");
   if (at < 0) return;
   let types = Array.isArray(BK && BK.types) && BK.types.length ? BK.types : null;
   if (!types) { try { const t = await api("GET", "/bookings/types"); types = (t && t.data && Array.isArray(t.data.types)) ? t.data.types : []; } catch (_) { types = []; } }
-  const money = (c) => (c == null || c === "" ? "" : "$" + (Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0));
   const named = (x) => x && String(x.name || "").trim(), said = (x, text) => ({ heading: String(x.name).trim().slice(0, 120), ...(text ? { text } : {}) });
-  const live = types.filter((t) => named(t) && t.active !== false);
+  // builder item 859: a service on the site's own list, renamed or re-priced and not yet published, goes by its new words here too
+  const live = types.filter((t) => named(t) && t.active !== false).map((t) => { const o = t.offering_id && (S.offerings || []).find((x) => x.id === t.offering_id); return named(o) ? bkAsListed(t, o) : t; });
   const listed = VOCAB === OFFER_WORDS.food || VOCAB === OFFER_WORDS.retail ? [] : (S.offerings || []).filter((o) => named(o) && o.is_visible !== false);
-  const cards = live.length ? live.map((t) => said(t, [bkLength(t.duration_min), money(t.price_cents)].filter(Boolean).join(" · "))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
+  const cards = live.length ? live.map((t) => said(t, bkCardText(t))) : listed.map((o) => said(o, String(o.price_text || "").trim()));
   if (cards.length) blocks[at].cards = cards.slice(0, 12); else blocks.splice(at, 1);
 }
 // A page saved to the studio lands here: the server copies its photos and saved sections into
@@ -1947,9 +1962,9 @@ async function dcAddSavedPage(saved, title, slug) {
       return got;
     });
     CL_ITEMS = null;   // the saved sections it links to are this site's own now
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }
     if (d.slug) dcOpenPage(d.slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
     toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
   } catch (err) { toast(nice(err), true); }
@@ -2070,6 +2085,10 @@ function dcPageMenu(slug, anchor) {
   const off = (e) => { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off, true); } };
   setTimeout(() => document.addEventListener("mousedown", off, true), 0);
 }
+// After a change to the site's pages has landed: the bar, this page's sections, its drawing, and what
+// waits to be published. Builder item 889: the page's own menu left the last one out, so its words said
+// "publish" while the Publish button stayed quiet until something else was saved.
+function dcPagesDone() { renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); scheduleChangesRefresh(); }
 async function dcTogglePageNav(slug) {
   if (!(await dcSavePendingEdits())) return;   // this list is built from the saved pages
   const toggled = () => {
@@ -2083,7 +2102,13 @@ async function dcTogglePageNav(slug) {
     }
     return body;
   };
-  try { await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); toast(dcPageObj(slug) && dcPageObj(slug).hideNav ? "Hidden from the menu — still reachable by its link" : "Shown in the menu"); } catch (err) { toast(nice(err), true); }
+  try {
+    await settingsPut(toggled); renderPagesBar(); refreshDesignPreview(); scheduleChangesRefresh();
+    const hid = !!(dcPageObj(slug) || {}).hideNav;
+    // shown again as it is on the live site, nothing may wait: then there is nothing to publish (the second read of PR 739)
+    const waits = hid || (await readChanges().then((c) => c.data.count > 0, () => true));
+    toast((hid ? "Hidden from the menu. It still opens by its link." : "Shown in the menu.") + (waits ? " Publish to apply." : ""));
+  } catch (err) { toast(nice(err), true); }
 }
 // G7: duplicate a page ('' = Home) server-side — deep copy with fresh section ids,
 // "<Title> copy" + a "-copy" address; the response carries the whole new pages list.
@@ -2097,9 +2122,9 @@ async function dcDuplicatePage(slug) {
       S.settings = { ...(S.settings || {}), pages: Array.isArray(copy.pages) ? copy.pages : dcPagesArr() };
       return copy;
     });
-    if (!(await dcSavePendingEdits())) { renderPagesBar(); return; }   // anything typed during the copy stays on its own page
+    if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }   // anything typed during the copy stays on its own page
     if (d.slug) dcOpenPage(d.slug);
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast("Duplicated — now editing “" + (d.title || "the copy") + "”. Publish when it’s ready.");
   } catch (err) { toast(nice(err), true); }
 }
@@ -2150,7 +2175,7 @@ async function dcSavePageName(slug, title, addr) {
   };
   try {
     await settingsPut(build, () => { if (renamed && DC_PAGE === slug) DC_PAGE = newSlug; });   // the next write finds this page under its new address
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site");
     return newSlug;
   } catch (err) { toast(nice(err), true); return null; }
@@ -2203,7 +2228,7 @@ async function dcDeletePage(slug) {
   try {
     await settingsPut(build);
     if (DC_PAGE === slug) { await dcSavePendingEdits(); dcOpenPage(""); }   // anything typed during that write went with the page, not onto Home
-    renderPagesBar(); renderBlocksCard(); refreshDesignPreview();
+    dcPagesDone();
     // G7: an honest Undo — we still hold the full page (it lives in the draft
     // settings row), so putting it back IS a true restore; a checkpoint (above)
     // covers anything beyond the toast's window.
@@ -2217,7 +2242,7 @@ async function dcDeletePage(slug) {
       };
       try {
         if (!(await settingsPut(restored))) { toast("That page is already back"); return; }
-        renderPagesBar(); renderBlocksCard(); refreshDesignPreview(); toast("Page “" + title + "” restored");
+        dcPagesDone(); toast("Page “" + title + "” restored");
       } catch (err) { toast(nice(err), true); }
     }, 20000);
   } catch (err) { toast(nice(err), true); }
@@ -2244,11 +2269,16 @@ function textToBlock(def, title, text) {
 }
 // A stable, unique id for a MULTI-INSTANCE block (columns/cards), unique among
 // the current working blocks so its render key (block_<type>_<id>) never collides.
-function uniqueBlockId(prefix) {
-  const taken = new Set((BLOCKS_WORK || []).map((b) => b && b.id).filter(Boolean));
+function uniqueBlockId(prefix, taken = new Set((BLOCKS_WORK || []).map((b) => b && b.id).filter(Boolean))) {
   let id = prefix, n = 1;
   while (taken.has(id)) id = prefix + "_" + (++n);
   return id;
+}
+// Every id in use on the site: the open page's working list and the other pages' saved ones, forms inside Blocks too.
+function blockIdsInUse() {
+  const lists = [BLOCKS_WORK, DC_PAGE ? S.settings && S.settings.blocks : null, ...dcPagesArr().filter((p) => p && p.slug !== DC_PAGE).map((p) => p.blocks)];
+  const arr = (x) => (Array.isArray(x) ? x : []);
+  return new Set(lists.flatMap((l) => arr(l).flatMap((b) => [b && b.id, ...arr(b && b.items).map((it) => it && it.form && it.form.id)])).filter(Boolean));
 }
 // A freshly-added block is PRE-FILLED with short, editable placeholder content, so it
 // renders on the canvas immediately (never a blank/dropped section) and the owner just
@@ -2680,16 +2710,20 @@ function blockWindowRow(idx, blk, sub, flat) {
   const det = flat ? el("div", "ins-when") : el("details");
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
   // A small state chip so the owner sees at a glance what's scheduled or expired.
-  let chip = "", chipCss = "";
-  if (from && from > today) { chip = "Scheduled — starts " + from; chipCss = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
-  else if (until && until < today) { chip = "Expired — ended " + until; chipCss = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
-  else if (until) { chip = "Showing until " + until; chipCss = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
-  else if (from) { chip = "Showing since " + from; chipCss = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+  const chip = el("span");
+  const paintChip = (from, until) => {
+    let say = "", css = "";
+    if (from && from > today) { say = "Scheduled — starts " + from; css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
+    else if (until && until < today) { say = "Expired — ended " + until; css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
+    else if (until) { say = "Showing until " + until; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    else if (from) { say = "Showing since " + from; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    chip.textContent = say; chip.hidden = !say; chip.style.cssText = say ? "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + css : "";
+  };
   const sum = el(flat ? "div" : "summary", flat ? "ins-lbl" : null);
   if (!flat) sum.style.cssText = "cursor:pointer;font-size:12px;font-weight:600;color:var(--soft,#6b6478);display:flex;align-items:center;gap:8px;flex-wrap:wrap";
   else sum.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap";
   sum.appendChild(document.createTextNode("Show this only for a while" + (set || flat ? "" : "  ·  optional")));
-  if (chip) { const c = el("span", null, chip); c.style.cssText = "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + chipCss; sum.appendChild(c); }
+  paintChip(from, until); sum.appendChild(chip);
   det.appendChild(sum);
   const row = el("div"); row.style.cssText = "display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:8px";
   const mk = (label, val) => {
@@ -2705,7 +2739,7 @@ function blockWindowRow(idx, blk, sub, flat) {
     if (fi.value) b.show_from = fi.value; else delete b.show_from;
     if (ui.value) b.show_until = ui.value; else delete b.show_until;
     BLOCKS_WORK[idx] = b;
-    renderBlocksCard();   // redraw so the state chip updates immediately
+    paintChip(fi.value, ui.value);   // builder item 854: the chip alone; drawing the whole card again took the date box, and the keyboard, away. The card's own listener saves it
   };
   [fi, ui].forEach((inp) => inp.addEventListener("change", commit));
   det.appendChild(row);
@@ -3047,7 +3081,7 @@ function renderBlocksCard() {
     // Phase T-STYLE: the shared "Look of this section" options — every content
     // section, but not the presentational divider or the auto-built table of contents.
     if (!def.dividerSimple && !def.tocSimple) blockLookRow(idx, blk, panes || sub);
-    if (def.dividerSimple) showOnRow(panes ? panes.when : sub, idx, blk.look || {});   // builder item 747: the one look a Divider takes
+    if (def.dividerSimple || def.tocSimple) showOnRow(panes ? panes.when : sub, idx, blk.look || {});   // builder items 747 and 854: the one look these two take
     // G27: the per-element style overrides popover — same sections as the look row.
     if (!def.dividerSimple && !def.tocSimple) blockStyleRow(idx, blk, panes ? panes.style : sub, !!panes);
     // Phase EXP: the shared "Show this only for a while" window — same set of sections
@@ -3516,6 +3550,7 @@ function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
 // One card per item with named fields, a date picker for events, drag (or the arrows) to
 // reorder, Remove, and "+ Add a …". The stored shape is unchanged (the same items the lines
 // made), and "Type them as lines" keeps the old box for pasting a list in.
+const aAn = (word) => (/^[aeiou]/i.test(word) ? "an " : "a ") + word;   // builder item 854: "Add an event"
 const ROW_FIELDS = {
   features: { one: "feature", fields: [["title", "Title", 80], ["text", "Short description", 240], ["icon", "Icon", 20, "icon"]], blank: { title: "A new feature", text: "Say what it is." } },
   stats: { one: "number", fields: [["value", "Number", 24], ["label", "What it counts", 60]], blank: { value: "1", label: "A new number" } },
@@ -3588,7 +3623,7 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
     list.appendChild(card);
   });
   sub.appendChild(list);
-  const add = el("button", "dc-actbtn", "+ Add a " + spec.one); add.type = "button";
+  const add = el("button", "dc-actbtn", "+ Add " + aAn(spec.one)); add.type = "button";
   add.addEventListener("click", () => { rows.push({ ...spec.blank }); RW_FOCUS = { idx, k: rows.length - 1, first: true }; again(); });
   sub.appendChild(add);
   const fold = el("details", "rw-fold"); fold.appendChild(el("summary", null, "Type them as lines instead"));
@@ -4193,6 +4228,11 @@ function openFormAnswers(form, btn) {
     .catch(() => toast("The answers couldn’t open just now. Try again in a moment."));
 }
 let FF_HELP_OPEN = false;   // item 571
+// Builder item 858: "+ Add rule" draws the card again, and Smart rules folded shut over the new rule. A form's
+// folds stay as they were left, and the focus stays with the rule being worked on.
+const FF_OPEN = new Set();
+function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
+function ffRuleFocus(fi, ri, sel) { const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel); if (!n) return; n.focus(); if (document.activeElement !== n) setTimeout(() => n.focus(), 0); }   // Safari won't focus inside a fold drawn open this instant
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
   const formsPage = FORMS_PAGE ? dcPageObj(FORMS_PAGE) : null;
@@ -4295,7 +4335,7 @@ function renderFormsCard() {
     panel.appendChild(addF);
 
     // smart rules (optional) — the whitelisted conditional logic
-    const rulesBox = el("details"); rulesBox.style.cssText = "margin-top:10px";
+    const rulesBox = el("details", "ff-rules"), foldKey = DC_PAGE + "#" + (form.id || fi); rulesBox.style.cssText = "margin-top:10px"; ffFold(rulesBox, foldKey + " rules");
     const rsum = el("summary", null, "Smart rules (optional) — show/hide fields based on answers"); rsum.style.cssText = "cursor:pointer;font-size:12.5px;font-weight:600;color:var(--plum-deep,#3a2470)";
     rulesBox.appendChild(rsum);
     const fieldOpts = form.fields.filter((f) => f.key).map((f) => [f.key, f.label || f.key]);
@@ -4322,7 +4362,7 @@ function renderFormsCard() {
       };
       rr.appendChild(el("span", null, "When"));
       rr.appendChild(pick("Which question it goes by", fieldOpts, when.field, "Pick a question", (v) => commitRule("when", { field: v })));
-      rr.appendChild(pick("How to compare the answer", FF_OPS, when.op, "Pick one", (v) => { commitRule("when", { op: v }); renderFormsCard(); }));
+      rr.appendChild(pick("How to compare the answer", FF_OPS, when.op, "Pick one", (v) => { commitRule("when", { op: v }); renderFormsCard(); ffRuleFocus(fi, ri, '[aria-label="How to compare the answer"]'); }));
       if (!plain) {
         const val = el("input"); val.type = "text"; val.placeholder = "value"; val.setAttribute("aria-label", "The answer it waits for"); val.value = when.value != null ? when.value : ""; val.style.cssText = FF_IN + ";width:110px;margin:0";
         val.addEventListener("change", () => commitRule("when", { value: val.value })); rr.appendChild(val);
@@ -4331,16 +4371,16 @@ function renderFormsCard() {
       rr.appendChild(pick("What it does", FF_ACTIONS, then.action, "Pick one", (v) => commitRule("then", { action: v })));
       rr.appendChild(pick("Which question it changes", fieldOpts, then.target, "Pick a question", (v) => commitRule("then", { target: v })));
       const rdel = icoBtn("x", "Remove this rule", null, 14); rdel.style.cssText = FF_BTN;
-      rdel.addEventListener("click", () => { FORMS_WORK[fi].rules.splice(ri, 1); renderFormsCard(); });
+      rdel.addEventListener("click", () => { FORMS_WORK[fi].rules.splice(ri, 1); renderFormsCard(); ffRuleFocus(fi, null, ".ff-addrule"); });
       rr.append(rdel, miss); rulesBox.appendChild(rr); say();
     });
-    const addR = el("button", null, "+ Add rule"); addR.type = "button"; addR.style.cssText = FF_BTN; addR.style.marginTop = "8px";
-    addR.addEventListener("click", () => { FORMS_WORK[fi].rules = (FORMS_WORK[fi].rules || []).concat({ when: { field: (fieldOpts[0] || [""])[0], op: "equals", value: "" }, then: { action: "show", target: (fieldOpts[0] || [""])[0] } }); renderFormsCard(); });
+    const addR = el("button", "ff-addrule", "+ Add rule"); addR.type = "button"; addR.style.cssText = FF_BTN; addR.style.marginTop = "8px";
+    addR.addEventListener("click", () => { FORMS_WORK[fi].rules = (FORMS_WORK[fi].rules || []).concat({ when: { field: (fieldOpts[0] || [""])[0], op: "equals", value: "" }, then: { action: "show", target: (fieldOpts[0] || [""])[0] } }); renderFormsCard(); ffRuleFocus(fi, FORMS_WORK[fi].rules.length - 1, "select"); });
     rulesBox.appendChild(addR);
     panel.appendChild(rulesBox);
 
     // after-submit settings
-    const after = el("details"); after.style.cssText = "margin-top:8px";
+    const after = el("details"); after.style.cssText = "margin-top:8px"; ffFold(after, foldKey + " after");
     const asum = el("summary", null, "After they send it"); asum.style.cssText = rsum.style.cssText;
     after.appendChild(asum);
     const sub = el("input"); sub.type = "text"; sub.placeholder = "Submit button label (e.g. Send)"; sub.value = form.submit_label || ""; sub.style.cssText = FF_IN + ";margin-top:8px";
@@ -5692,13 +5732,15 @@ function dcSyncPageSwitch() {
 function dcPageStatus(chip) {
   const ctx = pgStatusCtx(), m = typeof pgModel === "function" ? pgModel() : { menu: [], unlinked: [] };
   const bk = dcBuiltinKey(DC_PAGE);
-  const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk ? p.key === bk : p.view === "design" && (p.slug || "") === DC_PAGE));
+  const ck = typeof dcCompanionKey === "function" ? dcCompanionKey(DC_PAGE) : null;   // builder item 857: About's or Contact's own sections are that page's
+  const pg = [...m.menu.map((e) => e.pg), ...m.unlinked].find((p) => p && (bk || ck ? p.key === (bk || ck) : p.view === "design" && (p.slug || "") === DC_PAGE));
   let word = "Live", tone = "good", says = "Nothing on this page is waiting: your live site shows it as it is here";
   const acc = (pg && pg.slug && (dcPageObj(pg.slug) || {}).access) || "";   // item 196: a private or password page isn't plainly "Live"
   // builder item 479: opening Pages read the page's check and turned this chip from "Live" to "Worth a
   // look". It keeps to where the page stands live; what the check found is the Pages card's dot.
   if (acc === "private") { word = "Private"; tone = ""; says = "Kept in your draft: it isn’t on your live site or in its menu"; }
   else if (!ctx.siteLive || ctx.firstPublish) { word = "Not live yet"; tone = ""; says = "Your site goes live the first time you publish"; }
+  else if (pcNewPage(pg, ctx.changes)) { word = "Not live yet"; tone = ""; says = PC_NEW_SAYS[0].toUpperCase() + PC_NEW_SAYS.slice(1); }
   else {
     const n = pg ? ctx.changes.filter((ch) => pcChangeOn(ch, pg)).length : 0;
     if (n) { word = n + (n === 1 ? " change" : " changes"); tone = "warn"; says = n + (n === 1 ? " change on this page is" : " changes on this page are") + " waiting to go live"; }
@@ -6062,7 +6104,7 @@ function closeDesignPanels() {
   const sc = $("dcScrim"); if (sc) sc.addEventListener("click", closeDesignPanels);
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
-    if (document.querySelector("dialog[open]")) return;   // item 171 (E7): a question (or the photo editor) answers its own Escape
+    if (document.querySelector("dialog[open], .scrim.on")) return;   // item 171 (E7): a question (or the photo editor) answers its own Escape; builder item 854: so does a sheet, such as the photo picker, which stayed up while the panel behind it closed
     if (PAGES_OPEN) {
       if (PI_OPEN) return;   // the Page menu closes itself first
       const pop = document.querySelector(".pp-pop:not(.pi-pop)"); if (pop) { e.stopPropagation(); pop.remove(); return; }   // so does a page's ⋯ menu
@@ -7317,12 +7359,56 @@ async function dcDelete(bi) {
 }
 // ── Copy / Cut / Paste a section (AEM parity) — a section clipboard ─────────────
 // The clipboard holds ONE section (deep copy), persisted to sessionStorage so it
-// survives navigation within the studio. Pasting deep-copies again and gives any
-// MULTI-instance block (columns/cards/form/tabs id-keyed) a fresh unique id so its
+// survives navigation within the studio. Pasting deep-copies again and gives a copy of
+// any MULTI-instance block (columns/cards/form/tabs id-keyed) a fresh unique id so its
 // render key never collides. Structured blocks only — never raw HTML.
 const DC_CLIP_KEY = "dds-section-clip";
 function dcClipGet() { try { return JSON.parse(sessionStorage.getItem(DC_CLIP_KEY) || "null"); } catch (_) { return null; } }
-function dcClipSet(b) { try { sessionStorage.setItem(DC_CLIP_KEY, JSON.stringify(b)); } catch (_) {} }
+// builder item 983: a copy says which site it is from, as it's still in the tab when the next client's editor opens there
+function dcClipSet(b) { try { sessionStorage.setItem(DC_CLIP_KEY, JSON.stringify({ ...b, _site: S.site.id })); } catch (_) {} }
+// Builder item 983: a section of another site's, or one whose copy doesn't say whose it is (made before this), readied for
+// this site. A form brought the first client's "Send its alerts to" address along, and one shop's messages were emailed to
+// another shop. What belongs to that site stays there: a form's alert addresses and thank-you link (the server's own rule for
+// a copy, lib/site_layout.ts formsForCopy), photos and files (only its library has them), an outside tool not named for this
+// site, and what ties "What you can book" to its booking services. A link to a page or a form that isn't here is said, and so
+// are the ones that still go to the other client's addresses.
+// Answers what to say, and `bare`: nothing left to draw, so its card opens, as a new one's does. Null: it can't be pasted.
+function dcFromOtherSite(b, site) {
+  const no = (why) => { toast(why, true); return null; }, book = BK_CARDS.test(b.id);
+  if (b.type === "linked") return clItemById(b.ref) ? {} : no("That section is linked to one saved on another site, so it can’t be pasted here. Open that site, press Make independent on it, then copy it again.");
+  if (book && S.settings.health_practice) return no("“What you can book” isn’t shown on a health practice’s site, so it wasn’t pasted.");   // builder item 555
+  const left = new Set(), links = new Set(), forms = blockIdsInUse();
+  const lost = (v) => /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(v) && !(S.media || []).some((m) => m.id === v);
+  let photos = 0, bare = false;
+  const walk = (o, key) => {
+    if (o.type === "form" || key === "form") {
+      if (o.notify && o.notify.length) left.add("its “Send its alerts to” address");
+      if (o.redirect_url) left.add("its thank-you link");
+      delete o.notify; delete o.redirect_url; forms.add(o.id);
+    }
+    if (o.type === "tool" && o.url && !(S.settings.outside_tools || []).some((t) => t.url === o.url)) { left.add("its outside tool"); bare = true; delete o.name; delete o.url; }
+    if (Array.isArray(o.image_ids)) {   // the words and links beside each photo go with it
+      const keep = o.image_ids.map((id) => !lost(id)); photos += keep.filter((k) => !k).length;
+      ["image_ids", "captions", "links"].forEach((k) => { if (Array.isArray(o[k])) o[k] = o[k].filter((_, i) => keep[i]); });
+    }
+    Object.entries(o).forEach(([k, v]) => {
+      const at = Array.isArray(o) ? key : k;
+      if (v && typeof v === "object") walk(v, at);
+      else if (typeof v !== "string") return;
+      else if (lost(v)) {
+        delete o[k]; if (k === "file_id") left.add("its file"); else photos++;
+        if (/^(image|before|after)_id$/.test(k)) ["alt", "caption", "decorative"].forEach((w) => { delete o[w]; });   // they were that photo's
+      } else (/^(url|links?|follow|directions_url)$/.test(at) ? [v] : (v.match(/\]\([^)\s]+/g) || []).map((m) => m.slice(2))).forEach((u) => links.add(u));
+    });
+  };
+  walk(b);
+  if (book) b.id = "cards";
+  if (photos) left.add(photos > 1 ? "its " + photos + " photos" : "its photo");
+  if (photos || left.has("its file")) bare = (MEDIA_FILL_TYPES.has(b.type) && b.type !== "video") || !/"(body|heading|text|name|address)":"[^"]/.test(JSON.stringify(b));
+  const pages = new Set(["/privacy/", "/accessibility/", ...hbStandardPages().filter((p) => !/^Not on/.test(p.sum)).map((p) => p.path), ...dcPagesArr().map((p) => "/" + p.slug + "/")]);
+  const dead = [...links].filter((u) => (/^#form-/.test(u) ? !forms.has(u.slice(6)) : ownPathOf(u) && !pages.has(u.split(/[?#]/)[0])));
+  return { bare, say: b.type === "divider" ? "" : (site ? "Pasted from another site." : "Pasted as if from another site.") + (left.size ? " Left there: " + seoList([...left]) + "." : "") + (dead.length ? " Its links to " + seoList(dead) + " go nowhere here." : "") + (book ? " Its services and prices are that site’s: change them." : " Check its words" + ([...links].some((u) => /^\w/.test(u)) ? ", and its links: they still go where they did there." : ".")) };
+}
 function dcCopyBlock(bi) {
   const b = BLOCKS_WORK[bi]; if (!b) return;
   const copy = JSON.parse(JSON.stringify(b)); delete copy._clEdit; delete copy.lock;   // item 155: a copy is never locked
@@ -7344,14 +7430,19 @@ function dcCutBlock(bi) {
 function dcPasteAt(gap) {
   dcSoloEnd();
   const clip = dcClipGet(); if (!clip) { toast("Nothing copied yet"); return; }
-  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock;
-  if (blk.id) blk.id = uniqueBlockId(blk.type + "_" + blk.id);   // MULTI blocks get a fresh render key
+  const blk = JSON.parse(JSON.stringify(clip)); delete blk._clEdit; delete blk.lock; delete blk._site;
+  const from = clip._site === S.site.id ? {} : dcFromOtherSite(blk, clip._site); if (!from) return;   // builder item 983
+  // A copy gets a fresh id. What was cut keeps its own (the second read of PR 739): a form's messages come in under it, and
+  // "What you can book" is known by it, so a new one stopped the live form's messages and the cards' new prices.
+  const used = blockIdsInUse();
+  if (used.has(blk.id)) blk.id = uniqueBlockId(blk.type + "_" + blk.id, used);
   const at = Math.max(0, Math.min(gap == null ? BLOCKS_WORK.length : gap, BLOCKS_WORK.length));
   const slot = dcCanvasSlot(at);
   // G13 fix (review finding 1): compose the insertion shift BEFORE the splice.
   dcCaptureScroll(); dcComposeSrcMap(BLOCKS_WORK.length, (v) => dcShiftIndex(v, at, 1)); BLOCKS_WORK.splice(at, 0, blk); BLOCK_FOCUS = at; DC_FOCUS_BI = at; renderBlocksCard();
   dcCanvasAdded(at, slot);   // item 318
-  saveBlocks();
+  if (from.bare) { DC_FOCUS_BI = null; eeEditBlock(at); } else saveBlocks();
+  if (from.say) toastAction(from.say, "Undo", dcUndo);
 }
 const DCK_ARIA = { "⌘": "Meta", Ctrl: "Control", "⌥": "Alt", Alt: "Alt", "⇧": "Shift", Shift: "Shift", "⌫": "Backspace", Delete: "Delete", "↑": "ArrowUp", "↓": "ArrowDown" };
 const dcKeysAria = (keys) => keys.map((k) => DCK_ARIA[k] || k).join("+");
@@ -8920,7 +9011,9 @@ async function ideRowSave(r, text, quoted, html) {
   whisper("topWhisper", "saving");
   try {
     const res = await api("PATCH", "/" + r.col + "/" + r.id, { [r.field]: text });
-    const row = (S[r.col] || []).find((x) => x.id === r.id); if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    const row = (S[r.col] || []).find((x) => x.id === r.id), was = { ...row };
+    if (row && res && res.data) Object.assign(row, res.data); else if (row) row[r.field] = text;
+    if (r.col === "offerings") svcCardFollows(row, was);   // builder item 859: not waited for here; dcSavePendingEdits does
     const now = IDE_UNSAVED.get(key);
     if (!now || now.text === text) ideRowDone(key);   // newer words, typed while this was on its way, still wait
     if (UNDO_RENDER[r.col]) UNDO_RENDER[r.col]();
@@ -9474,7 +9567,7 @@ function dcInjectCanvas(doc, main, live) {
         bar.appendChild(mkBtn("Edit", "Edit this section", () => eeEditBlock(bi), { icon: "pencil" }));
         if (ROW_FIELDS[b.type] || b.type === "table") {   // item 315: a new row on the page, ready to type
           const one = b.type === "table" ? "row" : ROW_FIELDS[b.type].one;
-          const ar = mkBtn("Add a " + one, "Add a " + one + " to this section", () => dcAddRow(bi), { cls: "dc-addblk", icon: "plus" });
+          const ar = mkBtn("Add " + aAn(one), "Add " + aAn(one) + " to this section", () => dcAddRow(bi), { cls: "dc-addblk", icon: "plus" });
           ar.lastChild.className = "dc-addblk-l"; bar.appendChild(ar);
         }
         bar.appendChild(mkBtn("Duplicate", "Duplicate this section", () => dcDuplicate(bi), { icon: "copy" }));
@@ -9791,9 +9884,21 @@ function dcBuildInserts(doc, main) {
     acts.appendChild(seed); acts.appendChild(b);
     z.appendChild(t); z.appendChild(s); z.appendChild(acts);
     seed.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); dcPickAndApplyLayout(); });
-    const open = (e) => { e.preventDefault(); e.stopPropagation(); dcOpenInsertFromCanvas(0, z); };
+    const open = (e) => { e.preventDefault(); e.stopPropagation(); dcOpenInsertFromCanvas(len, z); };
     b.addEventListener("click", open);
-    z.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") open(e); });
+    // builder item 854: sections there are, and none that shows today (its dates have passed, or it has nothing in it yet).
+    // "Start building your page" sat over them, with nothing on the page to open them from
+    if (len) {
+      t.textContent = len === 1 ? "The section you added doesn’t show right now" : "None of the " + len + " sections you added show right now";
+      s.textContent = "It may be past its dates, or have nothing in it yet. Open " + (len === 1 ? "it" : "one") + " to see.";
+      z.setAttribute("aria-label", "Add a section"); seed.remove();
+      BLOCKS_WORK.slice(0, 4).forEach((blk, i) => {
+        const o = doc.createElement("button"); o.type = "button"; o.className = "dc-ez-btn"; const h = blockHeading(blk); o.textContent = "Open " + (h ? "“" + h + "”" : blockKind(blk));
+        o.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); eeEditBlock(i, blk.show_from || blk.show_until ? "when" : "content"); });
+        acts.insertBefore(o, b);
+      });
+    }
+    z.addEventListener("keydown", (e) => { if (e.target === z && (e.key === "Enter" || e.key === " ")) open(e); });
     main.appendChild(z);
     return;
   }
@@ -10562,10 +10667,11 @@ function dcPageTreeRow(pg, cur) {
   const row = el("div", "dc-tree-row pagerow" + (cur ? " sel" : ""));
   const mn = el("button", "dc-tree-main"); mn.type = "button"; mn.title = "Open this page to edit it";
   mn.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: uiIcon(pg.slug ? "page" : "home") }));
-  const hidden = pg.slug && dcPageObj(pg.slug) && dcPageObj(pg.slug).hideNav;
+  const under = dcCompanionKey(pg.slug);   // builder item 858: Contact's own sections read "Contact (hidden)", /contact-sections/
+  const hidden = pg.slug && !under && dcPageObj(pg.slug) && dcPageObj(pg.slug).hideNav;
   const txt = el("span", "dc-tree-txt");
-  txt.appendChild(el("span", "dc-tree-name", pg.title + (hidden ? " (hidden)" : "")));
-  txt.appendChild(el("span", "dc-tree-meta", pg.slug ? ("/" + pg.slug + "/") : "home page"));
+  txt.appendChild(el("span", "dc-tree-name", (under ? dcPageTitle(pg.slug) : pg.title) + (hidden ? " (hidden)" : "")));
+  txt.appendChild(el("span", "dc-tree-meta", pg.slug ? ("/" + (under || pg.slug) + "/") : "home page"));
   mn.appendChild(txt);
   mn.addEventListener("click", () => dcSwitchPage(pg.slug));
   row.appendChild(mn);
@@ -10615,10 +10721,10 @@ function dcTreeOffRows(host, main) {
   if (!off.length) return;
   host.appendChild(el("div", "dc-tree-hd dc-tree-hd-more", "Not on the page now"));
   off.forEach(({ b, bi, why }) => {
-    const def = BLOCK_DEFS.find((x) => x.type === b.type), row = el("div", "dc-tree-row block under-page off");
+    const row = el("div", "dc-tree-row block under-page off");
     const go = el("button", "dc-tree-main"); go.type = "button"; go.title = "Open its settings";
     go.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: trayIcon(b.type) }));
-    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", (def && def.name) || b.type || "Section")); txt.appendChild(el("span", "dc-tree-meta", why));
+    const txt = el("span", "dc-tree-txt"); txt.appendChild(el("span", "dc-tree-name", blockHeading(b) || blockKind(b))); txt.appendChild(el("span", "dc-tree-meta", why));   // builder item 854: by its heading, as the rows above
     go.appendChild(txt); go.addEventListener("click", () => eeEditBlock(bi, b.show_from || b.show_until ? "when" : "content"));
     row.appendChild(go); host.appendChild(row);
   });
@@ -10672,11 +10778,11 @@ function dcTreeEl(el2, c) {
 function dcTreeRow(el2, c) {
   const isBlock = c && c.kind === "block";
   const b = isBlock ? (BLOCKS_WORK[c.bi] || {}) : null;
-  const def = isBlock ? BLOCK_DEFS.find((x) => x.type === b.type) : null;
+  const own = isBlock ? blockHeading(b) : "";   // builder item 854: a section goes by its heading, with its kind under it
   const heading = ((el2.querySelector("h1,h2,h3") || {}).textContent || "").trim();
-  const name = isBlock ? ((def && def.name) || b.type || "Section")
+  const name = isBlock ? own || blockKind(b)
     : (heading ? heading.slice(0, 42) : (DC_CORE_NAME[c.view] || "Section"));
-  const meta = isBlock ? (SECTION_ALIAS[b.type] || b.type || "section") : "built-in section";
+  const meta = isBlock ? (own ? blockKind(b) : SECTION_ALIAS[b.type] || b.type || "section") : "built-in section";
   const icon = isBlock ? trayIcon(b.type) : uiIcon("section");
   const row = el("div", "dc-tree-row " + (isBlock ? "block" : "core"));
   if (isBlock) row.dataset.bi = String(c.bi);   // slice C: pdTreeGaps reads these
