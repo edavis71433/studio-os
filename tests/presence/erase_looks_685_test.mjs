@@ -156,6 +156,19 @@ for (const [what, fits, named] of [['the messages in their conversations', /\/pr
   ok(`${what} can't be read: no download that leaves them out without a word`, copy.status === 502 && !copy.zip && (copy.body?.message || '').includes(named), `${copy.status} ${copy.zip ? 'a zip' : copy.text.slice(0, 200)}`);
 }
 
+// ═══ 7. somebody who was sent many newsletters, and a name that ends in a backslash ═══
+{
+  const many = Array.from({ length: 250 }, (_, i) => i + 1);
+  fresh({ presence_broadcasts: many.map((i) => ({ id: uuid('a', 1000 + i), site_id: SITE_ID, subject: `Letter ${i}`, sent_at: ON })), presence_broadcast_sends: many.map((i) => ({ id: uuid('b', i), broadcast_id: uuid('a', 1000 + i), site_id: SITE_ID, email: PAT, status: 'sent', created_at: ON })) });
+  out = { fits: /in\.\((?:[^,)]+,){200}/, after: 0 };   // an address with more than two hundred ids in it is refused
+  const copy = await ask('POST', '/people/data', { email: PAT });
+  ok('250 newsletters sent to them: the download is made, a hundred of them asked for at a time', copy.status === 200 && copy.zip, `${copy.status} ${copy.zip ? 'a zip' : copy.text.slice(0, 200)}`);
+  fresh({ presence_contacts: world().presence_contacts.map((c) => ({ ...c, name: `${c.name}\\` })) });
+  out = { fits: /(author|reviewer)=ilike\.[^&]*?(?<!\\)\\(&|$)/, after: 0 };   // a search that ends in a lone backslash is refused
+  const look = await ask('POST', '/people/find', { email: PAT });
+  ok('a name that ends in a backslash: what is kept about them is still found', look.status === 200 && !!look.body?.data, `${look.status} ${look.text.slice(0, 200)}`);
+}
+
 const pass = results.filter(Boolean).length;
 console.log(`════ ERASE LOOKS 685: ${pass}/${results.length} ${pass === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (pass !== results.length) Deno.exit(1);

@@ -292,7 +292,7 @@ export async function gatherPerson(siteId: string, who: Who, opts: { before?: st
   const timeLine = (x: any) => ({ id: String(x.id), day: String(x.day || '').slice(0, 10), customer: onNames.get(String(x.customer_client_id)) || '', note: String(x.note || '') });
   // a testimonial or a Google review copy carries a name only: offered to tick, never taken on a guess
   const nm = String(who.contact?.name || '').trim();
-  const asName = nm.length >= 3 && !nm.includes('@') && !opts.before ? encodeURIComponent(nm) : '';
+  const asName = nm.length >= 3 && !nm.includes('@') && !opts.before ? encodeURIComponent(nm.replace(/\\/g, '\\\\')) : '';   // a lone backslash at the end is refused as a search
   const [tm, gr] = asName ? await Promise.all([
     svc(`presence_testimonials?site_id=eq.${siteId}&deleted_at=is.null&author=ilike.${asName}&select=id,author,quote,is_visible&limit=20`).catch(() => null),
     svc(`presence_google_reviews?site_id=eq.${siteId}&reviewer=ilike.${asName}&select=id,reviewer,comment&limit=20`).catch(() => null),
@@ -720,15 +720,20 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   const threadIds = g.threads.map((t) => String(t.id)).filter((x) => UUID_RE.test(x));
   const sendIds = [...new Set(g.newsletters.map((x) => String(x.broadcast_id || '')).filter((x) => UUID_RE.test(x)))];
   const dealIds = g.deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
-  const empty = Promise.resolve(null);
+  // builder item 685: a hundred ids to one ask. A longer address is refused, and the copy would stop there every time
+  const byHundreds = async (ids: string[], path: (some: string) => string): Promise<Rows[]> => {
+    const got: Rows[] = [];
+    for (let i = 0; i < ids.length; i += 100) got.push(await svc(path(ids.slice(i, i + 100).join(','))).catch(() => null));
+    return got;
+  };
   const [msgs, casts, signs, ident] = await Promise.all([
-    threadIds.length ? svc(`presence_support_messages?site_id=eq.${site.id}&request_id=in.(${threadIds.join(',')})&deleted_at=is.null&select=request_id,body,author_kind,created_at&order=created_at.asc&limit=1000`).catch(() => null) : empty,
-    sendIds.length ? svc(`presence_broadcasts?site_id=eq.${site.id}&id=in.(${sendIds.join(',')})&select=id,subject,sent_at`).catch(() => null) : empty,
-    dealIds.length ? svc(`presence_sign_evidence?site_id=eq.${site.id}&deal_id=in.(${dealIds.join(',')})&select=doc_kind,doc_id,signer_name,ip,created_at&limit=200`).catch(() => null) : empty,
+    byHundreds(threadIds, (x) => `presence_support_messages?site_id=eq.${site.id}&request_id=in.(${x})&deleted_at=is.null&select=request_id,body,author_kind,created_at&order=created_at.asc&limit=1000`),
+    byHundreds(sendIds, (x) => `presence_broadcasts?site_id=eq.${site.id}&id=in.(${x})&select=id,subject,sent_at`),
+    byHundreds(dealIds, (x) => `presence_sign_evidence?site_id=eq.${site.id}&deal_id=in.(${x})&select=doc_kind,doc_id,signer_name,ip,created_at&limit=200`),
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`).catch(() => null),
   ]);
-  for (const [asked, r, where] of [[threadIds, msgs, 'their conversations'], [sendIds, casts, 'the newsletters sent to them'], [dealIds, signs, 'the signing records']] as const) if (asked.length) looked([r], where);
-  const subj = new Map(rows(casts).map((x) => [String(x.id), String(x.subject || '')]));
+  for (const [r, where] of [[msgs, 'their conversations'], [casts, 'the newsletters sent to them'], [signs, 'the signing records']] as const) looked(r, where);
+  const subj = new Map(casts.flatMap((r) => rows(r)).map((x) => [String(x.id), String(x.subject || '')]));
   let doNotEmail: PersonCopy['doNotEmail'] = null;
   if (g.emails[0]) {
     try { const { suppressionDetail } = await import('../../_shared/email_infra.ts'); const sup = await suppressionDetail(g.emails[0], site.id); if (sup) doNotEmail = { reason: String(sup.reason || ''), since: String(sup.since || '') }; } catch { /* the copy says nothing of it */ }
@@ -743,13 +748,13 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   const ownDocs = new Set(g.agreements.filter(own).map((k) => String(k.id)));
   const nm = String(g.who.contact?.name || '').trim().toLowerCase();
   const agreements = g.agreements.map((k) => (own(k) ? k : { ...k, signer_name: '', signer_email: '' }));
-  const signing = rows(signs).filter((x) => ownDocs.has(String(x.doc_id)) || (!!nm && String(x.signer_name || '').trim().toLowerCase() === nm));
+  const signing = signs.flatMap((r) => rows(r)).filter((x) => ownDocs.has(String(x.doc_id)) || (!!nm && String(x.signer_name || '').trim().toLowerCase() === nm));
   const copy: PersonCopy = {
     business: String(rows(ident)[0]?.business_name || ''), made: new Date().toISOString(),
     name: g.who.name, email: g.who.email, emails: g.emails, phone: g.who.phone, contact: g.who.contact, merged: [...g.who.merged, ...g.otherRecords],
     enquiries: g.enquiries, deletedEnquiries: g.deletedEnquiries, bookings: g.bookings, reviews: g.reviews, sentEmails: g.sentEmails, heldEmails: g.heldEmails,
     newsletters: g.newsletters.map((x) => ({ ...x, subject: subj.get(String(x.broadcast_id)) || '' })),
-    threads: g.threads.map((t) => ({ ...t, messages: rows(msgs).filter((m) => String(m.request_id) === String(t.id)) })),
+    threads: g.threads.map((t) => ({ ...t, messages: msgs.flatMap((r) => rows(r)).filter((m) => String(m.request_id) === String(t.id)) })),
     outbox: g.outbox, timeline: g.timeline, todos: [...new Map([...g.todos, ...g.prospects.todos].map((x) => [String(x.id), x])).values()], deals: g.deals, dealNotes: g.dealNotes, timeNotes: seen.time_hidden === undefined ? g.timeNotes : [], timeLeft: { maybe: seen.maybe?.time?.length || 0, hidden: timeHidden }, invoices: g.invoices, agreements,
     signing, surveys: g.surveys.map((a) => ({ ...a, project: projName.get(a.project_id || '') || '' })), reviewAsks: g.reviewAsks.map((a) => ({ at: a.at, project: projName.get(a.project_id) || '' })), doNotEmail, more: g.more,
     prospects: g.prospects.sure.map((x) => ({ ...x, pitch_pack: g.prospects.packs.find((k) => String(k.prospect_id) === String(x.id)) || null })),
