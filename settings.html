@@ -882,6 +882,8 @@
       <div class="full"><div class="flab"><label for="f-payother">Other ways to pay <span class="muted">(optional)</span></label><span class="fs" id="fs-f-payother" role="status"></span></div><textarea id="f-payother" maxlength="600" rows="2" placeholder="e.g. Zelle: pay@yourstudio.com · Checks to Your Studio, 12 Main St" aria-describedby="fs-f-payother"></textarea>
         <div class="how">Clients see this under the card button, with the invoice number to quote. One way per line, or separate them with a dot.</div></div>
       <div><div class="flab"><label for="f-taxid">Tax or licence number <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxid" role="status"></span></div><input id="f-taxid" maxlength="80" placeholder="e.g. EIN 12-3456789" aria-describedby="fs-f-taxid"></div>
+      <div id="taxRateBox" hidden><div class="flab"><label for="f-taxrate">Sales tax rate, % <span class="muted">(optional)</span></label><span class="fs" id="fs-f-taxrate" role="status"></span></div><input id="f-taxrate" type="number" min="0" max="30" step="0.001" inputmode="decimal" placeholder="Off" aria-describedby="fs-f-taxrate taxRateHow"></div>
+      <div class="full how" id="taxRateHow" hidden>Blank is off. With a rate, you tick which lines it covers on each invoice. Ask your accountant what you need to tax.</div>
       <div><div class="flab"><label for="f-nextno">Next invoice number</label><span class="fs" id="fs-f-nextno" role="status"></span></div><input id="f-nextno" type="number" min="1" max="999999" step="1" placeholder="e.g. 1043" aria-describedby="fs-f-nextno"></div>
       <div class="full how">Set this once when moving from another tool: the next invoice takes this number, and the count carries on from it. Numbers already given never change.</div>
       <div class="full latefee"><div class="flab"><label for="f-latemode">Late fee</label><span class="fs" id="fs-f-latemode" role="status"></span></div>
@@ -3297,6 +3299,9 @@ function paintInvoiceCard() {
   const set = (id, v, key) => { const el = $(id); if (el && el !== typing && !AUTO_FLIGHT[key] && !AUTO_KEEP[key] && !(FEE_WAITING && /^late_fee_/.test(key))) { el.value = v; markBad(el, false); } };
   set('f-payother', String(st.invoice_pay_other || ''), 'invoice_pay_other');
   set('f-taxid', String(st.invoice_tax_id || ''), 'invoice_tax_id');
+  // builder item 839 (0670): the studio's own sales tax rate; hidden until the server sends it
+  const hasRate = st.invoice_tax_rate !== undefined; $('taxRateBox').hidden = !hasRate; $('taxRateHow').hidden = !hasRate;
+  set('f-taxrate', Number(st.invoice_tax_rate) > 0 ? String(Number(st.invoice_tax_rate)) : '', 'invoice_tax_rate');
   set('f-nextno', st.invoice_number_start ? String(st.invoice_number_start) : '', 'invoice_number_start');
   const mode = ['flat', 'percent'].includes(st.late_fee_mode) ? st.late_fee_mode : 'off';
   set('f-latemode', mode, 'late_fee_mode');
@@ -3312,6 +3317,7 @@ function paintInvoiceCard() {
 function wireInvoiceCard() {
   const text = (id, key, max) => { const el = $(id); el.addEventListener('change', () => { const v = el.value.trim().slice(0, max); markBad(el, false); saveAutomation({ [key]: v }, null, fsSlot(id), key).then((ok) => { if (!ok) markBad(el, true); }); }); };
   text('f-payother', 'invoice_pay_other', 600); text('f-taxid', 'invoice_tax_id', 80);
+  $('f-taxrate').addEventListener('change', () => { const el = $('f-taxrate'), raw = el.value.trim(), n = raw ? Math.round(Number(raw) * 1000) / 1000 : 0; if (el.validity.badInput || !Number.isFinite(n) || n < 0 || n > 30) { markBad(el, true); saidFailed(fsSlot('f-taxrate'), null, 'Enter a rate from 0 to 30, like 9.5.'); return; } markBad(el, false); saveAutomation({ invoice_tax_rate: n }, null, fsSlot('f-taxrate'), 'invoice_tax_rate').then((ok) => { if (!ok) markBad(el, true); }); });
   $('f-nextno').addEventListener('change', () => { const el = $('f-nextno'); const n = Math.trunc(Number(el.value)); if (!el.value.trim()) { saveAutomation({ invoice_number_start: null }, null, fsSlot('f-nextno'), 'invoice_number_start'); return; } if (!Number.isFinite(n) || n < 1 || n > 999999) { markBad(el, true); saidFailed(fsSlot('f-nextno'), null, 'Enter a whole number from 1 to 999999.'); return; } markBad(el, false); saveAutomation({ invoice_number_start: n }, null, fsSlot('f-nextno'), 'invoice_number_start').then((ok) => { if (!ok) markBad(el, true); }); });
   // sales item 309: the amount then the days typed in a row sent two saves at once, and the older one
   // could land last (the server kept 7 days while the page said 1). One save at a time, each reading
