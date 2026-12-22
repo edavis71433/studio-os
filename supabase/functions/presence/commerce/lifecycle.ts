@@ -44,7 +44,7 @@ import { leadFollowupDue, leadFollowupCopy, renewalReminderWindow, renewalNotice
 import { supportAgingDue, supportAgingPeriod, SUPPORT_AGING_DAYS } from '../lib/intake.ts';
 import { planWords } from './catalog.ts';   // builder item 426: plans in the words Sites uses
 import { sendEmail } from './account.ts';
-import { emailOperator, emailBridgedCustomer, ownerReplyTo, shownProjects } from '../lib/service_bridge.ts';
+import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
 import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
@@ -2138,7 +2138,7 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // twice (lib/reminder_once.ts). The studio gets ONE dismissible notice per
 // approval the first time it goes overdue (kind approval_overdue, period
 // approval:<project>:<approval> — the bell deep-links the project). Approvals
-// without a due date are never reminded; internal (client_visible=false) ones
+// without a due date are lib/client_reminders.ts's; internal (client_visible=false) ones
 // never reach the client. Pre-0135 the filter 400s on the missing column and
 // the sweep is a clean no-op. The decision rule itself is pure
 // (lib/approvals.ts approvalReminderDue) and pinned in
@@ -2149,7 +2149,12 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
 // more than `limit` approvals were overdue the oldest `limit` — all stamped by
 // the day's first tick — filled the window on every later tick and the rest
 // were never reached. The pure rule still re-checks each row (defence in depth).
-export async function runApprovalReminders(limit = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number; failures?: number }> {
+// Builder item 1003: before it writes to a client it asks what the daily reminders ask, by the same
+// functions: is the project active and shown to them, and are their reminders on? And it is ordinary
+// mail, which an unsubscribe stops. It asked none of that. `most` is how many emails a run tries; it
+// reads ten times as many rows, so approvals that get none today don't hold up the ones that do.
+export async function runApprovalReminders(most = 50): Promise<{ reminded: number; overdue_notices: number; skipped_no_email: number; skipped_off?: number; failures?: number }> {
+  const limit = most * 10;
   const nowIso = new Date().toISOString();
   const tomorrow = new Date(Date.parse(nowIso) + 86_400_000).toISOString().slice(0, 10);
   const todayStart = `${nowIso.slice(0, 10)}T00:00:00Z`;
@@ -2159,20 +2164,36 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
   const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
   const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
-  let reminded = 0, overdue_notices = 0, skipped_no_email = 0, failures = 0;
+  let reminded = 0, overdue_notices = 0, skipped_no_email = 0, skipped_off = 0, failures = 0, tried = 0;
   const { holdStamp, readMarks, settle, swapMark } = await import('../lib/reminder_once.ts');   // item 697
+  const { remindableProjects, remindersOff } = await import('../lib/client_reminders.ts');
   const due = readMarks((Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; project_id: string | null; title?: string; due_date: string; last_reminded_at: string | null; status: string; client_visible: boolean }>, Date.parse(nowIso));
+  const live = await remindableProjects(due.map((a) => a.project_id));
+  if (!live) failures++;   // it couldn't be read: nobody is reminded this run
+  // the studio hears once per approval — send-once via the notices unique key
+  const tellStudio = async (a: (typeof due)[number], came: string | undefined): Promise<void> => {
+    const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
+    const clientId = siteQ.json?.[0]?.client_id;
+    if (!clientId) return;
+    const n = approvalOverdueCopy(a.title || '', a.due_date, came, nowIso, zones.get(String(a.site_id)) || '');
+    const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(String(a.project_id), a.id), headline: n.headline, body: n.body });
+    if (fresh) overdue_notices++;
+  };
   // L04 #1, L03 #5: each studio's own day and morning, not London's
   const zones = await studioZones(due.map((a) => String(a.site_id)));
-  const shown = new Set(await shownProjects(due.map((a) => a.project_id), ''));   // builder 954: nobody is chased about a project hidden from them or deleted
   for (const a of due) {
-    if (!shown.has(String(a.project_id))) continue;
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
     if (!kind || !a.project_id) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
     // (item 697: with a hold, not the stamp; one an earlier run never finished is tried again as it was)
     const path = `presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}`;
     const again = a.from !== null, at = a.from ?? Date.parse(nowIso), hold = again ? String(a.was) : holdStamp(at);
+    if (!live?.has(String(a.project_id))) continue;   // builder 954 too: nobody is chased about a project hidden from them or deleted
+    const off = await remindersOff(a.site_id, a.project_id);
+    if (off === null) failures++;
+    if (off) { skipped_off++; if (kind === 'overdue') await tellStudio(a, 'off'); }
+    if (off !== false) continue;
+    if (tried++ >= most) break;   // the rest go at the next run
     if (!again) {
       const got = await swapMark(`${path}&status=eq.pending`, a.was, hold);
       if (got === 'failed') failures++;
@@ -2182,21 +2203,13 @@ export async function runApprovalReminders(limit = 50): Promise<{ reminded: numb
     const studioName = await loadEmailBrand(a.site_id).then((b) => (b.name === 'Studio OS' ? '' : b.name)).catch(() => '');
     const copy = approvalReminderCopy(a.title || '', a.due_date, kind, studioName);
     const once: import('../lib/reminder_once.ts').Once = { key: `remind-${a.id}-${at}`, again };
-    await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html, { once });
+    await emailBridgedCustomer(a.site_id, a.project_id, copy.subject, copy.html, { optional: true, once });
     failures += (await settle([{ path, hold, was: again ? null : a.was }], once, nowIso)).failures;
     if (once.came === 'sent') reminded++; else if (once.came === 'nobody') skipped_no_email++;
-    if (kind === 'overdue') {
-      // the studio hears once per approval — send-once via the notices unique key
-      const siteQ = await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`);
-      const clientId = siteQ.json?.[0]?.client_id;
-      if (!clientId) continue;
-      const n = approvalOverdueCopy(a.title || '', a.due_date, once.came, nowIso, zones.get(String(a.site_id)) || '');
-      const fresh = await raiseNotice({ siteId: a.site_id, clientId, kind: 'approval_overdue', period: approvalOverduePeriod(a.project_id, a.id), headline: n.headline, body: n.body });
-      if (fresh) overdue_notices++;
-    }
+    if (kind === 'overdue') await tellStudio(a, once.came);
     if (once.came === 'unsure') break;   // the sending service isn't answering: the rest wait for the next run
   }
-  return { reminded, overdue_notices, skipped_no_email, failures };
+  return { reminded, overdue_notices, skipped_no_email, skipped_off, failures };
 }
 
 // ── UNSIGNED-DOC REMINDERS: one fresh link to the CLIENT per sent doc ─────────

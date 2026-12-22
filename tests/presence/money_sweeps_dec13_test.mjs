@@ -123,6 +123,7 @@ const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
   const PROJ = '77777777-7777-4777-8777-777777777777';
   const ap = (i, due) => ({ id: `99999999-9999-4999-8999-${String(i).padStart(12, '0')}`, site_id: STUDIO.id, project_id: PROJ, title: `File ${i}`, due_date: due, last_reminded_at: null, status: 'pending', client_visible: true, deleted_at: null });
   seed({ approvals: [...Array.from({ length: 50 }, (_, i) => ap(i + 1, '2026-11-13')), ap(99, '2026-12-14')] });
+  db.tables.presence_projects = [{ id: PROJ, site_id: STUDIO.id, name: 'New website', status: 'active', client_visible: true, deleted_at: null }];   // the job asks since builder item 1003
   const runs = [];
   for (let k = 0; k < 3; k++) runs.push(await quiet(() => L.runApprovalReminders(50)));
   ok('review: 50 approvals a month overdue (past their day-7 reminder) don’t fill the read: the one due tomorrow is reminded (was 0 in three runs)', runs.reduce((n, r) => n + r.reminded, 0) === 1 && world.mail.some((m) => /File 99/.test(m.subject)), JSON.stringify(runs));

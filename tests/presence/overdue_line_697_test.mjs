@@ -41,7 +41,7 @@ function world(due, o = {}) {
     presence_locations: [{ id: uid('9'), site_id: STUDIO, timezone: 'America/Los_Angeles' }],
     clients: [{ id: uid('b'), name: 'Marlow & Co', email: 'hello@marlow.example' }, { id: CUST, name: 'Harbor Yoga', email: 'owner@harbor.example', ...(o.client || {}) }],
     presence_service_links: [{ id: uid('e'), project_id: PROJ, agency_site_id: STUDIO, customer_client_id: CUST, customer_site_id: null, status: 'active' }],
-    presence_projects: [{ id: PROJ, site_id: STUDIO, name: 'New website', client_visible: true, deleted_at: null, ...(o.project || {}) }],   // builder 954: a reminder asks whether the project is still shown to them
+    presence_projects: [{ id: PROJ, site_id: STUDIO, name: 'New website', status: 'active', client_visible: true, deleted_at: null, ...(o.project || {}) }],   // the job asks whether it is active and still shown to them (builder items 954 and 1003)
     presence_approvals: [{ id: uid('f'), site_id: STUDIO, project_id: PROJ, title: 'Home page colors', status: 'pending', client_visible: true, deleted_at: null, due_date: due, created_at: '2026-12-10T18:00:00Z', requested_at: '2026-12-10T18:00:00Z', last_reminded_at: null }],
     presence_plan_notices: [], presence_settings: [], suppressed_emails: [], presence_site_members: [],
   });
