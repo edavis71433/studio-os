@@ -2,9 +2,10 @@
 //   deno run --allow-read --allow-env tests/presence/london_clock_shapes_test.mjs
 // The server's own day is London's, and so is the day written at the front of a moment's text. From 4 PM in Burbank (5 in
 // summer) it is already tomorrow there. london_clock_test.mjs refuses the plain way of getting it wrong, a day cut straight
-// from now or from a moment. The last places put right, on Dec 22 2026, were written in five other ways, and this reads every
+// from now or from a moment. The last places put right, on Dec 22 2026, were written in six other ways, and this reads every
 // server file and every page and refuses a new one of each:
 //   front   a helper that reads the front of a text, handed a moment    dayOf(proposal.expires_at)
+//   iso     a moment's text cut at its day, on the server               month.endIso.slice(0, 10)
 //   words   a moment put in words with no time zone, on the server      new Date(x).toDateString()
 //   now     this year, month or day from the server's own clock         now.getUTCMonth()
 //   start   where a day or a month starts, by a sum or by hand          Math.floor(ms / DAY) * DAY, `${month}-01T00:00:00Z`
@@ -24,6 +25,7 @@ const ok = (n, c, note = '') => { if (c) { pass++; console.log('PASS ', n); } el
 // a moment by its name: every column ending in _at but next_step_at (a plain date), and three that don't
 const MOMENT = String.raw`(?![\w$.?!\[\]]*next_step_at)[\w$.?!\[\]]*(?:_at|[a-z]At|current_period_(?:start|end)|due_by)\b`;
 const SHAPES = {
+  iso: /\b(?!(?:[\w$]+\??\.)*nowIso\b)(?:[\w$]+\??\.)*(?:[\w$]*[a-z]Iso|iso)\)?\.(?:slice|substring)\(0, ?(?:10|7|4)\)/g,   // nowIso is london_clock_test.mjs's
   words: /\.toDateString\(\)|\.toLocale(?:Date|Time)String\((?![^\n]{0,260}?timeZone)|\.toLocaleString\((?![^\n]{0,260}?timeZone)(?=[^\n]{0,200}?(?:month|weekday|day|hour|dateStyle|timeStyle):)|new Intl\.DateTimeFormat\((?![^\n]{0,260}?timeZone)/g,
   now: /(?:\bnow|new Date\((?:now(?:Iso|Ms)?|Date\.now\(\))?\))\.getUTC(?:FullYear|Month|Date|Day)\(\)/g,
   start: /Math\.(?:floor|trunc)\([^;\n]{1,80}?\/ ?(?:DAY(?:_MS|MS)?|86_?400_?000|864e5)\) ?\* ?(?:DAY|86)|setUTCHours\(0|\}-01T00:00:00/g,
@@ -45,7 +47,7 @@ const code = (line) => { if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) return ''; const
 /** Every cut of these shapes in one file: { shape: [[line, the text around it]] }. `borrowed` are front-reading helpers it
  *  imports. A page's words are the reader's own day, so only `front` is looked for there. Pure. */
 export function shapesIn(src, { page = false, borrowed = [] } = {}) {
-  const out = { front: [], words: [], now: [], start: [], limit: [] };
+  const out = { front: [], iso: [], words: [], now: [], start: [], limit: [] };
   const names = [...new Set([...frontReaders(src), ...borrowed])];
   const calls = names.length ? new RegExp(String.raw`(?<![\w.$])(?:${names.join('|')})\((?:String\()?${MOMENT}`, 'g') : null;
   src.split('\n').forEach((raw, i) => {
@@ -84,6 +86,7 @@ ok('…or by one it borrows', shapesWrong({ 'a/x.ts': `export ${DAYOF}`, 'b/y.ts
 ok('…but not off a plain day, a moment handed a zone, or by a helper that reads the moment', one(`${DAYOF}const d = dayOf(i.due_date), n = dayOf(d.next_step_at);`, 'front') === 0
   && one("const niceDay=(s,tz)=>{const v=String(s||''),t=/^\\d{4}-\\d{2}-\\d{2}[T ]/.test(v)?new Date(v):null;}\nniceDay(p.decided_at,tz)", 'front', { page: true }) === 0
   && one("const localDay=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?ymd(t):String(iso||'').slice(0,10);};\nlocalDay(i.paid_at)", 'front', { page: true }) === 0);
+ok('a day cut from a moment that is named one; not from now, which the other test has', one('day=lt.${win.endIso.slice(0, 10)}', 'iso') === 1 && one('String(iso).slice(0, 7)', 'iso') === 1 && one('const month = i.nowIso.slice(0, 7);', 'iso') === 0 && one('isolate.slice(0, 10)', 'iso') === 0);
 ok('a moment in words with no zone, on the server; not with one, not a number, not on a page', one('(on or after ${new Date(reqd.scheduled_for).toDateString()})', 'words') === 1 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words') === 1 && one("new Date(x).toLocaleString('en-US', { dateStyle: 'medium' })", 'words') === 1
   && one("new Date(x).toLocaleDateString('en-US', { month: 'long', timeZone: tz })", 'words') === 0 && one("(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })", 'words') === 0 && one("new Date(x).toLocaleDateString('en-US', { month: 'long' })", 'words', { page: true }) === 0);
 ok('this month from the server’s own clock; not from a day already worked out', one('const m = now.getUTCMonth();', 'now') === 1 && one('const y = new Date().getUTCFullYear();', 'now') === 1 && one('const y = wall.getUTCFullYear();', 'now') === 0);
@@ -97,6 +100,7 @@ const WHY = {
   itself: 'the helper that does this right, or its last resort',
   plain: 'a plain day, a plain month or a clock already read where the business is',
   theirs: 'days or months Google, a host or a domain company count themselves, or a deadline kept to the second',
+  key: 'a name something is kept under so it isn’t made twice: nobody reads it as a day',
   yesno: 'only whether there is one, or how many days ago to the nearest few hours',
   noon: 'only payments recorded by hand, which are kept at noon of the day that was picked (lib/invoice_billing.ts paidAtOf)',
   platform: 'the platform’s own day or month, the same for every studio, kept that way in the database (review F520 for the replies)',
@@ -113,6 +117,10 @@ const KEEP = {
     [P + 'lib/follow_ups.ts']: [1, 'itself'], [P + 'lib/next_step.ts']: [1, 'yesno'], [P + 'lib/week_plan.ts']: [2, 'yesno'],
     [P + 'commerce/lifecycle.ts']: [2, 'another'], [P + 'lib/person_copy.ts']: [1, 'another'], [P + 'lib/handover_pack.ts']: [5, 'another'], 'pipeline.html': [1, 'another'],
     'recently-deleted.html': [1, 'another'], 'invoices.html': [1, 'noon'],
+  },
+  iso: {
+    [P + 'commerce/lifecycle.ts']: [3, 'plain'], [P + 'lib/client_leaving.ts']: [1, 'itself'], [P + 'crm/activity.ts']: [1, 'plain'], [P + 'lib/commercial.ts']: [1, 'key'], [P + 'routes/change_log.ts']: [1, 'itself'],
+    [P + 'coach/calendar.ts']: [1, 'another'], [P + 'coach/rules.ts']: [1, 'another'], [P + 'lib/health_memory.ts']: [2, 'another'], [P + 'lib/person_copy.ts']: [1, 'another'], [P + 'lib/website_timeline.ts']: [1, 'another'],
   },
   words: { [P + 'lib/zoned_time.ts']: [1, 'itself'], [P + 'routes/foundations.ts']: [1, 'theirs'], [P + 'routes/commercial.ts']: [1, 'unseen'], [P + 'routes/schedule.ts']: [1, 'unseen'], [P + 'routes/admin.ts']: [1, 'operator'], 'supabase/functions/_shared/tools/pdf.ts': [1, 'another'] },
   now: {
