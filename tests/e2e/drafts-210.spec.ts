@@ -55,6 +55,8 @@ const btn = (card: Locator, name: string) => card.getByRole('button', { name });
 const focused = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a ? `${a.id || a.className} ${a.textContent || ''}`.trim() : ''; });
 const noOverflow = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1 && [...document.querySelectorAll('#draftsDlg, #draftsDlg .dr-in, #draftsDlg .dr-card')].every((e) => e.scrollWidth <= e.clientWidth + 1))).toBe(true);
 const words = (t: string) => t.replace(/\s+/g, ' ').trim();
+/** The serious accessibility faults in the list as it stands, once anything moving has stopped. */
+const axeFaults = async (page: Page) => { await animationsDone(page); return (await new AxeBuilder({ page }).include('#draftsDlg').withTags(['wcag2a', 'wcag2aa']).analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`); };
 
 test.describe('sales item 210: Drafts for your OK', () => {
   test('Home’s one row says how many; it opens each message whole, with who and why, and what was left out', async ({ page }) => {
@@ -137,6 +139,55 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await btn(c, 'Send').click();
     await expect(c).toContainText('Sent to lena@ortiz.example.');
     expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: ENQ.key, body: 'Is Tuesday any good?' } }]);
+  });
+
+  test('Write it warmer fills the box and sends nothing; Send waits for it, Undo puts the words back, and a refusal leaves them alone', async ({ page }) => {
+    const { card, posts, dlg } = await open(page, { sends: [FX.sent.invoice] });
+    const asks: Array<Record<string, unknown>> = [];
+    let done = () => {};
+    const wait = new Promise<void>((r) => { done = r; });
+    const WARM = INV.body.replace('Your invoice', 'Just a friendly note: your invoice');
+    const answers: Answer[] = [
+      { status: 200, body: { data: { text: WARM, from: 'your words', cost_cents: 0.4, used_today: 1, day_limit: 50 } }, wait },
+      { status: 502, body: { error: 'ai_failed', message: 'The warmer version said something your words don’t: “10%”. Your words are as you left them.' } },
+      { status: 409, body: { error: 'ai_off', can_switch: true, message: 'AI help is off. Switch it on in Settings, under Goal and AI help. It costs about 1¢ each time you press Draft or Sum up.' } },
+    ];
+    await page.route(presence('/sales/ai/draft'), async (r) => { asks.push(r.request().postDataJSON()); const a = answers[Math.min(asks.length, answers.length) - 1]; if (a.wait) await a.wait; return r.fulfill({ status: a.status, contentType: 'application/json', body: JSON.stringify(a.body) }); });
+    const c = card('Ana Ruiz');
+    expect(asks).toEqual([]);   // no AI runs by itself
+    await btn(c, 'Edit').click();
+    const box = c.getByRole('textbox', { name: 'The words' }), warm = btn(c, 'Write it warmer');
+    await expect(warm).toBeVisible();
+    await expect(c).toContainText('AI help · about 1¢');
+    expect(asks).toEqual([]);   // nor when the box opens
+    await warm.click();
+    await expect(c).toContainText('Writing it warmer, from the words in the box…');
+    for (const b of ['Send', 'Done editing', 'Skip']) await expect(btn(c, b)).toBeDisabled();
+    await expect(btn(card('Ben Cole'), 'Send')).toBeEnabled();   // only this message waits
+    done();
+    await expect(box).toHaveValue(WARM);
+    await expect(c).toContainText('Drafted by AI from your words. Read it and change anything. Nothing is sent until you press Send.');
+    for (const b of ['Send', 'Done editing', 'Skip']) await expect(btn(c, b)).toBeEnabled();
+    expect(asks).toEqual([{ kind: 'warmer', draft: 'invoice', typed: INV.body, tzo: expect.any(Number) }]);
+    expect(await axeFaults(page)).toEqual([]);
+    await btn(c, 'Undo').click();
+    await expect(box).toHaveValue(INV.body);
+    await warm.click();
+    await expect(c).toContainText('The warmer version said something your words don’t: “10%”. Your words are as you left them.');
+    await expect(box).toHaveValue(INV.body);
+    await warm.click();
+    await expect(c.getByRole('link', { name: 'Open Settings' })).toBeVisible();
+    await expect(box).toHaveValue(INV.body);
+    expect(posts).toEqual([]);   // three presses of it, and nothing was sent or skipped
+    await noOverflow(page);
+    // and what goes is what the box says: the warmer words, once Send is pressed
+    answers.push({ status: 200, body: { data: { text: WARM, from: 'your words' } } });
+    await warm.click();
+    await expect(box).toHaveValue(WARM);
+    await btn(c, 'Send').click();
+    await expect(c).toContainText('Sent to ana@juniper.example.');
+    expect(posts).toEqual([{ path: '/sales/drafts/send', body: { key: INV.key, body: WARM } }]);
+    await expect(dlg.getByRole('button', { name: 'Write it warmer' })).toHaveCount(0);
   });
 
   test('Skip says when it comes back, Undo brings it back, and a skipped one can be brought back from the foot', async ({ page }) => {
@@ -261,9 +312,8 @@ test.describe('sales item 210: Drafts for your OK', () => {
     test(`no serious axe violations, in every state a card can be in (${scheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       const { card, dlg } = await open(page, { lists: [FX.some_failed, FX.list], sends: [FX.sent.proposal, FX.not_sent] });
-      const bad = async () => (await animationsDone(page), (await new AxeBuilder({ page }).include('#draftsDlg').withTags(['wcag2a', 'wcag2aa']).analyze()).violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`));
       await expect(dlg.getByRole('article')).toHaveCount(2);
-      expect(await bad()).toEqual([]);
+      expect(await axeFaults(page)).toEqual([]);
       await btn(dlg, 'Try again').click();
       await btn(card('Ben Cole'), 'Send').click();
       await expect(card('Ben Cole')).toContainText('Sent to');
@@ -271,7 +321,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
       await expect(card('Ana Ruiz').getByRole('alert')).toBeVisible();
       await btn(card('Lena Ortiz'), 'Edit').click();
       await dlg.getByText('2 left out today, and why').click();
-      expect(await bad()).toEqual([]);
+      expect(await axeFaults(page)).toEqual([]);
     });
   }
 });

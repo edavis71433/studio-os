@@ -13,6 +13,9 @@
 //                            Sales item 250: { kind: 'notes', notes, who?, what?, today? }:
 //                            rough notes from a call, tidied into a clean note and one suggested
 //                            to-do (with its day when the notes say one). Nothing is saved.
+//                            Sales item 210: { kind: 'warmer', typed, draft? }: the words of a message in
+//                            Drafts for your OK, said more warmly, for the same box. lib/warmer.ts checks
+//                            that it says nothing the words didn't.
 //   GET  /sales/ai/summary?subject=deal:<id>   the newest kept "Where things stand"
 //   POST /sales/ai/summary   { contact?, deal?, project?, client_id? }: three lines and a Next, kept
 // Every press: AI help is on (the studio's switch; inside a client, the studio's own), the
@@ -40,6 +43,8 @@ import {
   cleanNoteText, notesText, GOOD_TO_KNOW_MAX, GOOD_TO_KNOW_PEOPLE_MAX, type PersonNote,
   NOTES_IN_MAX, notesMessages, parseNotes,
 } from '../lib/sales_ai.ts';
+import { WARMER_MAX, WARMER_TOKENS, splitMessage, warmerAgain, warmerMessages, warmerText, type Warmer } from '../lib/warmer.ts';
+import { DRAFT_KINDS } from '../lib/drafts.ts';
 
 const rows = (r: { ok?: boolean; json?: unknown } | null) => (r && r.ok && Array.isArray(r.json) ? r.json : []) as any[];
 const who = (p: Principal) => p.email || p.userId || null;
@@ -131,7 +136,7 @@ export async function handleGoalAi(req: Request, jwt: string, site: SiteRow, pri
 // The AI answers check's call (_shared/tools/ai_visibility/engines.ts askClaude): the same
 // model, low effort, the server-side fallback beta with a retry without it if this account
 // can't use it, one wait-and-retry on an overload. No tools here: the facts are in the ask.
-type Asked = { ok: true; text: string; cents: number } | { ok: false; why: 'refusal' | 'error' | 'timeout'; cents: number };
+type Asked = { ok: true; text: string; cents: number; cut?: true } | { ok: false; why: 'refusal' | 'error' | 'timeout'; cents: number };
 export async function askClaude(system: string, user: string, maxTokens: number, budgetMs = 25_000): Promise<Asked> {
   const key = claudeKey();
   const deadline = Date.now() + budgetMs;
@@ -166,7 +171,7 @@ export async function askClaude(system: string, user: string, maxTokens: number,
     if (!r.ok || !j) return { ok: false, why: 'error', cents };
     if (j.stop_reason === 'refusal') return { ok: false, why: 'refusal', cents };
     const text = Array.isArray(j.content) ? j.content.filter((b: any) => b?.type === 'text').map((b: any) => String(b.text || '')).join('').trim() : '';
-    return text ? { ok: true, text, cents } : { ok: false, why: 'error', cents };
+    return text ? { ok: true, text, cents, ...(j.stop_reason === 'max_tokens' ? { cut: true as const } : {}) } : { ok: false, why: 'error', cents };   // cut: it stopped part way
   }
   return { ok: false, why: 'error', cents };
 }
@@ -381,11 +386,41 @@ async function notesTidy(b: any, jwt: string, site: SiteRow, principal: Principa
   } finally { await release(g.hold); }
 }
 
+// ── POST /sales/ai/draft { kind: 'warmer' } (sales item 210) ──────────────────────────
+// A message in Drafts for your OK, said more warmly, for the same box. Only on a press, and through
+// the same gate. It is given the words in the box and "How I write", and reads no record. An answer
+// that says something the words didn't, left a figure out or was cut off is refused: once with what
+// was wrong named and one more try, then the box keeps the person's own words. Nothing is sent or saved.
+async function writeWarmer(b: any, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
+  const typed = cleanNoteText(typeof b?.typed === 'string' ? b.typed : '', WARMER_MAX + 1), { middle } = splitMessage(typed);
+  if (typed.length > WARMER_MAX) return say(422, 'validation', `That message is over ${WARMER_MAX.toLocaleString('en-US')} characters. Make it shorter first.`, cors);
+  if (!middle) return say(422, 'validation', 'Write a line or two first.', cors);
+  const g = await gate(jwt, site, principal, cors);
+  if (g instanceof Response) return g;
+  try {
+    let got: Warmer | null = null, cents = 0, refused = false;
+    for (let go = 0, again = ''; go < 2 && (go === 0 || again); go++) {   // one more try, with what was wrong named
+      const m = warmerMessages(middle, g.writing, again), asked = await askClaude(m.system, m.user, WARMER_TOKENS, go ? 15_000 : 25_000);
+      cents += asked.cents;
+      if (!asked.ok || asked.cut) { refused = !asked.ok && asked.why === 'refusal'; break; }   // a first try that said why stays said
+      got = warmerText(asked.text, typed); again = warmerAgain(got);
+    }
+    const text = got && 'text' in got ? got.text : '';
+    await record(g.payer, 'draft', DRAFT_KINDS.includes(b?.draft) ? `warmer:${b.draft}` : 'warmer', null, cents, !!text, principal, g.hold);
+    if (!text) {
+      const why = got && 'why' in got ? got.why : '', said = got && 'said' in got ? got.said : '';
+      return say(502, refused ? 'ai_refused' : 'ai_failed', `${why === 'new' ? `The warmer version said something your words don’t: “${said}”.` : why === 'lost' ? `The warmer version left out “${said}”.` : 'Couldn’t write it warmer just now.'} Your words are as you left them.`, cors);
+    }
+    return json({ data: { text, from: 'your words', cost_cents: cents, used_today: g.used + 1, day_limit: AI_DAY_LIMIT } }, 200, cors);
+  } finally { await release(g.hold); }   // the place held in the day's count, given back if anything above threw
+}
+
 // ── POST /sales/ai/draft ──────────────────────────────────────────────────────────────
 export async function handleAiDraft(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return say(400, 'bad_json', 'That didn’t come through. Try again.', cors); }
   const kind = b?.kind;
   if (kind === 'notes') return notesTidy(b, jwt, site, principal, cors);   // sales item 250
+  if (kind === 'warmer') return writeWarmer(b, jwt, site, principal, cors);   // sales item 210
   if (kind !== 'enquiry' && kind !== 'support' && kind !== 'record' && kind !== 'proposal') return say(422, 'validation', 'Say what the reply is for.', cors);
   if (kind === 'proposal' && !UUID_RE.test(String(b?.deal || ''))) return say(422, 'validation', 'Say which deal the proposal is for.', cors);
   if (kind !== 'record' && kind !== 'proposal' && !UUID_RE.test(String(b?.id || ''))) return say(422, 'validation', 'Say which message the reply is for.', cors);
