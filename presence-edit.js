@@ -713,8 +713,8 @@ async function logoPalette(mediaId) {
 let BRAND_KIT_FOLLOW = null;   // the brand kit card's colour, kept to the site's (item 457)
 async function mountBrandKitCard() {
   const host = $("designHost"); if (!host || $("brandKitCard")) return;
-  let kit = null;
-  try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (_) { return; } // not owner/dev → no card
+  let kit = null, unread = false;   // builder item 979: a kit that couldn't be read is said, not taken for "none yet"
+  try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (e) { if (e && e.status === 403) return; unread = true; } // not owner/dev → no card
   const T = DESIGN_TOKENS || {};
   const st = {
     // item 197: the site's logo is the one its settings hold (a saved kit can hold an older one)
@@ -872,6 +872,11 @@ async function mountBrandKitCard() {
       applySaved.disabled = false; applySaved.textContent = was;
     });
     card.append(row2, report);
+  }
+  if (unread) {
+    const again = el("button", "dc-actbtn", "Try again"); again.type = "button";
+    again.addEventListener("click", () => remountInPlace("brandKitCard", mountBrandKitCard, true).then(() => { const c = $("brandKitCard"), b = c && [...c.querySelectorAll("button")].pop(); if (b) b.focus({ preventScroll: true }); }));
+    card.append(el("p", "hint", "We couldn’t check for a saved brand kit just now, so “Apply my brand” isn’t shown. Nothing has changed."), again);
   }
   host.appendChild(card);
 }
