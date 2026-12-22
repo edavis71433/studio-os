@@ -472,6 +472,13 @@ function dcPatchTokens(tokens) {
   st.textContent = (vars ? `:root{${vars}}` : "") + dcFontFaces(tokens) + rest;
   return true;
 }
+// Builder item 1023: a look an Undo or a Redo put back shows on the page at once (a page going dark or light waits for the
+// server's drawing, as below), and the brand card takes the kit that came back with it, and its colour off the page.
+function lookPutBack(was, vals) {
+  const dark = (t) => (t && t.scheme) || "";
+  if (dark(was) === dark(vals.theme_tokens)) dcPatchTokens(vals.theme_tokens);
+  if (vals.brand_kit !== undefined) mountBrandKitCard(vals.brand_kit);
+}
 // A pick shows at once and saves behind. The next pick builds on it before it has saved,
 // so two quick picks keep both; a failed save puts the page back if nothing came after.
 let TOKENS_SEQ = 0;
@@ -711,10 +718,10 @@ async function logoPalette(mediaId) {
   return out.map(([r, g, b]) => "#" + hex(r) + hex(g) + hex(b));
 }
 let BRAND_KIT_FOLLOW = null;   // the brand kit card's colour, kept to the site's (item 457)
-async function mountBrandKitCard() {
-  const host = $("designHost"); if (!host || $("brandKitCard")) return;
-  let kit = null, unread = false;   // builder item 979: a kit that couldn't be read is said, not taken for "none yet"
-  try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (e) { if (e && e.status === 403) return; unread = true; } // not owner/dev → no card
+async function mountBrandKitCard(known) {   // known: the kit an Undo or a Redo just saved (null: none), so nothing is read
+  const host = $("designHost"); if (!host || (known === undefined && $("brandKitCard"))) return;
+  let kit = known || null, unread = false;   // builder item 979: a kit that couldn't be read is said, not taken for "none yet"
+  if (known === undefined) try { kit = (await api("GET", "/dev/brand-kit")).data.brand_kit; } catch (e) { if (e && e.status === 403) return; unread = true; } // not owner/dev → no card
   const T = DESIGN_TOKENS || {};
   const st = {
     // item 197: the site's logo is the one its settings hold (a saved kit can hold an older one)
@@ -762,17 +769,21 @@ async function mountBrandKitCard() {
   // one back. The kit takes it with the logo, type and corners as they are, so nothing else moves, and
   // the save is one step Undo takes back (presence-core.js undoPlanOf). The box then shows the colour
   // the buttons have, which the server darkens when white words on it wouldn't be readable.
-  let colourSaved = st.primary, colourSeq = 0;
+  let colourSaved = st.primary, colourSeq = 0, colourOut = 0;
+  // Builder item 1023: whether somebody picked the colour shown (here, with a palette or a look, or in the saved kit).
+  // Until then it is the design's own, and it never becomes the brand without a word
+  const picked = () => !!(colourOut || (DESIGN_TOKENS && DESIGN_TOKENS.accent) || (kit && kit.primary));
   const saveColour = async (h, said) => {
     st.primary = h; colorInput.value = h; hexInput.value = h;
-    if (h === colourSaved) { whisper("topWhisper", ""); return; }
-    const seq = ++colourSeq;
+    if (h === colourSaved && picked()) { whisper("topWhisper", ""); return; }
+    const seq = ++colourSeq; colourOut = seq;
     whisper("topWhisper", "saving");
     try {
       const r = await api("PUT", "/dev/brand-kit", { brand_kit: { logo_media_id: st.logo_media_id, primary: h, ...typeAndCorners() } });
       DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
       kit = (r.data && r.data.brand_kit) || { ...(kit || {}), primary: h };
       if (seq !== colourSeq) return;   // a newer colour is on its way and says its own
+      colourOut = 0;
       whisper("topWhisper", "saved");
       designCardRedraw();   // its first step (BRAND_KIT_FOLLOW) puts the buttons' colour in the boxes
       colourSaved = st.primary;
@@ -780,7 +791,7 @@ async function mountBrandKitCard() {
       scheduleChangesRefresh(); refreshDesignPreview();
     } catch (err) {
       if (seq !== colourSeq) return;
-      st.primary = colourSaved; colorInput.value = colourSaved; hexInput.value = colourSaved;
+      colourOut = 0; st.primary = colourSaved; colorInput.value = colourSaved; hexInput.value = colourSaved;
       whisper("topWhisper", "failed"); toast(nice(err), true);
     }
   };
@@ -798,8 +809,11 @@ async function mountBrandKitCard() {
   // Item 457: once a look, palette or colour is saved, the field shows the colour the site's buttons
   // have now, as the Styles tab does (designCardRedraw calls this after every such save)
   // Builder item 858: and the logo the site has now: after a restore this card kept the one that went
+  // Builder item 1023: and each time the page beside it is drawn (installDesignCanvas): a design's own colour is only
+  // sure then. A colour on its way, or one half typed, stays as the person left it
   BRAND_KIT_FOLLOW = () => {
-    const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent); if (c && c !== st.primary) { st.primary = c; colorInput.value = c; hexInput.value = c; }
+    const c = styleBrandColour(DESIGN_TOKENS, kit && kit.primary, dcSiteColours().accent);
+    if (c && c !== st.primary && !colourOut) { if (hexInput.value === st.primary) { colorInput.value = c; hexInput.value = c; } st.primary = colourSaved = c; }
     if (S.settings && "logo_media_id" in S.settings && (S.settings.logo_media_id || null) !== st.logo_media_id) { st.logo_media_id = S.settings.logo_media_id || null; showLogo(); }
   };
   // Colours from my logo: read the logo's main colours and offer each as the brand colour
@@ -830,10 +844,12 @@ async function mountBrandKitCard() {
   const apply = el("button", null, "Build & apply brand kit"); apply.type = "button";
   apply.style.cssText = "font:inherit;font-size:13px;font-weight:600;margin-top:14px;padding:8px 16px;border-radius:999px;border:2px solid var(--plum,#5b3fa0);background:var(--plum-tint,#faf7ff);color:var(--plum-deep,#3a2470);cursor:pointer";
   apply.addEventListener("click", async () => {
+    // builder item 1023: one press turned a whole site green, though nobody had picked a colour
+    if (!picked() && !(await askYes("Make " + st.primary + " your brand colour? You haven’t picked one yet: this is the colour your design came with.", { ok: "Use " + st.primary }))) return;
     const brand_kit = { logo_media_id: st.logo_media_id, primary: st.primary, ...typeAndCorners() };
     try {
       const r = await api("PUT", "/dev/brand-kit", { brand_kit });
-      DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS;
+      DESIGN_TOKENS = (r.data && r.data.applied_tokens) || DESIGN_TOKENS; kit = (r.data && r.data.brand_kit) || brand_kit;
       colourSaved = st.primary;   // item 560: the box's colour is the saved one now
       if (st.logo_media_id) S.settings = { ...(S.settings || {}), logo_media_id: st.logo_media_id };
       designCardRedraw(true);
@@ -5079,9 +5095,10 @@ const INS_THEMES = [
   ["dark", "Dark", "Light words on a deep background, buttons in your accent colour."],
 ];
 // The site's colours as the canvas draws them (every template names them alike), or quiet
-// stand-ins before the canvas has drawn.
+// stand-ins before the canvas has drawn: the accent is the design's own (builder item 1023: it was one green for every site).
 function dcSiteColours() {
-  const out = { paper: "#f7f7f5", card: "#ffffff", ink: "#1c2430", soft: "#5b6572", accent: "#23635a", accentDark: "", band: "", wash: "#eef1ee" };
+  const own = TEMPLATE_LOOK[(S.site && S.site.template_slug) || ""];
+  const out = { paper: "#f7f7f5", card: "#ffffff", ink: "#1c2430", soft: "#5b6572", accent: (own && own.brand) || "#23635a", accentDark: "", band: "", wash: "#eef1ee" };
   try {
     const d = $("designPreview") && $("designPreview").contentDocument;
     const cs = d && d.documentElement && d.defaultView.getComputedStyle(d.documentElement);
@@ -10601,6 +10618,7 @@ function dcTreeSelect(el2, row) {
       return;
     }
     if (wrap) { wrap.classList.remove("dc-view"); wrap.classList.add("dc-live"); }
+    if (BRAND_KIT_FOLLOW) BRAND_KIT_FOLLOW();   // builder item 1023
     const main = doc.getElementById("main"); if (!main) return;
     if (!BLOCKS_WORK) BLOCKS_WORK = currentBlocks();
     try { dcInjectCanvas(doc, main); } catch (_) { /* chrome is best-effort */ }

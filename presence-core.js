@@ -13,12 +13,12 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=11","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, lookPutBack, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -116,6 +116,7 @@ function remountSectionsCard(...a) { return ddsStub("edit", "remountSectionsCard
 function renderBlockTray(...a) { return ddsStub("edit", "renderBlockTray", a, false); }
 function mountTemplateGallery(...a) { return ddsStub("edit", "mountTemplateGallery", a, false); }
 function ideRelease(...a) { return ddsStub("edit", "ideRelease", a, false); }   // list line 175: the canvas redraw Preview held
+function lookPutBack(...a) { return ddsStub("edit", "lookPutBack", a, false); }   // builder item 1023
 function dcRowWords(...a) { return ddsStub("edit", "dcRowWords", a, false); }   // builder item 442: a card's words on Edit mode's page
 // └ the stand-ins
 // ── the page's own script, as it was ──
@@ -11885,13 +11886,16 @@ function undoCommit(rec, j) {
   if (rec.fromAnswer) {   // item 560: the brand kit's tokens are known once the server has drawn them
     const t = j && j.data && j.data.applied_tokens; if (!t) return;
     rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
+    // builder item 1023: the kit goes back with its colours (it stayed saved as the brand); a server that can't say what it was leaves it be
+    if ("was" in j.data) { rec.before.brand_kit = j.data.was; rec.after.brand_kit = undoClone(j.data.brand_kit); }
   }
-  const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
+  const own = (r) => Object.keys(r.after || {}).filter((k) => k !== "brand_kit");
+  const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = own(rec);
   // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
   // close together undid as one step, since each saves only the menu; a move is a step of its own
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
-      && Object.keys(top.after).length === 1 && keys[0] in top.after && now - top.at < 4000) {
-    top.after = rec.after; top.at = now;
+      && own(top).length === 1 && keys[0] in top.after && now - top.at < 4000) {
+    top.before = { ...rec.before, ...top.before }; top.after = { ...top.after, ...rec.after }; top.at = now;
   } else {
     rec.at = now; DC_UNDO.push(rec); while (DC_UNDO.length > 60) DC_UNDO.shift();
   }
@@ -11951,7 +11955,10 @@ async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(true); }
-  else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
+  else if (rec.route === "/dev/customization") {
+    const was = DESIGN_TOKENS; DESIGN_TOKENS = vals.theme_tokens || {};
+    if (EDIT_CARDS) { lookPutBack(was, vals); remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
+  }
   else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
