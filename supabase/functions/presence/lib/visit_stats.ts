@@ -61,6 +61,7 @@ export function statsFromDb(j: Record<string, unknown> | null | undefined, weeks
       topPages: pages.slice(0, 5).map(({ path, views }) => ({ path, views })),
       pages,
       topSources: top(sources, 5).map(([source, visits]) => ({ source, visits })),
+      sources: top(sources, 50).map(([source, visits]) => ({ source, visits })),
       aiAssistants: top(ai, 5).map(([name, visits]) => ({ name, visits })),
       devices: devices.slice(0, 3).map((d) => ({ device: d.device, share: Math.round((d.n / devTotal) * 100) })),
       countries: list(o.countries).slice(0, 5).map((c) => ({ country: String(c.country || ''), visits: num(c.visits) })),
