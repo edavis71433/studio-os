@@ -46,7 +46,7 @@ const res = async (r) => ({ status: r.status, body: await r.json().catch(() => n
 const ago = (d) => daysFrom(PINNED_NOW, -d);
 const T = (name) => db.tables[name] || [];
 const row = (name, id) => T(name).find((x) => x.id === id);
-const person = (id, over) => ({ id, site_id: SITE, name: '', email: '', phone: '', company: '', notes: '', custom: {}, found_via: '', client_id: null, came_in: '', good_to_know: '', tags: [], deleted_at: null, created_at: ago(10), ...over });
+const person = (id, over) => ({ id, site_id: SITE, name: '', email: '', phone: '', company: '', notes: '', custom: {}, found_via: '', client_id: null, came_in: '', good_to_know: '', job_title: '', phone2: '', address: {}, tags: [], deleted_at: null, created_at: ago(10), ...over });
 
 // ═══ 230: who came in cold ═══
 const warm = { ids: new Set([C]), emails: new Set(['dee@example.net']) };

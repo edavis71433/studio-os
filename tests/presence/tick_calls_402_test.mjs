@@ -113,7 +113,7 @@ console.log(`\nCALLS per idle tick, 9 sites: before ${before ? before.calls : '?
   tickMemoBegin();
   const a = await svc('presence_plan_notices?status=eq.active&select=id&limit=5');
   const b = await svc('presence_plan_notices?status=eq.active&select=id&limit=5');
-  await svc('presence_plan_notices', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ client_id: uuid('2'), kind: 'x', period: 'p', status: 'active' }) });
+  await svc('presence_plan_notices', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: uuid('1'), client_id: uuid('2'), kind: 'capacity', period: 'p', headline: 'h', body: 'b', status: 'active' }) });
   const c = await svc('presence_plan_notices?status=eq.active&select=id&limit=5');
   tickMemoEnd();
   const d = await svc('presence_plan_notices?status=eq.active&select=id&limit=5');

@@ -461,7 +461,8 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
   if (method === 'DELETE' && id) {
     if (!UUID_RE.test(id)) return json({ error: 'bad_request', message: 'Invalid reference.' }, 400, cors);
     const w = await db(`${spec.table}?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: new Date().toISOString(), is_visible: false }),
+      // builder item 885: only a list with a visible mark is hidden too; an update has none, and the database refused every Remove
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ deleted_at: new Date().toISOString(), ...('is_visible' in spec.fields ? { is_visible: false } : {}) }),
     });
     if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t work — nothing was changed.' }, 502, cors);
     if (!w.json?.[0]) return json({ error: 'not_found', message: `We couldn’t find that ${spec.noun}.` }, 404, cors);

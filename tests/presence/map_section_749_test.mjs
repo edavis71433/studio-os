@@ -137,7 +137,7 @@ else {
   };
   const tile = await encodePng(256, 256, new Uint8Array(256 * 256 * 4).fill(230));
   let lookups = 0, tilesDown = false;
-  const fetcher = async (url) => { const u = String(url); if (u.startsWith(CENSUS)) { lookups++; return found(34.18 + parseInt(new URL(u).searchParams.get('address'), 10) / 1e4, -118.31, u); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
+  const fetcher = async (url) => { const u = String(url); if (u.startsWith(CENSUS)) { lookups++; return found(34.18, -118.31, u); } return tilesDown ? new Response('', { status: 503 }) : new Response(tile, { status: 200 }); };
   const loc = { site_id: SITE, address_line1: '123 Olive Ave', city: 'Burbank', region: 'CA', postal_code: '91502', created_at: '2026-01-01T00:00:00Z' };
   db.reset({ presence_locations: [loc], presence_media: [], presence_sales_templates: [], presence_sites: [{ id: SITE, client_id: 'c1', template_slug: 'aurora', template_version: '1.0.0' }] });
   const now = Date.parse('2026-12-13T20:00:00Z');

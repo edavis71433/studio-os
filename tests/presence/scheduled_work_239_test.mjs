@@ -232,7 +232,9 @@ for (const s of db.tables.presence_snapshots) s.created_at = new Date().toISOStr
   ok('lands: a launch’s steps, the preview’s link and saved sections (0229)', landed.length === 12, landed.join(' '));
   logged.length = 0;
   const refused = [];
+  db.refusedOnPurpose = true;
   for (const [t, a] of [['client', 'create'], ['contact', 'connect_pending'], ['deal', 'convert']]) if (!(await say(t, a))) refused.push(t);
+  db.refusedOnPurpose = false;
   ok('refused, and logged: customer, contact and deal lines (no change to a website)', refused.length === 3 && logged.filter((l) => l.includes('change_event_refused')).length === 3);
 }
 
