@@ -52,7 +52,7 @@ const ERASED_WORDS: Array<[string, string, string]> = [
   ['sent_emails', 'email sent to them', 'emails sent to them'], ['held_emails', 'email from them', 'emails from them'],
   ['newsletters', 'newsletter sent to them', 'newsletters sent to them'], ['threads', 'conversation', 'conversations'],
   ['outbox', 'waiting email', 'waiting emails'], ['timeline', 'note or call on their timeline', 'notes and calls on their timeline'],
-  ['deal_notes', 'note on a deal', 'notes on deals'], ['todos', 'to-do', 'to-dos'], ['other_addresses', 'other address', 'other addresses'],
+  ['deal_notes', 'note on a deal', 'notes on deals'], ['time_notes', 'note on time logged', 'notes on time logged'], ['todos', 'to-do', 'to-dos'], ['other_addresses', 'other address', 'other addresses'],
   ['merged', 'older record', 'older records'], ['testimonials', 'testimonial', 'testimonials'], ['google_reviews', 'Google review copy', 'Google review copies'],
   ['ai_summaries', 'AI summary', 'AI summaries'], ['deleted_customers', 'line on the list of deleted customers', 'lines on the list of deleted customers'],
   ['other_records', 'other record of theirs', 'other records of theirs'],
@@ -80,7 +80,7 @@ export interface PersonCopy {
   contact: Record<string, any> | null; merged: Array<Record<string, any>>;
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[];
   sentEmails: any[]; heldEmails: any[]; newsletters: Array<Record<string, any>>; threads: Array<Record<string, any>>; outbox: any[];
-  timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; invoices: any[]; agreements: any[]; signing: any[];
+  timeline: any[]; todos: any[]; deals: any[]; dealNotes: any[]; timeNotes?: any[]; invoices: any[]; agreements: any[]; signing: any[];
   doNotEmail: { reason: string; since: string } | null;
   more: boolean;
 }
@@ -124,6 +124,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
   const history: unknown[][] = [
     ...c.timeline.map((x) => [when(x.occurred_at || x.created_at), s(x.kind), s(x.subject), s(x.body)]),
     ...c.dealNotes.map((x) => [when(x.created_at), `${ACTIVITY(x.detail)} on a deal`, s(x.detail?.subject), s(x.detail?.body ?? x.detail?.note ?? x.detail?.text)]),
+    ...(c.timeNotes || []).map((x) => [day(x.day), 'time logged', `${s(x.minutes)} minutes`, s(x.note)]),   // sales item 199
     ...c.todos.map((x) => [day(x.due_date) || when(x.created_at), 'to-do', s(x.title), s(x.status)]),
   ];
   const records: unknown[][] = [
@@ -175,7 +176,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     bookings: c.bookings.map(strip), reviews: c.reviews.map(strip),
     emails_sent_to_them: c.sentEmails.map(strip), emails_from_them_held: c.heldEmails.map(strip), newsletters: c.newsletters.map(strip),
     conversations: c.threads.map(strip), emails_waiting: c.outbox.map(strip),
-    timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip),
+    timeline: c.timeline.map(strip), to_dos: c.todos.map(strip), deals: c.deals.map(strip), notes_on_deals: c.dealNotes.map(strip), notes_on_time_logged: (c.timeNotes || []).map(strip),
     invoices: c.invoices.map(strip), agreements: c.agreements.map(strip), signing_records: c.signing.map(strip),
     do_not_email: c.doNotEmail,
   };

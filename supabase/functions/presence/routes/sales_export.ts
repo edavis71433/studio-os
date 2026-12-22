@@ -238,7 +238,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
   const labels = await labelsP;
   const [contacts, deals, proposals, contracts, invoices, enquiries, support, dealTasks, tasks, projects, links, estimates, recurring, personLogs, dealNotes, projectMsgs, supportMsgs, costs, times] = reads.map((r) => (r ? r.rows : null));
   // which reads reached the bound, by the file each one fills (said so in READ-ME.txt)
-  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv'];
+  const CUT_FILE = ['contacts.csv', 'deals.csv', 'proposals.csv', 'agreements.csv', 'invoices-and-payments.csv', 'enquiries.csv', 'support-requests.csv', 'tasks.csv', 'tasks.csv', 'tasks.csv', 'customers.csv', 'estimates.csv', 'recurring-invoices.csv', 'history.csv', 'history.csv', 'messages.csv', 'messages.csv', 'costs.csv', 'time.csv'];
   // sales item 233: every moment is filed on the studio's own day
   const zone = await studioZone(id);
   const day = studioDayOf(zone);
@@ -293,6 +293,9 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     // sales item 233: the number, how it was paid, what was refunded and any late fee
     { name: 'invoices-and-payments.csv', header: INVOICE_EXPORT_HEADER, rows: invoices && invoiceExportRows(invoices, dealTitle, day) },
     { name: 'costs.csv', header: COST_EXPORT_HEADER, rows: costs && costExportRows(costs, invoices, dealTitle, day) },   // sales item 233
+    // sales item 199: time logged on each customer
+    { name: 'time.csv', header: ['Customer', 'Day', 'Minutes', 'Note', 'Logged on'],
+      rows: times && clients && times.map((t) => [clientName(t.customer_client_id), s(t.day).slice(0, 10), t.minutes, t.note, day(t.created_at)]) },
     { name: 'enquiries.csv', header: ['Name', 'Email', 'Phone', 'Message', 'Page', 'Status', 'Spam', 'Received'],
       rows: enquiries && enquiries.map((e) => [e.name, e.email, e.phone, e.message, e.source_page, e.status, e.spam ? 'yes' : '', day(e.created_at)]) },
     { name: 'support-requests.csv', header: ['Subject', 'From', 'Status', 'Priority', 'Opened', 'Resolved', 'First message'],
@@ -314,7 +317,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     '',
     'Each file opens in Excel, Numbers or Google Sheets. Amounts are in dollars.',
     'history.csv holds every call, email, meeting and note you logged. messages.csv holds your conversations with customers.',
-    'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on.',
+    'invoices-and-payments.csv gives each invoice its number, how it was paid, what was refunded and any late fee. costs.csv holds what you paid out for customers, and the invoice each one went on. time.csv holds the time you logged on each customer.',
     `Dates are your studio's own day (${zone || 'America/Los_Angeles'}).`,
     ...(missing.length ? ['', `These couldn't be read just now, so they aren't included: ${missing.join(', ')}. Download again in a minute to get them.`] : []),
     // F6: a table past the bound says where it stops, never a file that just ends
