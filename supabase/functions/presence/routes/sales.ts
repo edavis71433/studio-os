@@ -161,11 +161,12 @@ export async function verifySalesToken(token: string, secret: string, nowSec: nu
 }
 /** The ONE client link for a deal: sign.html with a deal-bound `flow` token.
  *  Every send (proposal, agreement, or both at once) and every reminder mints
- *  this same URL, so the client only ever holds one link. 30 days, like the
- *  per-document links before it. Null when no signing secret is configured.
+ *  this same URL, so the client only ever holds one link. Null when no signing secret is configured.
+ *  It lasts 32 days: a proposal is good to the end of the studio's 30th day (markProposalSent), up to 25
+ *  hours past the minute it was sent, and at 30 days to the minute its link died first (sales item 422).
  *  Sales item 320: a link made for a proposal also names it (`p`), so it opens the proposal it was
  *  sent for even when the deal already has an older accepted one (lib/sales_lifecycle.ts linkedProposal). */
-const FLOW_TTL_SEC = 30 * 86400;
+const FLOW_TTL_SEC = 32 * 86400;
 export async function flowLink(siteId: string, dealId: string, proposalId?: string | null): Promise<string | null> {
   const secret = linkSecret();
   if (!secret || !UUID_RE.test(dealId || '')) return null;
@@ -3197,16 +3198,23 @@ async function raiseDealReady(siteId: string, dealId: string, event: 'accepted' 
   return false;
 }
 
+/** The studio's own date a proposal or an estimate is good until, for the client's page: the end of a day in Burbank is
+ *  already the next one in New York (sales item 422). Null when it has no end, or the studio's zone can't be read. */
+export async function lastDay(siteId: string, at: unknown): Promise<string | null> {
+  if (!at) return null;
+  try { return (await import('../lib/day_in.ts')).dayIn(String(at), await studioZone(siteId)) || null; } catch { return null; }
+}
+
 /** draft → sent for a proposal: the status flip (guarded in the WHERE), the
- *  30-day expiry, the deal event and the stage move. Null when the row had
+ *  30-day expiry (to the end of the studio's 30th day, as an estimate's: sales item 422), the deal event and the stage move. Null when the row had
  *  already left draft (a send landed first). Shared by the per-document send
  *  and the one-link send below — ONE transition, two doors. */
 async function markProposalSent(site: SiteRow, principal: Principal, p: any): Promise<any | null> {
-  // The 30-day expiry is written with the status flip, in one write. The signing link already carries a
-  // 30-day token; this makes the expiry explicit and blocks a late acceptance after the window closes.
+  // The expiry is written with the status flip, in one write. The signing link lasts longer (FLOW_TTL_SEC), so it
+  // is this that blocks a late acceptance once the last day is over.
   // Sales item 355 (22 #3b, 04 #14d, L15 #19b): it was a second write started and never waited for, so
   // if it was lost the proposal never expired
-  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: new Date(Date.now() + 30 * 86400000).toISOString() }) });
+  const up = await svc(`presence_proposals?id=eq.${p.id}&site_id=eq.${site.id}&status=eq.draft&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'sent', sent_at: nowIso(), expires_at: (await import('../lib/estimates.ts')).estimateExpiresAt(Date.now(), await studioZone(site.id).catch(() => '')) }) });
   if (!up.ok || !rows(up)[0]) return null;
   await dealEvent(site.id, p.deal_id, 'proposal_sent', principal, { detail: { proposal_id: p.id } });
   // move the deal to 'proposal' if it's earlier (guarded; records the stage change)
@@ -4166,12 +4174,12 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     } catch { /* optional — the page says "nothing to pay right now" */ }
     await Promise.all(opens);
     const expired = !!(proposal?.expires_at && String(proposal.expires_at) < nowIso());
-    const [signer, pc, pdfUrl] = await Promise.all([pageSigner(tok.site_id, contractOut), pageContact(tok.site_id, tok.id), signedPdfUrl(tok.site_id, contractOut)]);
+    const [signer, pc, pdfUrl, expires_on] = await Promise.all([pageSigner(tok.site_id, contractOut), pageContact(tok.site_id, tok.id), signedPdfUrl(tok.site_id, contractOut), lastDay(tok.site_id, proposal?.expires_at)]);
     // sales item 106: how they'll pay, part by part, when the proposal is paid in parts
     const schedule = proposal ? scheduleView(splitLineItems(proposal.line_items).meta.schedule ?? null, proposalTotals(proposal.line_items).total_cents) : null;
     if (proposal?.page) proposal.page = await pageForView(tok.site_id, proposal.page);   // sales item 178: the page, with its cover photo's link
     if (proposal?.status === 'withdrawn') proposal.studio_email = await ownerReplyTo(tok.site_id);   // sales item 320: whom to ask about the one this link was for (as 294)
-    return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, schedule } : null, proposal_pending, extra, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
+    return json({ data: { kind: 'flow', brand, deal: { id: deal.id }, proposal: proposal ? { ...proposal, expired, expires_on, schedule } : null, proposal_pending, extra, contract: contractOut && pdfUrl ? { ...contractOut, pdf_url: pdfUrl } : contractOut, contract_pending, contract_withdrawn, deposit, studio_signer: signer, ask: pc.ask, client: pc.client } }, 200, cors);
   }
   if (tok.t === 'proposal') {
     // first_viewed_at/expires_at land with migration 0107 — try the full select, fall
@@ -4187,10 +4195,10 @@ export async function handleSalesPublicView(req: Request, token: string, cors: R
     if (!p.first_viewed_at && !looking) await firstOpen('presence_proposals', tok.id, tok.site_id, propDeal, 'proposal');
     const expired = !!(p.expires_at && String(p.expires_at) < nowIso());
     const schedule = scheduleView(splitLineItems(p.line_items).meta.schedule ?? null, proposalTotals(p.line_items).total_cents);   // sales item 106
-    const pc = await pageContact(tok.site_id, propDeal);
+    const [pc, expires_on] = await Promise.all([pageContact(tok.site_id, propDeal), lastDay(tok.site_id, p.expires_at)]);
     if (p.page) p.page = await pageForView(tok.site_id, p.page);   // sales item 178: the page, with its cover photo's link
     const studioEmail = p.status === 'withdrawn' ? await ownerReplyTo(tok.site_id) : '';   // sales item 294: whom to ask about a closed one
-    return json({ data: { kind: 'proposal', brand, expired, ...p, schedule, ask: pc.ask, client: pc.client, ...(studioEmail ? { studio_email: studioEmail } : {}) } }, 200, cors);
+    return json({ data: { kind: 'proposal', brand, expired, expires_on, ...p, schedule, ask: pc.ask, client: pc.client, ...(studioEmail ? { studio_email: studioEmail } : {}) } }, 200, cors);
   }
   // sales item 88: the countersignature (0176) — tolerant read before it
   let cq = await svc(`presence_contracts?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,deal_id,title,body,content_hash,status,signed_at,signer_name,signer_email,countersigned_name,countersigned_title,countersigned_at&limit=1`);

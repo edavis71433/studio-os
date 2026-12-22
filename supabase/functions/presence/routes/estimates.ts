@@ -27,7 +27,7 @@ import { normalizeLineItems, normalizeProposalMeta, splitLineItems, packLineItem
 import { linesFromProposal } from '../lib/invoice_billing.ts';   // sales item 81
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { canDecideEstimate, canReviseEstimate, isEstimateDecision, estimateExpired, estimateExpiresAt, ESTIMATE_DEFAULT_TITLE, ESTIMATE_TTL_DAYS } from '../lib/estimates.ts';
-import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState } from './sales.ts';
+import { linkSecret, signSalesToken, verifySalesToken, dealEvent, loadDeal, firstOpen, keepEvidence, supersededByNewer, dealGoneState, lastDay } from './sales.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -137,7 +137,7 @@ export async function estimatePublicView(tok: { id: string; site_id: string }, b
   if (!e.first_viewed_at && !looking) await firstOpen('presence_estimates', e.id, tok.site_id, e.deal_id, 'estimate');   // "They opened your estimate"; sales item 293: never the studio's own look
   // sales item 183: its version, whether a newer one replaced it, and the name typed on a yes
   const out = { id: e.id, title: e.title, line_items: e.line_items, subtotal_cents: e.subtotal_cents, currency: e.currency, terms: e.terms, status: e.status, expires_at: e.expires_at, decided_at: e.decided_at, decided_note: e.decided_note, version: e.version || 1, decided_name: e.decided_name || '', superseded: !!splitLineItems(e.line_items).meta.superseded_by, number: Number(e.number) > 0 ? Number(e.number) : null };   // sales item 296: the client's page says it too
-  return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), ...out } }, 200, cors);
+  return json({ data: { kind: 'estimate', brand, expired: estimateExpired(e, nowIso()), expires_on: await lastDay(tok.site_id, e.expires_at), ...out } }, 200, cors);
 }
 
 // ═══ APPROVE / NOT NOW (public, token) ═══

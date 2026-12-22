@@ -334,7 +334,7 @@ const page = (deal, costs) => new Function('DEAL', 'COSTS', pageSrc + '\nreturn 
   globalThis.fetch = real;
   const row = db.tables.presence_proposals[0];
   const days = (Date.parse(row.expires_at || '') - Date.now()) / 86400000;
-  ok('355: a sent proposal’s 30-day end date is written with the send, so it can’t be lost (was a second write nobody waited for)', r.status === 200 && row.status === 'sent' && days > 29.9 && days < 30.1, JSON.stringify({ status: r.status, expires_at: row.expires_at }));
+  ok('355: a sent proposal’s 30-day end date is written with the send, so it can’t be lost (was a second write nobody waited for)', r.status === 200 && row.status === 'sent' && days >= 30 && days < 31.1, JSON.stringify({ status: r.status, expires_at: row.expires_at }));
   ok('355 (23 #4b): the daily Stripe check writes paid_ref as text, never null into a NOT NULL column', /paid_ref: String\(pay\.id \|\| ''\) \}\)/.test(read('supabase/functions/presence/commerce/stripe_check.ts')) && !/paid_ref: String\(pay\.id \|\| ''\) \|\| null/.test(read('supabase/functions/presence/commerce/stripe_check.ts')));
 }
 

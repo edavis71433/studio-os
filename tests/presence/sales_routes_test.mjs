@@ -389,7 +389,7 @@ const leaks = (text) => COBALT.filter((s) => String(text).includes(s));
   const pSend = await res(await S.handleSalesProposalSend(req('POST', `/sales/proposals/${PROP_A}/send`, {}), siteA, studioA, PROP_A, cors));
   const pTok = await flowOf(pSend.body?.url);
   ok('sending the proposal hands back <SITE_URL>/sign.html with a flow link for the DEAL (not the proposal) in this studio', pSend.status === 200 && pSend.body.url.startsWith('https://app.example.com/sign.html?t=') && pTok?.t === 'flow' && pTok.id === DEAL_A && pTok.site_id === SITE_A, pSend.text.slice(0, 200));
-  ok('…good for 30 days', pTok && Math.abs(pTok.exp - (nowSec() + 30 * 86400)) < 120, JSON.stringify(pTok));
+  ok('…good past the end of the proposal’s 30th day (sales item 422)', pTok && Math.abs(pTok.exp - (nowSec() + 32 * 86400)) < 120, JSON.stringify(pTok));
   const pMail = mailTo('riley@example.org');
   ok('…and the email to the client carries that same link', pMail.length === 1 && pMail[0].body.html.includes(pSend.body.url), pMail.map((m) => m.body.subject).join(' | '));
   const cSend = await res(await S.handleSalesContractSend(req('POST', `/sales/contracts/${CON_A}/send`, {}), siteA, studioA, CON_A, cors));
