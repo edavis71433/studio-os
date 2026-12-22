@@ -9,8 +9,9 @@ const list = (r: { ok?: boolean; json?: unknown } | null): any[] | null => (r &&
  *  work together all ask here, so they can't disagree. A deal is theirs when it was made into them (Start building), or, not
  *  made into anyone yet, when its person is linked to them and has the email they sign in with. A customer can have several
  *  people, and one signs in: another person's own work waits for Start building to say whose it is (it showed, could be paid
- *  and could be cancelled in the wrong portal). A customer nobody has invited yet has no sign-in at all: until they do, the
- *  one person linked to them is them, and with two or more it waits as above. Never an email or a phone alone: those can be shared. The person and the deal
+ *  and could be cancelled in the wrong portal). A customer nobody has invited yet has no sign-in of their own (a Co-owner or
+ *  Staff seat on their site may still sign in, and sees what the owner would): until they do, the one person linked to them is
+ *  them, and with two or more it waits as above. Never an email or a phone alone: those can be shared. The person and the deal
  *  must be the same business's, and neither removed. Newest change first, `select` beside the columns the rule reads. Null
  *  when it couldn't be read, so "none" is never a failed read. */
 export async function dealsOfCustomer(clientId: string, o: { siteId?: string; select?: string; filter?: string } = {}): Promise<any[] | null> {
