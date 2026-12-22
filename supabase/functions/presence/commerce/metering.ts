@@ -12,8 +12,14 @@ import type { ModelFn } from '../writer/model.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { PlanKey } from './catalog.ts';
 import { PLANS, planByKey, isPlanKey } from './catalog.ts';
-import { classifyAgent, generativeAllowance, overCapacity, approachingCapacity, periodOf, hardCeilingUsd } from './capacity.ts';
+import { classifyAgent, generativeAllowance, overCapacity, approachingCapacity, hardCeilingUsd } from './capacity.ts';
+import { monthIn, STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
 import { estimateUsageCostUsd } from './pricing.ts';
+
+/** The month a call to the AI is counted in. Builder item 1013: by world time it turned at 4 PM Pacific on the last day, so
+ *  what was made that evening stood in the next month's Usage and the limit began again. Now it turns at midnight on the
+ *  studio's default clock, which is the clock Usage reads by. A studio in another zone is off by the hours between them. */
+const aiMonth = (now: Date): string => monthIn(now.toISOString(), STUDIO_DEFAULT_TZ);
 
 export interface MeterCtx { siteId: string | null; clientId: string; agent: string; }
 
@@ -36,7 +42,7 @@ export async function checkAiCeiling(clientId: string, now: Date = new Date()): 
     if (ceiling == null) return { allowed: true, plan };                       // pooled-by-contract plans have no ceiling
     const mult = Number(Deno.env.get('AI_CEILING_MULT')) || 1;
     ceiling = ceiling * (mult > 0 ? mult : 1);
-    const row = (await svc(`presence_ai_usage?client_id=eq.${encodeURIComponent(clientId)}&period=eq.${periodOf(now)}&select=input_tokens,output_tokens,images&limit=1`)).json?.[0] || {};
+    const row = (await svc(`presence_ai_usage?client_id=eq.${encodeURIComponent(clientId)}&period=eq.${aiMonth(now)}&select=input_tokens,output_tokens,images&limit=1`)).json?.[0] || {};
     const spent = estimateUsageCostUsd([{ input_tokens: row.input_tokens, output_tokens: row.output_tokens, images: row.images }]).total_usd;
     if (spent >= ceiling) { console.warn(`[ai-ceiling] BLOCK client=${clientId} plan=${plan} spent=$${spent} ceiling=$${ceiling}`); return { allowed: false, reason: 'ai_cost_ceiling', ceiling_usd: ceiling, spent_usd: spent, plan }; }
     return { allowed: true, ceiling_usd: ceiling, spent_usd: spent, plan };
@@ -59,7 +65,7 @@ export async function recordUsage(ctx: MeterCtx, model: string | null, inTok: nu
     await svc('rpc/presence_ai_meter', {
       method: 'POST',
       body: JSON.stringify({
-        p_client_id: ctx.clientId, p_site_id: ctx.siteId, p_period: periodOf(now),
+        p_client_id: ctx.clientId, p_site_id: ctx.siteId, p_period: aiMonth(now),
         p_agent: ctx.agent, p_kind: kind, p_model: model,
         p_input_tokens: inTok, p_output_tokens: outTok, p_images: 0,
       }),
@@ -75,7 +81,7 @@ export async function recordImageUsage(ctx: MeterCtx, model: string | null, imag
   if (!images || images < 1) return;
   try {
     await svc('rpc/presence_ai_meter', { method: 'POST',
-      body: JSON.stringify({ p_client_id: ctx.clientId, p_site_id: ctx.siteId, p_period: periodOf(now), p_agent: ctx.agent, p_kind: 'generative', p_model: model, p_input_tokens: 0, p_output_tokens: 0, p_images: Math.trunc(images) }) });
+      body: JSON.stringify({ p_client_id: ctx.clientId, p_site_id: ctx.siteId, p_period: aiMonth(now), p_agent: ctx.agent, p_kind: 'generative', p_model: model, p_input_tokens: 0, p_output_tokens: 0, p_images: Math.trunc(images) }) });
   } catch (e) {
     console.error(`[metering] failed to record image usage for ${ctx.clientId}: ${String(e)} (non-fatal)`);
   }
@@ -96,7 +102,7 @@ export function meterModel(fn: ModelFn | null, ctx: MeterCtx): ModelFn | null {
 
 // Current-period usage for a client. Returns zeros if no row yet.
 export async function usageThisPeriod(clientId: string, now: Date = new Date()): Promise<{ generative: number; assistive: number }> {
-  const r = await svc(`presence_ai_usage?client_id=eq.${encodeURIComponent(clientId)}&period=eq.${periodOf(now)}&select=generative_ops,assistive_ops&limit=1`);
+  const r = await svc(`presence_ai_usage?client_id=eq.${encodeURIComponent(clientId)}&period=eq.${aiMonth(now)}&select=generative_ops,assistive_ops&limit=1`);
   const row = r.ok && Array.isArray(r.json) && r.json.length ? r.json[0] : null;
   return { generative: row?.generative_ops || 0, assistive: row?.assistive_ops || 0 };
 }
@@ -132,7 +138,7 @@ export async function raiseCapacityNoticeIfNeeded(site: SiteRow, plan: PlanKey, 
     // over capacity. raiseNotice's ignore-duplicates insert can't express that.
     await svc('presence_plan_notices?on_conflict=client_id,kind,period', {
       method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ site_id: site.id, client_id: site.client_id, kind: 'capacity', period: periodOf(now), headline, body, status: 'active' }),
+      body: JSON.stringify({ site_id: site.id, client_id: site.client_id, kind: 'capacity', period: aiMonth(now), headline, body, status: 'active' }),
     });
     return true;
   } catch (e) {

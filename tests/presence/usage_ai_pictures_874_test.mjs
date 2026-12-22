@@ -23,7 +23,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 const quiet = async (fn) => { const e = console.error, w = console.warn; console.error = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; } };
 const P = '../../supabase/functions/presence';
 const { foldCosts, handleUsage } = await import(`${P}/agency/usage.ts`);
-const { checkAiCeiling } = await import(`${P}/commerce/metering.ts`);
+const { checkAiCeiling, recordImageUsage, recordUsage } = await import(`${P}/commerce/metering.ts`);
 const { IMAGE_PRICE_PER_IMAGE, MODEL_PRICES } = await import(`${P}/commerce/pricing.ts`);
 const { SMALL_MODEL } = await import('../../supabase/functions/_shared/ai_model.ts');
 const round = (n) => Math.round(n * 1000) / 1000;
@@ -159,6 +159,25 @@ for (const how of ['500', 'throw']) {
   db.tables.presence_deals = []; db.tables.presence_recurring_invoices = [];
   const none = await ask();
   ok('no deals at all: no retainer, and nothing is said to be missing', none.data[PIC].cost.retainer === null && none.data[PIC].cost.retainer_why === null, JSON.stringify(none.data[PIC].cost));
+}
+
+// ═══ builder item 1013: the month the AI is counted in turns at the studio's midnight, not at 4 PM ═══
+{
+  const was = globalThis.fetch, seen = [];
+  globalThis.fetch = async (url, init = {}) => { seen.push(init.body ? JSON.parse(String(init.body)).p_period : new URL(String(url)).searchParams.get('period')?.slice(3)); return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }); };
+  const at = async (iso) => {
+    seen.length = 0; const now = new Date(iso), who = { siteId: 's1', clientId: 'c1', agent: 'visual' };
+    await recordImageUsage(who, 'm', 3, now); await recordUsage(who, 'm', 10, 10, now); await checkAiCeiling('c1', now);
+    return [...new Set(seen.filter(Boolean))].join();
+  };
+  const evening = await at('2027-01-01T01:25:00Z'), after = await at('2027-01-01T08:05:00Z'), summer = await at('2026-07-01T06:30:00Z');
+  globalThis.fetch = was;
+  ok('1013: pictures and words made on Dec 31 at 5:25 PM are December’s, and so is the limit (was: January’s)', evening === '2026-12', evening);
+  ok('1013: …and the new month starts at midnight, in summer as in winter', after === '2027-01' && summer === '2026-06', JSON.stringify([after, summer]));
+  // the page: "Last month" is the one before the month the server calls this one
+  const { liftFrom } = await import('./page_fns.mjs');
+  const last = (thisMonth) => liftFrom('usage.html', ['monthOf'], { scope: { NOW_MONTH: thisMonth } }).monthOf('last');
+  ok('1013: “Last month” in Usage is the month before the studio’s own (was: the one still running, after 4 PM on its last day)', last('2026-12') === '2026-11' && last('2027-01') === '2026-12', JSON.stringify([last('2026-12'), last('2027-01')]));
 }
 
 const failed = results.filter((r) => !r.p);
