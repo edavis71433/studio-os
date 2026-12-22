@@ -106,6 +106,10 @@ const size = (map) => [...map.values()].reduce((a, b) => a + b, 0);
 const everyday = staticClosure(ENTRY, presence('lib/gates.ts'), ...EVERYDAY.map(presence));
 ok('the walk reads the function (guard against an empty walk)', everyday.size > 200 && closure.has(ENTRY.href) && EVERYDAY.every((m) => exists(presence(m).href)) && size(everyday) > 2_000_000, `${everyday.size} files`);
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
+// item 761: no route file loads at the start, however small. The figure alone let three through (routes/identity.ts,
+// routes/usable.ts and routes/knowledge.ts are 7 to 19 kB each, and it has 21 kB to spare), and one more is how it grew before
+const routeFiles = (files) => [...files.keys()].map(rel).filter((m) => /(?:^|\/)routes(?:\/|\.ts$)/.test(m));
+ok('no route file loads at the start: each is asked for with lazyRoutes', routeFiles(closure).length === 0, `loaded at every wake: ${routeFiles(closure).join(', ')}`);
 // builder item 852 (Dec 21): the store of a site's own fonts too; a site that has some needs it, or someone managing them
 for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts']) {
   const href = new URL(`presence/${m}`, FN).href;
@@ -145,6 +149,57 @@ ok('each chore loads when its turn comes', steps.every((s) => s.file || light.in
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
 call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_180_000);
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
+
+// ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
+// industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at
+// the start, whoever read that list found it full. Now any file asked for late can be a fresh server's first, so one that
+// reaches such a list must reach the file that fills it too; routes/marketplace.ts didn't, and answered wrongly until
+// some other call had loaded it (fresh_server_761_test.mjs asks it). A new pair needs no entry here, it is found by
+// reading: at the left margin, so as the file loads, a change to a list from another file, or a call to another file's
+// function that changes something its own file keeps.
+const CHANGE = String.raw`(?:\.(?:set|add|push|unshift|splice|delete|clear)\(|(?:\.\w+|\[[^\]]+\])? ?(?:=(?![=>])|\+=|\?\?=|\|\|=)|\+\+)`;
+/** Every [the file that fills, the file that keeps, the list], from what each of `files` does as it loads. */
+function filledAtLoad(files, read) {
+  const found = new Map();
+  for (const u of files) {
+    const src = read(u) || '', from = new Map();   // the names this file has from others: [the name there, the file]
+    for (const m of src.matchAll(/^\s*import\s+\{([^}]*)\}\s*from\s+['"](\.[^'"]+)['"]/gm)) for (const n of m[1].split(',')) { const [name, as] = n.trim().split(/\s+as\s+/); if (name && !/^type\s/.test(name)) from.set(as || name, [name, new URL(m[2], u)]); }
+    const fills = (home, list) => found.set(`${u.href} ${home.href} ${list}`, [u.href, home.href, list]);
+    for (const m of src.matchAll(new RegExp(`^(\\w+)${CHANGE}`, 'gm'))) if (from.has(m[1])) fills(from.get(m[1])[1], from.get(m[1])[0]);
+    for (const m of src.matchAll(/^(?:(?:export )?(?:const|let|var) [^=\n]+= ?)?(\w+)\(/gm)) {
+      const [fn, home] = from.get(m[1]) || []; if (!fn) continue;
+      const there = read(home) || '', at = there.search(new RegExp(`^(?:export )?(?:async )?(?:function|const) ${fn}\\b`, 'm')); if (at < 0) continue;
+      const body = there.slice(at).split(/\n(?=[^\s)}])/, 1)[0];   // to the next line at the margin
+      for (const k of there.matchAll(/^(?:export )?(?:const|let|var) (\w+)/gm)) if (k[1] !== fn && new RegExp(`(?<![\\w.])${k[1]}${CHANGE}`).test(body)) fills(home, k[1]);
+    }
+  }
+  return [...found.values()];
+}
+const made = {
+  'list.ts': 'const LIST = new Map();\nexport const NAMES = [];\nexport function put(x: X): void { if (LIST.has(x.key)) return; LIST.set(x.key, x); }\nexport function plain(\n  x,\n) {\n  const out = [];\n  out.push(x, LIST.size);\n  return out;\n}\n',
+  'alone.ts': "import { put } from './list.ts';\nput({ key: 'one' });\n",
+  'const.ts': "import { put as add } from './list.ts';\nexport const two = add({ key: 'two' });\n",
+  'straight.ts': "import { NAMES } from './list.ts';\nNAMES.push('three');\n",
+  'not.ts': "import { NAMES, plain, put } from './list.ts';\nexport const four = plain(4);\nexport function later() {\n  put({ key: 'later' });\n  NAMES.push('later');\n}\n",
+};
+const seen = filledAtLoad(Object.keys(made).map((f) => new URL(`file:///a/${f}`)), (u) => made[u.pathname.slice(3)]).map(([a, b, list]) => `${a.slice(10)} fills ${list} of ${b.slice(10)}`);
+ok('a file that fills another\'s list as it loads is seen in each of the three ways, and one that only might later isn\'t', seen.join('; ') === 'alone.ts fills LIST of list.ts; const.ts fills LIST of list.ts; straight.ts fills NAMES of list.ts', seen.join('; '));
+
+const everyFile = [], loadedBy = new Map(), askedLate = new Set();   // who loads whom by itself, each file read once
+(function gather(dir) { for (const e of Deno.readDirSync(dir)) { if (e.isDirectory) gather(new URL(`${e.name}/`, dir)); else if (e.name.endsWith('.ts')) everyFile.push(new URL(e.name, dir)); } })(FN);
+const source = new Map(everyFile.map((u) => [u.href, text(u) || '']));
+for (const u of everyFile) {
+  const src = source.get(u.href), loads = [...[...src.matchAll(STATIC)].filter((m) => !m[1]).map((m) => m[3]), ...[...src.matchAll(BARE)].map((m) => m[1])];
+  for (const to of loads) { const h = new URL(to, u).href; loadedBy.set(h, [...(loadedBy.get(h) || []), u.href]); }
+  for (const m of src.matchAll(/import\(\s*['"](\.[^'"]+)['"]\s*\)/g)) { const h = new URL(m[1], u).href; if (source.has(h)) askedLate.add(h); }
+}
+/** Every file that has `href` loaded once it is: its importers, theirs, and so on. */
+const loaders = (href) => { const all = new Set([href]), stack = [href]; while (stack.length) for (const by of loadedBy.get(stack.pop()) || []) if (!all.has(by)) { all.add(by); stack.push(by); } return all; };
+const filled = filledAtLoad(everyFile, (u) => source.get(u.href)), name = (h) => h.slice(FN.href.length).replace(/^presence\//, '');
+console.log(`lists another file fills as it loads: ${filled.map(([a, b, list]) => `${name(a)} fills ${list} of ${name(b)}`).join('; ')}`);
+ok('the one there is today is found (guard against finding none)', everyFile.length > 600 && filled.some(([a, b]) => name(a) === 'industry/compose.ts' && name(b) === 'industry/registry.ts'), `${everyFile.length} files`);
+const unfilled = filled.flatMap(([filler, home, list]) => { const full = loaders(filler), reads = loaders(home); return closure.has(filler) ? [] : [...askedLate].filter((h) => reads.has(h) && !full.has(h)).map((h) => `${name(h)} reaches ${list} and never loads ${name(filler)}`); });
+ok('every file asked for late that reaches such a list loads the file that fills it', askedLate.size > 200 && unfilled.length === 0, unfilled.join('; ') || `${askedLate.size} files`);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n════ COLD START SIZE, ITEM 505: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
