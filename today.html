@@ -893,7 +893,7 @@ function render(moments, features, feed, ctx, dash, appts, deals, summary, rcv, 
   // ── the Needs-you action feed: one card, one row per item (icon · headline +
   //    meta · one CTA). Rows keep the .moment.todo identity — the attention
   //    math (cards === bell badge) is pinned on that class. ──
-  const NICON = { lead_followup:si('mail'), message:si('message'), support:si('message'), invoice_paid:si('heart'), invoice_void_paid:si('alert') };   // 0119: money on a WITHDRAWN invoice is not the green tick
+  const NICON = { lead_followup:si('mail'), message:si('message'), support:si('message'), invoice_paid:si('heart'), invoice_void_paid:si('alert'), update_held:si('mail'), reminder_email_failed:si('mail') };   // 0119: money on a WITHDRAWN invoice is not the green tick
   let feedRows = '', updateRows = '';
   // builder item 459: a report ("Published 3 changes") sits under Updates, not Needs you, and isn't
   // counted as something waiting on anyone; one quiet row each, with Got it

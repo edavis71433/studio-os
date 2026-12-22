@@ -49,7 +49,7 @@ const { handlePreviewSettings } = await import(`${P}/routes/preview_env.ts`);
 const { handlePutTemplate } = await import(`${P}/routes/site.ts`);
 const { handleDevCustomizationPut, handleBrandKitPut } = await import(`${P}/routes/dev.ts`);
 const { handleLaunchDecide } = await import(`${P}/routes/launches.ts`);
-const { handleBroadcastListDelete } = await import(`${P}/routes/broadcasts.ts`);
+const { handleBroadcastListDelete, handleBroadcastDelete } = await import(`${P}/routes/broadcasts.ts`);
 const { handleSalesStages } = await import(`${P}/routes/sales.ts`);
 const { handleCalendarLink } = await import(`${P}/routes/calendar.ts`);
 const { handleEmailLogAddress } = await import(`${P}/routes/email_log.ts`);
@@ -148,7 +148,7 @@ const DECIDED = {
     'DELETE /media/:id', 'DELETE /projects/:id/deliverables/:id2', 'DELETE /publishes/checkpoints/:id',
     'DELETE /redirects/:id', 'DELETE /sales/contacts/:id', 'DELETE /sales/contracts/:id', 'DELETE /sales/deals/:id',
     'DELETE /sales/proposals/:id', 'DELETE /sales/templates/:id', 'POST /comments/:id/delete',
-    'POST /sales/deals/:id/retainer/cancel', 'POST /sales/invoices/:id/void', 'DELETE /broadcasts/lists/:id',
+    'POST /sales/deals/:id/retainer/cancel', 'POST /sales/invoices/:id/void', 'DELETE /broadcasts/lists/:id', 'DELETE /broadcasts/:id',   // sales item 375: a saved update nobody was sent
     'POST /client/retainers/:id/cancel',   // sales item 117: a client stopping their own retainer is the owner's call
     'DELETE /sales/estimates/:id', 'POST /sales/recurring/:id/stop',   // sales review item 47
     'POST /sales/contracts/:id/withdraw',   // sales item 181: taking back a sent agreement, like voiding an invoice
@@ -181,6 +181,7 @@ const DECIDED = {
     'POST /site/coming-soon',   // builder list item 158: a Coming soon page before the first publish, a setting like taking the site offline
     'PUT /sales/contacts/fields', 'PUT /sales/stages', 'POST /calendar/link', 'DELETE /calendar/link',
     'POST /email/log-address', 'DELETE /email/log-address',
+    'PUT /sales/time/report',   // sales item 199: the tick is a report setting
     'PUT /report/monthly', 'POST /report/monthly/preview',   // builder list item 58
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the welcome email to each new person on the list
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
@@ -216,7 +217,7 @@ const DECIDED = {
     'PATCH /projects/:id/deliverables/:id2', 'PATCH /projects/:id/milestones/:id2', 'PATCH /projects/:id/tasks/:id2',
     'PATCH /sales/contacts/:id', 'PATCH /sales/deal-tasks/:id', 'PATCH /sales/deals/:id', 'PATCH /support/:id',
     'PATCH /sales/invoices/:id', 'POST /sales/invoices/:id/remind',   // sales items 162, 166: changing an unpaid invoice and a reminder now are everyday bookkeeping, like sending it
-    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
+    'POST /sales/invoices/:id/not-paid', 'POST /sales/deals/:id/costs', 'PATCH /sales/costs/:id', 'POST /sales/time', 'PATCH /sales/time/:id', 'DELETE /sales/time/:id', 'POST /sales/statement/email',   // sales items 172, 176, 171
     'POST /sales/invoices/:id/waive-late-fee',   // sales item 224: taking a late fee off an unpaid invoice is a change to it, like Change
     'POST /sales/documents/remind',   // sales item 180: re-sending a client's link, once
     'POST /visibility/check', 'PUT /visibility/follow', 'PUT /visibility/phrases', 'PUT /site/usable', 'PUT /visibility/ai/questions', 'POST /approve/send', 'POST /assets/:id/duplicate', 'POST /assets/:id/remove-background', 'POST /assets/:id/cutout',
@@ -388,6 +389,7 @@ const CHANGED = [
   { name: 'POST /sales/invoices/:id/void', run: (r, p) => handleSalesInvoiceVoid(A, p, ROW, cors) },
   { name: 'POST /sales/contracts/:id/withdraw', fx: { rows: { presence_contracts: { status: 'sent' } } }, run: (r, p) => handleSalesContractWithdraw(A, p, ROW, cors) },
   { name: 'POST /sales/proposals/:id/withdraw', fx: { rows: { presence_proposals: { status: 'sent' } } }, run: (r, p) => handleSalesProposalWithdraw(A, p, ROW, cors) },   // sales item 321: only a sent one is withdrawn   // sales item 181: only a sent one is taken back
+  { name: 'DELETE /broadcasts/:id', fx: { only: ['presence_broadcasts'], rows: { presence_broadcasts: { status: 'draft' } } }, run: () => handleBroadcastDelete(A, ROW, cors) },   // sales item 375
   { name: 'DELETE /broadcasts/lists/:id', fx: { only: ['presence_sales_templates'], rows: { presence_sales_templates: { body: JSON.stringify([{ id: ROW, name: 'Picked', people: [{ email: 'a@example.com' }], created_at: '2026-01-01T00:00:00Z' }]) } } }, run: (r, p) => handleBroadcastListDelete(A, p, ROW, cors) },
   { name: 'POST /sales/deals/:id/retainer/cancel', fx: { rows: { presence_deals: { retainer: { status: 'pending' } } } }, run: (r, p) => handleSalesRetainerCancel(r, A, p, ROW, cors) },
   { name: 'POST /client/retainers/:id/cancel', fx: { rows: { presence_deals: { retainer: { status: 'active' } } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/client_retainers.ts')).handleClientRetainerCancel(r, A, p, ROW, cors) },   // sales item 117
@@ -436,6 +438,7 @@ const CHANGED = [
   { name: 'POST /sales/setup', body: { hidden: true }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/setup_strip.ts')).handleSetupStrip(r, A, p, cors) },     // sales item 105: hiding Home's setup strip
   { name: 'PUT /sales/goal-ai', body: { goal_cents: 800000 }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/sales_ai.ts')).handleGoalAi(r, p.jwt || '', A, p, cors) },     // sales item 94: the month's goal
   { name: 'PUT /report/monthly', body: { note: 'A line for the client' }, run: (r, p) => handleReportPut(r, A, p, cors) },     // builder list item 58 (a line, not the switch: this stub answers every read with a row, which reads as a do-not-send entry)
+  { name: 'PUT /sales/time/report', body: { client_id: ROW, show: true }, fx: { rows: { presence_service_links: { customer_site_id: ROW2 }, presence_agencies: { id: ROW, home_site_id: SITE_A, status: 'active' }, presence_agency_members: { agency_id: ROW, role: 'owner', status: 'active' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/customer_time.ts')).handleCustomerTime(r, '/sales/time/report', A, p, cors) },   // sales item 199: this site is the studio's home, and the callers are on its team (teamSeatHere; customer_time_199_test refuses the rest)
   { name: 'POST /report/monthly/preview', fx: { only: ['clients'] }, run: (r, p) => handleReportPreview(A, p, cors) },   // with every read answering a row the address reads as suppressed; the send is the write
   { name: 'PUT /broadcasts/welcome', body: { enabled: false }, run: (r, p) => handleWelcomePut(r, A, p, cors) },   // builder list item 221
   { name: 'POST /broadcasts/welcome/test', body: {}, fx: { only: ['clients'] }, run: (r, p) => handleWelcomeTest(r, A, p, cors) },   // the test email is the outside call that proves the owner reached it
@@ -538,7 +541,7 @@ const WRITE_HANDLERS = [
   'handleBookingConfirm', 'handleBookingMark', 'handleBookingSettingsPut', 'handleBookingTypeCreate', 'handleOwnerBookingCreate', 'handleOwnerBookingMove',
   'handleBookingTypeDelete', 'handleBookingTypeUpdate', 'handleOfferingBooking', 'handleBrandKitApply', 'handleBrandKitPut',   // builder item 740: PUT /offerings/:id/booking is edit
   'handleBrandProfilePut', 'handleBrandReportDismiss', 'handleBrandReviewRun', 'handleBroadcastCancel',
-  'handleBroadcastCreate', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',
+  'handleBroadcastCreate', 'handleBroadcastDelete', 'handleBroadcastDraftAssist', 'handleBroadcastListCreate', 'handleBroadcastListDelete', 'handleBroadcastSend', 'handleBroadcastTest', 'handleBroadcastUpdate',
   'handleCheckpointDelete', 'handleCheckpointRestore', 'handleCheckpointSave', 'handleClientApprovalDecide',
   'handleClientMessages', 'handleClientNotificationsRead', 'handleClientRetainerCancel', 'handleClientSupport', 'handleClientSupportMessage',
   'handleClientSurveyRespond', 'handleClientTaskDone', 'handleClientUploadCreate', 'handleClientUploadUrl',
@@ -582,6 +585,7 @@ const WRITE_HANDLERS = [
   'handleSalesServices', 'handleSalesTemplateDelete', 'handleSalesStages', 'handleSalesTemplates', 'handleSalesViews', 'handleSavedReplies',
   'handleCalendarLink',   // sales review item 46: POST and DELETE /calendar/link need configure
   'handleEmailLogAddress',   // sales review item 69: POST and DELETE /email/log-address need configure
+  'handleCustomerTime',   // sales item 199: POST, PATCH and DELETE /sales/time need edit, its report tick configure
   'handleReportPut', 'handleReportPreview',   // builder list item 58: PUT /report/monthly and its preview need configure
   'handleWelcomePut', 'handleWelcomeTest',   // builder list item 221: PUT /broadcasts/welcome and its test need configure
   'handleReviewGoogleLink',   // sales review item 115: POST /reviews/google-link needs configure

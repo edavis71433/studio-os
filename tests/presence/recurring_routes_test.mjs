@@ -23,7 +23,7 @@ const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@e
 // the outside world: Resend and Stripe answer, and keep what they were given
 const pg = globalThis.fetch;
 const mail = [], stripe = [];
-let stripeDown = false, mailDown = false;
+let stripeDown = false, mailDown = false, onLink = null, linkRefused = false;   // onLink: something else that happens while Stripe is making the link
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   const j = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
@@ -35,9 +35,11 @@ globalThis.fetch = async (url, init = {}) => {
     stripe.push({ path: u.pathname, params: p, idem: new Headers(init.headers).get('Idempotency-Key') });
     if (stripeDown) return j({ error: { message: 'Stripe is having a moment' } }, 500);
     if (u.pathname === '/v1/prices') return j({ id: `price_${stripe.length}` });
+    if (u.pathname === '/v1/payment_links' && onLink) onLink(p['metadata[presence_invoice_id]']);
     if (u.pathname === '/v1/payment_links') return j({ id: `plink_${p['metadata[presence_invoice_id]']}`, url: `https://pay.example.test/${p['metadata[presence_invoice_id]']}` });
     return j({});
   }
+  if (linkRefused && init.method === 'PATCH' && String(url).includes('/presence_invoices?') && String(init.body).includes('stripe_url')) return new Response('{"message":"no"}', { status: 500 });   // the database refuses to save the link
   return pg(url, init);
 };
 const RI = await import('../../supabase/functions/presence/routes/recurring_invoices.ts');
@@ -284,6 +286,25 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
   const kept = (db.tables.email_outbox || []).filter((x) => x.status === 'queued' && x.kind === 'money');
   ok('8b: the service down for a while: the invoice email waits in the outbox, and the invoice is written as sent', r.sent === 1 && r.failed === 0 && kept.length === 1 && !!kept[0].payload && events('invoice_sent').length === 1, JSON.stringify(r));
   ok('8b: …and Needs you doesn\'t ask for a resend that is already on its way', !(db.tables.presence_plan_notices || []).some((n) => n.kind === 'deal_followup' && /didn’t reach/.test(String(n.headline))));
+}
+
+// ═══ 9. sales item 409: a link the invoice never took is switched off ═══
+{
+  const off = () => stripe.filter((x) => /^\/v1\/payment_links\/plink_/.test(x.path) && x.params.active === 'false').length;
+  world({ presence_recurring_invoices: [schedule()] });
+  onLink = (id) => { const v = invoices().find((x) => x.id === id); v.amount_cents = 30000; };   // the studio changes $500.00 to $300.00 in that second
+  await RI.runRecurringInvoices(); onLink = null;
+  ok('9: the amount changed while Stripe was making the link: the $500.00 link is switched off, and nobody is sent it', off() === 1 && !invoices()[0].stripe_url && mail.length === 0, JSON.stringify([stripe.map((x) => [x.path, x.params.active]), invoices()[0], mail.length]));
+  // that month isn't lost: the date stays, and the next run sends the same invoice, once, for the new amount
+  const sentNext = async () => { const kept = sched().next_on === day(-1), r = await RI.runRecurringInvoices(); await RI.runRecurringInvoices(); return kept && r.sent === 1 && invoices().length === 1 && !!invoices()[0].stripe_url && mail.length === 1 && sched().next_on > TODAY; };
+  ok('9: …and the next run sends that month’s invoice for $300.00, once', await sentNext() && /\$300\.00/.test(mail[0].subject), JSON.stringify([sched(), invoices()[0], mail.map((m) => m.subject)]));
+  world({ presence_recurring_invoices: [schedule()] });
+  linkRefused = true; const refused = await RI.runRecurringInvoices(); linkRefused = false;
+  ok('9: the database refuses to save the link: that run counts as failed, nobody is mailed, and the next run sends it, once', refused.failed === 1 && refused.sent === 0 && mail.length === 0 && await sentNext(), JSON.stringify([refused, sched(), invoices()[0], mail.map((m) => m.subject)]));
+  world({ presence_recurring_invoices: [schedule()] });
+  onLink = (id) => Object.assign(invoices().find((x) => x.id === id), { stripe_url: `https://pay.example.test/${id}`, stripe_payment_link_id: `plink_${id}` });   // another run was given the same link and saved it first
+  await RI.runRecurringInvoices(); onLink = null;
+  ok('9: another run saved that very link first: it stays on', off() === 0 && !!invoices()[0].stripe_url, JSON.stringify(stripe.map((x) => x.path)));
 }
 
 console.log(`\n════ RECURRING INVOICES (routes + sweep): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

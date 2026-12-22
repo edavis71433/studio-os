@@ -33,6 +33,8 @@ const CONTROLS = [
   ['DELETE /publishes/checkpoints/:id', 'presence.html', 'api("DELETE", `/publishes/checkpoints/${c.id}`)', ['el("button", "ver-star", "Remove"); b.type = "button"; b.dataset.needs = "delete"']],   // builder item 321: with the checkpoint, beside the list
   ['DELETE /redirects/:id', 'presence.html', `api("DELETE", "/redirects/" + row.id)`, ['x.dataset.needs = "delete"']],
   ['POST /comments/:id/delete', 'presence.html', `"/comments/" + c.id + "/delete"`, ['d.dataset.needs = "delete"']],
+  // sales item 382: an import's Undo takes back the people it made too; it's offered only to those who may delete
+  ['DELETE /sales/contacts/:id', 'pipeline.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, [`if(ds.length&&!/\\bdelete\\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`]],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id),'DELETE')`, ['class="rowact danger" data-needs="delete" data-del=', 'class="danger" data-needs="delete" data-del=']],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, []],
   ['DELETE /sales/contacts/:id', 'contacts.html', `api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 90: Delete for the people picked
@@ -51,6 +53,7 @@ const CONTROLS = [
   ['POST /sales/contracts/:id/withdraw', 'pipeline.html', `api('/sales/contracts/'+b.dataset.withdrawCon+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-con=']],
   ['POST /sales/proposals/:id/withdraw', 'pipeline.html', `api('/sales/proposals/'+b.dataset.withdrawProp+'/withdraw','POST',{})`, ['data-needs="delete" data-withdraw-prop=']],   // sales item 321: Withdraw   // sales item 181: Take it back
   ['POST /sales/invoices/:id/void', 'crm.html', `const at='/sales/invoices/'+b.getAttribute('data-void-inv')+'/void'`, ['data-void-inv="${esc(v.id)}" data-needs="delete"']],
+  ['DELETE /sales/deals/:id', 'pipeline.html', `api('/sales/deals/'+encodeURIComponent(id),'DELETE')`, ['id="bulkDel" data-needs="delete"']],   // sales item 382: Delete for the deals picked, and an import's Undo
   ['POST /sales/deals/:id/retainer/cancel', 'pipeline.html', `api('/sales/deals/'+id+'/retainer/cancel','POST',{})`, ['id="cancelRetainer" data-needs="delete"']],
   ['POST /sales/deals/:id/retainer/cancel', 'crm.html', `apiAg('/sales/deals/'+d.id+'/retainer/cancel','POST',{})`, [`data-ret-cancel="1" data-needs="delete"`]],
   ['DELETE /sales/estimates/:id', 'pipeline.html', `api('/sales/estimates/'+b.dataset.delEst,'DELETE')`, ['data-needs="delete" data-del-est=']],   // sales review item 47
@@ -126,9 +129,11 @@ const CONTROLS = [
   ['PUT /sales/stages', 'pipeline.html', `api('/sales/stages','PUT',{note:{stage,text}})`, [['deal-path.js', 'id="snEdit" data-needs="configure"']]],
   // builder item 241: Delete customer is one box (customer-add.js), opened from the profile's More menu and a customer's preview on Customers
   ['POST /sales/customers/:id/delete', 'customer-add.js', `'/sales/customers/' + encodeURIComponent(c.client_id) + '/delete'`, ['id="cd-go" data-needs="delete"']],
+  ['PUT /sales/time/report', 'customer-time.js', `o.req('/sales/time/report', 'PUT', { client_id: o.clientId, show })`, ['<label class="ct-tick" data-needs="configure">']],   // sales item 199
   ['PUT /report/monthly', 'settings.html', `api('/report/monthly', 'PUT', patch)`, ['id="report" aria-labelledby="reportHead" hidden data-needs="configure"']],   // builder list item 58
   ['POST /report/monthly/preview', 'settings.html', `api('/report/monthly/preview', 'POST', {})`, ['id="report" aria-labelledby="reportHead" hidden data-needs="configure"']],
   ['DELETE /broadcasts/lists/:id', 'broadcasts.html', `api('/broadcasts/lists/'+encodeURIComponent(SEL.slice(5)),'DELETE')`, ['id="dropList" data-needs="delete"']],
+  ['DELETE /broadcasts/:id', 'broadcasts.html', `api('/broadcasts/'+id,'DELETE')`, ['data-del="${esc(b.id)}" data-needs="delete"']],   // sales item 375
   // builder list item 221: the welcome email card on Send an update, its save and its test (the card and its "couldn't load" stand-in both carry the mark)
   ['PUT /broadcasts/welcome', 'broadcasts.html', `api('/broadcasts/welcome','PUT',patch)`, ['class="card wel${on?\'\':\' off\'}" id="welcome" aria-labelledby="welH" data-needs="configure"', 'class="card" id="welcome" aria-labelledby="welH" data-needs="configure"']],
   ['POST /broadcasts/welcome/test', 'broadcasts.html', `api('/broadcasts/welcome/test','POST',words)`, ['class="card wel${on?\'\':\' off\'}" id="welcome" aria-labelledby="welH" data-needs="configure"']],
@@ -175,7 +180,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   const decided = read('tests/presence/member_capability_test.mjs');
   const listed = (name) => [...decided.split('const DECIDED = {')[1].split(`\n  ${name}: [`)[1].split('\n  ],')[0].matchAll(/'((?:DELETE|POST|PUT|PATCH) [^']+)'/g)].map((m) => m[1]);
   const routes = [...listed('delete'), ...listed('configure')];
-  ok('the decided delete and configure lists were read', routes.length === 75, String(routes.length));   // sales item 321 added Withdraw on a proposal   // builder item 550 added the records screen; 519, eleven for a domain bought here   // builder item 546 added Erase this person   // sales item 225 added Undo of money given back   // sales item 181 added Take it back   // sales items 165, 176 added Give money back and removing a cost   // builder list item 241 added Delete customer   // builder list item 218 added Delete for good; builder list item 221 added the welcome email and its test   // builder item 158 added the Coming soon page; builder item 203 added the enquiry delete; sales item 94 added the month's goal; sales item 105 added Home's setup strip; item 47 added two; item 104 took away the seven DNS document and zone writes; item 58 added two; item 112 added the prospect delete; item 115 added the Google review link; item 175 the visitor password; item 77 the payment undo; item 174 added the two domain forwards; items 86 + 105 added three (import undo, merge, unmerge); item 106 the project template and saved to-do list removals; sales item 117 the client's retainer cancel
+  ok('the decided delete and configure lists were read', routes.length === 77, String(routes.length));   // builder item 954 added Delete a project   // sales item 375 added Delete a saved update   // sales item 321 added Withdraw on a proposal   // builder item 550 added the records screen; 519, eleven for a domain bought here   // builder item 546 added Erase this person   // sales item 225 added Undo of money given back   // sales item 181 added Take it back   // sales items 165, 176 added Give money back and removing a cost   // builder list item 241 added Delete customer   // builder list item 218 added Delete for good; builder list item 221 added the welcome email and its test   // builder item 158 added the Coming soon page; builder item 203 added the enquiry delete; sales item 94 added the month's goal; sales item 105 added Home's setup strip; item 47 added two; item 104 took away the seven DNS document and zone writes; item 58 added two; item 112 added the prospect delete; item 115 added the Google review link; item 175 the visitor password; item 77 the payment undo; item 174 added the two domain forwards; items 86 + 105 added three (import undo, merge, unmerge); item 106 the project template and saved to-do list removals; sales item 117 the client's retainer cancel
   const covered = new Set(CONTROLS.map(([r]) => r));
   const open = routes.filter((r) => !covered.has(r) && !NO_CONTROL[r] && !PORTAL_OWNER_ONLY[r]);
   for (const [route, c] of Object.entries(PORTAL_OWNER_ONLY)) {
@@ -221,8 +226,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   // crm.html: 4 — the record's two note removals are one removeNote since item 98 (it asks first now); item 108 added the draft estimate's
   // crm.html: 7 since round ten (builder item 807): Check and send's Write it again removes a never-sent draft agreement
   // contacts.html: 3 since item 90 (Delete for the people picked sends the confirmed call too); 4 since sales item 357 (Also writes from, Remove)
+  // pipeline.html: 11 since sales item 382 (Delete for the deals picked, and an import's Undo: its deals, then its people)
   // pipeline.html: 8 since sales item 260 added Keep the old amount (7 since sales item 269 added Make it again)
-  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 8 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
+  ok('tripwire: the DELETE scan found the calls it is meant to find', sent('pipeline.html').length === 11 && sent('presence.html').length === 15 && sent('contacts.html').length === 4 && sent('crm.html').length === 7 && sent('files.html').length === 2);   // crm.html: 5 since sales item 176 (removing a cost)   // files.html: 2 since item 218 (Delete for good in the Trash)
 
   const CONFIG = /\/(?:foundations\/(?:domain|prepare)|preview\/settings|site\/(?:offline|online)|bookings\/settings|sales\/contacts\/fields)\b/;
   const writes = new RegExp(`(?:api\\(\\s*["'](?:POST|PUT|DELETE)["']\\s*,\\s*["'\`]|act\\(["']|siteSetState\\(["'])${CONFIG.source}|api\\(["'\`]${CONFIG.source}["'\`]\\s*,\\s*["'](?:POST|PUT|DELETE)["']`, 'g');
@@ -281,7 +287,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   ok('css: it beats a page that shows the control itself', /\[data-needs="owner"\]\{display:none!important\}/.test(css));
   ok('css: a note beats the builder\'s [hidden] rule only for someone lacking it', css.includes('html[data-dds-lacks~="configure"] [data-if-lacks="configure"][hidden]{display:block!important}'));
   ok('builder: a note starts hidden, so nobody else ever sees it', SOURCE['presence.html'].includes('n.hidden = true; n.dataset.ifLacks = "configure"'));
-  const SHARED = ['deal-path.js', 'customer-add.js'];   // builder items 102 and 241: drawn into pages that load them (all of which load the shell)
+  const SHARED = ['deal-path.js', 'customer-add.js', 'customer-time.js'];   // builder items 102 and 241: drawn into pages that load them (all of which load the shell)
   ok('Delete customer’s ways in carry the mark too: the profile’s More menu and the preview on Customers', SOURCE['crm.html'].includes("label:'Delete customer…',danger:true,needs:'delete'") && SOURCE['customers.html'].includes('data-pv-del data-needs="delete"'));
   // shell-kit.js is the shell's own (item 101), loaded before every shell page's script: its Website menu
   // (builder item 370) marks the business tabs and Sharing as the website page's own menu does

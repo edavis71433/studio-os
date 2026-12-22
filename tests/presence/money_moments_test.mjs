@@ -452,7 +452,7 @@ try {
   ok('recipient: emailOperator warns (never returns silently) when it resolves to nobody',
     /\[operator-mail\] no operator recipient/.test(sb));
   ok('recipient: operator mail is critical:true (an opt-out must not silently suppress it)',
-    /sendEmail\(to, subject\.slice\(0, 180\), body, brand, \{ critical: true \}\)/.test(sb));
+    /sendEmail\(to, subject\.slice\(0, 180\), (why \+ )?body, brand, \{ critical: true \}\)/.test(sb));
   ok('recipient: operator mail omits siteId, so Reply can never post into /email/inbound',
     !/emailOperator[\s\S]{0,900}siteId:/.test(sb));
   ok('handoff: a converted deal’s project is seeded with the checklist', /await seedProjectChecklist\(agencySiteId, project\.id\);/.test(sb));

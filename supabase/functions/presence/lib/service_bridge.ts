@@ -107,19 +107,20 @@ export async function ensureProjectForDeal(opts: {
 // ── customer-side resolution (the /client/* endpoints) ──
 export interface Link { project_id: string; agency_site_id: string; customer_client_id: string; }
 
-/** The active links for a customer (by their clients.id). Bounded. */
+/** The active links for a customer (by their clients.id). Bounded. Builder 888: a read that failed stops the
+ *  step (502, try again). It read as "no links": an empty portal, or a second, empty project for them. */
 export async function linksForCustomer(customerClientId: string): Promise<Link[]> {
   if (!customerClientId) return [];
-  return rows(await svc(`presence_service_links?customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=200`)) as Link[];
+  return mustRows<Link>(await svc(`presence_service_links?customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&order=created_at.desc&limit=200`), 'their links');
 }
 
 /** Verify a customer is linked to a specific project; returns the link (with the
  *  agency_site_id the data lives on) or null. This is the tenant-isolation gate
- *  for every /client/* project action. */
+ *  for every /client/* project action. Builder 888: a failed read stops it, never "not yours". */
 export async function linkForCustomerProject(customerClientId: string, projectId: string): Promise<Link | null> {
   if (customerClientId && projectId && !(await shownProjects([projectId], '')).length) return null;   // builder 954: hidden from them, or deleted
   if (!customerClientId || !projectId) return null;
-  return rows(await svc(`presence_service_links?project_id=eq.${projectId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&limit=1`))[0] || null;
+  return mustRows<Link>(await svc(`presence_service_links?project_id=eq.${projectId}&customer_client_id=eq.${customerClientId}&status=eq.active&select=project_id,agency_site_id,customer_client_id&limit=1`), 'their link')[0] || null;
 }
 
 /** Builder 954: of these projects, the ones still there and shown to the client, so nothing names or opens one the
@@ -139,7 +140,7 @@ export async function shownProjects(ids: unknown[], studio: unknown, hiddenToo =
 export async function linkForCustomerVia(customerClientId: string, table: string, id: string, hasProject = true): Promise<{ link: Link; row: any } | null> {
   if (!customerClientId || !id) return null;
   const sel = hasProject ? 'project_id,site_id' : 'site_id';
-  const row = rows(await svc(`${table}?id=eq.${id}&deleted_at=is.null&select=id,${sel}&limit=1`))[0];
+  const row = mustRows(await svc(`${table}?id=eq.${id}&deleted_at=is.null&select=id,${sel}&limit=1`), 'what they opened')[0];
   if (!row || !row.project_id) return null;
   const link = await linkForCustomerProject(customerClientId, row.project_id);
   return link ? { link, row } : null;
@@ -842,18 +843,24 @@ export async function deliverStudioNotification(n: ClientActionNotice): Promise<
  *  — a caller building its own button has to hardcode an accent colour, and a
  *  hardcoded accent is wrong for every studio but one. Never throws; returns
  *  whether a send was actually accepted. */
-export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown }): Promise<boolean> {
+export async function emailOperator(agencySiteId: string, subject: string, html: string, what: string, cta?: { label: string; href: string }, opts?: { owner?: unknown; deal?: unknown; business?: boolean }): Promise<boolean> {
   try {
     if (!agencySiteId) return false;
+    // sales item 335: an alert about a deal can name the deal, and its owner is read here
+    const ownerId = opts?.owner || (opts?.deal ? (await svc(`presence_deals?id=eq.${encodeURIComponent(String(opts.deal))}&site_id=eq.${encodeURIComponent(agencySiteId)}&select=assigned_to&limit=1`).catch(() => ({ json: null as any }))).json?.[0]?.assigned_to : null);
     // sales item 214: an alert about a teammate's own deal, to-do or request goes to them, not to the
-    // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before)
+    // business's one address (lib/team_owner.ts teammateAddress; the business owner's own stay as before). One that
+    // names its deal is about a deal or money, so it goes to them only when their role opens those
     const [{ to: business }, { sendEmail }, { loadEmailBrand }, mate] = await Promise.all([
       studioRecipient(agencySiteId),
       import('../commerce/account.ts'),
       import('./email_brand.ts'),
-      opts?.owner ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, opts.owner)).catch(() => null) : Promise.resolve(null),
+      ownerId ? import('./team_owner.ts').then((m) => m.teammateAddress(agencySiteId, ownerId, { money: !!(opts?.deal || opts?.business) })).catch(() => null) : Promise.resolve(null),
     ]);
-    const to = mate?.email || business;
+    // `business`: what can only be answered in Stripe goes to the business's address whoever owns the deal (a teammate
+    // has no Stripe sign-in, and a dispute has a deadline); the teammate gets a copy
+    const to = opts?.business ? business || mate?.email : mate?.email || business;
+    const copyTo = opts?.business && mate?.email && mate.email.toLowerCase() !== String(to).toLowerCase() ? mate.email : '';
     if (!to) {
       console.warn(`[operator-mail] no operator recipient for site ${agencySiteId} (presence_identity.email and the owner's client email are both empty) — skipping ${what} (non-fatal)`);
       return false;
@@ -864,7 +871,15 @@ export async function emailOperator(agencySiteId: string, subject: string, html:
     const body = cta
       ? `${html}<p class="cta"><a href="${cta.href}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">${cta.label} →</a></p>`
       : html;
-    return await sendEmail(to, subject.slice(0, 180), body, brand, { critical: true });
+    const send = (to: string, why = '') => sendEmail(to, subject.slice(0, 180), why + body, brand, { critical: true }).catch(() => false);
+    let sent = await send(to);
+    // the teammate's address was refused (mail to it bounced before): the business hears it, so nobody's payment goes unsaid
+    if (!sent && business && String(to).toLowerCase() !== business.toLowerCase()) {
+      const whose = (mate?.name || 'a teammate').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
+      sent = await send(business, `<p>This was for <b>${whose}</b>, but it couldn’t be sent to their email address. You can check it in Settings, Team.</p>`);
+    }
+    const copied = copyTo ? await send(copyTo) : false;
+    return sent || copied;
   } catch (e) {
     console.warn(`[operator-mail] ${what} failed for site ${agencySiteId}: ${String((e as Error)?.message || e)} (non-fatal)`);
     return false;

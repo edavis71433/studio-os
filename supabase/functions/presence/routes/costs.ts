@@ -16,6 +16,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { tableMissing } from '../lib/table_missing.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -27,11 +28,25 @@ const tidy = (v: unknown, max: number) => String(v ?? '').replace(/[\u0000-\u001
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface CostRow { id: string; label: string; amount_cents: number; spent_on: string }
-/** The deal's costs waiting for the next invoice (bill on, no invoice yet). [] before the table exists. */
-export async function unbilledCosts(siteId: string, dealId: string): Promise<CostRow[]> {
+const costRows = (list: any[]): CostRow[] => list.map((c) => ({ id: String(c.id), label: String(c.label || 'Cost'), amount_cents: Math.round(Number(c.amount_cents) || 0), spent_on: String(c.spent_on || '').slice(0, 10) })).filter((c) => c.amount_cents > 0);
+/** The deal's costs waiting for the next invoice (bill on, no invoice yet). [] before the table exists; null when they
+ *  couldn't be read, so the caller says so and never leaves one off without a word. */
+export async function unbilledCosts(siteId: string, dealId: string): Promise<CostRow[] | null> {
   if (!UUID_RE.test(dealId)) return [];
-  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&deal_id=eq.${dealId}&bill=eq.true&invoice_id=is.null&deleted_at=is.null&select=id,label,amount_cents,spent_on&order=spent_on.asc,created_at.asc&limit=50`).catch(() => ({ ok: false, json: null }));
-  return r.ok ? rows(r).map((c) => ({ id: String(c.id), label: String(c.label || 'Cost'), amount_cents: Math.round(Number(c.amount_cents) || 0), spent_on: String(c.spent_on || '').slice(0, 10) })).filter((c) => c.amount_cents > 0) : [];
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&deal_id=eq.${dealId}&bill=eq.true&invoice_id=is.null&deleted_at=is.null&select=id,label,amount_cents,spent_on&order=spent_on.asc,created_at.asc&limit=200`).catch(() => null);
+  if (!r) return null;
+  if (!r.ok) return tableMissing(r) ? [] : null;
+  return costRows(rows(r));
+}
+/** A deal's costs for its own page, in one read: what waits for the next invoice, and what each invoice carries.
+ *  Null when they couldn't be read (the page says so). */
+export async function dealCosts(siteId: string, dealId: string): Promise<{ waiting_cents: number; on: Map<string, number> } | null> {
+  const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&deal_id=eq.${dealId}&deleted_at=is.null&select=id,label,amount_cents,spent_on,bill,invoice_id&limit=700`).catch(() => null);
+  if (!r) return null;
+  if (!r.ok) return tableMissing(r) ? { waiting_cents: 0, on: new Map() } : null;
+  const on = new Map<string, number>();
+  for (const c of rows(r)) if (c.invoice_id) on.set(String(c.invoice_id), (on.get(String(c.invoice_id)) || 0) + Math.max(0, Math.round(Number(c.amount_cents) || 0)));
+  return { waiting_cents: costRows(rows(r).filter((c) => c.bill === true && !c.invoice_id)).reduce((n, c) => n + c.amount_cents, 0), on };
 }
 /** Each cost as an invoice line, named as a cost. Pure. */
 export function costLines(costs: CostRow[]): Array<{ label: string; qty: number; amount_cents: number }> {
@@ -50,7 +65,7 @@ export async function costsByInvoice(siteId: string, dealId: string): Promise<Ma
   if (!UUID_RE.test(dealId)) return out;
   const r = await svc(`presence_customer_costs?site_id=eq.${siteId}&deal_id=eq.${dealId}&invoice_id=not.is.null&deleted_at=is.null&select=invoice_id,amount_cents&limit=500`).catch(() => null);
   if (!r) return null;
-  if (!r.ok) { const { tableMissing } = await import('./estimates.ts'); return tableMissing(r) ? out : null; }
+  if (!r.ok) return tableMissing(r) ? out : null;
   for (const c of rows(r)) out.set(String(c.invoice_id), (out.get(String(c.invoice_id)) || 0) + Math.max(0, Math.round(Number(c.amount_cents) || 0)));
   return out;
 }
@@ -107,8 +122,8 @@ export function validateCost(b: any, todayYmd: string, partial = false): { ok: t
 export async function handleDealCosts(req: Request, site: SiteRow, principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(dealId)) return json({ error: 'bad_request' }, 400, cors);
   if (req.method === 'GET') {
-    const r = await svc(`presence_customer_costs?site_id=eq.${site.id}&deal_id=eq.${dealId}&deleted_at=is.null&select=${COLS}&order=spent_on.desc,created_at.desc&limit=200`).catch(() => ({ ok: false, json: null }));
-    if (!r.ok) return unavailable(cors);
+    const r = await svc(`presence_customer_costs?site_id=eq.${site.id}&deal_id=eq.${dealId}&deleted_at=is.null&select=${COLS}&order=spent_on.desc,created_at.desc&limit=200`).catch(() => null);
+    if (!r?.ok) return r && tableMissing(r) ? unavailable(cors) : json({ error: 'read_failed', message: 'We couldn’t read the costs just now. Try again.' }, 502, cors);
     return json({ data: { items: rows(r), unbilled_cents: rows(r).filter((c) => c.bill && !c.invoice_id).reduce((n: number, c: any) => n + (Number(c.amount_cents) || 0), 0) } }, 200, cors);
   }
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
