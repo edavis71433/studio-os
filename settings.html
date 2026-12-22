@@ -1044,8 +1044,12 @@ async function lookPerson(e) {
   const d = r.body.data;
   if (d.nothing) { said.textContent = 'Nothing is kept about ' + email + ' here.'; return; }
   PD_EMAIL = email; said.textContent = '';
+  // builder 828: the lines come from the erase's own list. What only the erase does stays out; another record of the same person
+  // is kept here, and is in the download, so it's named, worded for this list (a deleted one waits in Recently deleted)
+  const keptLines = (d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off)/.test(g))
+    .map((g) => String(g).replace(/^Also (.+?)(, already deleted)?$/, (_, who, gone) => (who === 'A record with no name' ? 'Another record, with no name' : 'Another record: ' + who) + (gone ? ', in Recently deleted' : '')));
   found.innerHTML = `<p style="margin:0"><b>${esc(d.name)}</b>${d.name !== email ? ' · ' + esc(email) : ''}${d.has_record ? ' · has a record here' : ' · no record here, only what they sent or were sent'}</p>
-    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${(d.goes || []).slice(1).filter((g) => !/^(The notices in your bell|Their address comes off|Also )/.test(g)).map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <p class="hint" style="margin:8px 0 0">Kept about them:</p><ul>${keptLines.map((g) => `<li>${esc(g)}</li>`).join('') || '<li>Their record</li>'}</ul>${(d.stays || []).length ? `<p class="hint" style="margin:8px 0 0">Stays, even if they’re erased:</p><ul>${d.stays.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="pdacts"><button class="btn sm" type="button" id="pdCopy">Download what we keep</button><button class="btn sm danger" type="button" id="pdErase" data-needs="delete">Erase this person</button></div>`;
   found.hidden = false;
   $('pdCopy').addEventListener('click', async () => { if (await personKit()) ddsPersonData.download({ path: '/people/data', body: { email: PD_EMAIL }, scope: SCOPE, button: $('pdCopy') }); else toast('The download didn’t start. Check your connection and try again.', true); });
