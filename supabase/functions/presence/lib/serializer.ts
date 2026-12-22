@@ -400,7 +400,7 @@ export function buildSnapshot(rows: DraftRows, manifest: TemplateManifest, opts:
   // block can render + carry its schema without the pure engine reading the DB.
   const approvedReviews = reviewsArr as any[];
   const reviewsWall = approvedReviews.length
-    ? { items: shapeReviewsForDisplay(approvedReviews, 24), aggregate: aggregateApproved(approvedReviews) }
+    ? { items: shapeReviewsForDisplay(approvedReviews, 24, siteZone(locArr)), aggregate: aggregateApproved(approvedReviews) }
     : undefined;
   const googleWall = Array.isArray(rows.presence_google_reviews) && rows.presence_google_reviews.length > 0;   // builder item 545
 
@@ -626,14 +626,14 @@ export async function draftSectionHtml(siteId: string, manifest: TemplateManifes
     // builder item 554: an Outside tool section draws, as in the whole draft, only with a tool the studio names
     text.includes('"tool"') ? q(`presence_settings?site_id=eq.${siteId}&select=outside_tools&limit=1`) : Promise.resolve([]),
     text.includes('"reviews_wall"') ? q(`presence_google_reviews?site_id=eq.${siteId}&select=id&limit=1`) : Promise.resolve([]),   // builder item 545
-    // builder item 851: a section's days, and an event's, go by the business's own time zone, as in the whole draft
-    /"(show_from|show_until|events)"/.test(text) ? q(`presence_locations?site_id=eq.${siteId}&select=timezone&order=created_at.asc&limit=1`) : Promise.resolve([]),
+    // builder item 851: a section's days, an event's and a review's go by the business's own time zone, as in the whole draft
+    /"(show_from|show_until|events|reviews_wall)"/.test(text) ? q(`presence_locations?site_id=eq.${siteId}&select=timezone&order=created_at.asc&limit=1`) : Promise.resolve([]),
   ]);
   const mediaById = new Map<string, MediaRow>((media as MediaRow[]).map((m) => [m.id, m]));
   const used = new Set<string>(), originals = new Set<string>();
   const ref = (id: string | null | undefined, opts?: { original?: boolean }): MediaRef | null => { const m = id ? mediaById.get(id) : undefined; if (m) { used.add(m.id); if (opts?.original) originals.add(m.id); } return toRef(m, manifest, !!opts?.original); };
   const approved = reviewsArr as any[];
-  const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
+  const extras = { ...(approved.length ? { reviewsWall: { items: shapeReviewsForDisplay(approved, 24, siteZone(places)), aggregate: aggregateApproved(approved) } } : {}), ...((googleRows as unknown[]).length ? { googleWall: true } : {}), ...(text.includes('"tool"') ? { tools: normalizeTools((toolRows as Array<{ outside_tools?: unknown }>)[0]?.outside_tools) } : {}) };
   const composed = composeBlocks(rawBlocks, (id) => lib.get(id) ?? null, ref, extras, true);   // item 259: the canvas shows an empty section as a placeholder
   const rendered = renderSiteBlocks(composed.blocks, { esc, attr, safeHref, now, tz: siteZone(places), src: composed.src });
   const hit = rendered.find((r) => r.html.includes(` data-dds-src="${index}"`));

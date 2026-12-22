@@ -487,5 +487,48 @@ const DEC21 = '2026-12-22T00:30:00Z', DEC31 = '2027-01-01T00:30:00Z';
   globalThis.fetch = under; Deno.env.delete('PLACES_KEY');
 }
 
+// ═══ N · The dates on the website itself: the privacy page's, and each review's ═══
+{
+  const { renderSnapshot, getTemplate } = await import(`${P}/lib/render.ts`);
+  const { serializeDraft, draftSectionHtml } = await import(`${P}/lib/serializer.ts`);
+  const { handleGoogleReviewsPublic } = await import(`${P}/routes/google_reviews.ts`);
+  const T = ['business-classic', '1.0.0'], { manifest } = getTemplate(...T);
+  const fixture = JSON.parse(await Deno.readTextFile(new URL(`${P}/templates/${T.join('/')}/fixture.json`, import.meta.url)));
+  const privacy = async (published, zone) => {
+    const s = structuredClone(fixture);
+    Object.assign(s, { template_slug: T[0], template_version: T[1], created_at: published });
+    s.content.locations[0].timezone = zone;
+    return (/Effective (\S+?)</.exec((await renderSnapshot(s, { baseUrl: 'https://example.com' }))['privacy/index.html']) || [])[1];
+  };
+  let d = [await privacy('2026-12-22T00:30:00.000Z', LA), await privacy('2027-01-01T00:30:00.000Z', LA), await privacy('2027-01-01T04:30:00.000Z', NY), await privacy('2026-11-02T07:59:00.000Z', LA)].join(' ');
+  ok('N · a privacy page published at 4:30 PM on Dec 21 in Burbank is dated that day, not the next', d === '2026-12-21 2026-12-31 2026-12-31 2026-11-01', d);
+
+  const wall = [{ id: 'rw1', type: 'reviews_wall', title: 'Reviews', max: 12, google: true }];
+  const seed = (zone) => db.reset({
+    presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', offline_at: null }], presence_identity: [{ id: U(1, 'a'), site_id: SITE, business_name: 'Corner Bakery' }],
+    presence_locations: [{ id: U(1, '9'), site_id: SITE, timezone: zone, created_at: '2026-01-01T00:00:00Z' }], presence_settings: [{ site_id: SITE, blocks: wall }],
+    presence_reviews: [{ id: U(2, 'a'), site_id: SITE, reviewer_name: 'Pat', rating: 5, body: 'The best sourdough in town.', status: 'approved', approved_at: DEC31, created_at: '2026-12-30T18:00:00Z' }],
+    presence_google_reviews: [{ id: U(3, 'a'), site_id: SITE, reviewer: 'Lee', anonymous: false, rating: 5, comment: 'Lovely.', reply: null, written_at: DEC21, read_at: DEC31 }],
+    presence_agency_clients: [], presence_connected_data: [],
+  });
+  const days = async (zone) => {
+    seed(zone);
+    const { snapshot } = await serializeDraft(SITE, manifest, { templateSlug: T[0], templateVersion: T[1], now: '2027-01-02T20:00:00.000Z' });
+    const drawn = (await draftSectionHtml(SITE, manifest, wall, 0, '2027-01-02T20:00:00.000Z')).html;
+    const google = (await (await at('2027-01-02T20:00:00Z', () => handleGoogleReviewsPublic(new Request('https://x/'), SITE))).json()).data?.reviews?.[0]?.date;
+    return { published: JSON.stringify(snapshot).match(/"date":"(2026-12-3\d|2027-01-\d\d)"/)?.[1], canvas: /rw-date" datetime="([^"]+)"/.exec(drawn)?.[1], google };
+  };
+  d = await days(LA);
+  ok('N · a review approved at 4:30 PM on Dec 31 in Burbank is dated Dec 31 on the site, not January', d.published === '2026-12-31', d);
+  ok('N · …and in the editor', d.canvas === '2026-12-31', d);
+  ok('N · a Google review written at 4:30 PM on Dec 21 there is dated Dec 21', d.google === '2026-12-21', d);
+  d = await days('Asia/Tokyo');
+  ok('N · …each by the business’s own clock: in Tokyo both are the next day', d.published === '2027-01-01' && d.canvas === '2027-01-01' && d.google === '2026-12-22', d);
+  seed(LA); db.fail.add('presence_locations');
+  const down = await at('2027-01-02T20:00:00Z', () => handleGoogleReviewsPublic(new Request('https://x/'), SITE)), downSays = await down.json();
+  db.fail.clear();
+  ok('N · its clock can’t be read: visitors still see the reviews', down.status === 200 && downSays.data?.reviews?.length === 1, downSays);
+}
+
 console.log(`\n════ DAYS AND MONTHS WHERE THE BUSINESS IS (builder item 735): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
