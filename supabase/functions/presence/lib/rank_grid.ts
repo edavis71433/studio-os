@@ -28,6 +28,8 @@
 // Everything here is pure except the four Google calls at the bottom, whose fetch tests
 // replace through `placesDeps`.
 
+import { localClock } from './recurring_invoices.ts';   // a day where the client is (builder item 735)
+
 export const GRID_SIZES = [5, 7] as const;
 export const GRID_SPACINGS = [0.5, 1, 2] as const;   // miles between spots
 export const GRID_PHRASES_MAX = 3;
@@ -103,7 +105,7 @@ export function normalizeGridSetting(raw: unknown): GridSetting {
 /** A change from the settings sheet. Pure: the new setting, or the reason it is refused,
  *  in words. Switching on needs the business confirmed and one search at least; it makes
  *  this month's scan due at once. */
-export function applyGridChange(cur: GridSetting, b: Record<string, unknown>, who: string | null, nowIso: string): GridSetting | { error: string } {
+export function applyGridChange(cur: GridSetting, b: Record<string, unknown>, who: string | null, nowIso: string, tz?: string): GridSetting | { error: string } {
   const next: GridSetting = { ...cur, phrases: [...cur.phrases] };
   if (b.phrases !== undefined) {
     if (!Array.isArray(b.phrases)) return { error: 'Searches come as a list.' };
@@ -131,7 +133,7 @@ export function applyGridChange(cur: GridSetting, b: Record<string, unknown>, wh
     if (b.enabled && !next.place) return { error: 'Confirm the business on Google first.' };
     if (b.enabled && !next.phrases.length) return { error: 'Add a search to scan first, like “plumber”.' };
     // switching on: this month's scan is due at once (an earlier month handled stays handled)
-    if (b.enabled && !cur.enabled && next.month === nowIso.slice(0, 7)) { next.month = null; next.tries = null; }
+    if (b.enabled && !cur.enabled && next.month === localClock(tz, Date.parse(nowIso)).ymd.slice(0, 7)) { next.month = null; next.tries = null; }
     next.enabled = b.enabled;
   }
   if (next.enabled && !next.phrases.length) return { error: 'Keep one search at least while the grid is on, or switch it off.' };
@@ -142,24 +144,28 @@ export function applyGridChange(cur: GridSetting, b: Record<string, unknown>, wh
 /** Item 266: the monthly scan runs in the last week of the month (from this day on), so the
  *  report that goes out a few days later carries a map that is days old, not a month old. */
 export const GRID_SCAN_FROM_DAYS_LEFT = 7;
-/** Pure: is `nowIso` (UTC) inside the month's last seven days? */
-export function inLastWeek(nowIso: string): boolean {
-  const d = new Date(nowIso);
-  const days = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  return d.getUTCDate() > days - GRID_SCAN_FROM_DAYS_LEFT;
+// builder item 735 (review F500): the month and its last week are the client's own, on the clock in `tz` (Pacific without
+// one). On London's, a client switched on at 4:30 PM on Dec 31 in Burbank had January's scan, and none in January
+const lastWeekAfter = (y: number, month: number) => new Date(Date.UTC(y, month, 0)).getUTCDate() - GRID_SCAN_FROM_DAYS_LEFT;
+const dayThere = (nowIso: string, tz?: string) => { const { ymd } = localClock(tz, Date.parse(nowIso)); const [y, m, d] = ymd.split('-').map(Number); return { month: ymd.slice(0, 7), y, m, d }; };
+/** Pure: is it the month's last seven days where the client is? */
+export function inLastWeek(nowIso: string, tz?: string): boolean {
+  const { y, m, d } = dayThere(nowIso, tz);
+  return d > lastWeekAfter(y, m);
 }
 /** Due for its monthly scan: on, with a business and a search, this month not handled, and
  *  (item 266) the month in its last week, unless no scan has ever run: the first one is
  *  due at once, so a client just switched on sees their map today. */
-export function gridDueNow(s: GridSetting, nowIso: string, siteId?: string): boolean {
-  if (!(s.enabled && !!s.place && s.phrases.length > 0 && s.month !== nowIso.slice(0, 7))) return false;
+export function gridDueNow(s: GridSetting, nowIso: string, siteId?: string, tz?: string): boolean {
+  if (!(s.enabled && !!s.place && s.phrases.length > 0)) return false;
+  const { month, y, m, d } = dayThere(nowIso, tz);
+  if (s.month === month) return false;
   if (!s.last_result) return true;
-  if (!inLastWeek(nowIso)) return false;
+  if (!inLastWeek(nowIso, tz)) return false;
   // builder item 382: each client has its own day in that week, so their scans don't all spend
   // Google's small daily allowance, shared with Prospects, on the same day
   if (!siteId) return true;
-  const d = new Date(nowIso), days = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  return d.getUTCDate() > days - GRID_SCAN_FROM_DAYS_LEFT + gridDayOffset(siteId);
+  return d > lastWeekAfter(y, m) + gridDayOffset(siteId);
 }
 /** Builder item 382: which day of the last week a client's scan falls on, 0 to 6, from its site
  *  id, the same every month. Pure. */
@@ -285,14 +291,11 @@ export function placeIdFromReviewUri(uri: unknown): string | null {
 export const mapsPlaceUrl = (placeId: string) => `https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(placeId)}`;
 export const mapsSpotUrl = (phrase: string, lat: number, lng: number) => `https://www.google.com/maps/search/${encodeURIComponent(phrase)}/@${lat},${lng},14z`;
 
-/** The first of next month, as the card says it ("Dec 1"). Pure. */
-export function nextScanDay(nowIso: string): string {
+/** The next scan's day, as the card says it ("Dec 25"). Pure. */
+export function nextScanDay(nowIso: string, tz?: string): string {
   // item 266: the first day of the month's last week, this month if it hasn't come, else next month's
-  const d = new Date(nowIso);
-  const firstOfWeek = (y: number, m: number) => { const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return Date.UTC(y, m, days - GRID_SCAN_FROM_DAYS_LEFT + 1); };
-  let at = firstOfWeek(d.getUTCFullYear(), d.getUTCMonth());
-  if (at <= d.getTime()) at = firstOfWeek(d.getUTCFullYear(), d.getUTCMonth() + 1);
-  return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  const { y, m, d } = dayThere(nowIso, tz), month = d > lastWeekAfter(y, m) ? m + 1 : m;
+  return new Date(Date.UTC(y, month - 1, lastWeekAfter(y, month) + 1)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 }
 
 // ── the four Google calls (Places API (New)); tests replace fetch here ──

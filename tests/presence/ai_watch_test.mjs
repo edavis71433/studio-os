@@ -59,7 +59,7 @@ const SITE = '11111111-1111-4111-8111-111111111111';
 let setting, questions, checks, reports, usage, spent, claimRaces, tableReady;
 const reset = (s) => { setting = { body: JSON.stringify(s), updated_at: 't0' }; questions = null; checks = []; reports = []; usage = []; spent = 0; claimRaces = 0; tableReady = true; };
 const reply = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
-let claudeCalls = 0, claudeDown = false;
+let claudeCalls = 0, claudeDown = false, zone = 'America/Los_Angeles', zoneDown = false, zoneReads = 0;
 const named = new Set(['Who is a good realtor in Burbank?']);
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
@@ -95,7 +95,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (table === 'presence_ai_checks') { if (!tableReady) return reply({ code: 'PGRST205' }, 404); if (m === 'POST') { checks.push(JSON.parse(init.body)); return reply(null, 201); } return reply(checks.slice().reverse()); }
   if (table === 'presence_sites') return reply([{ id: SITE, client_id: 'c', status: 'live', edition: 'presence', custom_domain: 'maple.example', last_published_at: '2026-06-01T00:00:00Z', netlify_site_id: 'n' }]);
   if (table === 'presence_identity') return reply([{ business_name: 'Maple & Main Realty' }]);
-  if (table === 'presence_locations') return reply([{ city: 'Burbank', region: 'CA' }]);
+  if (table === 'presence_locations') { if (/timezone/.test(q)) { zoneReads++; if (zoneDown) return reply({}, 500); } return reply([{ site_id: SITE, city: 'Burbank', region: 'CA', timezone: zone }]); }
   if (table === 'presence_settings') return reply([{ industry_key: 'realty' }]);
   if (table === 'tool_reports') { const row = { id: `rep-${reports.length + 1}`, ...JSON.parse(init.body) }; reports.push(row); return reply([row], 201); }
   if (table === 'tool_usage_log') { usage.push(JSON.parse(init.body)); return reply([{}], 201); }
@@ -141,6 +141,37 @@ const NOV = '2026-11-11T09:00:00.000Z';
   eq('job: the third failure in a month is the last, and said', [third.ai_month, third.ai_result.status, third.ai_result.reason], ['2026-11', 'failed', 'engines_failed']);
 }
 
+// ── 3b. the month where the client is (builder item 735, review F519 and F500) ──
+// At 4:30 PM on Dec 31 in Burbank it is January in London: January's check was paid for and filed on December 31.
+{
+  const LA = 'America/Los_Angeles', NY = 'America/New_York', DEC31 = '2027-01-01T00:30:00Z';
+  const on = (month) => ({ ai_checks: true, ai_month: month });
+  eq('due: not on Dec 31 at 4:30 PM in Burbank; from midnight there', [DEC31, '2027-01-01T07:59:00Z', '2027-01-01T08:01:00Z'].map((t) => W.aiDueNow(on('2026-12'), t, LA)), [false, false, true]);
+  eq('due: in New York from midnight there', ['2027-01-01T04:59:00Z', '2027-01-01T05:01:00Z'].map((t) => W.aiDueNow(on('2026-12'), t, NY)), [false, true]);
+  eq('due: November starts at midnight in Burbank, on the day the clocks go back', ['2026-11-01T06:59:00Z', '2026-11-01T07:01:00Z'].map((t) => W.aiDueNow(on('2026-10'), t, LA)), [false, true]);
+  reset(on('2026-12'));
+  const calls = claudeCalls;
+  eq('job: that evening December is handled, so nothing is asked or paid for', [(await runAiChecks(1, DEC31)).checked, claudeCalls - calls, stored().ai_month], [0, 0, '2026-12']);
+  eq('job: January’s runs on January 1', [(await runAiChecks(1, '2027-01-01T08:05:00Z')).checked, checks[0]?.month, stored().ai_month], [1, '2027-01', '2027-01']);
+  reset(on('2026-11'));
+  await runAiChecks(1, DEC31);
+  eq('job: a check that evening is December’s', [checks[0]?.month, stored().ai_month], ['2026-12', '2026-12']);
+  reset(on('2026-12')); zone = NY;
+  eq('job: a client in New York has January’s at midnight there', [(await runAiChecks(1, '2027-01-01T04:55:00Z')).checked, (await runAiChecks(1, '2027-01-01T05:05:00Z')).checked, checks[0]?.month], [0, 1, '2027-01']);
+  zone = LA;
+  reset(on('2026-12')); zoneReads = 0;
+  await runAiChecks(1, '2026-12-22T00:30:00Z');
+  eq('job: in the middle of a month nobody’s clock is asked for', zoneReads, 0);
+  zoneDown = true;
+  const { runChore, sweepIssues } = await import(`${P}/routes/system.ts`);
+  const said = console.error, paid = claudeCalls; console.error = () => {};
+  const blind = await runChore('ai_checks', () => runAiChecks(1, DEC31));
+  console.error = said; zoneDown = false;
+  eq('job: a client’s clock that can’t be read: nothing is paid for, the month is untouched, and the run says it fell short', [sweepIssues({ ai_checks: blind }).length, claudeCalls - paid, stored().ai_month], [1, 0, '2026-12']);
+  const A = await import(`${P}/routes/ai_answers.ts`);
+  eq('card: on Dec 31 at 4:30 PM the next check is Jan 1, and on Jan 1 it is Feb 1', [A.nextCheckDay(DEC31, LA), A.nextCheckDay('2027-01-01T08:01:00Z', LA)], ['Jan 1', 'Feb 1']);
+}
+
 // ── 4. the routes and the switch ──
 {
   reset({ enabled: false, ai_checks: true, ai_month: '2026-10', ai_result: { month: '2026-10', status: 'checked', reason: null, at: 'x' } });
@@ -152,6 +183,10 @@ const NOV = '2026-11-11T09:00:00.000Z';
   eq('get: a point a month, oldest first', g.months.map((m) => [m.month, m.named]), [['2026-10', 4], ['2026-11', 6]]);
   eq('get: the latest check’s answers, with the assistant’s name', [g.latest.month, g.latest.engines, g.latest.results[0].answers[0].named], ['2026-11', [{ id: 'claude', name: 'Claude' }], true]);
   eq('get: the switch, when the next check is, and the cost in words', [g.watch.enabled, g.watch.next, g.watch.cost], [true, 'Dec 1', 'About 42 cents a month for 7 questions']);
+  const back = pinClock('2027-01-01T00:30:00Z');   // 4:30 PM on Dec 31 in Burbank
+  const evening = (await (await A.handleAiGet(site, {})).json()).data.watch.next;
+  back();
+  eq('get: …and on Dec 31 at 4:30 PM in Burbank the next is Jan 1 (builder item 735)', evening, 'Jan 1');
   const put = await A.handleAiQuestionsPut(new Request('http://x', { method: 'PUT', body: JSON.stringify({ questions: ['Who is a good realtor in Burbank?', ''] }) }), site, { email: 'o@x' }, {});
   eq('put: saved, with the new cost', [put.status, (await put.json()).data.cost], [200, 'About 6 cents a month for 1 question']);
   const bad = await A.handleAiQuestionsPut(new Request('http://x', { method: 'PUT', body: JSON.stringify({ questions: [] }) }), site, { email: 'o@x' }, {});

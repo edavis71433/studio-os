@@ -153,7 +153,7 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
   if (!(await rateAllow(`connask:studio:${principal.userId || principal.email || 'unknown'}`, 30, 3600))) return tooMany(cors, 3600);
   // builder 708 (review L12 #5, and the PR 705 review S3): the day's ask is taken first, in one step, so two
   // presses can't both email; when the email doesn't go it is given back, so "asked today" is never untrue.
-  if (!(await rateAllow(`connask:${site.id}`, 1, 86400))) {
+  if (!(await rateAllow(`connask:${site.id}`, 1, 86400, site.id))) {
     return json({ error: 'asked_recently', message: 'They were asked already today. The link in that email works for a week.' }, 429, cors);
   }
 
@@ -182,7 +182,7 @@ export async function handleConnectionAsk(req: Request, site: SiteRow, principal
     + `<p class="cta"><a href="${url}" style="display:inline-block;margin-top:6px;background:${(brand && brand.accent) || '#5b3fa0'};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Connect your Google →</a></p>`
     + `<p>This link works for a week. If it has expired, ask ${studio} to send a fresh one.</p>`;
   const emailed = await sendEmail(email, subject, body, brand, { critical: true, asBusiness: true, siteId: agencySiteId || undefined }).catch(() => false);
-  if (!emailed) await rateGiveBack(`connask:${site.id}`, 86400);   // builder 708: the studio can ask again at once
+  if (!emailed) await rateGiveBack(`connask:${site.id}`, 86400, undefined, site.id);   // builder 708: the studio can ask again at once
   await svc('presence_connection_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, provider_key: toAsk[0].key, action: 'ask', detail: emailed ? 'asked the client to connect' : 'asked the client to connect (email did not send)', actor_kind: connectionActorKind(principal) }) }).catch(() => {});
   const masked = email.replace(/^(.).*(@.*)$/, '$1…$2');
   return json({ data: { asked: toAsk.map((it) => it.key), emailed, to: masked, asked_at: new Date(askedAt).toISOString(),
