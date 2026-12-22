@@ -679,12 +679,15 @@ function settingsTurn(fn) {
   return turn;
 }
 // The body, or a function that builds it when the turn comes (nothing back = no write).
-// landed runs before the next turn, for anything the next write builds on.
-function settingsPut(build, landed) {
+// landed runs before the next turn, for anything the next write builds on. quiet: no Undo step of its own.
+function settingsPut(build, landed, quiet) {
   return settingsTurn(async () => {
     const body = typeof build === "function" ? build() : build;
     if (!body) return null;
-    const r = await api("PUT", "/settings", body);
+    if (quiet) UNDO_QUIET++;
+    const put = api("PUT", "/settings", body);
+    if (quiet) UNDO_QUIET--;
+    const r = await put;
     S.settings = r.data || { ...S.settings, ...body };
     if (landed) landed();
     return r;
@@ -2229,11 +2232,8 @@ function bkCardsFollow(moves, many) {
   const at = [...on].map((s) => (s ? "“" + ((dcPageObj(s) || {}).title || s) + "”" : "your home page"));
   const its = (many ? " Their cards on " : " Its card on ") + (at.length > 1 ? at.slice(0, -1).join(", ") + " and " : "") + at[at.length - 1];
   const again = (json) => { try { return json ? JSON.stringify(follow(JSON.parse(json))) : json; } catch (_) { return json; } };
-  return cardsOut(settingsTurn(async () => {
-    const send = body(); if (!send) return none;
-    UNDO_QUIET++; const put = api("PUT", "/settings", send); UNDO_QUIET--;   // no step of its own: Bookings has no Undo, and a service's own step takes its card back with it
-    const r = await put;
-    S.settings = r.data || { ...S.settings, ...send };
+  // quiet: Bookings has no Undo, and a service's own step takes its card back with it
+  return cardsOut(settingsPut(body, () => {
     // the page open in Edit site, and every step Undo could put back, hold the card too: none may bring the old words back
     if (BLOCKS_WORK) BLOCKS_WORK = follow(BLOCKS_WORK);
     DC_HIST_LAST = again(DC_HIST_LAST); DC_STEP_BASE = again(DC_STEP_BASE);
@@ -2244,8 +2244,7 @@ function bkCardsFollow(moves, many) {
     const ae = document.activeElement;
     if (on.has(DC_PAGE || "") && !(ae && ae.closest && ae.closest("#blocksCard"))) renderBlocksCard();
     scheduleChangesRefresh(); refreshDesignPreview(); stageStale();
-    return { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site."), failed: false };
-  }).catch(() => ({ said: its + (many ? " still say the old words. Change them there, then publish." : " still says the old words. Change it there, then publish."), failed: true })));
+  }, true).then((r) => (r ? { said: its + (many ? " say so too. Publish to show them on your live site." : " says so too. Publish to show it on your live site."), failed: false } : none), () => ({ said: its + (many ? " still say the old words. Change them there, then publish." : " still says the old words. Change it there, then publish."), failed: true })));
 }
 // A service on the list saved with another name or price, in its row, on the page or by Undo: its card goes with it. Its
 // booking form follows when a version is published, and so does the card, so nothing more is said unless it failed.

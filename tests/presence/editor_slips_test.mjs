@@ -133,12 +133,13 @@ const lift = (file, name, ctx = {}) => {
   const { bookingPageBlocks } = await import(`${P}/lib/new_site_answers.ts`);
   const core = FILES.core, words = core.slice(core.indexOf('const svcPlainPrice ='), core.indexOf('\n', core.indexOf('const svcPlainPrice =')));
   const block = core.slice(core.indexOf('const BK_CARDS ='), core.indexOf('async function readSvcBook('));
+  const door = core.slice(core.indexOf('function settingsPut('), core.indexOf('\n}', core.indexOf('function settingsPut(')) + 2);   // the one every settings save goes through
   /** The editor's own step over a page's sections: what they are afterwards, and how many writes it took. */
   const follow = async (blocks, moves) => {
     const S = { settings: { blocks: [], pages: [{ slug: 'book-a-visit', title: 'Book a visit', blocks }] } }; let writes = 0;
     const ctx = { S, dcPagesArr: () => S.settings.pages, dcPageObj: (s) => S.settings.pages.find((x) => x.slug === s), bkPriceCents: lift('core', 'bkPriceCents'), settingsTurn: (fn) => fn(),
       api: async (_m, _r, sent) => { writes++; return { data: { ...S.settings, ...sent } }; }, document: {}, renderBlocksCard() {}, scheduleChangesRefresh() {}, refreshDesignPreview() {}, stageStale() {} };
-    const { bkCardMove, bkCardsFollow } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${block}\nreturn { bkCardMove, bkCardsFollow };`)(...Object.values(ctx));
+    const { bkCardMove, bkCardsFollow } = new Function(...Object.keys(ctx), `let UNDO_QUIET = 0, BLOCKS_WORK = null, DC_PAGE = '', DC_HIST_LAST = null, DC_STEP_BASE = null, DC_UNDO = [], DC_REDO = [];\n${words}\n${door}\n${block}\nreturn { bkCardMove, bkCardsFollow };`)(...Object.values(ctx));
     await bkCardsFollow(moves.map((m) => bkCardMove(...m)));
     return { blocks: S.settings.pages[0].blocks, writes };
   };
