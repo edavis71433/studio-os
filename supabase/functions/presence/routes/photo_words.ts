@@ -6,7 +6,7 @@
 // the drafts sit under /assets, so a slow answer never holds up the editor's own saves.
 // The rules (whose words a photo has, what a draft may say) are in lib/photo_words.ts.
 import { json } from '../../_shared/http.ts';
-import { isReadFailed, mustRows, readAll, svc } from '../lib/db.ts';
+import { mustRows, readAll, svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { isImageMime, signThumb } from '../lib/media.ts';
 import { vocabFor } from '../lib/industry_vocab.ts';
@@ -51,9 +51,10 @@ async function byHundreds<T>(ids: string[], read: (list: string) => Promise<T[]>
 }
 
 /** Every photo whose own words a visitor meets on the draft site, in page order, with whose words they
- *  are. `only` reads just those photos. Any read that fails is thrown: a count with a hole in it
- *  is worse than none. */
-async function photosOnSite(siteId: string, only?: ReadonlySet<string>): Promise<{ photos: Map<string, Shown>; words: SiteWords }> {
+ *  are. `only` reads just those photos, each with the words its person was shown: a post still has those
+ *  after a Save that stopped half way. Any read that fails is thrown: a count with a hole in it is
+ *  worse than none. */
+async function photosOnSite(siteId: string, only?: ReadonlyMap<string, unknown>): Promise<{ photos: Map<string, Shown>; words: SiteWords }> {
   const [set, library, offerings, posts] = await Promise.all([
     svc(`presence_settings?site_id=eq.${siteId}&select=cover_media_id,blocks,pages,industry_key,post_authors&limit=1`).then((r) => mustRows<Record<string, unknown>>(r, 'the site’s pages')),
     readAll<LibraryItem>(`presence_content_library?site_id=eq.${siteId}&select=id,name,payload`, { order: 'created_at.asc', what: 'the saved sections' }),
@@ -84,7 +85,7 @@ async function photosOnSite(siteId: string, only?: ReadonlySet<string>): Promise
   const known = (id: string) => { const row = asked.get(id); return row ? { row, log: log.get(id) || [] } : null; };
   for (const id of ids) {
     const row = rows.get(id); if (!row) continue;
-    const at = [...(uses.get(id) || []), ...(inPosts.get(id) || []).filter((p) => showsOwnWords(p.alt, row.alt_text)).map((p) => p.label)];
+    const at = [...(uses.get(id) || []), ...(inPosts.get(id) || []).filter((p) => showsOwnWords(p.alt, row.alt_text) || (only && showsOwnWords(p.alt, only.get(id)))).map((p) => p.label)];
     if (!at.length) continue;   // only inside a post, under words of its own
     photos.set(id, { row, uses: [...new Set(at)], kind: kindOf({ row, log: log.get(id) || [] }, known) });
   }
@@ -92,10 +93,10 @@ async function photosOnSite(siteId: string, only?: ReadonlySet<string>): Promise
 }
 
 /** The photos on the site that need a description, for Files' line about them, or null when that
- *  couldn't be worked out. */
+ *  couldn't be worked out, for whatever reason: the rest of the page doesn't wait on it. */
 export async function photosNeedingWords(siteId: string): Promise<Set<string> | null> {
   try { return new Set([...(await photosOnSite(siteId)).photos].filter(([, p]) => needsWords(p.kind)).map(([id]) => id)); }
-  catch (e) { if (isReadFailed(e)) { console.warn(`[photo-words] site=${siteId}: ${String(e).slice(0, 160)}`); return null; } throw e; }
+  catch (e) { console.warn(`[photo-words] site=${siteId}: ${String(e).slice(0, 160)}`); return null; }
 }
 
 // ── GET /assets/words ────────────────────────────────────────────────────────
@@ -149,7 +150,7 @@ export async function handlePhotoWordsDraft(req: Request, site: Site, principal:
   }
   if (!(await rateAllow(`photo-words:${site.id}`, DRAFTS_AN_HOUR, 3600))) return tooMany(cors, 600);
 
-  const { photos, words } = await photosOnSite(site.id, new Set(ids));
+  const { photos, words } = await photosOnSite(site.id, new Map(ids.map((id) => [id, ''])));
   const missed: Array<{ id: string; reason: Miss; message: string }> = [], drafts: Array<{ id: string; words: string }> = [];
   const miss = (id: string, reason: Miss) => { missed.push({ id, reason, message: MISSED[reason] }); };
   const wanted: MediaRow[] = [];
@@ -188,7 +189,7 @@ export async function handlePhotoWordsDraft(req: Request, site: Site, principal:
 }
 
 // ── POST /media/words: the one Save ──────────────────────────────────────────
-type Left = 'not_here' | 'stand_in' | 'too_short' | 'not_words' | 'changed' | 'has_words' | 'failed';
+type Left = 'not_here' | 'stand_in' | 'too_short' | 'not_words' | 'changed' | 'has_words' | 'failed' | 'no_answer';
 const LEFT: Record<Left, string> = {
   not_here: 'This photo isn’t on the site any more, so nothing was saved for it.',
   stand_in: 'This is a stand-in picture. Swap it for a photo of the business first.',
@@ -197,41 +198,54 @@ const LEFT: Record<Left, string> = {
   changed: 'Someone changed this photo’s description a moment ago, so theirs was kept.',
   has_words: 'Someone already described this photo, so it was left alone.',
   failed: 'This one didn’t save. Press Save again.',
+  no_answer: 'No answer came for this one, so it may not have saved. Press Save again.',
 };
 interface Saved { id: string; words: string; post_left?: string }
 
+// The database gives up on a slow answer after its time limit (lib/db.ts), and throws. Here that is a
+// failure like any other, so one slow write can't leave the rest of the Save half done and unsaid.
+const unthrown = (asked: ReturnType<typeof svc>) => asked.catch((e) => ({ ok: false, status: 0, json: null, text: String((e as Error)?.message || e) }));
+/** 'failed' may have landed all the same: its answer was what got lost. */
 const patched = async (path: string, change: Record<string, unknown>): Promise<'done' | 'moved' | 'failed'> => {
-  const r = await svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(change) });
+  const r = await unthrown(svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(change) }));
   return !r.ok || !Array.isArray(r.json) ? 'failed' : r.json.length ? 'done' : 'moved';
+};
+/** One row as it is now; undefined when it has gone, null when no answer came. */
+const rowNow = async (path: string): Promise<Record<string, unknown> | undefined | null> => {
+  const r = await unthrown(svc(`${path}&limit=1`));
+  return r.ok && Array.isArray(r.json) ? r.json[0] : null;
 };
 
 /** A post keeps a copy of a photo's words in its own text. Where that copy is still the old words, it
- *  follows; words a person wrote for the post stay. The titles of the posts that wouldn't save. */
-async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], changes: Array<{ id: string; was: string; now: string }>): Promise<Map<string, string>> {
-  const left = new Map<string, string>();
+ *  follows; words a person wrote for the post stay. Gives back the new text of each post it changed,
+ *  and, by photo, the title of one that wouldn't save. */
+async function rewordPosts(site: Site, principal: Principal, posts: PostRow[], changes: Array<{ id: string; was: string; now: string }>) {
+  const left = new Map<string, string>(), texts: Array<{ id: string; body_md: string }> = [];
   const redo = (text: string) => changes.reduce((t, c) => reworded(t, c.id, c.was, c.now), text);
+  let quiet = false;   // the database stopped answering: the other posts are named, not waited for
   for (let post of posts) {
     const mine = changes.filter((c) => postPhotos(post.body_md).some((p) => p.id === c.id && p.alt && p.alt === lineWords(c.was)));
     if (!mine.length) continue;
-    let done = false;
-    for (let go = 0; go < 2 && !done; go++) {
+    const at = `presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null`;
+    let done = false, ours = false;
+    for (let go = 0; !quiet; go++) {
       const text = String(post.body_md || ''), next = redo(text);
       if (next === text) { done = true; break; }
-      const out = await patched(`presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null&updated_at=eq.${encodeURIComponent(String(post.updated_at))}`, { body_md: next });
-      if (out === 'done') {
-        done = true;
-        await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: post.id, action: 'update', summary: 'Updated a photo description in a blog post', principal, provenance: 'human', fields: ['body_md'] });
-      } else if (out === 'failed') break;
-      else {   // someone was typing in it: read it as it is now, once more
-        const r = await svc(`presence_posts?id=eq.${post.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,status,hero_media_id,body_md,updated_at&limit=1`);
-        const now = r.ok && Array.isArray(r.json) ? r.json[0] as PostRow | undefined : undefined;
-        if (!now) break;
-        post = now;
-      }
+      if (go === 2) break;
+      const out = await patched(`${at}&updated_at=eq.${encodeURIComponent(String(post.updated_at))}`, { body_md: next });
+      ours = out !== 'moved';
+      if (out === 'done') { done = true; post = { ...post, body_md: next }; break; }
+      // someone was typing in it, or no answer came: read it as it is now, and go again from there
+      const now = await rowNow(`${at}&select=id,title,status,hero_media_id,body_md,updated_at`);
+      if (now) { post = now as unknown as PostRow; continue; }
+      if (now === null) quiet = true; else { done = true; ours = false; }   // deleted meanwhile: nothing left to say
+      break;
     }
+    if (done) texts.push({ id: post.id, body_md: String(post.body_md || '') });
+    if (done && ours) await writeChangeEvent({ siteId: site.id, entityType: 'post', entityId: post.id, action: 'update', summary: 'Updated a photo description in a blog post', principal, provenance: 'human', fields: ['body_md'] });
     if (!done) for (const c of mine) left.set(c.id, plain(post.title) || 'Untitled');
   }
-  return left;
+  return { left, texts };
 }
 
 export async function handlePhotoWordsSave(req: Request, site: Site, principal: Principal, cors: Cors) {
@@ -239,10 +253,11 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
   const items = new Map((Array.isArray(b.items) ? b.items : []).map((x) => { const it = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>; return [String(it.id || '').toLowerCase(), it] as const; }));
   if (!items.size) return json({ error: 'bad_request', message: 'There is nothing to save yet.' }, 400, cors);
   if (items.size > SAVE_MAX) return json({ error: 'too_many', message: `Save up to ${SAVE_MAX} descriptions at a time.` }, 400, cors);
-  const { photos, words: siteWords } = await photosOnSite(site.id, new Set(items.keys()));
+  const { photos, words: siteWords } = await photosOnSite(site.id, new Map([...items].map(([id, it]) => [id, it.was])));
 
   const saved: Saved[] = [], left: Array<{ id: string; reason: Left; message: string; words?: string }> = [], changes: Array<{ id: string; was: string; now: string }> = [];
   const leave = (id: string, reason: Left, words?: string) => { left.push({ id, reason, message: LEFT[reason], ...(words !== undefined ? { words } : {}) }); };
+  let quiet = false;   // the database stopped answering: the rest are said, not waited for one by one
   await fewAtATime([...items], 5, async ([id, it]) => {
     const p = photos.get(id), byAi = it.by === 'ai';
     if (!p) return leave(id, 'not_here');
@@ -250,26 +265,33 @@ export async function handlePhotoWordsSave(req: Request, site: Site, principal: 
     const now = plain(String(it.words ?? '').slice(0, 2000)).slice(0, WORDS_MAX).trim(), has = String(p.row.alt_text ?? '');
     if (now.length < 3) return leave(id, 'too_short');
     if (notWords(now)) return leave(id, 'not_words');
+    if (quiet) return leave(id, 'no_answer');
     const mine = `presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null`;
     if (plain(has) === now) {
       // the words it has already: either a Save sent twice, or a person keeping them, which is noted on
       // the photo. Nothing on the site changes, so it is no change to publish.
       const kept = needsWords(p.kind) ? await patched(`${mine}&updated_at=eq.${encodeURIComponent(p.row.updated_at)}`, { metadata: { ...(p.row.metadata || {}), alt_ok: now } }) : 'done';
-      return kept === 'done' ? void saved.push({ id, words: now }) : leave(id, kept === 'moved' ? 'changed' : 'failed', plain(has));
+      if (kept !== 'done') return leave(id, 'failed');
+      saved.push({ id, words: now });
+      if (plain(it.was) !== now) changes.push({ id, was: String(it.was ?? ''), now });   // the first of the two may have stopped before the posts
+      return;
     }
     if (plain(has) !== plain(it.was)) return leave(id, 'changed', plain(has));
     if (byAi && p.kind === 'described' && it.again !== true) return leave(id, 'has_words', plain(has));
     const out = await patched(`${mine}&alt_text=eq.${encodeURIComponent(has)}`, { alt_text: now });
-    if (out === 'failed') return leave(id, 'failed');
-    if (out === 'moved') {
-      const r = await svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=alt_text&limit=1`);
-      const there = r.ok && Array.isArray(r.json) ? r.json[0]?.alt_text : undefined;
-      return there === undefined ? leave(id, r.ok ? 'not_here' : 'failed') : leave(id, 'changed', plain(there));
+    if (out !== 'done') {   // someone else changed it first, or no answer came and it may have landed: what does it say now?
+      const there = await rowNow(`${mine}&select=alt_text`);
+      if (there === null) { quiet = true; return leave(id, 'no_answer'); }
+      if (!there) return leave(id, 'not_here');
+      if (plain(there.alt_text) !== now) return out === 'moved' ? leave(id, 'changed', plain(there.alt_text)) : leave(id, 'failed');
     }
     saved.push({ id, words: now }); changes.push({ id, was: has, now });
-    await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: byAi ? 'Saved a photo description drafted by AI' : 'Updated a photo description', principal, provenance: byAi ? 'ai_approved' : 'human', fields: ['alt_text'] });
+    if (out !== 'moved') await writeChangeEvent({ siteId: site.id, entityType: 'media', entityId: id, action: 'update', summary: byAi ? 'Saved a photo description drafted by AI' : 'Updated a photo description', principal, provenance: byAi ? 'ai_approved' : 'human', fields: ['alt_text'] });
   });
-  if (changes.length) { const stuck = await rewordPosts(site, principal, siteWords.posts, changes); for (const s of saved) if (stuck.has(s.id)) s.post_left = stuck.get(s.id); }
-  if (!saved.length && left.some((l) => l.reason === 'failed')) return json({ error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
-  return json({ data: { saved, left } }, 200, cors);
+  const inPosts = await rewordPosts(site, principal, siteWords.posts, changes);
+  for (const s of saved) if (inPosts.left.has(s.id)) s.post_left = inPosts.left.get(s.id);
+  if (!saved.length && left.some((l) => l.reason === 'failed' || l.reason === 'no_answer')) {
+    return json({ error: 'save_failed', message: quiet ? 'No answer came, so those descriptions may not have saved. Press Save again in a minute.' : 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved, left } }, 502, cors);
+  }
+  return json({ data: { saved, left, posts: inPosts.texts } }, 200, cors);
 }

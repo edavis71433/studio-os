@@ -10701,7 +10701,9 @@ async function svDescribePhotos() {
   window.ddsPhotoWords.open({
     send: (method, route, body) => api(method, route, body).then((j) => ({ ok: true, status: 200, body: j }), (e) => ({ ok: false, status: e.status || 0, body: { ...e.body, message: why(e) } })),
     button: back,
-    onSaved: async () => {
+    onSaved: async (_n, posts) => {
+      // a post's text holds its photos' words: the copy here follows, or the next edit of that post sends the old ones back
+      for (const p of posts) { const had = S.posts.find((x) => x.id === p.id); if (had) had.body_md = p.body_md; }
       await Promise.all([loadMedia(), loadSearch()]);
       if ($("panelFilesGrid")) pfRefresh();
       const b = back(); if (b && document.activeElement === document.body) b.focus({ preventScroll: true });   // the list was drawn again under it

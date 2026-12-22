@@ -8,7 +8,8 @@
      ddsPhotoWords.open({ send, scope, button, onSaved })
        send(method, path, body)   resolves to { ok, status, body }; left out, ddsApi with `scope`
        button      where the focus goes back to: an element, or a function that finds it
-       onSaved(n)  after each Save that kept something, so the page can read its photos again
+       onSaved(n, posts)  after each Save that kept something, so the page can read its photos again; `posts`
+                          is the new text of each blog post that changed with them: [{ id, body_md }]
 
    GET /assets/words, POST /assets/words and POST /media/words (routes/photo_words.ts). Loaded on the
    first press; _headers has browsers ask for a new copy each time, so it takes no ?v=. */
@@ -258,7 +259,7 @@
     async function save() {
       var todo = unsaved(); if (saving || !todo.length) return;
       saving = true; tell('Saving…'); todo.forEach(function (r) { letGo(r); r.box.readOnly = true; }); rows.forEach(paintRow); paint();
-      var kept = 0, fresh = 0, left = 0, bad = '', posts = [];
+      var kept = 0, fresh = 0, left = 0, bad = '', posts = [], texts = [];
       for (var i = 0; i < todo.length && !bad; i += perSave) {
         var some = todo.slice(i, i + perSave), by = new Map(some.map(function (r) { return [r.p.id, r]; }));
         var res = await ask('POST', '/media/words', { items: some.map(function (r) {
@@ -267,6 +268,7 @@
           return one;
         }) });
         var v = (res.body && res.body.data) || {};
+        texts = texts.concat(v.posts || []);
         (v.saved || []).forEach(function (one) {
           var r = by.get(one.id); if (!r) return;
           kept++; if (clean(one.words) !== clean(r.p.words)) fresh++;
@@ -287,7 +289,7 @@
       var ok = kept ? count(kept, 'Saved.', 'Saved {n} descriptions.') + (fresh ? count(fresh, ' It goes live', ' They go live') + ' the next time this site is published.' : '') : '';
       if (posts.length) ok += ' ' + posts.join(' and ') + (posts.length === 1 ? ' still has' : ' still have') + ' the old words in the post itself. Change them there.';
       tell([ok, bad || (left ? count(left, 'One didn’t save, and says why.', '{n} didn’t save, and each says why.') : '')].filter(Boolean).join(' '), !!bad || left > 0);
-      if (kept && o.onSaved) o.onSaved(kept);
+      if (kept && o.onSaved) o.onSaved(kept, texts);
     }
 
     // ── closing ──

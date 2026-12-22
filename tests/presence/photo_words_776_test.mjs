@@ -421,6 +421,7 @@ for (const mode of ['down', 'busy', 'limit']) {
   const r = await save([{ id: INPOST, words: 'A red [vintage] barber chair', was: 'IMG_7001', by: 'ai' }]);
   ok('the post’s own copy of the old words changes too', post().body_md === `Hello.\n\n${line('A red (vintage) barber chair', INPOST, 'The chair')}\n\nBye.` && row(INPOST).alt_text === 'A red [vintage] barber chair', post().body_md);
   ok('…and the change log has it', db.tables.presence_change_events.some((e) => e.entity_type === 'post' && e.entity_id === POST && same(e.detail.fields, ['body_md'])), JSON.stringify(r.json));
+  ok('…and the answer brings the post’s new text, for a page that holds the old one', same(r.json?.data?.posts, [{ id: POST, body_md: post().body_md }]), JSON.stringify(r.json));
 }
 {
   fresh((w) => { w.presence_posts[0].body_md = `${line('My own words for this post', INPOST)}\n${line('IMG_7001', NAMED)}`; w.presence_media.find((m) => m.id === INPOST).alt_text = 'IMG_7001'; });
@@ -441,6 +442,65 @@ for (const mode of ['down', 'busy', 'limit']) {
   fresh(); db.failMethod.set('presence_posts', 'PATCH');
   const r = await save([{ id: INPOST, words: 'A red barber chair', was: 'IMG_7001', by: 'ai' }]);
   ok('the photo is saved but the post couldn’t be: both said', row(INPOST).alt_text === 'A red barber chair' && r.json?.data?.saved?.[0]?.post_left === 'A new chair', JSON.stringify(r.json));
+}
+// The database gives up on a slow answer after its time limit, and the write may have landed by then.
+// `landed`: it did its work and only the answer was lost. `reads` too: nothing answers at all.
+const silent = (table, times, { landed = false, reads = false } = {}) => {
+  const was = globalThis.fetch, seen = { writes: 0, reads: 0 };
+  globalThis.fetch = async (url, init = {}) => {
+    const method = (init.method || 'GET').toUpperCase(), hit = String(url).includes(`/${table}?`);
+    if (hit && method === 'PATCH') { seen.writes++; if (times-- > 0) { if (landed) await was(url, init); throw new DOMException('Signal timed out.', 'TimeoutError'); } }
+    else if (hit && reads && method === 'GET' && seen.writes) { seen.reads++; throw new DOMException('Signal timed out.', 'TimeoutError'); }
+    return was(url, init);
+  };
+  return { seen, back: () => { globalThis.fetch = was; } };
+};
+const whatever = async (fn) => { try { return await fn(); } catch (e) { return { status: 0, json: null, threw: String(e) }; } };
+const CAPTION = 'Empty barber shop interior in Lakeview', stockInPost = (w) => { Object.assign(w.presence_media.find((m) => m.id === INPOST), { alt_text: CAPTION, ...stock }); w.presence_posts[0].body_md = line(CAPTION, INPOST); };
+{
+  fresh(stockInPost); const slow = silent('presence_posts', 9);
+  const one = [{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }], first = await whatever(() => save(one)); slow.back();
+  ok('a post whose write never answers is named, and the photo’s own words are saved', first.status === 200 && row(INPOST).alt_text === 'A red barber chair' && first.json?.data?.saved?.[0]?.post_left === 'A new chair', JSON.stringify(first));
+  const again = await whatever(() => save(one));
+  ok('…and the same Save sent again finishes the post', again.status === 200 && again.json?.data?.saved?.length === 1 && !again.json.data.saved[0].post_left && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(again)} ${post().body_md}`);
+}
+{
+  fresh(stockInPost); const slow = silent('presence_posts', 1, { landed: true });
+  const r = await whatever(() => save([{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }])); slow.back();
+  ok('a post’s write that landed with its answer lost isn’t called left behind', r.status === 200 && !r.json?.data?.saved?.[0]?.post_left && post().body_md === line('A red barber chair', INPOST), JSON.stringify(r));
+  ok('…and the change log has it', db.tables.presence_change_events.filter((e) => e.entity_type === 'post' && e.entity_id === POST).length === 1);
+}
+{
+  fresh(stockInPost); const slow = silent('presence_media', 1);
+  const both = [{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }, { id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }];
+  const r = await whatever(() => save(both)); slow.back();
+  ok('one photo’s write never answers: the other is saved, its post too, and the one is said', r.status === 200 && same(r.json?.data?.saved?.map((x) => x.id), [INPOST]) && left(r, NAMED)?.reason === 'failed' && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(r)} ${post().body_md}`);
+}
+{
+  fresh(); const slow = silent('presence_media', 1, { landed: true });
+  const r = await whatever(() => save([{ id: NAMED, words: 'A barber trimming a beard', was: 'IMG_2034', by: 'ai' }])); slow.back();
+  ok('a photo’s write that landed with its answer lost is saved, and logged as the AI’s words', r.status === 200 && r.json?.data?.saved?.length === 1 && eventsFor(NAMED).length === 1 && eventsFor(NAMED)[0].provenance === 'ai_approved', JSON.stringify(r));
+}
+{
+  fresh(stockInPost); const one = [{ id: INPOST, words: 'A red barber chair', was: CAPTION, by: 'ai' }];
+  const both = await Promise.all([save(one), save(one)]);
+  ok('a Save sent twice at the same moment: both say saved, and each change is in the log once', both.every((r) => r.status === 200 && r.json?.data?.saved?.length === 1 && !r.json.data.saved[0].post_left) && eventsFor(INPOST).length === 1 && eventsFor(POST).length === 1 && post().body_md === line('A red barber chair', INPOST), `${JSON.stringify(both.map((r) => r.json))} ${eventsFor(INPOST).length} ${eventsFor(POST).length}`);
+}
+{
+  // nothing answers any more: said once, and nobody waits a time limit for each of 25 photos in turn
+  const many = Array.from({ length: 25 }, (_, i) => ph(60 + i));
+  fresh((w) => { for (const id of many) w.presence_media.push(photo(id, `IMG_${id.slice(-4)}`)); w.presence_settings[0].blocks.push({ type: 'gallery', image_ids: many }); });
+  const slow = silent('presence_media', 99, { reads: true });
+  const r = await whatever(() => save(many.map((id) => ({ id, words: 'A door', was: `IMG_${id.slice(-4)}`, by: 'person' })))); slow.back();
+  ok('the database stops answering: every photo is said, after five tries and not twenty-five', r.status === 502 && r.json?.data?.left?.length === 25 && slow.seen.writes === 5, `${r.status} ${slow.seen.writes} ${JSON.stringify(r).slice(0, 300)}`);
+  ok('…without promising that nothing was changed, which it can’t know', /may not have saved/.test(r.json?.message || '') && !/Nothing was changed/.test(r.json?.message || '') && /may not have saved/.test(r.json?.data?.left?.[0]?.message || ''), JSON.stringify(r.json).slice(0, 300));
+}
+{
+  // the count is one line in Files' health and one row in the Search tab: it never takes them down with it
+  fresh(); const was = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => { if (String(url).includes('/presence_posts?')) throw new DOMException('Signal timed out.', 'TimeoutError'); return was(url, init); };
+  const n = await whatever(() => quiet(() => R.photosNeedingWords(SITE))); globalThis.fetch = was;
+  ok('a read that never answers leaves the count unknown, and is not an error', n === null, JSON.stringify(n));
 }
 {
   const media = { media_id: INPOST, alt: 'A red barber chair', variants: { w800: '/i.webp' } };

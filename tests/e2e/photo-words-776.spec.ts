@@ -391,11 +391,12 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await pinClock(page, '2026-12-21T18:00:00Z', { ticking: true });
     const s = stand(), read = { visibility: 0, media: 0 };
     const task = { key: 'health:accessibility.img_alt_missing', priority: 'medium', done: false, title: 'Describe 4 photos for Google', sub: 'Google can’t see pictures. It reads their descriptions.', go: 'files' };
+    const inPost = (words: string) => `Hello.\n\n![${words}](media:${STOCK.id})`;
     const llms = { key: 'llms', priority: 'medium', done: false, title: 'Write your llms.txt for AI tools', sub: 'A short file that tells ChatGPT and Claude what you do.', go: 'tool:llms' };
     await installApp(page, { api: {
       '/changes': { data: { count: 0, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'before' } },
       '/settings': { data: { blocks: [], section_meta: {}, pages: [], search_hidden: false, llms_txt: null } },
-      '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] },
+      '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [{ id: id(80), title: 'A new chair', slug: 'a-new-chair', status: 'published', body_md: inPost(STOCK.words), tags: [], published_at: '2026-12-01T00:00:00Z' }] },
       '/media': () => { read.media++; return { data: [] }; },
       '/site': { data: { site: { id: id(90), status: 'live', edition: 'presence', custom_domain: 'maple.example', template_slug: 'bistro', last_published_at: '2026-12-01T00:00:00Z', netlify_site_id: 'n1' }, identity: { business_name: 'Maple & Main Barbers' }, location: null } },
       '/visibility': () => { read.visibility++; return { data: { state: 'ready', address: { url: 'https://maple.example/', domain: 'maple.example', hosted: true }, score: null, ai: null,
@@ -411,7 +412,8 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(foot(page)).toHaveText('4 are ready to check. Change any that are off, then press Save.');
     // a Save the server stumbled on, and one with no connection: said here, and nothing written is lost.
     // The editor's own words for no connection promise to send it later, and nothing sends these again.
-    s.onSave = (_sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [] } } } : null);
+    s.onSave = (sent, n) => (n === 1 ? { status: 502, body: { error: 'save_failed', message: 'Those descriptions didn’t save. Nothing was changed. Press Save again.', data: { saved: [], left: [] } } }
+      : { body: { data: { saved: (sent.items || []).map((x) => ({ id: x.id, words: x.words })), left: [], posts: [{ id: id(80), body_md: inPost(DRAFT[STOCK.id]) }] } } });
     await press(page, 'Save 4 descriptions');
     await expect(foot(page)).toHaveText('Those descriptions didn’t save. Nothing was changed. Press Save again.');
     await page.context().setOffline(true);
@@ -423,6 +425,8 @@ test.describe('Photo descriptions, drafted from the pictures (builder item 776)'
     await expect(foot(page)).toHaveText('Saved 4 descriptions. They go live the next time this site is published.');
     expect(s.named, 'it names the version of the draft the editor holds').toEqual(['before', 'before']);
     expect(await page.evaluate('S.draftHash'), 'and the editor holds the new one').toBe('saved-2');
+    // the blog's writing screen opens a post from the page's copy and sends all of its text with any edit
+    expect(await page.evaluate('S.posts[0].body_md'), 'the post here has the new words too').toBe(inPost(DRAFT[STOCK.id]));
     await expect.poll(() => read.visibility > before.visibility && read.media > before.media).toBe(true);
     await expect(page.locator(`[data-task="${task.key}"]`)).toHaveCount(0);
     await close(page);
