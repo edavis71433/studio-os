@@ -154,6 +154,29 @@ for (const [what, table] of [['the last publish', 'presence_publishes'], ['its p
   ok('674: when the Trash can’t be read just now, neither says the file isn’t in it any more (was: both did)', r.status === 502 && b.status === 502 && !/any more/.test(`${r.json?.message} ${b.json?.message}`), JSON.stringify([r.status, r.json, b.status, b.json]));
 }
 
+// ═══ 6. the draft shows it again (Undo in the editor), so by hand is held to what the clean-up does ═══
+const failing = async (table, fn) => { db.failMethod.set(table, 'GET'); try { return await fn(); } finally { db.failMethod.delete(table); } };
+for (const [what, use] of [
+  ['the logo', () => { db.tables.presence_settings[0].logo_media_id = F1; }],
+  ['a service', () => { db.tables.presence_offerings.push({ id: hex(7, 1), site_id: SITE, media_id: F1, name: 'Birthday cakes', is_visible: true, deleted_at: null }); }],
+  ['a saved section', () => { db.tables.presence_content_library.push({ id: hex(8, 1), site_id: SITE, name: 'Our kitchen', kind: 'section', payload: { type: 'gallery', images: [{ media_id: F1 }] } }); }],
+]) {
+  start([trashed(F1, 2), trashed(F2, 2)]); use();
+  const r = await forGood(F1);
+  ok(`674: ${what} uses the photo again: Delete for good keeps it and names the place (was: deleted for good)`, r.status === 409 && r.json?.error === 'in_use' && !gone.size && !!row(F1)?.trashed_at && /Put it back/.test(String(r.json?.message)), JSON.stringify([r.status, r.json, [...gone]]));
+  ok(`674: …and another file in the Trash still goes`, (await forGood(F2)).status === 200 && !row(F2));
+}
+{
+  start([trashed(F1, 2)]); Object.assign(db.tables, structuredClone(LIVE)); db.tables.presence_settings[0].logo_media_id = F1;
+  const r = await forGood(F1);
+  ok('674: on the live site and on the draft again: it never says “your draft doesn’t use it”', r.status === 409 && !gone.size && !/draft doesn’t use it/.test(String(r.json?.message)), JSON.stringify(r.json));
+}
+for (const table of ['presence_settings', 'presence_offerings', 'presence_posts', 'presence_deliverables', 'presence_content_library']) {
+  start([trashed(F1, 31)]);
+  const r = await failing(table, () => forGood(F1)), s = await failing(table, () => quiet(() => runFileTrashPurge(10)));
+  ok(`674: ${table} can’t be read just now: nothing goes for good, by hand or by the clean-up`, r.status === 502 && /couldn’t check/.test(String(r.json?.message)) && s.deleted === 0 && s.failed === 1 && !gone.size && !!row(F1)?.trashed_at, JSON.stringify([r.status, r.json, s, [...gone]]));
+}
+
 const bad = results.filter((r) => !r.p).length;
 console.log(`\n════ DELETE FOR GOOD 674: ${results.length - bad}/${results.length} ${bad ? 'FAILED' : 'PASSED'} ════`);
 if (bad) Deno.exit(1);

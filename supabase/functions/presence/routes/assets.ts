@@ -126,9 +126,9 @@ async function loadAsset(siteId: string, id: string, includeDeleted = false): Pr
 // the website, the Brand Kit logo, saved sections no page shows, and project files.
 // Returns labelled refs per media id.
 // `complete` is false when a read that could name a use failed: Delete then
-// refuses instead of trusting a list with a hole in it. The library read is the
-// one exception — deleteMedia never consulted it, so its failure costs nothing
-// that was protected before.
+// refuses instead of trusting a list with a hole in it, and nothing in the Trash
+// goes for good (builder item 674). The saved sections count too: a photo only one
+// of them shows was deleted on a day they couldn't be read.
 const SETTINGS_MEDIA_COLS = 'logo_media_id,og_media_id,cover_media_id,blocks,pages,page_seo,brand_kit,industry_key';
 interface Refs { map: Map<string, UsageRef[]>; complete: boolean; library: LibraryItem[]; offeringLabel: string; settings: Record<string, unknown> | null }
 async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
@@ -157,7 +157,7 @@ async function referencedRefs(site: Pick<SiteRow, 'id'>): Promise<Refs> {
     add(id, { surface: 'blog', label: `the update “${p.title}”${p.status !== 'published' ? ' (draft)' : ''}`, live: false });
   }
   for (const d of arr(dels)) add(d.media_id, { surface: 'project', label: `the project file “${String(d.title || '').trim() || 'Untitled'}”`, live: false, site: false });
-  return { map, complete: settingsR.ok && offs.ok && posts.ok && inWords.ok && dels.ok, library, offeringLabel, settings };
+  return { map, complete: settingsR.ok && offs.ok && posts.ok && inWords.ok && dels.ok && libR.ok, library, offeringLabel, settings };
 }
 /** Ids used ON THE WEBSITE — the "On your site" column, health's "not on your
  *  site", and whether a Replace touches the live site. */
@@ -1167,14 +1167,18 @@ export async function handleAssetPutBack(site: SiteRow, principal: Principal, id
 /** DELETE /assets/:id/forever — gone for good, stored file and all. Not while the live site
  *  still shows it: publishing first takes it off, and Back online keeps working until then. */
 export async function handleAssetDeleteForGood(site: SiteRow, principal: Principal, id: string, cors: Record<string, string>) {
-  const [rowQ, live] = await Promise.all([
+  const [rowQ, live, draft] = await Promise.all([
     svc(`presence_media?id=eq.${id}&site_id=eq.${site.id}&trashed_at=not.is.null&select=id,storage_path,alt_text,mime,metadata,trashed_at&limit=1`),
     liveMediaIdsIfRead(site),
+    referencedRefs(site),
   ]);
-  if (!rowQ.ok || !live) return json({ error: 'usage_unknown', message: 'We couldn’t check whether your live site still shows it, so it wasn’t deleted. Try again in a moment.' }, 502, cors);
+  if (!rowQ.ok || !live || !draft.complete) return json({ error: 'usage_unknown', message: 'We couldn’t check whether your site still shows it, so it wasn’t deleted. Try again in a moment.' }, 502, cors);
   const row = arr(rowQ)[0] as (Asset & { trashed_at?: string | null }) | undefined;
   const gone = () => json({ error: 'not_in_trash', message: 'That file isn’t in the Trash any more.' }, 404, cors);
   if (!row) return gone();
+  // builder item 674: the draft shows it again, as after an Undo in the editor. The 30 day clean-up puts such a photo back; by hand it was deleted
+  const uses = draft.map.get(String(id).toLowerCase()) || [];
+  if (uses.length) return json({ error: 'in_use', message: `“${fileName(row)}” is in use again: ${uses.slice(0, 2).map((u) => u.label).join(' and ')}${uses.length > 2 ? ` and ${uses.length - 2} more` : ''}. Put it back to keep it, or remove it there first.` }, 409, cors);
   if (live.has(id)) return json({ error: 'still_live', message: `“${fileName(row)}” is still on your live site. Publish your site first: your draft doesn’t use it, so the next publish takes it off. Then it can be deleted for good.` }, 409, cors);
   const done = await deleteFromTrash(site.id, row);
   if (done === 'not_in_trash') return gone();   // builder item 674: put back a moment ago
