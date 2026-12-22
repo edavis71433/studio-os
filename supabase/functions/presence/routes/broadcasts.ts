@@ -316,7 +316,15 @@ export async function handleBroadcastSend(req: Request, site: SiteRow, principal
   try {
     const res = await dispatchBroadcast(row);
     // a person's place in the log couldn't be saved, so it stopped there: it was marked sent, and the rest never got it
-    if (res.more) throw new Error('stopped partway');
+    if (res.more && !res.again) throw new Error('stopped partway');
+    // builder item 938: the email service refused some for a moment: the update goes back in the queue, and the next run asks for them again
+    if (res.again) {
+      const back = await svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'scheduled', updated_at: nowIso() }) }).then((r) => r.ok, () => false);
+      if (!back) console.error(`[broadcast] ${id} has people left and didn't go back in the queue; the next run's look for old ones does it`);
+      const waiting = Math.max(0, res.recipients - res.sent_total - res.failed_total);
+      return json({ data: { status: 'queued', sent_count: res.sent_total, waiting_count: waiting, recipient_count: res.recipients, skipped_count: res.skipped,
+        note: res.sent_total ? `${peopleGot(res.sent_total)} ${res.sent_total === 1 ? 'has' : 'have'} it. ${waiting} more couldn’t be sent just now, so we’ll try again every 15 minutes.` : 'Nobody has it yet. The email service isn’t taking emails just now, so we’ll try again every 15 minutes.' } }, 200, cors);
+    }
     // builder item 738: the last write is checked and tried twice; one that still fails leaves it
     // "sending", and the next scheduled run's look for old ones puts it right (nobody gets it twice)
     const fin = () => svc(`presence_broadcasts?id=eq.${id}&site_id=eq.${site.id}&status=eq.sending&select=id`, {

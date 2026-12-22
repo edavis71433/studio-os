@@ -22,7 +22,7 @@
 // Pure decision logic + copy up top (tested); the impure runner below.
 import { svc, svcPages, svcCount, ReadFailed } from './db.ts';
 import { renderMarkdown, safeHref } from './markdown.ts';
-import { sendEmail, validEmail } from '../commerce/account.ts';
+import { sendEmail, validEmail, type SendResult } from '../commerce/account.ts';
 import { openPixelTag, openPixelUrl } from './email_engagement.ts';
 import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
 import { isSuppressed } from '../routes/email_infra.ts';
@@ -444,7 +444,7 @@ export interface BroadcastRow { id: string; site_id: string; subject: string; bo
 
 export interface DispatchDeps extends SendableDeps {
   loadBrand?: (siteId: string) => Promise<EmailBrand>;
-  sendFn?: (to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; headers?: Record<string, string> }) => Promise<boolean>;
+  sendFn?: (to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; headers?: Record<string, string>; result?: SendResult; key?: string }) => Promise<boolean>;
   // claim a per-recipient send slot: 'inserted' (or { id } — the new row, item 69's
   // open counter needs it) = go ahead, 'duplicate' = already sent (skip — the
   // send-once guard), 'error' = infra failure.
@@ -498,15 +498,26 @@ async function defaultRecordSkipped(broadcastId: string, siteId: string, email: 
 
 /** Builder item 738: who an update already went to, and how (status by address). */
 async function defaultAlready(broadcastId: string): Promise<Map<string, string> | null> {
-  const r = await svcPages(`presence_broadcast_sends?broadcast_id=eq.${broadcastId}&select=email,status`, 'id', 1000, 10).catch(() => null);
-  return r ? new Map(r.rows.map((x: any) => [String(x.email || '').toLowerCase(), String(x.status || '')])) : null;
+  const r = await svcPages(`presence_broadcast_sends?broadcast_id=eq.${broadcastId}&select=id,email,status,reason`, 'id', 1000, 10).catch(() => null);
+  return r ? new Map(r.rows.map((x: any) => [String(x.email || '').toLowerCase(), x.status === 'failed' && missedOf(x.reason) ? `${x.reason}:${x.id}` : String(x.status || '')])) : null;
 }
+
+// ── builder item 938: the email service said no for a moment (slow down, down, no answer) ──
+// That person's line stays "failed" with the reason `again:<tries>`, so they are never counted as sent, and the next
+// run asks for them again. The key is the line's own id and the words are the same, so one that did arrive is never doubled.
+const missedOf = (v: unknown): { tries: number; id: string } | null => { const m = /^again:(\d+)(?::(.+))?$/.exec(String(v || '')); return m ? { tries: Number(m[1]), id: m[2] || '' } : null; };
+/** Tried in this many runs (every 15 minutes: about five hours), a person is given up and counted as not reached. */
+const MISSED_TRIES = 20;
+/** This many people missed in a row: the service itself is out, so the rest wait for the next run. */
+const MISSED_IN_A_ROW = 3;
+const markLine = (id: string, patch: Record<string, string>) => svc(`presence_broadcast_sends?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r.ok, () => false);
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Send ONE approved broadcast to its (suppression-filtered) audience. Idempotent
  *  per recipient (the claim guard) so a retried dispatch never double-mails. Sends
  *  flow through the ONE send point, inheriting suppression + one-click unsubscribe.
  *  Deps injectable ⇒ fully unit-tested. */
-export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; sent_total: number; failed_total: number }> {
+export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}): Promise<{ sent: number; failed: number; already: number; skipped: number; recipients: number; more: boolean; again: number; sent_total: number; failed_total: number }> {
   const loadBrand = deps.loadBrand || loadEmailBrand;
   const send = deps.sendFn || sendEmail;
   const claim = deps.claimFn || defaultClaim;
@@ -531,20 +542,23 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
   const before = await (deps.alreadyFn || (deps.claimFn ? async () => null : defaultAlready))(b.id).catch(() => null);
   const used = await (deps.sentInLastDayFn || ((siteId: string, notId: string) => sentInLastDay(siteId, Date.now(), notId)))(b.site_id, b.id);
   // PR 707 review S1: the people it still has to reach, not everyone (most may have had it already)
-  const left = before ? recipients.filter((r) => !before.get(r.email.toLowerCase())).length : recipients.length;
+  const had = (r: Recipient) => before?.get(r.email.toLowerCase()), missed = (r: Recipient) => missedOf(had(r));
+  const left = recipients.filter((r) => !had(r) || missed(r)).length;
   if (overDailyCap(used, left, cap)) throw new DailyCapError(used, left, cap);
-  let sent = 0, failed = 0, already = 0, more = false;
-  for (const r of recipients) {
-    const was = before ? before.get(r.email.toLowerCase()) : undefined;
-    if (was) { already++; continue; }
+  let sent = 0, failed = 0, already = 0, more = false, again = 0, inARow = 0, gap = 0, stopped = false;
+  // builder item 938: those the service refused for a moment go last, so they never hold up the rest
+  for (const r of [...recipients.filter((x) => !missed(x)), ...recipients.filter(missed)]) {
+    const was = had(r), late = missed(r);
+    if (was && !late) { already++; continue; }
     // PR 707 review M1: a run always gets to at least one person, so an update never goes back in the queue
     // having sent nobody (it could, for ever, when reading its people took the whole run)
-    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed > 0) { more = true; break; }
-    const c = await claim(b.id, b.site_id, r.email);
+    if (deps.deadlineMs && Date.now() > deps.deadlineMs && sent + failed + again > 0) { more = true; break; }
+    if (inARow >= MISSED_IN_A_ROW) { more = true; break; }
+    const c: Claim = late ? { id: late.id } : await claim(b.id, b.site_id, r.email);
     if (c === 'duplicate') { already++; continue; }   // send-once guard: already mailed
     // PR 707 review S2: a claim that errors (a database blip) leaves the person for the next run, never
     // dropped with the update marked sent; nobody was claimed, so nobody can get it twice
-    if (c === 'error') { more = true; break; }
+    if (c === 'error') { more = stopped = true; break; }
     const tokens: MergeTokens = { firstName: r.firstName, businessName, bookingUrl: extras.bookingUrl };
     // Item 69: the open counter — a 1×1 image naming this send's row (lib/email_engagement.ts).
     const pixel = typeof c === 'object' ? openPixelTag(await (deps.pixelFn || openPixelUrl)(c.id).catch(() => '')) : '';
@@ -553,15 +567,22 @@ export async function dispatchBroadcast(b: BroadcastRow, deps: DispatchDeps = {}
     // R1: pass the broadcast's own site so a recipient's REPLY lands on that
     // site's inbound address (<siteId>@<inbound-domain>) → /email/inbound.
     // Sales item 78: an update comes from the business that wrote it (its name as the sender, its footer)
-    const ok = await send(r.email, renderSubject(b.subject, tokens), buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand?.accent }) + pixel, brand, { siteId: b.site_id, asBusiness: true });
-    if (ok) sent++;
-    else { failed++; await markFailed(b.id, r.email).catch(() => {}); }
+    const line = typeof c === 'object' ? c.id : '', result: SendResult = {};
+    const go = async () => { if (gap) await pause(gap); return await send(r.email, renderSubject(b.subject, tokens), buildEmailHtml(b.body, tokens, { images: extras.images, accent: brand?.accent }) + pixel, brand, { siteId: b.site_id, asBusiness: true, result, ...(line ? { key: `update-${line}` } : {}) }); };
+    let ok = await go();
+    // builder item 938: "slow down": ask once more in a second, and leave a little time between the rest
+    if (!ok && line && result.status === 429) { await pause(1000); gap = 500; ok = await go(); }
+    if (ok) { sent++; inARow = 0; if (late) await markLine(line, { status: 'sent', reason: '' }); continue; }
+    const tries = (late?.tries || 0) + 1;
+    if (line && result.why && result.why !== 'suppressed' && !(await import('./email_outbox.ts')).refusedForGood(result.status || 0) && tries < MISSED_TRIES
+      && await markLine(line, { status: 'failed', reason: `again:${tries}` })) { again++; inARow++; continue; }
+    failed++; await markFailed(b.id, r.email).catch(() => {});
   }
   void recordSkipped;   // audit hook (skipped count is authoritative for the summary)
   // the whole update's figures, earlier runs included (an address that failed before counts as failed)
   let sentBefore = 0, failedBefore = 0;
   if (before) for (const r of recipients) { const was = before.get(r.email.toLowerCase()); if (was === 'sent') sentBefore++; else if (was === 'failed') failedBefore++; }
-  return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
+  return { sent, failed, already, skipped: suppressed, recipients: recipients.length, more: more || again > 0, again: stopped ? 0 : again, sent_total: sent + (before ? sentBefore : already), failed_total: failed + failedBefore };
 }
 
 /** The address an update ends with. Builder item 905: "none" is always asked again, so an address saved

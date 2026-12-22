@@ -30,11 +30,11 @@ const id = (p, n) => `${p}0000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const STUDIO = id('a', 1), CAFE = id('a', 2), OWNER = id('d', 1), CAFE_CLIENT = id('d', 2), AGENCY = id('8', 1), ME = id('9', 1), UP = id('c', 1), UP2 = id('c', 2), LIST = 'list-0001';
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: ME, email: 'owner@studio.test' } }, ownSite: { 'jwt-owner': STUDIO }, unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_broadcast_sends: [['broadcast_id', 'email']] } });
 const mail = [], inner = globalThis.fetch;
-let onMail = null, refuse = null;   // onMail: something else that happens while the emails go out; refuse: a request the database doesn't take
+let onMail = null, refuse = null, service = null; const tries = [];   // service: what the email service answers this address (a status), tries: each time it was asked   // onMail: something else that happens while the emails go out; refuse: a request the database doesn't take
 const js = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
   const u = String(typeof url === 'string' ? url : url.url);
-  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)); mail.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || '') }); if (onMail) await onMail(mail.length); return js({ id: `e${mail.length}` }); }
+  if (u.startsWith('https://api.resend.com/emails')) { const b = JSON.parse(String(init.body)), who = [].concat(b.to || []).join(','), no = service?.(who, tries.length); tries.push({ to: who, key: new Headers(init.headers).get('Idempotency-Key'), body: String(init.body) }); if (no === 'lost') throw new TypeError('connection reset'); if (no) return js({ message: 'no' }, no); mail.push({ to: [].concat(b.to || []).join(','), subject: String(b.subject || '') }); if (onMail) await onMail(mail.length); return js({ id: `e${mail.length}` }); }
   if (u.includes('/rest/v1/rpc/')) return js(true);
   if (!u.includes('/rest/v1/') && !u.includes('/auth/v1/')) return js({ data: [] });
   if (refuse && refuse(u, init.method || 'GET', String(init.body || ''))) return js({ message: 'boom' }, 500);
@@ -59,7 +59,7 @@ const reset = (x = {}) => {
     presence_agency_clients: [{ site_id: CAFE, agency_id: AGENCY, status: 'active' }],
     presence_contacts: people(3), ...x,
   });
-  mail.length = 0; onMail = null; refuse = null; M.forgetMailing();
+  mail.length = 0; tries.length = 0; onMail = null; refuse = null; service = null; M.forgetMailing();
 };
 const T = (t) => db.tables[t] || [], row = (n = UP) => T('presence_broadcasts').find((b) => b.id === n);
 const held = () => T('presence_plan_notices').filter((n) => n.kind === 'update_held' && n.status === 'active');
@@ -228,6 +228,39 @@ const THURSDAY = '2026-12-24T17:00:00.000Z';
   const said = {};
   for (const status of ['sent', 'sending']) { reset({ presence_broadcasts: [update(5, { status })] }); said[status] = [await say(R.handleBroadcastSend, put(), site(), me, UP, {}), await say(R.handleBroadcastCancel, site(), UP, {})]; }
   ok('353: …one already sent, or on its way, says so in the same word', String(said.sent) === '409,This update has already been sent.,409,That update has already been sent or is sending.' && String(said.sending[0]) === '409,This update is already going out.', said);
+}
+
+// ═══ builder item 938 · the email service says no, or slow down, for a moment ═══
+{
+  const got = () => mail.map((m) => m.to.split('@')[0]).sort().join(), log = () => T('presence_broadcast_sends'), all3 = 'person1,person2,person3';
+  // "slow down" to the second one, once: asked again after a short wait, in the same run
+  reset({ presence_broadcasts: [update(5)] }); let n = 0; service = (to) => to.startsWith('person2') && n++ === 0 ? 429 : 0; await run();
+  ok('938: “slow down” once: the same person is asked again a moment later, and everyone has it', got() === all3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [got(), row()]);
+  for (const [what, no] of [['says slow down', 429], ['is down', 503], ['doesn’t take our key', 401], ['doesn’t answer', 'lost']]) {
+    reset({ presence_broadcasts: [update(5)] }); service = () => no; await run();
+    const waits = [row().status, row().scheduled_at, mail.length].join(), counted = log().filter((x) => x.status === 'sent').length; service = null; await run();
+    ok(`938: the service ${what}: nobody is counted as sent, the update waits with its own time, and the next run sends it to everyone, once`, waits === `scheduled,${ago(5)},0` && counted === 0 && got() === all3 && row().status === 'sent' && row().sent_count === 3 && row().failed_count === 0, [waits, counted, got(), row()]);
+    ok(`938: …with the same key and the same words each time, so one that did arrive is never doubled (${no})`, [1, 2, 3].every((k) => { const t = tries.filter((x) => x.to.startsWith(`person${k}`)); return t.length > 1 && t[0].key && new Set(t.map((x) => x.key + x.body)).size === 1; }), tries.map((t) => [t.to, t.key]));
+  }
+  // one of three misses it; the others don't wait for them, and aren't mailed again
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; await run(); const first = [got(), row().status].join(' '); await run(); service = null; await run();
+  ok('938: one person missed: the others have it at once, and only that one is tried again', first === 'person1,person3 scheduled' && got() === 'person1,person2,person3' && mail.length === 3 && row().status === 'sent' && row().sent_count === 3, [first, got(), row()]);
+  // an address refused for good is as before: failed, not tried again
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 422 : 0; await run();
+  ok('938: an address refused for good fails, once, and the update is sent', row().status === 'sent' && row().sent_count === 2 && row().failed_count === 1 && tries.length === 3, [row(), tries.length]);
+  // never for ever
+  reset({ presence_broadcasts: [update(5)] }); service = (to) => to.startsWith('person2') ? 500 : 0; let runs = 0; while (row().status !== 'sent' && runs < 40) { await run(); runs++; }
+  ok('938: one that never gets through is given up after about five hours, and the update says so', row().status === 'sent' && row().sent_count === 2 && row().failed_count === 1 && runs > 15 && runs < 25, [runs, row()]);
+  // a long list in an outage: it stops asking after a few, and nobody is written down as had
+  reset({ presence_contacts: people(20), presence_broadcasts: [update(5)] }); service = () => 503; await run();
+  ok('938: a long list while the service is down: a few are asked, and the rest wait', tries.length < 5 && row().status === 'scheduled' && log().every((x) => x.status !== 'sent'), [tries.length, row().status]);
+  service = null; await run(); ok('938: …and all 20 get it in the next run', new Set(mail.map((m) => m.to)).size === 20 && mail.length === 20 && row().sent_count === 20, [mail.length, row()]);
+  // the page's Send now
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = (to) => to.startsWith('person2') ? 500 : 0; const r = await press();
+  ok('938: Send now says who has it and that the rest go by themselves', r.status === 200 && r.data?.status === 'queued' && r.data?.sent_count === 2 && r.data?.waiting_count === 1 && /^2 people have it\. 1 more/.test(r.data?.note || '') && row().status === 'scheduled', [r, row().status]);
+  service = null; await run(); ok('938: …and they do', got() === all3 && mail.length === 3 && row().status === 'sent' && row().sent_count === 3, [got(), row()]);
+  reset({ presence_broadcasts: [update(5, { status: 'draft', scheduled_at: null })] }); service = () => 503; const none = await press();
+  ok('938: Send now while the service is down says nobody has it yet', none.data?.status === 'queued' && none.data?.sent_count === 0 && /^Nobody has it yet\./.test(none.data?.note || ''), none);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

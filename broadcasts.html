@@ -966,7 +966,7 @@ async function doSend(id){
   if(!r.ok){toast(r.status===0?'We lost the connection before hearing back, so we can’t tell whether it went. Check Recent updates before you try again.':(r.body&&r.body.message||'That didn’t send.'),'err');sendBtn.disabled=false;sendBtn.textContent=sendLabel;return;}
   const d=r.body.data||{};
   if(d.status==='scheduled')toast('Scheduled. It’ll go out then — you can cancel any time before.');
-  else if(d.status==='queued')toast('Sending now — it goes out over the next few minutes.');
+  else if(d.status==='queued')toast(d.note||'Sending now — it goes out over the next few minutes.');
   else toast(`Sent to ${d.sent_count||0} ${(d.sent_count===1)?'person':'people'}.`+(d.failed_count?` (${d.failed_count} couldn’t be reached.)`:''),d.failed_count&&!d.sent_count?'err':'ok');
   if(DRAFT&&DRAFT.id===id){
     // This send CONSUMED the composer's draft — so empty the FORM too, before
