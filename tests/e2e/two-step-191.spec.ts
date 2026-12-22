@@ -264,6 +264,42 @@ test.describe('Two-step sign-in (builder item 191)', () => {
     expect(await calls(page)).toEqual(['otp recovery', 'verify f-1 999999', `verify f-1 ${GOOD}`, 'password-set']);
   });
 
+  test('a new password: Back from the app’s code, then again: the emailed code isn’t asked for twice (builder item 935)', async ({ page }) => {
+    await installApp(page, {});
+    await twoStep(page, { signedIn: false, aal: 'aal1', factors: [ON_FACTOR] });
+    await page.goto('/set-password.html?email=owner%40example.com');
+    await page.locator('#code').fill('135790');
+    await page.locator('#pw').fill('a much longer password');
+    await page.locator('#pw2').fill('a much longer password');
+    await page.locator('#saveBtn').click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    await page.locator('#spStepBack').click();
+    await expect(page.locator('#code')).toBeHidden();
+    await expect(page.locator('#saveBtn')).toHaveText('Set my password');
+    await page.locator('#saveBtn').click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    await typeCode(page, '#stepState', GOOD);
+    await expect(page.locator('#okBox')).toContainText('all set.');
+    expect(await calls(page)).toEqual(['otp recovery', `verify f-1 ${GOOD}`, 'password-set']);
+  });
+
+  test('a new password: somebody else signs in on another tab while the app’s code is typed: their password is left alone (builder item 935)', async ({ page }) => {
+    await installApp(page, {});
+    await twoStep(page, { signedIn: false, aal: 'aal1', factors: [ON_FACTOR] });
+    await page.goto('/set-password.html?email=owner%40example.com');
+    await page.locator('#code').fill('135790');
+    await page.locator('#pw').fill('a much longer password');
+    await page.locator('#pw2').fill('a much longer password');
+    await page.locator('#saveBtn').click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    await page.evaluate(() => { const w = window as unknown as { __E2E_SESSION: { user: { id: string } } }; w.__E2E_SESSION = { ...w.__E2E_SESSION, user: { ...w.__E2E_SESSION.user, id: 'somebody-else' } }; });
+    await typeCode(page, '#stepState', GOOD);
+    await expect.poll(() => page.evaluate(() => ['okBox', 'errBox'].some((id) => document.getElementById(id)!.style.display === 'block'))).toBe(true);
+    expect(await calls(page), 'nothing is saved for the person who signed in since').toEqual(['otp recovery', `verify f-1 ${GOOD}`]);
+    await expect(page.locator('#errBox')).toContainText('Somebody else signed in on this browser before the password was saved, so nothing was changed.');
+    await expect(page.locator('#code')).toBeVisible();
+  });
+
   test('closing the account asks for a fresh code by email: a wrong code says so, Send a new code, Cancel puts the button back', async ({ page }) => {
     const errors: string[] = []; page.on('pageerror', (e) => errors.push(String(e)));
     await installApp(page, {});
