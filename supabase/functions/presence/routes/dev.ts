@@ -20,8 +20,9 @@ import type { Principal } from '../../_shared/auth.ts';
 import { siteCan } from '../lib/site_roles.ts';
 import type { SiteRole } from '../lib/site_roles.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
-import { svc } from '../lib/db.ts';
+import { svc, mustRows } from '../lib/db.ts';
 import { ALLOWED_TOKENS, buildCustomization, projectFiles, validateThemeTokens, sanitizeDevCss, sanitizeDevHtml } from '../lib/devmode.ts';
+import type { DevCustomization } from '../lib/devmode.ts';
 import { leaveDarkLook } from '../lib/site_looks.ts';
 import { sanitizeBrandKit, deriveBrandTokens } from '../lib/brand_kit.ts';
 import type { BrandKit } from '../lib/brand_kit.ts';
@@ -82,7 +83,9 @@ export async function handleDevCustomizationGet(jwt: string, site: SiteRow, prin
     svc(`presence_dev_customizations?site_id=eq.${site.id}&select=theme_tokens,custom_css,custom_html,updated_at,updated_by&limit=1`),
     svc(`presence_settings?site_id=eq.${site.id}&select=hero_layout,industry_key&limit=1`).catch(() => null),
   ]);
-  const row = (r.ok && r.json?.[0]) || null;
+  // builder item 937: a read that failed stops here (index.ts answers 502, try again). It was sent as empty boxes,
+  // and a page that shows those can save them over the site's own colors, CSS and HTML
+  const row = mustRows(r, 'the site’s own colors and code')[0] || null;
   const set = (st?.ok && Array.isArray(st.json) && st.json[0]) || null;   // unread: nothing is offered
   return json({ data: {
     theme_tokens: row?.theme_tokens ?? {},
@@ -223,6 +226,9 @@ export async function handleBrandKitApply(jwt: string, site: SiteRow, principal:
   } }, 200, cors);
 }
 
+/** What a site's own style is made of, the colors first: all that an owner's or a Designer's save may write. */
+const FIELDS = ['theme_tokens', 'custom_css', 'custom_html'] as const;
+
 export async function handleDevCustomizationPut(req: Request, jwt: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
   // Phase COMP: two tiers through ONE machinery — a developer edits everything;
   // a business owner edits THEME TOKENS ONLY (the Design card's curated
@@ -241,39 +247,43 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
     await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: 'remove_own_font' in body ? 'Removed a font of the site’s own' : 'Added a font of the site’s own', principal, provenance: 'human', fields: ['own_fonts'] }).catch(() => {});
     return json({ data: { ok: true, own_fonts: a.fonts.map((f) => ({ id: f.id, family: f.family, css: f.css, weights: FONT_WEIGHTS.filter((w) => f.files[w]).map(Number) })), font_library_own: await ownFontLibrary(site.id) } }, 200, cors);
   }
-  if (!isDev) {
-    // Round eight (Dec 13 review, L13 #4): an owner's save is colours only. A read of the
-    // developer's CSS and HTML that failed was taken as "none" and both were written back empty;
-    // now it stops the save, and the owner's write never carries them (only the answer does).
-    const existing = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=custom_css,custom_html&limit=1`);
-    if (!existing.ok || !Array.isArray(existing.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read the site’s design just now, so nothing was changed. Please try again.' }, 502, cors);
-    body = { theme_tokens: body?.theme_tokens, custom_css: existing.json[0]?.custom_css ?? '', custom_html: existing.json[0]?.custom_html ?? '' };
+  // Builder item 937: a save writes the fields it was sent and no others: one left out stays as it is stored,
+  // an empty one clears it. The editor's color pick sends the colors alone, and for the studio or a Developer
+  // the CSS and the HTML it left out were written empty. An owner's or a Designer's save is colors only.
+  const sent = (isDev ? FIELDS : FIELDS.slice(0, 1)).filter((k) => body?.[k] !== undefined && body[k] !== null);
+  if (!sent.length) {
+    return !isDev && (body?.custom_css || body?.custom_html)
+      ? json({ error: 'forbidden', message: 'Only a developer can change the site’s own CSS and HTML. Ask your studio to grant developer access.' }, 403, cors)
+      : json({ error: 'nothing_to_save', message: 'There was nothing to save, so nothing was changed.' }, 400, cors);
+  }
+  // The answer shows the other fields as they are stored. A read of them that fails stops the save (round eight,
+  // Dec 13 review, L13 #4: it was taken as "none", and the CSS and HTML were written back empty).
+  let stored: Partial<DevCustomization> = {};
+  if (sent.length < FIELDS.length) {
+    const q = await svc(`presence_dev_customizations?site_id=eq.${site.id}&select=${FIELDS.join(',')}&limit=1`);
+    if (!q.ok || !Array.isArray(q.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read the site’s design just now, so nothing was changed. Please try again.' }, 502, cors);
+    stored = q.json[0] || {};
   }
 
+  const all = buildCustomization(body);
+  const clean: Partial<DevCustomization> = Object.fromEntries(sent.map((k) => [k, all[k]]));
   // report which tokens were rejected BEFORE we strip them (developer feedback)
-  const rejected = validateThemeTokens(body?.theme_tokens).rejected;
-  const clean = buildCustomization({ theme_tokens: body?.theme_tokens, custom_css: body?.custom_css, custom_html: body?.custom_html });
+  const rejected = 'theme_tokens' in clean ? validateThemeTokens(body.theme_tokens).rejected : [];
   // what did sanitization change? (honest signal, so a developer knows their
   // <script> was dropped rather than silently swallowed)
-  const cssStripped = String(body?.custom_css ?? '') !== clean.custom_css;
-  const htmlStripped = sanitizeDevHtml(String(body?.custom_html ?? '')) !== String(body?.custom_html ?? '').trim();
+  const cssStripped = 'custom_css' in clean && String(body.custom_css) !== clean.custom_css;
+  const htmlStripped = 'custom_html' in clean && sanitizeDevHtml(String(body.custom_html)) !== String(body.custom_html).trim();
 
   const r = await svc(`presence_dev_customizations?on_conflict=site_id`, {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-    body: JSON.stringify({
-      site_id: site.id,
-      theme_tokens: clean.theme_tokens,
-      // an owner's save sends its colours only: the developer's CSS and HTML stay as the database holds them
-      ...(isDev ? { custom_css: clean.custom_css, custom_html: clean.custom_html } : {}),
-      updated_by: principal.userId || 'developer',
-      updated_at: new Date().toISOString(),
-    }),
+    body: JSON.stringify({ site_id: site.id, ...clean, updated_by: principal.userId || 'developer', updated_at: new Date().toISOString() }),
   });
   if (!r.ok) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+  const now: Partial<DevCustomization> = { ...stored, ...(Array.isArray(r.json) ? r.json[0] : null), ...clean };
   return json({ data: {
     ok: true,
-    saved: clean,
+    saved: { theme_tokens: now.theme_tokens ?? {}, custom_css: now.custom_css ?? '', custom_html: now.custom_html ?? '' },
     rejected_tokens: rejected,
     sanitized: { css: cssStripped, html: htmlStripped },
     message: rejected.length || cssStripped || htmlStripped
