@@ -1699,6 +1699,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // item 126: repeats fold into one line, and a site the studio turned off stays out
     // builder item 459: a "Published" line goes once a newer publish or a newer change makes it old news
     const oldPublished = stalePublishedNotices(input.notices || [], input.lastChange || {});
+    // builder item 905: and a line about an update that went since, or that has an address for its foot now
+    if ((input.notices || []).some((n) => n.kind === 'update_held')) (await (await import('../lib/update_held.ts')).settledUpdates(input.notices || [], (id) => (input.sites as Array<{ id: string; client_id?: string }>).find((s) => s.id === id)?.client_id)).forEach((n) => oldPublished.add(n));
     // builder item 630: only the sites the alerts count, the active ones: a booking on a site in the Trash
     // (the plumber test site, Dec 2) listed in the bell's updates though its alerts had gone
     const liveLinks = new Set((input.links || []).filter((l) => l.status === 'active').map((l) => String(l.site_id)));
@@ -1713,7 +1715,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
  *  Kitchen", with how many in `count`, the line in `title` and its one link's words in
  *  `link`), and a site the studio turned off (`quiet`) leaves no news at all. */
 export const SITE_NEWS_KINDS: ReadonlySet<string> = new Set(['site_published', 'traffic_spike', 'domain_expiry', 'new_review', 'new_booking',
-  'auto_reply_ceiling', 'email_not_sent']);   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'auto_reply_ceiling', 'email_not_sent',   // builder items 391 and 393: a site's automatic replies paused for the day; one of its emails that couldn't be sent
+  'update_held']);   // builder item 905: an update that didn't go out
 export function siteNews(notices: Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>, names: Record<string, string>, nowIso: string, cap = 12, quiet: ReadonlySet<string> = new Set(), live?: ReadonlySet<string>) {
   const since = new Date(Date.parse(nowIso) - 14 * 86_400_000).toISOString();
   const items = notices

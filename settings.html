@@ -54,6 +54,8 @@
   .swrow>.how{font-size:12.5px;color:var(--faint);margin-top:2px}   /* the stage blocks' explainers read like the switches' */
   .setmain>.card:first-child{margin-top:0}
   .setmain>.card{scroll-margin-top:16px}
+  @media (max-width:760px){.setmain>.card{scroll-margin-top:calc(var(--dds-shell-h,54px) + 16px)}}   /* a phone's top bar covered the heading of the card a link had opened (builder item 905) */
+  #mailing,#email{scroll-margin-top:30vh}   /* a link to one box: nearer the middle */
   @media (max-width:980px){
     .setlay{grid-template-columns:minmax(0,1fr);gap:8px}
     .setnav{position:static;max-height:none;overflow:visible}
@@ -465,7 +467,7 @@
           <option value="medical">Medical</option><option value="dental">Dental</option><option value="veterinary">Veterinary</option>
           <option value="law">Law</option><option value="accounting">Accounting</option><option value="insurance">Insurance</option><option value="consulting">Consulting</option><option value="marketing">Marketing</option><option value="real_estate">Real estate</option><option value="photography">Photography</option>
           <option value="retail">Retail / shop</option><option value="nonprofit">Nonprofit</option><option value="church">Church</option><option value="professional">Professional services</option></select></div>
-      <div><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
+      <div id="email"><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
       <!-- builder item 531: the mailing address at the foot of updates (presence_settings.mailing_address, 0333);
@@ -3429,6 +3431,9 @@ function renderSubline() {
 function signedOut() {
   $('main').innerHTML = '<div class="center"><h2>Sign in to see your settings.</h2><p><a class="link" href="/studio.html">Sign in →</a></p></div>';
 }
+// a link straight to one box, in view and ready to type in: Send an update's "Add it in Settings"
+// (builder item 531), and a notice, pressed from the bell on this page too (builder item 905)
+function atBox() { const n = $({ '#mailing': 'f-mail', '#email': 'f-email' }[location.hash]); if (n && n.offsetParent) { holdAnchor($(location.hash.slice(1))); n.focus({ preventScroll: true }); } }
 // C9 (bug hunt, Nov 10): a link straight to a part (Plan & billing from "Update payment",
 // or from search) jumped there once, then Team, Your menu and the rest filled in above
 // it and pushed it off the screen. It now stays put while anything on the page changes
@@ -3540,7 +3545,7 @@ const lazyRest = () => LAZY_PARTS.forEach((go) => go());
     if (automationsHere()) { wireAutomations(); paintAutomations(); }
     if (location.hash === '#team') holdAnchor($('team'));
     if (location.hash === '#studio') { const n = $('f-name'); if (n) n.focus(); }
-    if (location.hash === '#mailing') { const n = $('f-mail'); if (n && !$('mailing').hidden) { n.scrollIntoView({ block: 'center' }); n.focus(); } }   // builder item 531: Send an update's "Add it in Settings"
+    atBox(); window.addEventListener('hashchange', atBox);
     if (location.hash === '#billing' && !inClient()) holdAnchor($('billing'));   // I7: billing is the studio's own, never a client's (a client's "Update payment" link lands at the top)
     if (location.hash === '#personData') holdAnchor($('personData'));   // builder item 794
     if (location.hash === '#automations' && automationsHere()) holdAnchor($('automations'));

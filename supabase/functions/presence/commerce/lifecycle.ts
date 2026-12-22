@@ -49,7 +49,7 @@ import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { raiseNotice, clearNotice, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix } from '../lib/notice.ts';
+import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { emailMatch } from '../lib/contact_email.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
@@ -1617,7 +1617,7 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         const tap = { title: copy.subject.slice(0, 80), body: copy.text.slice(0, 140), url: cta.href, tag: 'notice:deal_task_due' };
         (owner ? pushToPerson(owner, tap) : pushToSite(siteId, tap)).catch(() => {});
       } catch { /* a tap is best-effort */ }
-      if (ok) { emails++; continue; }
+      if (ok) { emails++; await clearNoticePrefix(clientId, 'reminder_email_failed', todoMailPeriodPrefix(siteId, owner)); continue; }   // builder item 905: theirs get through again, so that line goes
       // Sales item 359 (review Dec 13, 03 #13; PR 707 review M2): the email didn't go. What this run marked
       // "reminded" is set aside as a numbered try (hidden), so the next run raises it again and tries the
       // email again; after REMIND_EMAIL_TRIES the marks stay, and Needs you says the reminders couldn't be
@@ -1636,9 +1636,13 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
         if (n + 1 >= REMIND_EMAIL_TRIES) { gaveUp = true; continue; }
         await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_task_due&period=eq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ period: `retry:${n + 1}:${period}`, status: 'dismissed' }) }).catch(() => null);
       }
-      if (gaveUp) await raiseNotice({ siteId, clientId, kind: 'reminder_email_failed', period: `remind_fail:${local.ymd}`, push: false,
-        headline: 'Your to-do reminders couldn’t be emailed',
-        body: 'They’re here in Needs you. Check the email address your alerts go to in Settings, Notifications.' }).catch(() => false);
+      // builder item 905: a line for each person, a teammate's by name, saying which address and where it is changed
+      if (gaveUp) {
+        const whose = owner ? `${(await teammateAddress(siteId, owner).catch(() => null))?.name.slice(0, 60) || 'A teammate'}’s` : 'Your';
+        await raiseNotice({ siteId, clientId, kind: 'reminder_email_failed', period: todoMailPeriod(siteId, owner, local.ymd), push: false,
+          headline: `${whose} to-do reminders couldn’t be emailed`,
+          body: owner ? 'Check their email address in Settings, Team. The to-dos themselves are on the To-dos page.' : 'Check the email address in Settings. The to-dos themselves are on your To-dos page.' }).catch(() => false);
+      }
     }
   }
   return { nudged, emails };

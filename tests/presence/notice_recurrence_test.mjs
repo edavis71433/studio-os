@@ -85,11 +85,12 @@ ok('A0: the teardown scan sees the known clears', ['site_down', 'connection_expi
 // 3) THE RULE. A cleared kind's period must carry a TIME BUCKET (a recurring
 // condition can recur), unless the period is a justified per-EVENT id — an id
 // minted once per occurrence, so a new occurrence gets a new key by itself.
-const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(/;
+const BUCKET_TOKENS = /supportAgingPeriod\(|dealFollowupPeriod\(|leadFollowupPeriod\(|connExpiredPeriod\(|siteDownPeriod\(|retainerNoticePeriod\(|dealTaskPeriod\(|nextStepPeriod\(|noticeWeekBucket\(|periodOf\(|todoMailPeriod\(/;
 const TERMINAL_OK = [
   // marker in the period expr → why once-per-key is HONEST for it
   { kind: 'invoice_void_paid', marker: 'trashBillingPeriod(', why: 'trashbill:<client>:<day it went to the Trash> (Dec 13 2026 review, L07 #2) — one line per move to the Trash whose card Stripe kept charging; Stripe taking the pause, or Restore, takes it down, and a later move gets a new key' },
   { kind: 'publish_failed', marker: 'pub:', why: 'each publish attempt has its own pubId — a new failure is a new event id' },
+  { kind: 'update_held', marker: 'updateHeldPeriod(', why: 'update:<id>[:late] (builder item 905) — one line per update; one held again is told again on the same row (raiseNoticeAgain, below), and sending, canceling or deleting it, or an address for its foot, takes the line down' },
   { kind: 'site_published', marker: 'pub:', why: 'pub:<publish id> (builder item 459) — one report per publish; the next publish takes the older one down and has its own id' },
   { kind: 'publish_failed', marker: 'sched:', why: 'sched:<row id> (builder item 249) — one row per scheduled publish set aside because a newer version went live; the row is canceled, a terminal state, and scheduling again mints a new row id' },
   { kind: 'domain_expiry', marker: 'domainExpiryPeriod(', why: 'exp:<domain>:<expiry date>:<rung> (builder list item 133) — each rung of ONE expiry is said once; a renewal moves the date, so the next expiry gets new keys and the ladder starts again' },
@@ -168,7 +169,8 @@ for (const t of TERMINAL_OK) {
 
 // sales item 371: raiseNoticeAgain tells every time it is called, so it may only be called where a guarded status flip
 // lets one request through. A new call site needs that guard, and a line here saying which one it is.
-const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' }];
+const AGAIN_OK = [{ file: 'sales.ts', marker: '${event}:', why: 'raiseDealReady, reached only after the accept and the sign write status=eq.sent and get their row back' },
+  { file: 'broadcast.ts', marker: 'updateHeldPeriod(', why: 'holdBroadcast, only when the write from sending to draft returned the row' }];   // builder item 905
 {
   const again = FILES.flatMap(({ path: file, src }) => [...src.matchAll(/raiseNoticeAgain\(\{/g)].map((m) => ({ file, call: src.slice(m.index, m.index + 300) })));
   ok('A3: every raiseNoticeAgain call site is one listed here with its guard', again.length === AGAIN_OK.length && again.every((c) => AGAIN_OK.some((a) => c.file.endsWith(a.file) && c.call.includes(a.marker))), JSON.stringify(again.map((c) => [c.file, c.call.slice(0, 80)])));
