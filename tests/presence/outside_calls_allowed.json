@@ -13,7 +13,7 @@
   "presence/lib/fonts.ts": 1,
   "presence/lib/form_files.ts": 3,
   "presence/lib/google_wall.ts": 1,
-  "presence/lib/media.ts": 11,
+  "presence/lib/media.ts": 9,
   "presence/lib/media_gc.ts": 1,
   "presence/lib/media_trash.ts": 1,
   "presence/lib/netlify.ts": 1,

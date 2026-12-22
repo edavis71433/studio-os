@@ -19,6 +19,7 @@ import { injectPopup } from './popup.ts';
 import { applyHealthLine } from './health_practice.ts';
 import { injectBubble } from './message_bubble.ts';
 import { injectOwnFonts } from './own_fonts.ts';   // builder item 554
+import { injectPress } from './outside_tools.ts';   // builder item 290
 import { withAiCrawlerChoice } from './ai_crawlers.ts';
 import { withSearchChoices } from './search_tools.ts';
 import { injectAdTags } from './ad_tags.ts';
@@ -224,8 +225,11 @@ function withoutLookColours(dev: Snapshot['dev_customization']): Snapshot['dev_c
  *  other change: same snapshot → same render → same bytes. Throws only on unknown
  *  template/version or contract-version mismatch — never on content.
  *  `allSectionStyles` keeps every section style in the stylesheet (the builder's
- *  canvas, renderForBuilder); without it the site ships only the ones it uses. */
-export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { allSectionStyles?: boolean } = {}): Promise<FileMap> {
+ *  canvas, renderForBuilder); without it the site ships only the ones it uses.
+ *  `inApp` (builder item 290): the page is shown at the app's own address (a shared draft), whose
+ *  safety rule loads nobody else's frame, so there, as in the builder, a video or an outside tool
+ *  opens on its own site; everywhere else a press shows it in the page. */
+export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { allSectionStyles?: boolean; inApp?: boolean } = {}): Promise<FileMap> {
   // Builder item 432: a special date already over on the snapshot's own day isn't drawn anywhere
   // (hours, phone bar, Open now, Google's data); the pages' own scripts take one away once it's over
   const content0 = specialAsOf(given.content, given.created_at);
@@ -266,7 +270,9 @@ export async function renderSnapshot(given: Snapshot, site: SiteConfig, opts: { 
   // builder item 514: the "Message us" button, when switched on, before the sender, so a page's own forms keep theirs;
   // builder item 555: every form on a health practice's site says "Please don't include medical details"
   // builder item 554: the rules for the site's own fonts its style names, beside the library's
-  const dressed = applyHealthLine(injectSender(injectBubble(injectPopup(injectOwnFonts(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization, snapshot.template_slug), content?.settings?.own_fonts, tokens), content, site), content, site), content, site), content?.settings?.industry);
+  const formed = applyHealthLine(injectSender(injectBubble(injectPopup(injectOwnFonts(injectDevLayer(found, fixedColours ? withoutLookColours(snapshot.dev_customization) : snapshot.dev_customization, snapshot.template_slug), content?.settings?.own_fonts, tokens), content, site), content, site), content, site), content?.settings?.industry);
+  // builder item 290: what a press on a video's cover or an outside tool's button does, once on each page that has one
+  const dressed = opts.allSectionStyles || opts.inApp ? formed : injectPress(formed);
   // List item 152: the Google tag and the Meta Pixel, behind a cookie notice, on a site that has them.
   const tagged = injectAdTags(opts.allSectionStyles ? keepAllSectionStyles(dressed) : trimSectionStyles(dressed), (snapshot.content as SnapshotContent)?.settings);
   return injectCsp(injectAnalytics(tagged, counting ? site.siteId : undefined));
