@@ -127,7 +127,7 @@ ok('/client/billing: imports the one formula and ships `state` per invoice', /fr
 ok('/client/billing: pay_url only for the two WAITING states (never processing)', /\(state === 'upcoming' \|\| state === 'overdue'\) && i\.stripe_url\) \? i\.stripe_url : null/.test(cd));
 // builder item 605: every migration the old narrower second reads guarded is applied (tidy_605_test pins the columns),
 // so /client/billing reads processing_since in its one read, and a failed read is never tried again narrower
-ok('/client/billing: reads processing_since in its one read, with no narrower second read', /select=\$\{SEL\},processing_since,number,payment_for,paid_method/.test(cd) && !/if \(!r\.ok\) r = await svc\(`presence_invoices\?customer_client_id=eq\.\$\{me\}/.test(cd));
+ok('/client/billing: reads processing_since in its one read, with no narrower second read', /`\$\{SEL\},processing_since,number,payment_for,paid_method/.test(cd) && !/if \(!r\.ok\) r = await svc\(`presence_invoices\?customer_client_id=eq\.\$\{me\}/.test(cd));
 ok('/sales/receivables: ships state per item, the Paid window and the four buckets, with total_cents = upcoming + overdue only', /state: moneyState\(i, today\), overdue: moneyState\(i, today\) === 'overdue'/.test(sales) && /const buckets = moneyBuckets\(\[\.\.\.items, \.\.\.paid\], today\);/.test(sales) && /total_cents: buckets\.upcoming\.cents \+ buckets\.overdue\.cents, overdue_cents: buckets\.overdue\.cents, processing_cents: buckets\.processing\.cents/.test(sales) && /paid_window_days: PAID_WINDOW_DAYS/.test(sales));
 // The review's finding: the Outstanding tile (/sales/summary ar) and the money
 // band (/sales/receivables) must never disagree about a processing invoice —

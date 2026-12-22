@@ -24,6 +24,7 @@ import { notifHref, notifLabel, isRead } from '../lib/notifications.ts';
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
+import { waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
@@ -115,10 +116,12 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // invoice reads as one; before it, the shapes below
   // sales item 141: first_sent_at and link_gen (APPLY-0188) tell an invoice the studio never sent, which the client doesn't see
   // builder item 452: and what the client told the studio with "Paid another way? Tell us" (sales item 172, APPLY-0250)
-  let r = await svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid&order=created_at.desc&limit=200`);
+  const cols = `${SEL},processing_since,number,payment_for,paid_method,refunded_cents,dispute_status,first_sent_at,link_gen,client_says_paid`;
+  // sales item 383: and a job's invoices from before Start building, which don't carry their customer yet
+  const [r, waiting] = await Promise.all([svc(`presence_invoices?customer_client_id=eq.${me}&deleted_at=is.null&select=${cols}&order=created_at.desc&limit=200`), waitingInvoicesOf(me, cols)]);
   // sales item 346: a read that failed is not "no invoices". The portal says it couldn't load and
   // asks again; it used to show nothing to pay and "0 open" to a client with an invoice waiting.
-  if (!r.ok) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now. Try again in a moment.' }, 502, cors);
+  if (!r.ok || !waiting) return json({ error: 'read_failed', message: 'Your invoices couldn’t load just now. Try again in a moment.' }, 502, cors);
   // Builder list item 179, part four: each invoice on the client's papers shelf opens
   // as the studio's branded copy (doc.html, the Documents tab's own short-lived signed
   // link); once paid, that copy is the receipt (sales item 79). Withdrawn ones get none.
@@ -131,9 +134,10 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // formula against the client's LOCAL day (PS2's rule) and adds the
   // just-came-back-from-Stripe case; `state` on the wire is the server's word.
   const today = nowIso().slice(0, 10);
+  const all = [...rows(r), ...waiting].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
-  const list = await Promise.all(nestPartPayments(rows(r).filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
+  const list = await Promise.all(nestPartPayments(all.filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
     // sales item 234: what was paid toward it in parts counts in "refunded in full"
     const state = moneyState({ ...i, parts_cents: i.paid_so_far_cents || 0 }, today);
     return {

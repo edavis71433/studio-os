@@ -27,6 +27,7 @@
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows } from '../lib/db.ts';
+import { sameName } from '../crm/dedupe.ts';
 import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -91,7 +92,12 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   // the person, found or made in the studio's contacts (one email, one person: K1); with no email
   // (sales item 150), the same phone is the same person
   // sales item 346: a read that failed is not "nobody with that email"
-  const findPerson = async () => mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=1`), 'their contact')[0] || null;
+  // sales item 383: …and the same name, since a couple or an office can share a phone. Linked to the wrong customer, a
+  // person's invoices would be listed in that customer's portal.
+  const findPerson = async () => {
+    const found = mustRows(await svc(`presence_contacts?site_id=eq.${site.id}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(phone)}`}&deleted_at=is.null&select=id,client_id,company,name,phone&limit=${email ? 1 : 20}`), 'their contact');
+    return (email ? found[0] : found.find((c: any) => !String(c.name || '').trim() || sameName(c.name, o.name))) || null;
+  };
   let person = await findPerson();
   if (person && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) {
     return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email } }, 200, cors);
