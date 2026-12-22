@@ -49,7 +49,9 @@ const ready = async (box: Locator) => { await expect(box).toBeFocused(); await c
 const openBell = async (page: Page) => { await page.locator('#dds-bell').click(); return page.locator('.dds-bell-pop'); };
 
 test('Home shows both with a picture of an email, and a press lands on the box each talks about', async ({ page }) => {
-  await installApp(page, { api: { ...SETTINGS, '/portal/feed': FEED(LEAD, HELD, UNSENT, LATE) } });
+  const back = { id: 'bbbbbbbb-0905-4111-8111-bbbbbbbbbbbb', subject: 'Summer hours', audience: 'contacts', status: 'draft', scheduled_at: null, sent_at: null, recipient_count: null, sent_count: 0, created_at: '2026-12-18T19:00:00Z' };
+  await installApp(page, { api: { ...SETTINGS, '/portal/feed': FEED(LEAD, HELD, UNSENT, LATE), '/broadcasts': { data: { broadcasts: [back] } },
+    '/broadcasts/segments': { data: { segments: [{ key: 'contacts', label: 'All contacts', description: 'Everyone saved in your contacts.', count: 3 }] } } } });
   const line = (x: { headline: string }) => page.locator('.moment.todo', { has: page.getByRole('heading', { name: x.headline, exact: true }) });
   const pictures = () => Promise.all([LEAD, HELD, UNSENT, LATE].map((x) => line(x).locator('.fico').innerHTML()));
   await page.goto('/today.html');
@@ -68,7 +70,11 @@ test('Home shows both with a picture of an email, and a press lands on the box e
   await ready(page.locator('#f-email'));
 
   await page.goto('/today.html');
-  await expect(line(LATE).getByRole('link')).toHaveAttribute('href', '/broadcasts.html');
+  await line(LATE).getByRole('link').click();
+  await expect(page).toHaveURL(/\/broadcasts\.html$/);
+  const draft = page.locator('.bc', { hasText: 'Summer hours' });
+  await expect(draft).toContainText('Draft — not sent');
+  await expect(draft.getByRole('button', { name: 'Edit draft' })).toBeVisible();
 });
 
 test('the studio’s Home and bell say them, a teammate’s opens Team, a client’s opens that client’s address', async ({ page }) => {
