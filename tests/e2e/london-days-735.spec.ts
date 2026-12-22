@@ -70,11 +70,12 @@ test.describe('735: the studio’s pages in the evening', () => {
     expect([...new Set(asked)]).toEqual(['?today=2026-11-30']);
   });
 
+  // the server counts the months by the day here (won_day_360_test, and what Home asks it with is the test above); the page names the one before
   test('Home: this month’s won deals are held against October’s, not against November’s own', async ({ page }) => {
     await pinClock(page, PINNED_EVENING);
-    const won = (id: string, at: string, cents: number) => ({ id, title: id, stage: 'won', expected_value_cents: cents, converted_client_id: 'c-' + id, converted_at: at, created_at: at, updated_at: at });
-    await installApp(page, { api: { '/portal/context': context(), '/sales/deals': { data: [won('Bright Dental', AT_SIX, 800000), won('Corner Bakery', '2026-11-01T01:00:00Z', 300000)] },   // 6 PM on Nov 30; 6 PM on Oct 31
-      '/sales/summary': { data: { total: 2, open: { count: 0, value_cents: 0 }, won_month: { count: 1, value_cents: 800000 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], expected: { value_cents: 0 }, ar: { outstanding_cents: 0, count: 0, overdue_cents: 0, overdue_count: 0 } } } } });
+    const won_months = [['2026-06', 0], ['2026-07', 0], ['2026-08', 0], ['2026-09', 0], ['2026-10', 300000], ['2026-11', 800000]].map(([month, value_cents]) => ({ month, value_cents }));
+    await installApp(page, { api: { '/portal/context': context(),
+      '/sales/summary': { data: { total: 2, open: { count: 0, value_cents: 0 }, won_month: { count: 1, value_cents: 800000 }, won_months, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], expected: { value_cents: 0 }, ar: { outstanding_cents: 0, count: 0, overdue_cents: 0, overdue_count: 0 } } } } });
     await page.goto('/agency.html');
     await expect(page.locator('#stat-won .dchip')).toHaveText('$5,000 more than Oct');
   });

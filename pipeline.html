@@ -2029,11 +2029,11 @@ function sheetCents(raw){
 function plainAmounts(rows, i, asks) {
   // a cell with more than one number, "$5,000 - $8,000" or "5,000 (3 pages)", is no one amount, and its digits run
   // together made $50,008,000: it is left blank, and the sheet says so
-  var more = /\d\D*[^\d\s.,'’]\D*\d/;
+  var more = /\d\D*[^\d\s.,'’]\D*\d/, left = {};
   rows = rows.map(function (r, n) {
     if (!n || (r.own && r.own[i]) || !more.test(r[i] || '')) return r;
     asks[2] = asks[2] || 'A cell with more than one number, like ' + String(r[i]).trim() + ', is left blank. Write one amount there and choose the file again, or add it on the deal later.';
-    var out = r.slice(); out.own = r.own; out[i] = ''; return out;
+    left[n] = r; var out = r.slice(); out.own = r.own; out[i] = ''; return out;
   });
   var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); }, kilo = function (r) { return /\d\s*k\b/i.test(r[i]); };
   var some = function (re) { return rows.some(function (r, n) { return n > 0 && !kilo(r) && re.test(bare(r)); }); };   // 2.5k says nothing about the 1.125 beside it
@@ -2044,6 +2044,7 @@ function plainAmounts(rows, i, asks) {
   // cents after a comma, 950,50, may be a slip in an American list, so 2,345 there stays thousands and is asked about; after 1.200,50 a comma can only be decimal
   var cents = some(/^[^,]*,\d{1,2}$/) && !some(/,\d{3}[.,]/), euro = some(/\.\d{3},/);
   return rows.map(function (r, n) {
+    if (left[n]) return left[n];                                             // its own words again: sheetCents refuses them, and the note after the import counts it
     var t = bare(r), c = cents && /^([1-9]\d{0,2}),(\d{3})$/.exec(t), m = c || either.exec(t), to = null;
     if (!n || !c && !/\.\d{3}$/.test(t)) return r;
     if (r.own && r.own[i]) to = t + '0';                                     // an Excel number is its own: its point is a decimal one

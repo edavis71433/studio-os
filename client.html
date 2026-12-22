@@ -1744,11 +1744,10 @@ function renderHome(){
   loadHomePage();
 }
 // builder item 946: a customer with no website planned (a portal for a logo, say) is told nothing of one: not in the
-// greeting, and the day their work is due isn't a launch day. Run as Home is drawn, and again when the read lands.
+// greeting, and the day their work is due isn't a launch day (launchCardHtml). Run as Home is drawn, and again when the read lands.
 function noSiteWords(){
   const d=PORTAL.wstats||PORTAL.wsRead;if(!d||d.no_website!==true)return;
-  const s=document.querySelector('#home-hero .sub'),k=document.querySelector('.launchcard .lk');
-  if(s)s.textContent='Here’s where your projects stand.';if(k)k.textContent='Due';
+  const s=document.querySelector('#home-hero .sub');if(s)s.textContent='Here’s where your projects stand.';
 }
 // ── Builder item 803 (Figma 2:519): on a phone, what needs them comes first ──
 // The website's line (where it stands, and its button) sat in the band with the site's picture in two
@@ -1914,7 +1913,7 @@ function launchCardHtml(){
   const p=heroProject();if(!p||!p.target_date)return'';
   const days=daysUntilYmd(p.target_date);if(days==null||days<0)return'';
   const d=new Date(p.target_date.slice(0,4),+p.target_date.slice(5,7)-1,+p.target_date.slice(8,10));
-  return `<div class="card launchcard"><p class="lk">Launch day</p><p class="lv">${esc(d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}))}</p><p class="ls">${days===0?'Today.':days===1?'Tomorrow.':days+' days to go.'}</p></div>`;
+  return `<div class="card launchcard"><p class="lk">${st.no_website===true?'Due':'Launch day'}</p><p class="lv">${esc(d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}))}</p><p class="ls">${days===0?'Today.':days===1?'Tomorrow.':days+' days to go.'}</p></div>`;
 }
 async function loadLaunchCard(){
   const p=heroProject();if(!$('home-launch')||!p||!p.target_date)return;   // no day to say: nothing to read for
