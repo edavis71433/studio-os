@@ -52,6 +52,23 @@ const same = (a, b) => [JSON.stringify(a) === JSON.stringify(b), JSON.stringify(
   POST.body_md = 'Leek, potato and thyme.';
   ok('979 with 773: its words changed: it waits', (await says())[1] === false);
   POST.body_md = 'Leek and potato.';
+  // the live site is about to change, or shows another page: then what visitors have isn't this version, whatever it is
+  const pubs = db.tables.presence_publishes, home = db.tables.presence_sites[0], next = (status) => ({ id: '00000000-0000-4000-8000-0000000000d2', site_id: SITE, status, snapshot_id: null, created_at: '2026-12-02T10:00:00Z', completed_at: null, actor_kind: 'client' });
+  for (const [status, what] of [['queued', 'waiting to go up'], ['deploying', 'going up']]) {
+    pubs.push(next(status));
+    ok(`979: another version is ${what}: the live site is never said to match`, (await says())[1] === false);
+    pubs.pop();
+  }
+  pubs.push(next('failed'));
+  ok('979: one that failed since changed nothing: the live site has it already', ...same(await says(), [false, true, false]));
+  pubs.pop();
+  home.offline_at = '2026-12-02T10:00:00Z';
+  ok('979: the website is offline: visitors have another page, so it is never said to match', (await says())[1] === false);
+  home.offline_at = null;
+  ok('979: back online: the live site has it already', ...same(await says(), [false, true, false]));
+  db.fail.add('presence_sites');
+  ok('979: whether it is offline can’t be read: nothing is claimed', (await says().catch(() => [0, false]))[1] === false);
+  db.fail.clear();
   db.fail.add('presence_snapshots');
   ok('979: a live version that can’t be read is never “the same”', (await says().catch(() => [0, false]))[1] === false);
   db.fail.clear();

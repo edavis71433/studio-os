@@ -239,6 +239,8 @@ export async function siteLeftFor(site: SiteRow): Promise<LeftList | null> {
 export async function handleChanges(site: SiteRow, cors: Record<string, string>, opts: { principal?: Principal; who?: boolean } = {}) {
   const [st, last, addr, extras] = await Promise.all([roomState(site), opts.who && opts.principal ? newestDraftChange(site.id, opts.principal.userId, opts.principal.tab || null) : Promise.resolve(null), addressWaiting(site).catch(() => null), leftExtras(site).catch(() => ({ google: null, formMessage: null }))]);
   if (!st) return json({ error: 'template_missing', message: 'This site’s template isn’t available.' }, 500, cors);
+  // builder item 979: "your live site already matches" is for a site that stays as it is: not while another version is on its way up, nor behind its offline page
+  const up = st.asLive && !addr && !/^(queued|deploying)$/.test(String(st.lastAny?.status || '')) ? await svc(`presence_sites?id=eq.${site.id}&select=offline_at&limit=1`).catch(() => null) : null;
   return json({
     data: {
       count: st.changes.count + (addr ? 1 : 0),
@@ -250,7 +252,7 @@ export async function handleChanges(site: SiteRow, cors: Record<string, string>,
       warning_list: st.warningList,   // item 275: what can publish but deserves a look (sample words), each in plain words
       left: leftFrom(site, st, extras),   // builder item 809: the one list of what's left, in its one order
       draft_hash: st.draftHash,   // M9: review these changes, then publish with If-Match this hash
-      ...(st.asLive && !addr ? { as_live: true } : {}),   // builder item 979: so a message can say the live site has it already
+      ...(up && up.ok && Array.isArray(up.json) && up.json[0] && !up.json[0].offline_at ? { as_live: true } : {}),   // builder item 979: so a message can say the live site has it already
       ...(last ? { last_change: last } : {}),
       tabs: true,   // review Dec 13 (01 #7): this server reads x-dds-tab, so the editor may send it
     },
