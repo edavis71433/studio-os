@@ -9,6 +9,7 @@ import { installApp, settled } from './helpers/app';
 //   · a code or a link signs its person in on this page alone: whoever is signed in at the door stays that, in every tab,
 //     and the page asks before it signs anybody in where somebody else is signed in;
 //   · a code is asked for once, a wrong one says so, and five wrong ones ask for a new code, sent from this page.
+//   · after “Not you?”, and once the password is saved, the page starts afresh: the email and the code are asked for.
 // With them the Dec 13 review's F399 (the code asked for again after a refused password), F820 (everybody welcomed as a
 // client) and F867 (Connection problem was no heading). getting-in.spec.ts holds which door a person is sent to, and
 // two-step-191.spec.ts the app's code.
@@ -260,6 +261,49 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     });
   }
 
+  test('somebody else signs in here while the save is on its way: the password is this person’s, the other stays signed in, and the page asks', async ({ page }) => {
+    const s = service(); s.turns.save.push('hold'); await s.open(page); await s.signedIn(page, STUDIO, PAT);
+    await page.goto('/set-password.html?for=me');
+    await readyBoxOf(page, 'Pat Rivera (pat@example.com)');
+    await typePassword(page); await save(page).click();
+    await expect.poll(() => s.turns.save.length, 'the save is on its way').toBe(0);
+    await s.signedIn(page, STUDIO, SAM); const theirs = await kept(page, STUDIO);
+    s.letGo();
+    await expect(page.getByRole('heading', { name: 'Your password is saved.' })).toBeFocused();
+    await expect(page.locator('#askState')).toContainText('sam@example.com is signed in on this browser.');
+    expect(s.log).toEqual([`password of ${PAT.email}`]);
+    expect(await kept(page, STUDIO), 'the sign-in kept here is the very one it was').toBe(theirs);
+  });
+
+  test('whenever somebody else signs in here after the press, their password and their sign-in stay as they are', async ({ page }) => {
+    test.setTimeout(60_000);   // the page is opened once for each time it looks who is signed in
+    const s = service(); await s.open(page);
+    let look = 0, cameIn = true;
+    while (cameIn && look < 20) {
+      look++; s.log.length = 0;
+      await s.signedIn(page, STUDIO, PAT);
+      await page.goto('/set-password.html?for=me');
+      await readyBoxOf(page, 'Pat Rivera (pat@example.com)');
+      await typePassword(page);
+      // as from another tab: somebody else is signed in right after the page has looked for the nth time since the press
+      await page.evaluate(([key, theirs, nth]) => {
+        const read = Storage.prototype.getItem; let n = 0; sessionStorage.removeItem('e2e-came-in');
+        Storage.prototype.getItem = function (k) {
+          const was = read.call(this, k);
+          if (this === localStorage && k === key && ++n === nth) { localStorage.setItem(key, theirs as string); sessionStorage.setItem('e2e-came-in', '1'); }
+          return was;
+        };
+      }, [STUDIO, JSON.stringify(s.signIn(SAM)), look] as const);
+      await save(page).click();
+      await expect(page.locator('#errBox:visible, #askState:visible, #door')).toBeVisible();
+      expect(s.log.filter((did) => did !== `password of ${PAT.email}`), `after look ${look}: nothing is done to anybody else`).toEqual([]);
+      cameIn = !!(await page.evaluate(() => sessionStorage.getItem('e2e-came-in')));
+      if (cameIn) expect(await keptId(page, STUDIO), `after look ${look}: whoever signed in stays signed in`).toBe(SAM.id);
+    }
+    expect(look, 'it looks more than once, the last time with nobody new').toBeGreaterThan(2);
+    expect(cameIn).toBe(false);
+  });
+
   test('a link from an email, while somebody else is signed in here: it sets the link’s person’s password, and only theirs', async ({ page }) => {
     const s = service(); await s.open(page); await s.signedIn(page, STUDIO, PAT);
     const before = await kept(page, STUDIO), link = s.signIn(SAM);
@@ -339,6 +383,42 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     expect(s.log).toEqual(['code recovery', 'code recovery', 'code recovery', 'code recovery', `password of ${SAM.email}`]);
   });
 
+  test('a web page in place of the service’s answer is no judgement: the code and the link stay good, and no new code is spoken of', async ({ page }) => {
+    const s = service(); s.codes.set(SAM.email, '46801357'); await s.open(page);
+    const unreached = 'We couldn’t reach our sign-in service. Check your internet connection, then press the button again.';
+    let status = 403;   // whatever stands in front of the service: an office's filter, a limit, the host's own page
+    const inFront = (route: Route) => route.fulfill({ status, contentType: 'text/html', body: '<!doctype html><title>Error</title><p>Not the service</p>' });
+    await page.goto('/set-password.html');
+    await typeCode(page, SAM.email, '46801357'); await typePassword(page);
+    await page.route('**/auth/v1/**', inFront);
+    for (status of [403, 429, 520]) {
+      await save(page).click();
+      await expect(err(page)).toHaveText(unreached);
+      await expect(page.locator('#code')).toHaveValue('46801357');
+      await page.locator('#spResend').click();
+      await expect(err(page)).toHaveText(unreached);
+      await expect(page.locator('#spSent')).toBeEmpty();
+      await expect(page.locator('#spResend')).toBeEnabled();
+      await expect(page.locator('#code')).toHaveValue('46801357');
+    }
+    await page.unroute('**/auth/v1/**', inFront);
+    await page.route('**/auth/v1/user', inFront);
+    await save(page).click();   // the code is accepted, and the page stands in front of the save
+    await expect(err(page)).toHaveText(unreached);
+    await expect(page.locator('#code')).toBeHidden();
+    await page.unroute('**/auth/v1/user', inFront);
+    await save(page).click();
+    await atTheDoor(page, '/studio.html');
+    expect(s.log).toEqual(['code recovery', `password of ${SAM.email}`]);
+    const link = s.signIn(SAM);
+    await page.route('**/auth/v1/user', inFront);
+    await page.goto(`/set-password.html?next=/agency.html#access_token=${link.access_token}&refresh_token=${link.refresh_token}`);
+    await expect(err(page)).toHaveText('We couldn’t check your link just now. Check your internet connection, then reload this page in a minute.');
+    await page.unroute('**/auth/v1/user', inFront);
+    await page.reload();
+    await readyBoxOf(page, SAM.email);
+  });
+
   test('asking for a new code never says who has an account; one that didn’t go says so, and can be asked for at once', async ({ page }) => {
     const s = service(); s.turns.send.push('unreached', 'broken');
     await s.open(page);
@@ -382,6 +462,38 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     await asksForTheCode(page);
   });
 
+  for (const came of ['a code', 'a link'] as const) {
+    test(`“Not you?” after ${came}: the email and the code are asked for, and a reload keeps it so`, async ({ page }) => {
+      const s = service(), link = s.signIn(SAM); s.codes.set(SAM.email, '46801357'); s.turns.save.push('same');
+      await s.open(page); await s.signedIn(page, STUDIO, PAT);
+      await page.goto('/set-password.html' + (came === 'a link' ? `#access_token=${link.access_token}&refresh_token=${link.refresh_token}` : ''));
+      if (came === 'a code') await typeCode(page, SAM.email, '46801357'); else await readyBoxOf(page, SAM.email);
+      await typePassword(page, FIRST); await save(page).click();
+      await expect(err(page)).toHaveText('New password should be different from the old password.');
+      await readyBoxOf(page, SAM.email);
+      await page.getByRole('link', { name: 'Not you? Use the code from your email' }).click();
+      await expect(who(page)).toHaveText('Pat Rivera (pat@example.com) is signed in here, and stays signed in.');
+      await asksForTheCode(page);
+      expect(await ownCopy(page), 'this page keeps nobody’s sign-in').toBeNull();
+      await page.reload();
+      await expect(who(page)).toHaveText('Pat Rivera (pat@example.com) is signed in here, and stays signed in.');
+      await asksForTheCode(page);
+    });
+  }
+
+  test('once the password is saved, a reload asks for the email and the code', async ({ page }) => {
+    const s = service(); s.codes.set(SAM.email, '46801357');
+    await s.open(page); await s.signedIn(page, STUDIO, PAT);
+    await page.goto('/set-password.html');
+    await typeCode(page, SAM.email, '46801357'); await typePassword(page); await save(page).click();
+    await expect(page.getByRole('heading', { name: 'Your password is saved.' })).toBeFocused();
+    await page.reload();
+    await expect(who(page)).toHaveText('Pat Rivera (pat@example.com) is signed in here, and stays signed in.');
+    await asksForTheCode(page);
+    expect(await ownCopy(page), 'this page keeps nobody’s sign-in').toBeNull();
+    expect(s.log).toEqual(['code recovery', `password of ${SAM.email}`]);
+  });
+
   test('Enter while it saves is not a second press', async ({ page }) => {
     const s = service(); s.codes.set(PAT.email, '46801357'); s.turns.save.push('hold'); await s.open(page);
     await page.goto('/set-password.html');
@@ -420,6 +532,20 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     await asksForTheCode(page);
   });
 
+  test('the sign-in can’t be renewed for the save, by a fault of the service: the page says so and gives the button back', async ({ page }) => {
+    const s = service(); s.codes.set(PAT.email, '46801357'); s.turns.save.push('same'); await s.open(page);
+    await page.goto('/set-password.html');
+    await typeCode(page, PAT.email, '46801357'); await typePassword(page); await save(page).click();
+    await expect(err(page)).toContainText('different from the old password');
+    await page.evaluate((k) => sessionStorage.setItem(k, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(k) || ''), expires_at: 1 })), HERE);
+    s.turns.renew.push('broken');
+    await save(page).click();
+    await expect(err(page)).toHaveText('We couldn’t reach our sign-in service. Check your internet connection, then press the button again.');
+    await expect(save(page)).toHaveText('Set my password');
+    await expect(save(page)).toBeEnabled();
+    expect(s.log).toEqual(['code recovery']);
+  });
+
   test('two-step sign-in on: the app’s code comes before the save, and it is the code’s person’s', async ({ page }) => {
     const sam = { ...SAM, app: true }, s = service([PAT, sam]); s.codes.set(SAM.email, '46801357');
     await s.open(page); await s.signedIn(page, STUDIO, PAT);
@@ -431,6 +557,9 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     await expect(page.getByRole('heading', { name: 'Your password is saved.' })).toBeVisible();
     expect(s.log).toEqual(['code recovery', `app code of ${SAM.email}`, `password of ${SAM.email}`]);
     expect(await kept(page, STUDIO)).toBe(before);
+    await page.getByRole('button', { name: `Sign in as ${SAM.email}` }).click();
+    await atTheDoor(page, '/studio.html');
+    expect(s.live.get(JSON.parse((await kept(page, STUDIO)) || '{}').access_token)?.aal, 'the one the app’s code finished').toBe('aal2');
   });
 
   test('two-step sign-in turned on elsewhere since: Back from the app’s code says nothing ran out; somebody else signing in meanwhile keeps their password', async ({ page }) => {
@@ -450,6 +579,23 @@ test.describe('Set a password: codes, links and refusals (builder item 935)', ()
     await expect(err(page)).toContainText('Somebody else signed in on this browser before the password was saved, so nothing was changed.');
     expect(s.log).toEqual([]);
     expect(await keptId(page, STUDIO)).toBe(SAM.id);
+  });
+
+  test('from the menu, a client whose sign-in is kept at the studio’s door, two-step on: no answer says so, the next press saves without the app’s code again, and the finished sign-in goes to the client’s door', async ({ page }) => {
+    const s = service([PAT, { ...CLEO, app: true }]); await s.open(page); await s.signedIn(page, STUDIO, { ...CLEO, app: true });
+    await page.goto('/set-password.html?for=me');
+    await readyBoxOf(page, CLEO.email);
+    await typePassword(page); await save(page).click();
+    await expect(page.getByRole('heading', { name: 'One more step.' })).toBeVisible();
+    s.turns.look.push('unreached');
+    await typeAppCode(page, APP_CODE);
+    await expect(err(page)).toHaveText('We couldn’t reach our sign-in service. Check your internet connection, then press the button again.');
+    await readyBoxOf(page, CLEO.email);
+    await save(page).click();
+    await atTheDoor(page, '/portal.html');
+    expect(s.log).toEqual([`app code of ${CLEO.email}`, `password of ${CLEO.email}`]);
+    expect(s.live.get(JSON.parse((await kept(page, CLIENT)) || '{}').access_token)?.aal, 'the one the app’s code finished').toBe('aal2');
+    expect(await kept(page, STUDIO), 'and it is kept at one door only').toBeNull();
   });
 
   test('its first words fit a studio’s owner, a teammate and a client; a page that can’t load the sign-in has a heading', async ({ page }) => {
