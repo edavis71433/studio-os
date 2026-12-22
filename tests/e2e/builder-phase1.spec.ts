@@ -34,7 +34,9 @@ async function mount(page: Page, url: string, api: Record<string, unknown> = {})
     const body = req.postData() ? req.postDataJSON() : null;
     writes.push({ method: req.method(), path, body });
     if (path === '/settings') { settings = { ...settings, ...body }; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: settings }) }); }
-    const data = req.method() === 'POST' ? { id: 'new-' + writes.length, ...body } : (body || {});
+    // builder item 921: a removed row is put back whole, under the id it had
+    const back = path.match(/^\/(\w+)\/([^/]+)\/restore$/);
+    const data = back ? { ...(API[`/${back[1]}` as keyof typeof API] as { data: Array<{ id: string }> }).data.find((r) => r.id === back[2]), ...body } : req.method() === 'POST' ? { id: 'new-' + writes.length, ...body } : (body || {});
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data }) });
   });
   await page.route('**/functions/v1/presence/preview**', (route: Route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML }));
@@ -245,22 +247,20 @@ test.describe('undo everywhere', () => {
     await page.evaluate(async () => { await (window as any).api('DELETE', '/faqs/f1'); await (0, eval)('S.faqs = []; renderFaqs();'); });
     await page.locator('#btnUndoTop').click();
     await expect.poll(() => writes.filter((w) => w.method === 'POST').length).toBe(1);
-    expect(writes.find((w) => w.method === 'POST')!.body).toMatchObject({ question: 'Open late?', answer: 'Until nine.' });
+    expect(writes.find((w) => w.method === 'POST')).toMatchObject({ path: '/faqs/f1/restore', body: { is_visible: true } });   // builder item 921: the row itself, not a copy
     await expect(page.locator('#view-faqs')).toContainText('Open late?');
     const r = await page.evaluate(async () => (await (window as any).api('POST', '/faqs', { question: 'New?', answer: 'Yes.' })).data.id);
     await page.locator('#btnUndoTop').click();
     await expect.poll(() => writes.some((w) => w.method === 'DELETE' && w.path === `/faqs/${r}`)).toBe(true);
   });
 
-  test('quick presses run in order: redo removes the row undo just brought back, under its new id', async ({ page }) => {
+  test('quick presses run in order: redo removes the row undo just brought back', async ({ page }) => {
     const writes = await mount(page, '/presence.html#faqs');
     await expect(page.locator('#view-faqs')).toContainText('Open late?');   // the row is loaded, so undo has something to bring back
     await page.evaluate(async () => { await (window as any).api('DELETE', '/faqs/f1'); await (0, eval)('S.faqs = []; renderFaqs();'); });
     await page.evaluate(() => { (0, eval)('dcUndo(); dcRedo();'); });
     await expect.poll(() => writes.filter((w) => w.method === 'DELETE').length).toBe(2);
-    const post = writes.findIndex((w) => w.method === 'POST');
-    const del = writes.slice(post).find((w) => w.method === 'DELETE')!;
-    expect(del.path).toMatch(/^\/faqs\/new-/);        // the id the restored row was given, not the one it had before
+    expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual(['DELETE /faqs/f1', 'POST /faqs/f1/restore', 'DELETE /faqs/f1']);   // builder item 921: it keeps its own id
   });
 
   test('styles and sections share the same history, in order, in Edit mode', async ({ page }) => {
