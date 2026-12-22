@@ -11,6 +11,7 @@ import { json } from '../../_shared/http.ts';
 import { svc, svcPages } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { customersOfDeals } from '../lib/customer_invoices.ts';   // sales item 395
 import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
@@ -49,15 +50,16 @@ export async function readRepeating(site: SiteRow): Promise<any[] | null> {
   const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
   const more = (await Promise.all(chunk(dealIds).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
   const deals = new Map<string, any>([...live, ...more].map((d: any) => [String(d.id), d]));
+  const whose = await customersOfDeals(site.id, [...deals.values()]) || startedFor;   // sales item 395
   const contactIds = [...new Set([...deals.values()].map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
-  const clientIds = [...new Set([...deals.values()].map((d: any) => String(d.converted_client_id || '')).filter((x: string) => UUID_RE.test(x)))];
+  const clientIds = [...new Set([...deals.values()].map(whose).filter((x: string) => UUID_RE.test(x)))];
   const [people, customers] = await Promise.all([
     Promise.all(chunk(contactIds).map((c) => svc(`presence_contacts?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,name,email,company`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
     Promise.all(chunk(clientIds).map((c) => svc(`clients?id=in.(${c.join(',')})&select=id,name,email`).then(rows).catch(() => [] as any[]))).then((x) => x.flat()),
   ]);
   const person = new Map<string, any>(people.map((x: any) => [String(x.id), x])), customer = new Map<string, any>(customers.map((x: any) => [String(x.id), x]));
   const who = (dealId: string) => {
-    const d = deals.get(dealId), p = d ? person.get(String(d.contact_id || '')) : null, k = d ? customer.get(String(d.converted_client_id || '')) : null;
+    const d = deals.get(dealId), p = d ? person.get(String(d.contact_id || '')) : null, k = d ? customer.get(whose(d)) : null;
     const business = k ? String(k.name || k.email || '') : (p && p.company ? String(p.company) : '');
     return { deal_title: d ? String(d.title || '') : '', business, person: oneName(business, p ? String(p.name || p.email || '') : '') };
   };
@@ -67,6 +69,9 @@ export async function readRepeating(site: SiteRow): Promise<any[] | null> {
     ...live.map((d: any) => ({ kind: 'retainer', id: String(d.id), deal_id: String(d.id), title: String(d.title || 'Retainer'), amount_cents: Number(d.retainer.amount_cents) || 0, every: d.retainer.interval === 'year' ? 'year' : 'month', status: String(d.retainer.status), next_on: d.retainer.status === 'active' ? (String(d.retainer.current_period_end || '').slice(0, 10) || null) : null, ...who(String(d.id)) })),
   ];
 }
+
+/** When whose each deal is can't be read: only the customer a started one names itself. */
+const startedFor = (d: any) => String(d?.converted_client_id || '');
 
 /** Every invoice row the studio has, newest first, each with who it is for. The Invoices page
  *  and the export for a bookkeeper (sales item 105) read the same book. `more` adds what only
@@ -95,8 +100,13 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
   const ids = (k: string) => [...new Set(all.map((i: any) => String(i[k] || '')).filter((x: string) => UUID_RE.test(x)))];
   const chunk = (list: string[]) => { const out: string[][] = []; for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100)); return out; };
   const dealRows = (await Promise.all(chunk(ids('deal_id')).map((c) => svc(`presence_deals?id=in.(${c.join(',')})&site_id=eq.${site.id}&select=id,title,contact_id,converted_client_id`).then(rows).catch(() => [] as any[])))).flat();
+  // sales item 395: a job nobody has started is its customer's, as it will be once it is (an invoice moved from "Rosa" to
+  // "Oak Bakery" the day Start building was pressed). Unread, the bookkeeper's copy isn't made; the page names what it can
+  const read = await customersOfDeals(site.id, dealRows);
+  if (!read && more) return null;
+  const whose = read || startedFor;
   const contactIds = [...new Set(dealRows.map((d: any) => String(d.contact_id || '')).filter((x: string) => UUID_RE.test(x)))];
-  const clientIds = [...new Set([...ids('customer_client_id'), ...dealRows.map((d: any) => String(d.converted_client_id || '')).filter((x: string) => UUID_RE.test(x))])];
+  const clientIds = [...new Set([...ids('customer_client_id'), ...dealRows.map(whose).filter((x: string) => UUID_RE.test(x))])];
   // sales item 152: each refund or lost dispute with the day it happened, so the page takes it off that month, not the month the invoice was paid (APPLY-0233; [] before it)
   // builder item 411: every refund and lost dispute, a page at a time (limit=2000 quietly got 1,000)
   // sales item 225: each one's id and whether it was given back by hand, so the row can undo it
@@ -115,7 +125,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
     const parts = partsBy.get(String(i.id)) || 0;
     const d = deal.get(String(i.deal_id || ''));
     const p = d ? person.get(String(d.contact_id || '')) : null;
-    const k = customer.get(String(i.customer_client_id || (d && d.converted_client_id) || ''));
+    const k = customer.get(String(i.customer_client_id || whose(d)));
     return {
       id: i.id, number: i.number ?? null, number_label: invoiceNo(i.number), title: String(i.title || ''), purpose: i.purpose || 'invoice',
       amount_cents: Number(i.amount_cents) || 0, status: String(i.status || 'open'), not_sent: invoiceNotSent(i), state: moneyState({ ...i, not_sent: invoiceNotSent(i), parts_cents: parts }, today), ...(parts ? { parts_cents: parts } : {}),

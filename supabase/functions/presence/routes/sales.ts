@@ -530,7 +530,7 @@ async function contactFilterIds(siteId: string, more: string, order: string, lf:
   const ok = (r: { ok: boolean }) => r.ok;
   const cutoff = lf.quiet ? quietCutoff(lf.quiet, nowMs) : '';
   const [dealsR, eventsR, invR, orderedR, personR] = await Promise.all([
-    svc(`presence_deals?site_id=eq.${siteId}&contact_id=not.is.null&select=id,contact_id,deleted_at&limit=${CONTACT_FILTER_CAP}`),
+    svc(`presence_deals?site_id=eq.${siteId}&contact_id=not.is.null&select=id,contact_id,converted_client_id,deleted_at&limit=${CONTACT_FILTER_CAP}`),
     lf.quiet ? svc(`presence_deal_events?site_id=eq.${siteId}&kind=eq.note&created_at=gte.${encodeURIComponent(cutoff)}&select=deal_id,detail,created_at&limit=${CONTACT_FILTER_CAP}`) : Promise.resolve(null),
     // builder item 411: every open invoice, a page at a time (limit=2000 quietly got 1,000)
     lf.owes ? pagedOk(`presence_invoices?site_id=eq.${siteId}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=deal_id,customer_client_id,status,processing_since`, 'id')   // sales item 141: sent ones only
@@ -550,7 +550,13 @@ async function contactFilterIds(siteId: string, more: string, order: string, lf:
   if (lf.quiet && personR && personR.ok) not.push(new Set(rows(personR).map((e: any) => String(e.contact_id))));
   let only: Set<string> | null = null;
   if (lf.owes && invR) {
-    const invoices = rows(invR);
+    // sales item 395: an invoice on a job nobody has started doesn't carry its customer yet, but it is theirs: all their
+    // people owe it, as they do an invoice that names them
+    const job = new Map<string, any>(deals.filter((d: any) => !d.deleted_at).map((d: any) => [String(d.id), d]));
+    const waiting = rows(invR).filter((i: any) => !i.customer_client_id && job.has(String(i.deal_id)));
+    const whose = await (await import('../lib/customer_invoices.ts')).customersOfDeals(siteId, waiting.map((i: any) => job.get(String(i.deal_id))));
+    if (!whose) return null;
+    const invoices = rows(invR).map((i: any) => i.customer_client_id ? i : { ...i, customer_client_id: whose(job.get(String(i.deal_id))) || null });
     const clientIds = [...new Set(invoices.map((i: any) => String(i.customer_client_id || '')).filter((x: string) => UUID_RE.test(x)))].slice(0, 200);
     const clientContacts = new Map<string, string[]>();
     if (clientIds.length) {

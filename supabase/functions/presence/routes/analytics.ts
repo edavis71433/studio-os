@@ -22,6 +22,7 @@ import { agencySearchState, type GscMetrics } from '../analytics/search_perf.ts'
 import { summarizePipeline, callerOffsetMinutes } from '../lib/sales_lifecycle.ts';
 import { readCloseDates } from '../lib/deal_closes.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { dealsOfCustomer } from '../lib/customer_invoices.ts';   // sales item 395
 import {
   parseDashPeriod, parseDashDates, dashRange, priorMonthIso, weeklyBuckets, sourceShares,
   invoiceBuckets, recentWins, oldestAgeDays, priorPeriodStart, searchPagePath, DASH_WEEKS,
@@ -425,11 +426,15 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   // Both site variants are included because an upsell invoice may be addressed
   // to the workspace rather than the client record — a superset of the truth,
   // never a guess.
+  // sales item 395: and a job nobody has started, by the one rule (lib/customer_invoices.ts), with its invoices, which
+  // don't carry their customer yet. Unread, both say they couldn't be read, never a smaller number.
+  const theirs = isScoped && clientId ? await dealsOfCustomer(clientId) : [];
+  const jobs = (theirs || []).map((d) => String(d.id)).join(',');
   const dealsQuery = isScoped && clientId
-    ? `presence_deals?or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
+    ? `presence_deals?or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id}${jobs ? `,id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
     : `presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`;
   const invoicesQuery = isScoped && clientId
-    ? `presence_invoices?or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`
+    ? `presence_invoices?or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`
     : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`;
 
   // TRUTHFULNESS (AN-4): every capped read is ORDERED
@@ -451,10 +456,10 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   // Bug hunt H7 (Nov 10): the external address and the connection state ride in this first
   // batch (they need nothing it returns); they used to be two more round trips after it.
   const [dealsR, subsR, supR, invR, visitsR, gsc, engageR, speedR, extR, connState, asks] = await Promise.all([
-    safe(svc(dealsQuery)),
+    theirs ? safe(svc(dealsQuery)) : Promise.resolve(null),
     safe(svc(`presence_form_submissions?site_id=eq.${site.id}&spam=is.false&select=created_at,status&order=created_at.desc&limit=1000`)),
     safe(svc(`presence_support_requests?site_id=eq.${site.id}&deleted_at=is.null&status=in.(open,in_progress)&select=created_at&order=created_at.asc&limit=500`)),
-    safe(svc(invoicesQuery)),
+    theirs ? safe(svc(invoicesQuery)) : Promise.resolve(null),
     // item 207: the period's numbers, the period before and the 12-week line, counted in the
     // database. The row read this replaces stopped at 1,000 rows and never said so.
     // item 175: a window that ended stops there, and its 12-week line ends there too

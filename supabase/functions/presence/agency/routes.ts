@@ -1606,11 +1606,16 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     for (let k = 0; k < dealIdsWanted.length; k += 100) ownerBatches.push(dealIdsWanted.slice(k, k + 100));   // review S8: short addresses
     const ownerDeals = own && ownerBatches.length ? (await Promise.all(ownerBatches.map((b) => svc(`presence_deals?site_id=eq.${own.id}&id=in.(${b.join(',')})&select=id,title,converted_client_id,converted_site_id,contact_id&limit=100`).catch(swallow))))
       .flatMap((q) => { if (!q.ok) ownerDealsFailed = true; return rowsOf<{ id: string; title: string | null; converted_client_id: string | null; converted_site_id: string | null; contact_id: string | null }>(q); }) : [];
+    // sales item 395: a job nobody has started is its customer's (lib/customer_invoices.ts), so its rows say the customer's
+    // name and open them, as the same customer's other rows do. Unread, the list says it may be missing something
+    const whose = own ? await (await import('../lib/customer_invoices.ts')).customersOfDeals(own.id, [...ownerDeals, ...deals, ...(nextJobs || [])]) : null;
+    if (own && !whose) ownerDealsFailed = true;
+    if (whose) for (const d of [...ownerDeals, ...deals]) d.converted_client_id = whose(d) || null;
     const ownerDeal = new Map(ownerDeals.map((d) => [String(d.id), d]));
     // names the portfolio does not know by site: bridged-only customers (by client id) and deal contacts — two batched reads
     const clientIds = [...new Set([
       ...invoices.map((v) => v.client_id), ...serviceLinks.map((l) => l.customer_client_id), ...deals.map((d) => d.converted_client_id), ...supportRows.map((r) => r.client_id),
-      ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id), ...(plansShort || []).map((p) => p.client_id),
+      ...unsentRows.map((v) => v.customer_client_id), ...ownerDeals.map((d) => d.converted_client_id), ...(plansShort || []).map((p) => p.client_id), ...(nextJobs || []).map((j) => whose?.(j)),
     ].filter((x): x is string => !!x && UUID_RE.test(x)))];
     const contactIds = [...new Set([...deals.map((d) => d.contact_id), ...ownerDeals.map((d) => d.contact_id), ...(nextJobs || []).map((j) => j.contact_id), ...(plansShort || []).map((p) => p.contact_id)].filter((x): x is string => !!x && UUID_RE.test(x)))];
     // Sales item 285: one name for a customer on every page, the business first (lib/customer_names.ts), as Changes and
@@ -1649,7 +1654,8 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
             const more = await svc(`presence_contacts?site_id=eq.${own.id}&id=in.(${want.join(',')})&select=id,name,company,email&limit=1000`).catch(swallow);
             for (const c of rowsOf<{ id: string; name: string | null; company: string | null; email: string | null }>(more)) contactName[c.id] = String(c.company || c.name || c.email || '').trim();
           }
-          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, d.converted_client_id) }]));
+          const theirs = whose && await (await import('../lib/customer_invoices.ts')).customersOfDeals(own.id, dl);   // sales item 395: named as the rows above name them
+          ownDeals = Object.fromEntries(dl.map(({ contact_id, ...d }) => [String(d.id).toLowerCase(), { ...d, contact_name: dealWho(contact_id, theirs ? theirs({ ...d, contact_id }) : d.converted_client_id) }]));
           // batch B: the stale ones clear side by side, not one after another
           if (own.client_id) await Promise.all(staleDealNotices(ownFeed.notices || [], ownDeals).map((n) => clearNotice(String(own.client_id), String(n.kind), String(n.period)).catch(() => {})));
         }
@@ -1675,7 +1681,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       book: bookReach,
       nowIso: now, today, tzo, links: input.links, clientNames: input.clientNames, namesByClient, sites: input.sites,
       unsent: unsentIn, tasks: tasksIn, approvalTitles: await approvalTitlesP,
-      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id) })) : undefined,
+      nextJobs: nextJobs ? nextJobs.map((j) => ({ ...j, contact_name: dealWho(j.contact_id, whose?.(j)) })) : undefined,
       plansShort: (plansShort || []).map((p) => ({ ...p, contact_name: dealWho(p.contact_id, p.client_id) })),
       invoices: (recv?.items ?? []) as never, reminders: rowsOf<{ period: string; created_at: string }>(remQ).map((r) => ({ period: r.period, at: r.created_at })),
       // privacy-r10 (F): visitors' enquiries on the clients' sites name the people who wrote, so whole-book roles only

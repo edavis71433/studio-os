@@ -41,6 +41,12 @@ export async function customerOfDeal(siteId: string, deal: { converted_client_id
   return whose && (whose.get(id) || '');
 }
 
+/** The same rule for a list of deals (sales item 395): who each belongs to, '' for nobody's. Null when it couldn't be read. */
+export async function customersOfDeals(siteId: string, deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>): Promise<((d: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined) => string) | null> {
+  const whose = await customersOfPeople(siteId, deals.filter((d) => !d.converted_client_id).map((d) => String(d.contact_id || '')));
+  return whose && ((d) => String(d?.converted_client_id || whose.get(String(d?.contact_id || '')) || ''));
+}
+
 /** The same rule for many people at once: each contact's customer, one that isn't theirs by the rule left out. */
 export async function customersOfPeople(siteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
