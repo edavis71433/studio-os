@@ -16,13 +16,13 @@
 //                unless they accepted another one on it: then this one is new work.
 //   an enquiry   as many days with no reply on record as the studio chose for its first follow-up (Settings,
 //                Automations: 3 unless changed), whether or not the app sends those by itself. After the
-//                studio's own reply, 5 days, and never sooner than that. Never more than 30 days after the
-//                last word or 60 after they wrote. One drafted follow-up each, ever. Not once the studio
-//                logged a call, an email or a meeting with them, or
-//                answered them anywhere else, nor once they wrote or booked from any address the studio
-//                holds as theirs. Someone with a deal or a customer record is followed up from there;
-//                a customer deleted, or a deal lost, before they wrote says nothing of a new enquiry,
-//                and a deal closed as Not a fit since is the studio's answer to it.
+//                studio's own reply, 5 days, or that first day when it is later. Never more than 30 days
+//                after the last word or 60 after they wrote. One drafted follow-up each, ever. Not once the
+//                studio logged a call, an email or a meeting with them, or answered them anywhere else, nor
+//                once they wrote or booked from any address the studio holds as theirs. Someone with a deal
+//                or a customer record is followed up from there; a customer deleted, or a deal lost, before
+//                they wrote says nothing of a new enquiry, and a deal closed as Not a fit since is the
+//                studio's answer to it.
 //   a person     one message at a time, and 2 days between two about different things, unless the first is
 //                settled since: paid, decided or closed.
 //   Skip         14 days, or sooner when the amount, the date or the conversation changes: the
