@@ -14,7 +14,7 @@ const PHOTO = (color: string) => 'data:image/svg+xml,' + encodeURIComponent(`<sv
 const HOME = 'the Photo gallery section “From our Instagram” on your Home page', WORK = 'the Photo gallery section “Photos (test)” on your “Our work” page', SPOT = 'the Spotlight section “Spring” on your “Our work” page';
 const id = (n: number) => `0000000${n}-0000-4000-8000-000000000000`;
 const HEDGES = 'A winding path between tall green hedges, with soft light, perfect for a quiet walk on a summer evening after work.';
-type Photo = { id: string; alt_text: string; used_by: string[]; color: string; focal_x?: number; focal_y?: number };
+type Photo = { id: string; alt_text: string; used_by: string[] | null; color: string; focal_x?: number; focal_y?: number };
 const photos = (): Photo[] => [
   { id: id(1), alt_text: HEDGES, used_by: [HOME, WORK], color: '#3e5a3a' },
   { id: id(2), alt_text: 'Vibrant foliage of many kinds of trees and shrubs under a bright sky.', used_by: [WORK, SPOT], color: '#6d8b3d' },
@@ -23,8 +23,9 @@ const photos = (): Photo[] => [
   { id: id(5), alt_text: 'Averyveryveryveryveryveryverylongfilenamewithoutonesinglespaceinit_2026_12_01_final_v2', used_by: ['your logo (on every page)', HOME, 'service “Lawn care”'], color: '#54708a' },
 ];
 type World = { media: Photo[]; settings: Record<string, unknown>; sent: Array<{ save: string; body: Record<string, unknown> }> };
-async function openFiles(page: Page): Promise<World> {
+async function openFiles(page: Page, change: (media: Photo[]) => void = () => {}): Promise<World> {
   const w: World = { media: photos(), settings: { blocks: BLOCKS, section_meta: META, pages: [] }, sent: [] };
+  change(w.media);
   await installApp(page, { api: { ...API, '/assets/health': { data: { findings: [] } }, '/assets/collections': { data: [] } } as never });
   const answer = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   const full = (m: Photo) => ({ ...m, mime: 'image/jpeg', kind: 'image', width: 1200, height: 800, created_at: '2026-12-01T00:00:00Z', thumb: PHOTO(m.color) });
@@ -33,7 +34,7 @@ async function openFiles(page: Page): Promise<World> {
     if (req.method() === 'GET') {
       if (what === 'settings') return answer(route, { data: w.settings });
       if (what === 'media') return answer(route, { data: w.media.map(full) });
-      return answer(route, { data: { assets: w.media.map((m) => ({ id: m.id, name: m.alt_text, kind: 'image', thumb: PHOTO(m.color), in_use: m.used_by.length > 0, state: 'live', bytes: 90_000, created_at: '2026-12-01T00:00:00Z' })) } });
+      return answer(route, { data: { assets: w.media.map((m) => ({ id: m.id, name: m.alt_text, kind: 'image', thumb: PHOTO(m.color), in_use: !!m.used_by?.length, state: 'live', bytes: 90_000, created_at: '2026-12-01T00:00:00Z' })) } });
     }
     const body = (req.postDataJSON() || {}) as Record<string, unknown>; w.sent.push({ save: `${req.method()} ${path}`, body });
     if (act === 'suggest') return answer(route, { data: { proposal: { alt: 'A bench of pale stone under an oak', tags: ['bench', 'garden'], caption: 'A place to sit' } } });
@@ -75,6 +76,12 @@ const wordsIn = (page: Page, grid: string) => page.locator(`${grid} .mcell`).eva
     inside: all.every((l) => l.top >= box.top - 1 && l.bottom <= box.bottom + 1), clearOfLabel: !badge || all.every((l) => l.top >= badge.bottom || l.bottom <= badge.top) };
 }));
 
+/** How far each square's label stands from the button beside it (the × on Files, Edit in the chooser); less than nothing is under it. */
+const besideLabel = (page: Page, grid: string) => page.locator(`${grid} .mcell`).evaluateAll((cells) => cells.flatMap((cell) => {
+  const label = cell.querySelector('.badge')?.getBoundingClientRect(), button = (cell.querySelector('.del') || cell.parentElement!.querySelector(':scope > .medit'))?.getBoundingClientRect();
+  return label && button ? [Math.floor(button.left - label.right)] : [];
+}));
+
 test.beforeEach(async ({ page }) => {
   await pinClock(page, '2026-12-22T18:00:00Z');   // the photos hold dates (builder item 421), before any page.goto
   const errors: string[] = [];
@@ -103,6 +110,24 @@ test.describe('a photo’s words on Files', () => {
     await pressButton(page.locator('#pickerGrid .mcell').nth(3));
     await expect.poll(() => saved(w, 'PUT /settings')).toEqual([{ logo_media_id: id(4) }]);
   });
+
+  test('“On your site” stands clear of the button beside it, on a small phone and on every iPad', { tag: '@layout' }, async ({ page }) => {
+    await openFiles(page);
+    const shy = async (grid: string) => {
+      const out: string[] = [];
+      for (const width of [360, 390, 744, 810, 1024, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        const gaps = await besideLabel(page, grid);
+        expect(gaps.length, `labels beside a button at ${width}`).toBe(4);
+        if (Math.min(...gaps) < 0) out.push(`${width} wide: ${Math.min(...gaps)}`);
+      }
+      return out;
+    };
+    expect(await shy('#mediaGrid'), 'Files').toEqual([]);
+    await page.evaluate(() => (window as unknown as { chooseLogo: () => void }).chooseLogo());
+    await expect(page.locator('#pickerGrid .mcell')).toHaveCount(5);
+    expect(await shy('#pickerGrid'), 'the chooser').toEqual([]);
+  });
 });
 
 test.describe('a photo opened on Files', () => {
@@ -124,6 +149,14 @@ test.describe('a photo opened on Files', () => {
     await expect(opened(page)).toHaveCount(0);
     await openPhoto(page, 4);
     await expect(opened(page)).toContainText('Not used on your site yet.');
+  });
+
+  // builder item 927: the server sends no list when one of the places couldn't be read
+  test('when it couldn’t be checked where a photo is used, the photo says that, not that nothing uses it', async ({ page }) => {
+    await openFiles(page, (media) => { media[3].used_by = null; });
+    await openPhoto(page, 4);
+    await expect(opened(page)).toContainText('We couldn’t check where it’s used just now.');
+    await expect(opened(page)).not.toContainText('Not used on your site');
   });
 
   test('Set as logo sets it, closes the photo and says so; opened again it says it is the logo', { tag: '@touch' }, async ({ page }) => {
