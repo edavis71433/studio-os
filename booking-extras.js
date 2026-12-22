@@ -449,7 +449,9 @@
     /** Services saved or added: over an Edit's form or the old row, a new one where the server lists it. */
     types(all, form) {
       if (all.some((t) => !t || !t.id) || (form && !form.isConnected)) return loadBookings(true);
-      const list = byId('bkTypes'), rows = all.map((t) => {
+      const list = byId('bkTypes'), none = list.querySelector('.bk-none');
+      if (none) none.remove();   // standing first, it put every row one place off; follow() brings it back when there is still none
+      const rows = all.map((t) => {
         const i = BK.types.findIndex((x) => x.id === t.id), at = BK.types.findIndex((x) => later(x, t)), row = bkServiceRow(t);
         if (i >= 0) { list.children[i].replaceWith(row); BK.types[i] = t; }
         else { list.insertBefore(row, at < 0 ? null : list.children[at]); BK.types.splice(at < 0 ? BK.types.length : at, 0, t); }

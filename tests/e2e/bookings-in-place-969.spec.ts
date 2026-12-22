@@ -60,7 +60,7 @@ async function open(page: Page, o: { types?: Row[]; appts?: Row[]; offerings?: u
       return route.fulfill(json({ ok: true, appointment: a, told: false }, 201));
     }
     if ((m = /^\/offerings\/([^/]+)\/booking$/.exec(path))) {
-      const from = [LAWN, HEDGE].find((x) => x.id === m![1])!, t = made({ name: from.name, duration_min: body.duration_min, price_cents: body.price_cents, offering_id: from.id });
+      const from = ((o.offerings || []) as Array<{ id: string; name: string }>).find((x) => x.id === m![1])!, t = made({ name: from.name, duration_min: body.duration_min, price_cents: body.price_cents, offering_id: from.id });
       types.push(t);
       return route.fulfill(json({ offering_id: from.id, type: t, future: 0 }, 201));
     }
@@ -223,6 +223,29 @@ test.describe('A press on Bookings changes its own row (builder item 969, F837)'
     await expect(offer).toHaveCount(0);
     expect(await typeRows(page).count()).toBe(3);
     await expect(typeRow(page, 'Lawn feed').getByRole('button', { name: 'Edit' })).toBeFocused();
+    await samePage(page, reads);
+  });
+
+  test('Add them all with no services yet: each one in its place, and the next Save changes its own row', async ({ page }) => {
+    // a list from before Dec 20: every line shares one place in the order. While "No services yet" stood first the rows went in one
+    // off, so the next Save put its row over another service's and its form stayed open (found by the reader of Dec 22)
+    const { types, reads } = await open(page, { types: [], offerings: ['Bouquet class', 'Wedding flowers', 'Funeral flowers', 'Corsages'].map((name, i) => ({ id: `o${i + 1}`, name, price_text: '$40', description: '', is_visible: true, sort_order: 0 })) });
+    const shown = () => page.locator('#bkTypes > *').evaluateAll((l) => l.map((e) => (/Bouquet class|Wedding flowers|Funeral flowers|Corsages/.exec(e.textContent || '') || [e.textContent])[0]));
+    const order = ['Bouquet class', 'Corsages', 'Funeral flowers', 'Wedding flowers'];   // the server's, as on the next visit
+    await press(page, page.locator('#bkFromSite').getByRole('button', { name: 'Add them all at 60 minutes' }));
+    await expect(toast(page)).toContainText('4 services added at 60 minutes each.');
+    await expect(services(page)).not.toContainText('No services yet');
+    expect(await shown()).toEqual(order);
+    await expect(typeRow(page, 'Bouquet class').getByRole('button', { name: 'Edit' })).toBeFocused();
+    await typeRow(page, 'Funeral flowers').getByRole('button', { name: 'Edit' }).click();
+    const form = services(page).locator('.bk-sform');
+    await form.locator('input[type="number"]').first().fill('90');
+    await press(page, form.getByRole('button', { name: 'Save' }));
+    await expect(form).toHaveCount(0);
+    await expect(typeRow(page, 'Funeral flowers')).toContainText('90 min · $40');
+    await expect(typeRow(page, 'Funeral flowers').getByRole('button', { name: 'Edit' })).toBeFocused();
+    expect(await shown()).toEqual(order);
+    expect(types.map((t) => [t.name, t.duration_min])).toEqual([['Bouquet class', 60], ['Wedding flowers', 60], ['Funeral flowers', 90], ['Corsages', 60]]);
     await samePage(page, reads);
   });
 
