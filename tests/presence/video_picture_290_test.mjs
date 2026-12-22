@@ -8,6 +8,8 @@
 // pictures (G); saved sections (H); an owner who puts a better picture in its place in Files (I); and
 // the published page, from the save on (J). Nothing here leaves this computer; every business is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock, withClock } from './clock.mjs';
+pinClock('2026-12-21T19:00:00Z');
 const db = installFakePostgrest({ unique: { presence_settings: [['site_id']] } });
 const pretendDb = globalThis.fetch;
 
@@ -169,8 +171,8 @@ const draft = () => { db.reset({
   // not asked again for ten minutes, then once more
   const id = await says('a video with no picture yet', () => new Response('', { status: 404 }), 4);
   OUT = []; ANSWER = YOUTUBE; await put({ blocks: [{ type: 'video', url: link(id) }] });
-  const soon = OUT.length, now = Date.now; Date.now = () => now() + 11 * 60_000;
-  await put({ blocks: [{ type: 'video', url: link(id) }] }); Date.now = now;
+  const soon = OUT.length;
+  await withClock('2026-12-21T19:11:00Z', () => put({ blocks: [{ type: 'video', url: link(id) }] }));
   ok('E4. it isn’t asked for again on every save, only ten minutes on', soon === 0 && OUT.length === 1 && !!kept().blocks[0].thumb, `${soon} ${OUT.length}`);
   // Files is full
   start(); ANSWER = YOUTUBE; Deno.env.set('MAX_MEDIA_FILES', '1');
