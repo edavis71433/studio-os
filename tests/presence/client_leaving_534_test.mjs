@@ -178,7 +178,7 @@ const leavingWorld = () => ({
   presence_sites: [{ id: SITE, client_id: CLIENT, netlify_site_id: 'nfA', status: 'live', custom_domain: 'oldbakery.example', domain_serving: null }, { id: STUDIO, client_id: STUDIO_CLIENT }],
   clients: [{ id: CLIENT, name: 'Sam Rivera', email: 'sam@bakery.test', contact_email: null }],
   presence_agencies: [{ id: AG, name: 'Sample Studio' }],
-  presence_identity: [{ site_id: STUDIO, business_name: 'Sample Studio', email: 'studio@studio.test' }],
+  presence_identity: [{ site_id: STUDIO, business_name: 'Sample Studio', email: 'studio@studio.test' }, { site_id: SITE, business_name: 'Sample Bakery' }],   // item 972: with the business known, "Sam Rivera" is the person to greet
   presence_service_links: [{ customer_site_id: SITE, agency_site_id: STUDIO, status: 'active', created_at: '2026-11-01T00:00:00Z' }],
 });
 {

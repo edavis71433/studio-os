@@ -34,7 +34,8 @@ import { publishedOnce } from '../lib/site_live.ts';
 import { studioList, roomOf, roomNearWords, ROOM_LIMIT_MIN, ROOM_LIMIT_MAX } from '../lib/site_room.ts';   // builder item 551
 import { utcToWall, wallToUtc } from '../lib/zoned_time.ts';   // builder item 647
 import { STUDIO_DEFAULT_TZ } from '../lib/studio_clock.ts';
-import { costCents } from '../lib/sales_ai.ts';   // builder item 373: what AI tokens cost
+import { estimateTextCostUsd, IMAGE_PRICE_PER_IMAGE } from '../commerce/pricing.ts';   // builder item 874: the monthly limit's own price list
+import { SMALL_MODEL } from '../../_shared/ai_model.ts';
 
 /** About what one deploy costs at Netlify, in cents (15 credits; $10 buys 1,500). */
 export const PUBLISH_COST_CENTS = 10;
@@ -139,29 +140,35 @@ export function foldUsage(i: {
 // Usage stopped at publishes and storage: AI, map scans and emails were known elsewhere, and
 // nothing set the cost beside the client's retainer. Each row now carries `cost` for the month:
 //   publishes  the deploys above, about 10 cents each
-//   ai         the tokens the client's AI used (presence_ai_usage), their monthly AI check
-//              (presence_ai_checks) and the questions in their portal (item 235)
+//   ai         the words and the pictures the client's AI made (presence_ai_usage), their monthly
+//              AI check (presence_ai_checks) and the questions in their portal (item 235). Builder
+//              item 874: the pictures were kept and never read. Both are priced from the monthly
+//              limit's list (commerce/pricing.ts), the words as the small model every in-app call
+//              runs on; they were priced as the sales AI's, twenty times dearer.
 //   scans      Google's charge for each map grid scan (presence_rank_grid_scans)
 //   emails     emails sent for the website (presence_email_site_months, migration 0437)
 //   retainer   the studio's active recurring invoice for the client, as a month
-// A part that can't be read is null, and emails say why, never a zero.
+// A part that can't be read is null and says why (`*_why`), never a zero, and the total is of the rest.
 /** What one email costs on the email plan in use (Nov 2026: $20 a month for 50,000), in cents. */
 export const EMAIL_CENTS_EACH = 0.04;
 const EVERY_MONTHS: Record<string, number> = { month: 1, quarter: 3, year: 12 };
 export interface ClientCost {
   publishes_cents: number;
-  ai: { cents: number } | null;
+  /** all of it, the pictures in it too; null when any read behind it failed */
+  ai: { cents: number; pictures: { count: number; cents: number } } | null; ai_why: 'unavailable' | null;
   scans: { count: number; cents: number } | null;
   emails: { count: number; cents: number } | null; emails_why: 'not_ready' | 'unavailable' | null;
   total_cents: number;
-  retainer: { monthly_cents: number; currency: string } | null;
+  retainer: { monthly_cents: number; currency: string } | null; retainer_why: 'unavailable' | null;
 }
 const cents3 = (n: number) => Math.round(n * 1000) / 1000;
 /** Each site's cost for the month and its client's retainer, from the batched reads. Pure. */
 export function foldCosts(i: {
   sites: Array<{ id: string; client_id?: string | null }>;
   usage: Record<string, SiteUsage>;
-  ai: Array<{ client_id?: unknown; input_tokens?: unknown; output_tokens?: unknown }> | null;
+  ai: Array<{ client_id?: unknown; input_tokens?: unknown; output_tokens?: unknown; images?: unknown }> | null;
+  /** false when the portal's questions couldn't be read, so a client's `asks` is missing, not none */
+  asksRead?: boolean;
   checks: Array<{ site_id?: unknown; cost_usd?: unknown }> | null;
   scans: Array<{ site_id?: unknown; cost_usd?: unknown }> | null;
   emails: Array<{ site_id?: unknown; sent?: unknown }> | null; emailsReady: boolean;
@@ -169,8 +176,16 @@ export function foldCosts(i: {
   recurring: Array<{ deal_id?: unknown; amount_cents?: unknown; every?: unknown; currency?: unknown }> | null;
 }): Map<string, ClientCost> {
   const low = (v: unknown) => String(v || '').toLowerCase();
-  const aiBy = new Map<string, number>();
-  for (const r of i.ai || []) aiBy.set(low(r.client_id), (aiBy.get(low(r.client_id)) || 0) + costCents({ input_tokens: r.input_tokens, output_tokens: r.output_tokens }));
+  const num = (v: unknown) => Math.max(0, Number(v) || 0);
+  const aiBy = new Map<string, { words: number; pictures: number }>();
+  for (const r of i.ai || []) {
+    const x = aiBy.get(low(r.client_id)) || { words: 0, pictures: 0 };
+    x.words += estimateTextCostUsd(SMALL_MODEL, num(r.input_tokens), num(r.output_tokens)) * 100;
+    x.pictures += Math.floor(num(r.images));
+    aiBy.set(low(r.client_id), x);
+  }
+  // every read behind the AI figure, or no figure: the month's row failing alone read as a month with no AI
+  const aiRead = !!i.ai && !!i.checks && i.asksRead !== false, retainersRead = !!i.deals && !!i.recurring;
   const sumBy = (list: Array<{ site_id?: unknown; cost_usd?: unknown }> | null) => {
     const m = new Map<string, { count: number; cents: number }>();
     for (const r of list || []) { const k = low(r.site_id), x = m.get(k) || { count: 0, cents: 0 }; x.count++; x.cents += Math.max(0, Number(r.cost_usd) || 0) * 100; m.set(k, x); }
@@ -195,16 +210,18 @@ export function foldCosts(i: {
     const id = low(s.id), u = i.usage[s.id];
     if (!u) continue;
     const askCents = u.asks ? u.asks.cost_cents : 0;
-    const ai = i.ai || i.checks ? { cents: cents3((s.client_id ? aiBy.get(low(s.client_id)) || 0 : 0) + (checksBy.get(id)?.cents || 0) + askCents) } : null;
+    const made = (s.client_id && aiBy.get(low(s.client_id))) || { words: 0, pictures: 0 };
+    const pictures = { count: made.pictures, cents: cents3(made.pictures * IMAGE_PRICE_PER_IMAGE * 100) };
+    const ai = aiRead ? { cents: cents3(made.words + (checksBy.get(id)?.cents || 0) + askCents + pictures.cents), pictures } : null;
     const sc = scansBy.get(id);
     const scans = i.scans ? { count: sc ? sc.count : 0, cents: cents3(sc ? sc.cents : 0) } : null;
     const sent = mailBy.get(id) || 0;
     const emails = i.emails && i.emailsReady ? { count: sent, cents: cents3(sent * EMAIL_CENTS_EACH) } : null;
     const publishes_cents = u.publishes === null ? 0 : u.cost_cents;
     out.set(s.id, {
-      publishes_cents, ai, scans, emails, emails_why: emails ? null : i.emailsReady ? 'unavailable' : 'not_ready',
+      publishes_cents, ai, ai_why: ai ? null : 'unavailable', scans, emails, emails_why: emails ? null : i.emailsReady ? 'unavailable' : 'not_ready',
       total_cents: cents3(publishes_cents + (ai ? ai.cents : 0) + (scans ? scans.cents : 0) + (emails ? emails.cents : 0)),
-      retainer: i.deals && i.recurring ? retain.get(id) || null : null,
+      retainer: retainersRead ? retain.get(id) || null : null, retainer_why: retainersRead ? null : 'unavailable',
     });
   }
   return out;
@@ -287,7 +304,7 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const clientIds = [...new Set(sites.map((s) => String(s.client_id || '')).filter((x) => UUID_RE.test(x)))];
   const none = () => Promise.resolve({ ok: true, json: [] as unknown[] });
   const [aiQ, checkQ, scanQ, mailQ, dealQ] = await Promise.all([
-    clientIds.length ? svc(`presence_ai_usage?client_id=in.(${clientIds.join(',')})&period=eq.${um.month}&select=client_id,input_tokens,output_tokens&limit=1000`).catch(soft) : none(),
+    clientIds.length ? svc(`presence_ai_usage?client_id=in.(${clientIds.join(',')})&period=eq.${um.month}&select=client_id,input_tokens,output_tokens,images&limit=1000`).catch(soft) : none(),
     svc(`presence_ai_checks?site_id=${IN}&month=eq.${um.month}&select=site_id,cost_usd&limit=1000`).catch(soft),
     monthRows(`presence_rank_grid_scans?site_id=${IN}&scanned_at=gte.${encodeURIComponent(um.startIso)}&scanned_at=lt.${encodeURIComponent(um.endIso)}&select=site_id,cost_usd`, 'scanned_at.asc', 'map scans'),   // builder item 679: asked for 5,000, got 1,000
     svc(`presence_email_site_months?site_id=${IN}&month=eq.${um.month}-01&select=site_id,sent&limit=1000`).catch(soft),
@@ -298,13 +315,15 @@ export async function handleUsage(req: Request, route: string, method: string, m
   const recQ = dealIds.length ? await svc(`presence_recurring_invoices?deal_id=in.(${dealIds.join(',')})&status=eq.active&deleted_at=is.null&select=deal_id,amount_cents,every,currency&limit=1000`).catch(soft) : await none();
   // before 0437 the per-website email count isn't there: the page says so, never a zero
   const mailReady = !((mailQ as { status?: number }).status === 404 || /PGRST205|42P01/.test(String((mailQ as { text?: string }).text || '')));
-  const costs = foldCosts({ sites, usage: out.data, ai: rowsOf(aiQ), checks: rowsOf(checkQ), scans: rowsOf(scanQ), emails: rowsOf(mailQ), emailsReady: mailReady, deals, recurring: rowsOf(recQ) });
+  const costs = foldCosts({ sites, usage: out.data, ai: rowsOf(aiQ), asksRead: !!asks, checks: rowsOf(checkQ), scans: rowsOf(scanQ), emails: rowsOf(mailQ), emailsReady: mailReady, deals, recurring: rowsOf(recQ) });
   let costTotal = 0, retainerTotal = 0;
   for (const [id, c] of costs) { out.data[id].cost = c; costTotal += c.total_cents; retainerTotal += c.retainer ? c.retainer.monthly_cents : 0; }
   const cost_totals = { cost_cents: cents3(costTotal), retainer_cents: retainerTotal };
+  // builder item 874: a cost or a retainer that couldn't be read is said, as a publish count is
+  const unread = [...costs.values()].some((c) => c.ai_why || !c.scans || c.emails_why === 'unavailable' || c.retainer_why);
   // builder item 679: a list cut at its bound says so, as a failed one does
   const cut = (asksQ as { cut?: boolean }).cut === true || (scanQ as { cut?: boolean }).cut === true;
-  return json({ ...out, ...head, asks: asks ? asks.totals : null, cost_totals, partial: partial || cut }, 200, cors);
+  return json({ ...out, ...head, asks: asks ? asks.totals : null, cost_totals, partial: partial || cut || unread }, 200, cors);
 }
 
 /** Each site's live files and the bytes they take, counted by the database (0165), ten

@@ -7,10 +7,11 @@
 // where presence-core.js is loaded. So a check written against the one file still finds its
 // code, and a check that found code in the page still finds it where the page runs it. The core's
 // stand-ins for Edit mode's functions are left out, so each function is found once: its own.
+// The Reviews page is a part too (presence-reviews.js, loaded when it's opened), and is read after them.
 //
 //   import { editorSource } from './editor_source.mjs';
 //   const src = editorSource();
-export const EDITOR_FILES = ['presence.html', 'presence.css', 'presence-core.js', 'presence-edit.js'];
+export const EDITOR_FILES = ['presence.html', 'presence.css', 'presence-core.js', 'presence-edit.js', 'presence-reviews.js'];
 
 export function editorSource(root = new URL('../../', import.meta.url)) {
   const read = (p) => Deno.readTextFileSync(new URL(p, root));
@@ -21,6 +22,6 @@ export function editorSource(root = new URL('../../', import.meta.url)) {
   html = html.replace(css, () => '<style>\n' + read('presence.css') + '</style>');
   // the core's stand-ins for Edit mode's functions stay out: a suite finds each function once, its own
   const core = read('presence-core.js').replace(/\/\/ ┌ the stand-ins[\s\S]*?\/\/ └ the stand-ins\n/, '');
-  html = html.replace(js, () => '<script>\n' + core + '\n' + read('presence-edit.js') + '</script>');
+  html = html.replace(js, () => '<script>\n' + core + '\n' + read('presence-edit.js') + '\n' + read('presence-reviews.js') + '</script>');
   return html;
 }

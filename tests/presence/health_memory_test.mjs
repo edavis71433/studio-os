@@ -23,7 +23,7 @@ for (let b = 0; b <= 56; b++) {
 }
 const items = [
   { type: 'seo.description_missing', severity: 'warning', resource: '/', human: 'The home page has no description.', next_action: 'Write a one-sentence description for this page.' },
-  { type: 'performance.image_oversized', severity: 'warning', resource: 'm9', human: 'A photo is 4 MB.', next_action: 'Replace with a smaller photograph.' },
+  { type: 'performance.image_oversized', severity: 'warning', resource: 'm9', human: 'A photo on / is 812 KB when a visitor opens the page.', next_action: 'In the website editor, crop it shorter or choose another photo.' },
   { type: 'website.hosting_missing', severity: 'warning', resource: 'site' },
   { type: 'media.unused', severity: 'info', resource: 'm2' },
 ];
@@ -37,7 +37,7 @@ const items = [
   eq('memory: today', m.now, { day: day(0), n: 2, critical: 0, warning: 2 });
   eq('memory: four weeks ago', m.then, { day: day(28), n: 5 });
   eq('memory: since a week ago, what was fixed, by type with the place', m.since.fixed.map((c) => [c.title, c.n, c.resources]), [['Links to pages that aren’t there', 1, ['/team/']], ['Pages without a search description', 1, ['/about/']], ['Photos without a description', 1, ['m1']]].sort((a, b) => a[0].localeCompare(b[0])));
-  eq('memory: …and what is new', m.since.added.map((c) => c.title).sort(), ['Pages without a search description', 'Photos bigger than they need to be']);
+  eq('memory: …and what is new', m.since.added.map((c) => c.title).sort(), ['Pages without a search description', 'Photos that are heavy to load']);
   eq('memory: since which day', m.since.day, day(7));
   eq('memory: today’s problems, state and ideas left out, by title when alike', m.issues.map((x) => [x.type, x.heading, x.resources]), [['seo.description_missing', 'google', ['/']], ['performance.image_oversized', 'speed', ['m9']]]);
   ok('memory: each problem carries its fix', m.issues.every((x) => x.next_action.length > 10));
@@ -63,7 +63,7 @@ const items = [
   // the PDF writes WinAnsi: the middle dot and the curly apostrophe as octal escapes
   const enc = (t) => t.replace(/[()\\]/g, '\\$&').replace(/·/g, '\\267').replace(/’/g, '\\222');
   ok('pdf: a real PDF file', text.startsWith('%PDF-1.4') && text.trimEnd().endsWith('%%EOF'));
-  for (const s of ['Brightline Studio', 'Website health: Maple & Main Realty', '2 things to look at', '3 fewer than Oct 14', 'Since Nov 4', 'Fixed: Links to pages that aren', 'New: Photos bigger than they need to be', 'Speed · 1 to look at', 'Links · All good', 'Online 100% of the last 30 days', '1 of 1']) ok(`pdf: says “${s}”`, text.includes(enc(s)), s);
+  for (const s of ['Brightline Studio', 'Website health: Maple & Main Realty', '2 things to look at', '3 fewer than Oct 14', 'Since Nov 4', 'Fixed: Links to pages that aren', 'New: Photos that are heavy to load', 'Speed · 1 to look at', 'Links · All good', 'Online 100% of the last 30 days', '1 of 1']) ok(`pdf: says “${s}”`, text.includes(enc(s)), s);
   ok('pdf: no score in it', !/out of 100|score/i.test(text));
   const blank = new TextDecoder().decode(M.healthPdf(M.buildHealthMemory({ days: [], items: [], live: true, todayIso: '2026-11-11T00:00:00Z' }), { studio: { name: 'S' }, site: 'X', address: '', facts: [], todayIso: '2026-11-11T00:00:00Z' }));
   ok('pdf: nothing kept yet says the line fills in', blank.includes('so the line fills in week by week'));

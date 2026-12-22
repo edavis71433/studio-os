@@ -8,7 +8,9 @@ import { draftChangesOnly } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { normalizeSnapshotContent } from '../lib/render_types.ts';
-import { getSite as netlifyGetSite, netlifyConfigured } from '../lib/netlify.ts';
+import { getSite as netlifyGetSite, netlifyConfigured, siteFileSizes } from '../lib/netlify.ts';
+import { HEAVY_KB, heaviestCopy, photoKey, photosOnPages } from './photos.ts';
+import { isImageMime } from '../lib/media.ts';
 import { collectOptimization } from '../optimization/collect.ts';
 import { fetchExternalSite } from '../monitor/external.ts';
 import { resolveIndustryKey } from '../industry/registry.ts';
@@ -32,6 +34,10 @@ export interface MediaRow {
   height: number | null; mime: string; created_at: string;
 }
 
+/** Builder item 912: a photo a page shows, the page where it weighs most (or the first), and what the copy a visitor gets
+ *  weighs there; null when that isn't known. */
+export interface PhotoShown { id: string; page: string; sent_kb: number | null }
+
 export interface ObservationInput {
   site: SiteRow;
   now: string;                      // the run's clock — the only time providers ever see
@@ -44,6 +50,7 @@ export interface ObservationInput {
   pages: Array<{ path: string; html: string }>;
   mediaRows: MediaRow[];
   usedMediaIds: string[];
+  photosShown?: PhotoShown[];       // builder item 912: the photos the pages show, and what each weighs as it is sent
   lastOfferingChangeAt: string | null;
   lastLocationChangeAt: string | null;
   oldestUnpublishedChangeAt: string | null;
@@ -95,7 +102,7 @@ export async function collect(site: SiteRow): Promise<ObservationInput> {
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=snapshot_id,created_at&order=created_at.desc&limit=1`),
     svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.offering&select=created_at&order=created_at.desc&limit=1`),
     svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.location&select=created_at&order=created_at.desc&limit=1`),
-    svc(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,alt_text,bytes,width,height,mime,created_at`),
+    svc(`presence_media?site_id=eq.${site.id}&deleted_at=is.null&select=id,storage_path,alt_text,bytes,width,height,mime,created_at`),
     svc(`presence_offerings?site_id=eq.${site.id}&deleted_at=is.null&media_id=not.is.null&select=media_id`),
     svc(`presence_posts?site_id=eq.${site.id}&deleted_at=is.null&hero_media_id=not.is.null&select=hero_media_id`),
     svc(`presence_settings?site_id=eq.${site.id}&select=cover_media_id&limit=1`),
@@ -131,7 +138,15 @@ export async function collect(site: SiteRow): Promise<ObservationInput> {
     .filter((k) => k.endsWith('.html'))
     .map((k) => ({ path: pagePath(k), html: fileMap[k] }));
 
-  // one live probe — the only external I/O
+  // builder item 912: the photos the pages show. What each weighs is asked of the host only for a live site, and only when
+  // one of them was heavy as it was uploaded: a copy is never heavier than that. It is asked beside the probe below
+  const rows = (media.json ?? []) as Array<MediaRow & { storage_path: string }>, onPages = photosOnPages(pages);
+  const named = rows.filter((m) => isImageMime(m.mime) && onPages.has(photoKey(m.storage_path)));
+  const shown = named.map((m) => ({ m, places: onPages.get(photoKey(m.storage_path))!.filter((p) => p.files.length) })).filter((x) => x.places.length);
+  const weigh = live && site.netlify_site_id && shown.some(({ m }) => (m.bytes ?? Infinity) > HEAVY_KB * 1024);
+  const weighing = weigh ? siteFileSizes(site.netlify_site_id!) : Promise.resolve(null);
+
+  // the live probe, the other outside read
   let liveFetch: LiveFetch | null = null;
   if (site.netlify_site_id) {
     let url = site.custom_domain ? `https://${site.custom_domain}` : '';
@@ -162,6 +177,12 @@ export async function collect(site: SiteRow): Promise<ObservationInput> {
   for (const o of offUse.json ?? []) used.add(o.media_id);
   for (const p of postUse.json ?? []) used.add(p.hero_media_id);
   if (setUse.json?.[0]?.cover_media_id) used.add(setUse.json[0].cover_media_id);
+  for (const m of named) used.add(m.id);
+  const sizes = await weighing;
+  const photosShown: PhotoShown[] = shown.map(({ m, places }) => {
+    const worst = sizes ? heaviestCopy(places, sizes) : null;
+    return { id: m.id, page: worst?.page ?? places[0].page, sent_kb: worst?.kb ?? null };
+  });
 
   // ── M11: Monitor edition — observe the customer's EXISTING website ──
   // Same providers, same contract, same pipeline; only the SOURCE of pages
@@ -219,6 +240,7 @@ export async function collect(site: SiteRow): Promise<ObservationInput> {
     fileMap, fileMapFrom, pages: extPages,
     mediaRows: (media.json ?? []) as MediaRow[],
     usedMediaIds: [...used],
+    photosShown: external ? [] : photosShown,
     lastOfferingChangeAt: offEvQ.json?.[0]?.created_at ?? null,
     lastLocationChangeAt: locEvQ.json?.[0]?.created_at ?? null,
     oldestUnpublishedChangeAt: external ? null : (evs[0]?.created_at ?? null),

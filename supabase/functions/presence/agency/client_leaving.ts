@@ -58,11 +58,13 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
   // builder item 760: the one address rule (lib/client_reach.ts clientReach), as the kit email uses (PR 703 review N1)
   const to = String((site.client_id ? (await clientReach(site.client_id).catch(() => null))?.email : '') || client?.email || client?.contact_email || '').trim();
   if (b.pack !== false && to && own) {
-    const [brand, studioName] = await Promise.all([
+    const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
+    const [first, brand, studioName] = await Promise.all([
+      personToGreet(own.id, { clientId: String(site.client_id || ''), clientName: client?.name, customerSiteId: siteId }, (path) => svc(path).then(rowsOf)),
       loadEmailBrand(own.id).catch(() => undefined),
       svc(`presence_agencies?id=eq.${member.agency_id}&select=name&limit=1`).then((r) => String(rowsOf<{ name?: string }>(r)[0]?.name || '').trim()).catch(() => ''),
     ]);
-    const m = leavingEmail({ first: String(client?.name || '').trim().split(/\s+/)[0] || '', studio: studioName || member.agency_name || 'Your studio', until,
+    const m = leavingEmail({ first, studio: studioName || member.agency_name || 'Your studio', until,
       domain: site.custom_domain ? String(site.custom_domain) : null, portal: `${appBase()}/portal.html?studio=${own.id}`, accent: brand?.accent });
     pack_sent = await sendEmail(to, m.subject, m.html, brand, { critical: true, siteId: own.id }).catch(() => false);
     if (pack_sent) {

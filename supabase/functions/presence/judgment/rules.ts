@@ -185,7 +185,8 @@ export const RULES: Rule[] = [
     dimensions: ['performance', 'conversion'],
     impactNote: 'heavy or missing imagery costs load time and appetite appeal',
     customerImpact: 'pages load slower and menu items sell themselves without pictures',
-    priority: (ev) => (ev.some((e) => e.severity === 'warning') ? 'medium' : 'low') },
+    // builder item 912: a photo kept in Files and used nowhere is nothing to put right, so on its own it is recorded and never said
+    priority: (ev) => (ev.some((e) => e.severity === 'warning') ? 'medium' : ev.some((e) => e.type === 'media.offering_photo_missing') ? 'low' : 'informational') },
 
   { key: 'template_performance', category: 'operations', audience: 'operator', timing: 'whenever', ttlDays: 60,
     types: ['performance.page_weight', 'performance.blocking_scripts', 'performance.font_swap_missing'],

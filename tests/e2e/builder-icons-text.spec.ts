@@ -123,7 +123,7 @@ test.describe('one icon set, readable small text, one main button (builder item 
     await mount(page, { api: { '/media': { data: [{ id: 'm1', thumb: PHOTO, alt_text: 'Fresh bread on the counter', used_by: ['Home'] }] } } });
     await page.locator('#dkPhotos').click();
     const cell = page.locator('#panelFilesGrid .mcell').first();
-    await expect(cell.locator('.usedline')).toHaveText('at work: Home');
+    await expect(cell.locator('.usedline')).toHaveText('Home');   // builder item 913: the place alone, short enough for the square
     if (!touchScreen()) {   // a mouse resting on a photo: a finger has no hover
       await cell.hover();
       await expect(cell.locator('.badge')).toHaveCSS('opacity', '0');   // the caption takes the badge's place, so the two never overlap

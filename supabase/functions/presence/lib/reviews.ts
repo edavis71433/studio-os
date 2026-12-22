@@ -18,6 +18,8 @@
 // (the connectors exist but stay dormant for MVP), photo/media in a review, verified-
 // purchase badges, review reminders via the sweep. None are stubbed here.
 
+import { resolveLinkedBlocks } from './linked_sections.ts';
+
 // ── caps (bounded, never unbounded) ──────────────────────────────────────────
 const CAP = { name: 120, body: 2000, email: 200, reply: 1000 };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -99,6 +101,29 @@ export function shapeReviewsForDisplay(rows: ReadonlyArray<ReviewRow>, max: numb
     if (/^\d{4}-\d{2}-\d{2}$/.test(date)) item.date = date;
     return item;
   });
+}
+
+// ═════════ wallsOn — where they show (builder item 915) ═════════
+/** The pages holding a Reviews wall, by name, Home first; how many reviews it shows (the longest, of several); and the
+ *  reviews in it, which only a published version has. `home` and `pages` are the site's sections as the draft or a kept
+ *  version has them; `saved` gives a saved section by its id. Pure. */
+export function wallsOn(home: unknown, pages: unknown, saved: (id: string) => unknown = () => null): { on: string[]; max: number; reviews: DisplayReview[] } {
+  const on: string[] = [], reviews: DisplayReview[] = []; let max = 0;
+  const look = (blocks: unknown, name: string) => {
+    // deno-lint-ignore no-explicit-any
+    const all = (resolveLinkedBlocks(blocks, saved) as any[]).flatMap((b) => [b, ...(b?.type === 'columns' && Array.isArray(b.columns) ? b.columns.map((c: any) => c?.block) : [])]);
+    const walls = all.filter((b) => b?.type === 'reviews_wall');
+    if (walls.length && name && !on.includes(name)) on.push(name);
+    for (const w of walls) { max = Math.max(max, Number(w.max) || 12); if (Array.isArray(w.reviews)) reviews.push(...w.reviews); }
+  };
+  look(home, 'Home');
+  // deno-lint-ignore no-explicit-any
+  for (const p of (Array.isArray(pages) ? pages : []) as any[]) {
+    if (!p || typeof p !== 'object') continue;
+    const under = !p.access && (p.serves === 'about' || p.serves === 'contact') ? p.serves : '';   // item 618: sections under About or Contact
+    look(p.blocks, under ? under[0].toUpperCase() + under.slice(1) : String(p.title || p.slug || '').trim());
+  }
+  return { on, max: max || 12, reviews };
 }
 
 // ═════════ star display helper (pure; used by render + email) ═════════
