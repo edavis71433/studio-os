@@ -101,6 +101,14 @@ const ok = (n, p) => { results.push({ n, p }); if (!p) console.log(`FAIL  ${n}`)
   ok('an empty image is refused before any model call', !rEmpty.ok && rEmpty.error === 'no_image');
 }
 
+// ── builder item 1013: nothing unkind about anybody, in the words, the caption or the tags ──
+{
+  const say = (over) => sanitizeSuggestion({ alt: 'A scruffy man in a cap leans on a fence.', caption: 'Our groomer and a scruffy terrier', tags: ['addict', 'scruffy', 'scruffy terrier', 'fence'], ...over });
+  ok('1013: the description goes without the word, and so do the tags', say().alt === 'A man in a cap leans on a fence' && say().tags.join() === 'scruffy terrier,fence', JSON.stringify(say()));
+  for (const caption of ['A lazy waiter at work', 'An addict on a step', 'A man with crooked teeth', 'That man looks dirty']) ok(`1013: no caption that says “${caption}”`, say({ caption }).caption === '', say({ caption }).caption);
+  for (const caption of ['A lazy Susan with six spices', 'Shady patio tables for two', 'Ugly sweater night with friends']) ok(`1013: “${caption}” is fine`, say({ caption }).caption === caption, say({ caption }).caption);
+}
+
 // ── gating: no ANTHROPIC_KEY → the vision caller is null (honest "unavailable") ─
 {
   const hadKey = Deno.env.get('ANTHROPIC_KEY');
