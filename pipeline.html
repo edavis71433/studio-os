@@ -2065,6 +2065,10 @@ function importDeals(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   let odd=0;   // deals that came in without the value their cell held
   let made=[],people=[],firms={};   // sales item 382: what this import added, for its Undo
+  // deleting a deal is the owner's, so Staff aren't offered an Undo that would be refused
+  const undoes=()=>made.length>0&&!/\bdelete\b/.test(document.documentElement.getAttribute('data-dds-lacks')||'');
+  // said once: in the note with the Undo, which lasts and stands beside the first, or in the first when it is the only one
+  const noValue=()=>`${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000`;
   k.importPanel(z,{back:'#importDeals',
     title:'Import deals from a spreadsheet',
     help:'One row per deal: a deal name (or the company), and if you have them the value, stage, contact name and email, and close date. Won and not-a-fit deals are skipped; a contact already in your list (by email) is reused. Nobody is emailed.',
@@ -2112,11 +2116,10 @@ function importDeals(){
       if(it.odd)odd++;
       return'added';
     },
-    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}${odd?` · ${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000`:''}.`,
+    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}${odd&&!undoes()?` · ${noValue()}`:''}.`,
     done:()=>{
-      const ds=made,ps=people,no=odd?`${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000. `:'';made=[];people=[];firms={};odd=0;load();   // this note covers the one before it
-      // deleting a deal is the owner's, so Staff aren't offered an Undo that would be refused
-      if(ds.length&&!/\bdelete\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`${no}Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
+      const ds=made,ps=people,no=odd?noValue()+'. ':'',undo=undoes();made=[];people=[];firms={};odd=0;load();
+      if(undo)bulkDone(`${no}Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
         let bad=0;
         for(const id of ds){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');}catch(_){bad++;}}
         for(const id of ps){try{await api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE');}catch(_){bad++;}}
