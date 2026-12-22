@@ -137,7 +137,7 @@ const handed = async (over = {}, before = () => {}) => {
     presence_identity: [{ site_id: WS, business_name: 'Oak Bakery' }], presence_site_transfers: [{ id: id('1', 1), site_id: WS, client_id: ME, from_email: 'office@oak.example', to_email: 'theo@oak.example', status: 'asked_new', keep_old: false, created_at: '2026-12-10T00:00:00Z' }], ...over });
   before(); const said = console.error; console.error = () => {};
   const got = await T.handOver({ ...db.tables.presence_site_transfers[0] }, { userId: id('9', 3), email: 'theo@oak.example', name: 'Nina' }, '2026-12-11T00:00:00Z'); console.error = said;
-  return { got, on: db.tables.presence_contacts.filter((c) => c.client_id === ME).map((c) => c.name), notes: db.tables.presence_plan_notices };
+  return { got, on: db.tables.presence_contacts.filter((c) => c.client_id === ME).map((c) => c.name), notes: db.tables.presence_plan_notices.filter((n) => !n.period.startsWith('newowner:')) };   // who gets the invoices is asked apart (who_gets_invoices_421_test.mjs)
 };
 r = await handed();
 ok('Olga signed in as the office: her own person still comes off, nobody else’s, and the studio is told who, since only the first job said it was her', r.got.ok && same(r.on, ['Nina', 'Ann']) && r.notes.length === 1 && r.notes[0].client_id === STUDIO_CLIENT && r.notes[0].site_id === STUDIO
@@ -155,15 +155,24 @@ ok('Nina arranged the first job from her home address, and owns the site now: sh
 r = await handed({ presence_deals: [], presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com' })] });
 ok('Olga was added by hand, has no first job and signed in at another address: the one person linked comes off, and the studio is told', r.got.ok && !r.on.length && r.notes.length === 1 && /^Olga is no longer/.test(r.notes[0].headline), r);
 r = await handed({ presence_deals: [], presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com' }), contact(3, { name: 'Ann', client_id: ME, email: 'ann@oak.example' })] });
-ok('…with two people and nothing to say which: nobody is guessed at', r.got.ok && same(r.on, ['Olga', 'Ann']) && !r.notes.length, r);
+ok('…with two people and nothing to say which: nobody is guessed at, and the studio is asked (sales item 421)', r.got.ok && same(r.on, ['Olga', 'Ann']) && r.notes.length === 1 && r.notes[0].headline === 'Is the old owner still listed with Oak Bakery?', r);
 r = await handed({ presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@example.com', deleted_at: '2026-12-01T00:00:00Z' }), contact(2, { name: 'Nina', client_id: ME, email: 'theo@oak.example' })] });
 ok('…a person already deleted comes off without a word', r.got.ok && same(r.on, ['Nina']) && !r.notes.length, r);
 r = await handed({ presence_deals: [deal(1, 2, { converted_client_id: ME, converted_at: '2026-11-01T00:00:00Z' }), deal(2, 3, { converted_client_id: ME, converted_at: '2026-12-01T00:00:00Z' })] });
 ok('…the new owner’s own person is never taken off, nor somebody on a later job', r.got.ok && same(r.on, ['Olga', 'Nina', 'Ann']), r);
 r = await handed({}, () => db.failMethod.set('presence_contacts', 'PATCH'));
-ok('taking her off fails twice: the site is still Nina’s, and the studio is told in its notices', r.got.ok && r.on.includes('Olga') && r.notes.length === 1 && r.notes[0].client_id === STUDIO_CLIENT && r.notes[0].site_id === STUDIO && /^Olga is still listed with Oak Bakery$/.test(r.notes[0].headline) && /Start building/.test(r.notes[0].body) && r.notes[0].body.startsWith('The site of Oak Bakery has a new owner'), r);
+ok('taking her off fails twice: the site is still Nina’s, and the studio is told in its notices', r.got.ok && r.on.includes('Olga') && r.notes.length === 1 && r.notes[0].client_id === STUDIO_CLIENT && r.notes[0].site_id === STUDIO && /^Olga is still listed with Oak Bakery$/.test(r.notes[0].headline) && /Their next job would go to Oak Bakery/.test(r.notes[0].body) && r.notes[0].body.startsWith('The site has a new owner'), r);
 r = await handed({}, () => db.fail.add('presence_deals'));
 ok('…so is it when who that was can’t be read, and the address that matches still comes off', r.got.ok && r.notes.length === 1, r);
+
+// sales items 404 and 421 together: a person's other addresses say who they are in a hand-over too
+const also = (n, email) => ({ id: id('b', n), site_id: STUDIO, contact_id: id('d', n), client_id: null, email, added_by: 'email changed', created_at: '2026-12-01T00:00:00Z' });
+r = await off({ presence_deals: [], presence_contacts: [contact(1, { name: 'Olga', client_id: ME, email: 'olga@home.example' }), contact(3, { name: 'Ann', client_id: ME, email: 'ann@oak.example' })], presence_person_emails: [also(1, 'olga@example.com')] });
+ok('404+421: Olga’s email was corrected and the one she signed in with is among her others: she comes off, with nothing to ask', r.got.ok && same(r.on, ['Ann']) && !r.notes.length, r);
+r = await off({ presence_deals: [], presence_contacts: [contact(2, { name: 'Nina', client_id: ME, email: 'nina@home.example' })], presence_person_emails: [also(2, 'theo@oak.example')] });
+ok('404+421: …and the new owner, known by one of her other addresses, stays on', r.got.ok && same(r.on, ['Nina']) && !r.notes.length, r);
+{ const N = await import(`${P}/lib/new_owner.ts`); db.fail.add('presence_person_emails'); const got = await N.takeOldOwnerOff(ME, ['olga@example.com'], 'theo@oak.example'); db.fail.clear();
+  ok('404+421: other addresses that can’t be read: nobody is guessed off, and the studio is asked', got.ask === 'unread' && !got.guessed.length && db.tables.presence_contacts.every((c) => c.client_id === ME), got); }
 
 // ═══ sales item 403: part of whose deals are whose can't be read ═══
 const owedList = () => S.handleSalesReceivables(rq('/sales/receivables?today=2026-12-21'), site, owner, {}).then(res);

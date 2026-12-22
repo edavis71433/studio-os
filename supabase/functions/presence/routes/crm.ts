@@ -23,7 +23,7 @@ import { studioMember } from '../agency/auth.ts';
 import { loadProfile, loadTimeline, listNotes, addNote, setNotePinned, deleteNote } from '../crm/store.ts';
 import { filterTimeline, relationshipSummary, isAudience, cleanNoteBody } from '../crm/contract.ts';
 import { mapConversationItem, mapSiteEvent, mapDealEvent, mapDoneTask, mergeActivity, buildUpcoming, type ActivityItem } from '../crm/activity.ts';
-import { svc, mustRows } from '../lib/db.ts';
+import { svc, mustRows, ReadFailed } from '../lib/db.ts';
 import { SENT_INVOICE_FILTER, invoiceNotSent } from '../lib/money_state.ts';
 import { linksForCustomer, healUnstampedSupport } from '../lib/service_bridge.ts';
 import { resolveSite } from '../lib/site.ts';
@@ -38,6 +38,9 @@ import { studioZone } from '../lib/studio_clock.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { CONNECT_INTENT_TAG } from '../lib/connect_intent.ts';   // builder item 505: not the whole sales code, at every wake
 
+/** Sales item 395: a customer's deals by the one rule, the one that made them a customer first (the newest of those), else their newest. */
+const theirDealFirst = (deals: any[] | null): any => (deals || []).find((d) => d.converted_client_id) || (deals || [])[0];
+
 /** W3: resolve this customer's Pipeline deal + linked project so the studio can
  *  open them in context from the CRM (studio-side only; additive, best-effort).
  *  The deal lives on the agency site (converted_client_id = this client); the
@@ -48,10 +51,10 @@ async function crmContext(site: SiteRow, studioSiteId: string): Promise<{ deal_i
   try {
     // this studio's deal and project for the customer — never another studio's (S3)
     const [dealR, links] = await Promise.all([
-      svc(`presence_deals?converted_client_id=eq.${site.client_id}&site_id=eq.${studioSiteId}&deleted_at=is.null&select=id,updated_at&order=updated_at.desc&limit=1`),
+      dealsOfCustomer(String(site.client_id), { siteId: studioSiteId, select: 'updated_at' }),   // sales item 395: a job nobody has started is theirs too
       linksForCustomer(site.client_id).catch(() => []),   // builder 888: a failed read leaves out the project's door, never the deal's
     ]);
-    const dealId = (Array.isArray(dealR.json) ? dealR.json[0]?.id : null) || null;
+    const dealId = theirDealFirst(dealR)?.id || null;
     if (dealId) ctx.deal_id = dealId;
     const mine = links.find((l) => String(l.agency_site_id) === studioSiteId);
     if (mine?.project_id) ctx.project_id = mine.project_id;
@@ -429,14 +432,15 @@ async function siteOnList(jwt: string, principal: Principal, siteId: string): Pr
  *  reuses the SAME window instead of re-querying a different one. */
 async function collectClientConversation(u: URL, rs: RelScope): Promise<{
   items: any[]; projectId: string; clientId: string; dealId: string; agencySiteId: string; replySupportTo: string | null;
-  deal: any | null; dealEvents: any[];
+  deal: any | null; dealEvents: any[]; dealIds: string[];
 }> {
   const qp = (k: string) => { const v = u.searchParams.get(k) || ''; return UUID_RE.test(v) ? v : ''; };
   let projectId = qp('project');
   let clientId = '';
   let dealId = qp('deal_id') || qp('deal');
+  let dealIds: string[] = [];   // sales item 395: every job of theirs, when no one deal was asked for
   const AS = rs.studioSiteId;   // the caller's own studio site — never another studio's (S3)
-  if (!AS) return { items: [], projectId: '', clientId: '', dealId: '', agencySiteId: '', replySupportTo: null, deal: null, dealEvents: [] };
+  if (!AS) return { items: [], projectId: '', clientId: '', dealId: '', agencySiteId: '', replySupportTo: null, deal: null, dealEvents: [], dealIds: [] };
   // Final pass (Nov 8, batch B): the reads go in four rounds, side by side
   // within each — who this is → the relationship's ids → every channel → the
   // support replies and broadcast subjects — instead of fifteen-plus one after
@@ -465,9 +469,11 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
     // select: those columns land with migration 0089)
     const readDeal = async (): Promise<any> => {
       if (!dealId && clientId) {
-        let r = await svc(`presence_deals?converted_client_id=eq.${clientId}&site_id=eq.${AS}&deleted_at=is.null&select=id,stage,next_step,next_step_at,source_submission_id&order=updated_at.desc&limit=1`);
-        if (!one(r)) r = await svc(`presence_deals?converted_client_id=eq.${clientId}&site_id=eq.${AS}&deleted_at=is.null&select=id,stage,source_submission_id&order=updated_at.desc&limit=1`);
-        return one(r) || null;
+        // sales item 395: the one rule for whose deal it is; a failed read is "couldn't load", like the projects below
+        const theirs = await dealsOfCustomer(clientId, { siteId: AS, select: 'stage,next_step,next_step_at,source_submission_id,updated_at' });
+        if (!theirs) throw new ReadFailed('their deals');
+        dealIds = theirs.map((d) => String(d.id));
+        return theirDealFirst(theirs) || null;
       }
       if (dealId) {
         let r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${AS}&deleted_at=is.null&select=id,stage,next_step,next_step_at,source_submission_id&limit=1`);
@@ -581,7 +587,7 @@ async function collectClientConversation(u: URL, rs: RelScope): Promise<{
       for (const x of [...sends].reverse()) items.push({ id: `${x.broadcast_id}:${x.created_at}`, kind: 'broadcast', from: 'studio', subject: subj.get(String(x.broadcast_id)) || 'A studio update', body: '', created_at: x.created_at, opened: !!x.opened_at });
     }
     items.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
-    return { items, projectId, clientId, dealId, agencySiteId: AS, replySupportTo, deal: dealRow, dealEvents };
+    return { items, projectId, clientId, dealId, agencySiteId: AS, replySupportTo, deal: dealRow, dealEvents, dealIds };
   }
 }
 
@@ -652,7 +658,9 @@ export async function handleCrmActivity(req: Request, jwt: string, site: SiteRow
     const dealEvents: any[] = conv.dealEvents;
     // batch B: the stage names, the deal's to-dos and its open invoices in one round
     const readInvoices = async (): Promise<any[]> => {
-      const invFilter = dealId ? `deal_id=eq.${dealId}` : `customer_client_id=eq.${conv.clientId}`;
+      // sales item 395: opened for the customer, every invoice of theirs, those on a job nobody has started too
+      const invFilter = !conv.dealIds.length ? (dealId ? `deal_id=eq.${dealId}` : `customer_client_id=eq.${conv.clientId}`)
+        : `or=(deal_id.in.(${conv.dealIds.join(',')}),customer_client_id.eq.${conv.clientId})`;
       // processing_since lands with migration 0132 (tolerant: pre-0132 shape second)
       // sales item 141: an invoice nobody sent is not owed (SENT_INVOICE_FILTER; before APPLY-0188 the plain read)
       let ir = await svc(`presence_invoices?site_id=eq.${AS}&${invFilter}&status=eq.open&deleted_at=is.null&${SENT_INVOICE_FILTER}&select=id,title,amount_cents,due_date,status,deal_id,processing_since&limit=100`);

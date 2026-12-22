@@ -64,6 +64,7 @@ const PT = await import(`${P}/routes/pay_thanks.ts`);
 const IL = await import(`${P}/routes/invoices_list.ts`);
 const CD = await import(`${P}/routes/client_delivery.ts`);
 const MS = await import(`${P}/lib/money_state.ts`);
+const IP = await import(`${P}/routes/invoice_payments.ts`);
 
 const STUDIO = { id: '11111111-1111-4111-8111-111111111111', client_id: '22222222-2222-4222-8222-222222222222' };
 const CUSTOMER_CLIENT = '99999999-2222-4222-8222-999999999999';
@@ -171,6 +172,47 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: whole })] });
   await quiet(() => LC.runInvoiceReminders(20, NOW));
   ok('236: an invoice with no parts still lists its fee, and its lines add up', inv().late_fee_cents === 2500 && (inv().lines || []).reduce((n, l) => n + l.amount_cents, 0) === 102500 && inv().lines.some((l) => /^Late fee/.test(l.label)));
+  // Sales item 406: the hourly run landing inside the save of a part payment. The payment's own row is written first,
+  // then the invoice drops by it, and that write is refused because the fee moved the amount, so the payment is taken back
+  const saving = invoice({ id: INV2, number: null, title: 'Part payment — Balance at launch', amount_cents: 40000, status: 'paid', paid_at: '2026-11-18T20:00:00Z', paid_method: 'check', payment_for: INV, created_at: '2026-11-18T19:59:59Z' });
+  const total = () => (inv().lines || []).reduce((n, l) => n + l.amount_cents, 0);
+  seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: whole }), saving] });
+  await quiet(() => LC.runInvoiceReminders(20, NOW));
+  ok('406: the fee goes on the lines as they are stored, never counting a payment that is still being saved', inv().late_fee_cents === 2500 && inv().amount_cents === 102500 && total() === 102500 && inv().lines.length === 3 && inv().lines[0].label === 'Website design', JSON.stringify(inv().lines));
+  seed({ settings, invoices: [sent({ due_date: '2026-11-01', lines: null }), saving] });
+  await quiet(() => LC.runInvoiceReminders(20, NOW));
+  ok('406: one plain amount has no lines to say what it was, so the fee waits for the next run', inv().late_fee_cents === 0 && inv().amount_cents === 100000 && !inv().lines, JSON.stringify(inv().lines));
+  db.tables.presence_invoices.find((x) => x.id === INV2).deleted_at = '2026-11-18T20:00:01Z';
+  await quiet(() => LC.runInvoiceReminders(20, NOW + 3_600_000));
+  ok('406: …an hour later it goes on, and the lines add up', inv().late_fee_cents === 2500 && total() === 102500 && inv().lines.length === 2, JSON.stringify(inv().lines));
+  // Sales item 428: the hourly run landing inside the undo of a part payment. The payment's row goes first, then its money goes
+  // back on the invoice, and that write is refused when the fee moved the amount: the fee must not write lines without it
+  const paidPart = (o) => invoice({ id: INV2, number: null, title: 'Part payment — Balance at launch', amount_cents: 10000, status: 'paid', paid_at: '2026-11-05T12:00:00Z', paid_method: 'check', payment_for: INV, created_at: '2026-11-05T12:00:00Z', ...o });
+  const within = async (lines, when = 'the payment has gone') => {
+    seed({ settings, invoices: [sent({ amount_cents: 90000, due_date: '2026-11-01', lines }), paidPart()] });
+    const real = globalThis.fetch; let done = false;
+    globalThis.fetch = async (input, init = {}) => {
+      const u = String(typeof input === 'string' ? input : input.url), goes = !done && init.method === 'PATCH' && u.includes(`id=eq.${INV2}`);
+      if (!goes) return real(input, init);
+      done = true;
+      if (when === 'just before') await quiet(() => LC.runInvoiceReminders(20, NOW));
+      const r = await real(input, init);
+      if (when !== 'just before') await quiet(() => LC.runInvoiceReminders(20, NOW));
+      return r;
+    };
+    const r = await res(await quiet(() => IP.handleInvoicePaymentUndo(req('POST', `/sales/invoices/${INV2}/payment/undo`, {}), site, owner, INV2, cors)));
+    globalThis.fetch = real;
+    const part = db.tables.presence_invoices.find((x) => x.id === INV2);
+    return { status: r.status, done, amount: inv().amount_cents, fee: inv().late_fee_cents, lines: inv().lines, owed: part.deleted_at ? 0 : part.amount_cents };
+  };
+  for (const [what, lines] of [['one plain amount', null], ['two lines', whole]]) {
+    let g = await within(lines);
+    ok(`428: ${what}, undone as the late fee runs: the payment comes off, $1,000 is owed, and the fee waits`, g.done && g.status === 200 && g.amount === 100000 && g.owed === 0 && g.fee === 0 && JSON.stringify(g.lines) === JSON.stringify(lines), JSON.stringify(g));
+    await quiet(() => LC.runInvoiceReminders(20, Date.now() + 3_600_000));   // an hour after the undo, in the evening run too
+    ok('428: …the next run adds it, and the lines add up to all of it', inv().late_fee_cents === 2500 && inv().amount_cents === 102500 && total() === 102500, JSON.stringify(inv().lines));
+    g = await within(lines, 'just before');
+    ok(`428: ${what}, the fee just before the payment goes: the undo is refused, and the lines still count what was paid`, g.done && g.status === 409 && g.amount === 92500 && g.owed === 10000 && total() === 102500, JSON.stringify(g));
+  }
   // waived: the fee's line goes and the rest still add up to the whole invoice
   seed({ settings, invoices: [
     sent({ amount_cents: 62500, late_fee_cents: 2500, due_date: '2026-11-01', lines: [...whole, { label: 'Late fee (added 2026-11-08)', qty: 1, amount_cents: 2500 }] }),

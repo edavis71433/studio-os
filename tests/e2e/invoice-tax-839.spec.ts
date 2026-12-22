@@ -77,7 +77,7 @@ test('the customer record: with no rate set, the form is as it was; a deposit ha
   await page.locator('#bform .dl-l').fill('Sign'); await page.locator('#bform .dl-a').fill('100');
   await page.locator('#bform').getByRole('button', { name: 'Save without sending' }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body).not.toHaveProperty('lines'); expect(sent[0].body.amount_cents).toBe(10000);
+  expect(sent[0].body).not.toHaveProperty('tax_pct'); expect(sent[0].body).toMatchObject({ amount_cents: 10000, lines: [{ label: 'Sign', qty: 1, amount_cents: 10000 }] });   // sales item 392: one line goes too
 });
 
 test('one proposal taxed and one not, and a hand invoice with tax: the form says what can’t be told and asks for the amount', async ({ page }) => {
@@ -213,4 +213,36 @@ test('the record: the same, with the tax and the waiting costs in the total', as
   await form.getByRole('button', { name: 'Save without sending' }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, expect_cents: 13450 });
+});
+
+// ── Sales item 392: an invoice with one line keeps it. The server's part is tests/presence/one_line_392_test.mjs ──
+const PRINTS = { label: 'Photo prints', qty: 3, unit_cents: 1000, amount_cents: 3000 };
+test('392, the record: a new invoice with one line of 3 at $10 sends the line, and its words are the title', async ({ page }) => {
+  await installApp(page, { api: api({ tax_rate: null }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`);
+  await page.locator('#sendMore').click(); await page.locator('#sendMoreMenu [data-bform="invoice"]').click();
+  const form = page.locator('#bform');
+  await form.locator('.dl-l').fill('Photo prints'); await form.locator('.dl-q').fill('3'); await form.locator('.dl-a').fill('10');
+  await form.getByRole('button', { name: 'Save without sending' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ title: 'Photo prints', amount_cents: 3000, lines: [PRINTS] });
+});
+test('392, the record: Change opens the one line as it was typed, and new words are its title too', async ({ page }) => {
+  await installApp(page, { api: api({ tax_rate: null, invoices: [invoice({ title: 'Photo prints', amount_cents: 3000, lines: [PRINTS] })] }) as never }); const sent = await writes(page);
+  await page.goto(`/crm.html?deal=${CLIENT_DEAL}&tab=billing`); await page.locator('[data-edit-inv]').first().click();
+  const form = page.locator('.editform');
+  await expect(form.locator('.dl-q')).toHaveValue('3'); await expect(form.locator('.dl-a')).toHaveValue('10.00');
+  await form.locator('.dl-l').fill('Prints for the shop'); await form.locator('#ef-go').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ title: 'Prints for the shop', amount_cents: 3000, lines: [{ ...PRINTS, label: 'Prints for the shop' }] });
+});
+test('392, Invoices: Change opens the one line, and a title of its own stays apart from it', async ({ page }) => {
+  await installApp(page, { api: { '/sales/invoices': { data: { today: '2026-12-13', partial: false, repeating: [], items: [{ ...LIST, id: INV, number_label: '#0014', title: 'December', amount_cents: 3000, lines: [PRINTS] }] } } } as never });
+  const sent = await writes(page);
+  await page.goto('/invoices.html');
+  const dlg = await change(page, '#0014');
+  await expect(dlg.locator('.el-qty')).toHaveValue('3');
+  await dlg.locator('.el-qty').fill('4'); await dlg.locator('#editTitle').fill('December prints'); await dlg.locator('#editGo').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ title: 'December prints', amount_cents: 4000, lines: [{ ...PRINTS, qty: 4, amount_cents: 4000 }] });
 });

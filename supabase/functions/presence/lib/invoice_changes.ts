@@ -55,6 +55,32 @@ export function linesSay(lines: unknown): string {
   return JSON.stringify(Array.isArray(lines) ? lines.map((l: any) => [String(l?.label ?? ''), Number(l?.qty) || 1, Math.round(Number(l?.amount_cents) || 0), ...(l?.taxed === true ? ['taxed'] : [])]) : null);
 }
 
+// Sales item 405: a Change form left open sends the amount and the lines it opened with, whatever was typed, so changing
+// only the title took off a late fee added since and emailed the client the old amount. Each page now says what its form
+// opened with (`opened`: title, amount_cents, lines). When the invoice has moved since, money nobody touched is left as it
+// is stored, and money that was changed is refused. A page from before says nothing of it, and works as it did.
+const moneySays = (lines: unknown, title: unknown, cents: unknown): string => {
+  const l = Array.isArray(lines) && lines.length ? lines.filter((x: any) => x && x.tax_pct === undefined) : [{ label: title, qty: 1, amount_cents: cents }];
+  return linesSay(l.map((x: any) => ({ ...x, label: tidy(x.label, 200) === tidy(title, 200) ? '' : tidy(x.label, 200) })));   // '': the title, which its line follows
+};
+function movedSince(b: any, inv: { title?: unknown; amount_cents?: unknown; lines?: unknown }): { b: any } | { message: string } {
+  const o = b?.opened, was = Math.round(Number(o?.amount_cents)), now = Math.round(Number(inv.amount_cents) || 0);
+  if (!o || typeof o !== 'object' || !Number.isFinite(was)) return { b };
+  const linesToo = o.lines !== undefined, first = moneySays(o.lines, o.title, was);
+  const { amount_cents: _a, lines: _l, tax_pct: _t, ...rest } = b;
+  // Lines that never added up to the amount ($400 with its one line at $500, changed before the line followed it): a page
+  // that showed those lines sends their sum back when only the title was changed. Nobody touched the money
+  const sum = Array.isArray(o.lines) && o.lines.length ? o.lines.reduce((n: number, l: any) => n + Math.round(Number(l?.amount_cents) || 0), 0) : was;
+  if (sum !== was && b.lines !== undefined && Math.round(Number(b.amount_cents)) === sum && first === moneySays(b.lines, b.title ?? o.title, sum)) return { b: rest };
+  if (was === now && (!linesToo || first === moneySays(inv.lines, inv.title, now))) return { b };
+  const sent = b.amount_cents === undefined || b.amount_cents === null || b.amount_cents === '' ? was : Math.round(Number(b.amount_cents));
+  if (sent === was && (b.lines === undefined || first === moneySays(b.lines, b.title ?? o.title, sent))) {
+    return { b: rest };
+  }
+  const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return { message: `This invoice changed since you opened it: ${was === now ? 'its lines are different now' : `it’s ${usd(now)} now, not ${usd(was)}`}. Nothing was saved. Press Cancel, then Change, to see it as it is.` };   // under 160 characters: pipeline.html nice() hides a longer one
+}
+
 /** What may change on this invoice, and what it changes to. `inv` is the row as stored;
  *  `partsPaidCents` is what has been paid toward it in parts (0 = nothing). Pure.
  *    not open, settling, or a part payment's own row  → refused (bad_state)
@@ -67,6 +93,9 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   if (s === 'paid') return { ok: false, error: 'already_paid', message: 'A paid invoice is a record and stays as it is. To correct it, give money back on it or send a new one.' };
   if (s !== 'open') return { ok: false, error: 'bad_state', message: 'This invoice was voided, so there is nothing to change. Send a new one.' };
   if (inv.processing_since) return { ok: false, error: 'processing', message: 'The client has already paid this and the payment is on its way, so it can’t change now.' };
+  const moved = movedSince(b, inv);   // sales item 405
+  if ('message' in moved) return { ok: false, error: 'invoice_moved', message: moved.message };
+  b = moved.b;
   const patch: Record<string, unknown> = {};
   const changes: InvoiceChange[] = [];
   if (b?.title !== undefined) {
@@ -87,7 +116,13 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
   }
   let lines: InvoiceLineIn[] | null | undefined = undefined;
   if (b?.lines !== undefined) {
-    if (b.lines === null) lines = null;
+    if (b.lines === null) {
+      // sales item 427: the customer's record said one amount and no lines when one of several was left, and a cost on that
+      // line went back to waiting and was billed again. The line with that amount stays, so the cost stays on this invoice
+      const its = Array.isArray(inv.lines) && inv.lines.length > 1 ? (inv.lines as any[]).filter((l) => l && l.tax_pct === undefined && Math.round(Number(l.amount_cents) || 0) === Math.round(Number(b.amount_cents))) : [];
+      const c = its.length === 1 ? cleanLines(its) : null;
+      lines = c?.ok ? c.lines : null;
+    }
     else { const c = cleanLines(b.lines); if (!c.ok) return { ok: false, error: 'validation', message: c.message }; lines = c.lines; }
   }
   // builder item 839: the tax is worked out here from the ticked lines, never taken from the page. The pages say of every
@@ -108,6 +143,20 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     amount = Math.round(Number(b.amount_cents));
     if (!Number.isFinite(amount)) return { ok: false, error: 'validation', message: 'Enter the amount to invoice.' };
   }
+  // Sales item 392: a page that changes only the title or the amount says nothing about the lines. The one line an invoice
+  // has follows them: its words when they are the title, its amount when it is one of something. Not with a part paid,
+  // when the amount is only what's left.
+  let follows: InvoiceLineIn[] | null = null;
+  const kept = lines === undefined && partsPaidCents === 0 && Array.isArray(inv.lines) && inv.lines.length === 1 ? cleanLines(inv.lines) : null;
+  if (kept?.ok) {
+    const l = kept.lines[0], cents = amount ?? (l.qty === 1 ? Math.round(Number(inv.amount_cents) || 0) : l.amount_cents), label = patch.title !== undefined && l.label === String(inv.title || '') ? String(patch.title) : l.label;
+    if (l.qty === 1 || cents === l.amount_cents) follows = [{ ...l, label, amount_cents: cents, ...(l.unit_cents !== undefined && l.qty === 1 ? { unit_cents: cents } : {}) }];
+  }
+  // …and the same line with a late fee or its tax under it, when the title is all that changes (sales item 405)
+  else if (patch.title !== undefined && lines === undefined && amount === undefined && partsPaidCents === 0 && Array.isArray(inv.lines)) {
+    const own = (inv.lines as any[]).filter((l) => l && l.tax_pct === undefined && !/^late fee\b/i.test(String(l.label || '').trim()));
+    if (own.length === 1 && own[0].label === String(inv.title || '')) follows = (inv.lines as any[]).map((l) => (l === own[0] ? { ...l, label: String(patch.title) } : l));
+  }
   if (lines && lines.length) {
     const sum = lines.reduce((n, l) => n + l.amount_cents, 0);
     if (amount === undefined) amount = sum;
@@ -117,19 +166,21 @@ export function validateInvoiceEdit(b: any, inv: { status?: unknown; processing_
     if (amount < MIN_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'An invoice is at least $0.50.' };
     if (amount > MAX_INVOICE_CENTS) return { ok: false, error: 'validation', message: 'That amount is over $1,000,000. Double-check it and try again.' };
   }
-  if (hadTax && lines && lines.length === 1) lines = null;   // unticked, one line is a plain amount again
+  // unticked, one line that says no more than the title and the amount is a plain amount again
+  if (hadTax && lines && lines.length === 1 && lines[0].qty === 1 && lines[0].label === String(patch.title ?? inv.title ?? '')) lines = null;
   const was = Math.round(Number(inv.amount_cents) || 0);
   const wasLines = linesSay(Array.isArray(inv.lines) ? inv.lines : null);
   const amountChanges = amount !== undefined && amount !== was;
   // Dec 13 2026 review, L06 #9 (sales item 341): a new amount with no lines, on an invoice whose lines add up to
   // the old one, left lines for $1,500 under a total of $900 on the invoice, its PDF and the bookkeeper file
-  if (amountChanges && lines === undefined && Array.isArray(inv.lines) && inv.lines.length > 1) {
+  if (amountChanges && lines === undefined && !follows && Array.isArray(inv.lines) && inv.lines.length > 0) {
     const stored = (inv.lines as Array<{ amount_cents?: unknown }>).reduce((n, l) => n + Math.round(Number(l?.amount_cents) || 0), 0);
     if (stored !== amount) return { ok: false, error: 'validation', message: 'This invoice has lines, and they don’t add up to that amount. Change the lines, and the amount follows them.' };
   }
   const linesChange = lines !== undefined && linesSay(lines) !== wasLines;
   if ((amountChanges || linesChange) && partsPaidCents > 0) return { ok: false, error: 'part_paid', message: 'Something has already been paid toward this invoice, so its amount and lines can’t change. The title, the note and the due date still can.' };
   if (amountChanges) { patch.amount_cents = amount; changes.push({ field: 'amount_cents', from: was, to: amount }); }
+  if (follows && linesSay(follows) !== wasLines) patch.lines = follows;   // said by the title or the amount it follows
   if (linesChange) { patch.lines = lines; changes.push({ field: 'lines', from: Array.isArray(inv.lines) ? inv.lines : null, to: lines }); }
   // Dec 13 2026 review, 04 #4: the stored late fee follows its line. Taking the "Late fee" line off
   // (or changing it) with Change left late_fee_cents as it was: the balance invoice billed the fee

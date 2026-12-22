@@ -44,6 +44,12 @@ export async function customerOfDeal(siteId: string, deal: { converted_client_id
   return whose && (whose.get(id) || '');
 }
 
+/** The same rule for a list of deals (sales item 395): who each belongs to, '' for nobody's. Null when it couldn't be read. */
+export async function customersOfDeals(siteId: string, deals: Array<{ converted_client_id?: unknown; contact_id?: unknown }>): Promise<((d: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined) => string) | null> {
+  const whose = await customersOfPeople(siteId, deals.filter((d) => !d.converted_client_id).map((d) => String(d.contact_id || '')));
+  return whose && ((d) => String(d?.converted_client_id || whose.get(String(d?.contact_id || '')) || ''));
+}
+
 /** The same rule for many people at once: each contact's customer, one that isn't theirs by the rule left out. */
 export async function customersOfPeople(siteId: string, contactIds: string[]): Promise<Map<string, string> | null> {
   const out = new Map<string, string>(), ids = [...new Set(contactIds)].filter((x) => UUID_RE.test(x));
@@ -69,11 +75,19 @@ export async function customersOfPeople(siteId: string, contactIds: string[]): P
 async function whoSignsIn(people: any[], of: (p: any) => Set<string> | null | undefined): Promise<Set<string> | null> {
   const out = new Set(people.filter((p) => of(p)?.has(normEmail(p.email))).map((p) => String(p.id)));
   const left = people.filter((p) => of(p)?.size && !out.has(String(p.id)) && UUID_RE.test(String(p.id)));
-  for (let k = 0; k < left.length; k += 100) {
-    const some = new Map(left.slice(k, k + 100).map((p) => [String(p.id), p]));
-    const got = list(await svc(`presence_person_emails?contact_id=in.(${[...some.keys()].join(',')})&select=contact_id,site_id,email&limit=1000`).catch(() => null));
+  const also = await otherAddresses(left);
+  if (!also) return null;
+  for (const p of left) if (also.get(String(p.id))?.some((e) => of(p)?.has(e))) out.add(String(p.id));
+  return out;
+}
+
+/** Each of these people's other addresses ("Also writes from") on their own business's list. Null when they couldn't be read. */
+export async function otherAddresses(people: any[]): Promise<Map<string, string[]> | null> {
+  const out = new Map<string, string[]>(), by = new Map(people.filter((p) => UUID_RE.test(String(p.id))).map((p) => [String(p.id), p])), ids = [...by.keys()];
+  for (let k = 0; k < ids.length; k += 100) {
+    const got = list(await svc(`presence_person_emails?contact_id=in.(${ids.slice(k, k + 100).join(',')})&select=contact_id,site_id,email&limit=1000`).catch(() => null));
     if (!got) return null;
-    for (const o of got) { const p = some.get(String(o.contact_id)); if (p && (!p.site_id || String(p.site_id) === String(o.site_id)) && of(p)?.has(normEmail(o.email))) out.add(String(o.contact_id)); }
+    for (const o of got) { const c = String(o.contact_id), p = by.get(c); if (p && String(p.site_id) === String(o.site_id)) out.set(c, [...(out.get(c) || []), normEmail(o.email)]); }
   }
   return out;
 }

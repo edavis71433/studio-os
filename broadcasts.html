@@ -136,6 +136,8 @@
   .up{display:grid;grid-template-columns:minmax(220px,250px) minmax(0,1fr) minmax(260px,320px);gap:16px;align-items:start;margin-top:var(--dds-s4,16px)}
   .up>.card{margin-top:0}
   .up-who .segs{border:0;gap:8px;overflow:visible;border-radius:0}
+  .pasttoo{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;font-size:14px;cursor:pointer}
+  .pasttoo input{width:20px;height:20px;flex:none;margin:0}
   /* each list is a card to pick; #segs outranks the shell's segmented-control .seg (a grey pill) */
   .up-who #segs .seg{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;font:inherit;font-size:14px;font-weight:500;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);padding:10px 12px;box-shadow:none;cursor:pointer}
   .up-who #segs .seg:hover{border-color:color-mix(in srgb,var(--p) 40%,var(--line))}
@@ -387,7 +389,7 @@ function render(){
     <section class="card up-who" aria-labelledby="whoH">
       <div class="card-h"><span class="cic" aria-hidden="true">${IC.users}</span><h2 id="whoH">Who gets it</h2></div>
       <p class="hint plain">Anyone who has unsubscribed is left out automatically.</p>
-      <div class="segs" id="segs">${segsHtml()}</div>${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">'+(DRAFT&&DRAFT.id&&DRAFT.id===LIST_GONE?'The list this was for isn’t here any more. Pick who gets it.':'Nobody is picked yet, so nothing can be sent.')+'</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
+      <div class="segs" id="segs">${segsHtml()}</div>${pastHtml()}${!SEL&&SEG_OK?'<p class="who-need" id="whoNeed">'+(DRAFT&&DRAFT.id&&DRAFT.id===LIST_GONE?'The list this was for isn’t here any more. Pick who gets it.':'Nobody is picked yet, so nothing can be sent.')+'</p>':''}${SEL.startsWith('list:')&&SEG_OK?'<p class="muted" style="margin:6px 0 0;font-size:12.5px">A list you picked. <button class="ghost sm" id="dropList" data-needs="delete" type="button">Remove this list</button></p>':''}
       ${lastLine()}
     </section>
     <section class="card up-write" aria-labelledby="writeH">
@@ -445,7 +447,7 @@ addEventListener('scroll',pinSendBar,{passive:true});addEventListener('resize',p
 function sendLabel(){
   if(!SEG_OK)return 'Send update';
   if(!SEL)return 'Pick who gets it';
-  const s=SEGMENTS.find(x=>x.key===SEL);
+  const s=segOf(SEL);
   if(!s||s.count==null)return 'Send update';
   return `Send to ${s.count} ${s.count===1?'person':'people'}`;
 }
@@ -537,10 +539,18 @@ function paintLive(){
     <div class="mail-body">${body?liveBody(fillTokens(body)):'<p class="mail-ph">Your message shows here as you write it.</p>'}</div>
     <div class="mail-foot">You’re getting this from ${esc(BIZ||'your business')} · <u>Unsubscribe</u></div>`;
 }
+// builder item 909: "Your customers" with past ones ticked is the same card under another key (lib/broadcast.ts)
+const segOf=(k)=>{const s=SEGMENTS.find(x=>x.key===k);if(s)return s;const c=SEGMENTS.find(x=>x.past_key&&x.past_key===k);return c?{...c,key:k,label:c.label+', past ones too',count:c.past_count}:k==='customers_all'?SEGMENTS.find(x=>x.key==='customers')||null:null;};
+const segOn=(s)=>s.key===SEL||(s.key==='customers'&&SEL==='customers_all');
+const custSel=()=>SEL==='customers'||SEL==='customers_all';
+function pastHtml(){
+  const c=SEG_OK&&custSel()?SEGMENTS.find(x=>x.key==='customers'):null;if(!c||!(c.past>0))return '';
+  return `<label class="pasttoo"><input type="checkbox" id="pastToo"${SEL==='customers_all'?' checked':''}> <span>Send it to ${c.past===1?'1 past customer':c.past+' past customers'} too</span></label>`;
+}
 // audience picker — or its honest failure notice when the segments read failed
 function segsHtml(){
   if(!SEG_OK)return `<div class="notice" id="segNotice"><span>Your lists couldn’t load just now, so a send can’t be counted honestly yet.</span> <button class="ghost sm" id="segRetry" type="button">Try again</button></div>`;
-  return SEGMENTS.map(s=>`<button class="seg ${s.key===SEL?'on':''}" type="button" data-seg="${esc(s.key)}" aria-pressed="${s.key===SEL?'true':'false'}"><span class="dot" aria-hidden="true"></span><span><span>${esc(s.label)}</span>${s.description?`<span class="d">${esc(s.description)}</span>`:''}</span> <span class="n">${s.count==null?'<span title="Couldn’t count just now">—</span>':esc(peopleWords(s.count))}</span></button>`).join('')||'<span class="nolists" style="padding:10px 12px">No lists yet.</span>';
+  return SEGMENTS.map(s=>`<button class="seg ${segOn(s)?'on':''}" type="button" data-seg="${esc(s.key)}" aria-pressed="${segOn(s)?'true':'false'}"><span class="dot" aria-hidden="true"></span><span><span>${esc(s.label)}</span>${s.description?`<span class="d">${esc(s.description)}</span>`:''}</span> <span class="n">${s.count==null?'<span title="Couldn’t count just now">—</span>':esc(peopleWords(s.count))}</span></button>`).join('')||'<span class="nolists" style="padding:10px 12px">No lists yet.</span>';
 }
 // sales item 353: the status in words (it showed the raw "sending", "canceled")
 const STATUS_WORDS={sent:'Sent',scheduled:'Scheduled',draft:'Draft',sending:'Going out',canceled:'Canceled'};
@@ -590,6 +600,7 @@ function needAudience(){
 }
 function wire(){
   document.querySelectorAll('[data-seg]').forEach(b=>b.addEventListener('click',()=>{SEL=b.getAttribute('data-seg');syncDraftFromForm();render();}));
+  const pt=$('pastToo');if(pt)pt.addEventListener('change',()=>{SEL=pt.checked?'customers_all':'customers';syncDraftFromForm();render();const n=$('pastToo');if(n)n.focus();});
   // sales review items 31 + 39: a picked list can be removed (the server refuses while a scheduled update uses it)
   const dl=$('dropList');if(dl)dl.addEventListener('click',async()=>{
     const s0=SEGMENTS.find(x=>x.key===SEL);if(!s0)return;
@@ -699,7 +710,7 @@ async function editDraft(id){
   DETAILS[id]=r.body.data;
   DRAFT={id:b.id,subject:b.subject||'',body:b.body||'',audience:b.audience};
   // a draft goes to whoever it was saved for, and to nobody when that list is gone or none was picked
-  SEL=String(b.audience||'');LIST_GONE='';if(SEL&&SEG_OK&&!SEGMENTS.some(x=>x.key===SEL)){if(SEL.startsWith('list:'))LIST_GONE=b.id;SEL='';}
+  SEL=String(b.audience||'');LIST_GONE='';if(SEL&&SEG_OK&&!segOf(SEL)){if(SEL.startsWith('list:'))LIST_GONE=b.id;SEL='';}
   OPEN=null;render();
   const s=$('subj');if(s)s.focus();
   toast('Draft opened — edit anything, then preview.');

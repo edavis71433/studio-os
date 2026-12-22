@@ -38,6 +38,8 @@ sales-pipeline    110048  pipeline.html deal-path.js agreement-kit.js
 sales-record       76172  crm.html sales-ai.js
 # sales-record-time: the Log time card (sales 199), fetched after the page is drawn.
 sales-record-time   3300  customer-time.js
+# sales-record-owner: who gets the invoices after a site changed hands (sales 421), fetched only when there's something to ask.
+sales-record-owner  1600  new-owner.js
 # sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
 # (sales 253, 255); sales tax on Invoices (builder 839).
 sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html

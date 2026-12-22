@@ -392,7 +392,7 @@ export async function handleEstimateToInvoice(_req: Request, site: SiteRow, prin
   // sales item 81: the invoice carries the estimate's lines, its discount and tax (when they add up)
   const { items, meta } = splitLineItems(e.line_items);
   const lines = linesFromProposal(items, computeProposalTotals(items, meta), meta, []);
-  if (lines.length > 1 && lines.reduce((n, l) => n + l.amount_cents, 0) === total) newRow.lines = lines;
+  if (lines.length && lines.reduce((n, l) => n + l.amount_cents, 0) === total) newRow.lines = lines;
   let ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify(newRow) });
   if (!ins.ok && 'lines' in newRow && missingInsertColumns(ins.json, ins.text, ['lines']).length) {   // before APPLY-0167
     delete newRow.lines;

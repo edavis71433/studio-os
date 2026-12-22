@@ -33,9 +33,13 @@ export function exportPeriod(fromRaw: unknown, toRaw: unknown, todayYmd: string)
   return { from, to: to > todayYmd ? todayYmd : to };
 }
 
-/** A moment as the studio's own day: `tzo` is minutes behind UTC (the page's
- *  getTimezoneOffset), so 7pm in Los Angeles on the 31st stays the 31st. Pure. */
-export function localYmd(iso: unknown, tzo = 0): string {
+/** How a moment's day is told: the studio's own day (routes/sales_export.ts studioDayOf), or minutes behind
+ *  UTC. Sales item 345: one offset for a whole period put a payment near midnight, on the other side of a
+ *  clock change, on the wrong day, so the download passes the studio's own day. */
+export type DayRule = number | ((iso: unknown) => string);
+/** A moment as the studio's own day, so 7pm in Los Angeles on the 31st stays the 31st. Pure. */
+export function localYmd(iso: unknown, tzo: DayRule = 0): string {
+  if (typeof tzo === 'function') return tzo(iso);
   const t = Date.parse(String(iso || ''));
   if (!Number.isFinite(t)) return '';
   return new Date(t - Math.max(-840, Math.min(840, Math.trunc(Number(tzo) || 0))) * 60_000).toISOString().slice(0, 10);
@@ -56,14 +60,15 @@ export interface BookRow {
 
 /** Sales item 185: QuickBooks multiplies the quantity by the rate, and 0.75 × $83.33 is not the
  *  $62.50 the line billed, so a part quantity goes in as quantity 1 at the line's own total, its
- *  words saying the real quantity: "Design hours (2.5 × $100.00)". Whole quantities are as before. Pure. */
+ *  words saying the real quantity: "Design hours (2.5 × $100.00)". A whole quantity stays as it is when its
+ *  price each multiplies back; sales item 345: three for $100.00 went in as 3 × $33.33, which is $99.99. Pure. */
 /** Sales item 236: the price each in those words is the one the line was priced at, which an invoice
  *  billed from a proposal or an estimate carries as `unit_cents`. Worked back from the rounded total it
  *  could be wrong: 0.25 × $0.99 bills $0.25 and printed "(0.25 × $1.00)". A line saved before it
  *  carried one (or typed as a total) still works it back. Pure. */
 export function wholeQtyLine(l: { label: string; qty: number; amount_cents: number; unit_cents?: number }): { label: string; qty: number; amount_cents: number } {
   const q = Number(l.qty) || 1;
-  if (Number.isInteger(q)) return l;
+  if (Number.isInteger(q)) return l.amount_cents % q === 0 ? l : { label: `${l.label} (${q} for $${dollars(l.amount_cents)})`, qty: 1, amount_cents: l.amount_cents };
   const unit = Number.isInteger(l.unit_cents) && Math.round(q * Number(l.unit_cents)) === l.amount_cents ? Number(l.unit_cents) : l.amount_cents / q;
   return { label: `${l.label} (${q} × $${dollars(unit)})`, qty: 1, amount_cents: l.amount_cents };
 }
@@ -73,7 +78,7 @@ import { isTaxLine } from './invoice_tax.ts';
 /** invoices.csv: each invoice issued in the period, open or paid (never a voided one, and a
  *  part payment is a payment, not an invoice), one row per line. Lines add up to what it
  *  billed: its amount now plus what was paid toward it in parts. Pure. */
-export function invoiceExportRows(items: BookRow[], p: ExportPeriod, tzo = 0): { rows: string[][]; invoices: number; cents: number } {
+export function invoiceExportRows(items: BookRow[], p: ExportPeriod, tzo: DayRule = 0): { rows: string[][]; invoices: number; cents: number } {
   const partsFor = new Map<string, number>();
   for (const i of items) if (i.payment_for && String(i.status) === 'paid') partsFor.set(String(i.payment_for), (partsFor.get(String(i.payment_for)) || 0) + Math.round(Number(i.amount_cents) || 0));
   const out: string[][] = []; let invoices = 0, cents = 0;
@@ -132,7 +137,7 @@ export interface StripeLookup { forInvoice(id: string): StripeSide | null; forRe
  *  lost and dispute fee is a row with a minus amount. `payments` and `cents` count what came
  *  in; `returned` and `returned_cents` what went back. `stripe`, when Stripe was read, fills
  *  in the fee on each payment it took (sales item 133). Pure. */
-export function paymentExportRows(items: BookRow[], retainers: RetainerCharge[], p: ExportPeriod, tzo = 0, back: MoneyBack[] = [], stripe: StripeLookup | null = null): { rows: string[][]; payments: number; cents: number; returned: number; returned_cents: number; fee_cents: number; kept_cents: number; fees_missing: number } {
+export function paymentExportRows(items: BookRow[], retainers: RetainerCharge[], p: ExportPeriod, tzo: DayRule = 0, back: MoneyBack[] = [], stripe: StripeLookup | null = null): { rows: string[][]; payments: number; cents: number; returned: number; returned_cents: number; fee_cents: number; kept_cents: number; fees_missing: number } {
   const byId = new Map(items.map((i) => [String(i.id), i]));
   const rows: Array<{ at: string; row: string[]; cents: number }> = [];
   let feeCents = 0, keptCents = 0, missing = 0;
@@ -175,7 +180,7 @@ export function paymentExportRows(items: BookRow[], retainers: RetainerCharge[],
 /** READ-ME.txt: what the files hold and how to bring them into QuickBooks Online. `stripe`
  *  is set when Stripe's fees and payouts were read (sales item 133). */
 export function exportReadMe(p: ExportPeriod, inv: { invoices: number; cents: number }, pay: { payments: number; cents: number; returned?: number; returned_cents?: number; fee_cents?: number; kept_cents?: number; fees_missing?: number }, partial: boolean,
-  stripe: { payouts: number; cents: number; capped: boolean } | null = null, costs: { costs: number; cents: number } | null = null): string {
+  stripe: { payouts: number; cents: number; capped: boolean } | null = null, costs: { costs: number; cents: number } | null = null, zone = ''): string {
   const money = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return [
     `Export for your bookkeeper: ${usDate(p.from)} to ${usDate(p.to)}`,
@@ -204,6 +209,7 @@ export function exportReadMe(p: ExportPeriod, inv: { invoices: number; cents: nu
       'Google Sheets, Excel and Numbers open all three files.',
     ] : ['payments.csv is for matching what came into the bank. Google Sheets, Excel and Numbers open both files.']),
     'Voided invoices are left out. A part payment is listed under its invoice\'s number.',
+    ...(zone ? [`Dates are your studio's own day (${zone}).`] : []),   // sales item 345, as Download my data says it
     '',
   ].join('\r\n');
 }

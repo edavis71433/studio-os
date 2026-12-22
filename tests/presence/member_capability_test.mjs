@@ -185,6 +185,7 @@ const DECIDED = {
     'PUT /broadcasts/welcome', 'POST /broadcasts/welcome/test',   // builder list item 221: the welcome email to each new person on the list
     'POST /reviews/google-link',   // sales review item 115: where Google review requests send people is a setting
     'POST /sales/setup',   // sales item 105: hiding Home's setup strip
+    'PUT /sales/auto-reminders',   // sales item 390: the one reminder about a document
     'PUT /sales/goal-ai',   // sales item 94: the month's goal (the AI help switch in it is the owner's alone, said by the route)
   ],
   approve: [
@@ -251,7 +252,7 @@ const DECIDED = {
     'POST /reviews/google/:id/show', 'POST /reviews/google/:id/reply',   // builder items 545 and 378: a Google review on the site's wall, and a reply on Google, as with the site's own reviews
     'POST /sales/contacts/:id/restore', 'POST /sales/deals/:id/restore', 'POST /sales/enquiries/:id/restore',   // builder item 546: an enquiry back, like a contact
     'POST /sales/contracts/:id/send', 'POST /sales/contracts/:id/term',
-    'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere
+    'POST /sales/customers/:id/restore', 'POST /sales/customers/:id/invite', 'POST /sales/customers/:id/website', 'POST /sales/customers/:id/owner',   // builder list item 241: a deleted customer back; their portal invite, like a deal's resend-invite; a site they keep elsewhere; who gets the invoices after a site changed hands (sales item 421), as a deal’s person is
     'POST /sales/customers', 'POST /sales/deals', 'POST /sales/deals/:id/activity',
     'POST /sales/tasks', 'POST /sales/people/activity',   // sales items 85 and 106: to-dos and calls for anyone
     'PATCH /sales/logs/:id',   // sales item 186: correct or remove a call, email, meeting or note you logged
@@ -435,6 +436,7 @@ const CHANGED = [
   { name: 'DELETE /email/log-address', run: (r, p) => handleEmailLogAddress(r, A, p, cors) },
   { name: 'POST /reviews/google-link', body: { place_id: 'ChIJTestPlace_1234' }, run: (r, p) => handleReviewGoogleLink(r, A, p, cors) },     // sales review item 115
   { name: 'POST /sales/setup', body: { hidden: true }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/setup_strip.ts')).handleSetupStrip(r, A, p, cors) },     // sales item 105: hiding Home's setup strip
+  { name: 'PUT /sales/auto-reminders', body: { documents: false }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/auto_reminders.ts')).handleAutoReminders(r, A, p, cors) },   // sales item 390
   { name: 'PUT /sales/goal-ai', body: { goal_cents: 800000 }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/sales_ai.ts')).handleGoalAi(r, p.jwt || '', A, p, cors) },     // sales item 94: the month's goal
   { name: 'PUT /report/monthly', body: { note: 'A line for the client' }, run: (r, p) => handleReportPut(r, A, p, cors) },     // builder list item 58 (a line, not the switch: this stub answers every read with a row, which reads as a do-not-send entry)
   { name: 'PUT /sales/time/report', body: { client_id: ROW, show: true }, fx: { rows: { presence_service_links: { customer_site_id: ROW2 }, presence_agencies: { id: ROW, home_site_id: SITE_A, status: 'active' }, presence_agency_members: { agency_id: ROW, role: 'owner', status: 'active' } } }, run: async (r, p) => (await import('../../supabase/functions/presence/routes/customer_time.ts')).handleCustomerTime(r, '/sales/time/report', A, p, cors) },   // sales item 199: this site is the studio's home, and the callers are on its team (teamSeatHere; customer_time_199_test refuses the rest)
@@ -630,6 +632,7 @@ const WRITE_HANDLERS = [
   'handleWriterGenerate', 'handleWriterRewrite',
   'handleSetupStrip',   // sales item 105: POST hides Home's setup strip (configure)
   'handleHandoverPack',   // sales item 93: POST /handover/notify (edit; the route refuses anyone but the studio)
+  'handleAutoReminders',   // sales item 390: PUT /sales/auto-reminders (configure)
   'handleGoalAi', 'handleAiDraft', 'handleAiSummary',   // sales item 94: PUT /sales/goal-ai (configure; the switch is the owner's), POST /sales/ai/(draft|summary) (edit)
   'handleSalesLog',   // sales item 186: PATCH /sales/logs/:id (edit; only the person who logged it can)
   'handleDrafts',   // sales item 210: POST /sales/drafts/send (edit; the route answers only the studio's own team, at Account manager or above)

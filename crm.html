@@ -886,6 +886,7 @@ function renderShell(){
     </div>
     <div id="pathwrap"></div>
     <div id="hlpanel"></div>
+    <div id="newowner"></div>
     <div id="custsteps"></div>
     <div id="ending"></div>
     <div class="body">
@@ -933,6 +934,19 @@ function renderTimeCard(){
   const host=$('timecard'),clientId=timeFor(); TIME=null; if(!host||!clientId)return;
   if(!TIME_JS)TIME_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/customer-time.js';s.async=true;s.onload=res;s.onerror=()=>{TIME_JS=null;s.remove();rej();};document.head.appendChild(s);});
   TIME_JS.then(()=>{if(host.isConnected)TIME=window.ddsCustomerTime.draw(host,{req:apiAg,clientId,toast});},()=>{if(!host.isConnected)return;host.innerHTML='<p class="muted">Couldn’t load the time just now. <button type="button" class="sc-link">Try again</button></p>';host.querySelector('button').addEventListener('click',renderTimeCard);});
+}
+
+// sales item 421: the site changed hands, and the studio says who gets the invoices now (new-owner.js, fetched only then)
+let OWNER_JS=null;
+function renderNewOwner(){
+  const host=$('newowner'),c=CUST;if(!host)return;
+  if(!c||!c.new_owner){host.innerHTML='';return;}
+  if(!OWNER_JS)OWNER_JS=new Promise((res,rej)=>{const s=document.createElement('script');s.src='/new-owner.js';s.async=true;s.onload=res;s.onerror=()=>{OWNER_JS=null;s.remove();rej();};document.head.appendChild(s);});
+  OWNER_JS.then(()=>{if(!host.isConnected||CUST!==c)return;const had=host.contains(document.activeElement);   // drawn again: a keyboard keeps its place
+    window.ddsNewOwner.draw(host,{data:c.new_owner,business:c.business_name||'This customer',day:fmtDay,send:(b)=>apiAg('/sales/customers/'+encodeURIComponent(c.client_id)+'/owner','POST',b),
+      changed:(next,words)=>{c.new_owner=next;renderNewOwner();toast(words,'ok');const t=$('noT')||$('pagehead');if(t)t.focus();loadPanels();}});
+    if(had&&!host.contains(document.activeElement)){const t=$('noT');if(t)t.focus();}
+  },()=>{if(host.isConnected)host.innerHTML='<p class="muted">We couldn’t load who gets the invoices now. Refresh this page to try again.</p>';});
 }
 
 // ── Builder item 241: a customer's two next steps, each on its own ──────────────
@@ -1249,7 +1263,7 @@ async function loadPanels(){
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
   const cid=REC&&REC.identity&&REC.identity.client_id;
-  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
+  if(cid&&!ownBusiness())jobs.push(apiAg('/sales/customers/'+encodeURIComponent(cid)).then(r=>{CUST=r.ok?(r.body.data||null):null;renderCustSteps();renderNewOwner();renderActions();if(GTK)drawGoodToKnow();if(!ids.deal){renderPath();renderHighlights();}}));
   if(cid&&!ownBusiness())jobs.push(loadEnding(cid));   // sales item 262
   jobs.push(loadActivity());
   await Promise.allSettled(jobs);
@@ -1502,6 +1516,7 @@ async function doNext(act,id,btn){
   if(act==='change_retainer'){if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)+'&dtab=billing'));return;}   // sales item 374: the retainer's amount is changed on the deal
   if(act==='open_project'){if(id)location.assign(agHref('projects.html','project='+encodeURIComponent(id)));else if(availTabs().includes('delivery'))showTab('delivery');return;}
   if(act==='open_trash'){location.assign('/sites.html#trash');return;}
+  if(act==='open_leaving'){const h=$('endT');if(h){h.scrollIntoView({block:'start'});h.focus({preventScroll:true});}return;}   // builder item 909: the leaving list is on this page
   if(d)location.assign(agHref('pipeline.html','deal='+encodeURIComponent(d.id)));   // a job this page doesn't know yet: the deal has it
 }
 // the Invoices tab, open on one row, which is lit for a moment
@@ -1551,6 +1566,12 @@ function agreementKit(){
   KIT=new Promise((res)=>{const sc=document.createElement('script');sc.src='/agreement-kit.js';sc.onload=()=>res(!!window.agreementFromProposal);sc.onerror=()=>{KIT=null;res(false);};document.head.appendChild(sc);});
   return KIT;
 }
+// sales item 397: what sending this agreement does about its deposit, asked by every Send on this page
+async function depositAsked(conId){
+  if(!(DEAL.deposit_next&&DEAL.deposit_next.contract_id===conId))return true;
+  if(!(await agreementKit())){toast('We couldn’t check its deposit just now, so nothing was sent. Check your connection and try again.','err');return false;}
+  return askCorrectedDeposit(DEAL.deposit_next,conId);
+}
 async function checkAgreement(act,id,btn){
   const d=DEAL&&DEAL.deal; if(!d)return;
   const label=btn?btn.textContent:'';
@@ -1585,7 +1606,7 @@ function depositWords(o){
   const n=o.next;
   if(n&&n.contract_id===(o.draft?o.draft.id:'')){
     if(n.mint)return ' A deposit invoice for '+fmtC(n.amount_cents)+' goes with it.';
-    if(n.open)return ' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
+    if(n.open)return n.none?' It asks for no deposit, but the one already open, '+fmtC(n.open.amount_cents)+', stays open.':' The deposit invoice already open, '+fmtC(n.open.amount_cents)+', goes with it as it is.';
     return '';
   }
   const once=o.agree?o.agree.total_cents:o.acc?propTotals(o.acc.line_items).total:(Number(DEAL.deal&&DEAL.deal.expected_value_cents)||0);
@@ -2134,7 +2155,7 @@ function renderBillingTab(host){
     if(k.status==='draft'&&!both)acts+=act(`data-send-con="${esc(k.id)}"`,'Send for signature');
     else if(k.status==='sent')acts+=act(`data-send-con="${esc(k.id)}" data-resend="1"`,'Copy signing link');
     acts+=act(`data-doc="contracts:${esc(k.id)}"`,k.status==='signed'?'View signed copy':'View / print');
-    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
+    return `<div class="rrow brow" data-con-row="${esc(k.id)}"><span class="rt">${esc(k.title||'Agreement')}<span class="s">${k.signer_name?'Signed by '+esc(k.signer_name)+(k.signed_at?' on '+esc(k.signed_words||atLabel(k.signed_at)):''):(k.status==='sent'?'Out for signature':'Draft')}</span></span><span class="racts"><span class="schip ${conChip(k.status)}">${esc(k.status==='voided'?'withdrawn':(k.status||'draft'))}</span>${acts}</span></div>`;
   }).join(''):`<p class="muted" style="font-size:13.5px;margin:0">No agreement yet. <a class="link" href="${esc(link)}">Draft one in the pipeline →</a></p>`);
   html+=`<section><h2>Proposals and papers</h2><div class="card papers">${papers}</div></section>`;
   // ── ongoing money: the retainer and the recurring invoice, in one card ──
@@ -2269,14 +2290,14 @@ function wireBilling(host,d){
   host.querySelectorAll('[data-send-con]').forEach(b=>b.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===b.getAttribute('data-send-con'));
     if(k&&k.status==='draft'&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!b.hasAttribute('data-resend')&&!(await askSend('agreement')))return;
+    if(!b.hasAttribute('data-resend')&&!((await depositAsked(b.getAttribute('data-send-con')))&&(await askSend('agreement'))))return;
     b.disabled=true;const r=await billingSend('/sales/contracts/'+b.getAttribute('data-send-con')+'/send',b.hasAttribute('data-resend')?'Signing link copied':'Agreement sent');if(r)reloadDeal();else b.disabled=false;}));
   // ONE LINK: both drafts in one go (POST /sales/deals/:id/send) — the same
   // blanks confirm the agreement's own Send runs, then one email, one page.
   const sb=host.querySelector('[data-send-both]'); if(sb)sb.addEventListener('click',async()=>{
     const k=(DEAL.contracts||[]).find(x=>x.id===sb.getAttribute('data-con'));
     if(k&&typeof k.body==='string'&&/\[[^\]]{1,40}\]/.test(k.body)&&!(await ddsConfirm({title:'Send it as it stands?',text:'This agreement still has fill-in blanks in square brackets.',yes:'Send as it stands',danger:true})))return;
-    if(!(await askSend('both')))return;
+    if(!((await depositAsked(sb.getAttribute('data-con')))&&(await askSend('both'))))return;
     sb.disabled=true;const r=await billingSend('/sales/deals/'+d.id+'/send','Proposal and agreement sent',{proposal_id:sb.getAttribute('data-prop'),contract_id:sb.getAttribute('data-con')});if(r)reloadDeal();else sb.disabled=false;});
   const sm=host.querySelector('#sendMore'); if(sm){const menu=host.querySelector('#sendMoreMenu');
     sm.addEventListener('click',(e)=>{e.stopPropagation();const open=menu.hidden;menu.hidden=!open;sm.setAttribute('aria-expanded',open?'true':'false');if(open){const f=menu.querySelector('button');if(f)f.focus();}});
@@ -2473,7 +2494,10 @@ function editForm(row,v){
   if(open){const same=open.getAttribute('data-for')===v.id;clear();if(same)return;}
   const inv=(DEAL&&DEAL.invoices)||[]; const parts=inv.filter(x=>x.payment_for===v.id&&x.status==='paid').reduce((a,b)=>a+(b.amount_cents||0),0);
   const no=invNo(v.number)||'this invoice'; const sent=!!(v.stripe_url||v.first_sent_at||Number(v.link_gen)>0);
-  const lines0=Array.isArray(v.lines)&&v.lines.length>1?v.lines:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
+  // lines that don't add up to the amount (its amount was changed without them) never open: their sum would be saved as the
+  // amount when only the title was changed. The amount opens as one line, as for an invoice without any
+  const its=Array.isArray(v.lines)?v.lines:[], off=its.length>0&&!(parts>0)&&its.reduce((n,l)=>n+(Number(l.amount_cents)||0),0)!==Number(v.amount_cents);
+  const kept1=!off&&its.length===1, lines0=!off&&its.length?its:[{label:v.title||'Invoice',qty:1,amount_cents:v.amount_cents}];
   // sales item 341 (review 04 opt5): the late fee's line stays out of Change and rides along as it is; Waive takes it off
   const fee=Number(v.late_fee_cents)||0, feeLine=fee>0&&lines0.length>1?lines0.find(l=>/^Late fee\b/i.test(String(l.label||'').trim())&&Number(l.amount_cents)===fee)||null:null;
   const lines=ddsTax.bare(feeLine?lines0.filter(l=>l!==feeLine):lines0);
@@ -2491,6 +2515,7 @@ function editForm(row,v){
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
     ${sent?`<label class="pf-rcpt"><input type="checkbox" id="ef-resend" checked> Send the corrected copy to ${esc(first||'them')} (same number)</label>`:''}
     <div class="bacts"><button type="button" id="ef-cancel">Cancel</button><button type="button" class="primary" id="ef-go">Save changes</button></div></div>`;
+  const opened={title:v.title||'',amount_cents:v.amount_cents,lines:v.lines||null};   // sales item 405: what the form opened with
   const box=host.firstElementChild, ls=$('ef-lines');
   if(parts>0)ls.querySelectorAll('input,button').forEach(el=>{el.disabled=true;});
   const total=()=>{const l=docLines(ls),x=ddsTax.on(l,tax);paintTax('ef-tax',x,tax);$('ef-total').textContent=fmtC(l.reduce((n,l)=>n+l.amount_cents,x)+(feeLine?fee:0));};
@@ -2503,12 +2528,13 @@ function editForm(row,v){
   $('ef-title').focus({preventScroll:true});
   $('ef-go').addEventListener('click',async()=>{
     const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
-    const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked)};
-    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||ddsTax.rateOf(v.lines)?l:null;
-      if(lines0.length<2&&l.length<2){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=w;}}   /* builder item 839: every line says if it is taxed */
+    const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked),opened};
+    if(parts===0){const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||!off&&its.length||l[0].qty!==1?l:null;   // sales items 392, 427: one line left is kept as it is typed: it may be a cost's
+      if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}
+      if(off&&!body.lines&&body.amount_cents===Number(v.amount_cents)){delete body.lines;delete body.amount_cents;}}   /* builder item 839: every line says if it is taxed */
     go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'?today='+recTodayYmd(),'PATCH',body);
-    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');go.disabled=false;return;}
+    if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save. Nothing changed.','err');if(r.body&&r.body.now)Object.assign(v,r.body.now);go.disabled=false;return;}
     const b=r.body||{};
     if(!b.changed){toast('Nothing changed.');clear();return;}
     let m='Changed '+no+': '+(b.words||[]).join('; ')+'.';
@@ -2642,7 +2668,7 @@ function billingForm(kind){
     const ls=docLines($('bf-lines'));
     // one line may go without words (the invoice's title, or the server's own, names it); every extra line needs them
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
-    const title=($('bf-title').value||'').trim()||(ls.length>1?ls[0].label:'');
+    const title=($('bf-title').value||'').trim()||(ls.length>1||!(prop||est)?ls[0].label:'');
     if(prop||est){
       if(ls.some(l=>l.unit_cents<0)){toast('A price can’t be less than nothing.','err');go.disabled=false;return;}
       const body={title,line_items:ls.map(l=>({label:l.label,qty:l.qty,unit_cents:l.unit_cents})),terms:($('bf-terms').value||'').trim()};
@@ -2661,7 +2687,7 @@ function billingForm(kind){
     if(shown>0)body.expect_cents=shown;   // sales item 386: the total on the screen is what is billed, or nothing; never one worked out at the press
     if(amount>0)body.amount_cents=amount;
     if(title)body.title=title;else if(dep)body.title='Deposit';
-    if(ls.length>1||taxed)body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
+    if(ls.length>1||taxed||(amount>0&&(ls[0].label||ls[0].qty!==1)))body.lines=ls.map((l,i)=>({...l,label:l.label||title||'Invoice'}));
     const due=$('bf-due').value; if(due)body.due_date=due;
     const note=($('bf-note').value||'').trim(); if(note)body.description=note;
     {const lf=$('bf-late');if(lf)body.late_fee=lf.checked;}
@@ -2785,6 +2811,7 @@ async function sendMoney(body,host){
   const r=await apiAg('/sales/deals/'+d.id+'/invoice','POST',body);
   if(r.ok){
     const b=r.body||{}; const url=b.url||'';
+    {const old=ddsReplacedSay(b);if(old)toast(old,'err');}
     if(b.warning==='link_failed'){toast(b.message||'Invoice saved, but the payment link didn’t generate — tap Send again.','err');if(host)host.innerHTML='';reloadDeal();return;}
     if(b.saved){toast(label+' saved, not sent yet. Press Send on it when you’re ready.');if(host)host.innerHTML='';reloadDeal();return;}   // sales item 164: Save without sending
     if(url&&navigator.clipboard)navigator.clipboard.writeText(url).catch(()=>{});
@@ -2799,19 +2826,16 @@ async function sendMoney(body,host){
   const why=r.status===409&&r.body&&r.body.error;
   // sales item 343: money went back on the deal since the form opened; say it, then bill it only on a yes
   if(why==='money_went_back'){if(await ddsConfirm({title:'Money went back on this deal',text:r.body.message||'',yes:'Bill '+fmtC(r.body.amount_cents),no:'Not now'}))return sendMoney({...body,money_back_seen:true,expect_cents:r.body.amount_cents},host);const g=$('bf-go');if(g)g.disabled=false;return;}
+  const wake=()=>{if(host)host.querySelectorAll('button').forEach(b=>{b.disabled=false;});};
+  if(why==='replace_check'){if(await ddsReplaceAsk(r.body))return sendMoney({...body,expect_cents:r.body.amount_cents},host);wake();return;}   // sales item 398
   if((why==='amount_mismatch'||why==='already_open')&&host){
-    const open=r.body.open_invoice||{}; const want=Number(r.body.amount_cents)||body.amount_cents||0;
-    host.innerHTML=`<div class="bform" role="alert"><p style="font-size:13.5px;margin:0 0 10px">${esc(r.body.message||'An open invoice already exists on this deal.')} If you send another, both links stay payable until one is paid.</p><div class="bacts"><button type="button" id="bf-resend">Resend the ${esc(fmtC(open.amount_cents))} ${body.purpose==='deposit'?'deposit request':'invoice'}</button><button type="button" class="primary" id="bf-force">${why==='already_open'?(body.send===false?'Save another':'Send another'):`Send another for ${esc(fmtC(want))}`}</button></div></div>`;
-    // Both buttons guard the double-click (Pipeline's copy already did): a second
-    // click while the first is on its way would bill the client twice.
-    const arm=(bid,fn)=>{$(bid).addEventListener('click',()=>{$('bf-resend').disabled=true;$('bf-force').disabled=true;fn();});};
-    arm('bf-resend',async()=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else{$('bf-resend').disabled=false;$('bf-force').disabled=false;}});
-    arm('bf-force',()=>sendMoney({...body,...(want?{expect_cents:want}:{}),force:true,newest_id:r.body.newest_id||undefined},host));   // sales item 380: the same form again and the number shown, never that number as an amount
+    ddsOpenInvoice(host,{res:r.body,body,box:'bform',cls:'abtn',go:'abtn primary',ids:['bf-resend','bf-force'],again:b=>sendMoney(b,host),
+      resend:async(open)=>{const x=await billingSend('/sales/invoices/'+encodeURIComponent(open.id)+'/send',body.purpose==='deposit'?'Deposit request re-sent':'Invoice re-sent');if(x){host.innerHTML='';reloadDeal();}else wake();}});
     return;
   }
   toast((r.body&&r.body.message)||'That didn’t go through.','err');
-  if(why==='amount_changed'){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
-  ['bf-go','bf-resend','bf-force'].forEach(k=>{const go=$(k);if(go)go.disabled=false;});
+  if(why==='amount_changed'||(why==='conflict'&&body.replace_id)){if(host)host.innerHTML='';reloadDeal();return;}   // the form's number is old: open it again on today's
+  wake();const go=$('bf-go');if(go)go.disabled=false;
 }
 
 // ── Delivery tab: the project as a related-list card (heavy tools stay on
@@ -3571,6 +3595,14 @@ function renderEnding(){
   $('endDay').addEventListener('click',()=>openEndDialog(e.last_day));
   $('endStay').addEventListener('click',()=>endStay());
 }
+// Builder item 909: the next step names the next chore on the leaving list, so it is read again when the list changes
+async function nextAfterEnding(){
+  const d=idParams().deal,c=CUST&&CUST.client_id;
+  const r=d?await apiAg('/sales/deals/'+encodeURIComponent(d)):c?await apiAg('/sales/customers/'+encodeURIComponent(c)):null;
+  const n=r&&r.ok&&r.body&&r.body.data;if(!n)return;
+  if(d){if(DEAL&&!DEAL.error)DEAL.next_job=n.next_job||null;}else if(CUST&&CUST.client_id===c)CUST.next_job=n.next_job||null;
+  renderPath();
+}
 async function pressEndStep(b){
   const key=b.getAttribute('data-end-step'),how=b.getAttribute('data-how'),q=b.getAttribute('data-confirm');
   const li=b.closest('.end-step'),err=li&&li.querySelector('.end-err');
@@ -3588,6 +3620,7 @@ async function pressEndStep(b){
   const next=document.querySelector('#ending .end-step.todo .cs-go')||$('endCount');
   if(next){if(next.id==='endCount')next.setAttribute('tabindex','-1');next.focus();}
   if((key==='retainer'||key==='recurring')&&idParams().deal&&typeof reloadDeal==='function')reloadDeal();   // the deal's Invoices tab says so too
+  else nextAfterEnding();
 }
 // Sales item 375: someone else at this customer (a new contact tied to them, or one already in Contacts). Nobody is emailed.
 function openAddPerson(){
@@ -3637,7 +3670,7 @@ function openEndDialog(current){
     const r=await apiAg(endPath(),'POST',{last_day:v,today:recTodayYmd()});
     go.disabled=false;
     if(!r.ok)return err((r.body&&r.body.message)||'That didn’t save. Try again.');
-    ENDING=r.body.data;renderEnding();renderActions();paintEndChip();
+    ENDING=r.body.data;renderEnding();renderActions();paintEndChip();nextAfterEnding();
     after=$('endT');d.close();
     toast(current?'Their last day moved to '+(ENDING.ending&&ENDING.ending.last_day_words||v)+'.':'The list is ready. Nothing was sent or cancelled.','ok');
   });
@@ -3649,7 +3682,7 @@ async function endStay(){
   const r=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id)+'/ending','DELETE');
   if(!r.ok){if(b)b.disabled=false;toast((r.body&&r.body.message)||'That didn’t save. Try again.','err');return;}
   ENDING={ending:null,steps:[],status:(r.body.data&&r.body.data.status)||null};
-  renderEnding();renderActions();paintEndChip();
+  renderEnding();renderActions();paintEndChip();nextAfterEnding();
   toast(['Called off. They read as a customer again.'].concat((r.body.data&&r.body.data.notes)||[]).join(' '),'ok');
   const h=$('pagehead');if(h)h.focus();
 }

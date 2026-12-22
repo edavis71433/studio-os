@@ -204,14 +204,14 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   return out;
 }
 
-/** What the customer reads: Leaving until the day, then Ended with steps left, then Past client. Pure. */
+/** What the customer reads: Leaving until the day, then Ended while steps are left, then Past client. Pure. */
 export function endingStatus(e: EndingRow | null | undefined, left: number | null, today: string): { key: 'customer' | 'leaving' | 'ended' | 'past'; words: string } {
   if (!e) return { key: 'customer', words: 'Customer' };
   if (today <= e.last_day) return { key: 'leaving', words: `Leaving ${shortDay(e.last_day)}` };
   // the row alone (Customers, the record's header): done_at says the list was last seen all done
   const n = left === null ? (e.done_at ? 0 : -1) : left;
   if (n === 0) return { key: 'past', words: 'Past client' };
-  return { key: 'ended', words: n > 0 ? `Ended ${shortDay(e.last_day)}, ${plural(n, 'step', 'steps')} left` : `Ended ${shortDay(e.last_day)}, steps left` };
+  return { key: 'ended', words: `Ended ${shortDay(e.last_day)}` };   // builder item 909: said one way everywhere; the next step names what is left
 }
 
 // ═══ the reads ═══════════════════════════════════════════════════════════════════════════
@@ -271,6 +271,16 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     report_on: report, reminders_on: portal,
     pack: ws ? { sent_at: pack, can_email: !!String(client?.contact_email || client?.email || '').trim() } : null,
   };
+}
+
+/** Builder item 909: what lib/next_step.ts needs to know of somebody leaving, their next chore not done yet. Null when
+ *  nobody is; a list that couldn't be read throws, since "not leaving" would be a guess. */
+export async function leavingFacts(studioSiteId: string, clientId: string, principal: Principal, today: string): Promise<{ ended: boolean; last_day: string; chore: { key: string; words: string } | null } | null> {
+  const { row, failed } = await openEnding(studioSiteId, clientId);
+  if (failed) throw new Error('read failed');
+  if (!row) return null;
+  const next = endingSteps(row, await endingFacts(studioSiteId, clientId, principal)).find((s) => !s.done);
+  return { ended: today > row.last_day, last_day: row.last_day, chore: next ? { key: next.key, words: next.words } : null };
 }
 
 /** The list's answer, with the row's done_at kept true to what it shows (Customers reads it). */
@@ -395,7 +405,10 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
     if (!stripeConfigured()) return refused(cors, 503, 'unavailable', 'Stripe isn’t connected here, so the retainer can’t be cancelled from here.');
     const done: string[] = [], stillCharging: string[] = [], mainCharging: string[] = [];
     for (const r of live) {
-      const deal = one(await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`));
+      const got = await svc(`presence_deals?id=eq.${r.deal_id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,retainer,updated_at&limit=1`).catch(() => null);
+      // sales item 410: a plan that couldn't be read isn't "none running": it charges on, and the step stays open
+      if (!got || !got.ok || !Array.isArray(got.json)) return refused(cors, 502, 'read_failed', `We couldn’t read ${r.title || 'their retainer'} just now, so it hasn’t been cancelled${done.length ? ` (${done.join(' and ')} went through)` : ''}. Try again in a moment.`);
+      const deal = one(got);
       const prior: Partial<RetainerState> & { ends_at?: string | null; change?: unknown } | null = deal?.retainer && typeof deal.retainer === 'object' ? deal.retainer : null;
       const main = String(prior?.stripe_subscription_id || '');
       const extras = retainerSubscriptionIds(prior).filter((id) => id !== main);

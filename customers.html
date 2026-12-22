@@ -355,8 +355,11 @@ function needWhy(c){
   if(n&&n.what)return String(n.what);
   const a=Number(c.open_support||0);return a?(a===1?'a support request waiting':a+' support requests waiting'):'';
 }
+// builder item 909: past their last day they aren't Active, whatever their project says
+const hasLeft=(c)=>!!c.ending&&(c.ending.key==='ended'||c.ending.key==='past');
+const statusWords=(c)=>hasLeft(c)?String(c.ending.words||''):String(c.status||'active').replace('_',' ');
 const matchView=(v,c)=>{
-  const st=String(c.status||'active');
+  const st=hasLeft(c)?'archived':String(c.status||'active');
   if(v==='active')return st==='active';
   // builder item 516: Home's own list decides (a booking waiting for a yes left a customer out of
   // this filter while Home listed it); an open support request still counts on its own
@@ -382,7 +385,8 @@ const COLS=[
   ['email','Email',(c)=>String(c.email||'').toLowerCase()],
   ['project_count','Projects',(c)=>Number(c.project_count||0)],
   ['open_support','Requests',(c)=>Number(c.open_support||0)],   // final pass, batch C: it counts open requests only
-  ['status','Status',(c)=>String(c.status||'active')],
+  ['owed','Owes you',(c)=>Number(OWED[String(c.client_id)]||0)],   // sales item 360 (F456): only the List said it
+  ['status','Status',(c)=>statusWords(c)],
 ];
 let SORT={key:'name',dir:1};
 // ── Sales review items 31 + 32 (Nov 2026): saved views (GET/PUT /sales/views,
@@ -508,7 +512,7 @@ function sortedRows(){
 function downloadCustomers(){
   const k=KIT();if(!k||!k.downloadList)return;
   const cols=DISPLAY==='table'?shownCols():COLS,list=sortedRows();
-  const val={name:(c)=>c.name||'',email:(c)=>c.email||'',project_count:(c)=>String(Number(c.project_count||0)),open_support:(c)=>String(Number(c.open_support||0)),status:(c)=>String(c.status||'active').replace('_',' ')};
+  const val={name:(c)=>c.name||'',email:(c)=>c.email||'',project_count:(c)=>String(Number(c.project_count||0)),open_support:(c)=>String(Number(c.open_support||0)),owed:(c)=>OWED_READ?(Number(OWED[String(c.client_id)]||0)/100).toFixed(2):'couldn’t load',status:(c)=>statusWords(c)};
   const withPerson=cols.some(c=>c[0]==='name');
   k.downloadList({title:'Customers · '+viewLabel(),
     cols:cols.flatMap(([key,label])=>key==='name'&&withPerson?[{label},{label:'Person'}]:[{label}]),
@@ -578,7 +582,7 @@ function tableHtml(list){
     const st=String(c.status||'active');
     const why=VIEWNAME==='attention'?needWhy(c):'';
     const CELL={name:()=>`<td data-col="name"><span class="nm"><span class="av sm" aria-hidden="true">${esc(ini2(c.name))}</span><span><span class="n">${esc(c.name||'Customer')}</span>${c.person_name?`<span class="pn">${esc(c.person_name)}</span>`:''}${why?`<span class="pn why">${esc('Needs you: '+why)}</span>`:''}</span></span></td>`,email:()=>`<td class="c-email" data-col="email">${esc(c.email||'—')}</td>`,project_count:()=>`<td class="num" data-col="project_count">${Number(c.project_count||0)}</td>`,
-      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,status:()=>`<td><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
+      open_support:()=>`<td><span class="badge ${att?'wait':'ok'}">${att?att+(att===1?' request':' requests'):'all clear'}</span></td>`,owed:()=>{const f=OWED_INFO[String(c.client_id)]||{},o=Number(OWED[String(c.client_id)]||0);return `<td class="num" data-col="owed">${o?`<b>${esc(fmtOwed(o))}</b>${f.late?`<span class="pn why">${f.late<o?esc(fmtOwed(f.late))+' ':''}overdue</span>`:''}`:OWED_READ?'—':'<span class="pn">couldn’t load</span>'}</td>`;},status:()=>`<td>${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.ending?` <span class="pill end ${esc(c.ending.key)}">${esc(c.ending.words)}</span>`:''}${c.site_words?`<span class="sitew" style="display:block;margin-top:2px;font-size:12.5px;color:var(--soft)">Website: ${esc(c.site_words)}</span>`:''}</td>`};
     return `<tr data-open="${esc(c.client_id)}" tabindex="0" aria-label="Preview ${esc(c.name||'Customer')}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.client_id)}" aria-label="Select ${esc(c.name||'Customer')}"${PICKED.has(String(c.client_id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
@@ -591,7 +595,7 @@ function tableHtml(list){
 // Sales review item 42: a card earns its place with a fact — what they owe you
 // (GET /sales/receivables, the same open invoices as Who owes you) and what is
 // waiting — never the same "all clear" badge on every card.
-let OWED={},OWED_INFO={},OWED_UNSURE=false;   // sales item 403: whose some invoices are couldn't be read
+let OWED={},OWED_INFO={},OWED_READ=false,OWED_UNSURE=false;   // OWED_READ: the invoices were read, so no amount means nothing owed; OWED_UNSURE: whose some of them are couldn't be (sales item 403)
 function cardsHtml(list){
   const rows=list.map(c=>{
     const id=esc(c.client_id);
@@ -603,7 +607,7 @@ function cardsHtml(list){
     return `<div class="cust" data-row="${id}">
       <span class="av" aria-hidden="true">${esc(ini2(c.name))}</span>
       <button type="button" class="who nlink" data-prev="${id}" aria-label="Preview ${esc(c.name||'Customer')}"><span class="n">${esc(c.name||'Customer')}</span><span class="m">${esc(c.person_name||c.email||'No email on file')}</span></button>
-      <span class="what"><span class="m1">${esc(c.project_name||'No project yet')}${c.project_count>1?' · '+c.project_count+' projects':''}</span><span class="m"><span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>${c.site_words?`<span class="sitew">Website: ${esc(c.site_words)}</span>`:''}</span></span>
+      <span class="what"><span class="m1">${esc(c.project_name||'No project yet')}${c.project_count>1?' · '+c.project_count+' projects':''}</span><span class="m">${hasLeft(c)?'':`<span class="pill ${esc(st)}">${esc(st.replace('_',' '))}</span>`}${c.site_words?`<span class="sitew">Website: ${esc(c.site_words)}</span>`:''}</span></span>
       ${facts?`<span class="facts">${facts}</span>`:'<span class="nofacts"></span>'}
       <span class="cacts"><button class="rowact" data-rec="${id}">Customer details</button>${c.customer_site_id?`<button class="rowact ghost" data-web="${id}">Their website</button>`:''}</span>
     </div>`;
@@ -1074,6 +1078,7 @@ async function load(){
   { const d=ny&&ny.ok&&ny.body&&ny.body.data; if(d)NEEDS={sites:new Map(Object.entries(d.next_by_site||{})),clients:new Map(Object.entries(d.next_by_client||{}))}; }
   // item 42: what each customer owes, for the cards (best-effort: a failed read just shows no amount)
   OWED_UNSURE=!!(rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.unsure);
+  OWED_READ=!!(rv&&rv.ok&&rv.body&&rv.body.data&&Array.isArray(rv.body.data.items))&&!OWED_UNSURE;
   OWED={};OWED_INFO={};for(const i of ((rv&&rv.ok&&rv.body&&rv.body.data&&rv.body.data.items)||[])){if(i&&i.client_id&&(i.state==='upcoming'||i.state==='overdue')){const k=String(i.client_id);OWED[k]=(OWED[k]||0)+(Number(i.amount_cents)||0);
     // part 2: the preview says what's overdue, or when the next one is due
     const f=OWED_INFO[k]||(OWED_INFO[k]={late:0,due:''});if(i.state==='overdue')f.late+=Number(i.amount_cents)||0;else if(i.due_date&&(!f.due||i.due_date<f.due))f.due=String(i.due_date);}}
