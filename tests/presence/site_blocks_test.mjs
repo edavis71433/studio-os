@@ -425,7 +425,7 @@ const ctx = { esc, attr, safeHref };
       && /@supports \(background:color-mix/.test(BLOCK_CSS) && BLOCK_CSS.includes('color-mix(in srgb,var(--accent) 8%,var(--paper')
       && BLOCK_CSS.includes('.block.block--bg-plain{background:none')
       && BLOCK_CSS.includes('.block--space-tight{') && BLOCK_CSS.includes('.block--space-roomy{')
-      && BLOCK_CSS.includes('.block--full{max-width:none') && BLOCK_CSS.includes('.block--full>*{') && BLOCK_CSS.includes('.block--align-center{text-align:center}');
+      && BLOCK_CSS.includes('.block--full{max-width:none') && BLOCK_CSS.includes('.block--full>*{') && BLOCK_CSS.includes('.block--align-center{text-align:center;--mark-l:auto;--mark-r:auto}');   // and the mark a look draws by a heading (item 867)
   })());
 
   // — palettes.ts is the SOURCE of the tint + it's contrast-safe with a neutral fallback —
@@ -703,7 +703,7 @@ const ctx = { esc, attr, safeHref };
   // — BLOCK_CSS: every rule is static (one CSS churn); classes/vars are the only per-block surface —
   ok('style CSS: static ov-* rules shipped once in BLOCK_CSS', BLOCK_CSS.includes('.block.ov-ink{color:var(--ov-ink)}')
     && BLOCK_CSS.includes('.block.ov-bg{background:var(--ov-bg)') && BLOCK_CSS.includes('.block.ov-accent{--accent:var(--ov-accent);--accent-dark:var(--ov-accent-dark,var(--ov-accent));--accent-band:var(--ov-accent-dark,var(--ov-accent))}')
-    && BLOCK_CSS.includes('.block.ov-font-display') && BLOCK_CSS.includes('.block.ov-font-body') && BLOCK_CSS.includes('.block.ov-size-xl{font-size:1.35em}') && BLOCK_CSS.includes('.block.ov-align-right{text-align:right}'));
+    && BLOCK_CSS.includes('.block.ov-font-display') && BLOCK_CSS.includes('.block.ov-font-body') && BLOCK_CSS.includes('.block.ov-size-xl{font-size:1.35em}') && BLOCK_CSS.includes('.block.ov-align-right{text-align:right;--mark-l:auto;--mark-r:0}'));
   ok('style CSS: ink forces the child-inheritance list the accent/dark bands began with',
     /\.block\.ov-ink :is\(h1,h2,h3,h4,h5,p,li,dt,dd,figcaption,blockquote,strong,em,\.nm,\.pr,\.ds,\.stat-v,\.stat-l,summary\)\{color:inherit\}/.test(BLOCK_CSS));
   ok('style CSS: the size down-step is floored (body copy can never go unreadable)', BLOCK_CSS.includes('.block.ov-size-s{font-size:max(.92em,.95rem)}'));
