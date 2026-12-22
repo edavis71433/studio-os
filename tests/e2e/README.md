@@ -13,10 +13,10 @@ No real network, no data mutation. Fixtures default to a `studio_os` owner with 
 ```bash
 npm ci                      # the versions package-lock.json pins (Playwright is pinned on purpose)
 npx playwright install --with-deps chromium webkit
-npm run test:e2e            # all projects: desktop / tablet / mobile
+npm run test:e2e            # all projects: desktop / tablet / mobile, and android on the visitor's tests
 npm run test:e2e:report     # open the HTML report
 ```
-In CI (`.github/workflows/e2e.yml`) the three devices run side by side inside Playwright's own image, and the `scope` job skips the suite only when every changed file is on its skip list; the `browser` check reports either way.
+In CI (`.github/workflows/e2e.yml`) the devices run side by side inside Playwright's own image (desktop, tablet and iPhone run the suite; `android`, Chrome at a Pixel's size, runs the visitor's tests alone, the `VISITOR_SPECS` list in `playwright.config.ts`), and the `scope` job skips the suite only when every changed file is on its skip list; the `browser` check reports either way.
 
 Visual baselines (opt-in):
 ```bash
