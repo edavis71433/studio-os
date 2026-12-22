@@ -935,6 +935,10 @@ export async function handleClientSupportMessage(req: Request, site: SiteRow, pr
  *  shows the same address. Kept here by name for the callers and suites that import it from here. */
 export { elsewhereUrlOf };
 
+/** Builder item 946: a website is only called live while it answers (lib/site_answers.ts); null when that can't be read. */
+const howItStands = async (siteId: string) => (await import('../lib/site_answers.ts')).howItStands(siteId);
+const UNREAD = { error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' };
+
 export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   // Builder item 258 (Nov 22 review): a site the studio marked "Hosted elsewhere" (edition
   // monitor, agency/sites.ts siteState) is live on its own host, not "on its way". The portal
@@ -961,14 +965,16 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
       const listQ = await svc(`presence_agency_clients?site_id=eq.${site.id}&status=eq.active&select=portal_only&limit=10`).catch(() => null);
       if (!listQ || !listQ.ok || !Array.isArray(listQ.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
       const aWebsite = !!site.netlify_site_id || !!site.last_published_at || (listQ.json as Array<{ portal_only?: boolean | null }>).some((l) => !!l && l.portal_only !== true);
-      if (!aWebsite) return json({ data: { published: false, month: null, search: null } }, 200, cors);
+      // builder item 946: and nothing says one is on its way: a portal for a logo has no website to wait for
+      if (!aWebsite) return json({ data: { published: false, no_website: true, month: null, search: null } }, 200, cors);
       return json({ data: { published: false, elsewhere: true, no_address: true, month: null, search: null, site: { url: null, last_published_at: null } } }, 200, cors);
     }
-    const gscE = await (async () => { try { return await readGsc(site.client_id); } catch { return null; } })();
+    const [gscE, up] = await Promise.all([(async () => { try { return await readGsc(site.client_id); } catch { return null; } })(), howItStands(site.id)]);
+    if (!up) return json(UNREAD, 502, cors);
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null } } }, 200, cors);
+    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null }, ...up } }, 200, cors);
   }
   const statNowIso = nowIso();
   const nowMs = Date.parse(statNowIso);
@@ -977,11 +983,13 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // read handleAnalyticsDashboard uses). Item 207: counted in the database; the row
   // read it replaces stopped at 1,000 rows, so a busier month was understated.
   const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
-  const [stats, gsc, asks] = await Promise.all([
+  const [stats, gsc, asks, up] = await Promise.all([
     safe(readVisitStats(site.id, { startMs, weeks: DASH_WEEKS, nowMs })),
     safe(readGsc(site.client_id)),
     safe(readSiteAsks(site.id, startMs)),   // builder item 570: enquiries sent and bookings asked for, this month
+    howItStands(site.id),   // builder item 946
   ]);
+  if (!up) return json(UNREAD, 502, cors);
   let month: unknown = null;
   if (stats) {
     const agg = stats.agg;
@@ -1016,7 +1024,7 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // still leaves the portal an honest picture-and-link card.
   // builder item 486: `temporary` says the address is the host's own, until the client's domain is connected
   const origin = siteOrigin(site);
-  return json({ data: { published: true, month, search, site: { url: origin || null, temporary: !!origin && !site.custom_domain, last_published_at: site.last_published_at || null } } }, 200, cors);
+  return json({ data: { published: true, month, search, site: { url: origin || null, temporary: !!origin && !site.custom_domain, last_published_at: site.last_published_at || null }, ...up } }, 200, cors);
 }
 
 // ═══ WEBSITE PICTURE (item 179) — the portal Home card's picture of the site ═══

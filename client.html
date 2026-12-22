@@ -710,7 +710,8 @@
   .wsbar .wsdomain{font-weight:600;font-size:14.5px;color:var(--p);text-decoration:none}
   .wsbar .wsdomain:hover{text-decoration:underline}
   .wsbar .wswhen{color:var(--faint);font-size:12.5px}
-  .pill-live{display:inline-flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--good-soft);color:var(--good);border-radius:999px;padding:3px 9px}
+  .pill-live,.pill-down{display:inline-flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--good-soft);color:var(--good);border-radius:999px;padding:3px 9px}
+  .pill-down{background:var(--warn-soft);color:var(--warn)} .wsbar span.wsdomain{color:var(--soft)}   /* builder item 946: not answering, or taken offline: no green tag, and the address leads nowhere */
   a.btn.wssee{background:var(--p);border-color:var(--p);color:var(--on-p)}
   a.btn.wssee:hover{background:var(--p-deep);border-color:var(--p-deep);color:var(--on-p)}
   /* ≥1000px Home sits in two columns: the website + projects left, the queue +
@@ -924,7 +925,7 @@
   .hpage p,.retcharges li,.retsure,.retfail,.path-meta,.tlhost .ti-title,.tlhost .ti-body,.kit a.kb,.kit .kfacts p,.wslist .wsrow,#main .askans .qaasked,#main .asksent,.asklink,#main .asknever p,.asknever ul,.svcprice,.mlsub,.aprnd,.fsend .fld{font-size:14.5px}
   .srow .sdate,.wsbar .wswhen,.qwhen,.tlhost .ti-when,.mrow .rwhen,.wspriv,.wsmini .l,.dstrip,.mlmeta,.notelist .nwhere,.helps .hck,.csys,.bk-wd,.bk-cal-key,.track .tw{font-size:13px}
   .ngroup,.morepanel .mhead,.statuschip,.hsec,.mlcount,.tag,.launchcard .lk,.shelfmonth,.tlhost .tl-month,.cday,.shelfnav .sc,.path .pstep,.rolebadge{font-size:12px}
-  .fyou,.fok,.pill-live,.pill-build,.pill-draft,.schip,.mrow .rprev .schip,.kchip,.fst,.tl-here,.hl-k,.path.mini .pstep,.finote.fconf .fchk,.aimark{font-size:11.5px}
+  .fyou,.fok,.pill-live,.pill-down,.pill-build,.pill-draft,.schip,.mrow .rprev .schip,.kchip,.fst,.tl-here,.hl-k,.path.mini .pstep,.finote.fconf .fchk,.aimark{font-size:11.5px}
 </style>
 <script>
 // Self-contained client portal: the operator shell (shell.css/shell.js) is
@@ -1601,7 +1602,7 @@ function projectCardsHtml(projects){
 // Builder item 646: a site the studio doesn't host isn't one "we're still finishing": its project
 // says "Hosted elsewhere", the one live rule's word (lib/site_live.ts), as Home and Customers say it.
 function markLiveProjects(d){
-  if(!d||d.published!==true)return;
+  if(!d||d.published!==true||((d.down||d.offline)&&d.elsewhere!==true))return;   // builder item 946: never “Live” while it isn’t
   const word=d.elsewhere===true?'Hosted elsewhere':'Live, and we’re still finishing a few things';
   const open=(PORTAL.projects||[]).filter(p=>p&&p.id&&String(p.status||'')==='active');
   const named=open.filter(p=>projectTitle(p)==='Your new website');
@@ -1693,6 +1694,7 @@ function renderHome(){
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
   $('main').innerHTML=html;
   placeHeroSite();   // builder item 803: on a phone the website's line follows Needs you
+  noSiteWords();
   wireHomeDo();
   wireWelcome();
   document.querySelectorAll('[data-proj]').forEach(c=>{const open=()=>openProject(c.getAttribute('data-proj'));c.addEventListener('click',open);c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});});
@@ -1705,6 +1707,13 @@ function renderHome(){
   wireStudioCard();
   loadDomainCard();
   loadHomePage();
+}
+// builder item 946: a customer with no website planned (a portal for a logo, say) is told nothing of one: not in the
+// greeting, and the day their work is due isn't a launch day. Run as Home is drawn, and again when the read lands.
+function noSiteWords(){
+  const d=PORTAL.wstats||PORTAL.wsRead;if(!d||d.no_website!==true)return;
+  const s=document.querySelector('#home-hero .sub'),k=document.querySelector('.launchcard .lk');
+  if(s)s.textContent='Here’s where your projects stand.';if(k)k.textContent='Due';
 }
 // ── Builder item 803 (Figma 2:519): on a phone, what needs them comes first ──
 // The website's line (where it stands, and its button) sat in the band with the site's picture in two
@@ -1805,6 +1814,13 @@ async function loadHeroSite(){
     words=`<p class="hkick">Your website · hosted elsewhere</p><h2 class="hline">No address yet.</h2><p class="hsub">${esc(studio)} hasn’t added your website’s address here, so it isn’t shown in your portal.</p>`+
       `<div class="hbtns"><button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
     dim=true;
+  }else if(d&&d.published===true&&(d.down||d.offline)){
+    // builder item 946: it isn't answering (two checks in a row, the rule Sites and Home use), or was taken offline:
+    // never "live", no way to a page that doesn't open, and the studio "has been told" only when it has
+    const addr=wsAddrHtml(wsSiteInfo(d));
+    words=`<p class="hkick">Your website${addr?' · '+addr:''}</p><h2 class="hline">Your website ${d.down?'isn’t answering':'is offline'} right now.</h2><p class="hsub">${d.down?`${d.told===true?`${esc(studio)} has been told. `:''}${d.elsewhere?'It’s hosted elsewhere, so the company that hosts it is the one to ask. ':''}We look again every 15 minutes, so open this page later to see if it’s back.`:`Visitors can’t see it. If that’s a surprise, write to ${esc(studio)}.`}</p>`+
+      `<div class="hbtns"><button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
+    dim=true;markLiveProjects(d);
   }else if(d&&d.published===true){
     const site=wsSiteInfo(d);
     const when=site.published_at?new Date(site.published_at):null;
@@ -1818,6 +1834,7 @@ async function loadHeroSite(){
     try{const key='dds-live-seen:'+(site.host||'site');if(when&&!isNaN(when)&&Date.now()-when.getTime()<2*86400000&&!localStorage.getItem(key)){localStorage.setItem(key,'1');celebrate('Your website is live.');}}catch(_){}
   }else if(d&&d.published===false){
     const snaps=await ensureSnaps();const draft=wsDraftOf(snaps);const state=wsBuildState(d,draft);
+    if(d.no_website===true&&!draft){host.hidden=true;return;}   // builder item 946: none is on its way
     const p=heroProject();const snap=p?snaps.find(x=>x&&x.id===p.id):null;ms=(snap&&snap.milestones)||[];
     const days=p?daysUntilYmd(p.target_date):null;
     const line=state==='ready'?'Your draft is ready to look at.':state==='approved'?'You approved your website.':days==null||days<0?'Your website is on its way.':days>1?`Launching in ${days} days.`:days===1?'Launching tomorrow.':'Launching today.';
@@ -1996,14 +2013,17 @@ function wsCardHtml(d){
   const priv='<span class="wspriv">Counted privately — no cookies, no tracking of individual people.</span>';
   const site=wsSiteInfo(d);
   const pic='<div class="wspic" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div>';
-  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+(site.temporary?'temporary address':esc(site.host))+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
-  const see=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
+  // builder item 946: while it isn't answering, or is offline, the numbers stay and nothing calls it live or leads to it
+  const off=d.down===true?'Not answering':d.offline===true?'Offline':'',pill=off?'<span class="pill-down">'+off+'</span>':'<span class="pill-live">Live</span>';
+  const at=n=>!site.url?'':off?'<span class="wsdomain">'+n+'</span>':'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+n+' ↗</a>';
+  const bar='<div class="wsbar">'+pill+at(site.temporary?'temporary address':esc(site.host))+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
+  const see=site.url&&!off?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
   if(state==='elsewhere'){   // item 258: live on its own host; the address and Visit, Google's numbers when connected
     const search=d.search,clicks=search&&search.clicks!=null?Math.max(0,search.clicks|0):null;
-    const ebar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+esc(site.host)+' ↗</a>':'')+'</div>';
-    const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
+    const ebar='<div class="wsbar">'+pill+at(esc(site.host))+'</div>';
+    const visit=site.url&&!off?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
-      +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
+      +'<h3>'+(off?'Your website, at a glance.':'Your website is live'+(site.host?' at '+esc(site.host):'')+'.')+'</h3>'
       +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It’s hosted elsewhere; '+esc(studioBrand())+' keeps an eye on it. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"; builder item 657: the studio watches it, it doesn't host it
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
       +'<div class="wsfoot">'+visit+'</div></div></div>';
@@ -2012,15 +2032,15 @@ function wsCardHtml(d){
   // and the live link still work, and the card says the numbers couldn't be
   // checked rather than pretending there are none (the A4 honesty rule).
   if(state!=='stats')return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>'+(state==='empty'?'Your website is ready to be found.':'Your website, at a glance.')+'</h3>'
-    +'<p class="wslead">'+(state==='empty'?'Stats will appear here as people visit — check back soon.':'We couldn’t check your visitor numbers just now — your site itself is fine.')+'</p>'
+    +'<h3>'+(state==='empty'&&!off?'Your website is ready to be found.':'Your website, at a glance.')+'</h3>'
+    +'<p class="wslead">'+(off?(state==='empty'?'No visits counted this month yet.':'We couldn’t check your visitor numbers just now.'):state==='empty'?'Stats will appear here as people visit — check back soon.':'We couldn’t check your visitor numbers just now — your site itself is fine.')+'</p>'
     +'<div class="wsfoot">'+see+priv+'</div></div></div>';
   const m=d.month,search=d.search;
   const wk=(m.weekly||[]).map(n=>Math.max(0,n|0));
   const pts=wsSparkPoints(wk,520,54,6);
   const full=wsFullHtml(m,search);
   return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>People are finding you.</h3>'
+    +'<h3>'+(off?'Your website, at a glance.':'People are finding you.')+'</h3>'
     +'<p class="wslead">'+wsLeadHtml(m)+(m.truncated?' <span class="muted" style="font-size:12px">· based on recent activity</span>':'')+'</p>'
     +(pts?'<svg class="wsspark" viewBox="0 0 520 54" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline fill="none" stroke="var(--p)" stroke-width="2.5" opacity=".85" points="'+pts+'"/></svg><span class="sr-only">'+esc('Visitors per week, oldest to newest: '+wk.join(', ')+'.')+'</span>':'')
     +'<div class="wsmini">'+wsTiles(m,search).map(t=>'<div class="m"><p class="n">'+esc(t[0])+'</p><p class="l">'+esc(t[1])+'</p></div>').join('')+'</div>'
@@ -2032,7 +2052,7 @@ function wsCardHtml(d){
 // full load (like billing); a reviewer never fetches (no website of their own).
 // The in-flight promise is cached too, so Home→away→Home never refires a
 // request that's already running (at most one fetch per load).
-function wsStatsStart(){if(PORTAL.wstats===undefined&&!PORTAL.wstatsFetch)PORTAL.wstatsFetch=api('/client/website-stats').then(r=>r.ok?((r.body&&r.body.data)||null):false).catch(()=>false);}
+function wsStatsStart(){if(PORTAL.wstats===undefined&&!PORTAL.wstatsFetch)PORTAL.wstatsFetch=api('/client/website-stats').then(r=>r.ok?((r.body&&r.body.data)||null):false).catch(()=>false).then(d=>{PORTAL.wsRead=d;noSiteWords();return d;});}
 function wsThumbStart(){if(PORTAL.wsthumb===undefined&&!PORTAL.wsthumbFetch)PORTAL.wsthumbFetch=api('/client/website-thumb').then(r=>(r.ok&&r.body&&r.body.data&&typeof r.body.data.html==='string')?r.body.data.html:null).catch(()=>null);}
 function wsSlotOff(){const host=document.getElementById('home-website');if(host){host.hidden=true;host.innerHTML='';}}
 // Builder item 194 (Nov 12 review, finding 22): the client is often the only person who can sign in

@@ -33,7 +33,7 @@ export function watchedDownEmail(url: string, clientName: string | null): { subj
   return {
     subject: `${name || 'A site you watch'}: ${hostOf(url)} isn’t answering`,
     html: `<p><strong>${name ? esc(name) + '’s website' : 'A website you watch'}</strong> at <a href="${esc(url)}">${esc(hostOf(url))}</a> didn’t answer two checks in a row, so visitors may be seeing an error.</p>`
-      + '<p>It is on their own host, so the fix is theirs or their host’s. They have not been emailed by us: you decide what to tell them.</p>'
+      + '<p>It is on their own host, so the fix is theirs or their host’s. They have not been emailed by us: you decide what to tell them. Their portal says it isn’t answering, and that you have been told.</p>'
       + '<p>We check it every 15 minutes and will tell you when it answers again.</p>',
   };
 }
@@ -95,11 +95,14 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ uptime_ok: step.ok, uptime_fail_streak: step.fail_streak, uptime_checked_at: nowIso }) }).catch(() => {});
         await svc('rpc/presence_uptime_tick', { method: 'POST', body: JSON.stringify({ p_site: site.id, p_ok: ok }) }).catch(() => {});
         if (step.transition !== 'confirmed_down' && step.transition !== 'recovered') continue;
+        const { keepTold } = await import('../lib/site_answers.ts');   // builder item 946: whether the studio was told, for the client's portal
+        await keepTold(site.id, false).catch(() => {});
         const studio = await studioSiteFor(site.id).catch(() => null);
         if (!studio) continue;
         const name = site.client_id ? (await clientReach(site.client_id).catch(() => ({ name: null }))).name : null;
         const m = step.transition === 'confirmed_down' ? watchedDownEmail(url, name) : watchedUpEmail(url, name);
-        await emailOperator(studio, m.subject, m.html, step.transition === 'confirmed_down' ? 'watched-site-down' : 'watched-site-up').catch(() => false);
+        const went = await emailOperator(studio, m.subject, m.html, step.transition === 'confirmed_down' ? 'watched-site-down' : 'watched-site-up').catch(() => false);
+        if (went && step.transition === 'confirmed_down') await keepTold(site.id, true).catch(() => {});
         if (step.transition === 'confirmed_down') out.confirmed_down++; else out.recovered++;
       } catch { /* best-effort: one site never stops the round */ }
     }

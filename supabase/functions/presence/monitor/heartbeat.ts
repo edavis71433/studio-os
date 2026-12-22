@@ -112,7 +112,7 @@ export function studioDownEmail(url: string, clientTold: boolean, clientName: st
     // builder item 490: a subject is plain text, so a name with "&" arrived as "&amp;"
     subject: `${clientName || 'A client'}: ${url.replace(/^https?:\/\//, '')} isn’t answering`,
     html: `<p><strong>${who}</strong> at <a href="${esc(url)}">${esc(url)}</a> didn’t answer two checks in a row, so visitors may be seeing an error.</p>`
-      + `<p>${clientTold ? 'Your client has been emailed the same news, in calm words, and will be told when it’s back.' : 'Your client has NOT been emailed: you chose to tell them yourself for this site (Settings, Notifications).'}</p>`
+      + `<p>${clientTold ? 'Your client has been emailed the same news, in calm words, and will be told when it’s back.' : 'Your client has NOT been emailed: you chose to tell them yourself for this site (Settings, Notifications). Their portal says it isn’t answering, and that you have been told.'}</p>`
       + '<p>Often this clears on its own within minutes. If it doesn’t, it’s usually the domain or the hosting: open the site’s Domains sheet to check.</p>',
   };
 }
@@ -364,6 +364,9 @@ export async function clearNeverPublishedDown(): Promise<number> {
   return rows.length;
 }
 
+/** Builder item 946: whether the studio was told of this outage, for the client's portal (lib/site_answers.ts). */
+const keepTold = (siteId: string, told: boolean) => import('../lib/site_answers.ts').then((m) => m.keepTold(siteId, told)).catch(() => {});
+
 // Confirmed outage → the ONE notice model (bell + push, both idempotent via the
 // unique client/kind/period key) + a calm branded email, sent exactly once per
 // outage.
@@ -392,11 +395,12 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
     fresh = !!(back && back.ok && Array.isArray(back.json) && back.json.length);
   }
   if (!fresh) return;   // already raised for this outage — don't re-email/re-push
+  await keepTold(site.id, false);
   // item 267: the studio that looks after the site hears FIRST, in its own words, and chooses per
   // client whether the client is emailed too; item 268: the client's address from wherever their record keeps it
   const [studioSite, reach] = await Promise.all([studioSiteFor(site.id), clientReach(site.client_id)]);
   const tellClient = await tellsClientDown(studioSite, site.id);
-  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false); }
+  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); if (await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false)) await keepTold(site.id, true); }
   // customer email, on their brand (reuses the ONE branded send path)
   const email = tellClient ? reach.email : null;
   if (email) {
@@ -419,6 +423,7 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
 // pre-bucket rows) is cleared too: the LIKE's trailing colon deliberately can't
 // reach it (same both-shapes teardown as supportAgingLegacyPeriod).
 export async function notifySiteRecovered(site: HeartbeatSite & { client_id: string }): Promise<void> {
+  await keepTold(site.id, false);
   await clearNoticePrefix(site.client_id, 'site_down', siteDownPeriodPrefix(site.id));
   await clearNotice(site.client_id, 'site_down', siteDownLegacyPeriod(site.id));
   // items 267 and 268: the studio first; the client only if the studio tells them about outages

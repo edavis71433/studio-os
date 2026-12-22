@@ -30,7 +30,7 @@ const P = { kind: 'staff', userId: UID, email: 'owner@studio.test', jwt: 'jwt-ow
   ok('A2: no recorded address: the domain on file', CD.elsewhereUrlOf('', 'bakery.example') === 'https://bakery.example' && CD.elsewhereUrlOf(null, 'bakery.example') === 'https://bakery.example');
   ok('A3: never the host’s own address, never junk', CD.elsewhereUrlOf('presence-ab12.netlify.app', null) === '' && CD.elsewhereUrlOf('https://presence-ab12.netlify.app', 'presence-cd34.netlify.app') === '' && CD.elsewhereUrlOf('not an address', '') === '' && CD.elsewhereUrlOf('', '') === '');
 
-  const stats = async (site) => { const r = await CD.handleClientWebsiteStats(new Request('https://x/client/website-stats'), site, P, {}); return (await r.json()).data; };
+  const stats = async (site) => { db.tables.presence_sites = [{ ...site }]; const r = await CD.handleClientWebsiteStats(new Request('https://x/client/website-stats'), site, P, {}); return (await r.json()).data; };
   db.tables.presence_monitor_connections = [{ id: 'm1', site_id: SITE, domain: 'bakery.example', url: 'https://bakery.example' }];
   const away = await stats({ id: SITE, client_id: CLIENT, edition: 'monitor', status: 'live', custom_domain: null, netlify_site_id: 'nf-old', last_published_at: null });
   ok('A4: hosted elsewhere: live, with the address the studio recorded', away.published === true && away.elsewhere === true && away.site.url === 'https://bakery.example');
