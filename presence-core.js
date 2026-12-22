@@ -5726,8 +5726,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", empty: !(S.faqs || []).length, sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", empty: !(S.posts || []).some((p) => p.status === "published"), sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -7487,26 +7487,23 @@ async function openPreview(ver, opts) {
   lsSet("presence-previewed:" + siteKey(), "1");   // per site: one client's proof doesn't tick another's step
   await loadPreview();
 }
-async function openLaunchPreview(launchId) {   // FD-T7: preview a staged launch
-  PV.launchId = launchId; PV.publishId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
+// A version that isn't the draft, from its Home: a staged launch or one kept (FD-T7), one published, one set for later
+// (review Dec 13, 01 #2: the copy kept when it was set).
+async function openKeptPreview(which) {
+  Object.assign(PV, { publishId: null, launchId: null, scheduledId: null, template: "", page: "/" }, which); paintStageTemplate();
   $("verSeg").style.display = "none";
+  syncStageChrome();
   openStage();
   await loadPreview();
 }
-async function openPublishPreview(publishId) {
-  PV.publishId = publishId; PV.launchId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-// Review Dec 13 (01 #2): a publish set for later, as it goes out: the copy kept when it was set
-async function openScheduledPreview(scheduledId) {
-  PV.scheduledId = scheduledId; PV.publishId = null; PV.launchId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
+const openLaunchPreview = (launchId) => openKeptPreview({ launchId });
+const openPublishPreview = (publishId) => openKeptPreview({ publishId });
+const openScheduledPreview = (scheduledId) => openKeptPreview({ scheduledId });
+// Which version is on the stage, as the server is asked for it. Your draft as it stands is PV_DRAFT.
+const PV_DRAFT = "version=draft";
+const pvDoor = () => (PV.scheduledId ? "scheduled_id=" + PV.scheduledId : PV.launchId ? "launch_id=" + PV.launchId : PV.publishId ? "publish_id=" + PV.publishId
+  : "version=" + PV.ver + (PV.template ? "&template=" + encodeURIComponent(PV.template) : ""));
+function openStage() { PV_PAGES = { door: "", rows: null }; lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
 function closePreview() {
   PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
   ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
@@ -7526,16 +7523,29 @@ $("btnEditSite").addEventListener("click", () => {
   if ($("view-design").classList.contains("on") && slug && typeof dcPageObj === "function" && dcPageObj(slug)) dcSwitchPage(slug);
 });
 $("btnPreview").addEventListener("click", () => { if (document.documentElement.classList.contains("site-home")) PV.page = SS_PATH || "/"; openPreview("draft"); });
-// Every page of the site, in the menu's order, the ones off the menu after it.
+// Every page of the version shown, in its menu's order, the ones off the menu after it. The draft's are known here.
+// Builder item 880: any other version names its own (pvReadPages); until it has, its Home. They were today's draft's
+// whatever was open, so a page only the older copy has couldn't be opened, and one added since led nowhere.
+let PV_PAGES = { door: "", rows: null };
 function renderPageWords() {
   const host = $("pageWords"), m = pgModel(), seen = new Set(); host.textContent = "";
-  m.menu.filter((e) => e.pg).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.map((p) => [p.path, p.title])).forEach(([page, name]) => {
+  const rows = pvDoor() !== PV_DRAFT ? (PV_PAGES.door === pvDoor() && PV_PAGES.rows) || [["/", "Home"]]
+    : m.menu.filter((e) => e.pg && !e.pg.empty).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.filter((p) => !p.empty).map((p) => [p.path, p.title]));
+  rows.forEach(([page, name]) => {
     if (seen.has(page)) return; seen.add(page);
     const b = el("button", null, name); b.type = "button"; b.dataset.page = page; host.appendChild(b);
   });
 }
+async function pvReadPages() {
+  const door = pvDoor(); if (door === PV_DRAFT || PV_PAGES.door === door) return;
+  const mine = PV_PAGES = { door, rows: null };
+  try { mine.rows = (await api("GET", "/preview?" + door + "&list=1")).data.pages.filter((p) => p.kind === "page").map((p) => [p.path, p.name]); }
+  catch (_) { mine.door = ""; return; }   // asked again at the next press
+  if (PV_PAGES === mine) syncStageChrome();
+}
 function syncStageChrome() {
   renderPageWords();
+  $("btnOnPhone").hidden = pvDoor() !== PV_DRAFT;   // builder item 880: its link opens the draft, whatever is on the stage
   const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
   document.querySelectorAll("#verSeg button").forEach((b) => press(b, b.dataset.ver === PV.ver));
   document.querySelectorAll("#devSeg button").forEach((b) => press(b, b.dataset.dev === PV.dev));
@@ -7609,11 +7619,10 @@ const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
 function pvWrite(doc) { PV_FRAME.write(doc); }
 async function loadPreview() {
-  const seq = ++PV_SEQ;
-  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
+  const seq = ++PV_SEQ; pvReadPages();
+  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId || PV.launchId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
-    const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
-    let html = await apiHtml(`/preview?${q}`);
+    let html = await apiHtml(`/preview?${pvDoor()}&page=${encodeURIComponent(PV.page)}`);
     if (seq !== PV_SEQ) return;
     html = html.replace("</body>", `<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
