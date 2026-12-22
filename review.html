@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pf-link>
 <head>
 <meta charset="utf-8">
 <!-- builder item 755: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
@@ -8,22 +8,15 @@
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <title>Leave a review</title>
-<style>
-  /* Minimal standalone shell: the fetched review page replaces this page entirely.
-     This styles only the loading and error states. */
-  :root{--bg:#faf8f5;--ink:#1b1525;--soft:#6b6478}
-  @media (prefers-color-scheme:dark){:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc}}
-  *{box-sizing:border-box;margin:0}
-  body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
-  .center{max-width:520px;margin:80px auto;padding:0 20px;text-align:center}
-  h1{font-weight:500;font-size:clamp(22px,5vw,28px);margin-bottom:6px}
-  .muted{color:var(--soft);font-size:15px}
-  /* builder list item 200: Try again, for a moment's trouble only */
-  .again{margin-top:22px;font:inherit;font-size:15px;font-weight:600;border:0;border-radius:999px;padding:11px 22px;min-height:44px;background:#5b3fa0;color:#fff;cursor:pointer}
-</style>
+<link rel="stylesheet" href="/fonts/brand.css">
+<!-- Builder items 349 and 774: the one public frame wears the business the link is from, told by the server from the link's token -->
+<link rel="stylesheet" href="/public-frame.css">
+<script src="/public-frame.js" defer></script>
 </head>
 <body>
-<main class="center" id="state"><p class="muted">Opening the review page…</p></main>
+<header class="pf-band" data-pf-band><div class="pf-in"><div class="pf-studio" id="pf-studio" data-pf-studio aria-live="polite"></div></div></header>
+<main class="pf-wrap" id="main-content"><div class="pf-card pf-center" id="state" data-pf-card><p>Opening the review page…</p></div></main>
+<footer class="pf-foot" data-pf-foot></footer>
 <script>
 // The review page viewer. A review request email links here with ?site=<site id>. The
 // page itself is drawn by the presence function (GET /reviews/<site>), but Supabase's
@@ -36,18 +29,21 @@
 // work was told to try again in a moment. A link to a page that's gone (404) now says so and
 // to ask the business for a fresh one; no answer, a busy moment or a failure on our side says
 // the link is still good, with Try again.
+//
+// Builder item 774: the page the server draws wears the business's name, logo and colour (routes/
+// reviews.ts reviewPageHtml). Until it comes, or when the link is no good, this one names nobody.
 (function(){
   var q=new URLSearchParams(location.search);
   var FN=(q.get('env')==='staging'?'https://wjlpursnwbmlcdwbeowv.supabase.co':'https://qksstlqzbhesadrrofgn.supabase.co')+'/functions/v1/presence';
   var site=q.get('site')||'';
   var state=document.getElementById('state');
   function fail(head,line,again){
-    state.innerHTML='<h1></h1><p class="muted"></p>'; state.setAttribute('role','alert');
+    state.innerHTML='<h1></h1><p></p>'; state.setAttribute('role','alert');
     state.querySelector('h1').textContent=head; state.querySelector('p').textContent=line;
-    if(again){ var b=document.createElement('button'); b.type='button'; b.className='again'; b.textContent='Try again'; b.addEventListener('click',open); state.appendChild(b); }
+    if(again){ var b=document.createElement('button'); b.type='button'; b.className='pf-btn'; b.textContent='Try again'; b.addEventListener('click',open); state.appendChild(b); }
   }
   function open(){
-    state.removeAttribute('role'); state.innerHTML='<p class="muted">Opening the review page…</p>';
+    state.removeAttribute('role'); state.innerHTML='<p>Opening the review page…</p>';
     fetch(FN+'/reviews/'+site+'?embed=1').then(function(r){
       if(r.status===404){ fail('This review link doesn’t work','It may be cut short, or it’s for a page that’s gone. Ask the business for a fresh link.'); return; }
       if(r.status===429){ fail('Too many tries in a row','Wait a minute, then try again. The link is still good.',true); return; }

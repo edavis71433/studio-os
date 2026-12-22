@@ -19,6 +19,7 @@
 // and the frontend adds an icon — screen-reader and colour-blind complete.
 
 import { speedCheck, type SpeedScore } from './speed_score.ts';
+import { GOOGLE_WAITS } from './search_tools.ts';
 
 export interface LaunchItem { step: string; state: 'done' | 'todo' | 'n/a'; how?: string }
 
@@ -43,6 +44,8 @@ export interface WebsiteHealthInput {
   domain_straight?: { name: string; host: string } | null;
   versions_saved: boolean;         // at least one saved version exists
   domain: string | null;
+  /** builder item 309: hosted here with no domain of its own yet (lib/site.ts waitsForDomain) */
+  waits_for_domain?: boolean;
   // Uptime heartbeat (real, not inferred): the latest live-URL probe. Optional —
   // when absent (never probed / pre-migration) we fall back to the publish-state
   // inference below. `true`=answered, `false`=didn't answer just now.
@@ -228,7 +231,9 @@ export function buildWebsiteHealth(i: WebsiteHealthInput): WebsiteHealth {
   {
     const c: HealthCheck[] = [];
     const search = step('Search indexing requested');
-    if (search && search.state !== 'n/a') {
+    // builder item 309: kept out of search until a domain is connected, by design, so it isn't counted as a fault
+    if (i.waits_for_domain) c.push(check('Not listed on search yet', GOOGLE_WAITS, 'off', { label: 'Connect a domain', href: '/presence.html#foundations' }));
+    else if (search && search.state !== 'n/a') {
       c.push(search.state === 'done'
         ? check('Search engines can find you', 'Your site tells search engines about its pages, so people can discover you.', 'ok')
         : check('Not listed on search yet', 'Asking search engines to list you helps new customers find you.', 'attention', { label: 'See how', href: '/presence.html#foundations' }));

@@ -103,7 +103,7 @@ ok('every link in a section is found, at any depth', JSON.stringify(sectionLinks
   ok('a button jumps to a named part of a page', html.includes('href="/#hours"') && html.includes('href="#hours"'));
   ok('a button opens one of the site’s own pages', html.includes('href="/menu/"'));
   ok('anything unsafe still draws no button', !html.includes('javascript:') && !html.includes('>Bad<'));
-  ok('emails and written text keep the stricter rule', safeHref('/menu/') === null && safeHref('#hours') === null && !renderMarkdown('[menu](/menu/)').includes('href'));
+  ok('emails keep the stricter rule; written text may link to an own page (builder item 850)', safeHref('/menu/') === null && safeHref('#hours') === null && !renderMarkdown('[menu](/menu/)', { ownPages: false }).includes('href') && renderMarkdown('[menu](/menu/)').includes('href="/menu/"') && !renderMarkdown('[hours](#hours)').includes('href'));
 }
 
 // ── the menu ──

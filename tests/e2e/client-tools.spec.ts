@@ -245,7 +245,7 @@ test.describe('The client’s content form (intake.html, item 176)', () => {
   test('opens on the studio’s name: the questions, what’s saved, and how far along', async ({ page }) => {
     await openForm(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Tell us about Juniper Floral Co.' })).toBeVisible();
-    await expect(page.locator('header.brand')).toContainText('Bright Studio');
+    await expect(page.locator('#pf-studio')).toContainText('Bright Studio');
     await expect(page.locator('#progW')).toHaveText('1 of 4 answered');
     await expect(page.getByLabel('About your business')).toHaveValue('Family florist since 2009.');
     await expect(page.getByRole('button', { name: 'Send to Bright Studio' })).toBeVisible();

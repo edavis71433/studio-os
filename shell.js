@@ -485,36 +485,71 @@
       return obj;
     }
     var IMPORT_MAX = 500;   // one run's worth; the rest of a bigger file is named, never dropped in silence
-    // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj)→item|null,
+    // builder item 795: an Excel file goes in as it is. excel-reader.js makes the rows parseCsv makes of the
+    // same list, and is fetched the first time someone picks one, so no page carries it for nothing. Its ?v=
+    // is its own (scripts/ask-help/stamp.ts)
+    var EXCEL_SRC = '/excel-reader.js?v=8e545a36', excelLoad = null;
+    function loadExcel() {
+      if (!excelLoad) excelLoad = new Promise(function (res, rej) {
+        var s = document.createElement('script'); s.src = EXCEL_SRC;
+        s.onerror = function () { excelLoad = null; s.remove(); rej(new Error('excel-reader')); };   // the next pick asks again
+        s.onload = function () { if (window.ddsExcel) res(window.ddsExcel); else s.onerror(); };
+        document.head.appendChild(s);
+      });
+      return excelLoad;
+    }
+    // a picked file, of either kind → { rows, exact } or { why }, the one sentence that says why it can't be
+    // read. exact: its numbers are the cells' own, with a point for the decimals, never 1.200,50
+    function fileRows(f) {
+      return f.slice(0, 4).arrayBuffer().then(function (b) {
+        // whatever it is called, an .xlsx begins PK, and an old .xls, or a file with a password, D0 CF 11 E0
+        if (!/\.(xls\w?|numbers)$/i.test(f.name || '') && !/^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join())) return f.text().then(function (t) { return { rows: parseCsv(t) }; });
+        return loadExcel().then(function (x) { return x.read(f); }, function () { return { why: 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.' }; });
+      });
+    }
+    // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
     // label(item)→string, noun, send(item)→Promise<'added'|'existed'|'skipped'|'failed'>, summary(counts)→string, done()}
     // Sales item 122: a page that can take the whole file at once gives sendAll(items, ctx)→Promise<counts> instead;
     // then the file goes in ONE request (Contacts), not five rows at a time. send stays for the pages without it.
     function importPanel(host, o) {
-      // One run per panel: Import CSV again while rows are going in leaves the running panel as it is
+      // One run per panel: Import again while rows are going in leaves the running panel as it is
       // (a second run of the same file doubled everyone without an email, who can't be matched)
       if (host.__ddsImport && host.__ddsImport.running) return;
       var run = host.__ddsImport = { running: false, stop: false };
-      host.innerHTML = '<div class="card" style="margin:10px 0;padding:14px 16px"><p style="font-weight:600;margin:0 0 4px"></p><p class="muted" style="margin-top:0"></p>'
-        + '<input type="file" accept=".csv,text/csv" aria-label="Choose a CSV file"><div class="dds-csvprev"></div><p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn dds-csvx" style="font:inherit;color:var(--p,#5b3fa0);background:none;border:none;padding:0;cursor:pointer">Close</button></p></div>';
+      // builder item 795: display:block, because Pipeline's own .card is a deal's row, which set the sheet's title,
+      // words and buttons side by side (two letters a line on a phone). An old .xls and a Numbers file can be picked
+      // too, so the sheet can say what to do with them: greyed out in the picker, they would leave a person guessing
+      host.innerHTML = '<div class="card" style="display:block;cursor:auto;margin:10px 0;padding:14px 16px"><p style="font-weight:600;margin:0 0 4px"></p><p class="muted" style="margin-top:0"></p>'
+        + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.xls,.numbers,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;margin:6px 0 0;font-weight:400"></label>'
+        + '<p class="muted" style="margin:6px 0 0">From an Excel file, the first sheet with rows is read.</p>'
+        + '<div class="muted dds-csvsay" role="status" style="margin:10px 0 0"></div><div class="dds-csvprev"></div><p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn dds-csvx" style="font:inherit;color:var(--p,#5b3fa0);background:none;border:none;padding:0;cursor:pointer">Close</button></p></div>';
       host.querySelector('p').textContent = o.title; host.querySelectorAll('p')[1].textContent = o.help;
-      var prev = host.querySelector('.dds-csvprev'), file = host.querySelector('input[type=file]'), closer = host.querySelector('.dds-csvx');
+      var prev = host.querySelector('.dds-csvprev'), say = host.querySelector('.dds-csvsay'), file = host.querySelector('input[type=file]'), closer = host.querySelector('.dds-csvx');
       var opener = pickBack(o.back, document.activeElement);   // batch C: closing the panel gives focus back (it was left on <body>)
       closer.addEventListener('click', function () {
         // Close (Stop, while it runs) ends the run before its next rows: closing only hid the panel
         // and every row still went in. What already went in stays, and the summary says how far it got.
         run.stop = true; if (host.__ddsImport === run) host.__ddsImport = null;
         host.innerHTML = '';
-        if (opener && opener.isConnected && opener.focus) try { opener.focus(); } catch (_) { /* */ }
+        // on a phone the button that opened this has gone back into the header's ⋯ sheet: the ⋯ gets the focus
+        var to = pickBack(opener) || pickBack('header.dds-ph .dds-ph-dots');
+        if (to) try { to.focus(); } catch (_) { /* */ }
       });
       file.addEventListener('change', function (e) {
-        var f = e.target.files && e.target.files[0]; if (!f || run.running) return;
-        f.text().then(function (text) {
-          if (run.stop || run.running) return;   // closed, or started, while the file was read
-          var rows = parseCsv(text);
-          if (rows.length < 2) { prev.innerHTML = '<p class="muted">That file looks empty (or has only a header row).</p>'; return; }
-          var guess = rows[0].map(function (h) { return csvSideColumn(h) ? null : o.mapHeader(h); });
-          if (o.targets) { matchStep(rows, guess, f.name || ''); return; }   // item 86: a page that names its fields lets you match each column
-          preview(rows, guess, {});
+        var f = e.target.files && e.target.files[0]; if (run.running) return;
+        if (!f) { say.textContent = ''; return; }   // the picker was opened again and cancelled, perhaps while a file was being read
+        prev.innerHTML = ''; say.textContent = 'Reading the file…';   // never the last file's rows beside this one's name
+        fileRows(f).catch(function () { return { why: 'That file couldn’t be opened, so check it’s still there and choose it again.' }; }).then(function (got) {
+          if (run.stop || run.running || file.files[0] !== f) return;   // closed, started, or another file picked while this one was read
+          var rows = got.rows || [], full = rows.length > 1;
+          run.exact = !!got.exact;
+          say.textContent = got.why || (full ? '' : 'That file looks empty (or has only a header row).');
+          var guess = full && rows[0].map(function (h) { return csvSideColumn(h) ? null : o.mapHeader(h); });
+          if (full && o.targets) matchStep(rows, guess, f.name || '');   // item 86: a page that names its fields lets you match each column
+          else if (full) preview(rows, guess, {});
+          // nothing to bring in: the same name, put right and saved again, counts as a new pick (a browser
+          // takes it for no change, and the sheet would just sit there)
+          if (!prev.querySelector('button')) file.value = '';
         });
       });
       // ── item 86: match the columns. One row per column of the file: its heading, its first
@@ -549,7 +584,7 @@
       function preview(rows, keys, how) {
           var why = o.ready(keys); if (why) { prev.innerHTML = '<p class="muted"></p>'; prev.firstChild.textContent = why; return; }
           // counted before the cut: an 800-row file said "500 found", finished "500 imported" and never named the other 300
-          var all = rows.slice(1).map(function (r) { return o.toItem(csvObject(keys, r)); }).filter(Boolean);
+          var all = rows.slice(1).map(function (r) { return o.toItem(csvObject(keys, r), run.exact); }).filter(Boolean);
           var items = all.slice(0, IMPORT_MAX), left = all.length - items.length;
           if (!items.length) { prev.innerHTML = '<p class="muted">None of the rows had what an import needs.</p>'; return; }
           var many = function (n) { return n + ' ' + o.noun + (n === 1 ? '' : 's'); };

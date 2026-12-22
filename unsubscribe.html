@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-pf-link>
 <head>
 <meta charset="utf-8">
 <!-- builder item 755: a script error on this page goes to the server's crash list (page-errors.js); the keeper holds the ones before it loads -->
@@ -59,6 +59,9 @@
     if(!/support@/.test(msg||'')){ var a=document.createElement('a'); a.href='mailto:support@davisdigitalstudio.com'; a.textContent='Email support@davisdigitalstudio.com'; p.appendChild(a); p.appendChild(document.createTextNode(' and we’ll take care of it.')); }
   }
   function offline(){ state.innerHTML=''; line('h1','','This page couldn’t load'); line('p','muted','Check your connection, then reload the page.'); }
+  // Builder item 774: whose emails these are comes from the link's token, on the server. The ?studio=
+  // on the address is what an email wrote there and anyone can change, so the frame doesn't read it.
+  function wear(s){ if(!s||!s.name) return; if(window.PublicFrame) window.PublicFrame.paint(s); else document.addEventListener('DOMContentLoaded',function(){ if(window.PublicFrame) window.PublicFrame.paint(s); }); }
   function call(method,extra){ return fetch(url+(extra||''),{method:method,headers:{Accept:'application/json'}}).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return {r:r,j:j}; }); }); }
   function sinceWords(iso){ var d=iso?new Date(iso):null; return d&&!isNaN(d)?' since '+d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):''; }
   // one button, its error line under it, and what pressing it does
@@ -115,6 +118,7 @@
   call('GET').then(function(o){
     if(!o.r.ok){ bad(o.j&&o.j.message); return; }
     var d=(o.j&&o.j.data)||{};
+    wear(d.studio);
     BIZ=typeof d.business==='string'?d.business.replace(/\s+/g,' ').trim().slice(0,80):'';
     if(d.stopped) stopped(d.stopped);
     else if(d.unsubscribed) already(d.since);

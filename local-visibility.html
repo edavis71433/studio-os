@@ -621,7 +621,22 @@ function nextStep(from) {
 // focuses the results heading the same way).
 function focusStepHeading(step) {
   var h = document.querySelector('#q' + step + ' h2');
-  if (h) { h.setAttribute('tabindex', '-1'); h.style.outline = 'none'; try { h.focus(); } catch (e) {} }
+  if (h) { h.setAttribute('tabindex', '-1'); h.style.outline = 'none'; goToHeading(h); }
+}
+
+// Focus goes to the heading and the page stands there at once (builder item
+// 831). styles.css scrolls smoothly, so focus() alone slid the page for up to
+// 0.4 s, and an answer pressed meanwhile slid out from under the finger: the
+// press began on one answer, ended on another and chose neither. A heading
+// behind the menu bar, which stays on top, isn't in view either.
+function goToHeading(h) {
+  if (!h) return;
+  var at = h.getBoundingClientRect(), bar = document.querySelector('header.nav');
+  var top = bar ? bar.getBoundingClientRect().bottom : 0;
+  try {
+    h.focus({ preventScroll: true });
+    if (at.top < top || at.bottom > window.innerHeight) h.scrollIntoView({ block: 'center', behavior: 'instant' });
+  } catch (e) {}
 }
 
 function prevStep(from) {
@@ -812,7 +827,7 @@ function showResults() {
   };
 
   // Move focus to the results heading for SR/keyboard users.
-  var rh = document.getElementById('lvResultsHeading'); if (rh) { try { rh.focus(); } catch(e) {} }
+  goToHeading(document.getElementById('lvResultsHeading'));
 
   if (typeof gtag === 'function') gtag('event', 'local_visibility_complete', { event_category: 'tools', event_label: bizName, value: score });
 }

@@ -13,7 +13,7 @@ import { runGrowthCoach, decideOpportunity } from '../coach/engine.ts';
 import { coachRead } from '../lib/health_coach.ts';
 import { buildTimeline } from '../lib/customer_timeline.ts';
 import { anthropicModel } from '../writer/model.ts';
-import type { SiteRow } from '../lib/site.ts';
+import { waitsForDomain, type SiteRow } from '../lib/site.ts';
 import { loadPlan } from '../commerce/enforce.ts';
 import { raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
 
@@ -119,6 +119,7 @@ export async function handleCoachJourney(site: SiteRow, cors: Record<string, str
     firstInquiryAt: arr(firstLead)[0]?.created_at || null,
     firstCustomerAt: e.status === 'active' ? (e.created_at || null) : null,
     renewsAt: e.current_period_end || null,
+    waitsForDomain: waitsForDomain(site),   // builder item 309
   }, nowIso);
   return json({ data: journey }, 200, cors);
 }

@@ -41,6 +41,18 @@ test.describe('824: a link lands on the words picked, whatever was drawn again b
     await expect(page.locator('#dcWhisper')).toContainText('saved');
   });
 
+  // builder item 850: "/book/" became "https:///book/", an address nothing opens, and a post dropped such a link
+  test('850: an address like /book/ is a page of their own, saved as it was typed', async ({ page }) => {
+    const { puts } = await mountCanvas(page);
+    await drawn(page, TEXT2);
+    const ta = await typeAndPick(page);
+    await page.locator('#blocksCard .rtbtn[aria-label="Add a link"]').click();
+    await linkBox(page).getByRole('textbox').fill('/book/');
+    await linkBox(page).getByRole('button', { name: 'Add link' }).click();
+    await expect(ta).toHaveValue(/Read the \[guide\]\(\/book\/\)$/);
+    await expect.poll(() => bodyOf(lastPut(puts))).toMatch(/Read the \[guide\]\(\/book\/\)$/);
+  });
+
   test('words that changed behind the box: the link isn’t added, and the bar isn’t left to say it was', async ({ page }) => {
     const { puts } = await mountCanvas(page);
     await drawn(page, TEXT2);

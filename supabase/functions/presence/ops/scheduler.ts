@@ -13,7 +13,7 @@ import { rateAllow } from '../lib/ratelimit.ts';   // builder item 727: each sit
 import { svc } from '../lib/db.ts';
 import { runPipeline, takeSiteOffline, holdingPageOnItsWay } from '../routes/publish.ts';
 import { reconcileOnePublish, RECONCILE_STALE_MS, type InflightPublish } from '../lib/deploy_reconcile.ts';
-import { blocksNeedRewindow, nextWindowBoundary, windowedBlocks } from '../lib/content_window.ts';
+import { siteZone, blocksNeedRewindow, nextWindowBoundary, windowedBlocks } from '../lib/content_window.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { runEvidence } from '../evidence/engine.ts';
 import { runJudgment } from '../judgment/engine.ts';
@@ -328,7 +328,8 @@ export async function runWindowExpiries(limit = 40): Promise<{ ok: true; run_typ
       if (!liveIso) { await setNext(s.id, null); continue; }
       const snap = (await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&select=content&limit=1`)).json?.[0];
       const blocks = windowedBlocks(snap?.content?.settings, snap?.content?.locations);   // builder item 475: and each special date's end
-      if (!blocksNeedRewindow(blocks, liveIso, nowIso)) { await setNext(s.id, nextWindowBoundary(blocks, nowIso)); continue; }
+      const tz = siteZone(snap?.content?.locations);   // builder item 851: a section's days, and an event's, are the business's own
+      if (!blocksNeedRewindow(blocks, liveIso, nowIso, tz)) { await setNext(s.id, nextWindowBoundary(blocks, nowIso, tz)); continue; }
       // idempotent: don't stack a rewindow while a publish is in flight or one is
       // already queued for this site (that publish will carry the flip anyway).
       const inflight = (await svc(`presence_publishes?site_id=eq.${s.id}&status=in.(queued,deploying)&select=id&limit=1`)).json;

@@ -28,13 +28,23 @@ export const phoneKey = (phone: string): string => { const d = String(phone || '
  *  Found again by all the phone's digits and their name; another name on the same number is another person, so a
  *  household's shared phone never joins two people. Best-effort: the id, or null when nothing could be read or made. */
 export async function ensurePhoneContact(siteId: string, phone: string, name: string): Promise<string | null> {
+  const found = await findPhoneContact(siteId, phone, name);
+  return found === 'none' ? await addPhoneContact(siteId, phone, name) : found;
+}
+/** The looking half (builder item 765: a booking looks while it reads the rest): the id, 'none' when nobody
+ *  matches, or null when it couldn't be read or the number is too short to go by, and then nobody is made. */
+export async function findPhoneContact(siteId: string, phone: string, name: string): Promise<string | 'none' | null> {
   const digits = phoneKey(phone);
   if (digits.length < 7) return null;
   const nm = String(name || '').trim();
   const r = await svc(`presence_contacts?site_id=eq.${siteId}&phone=ilike.*${digits.slice(-4)}*&deleted_at=is.null&select=id,name,phone&limit=50`).catch(() => null);
   if (!r || !r.ok) return null;
   const same = (Array.isArray(r.json) ? r.json : []).find((c: any) => phoneKey(String(c.phone || '')) === digits && String(c.name || '').trim().toLowerCase() === nm.toLowerCase());
-  if (same) return String(same.id);
+  return same ? String(same.id) : 'none';
+}
+/** The making half, once findPhoneContact said 'none'. */
+export async function addPhoneContact(siteId: string, phone: string, name: string): Promise<string | null> {
+  const nm = String(name || '').trim();
   const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, name: nm, email: '', phone: String(phone).trim() }) }).catch(() => null);
   return ins && ins.ok && Array.isArray(ins.json) && ins.json[0] ? String(ins.json[0].id) : null;
 }
