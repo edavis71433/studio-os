@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp, settled, OWNER_SESSION, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { installApp, OWNER_SESSION, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 
 // Builder item 677, finding F301 (Dec 22 2026): one failed read while a page started left somebody who was
 // signed in with no menu and a "Sign in" link, and nothing asked again: the page had to be opened afresh, or
@@ -35,6 +35,13 @@ async function openWith(page: Page, how: ((r: Route) => unknown) | null, times =
 const frame = (page: Page) => page.locator('#dds-shell');
 /** the menu, wherever this device has it: the side or top bar, or the bar at the foot of a phone */
 const menu = (page: Page) => page.locator('#dds-shell .dds-nav a[href="/inbox.html"], #dds-shell .dds-nav [data-href="/inbox.html"], #dds-mbar [data-mbar="inbox"]').locator('visible=true').first();
+/** Notes each time the frame sets its next try (askMenu, shell.js). After page.clock.install(), whose own timer runs all the
+ *  time, so settled() never sees such a page quiet. */
+const noteTries = (page: Page) => page.addInitScript(() => {
+  const w = window as unknown as { __tries: number }, later = window.setTimeout; w.__tries = 0;
+  window.setTimeout = ((fn: TimerHandler, ms?: number, ...a: unknown[]) => { if (typeof fn === 'function' && fn.name === 'askMenu') w.__tries++; return later(fn, ms, ...a); }) as typeof window.setTimeout;
+});
+const nextIsDue = (page: Page, tries: number) => expect.poll(() => page.evaluate(() => (window as unknown as { __tries: number }).__tries)).toBe(tries);
 const saidSignIn = (page: Page) => page.evaluate(() => (window as unknown as { __saidSignIn?: boolean }).__saidSignIn === true);
 const SORRY = 'Couldn’t load the menu.';
 
@@ -95,16 +102,17 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
   test('it goes on asking by itself, less and less often, and at once when the connection is back', async ({ page }) => {
     const read = await openWith(page, gone);
     await page.clock.install();
+    await noteTries(page);
     await page.goto('/todos.html');
     await expect(page.locator('#addTitle')).toBeVisible();
     for (const [ms, asked] of [[1_100, 2], [3_100, 3], [10_100, 4], [30_100, 5], [60_100, 6]] as const) {
       await expect.poll(() => read.asked).toBe(asked - 1);
-      await settled(page);   // the page has heard that one fail, so the next is due
+      await nextIsDue(page, asked - 1);   // the page has heard that one fail and set its next try
       await page.clock.runFor(ms);
       await expect.poll(() => read.asked).toBe(asked);
     }
     await expect(frame(page).getByRole('status')).toContainText(SORRY);
-    await settled(page);
+    await nextIsDue(page, 6);
     read.how = null;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(menu(page)).toBeVisible();
@@ -114,11 +122,12 @@ test.describe('Builder 677 (F301): the menu comes back by itself after a failed 
   test('the connection coming back while a try is still on its way is not missed', async ({ page }) => {
     const read = await openWith(page, gone);
     await page.clock.install();
+    await noteTries(page);
     await page.goto('/todos.html');
     await expect(page.locator('#addTitle')).toBeVisible();
     for (const [ms, asked] of [[1_100, 2], [3_100, 3], [10_100, 4]] as const) {
       await expect.poll(() => read.asked).toBe(asked - 1);
-      await settled(page);   // the page has heard that one fail, so the next is due
+      await nextIsDue(page, asked - 1);   // the page has heard that one fail and set its next try
       await page.clock.runFor(ms);
       await expect.poll(() => read.asked).toBe(asked);
     }

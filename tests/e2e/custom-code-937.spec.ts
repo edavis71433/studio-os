@@ -99,10 +99,10 @@ test.describe('the editor: a pick keeps the site’s own code (builder item 937)
 // Builder item 979: a header set back to the one the live site has leaves nothing to publish, and the message still said
 // "publish to apply". The server compares the draft with the live version after each save (tests/presence/nothing_to_publish_979_test.mjs).
 test('a header put back as the live site has it says so, in place of “publish to apply” (builder item 979)', async ({ page }) => {
-  let asLive = false;
+  let now: 'as it opens' | 'one waits' | 'as live' = 'as it opens';   // nothing waits when the editor opens
   await mountCanvas(page, { beforeGoto: async (p) => {
     await lookServer(p);
-    await p.route('**/functions/v1/presence/changes**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...(API['/changes'] as { data: object }).data, ...(asLive ? { as_live: true } : { count: 1, changes: [{ section: 'site', sentence: 'Your menu changes.' }] }) } }) }));
+    await p.route('**/functions/v1/presence/changes**', (route: Route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...(API['/changes'] as { data: object }).data, ...(now === 'as live' ? { as_live: true } : now === 'as it opens' ? {} : { count: 1, changes: [{ section: 'site', sentence: 'Your menu changes.' }] }) } }) }));
   } });
   await page.locator('#btnSettingsOpen').click();
   await page.locator('#stylesSeg [data-stab="looks"]').click();
@@ -110,11 +110,12 @@ test('a header put back as the live site has it says so, in place of “publish 
   await page.evaluate(() => { const wait = window.setTimeout; window.setTimeout = ((f: () => void, ms?: number) => wait(f, ms === 3200 ? 20_000 : ms)) as typeof window.setTimeout; });
   const row = page.locator('#designCard [data-stab="looks"]').filter({ hasText: /^Header/ });   // "Text size" has a Standard too
   const header = (name: string) => row.getByRole('button', { name, exact: true }), said = (words: string) => page.locator('.dds-toast').filter({ hasText: words });
+  now = 'one waits';
   await header('Centered').click();
   await expect(said('Header: Centered — publish to apply')).toBeVisible();
   await settled(page);   // read by now
   await expect(said('Header: Centered — publish to apply')).toBeVisible();   // it waits: the words stay
-  asLive = true;
+  now = 'as live';
   await header('Standard').click();
   await expect(said('Header: Standard. Your live site already matches.')).toBeVisible();
   await expect(said('Header: Standard — publish to apply')).toHaveCount(0);
