@@ -29,6 +29,7 @@ import { statementPdf, type StatementLine } from '../lib/doc_pdf.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../lib/email_brand.ts';
 import { sendEmail } from '../commerce/account.ts';
 import { studioParty, billToForDeal } from '../lib/doc_context.ts';
+import { clientWorkName } from '../lib/client_words.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -89,8 +90,8 @@ export function statementRows(x: StatementIn, p: { from: string; to: string }, t
   return { opening, lines, closing: bal, owed_now: owedNow, on_its_way: onItsWay };
 }
 
-async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices: any[]; charges: Array<{ amount_cents: number; paid_at: string }>; returned: ReturnType<typeof returnedPayments>; deals: string[]; title: string } | null> {
-  const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,title,contact_id,converted_client_id&limit=1`))[0];
+async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices: any[]; charges: Array<{ amount_cents: number; paid_at: string }>; returned: ReturnType<typeof returnedPayments>; deals: string[] } | null> {
+  const deal = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,contact_id,converted_client_id&limit=1`))[0];
   if (!deal) return null;
   // every deal of the same customer counts (sales item 388: the one rule, lib/customer_invoices.ts), or, for someone who
   // isn't a customer yet, every deal of theirs that isn't somebody else's. A read that fails is said, never a shorter statement
@@ -108,7 +109,7 @@ async function readStatement(site: SiteRow, dealId: string): Promise<{ invoices:
   const invoices = rows(ir).map((i: any) => ('link_gen' in i ? { ...i, not_sent: invoiceNotSent(i) } : i));
   const ev = await svc(`presence_deal_events?site_id=eq.${site.id}&${inQ}&kind=eq.invoice_paid&detail->>retainer=eq.true&select=kind,detail,created_at&order=created_at.asc&limit=1000`).catch(() => ({ ok: false, json: null }));
   const ret = await svc(`presence_money_returns?site_id=eq.${site.id}&${inQ}&counted_cents=gt.0&select=${RETURNED_SELECT}&order=counted_at.asc&limit=500`).catch(() => ({ ok: false, json: null }));
-  return { invoices, charges: ev.ok ? retainerPayments(rows(ev)) : [], returned: ret.ok ? returnedPayments(rows(ret)) : [], deals: dealIds, title: String(deal.title || '') };
+  return { invoices, charges: ev.ok ? retainerPayments(rows(ev)) : [], returned: ret.ok ? returnedPayments(rows(ret)) : [], deals: dealIds };
 }
 
 async function buildStatement(req: Request, site: SiteRow, dealId: string, fromRaw: unknown, toRaw: unknown): Promise<{ pdf: Uint8Array<ArrayBuffer>; name: string; who: string; email: string; p: { from: string; to: string }; sum: ReturnType<typeof statementRows> } | { error: string; message: string; status: number }> {
@@ -121,7 +122,8 @@ async function buildStatement(req: Request, site: SiteRow, dealId: string, fromR
   const [studio, billTo, brand] = await Promise.all([studioParty(site.id), billToForDeal(site.id, dealId), loadEmailBrand(site.id).catch(() => null)]);
   const tzo = Math.max(-840, Math.min(840, Math.trunc(Number(new URL(req.url).searchParams.get('tzo')) || 0)));
   const sum = statementRows({ invoices: x.invoices, charges: x.charges, returned: x.returned }, p, tzo);
-  const who = String(billTo?.company || billTo?.name || x.title || 'Customer');
+  // sales item 446: with no name on the deal, their address, else their own name for the work; never the deal's title
+  const who = String(billTo?.company || billTo?.name || billTo?.email || await clientWorkName(site.id, dealId) || 'Customer');
   const pdf = statementPdf({ from: p.from, to: p.to, opening: money(sum.opening), closing: money(sum.closing), lines: sum.lines, who, studio: { ...studio.party, name: brand?.name && brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : studio.party.name || 'Studio OS' }, billTo, issued: dayLabel(today, studio.tz) }, brand);
   return { pdf, name: `Statement-${p.from}-to-${p.to}.pdf`, who, email: String(billTo?.email || ''), p, sum };
 }

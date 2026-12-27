@@ -373,7 +373,7 @@ export function documentPdf(kind: DocKind, data: any, brand?: Partial<DocBrand> 
 /** The file name a document downloads as: "Invoice-0013.pdf", "Receipt-0013.pdf",
  *  "Proposal-Website-refresh.pdf". Pure. */
 export function pdfFileName(kind: DocKind, data: any): string {
-  const slug = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  const slug = (s: unknown) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '');
   if (kind === 'charge') return `Receipt-${slug(data?.title) || 'retainer'}.pdf`;   // sales item 163
   if (kind === 'invoice') {
     const label = invoiceDocLabel(data).replace(/ /g, '-');

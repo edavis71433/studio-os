@@ -1291,6 +1291,7 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
     if (q.json.length < RETAINER_DEALS_PAGE) break;
   }
   let noted = 0;
+  const { clientWorkName } = await import('../lib/client_words.ts');
   for (const d of due) {
     if (noted >= limit) break;
     const siteQ = await svc(`presence_sites?id=eq.${d.site_id}&select=client_id&limit=1`);
@@ -1309,7 +1310,8 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
     const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(end));
     const first = String(contact?.name || '').trim().split(/\s+/)[0] || '';
     const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-    const sent = await sendEmail(email, `Your yearly retainer renews on ${day}`, `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>A quick note a week ahead: your yearly retainer with ${esc(studio)}${d.title ? ` for ${esc(String(d.title))}` : ''} renews on <strong>${esc(day)}</strong>, and <strong>${amount}</strong> will be charged to your card then.</p><p>Nothing to do if that is right. To stop it, cancel the retainer from your portal before that day, or reply to this email.</p>`, brand, { critical: true, asBusiness: true, siteId: d.site_id }).catch(() => false);
+    const work = await clientWorkName(d.site_id, d.id);   // sales item 446: their own name for the work, or none; never the deal's title
+    const sent = await sendEmail(email, `Your yearly retainer renews on ${day}`, `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>A quick note a week ahead: your yearly retainer with ${esc(studio)}${work ? ` for ${esc(work)}` : ''} renews on <strong>${esc(day)}</strong>, and <strong>${amount}</strong> will be charged to your card then.</p><p>Nothing to do if that is right. To stop it, cancel the retainer from your portal before that day, or reply to this email.</p>`, brand, { critical: true, asBusiness: true, siteId: d.site_id }).catch(() => false);
     if (sent) noted++;
     else await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.deal_followup&period=eq.${encodeURIComponent(retainerRenewalPeriod(d.id, end))}`, { method: 'DELETE' }).catch(() => {});   // the claim comes off; tried again next tick
   }

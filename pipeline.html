@@ -3754,7 +3754,7 @@ async function openDeal(id,opts){
     const formAgain=()=>{const h=$('invForm');if(h)h.querySelectorAll('button').forEach(b=>{b.disabled=false;});};
     const invBody=(v)=>{const body={purpose:'service'},s=invShown();if(s.all)body.expect_cents=s.all;if(v.amount!==null)body.amount_cents=v.amount;
       // builder item 839: the tick adds tax at the rate in Settings; the server does the sum
-      const t=$('inv-tax');if(t&&t.checked){if(!body.amount_cents){toast('Type the amount to add tax to it.',true);throw {quiet:true};}body.tax_pct=Number(data.tax_rate);body.lines=[{label:d.title||'Invoice',qty:1,amount_cents:body.amount_cents,taxed:true}];}
+      const t=$('inv-tax');if(t&&t.checked){if(!body.amount_cents){toast('Type the amount to add tax to it.',true);throw {quiet:true};}body.tax_pct=Number(data.tax_rate);body.lines=[{label:'Invoice',qty:1,amount_cents:body.amount_cents,taxed:true}];}
       return body;};
     const invTax=()=>{const amt=$('mf-amount');if(!amt)return;if(data.tax_unread)amt.insertAdjacentHTML('afterend','<p class="mut" id="inv-tax-no" style="margin:6px 0 0">'+ddsTax.UNREAD+'</p>');if(!(data.tax_rate>0))return;amt.insertAdjacentHTML('afterend',`<label class="mut" style="display:flex;gap:8px;align-items:center;min-height:44px"><input type="checkbox" id="inv-tax" style="width:auto;margin:0"><span id="inv-tax-say"></span></label>`);
       const say=()=>{const c=amtNow(amt),x=ddsTax.on([{amount_cents:c,taxed:true}],data.tax_rate);$('inv-tax-say').textContent=`Add tax (${data.tax_rate}%)`+(x?`: ${money(x)}, ${money(c+x)} in all`:'');};amt.addEventListener('input',say);say();};
