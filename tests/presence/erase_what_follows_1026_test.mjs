@@ -197,6 +197,18 @@ const twice = (over = {}) => world({
     if ((await look({ phone: number })).name !== 'Ann Bell') abroad.push(`${number} in ${box}`);
   }
   eq('C16: and the end of a number from abroad is none either', abroad, []);
+  const both = [];
+  for (const box of ['818-555-0142 (cell) 747-555-0133 (home)', '818-555-0142, line 2 747-555-0133', '818 / 555-0142\n747 / 555-0133']) for (const number of ['818-555-0142', '747-555-0133']) {
+    db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', box)] }));
+    if ((await look({ phone: number })).name !== 'Ann Bell') both.push(`${number} in ${JSON.stringify(box)}`);
+  }
+  eq('C17: two numbers in one box, whatever stands between them', both, []);
+  const front = [];
+  for (const typed of ['1818 / 555-0142', '+1818 / 555-0142', '#12 818 \u2022 555-0142', '2026 818: 555-0142']) {
+    db.reset(world({ presence_form_submissions: [message(M(1), 'Dee Bell', '555-0142')] }));
+    if (!(await look({ phone: typed })).nothing) front.push(typed);
+  }
+  eq('C18: digits in front of the area code don\'t cut it off', front, []);
 }
 
 // ═══ D. on somebody else's record, with an address of hers ═══

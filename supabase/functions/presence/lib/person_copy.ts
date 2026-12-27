@@ -32,7 +32,7 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '
 // A US number, whatever stands between its parts (818 • 555-0142, 818 / 555-0142, (818): 555-0142): its last seven digits
 // alone are other people's too, and an erase can't be undone. An extension is no area code (x212, 555-0199), and neither is
 // the end of a longer number (+61 412 345 678, 555-0199).
-const US_NUMBER = /(?<![\d+]|(?<![a-z])(?:ext(?:n|ension)?|x)\.?\s?)\(?([2-9]\d\d)\)?[\s\u00b7\u2022:\/,;|#.\u2010-\u2015-]*([2-9]\d\d)[\s\u00b7\u2022:\/.\u2010-\u2015-]*(\d{4})(?!\d)/gi;
+const US_NUMBER = /(?<![\d+]|(?<![a-z])(?:ext(?:n|ension)?|x)\.?\s?)(?:\+?1|\+)?\(?([2-9]\d\d)\)?[\s\u00b7\u2022:\/,;|#.\u2010-\u2015-]*([2-9]\d\d)[\s\u00b7\u2022:\/.\u2010-\u2015-]*(\d{4})(?!\d)/gi;
 /** The numbers in a phone box, as a person is matched by them: each by its last ten digits, so a leading 1 or +1 drops.
  *  Builder item 1026: every digit typed was counted, an extension's too, so "Nothing is kept" was said of a record with
  *  (818) 555-0142 ext. 5. Now it is what a Call link would dial (lib/phone_bar.ts: an extension, "(cell)" and other words
@@ -42,15 +42,19 @@ const US_NUMBER = /(?<![\d+]|(?<![a-z])(?:ext(?:n|ension)?|x)\.?\s?)\(?([2-9]\d\
  *  the last ten of every digit typed. Pure. */
 export const phoneTails = (p: unknown): string[] => {
   const box = String(p ?? '').slice(0, 200), typed = box.replace(/\D/g, ''), us: string[] = [];
+  let end = 0;
   const whole = box.replace(US_NUMBER, (m, a, b, c, at) => {
-    if (/[\u00b7\u2022:\/,;|#\n]/.test(m) && /\d\d[\s.\u00b7\u2022-]$/.test(box.slice(0, at))) return m;
+    // the three digits end a number from abroad when the digits in front, since the last US number, make one with them (9 to 13)
+    const before = (box.slice(end, at).match(/\d[\d\s().\u00b7\u2022-]*$/)?.[0] || '').replace(/\D/g, '').length + 3;
+    if (/[\u00b7\u2022:\/,;|#\n]/.test(m) && before > 8 && before < 14) return m;
+    end = at + m.length;
     us.push(a + b + c); return `${a}-${b}-${c}`;
   });
   const each = ownDots(whole).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:\u00b7\u2022\n]/i).flatMap((one) => {
     const dial = dialNumber(one).replace(/\D/g, ''), all = /[a-z]/i.test(one) ? '' : one.replace(/\D/g, '');
     return (all.length > 11 && all.length < 16 ? [all, dial] : [dial, all]).filter((d) => d.length >= 7).map((d) => d.slice(-10));
   });
-  return [...new Set(each.length ? each : us.length || typed.length < 7 ? us : [typed.slice(-10)])];
+  return [...new Set(each.length || us.length || typed.length < 7 ? [...each, ...us] : [typed.slice(-10)])];   // 818-555-0142 cell 747-555-0133: both
 };
 /** The first of them; '' for none. Pure. */
 export const phoneTail = (p: unknown): string => phoneTails(p)[0] || '';
