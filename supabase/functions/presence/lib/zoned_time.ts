@@ -52,6 +52,19 @@ export function utcToWall(ms: number, tz: string): number {
   return ms + tzOffsetMin(tz, ms) * 60000;
 }
 
+// Builder item 978: a business open through the night takes bookings on the two nights the clocks change.
+/** False for a time the clock never shows: 2:30 AM on the March night it goes from 2 to 3. */
+export function isWallTime(wallMs: number, tz: string): boolean {
+  return utcToWall(wallToUtc(wallMs, tz), tz) === wallMs;
+}
+/** The wall clock when something that starts at `wallMs` and lasts `ms` is over: an hour more than adding them when the
+ *  clocks skip one meanwhile (an hour from 1:30 AM that night ends at 3:30). In November, when an hour comes twice, just
+ *  the two added, so no time inside it looks free. */
+export function wallEnd(wallMs: number, ms: number, tz: string): number {
+  const last = utcToWall(wallToUtc(wallMs, tz) + ms - 60000, tz);   // its last minute: ending at 2:00 sharp is still 2:00
+  return Math.max(wallMs + ms, last + 60000);
+}
+
 const p2 = (n: number) => String(n).padStart(2, '0');
 /** "YYYY-MM-DDTHH:MM" for a wall time (the seconds dropped). */
 export function wallString(wallMs: number): string {

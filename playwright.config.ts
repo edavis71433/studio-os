@@ -22,7 +22,7 @@ const VISITOR_SPECS = [
   'blocks-57', 'copyright-year-838', 'google-wall-545', 'header-fold-470', 'join-list', 'looks-473', 'message-bubble',
   'photo-once-nov-30', 'popup', 'published-sites-nov-22', 'published-sites-nov-29', 'site-features-554',
   'site-top-619-623', 'sites-fixes-dec-13', 'website-slips-828',
-  'booking-471', 'booking-deposits-312', 'booking-manage', 'booking-off-830',
+  'booking-471', 'booking-clock-977', 'booking-closed-1092', 'booking-deposits-312', 'booking-manage', 'booking-off-830',
   'form-check', 'form-files', 'forms-474', 'site-send',
 ];
 

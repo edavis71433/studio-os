@@ -99,6 +99,7 @@ const open = (waits = {}) => {
   const up = [], page = { waits: { count: 0, as_live: true, draft_hash: 'v2', ...waits }, gate: null };
   const S = { draftHash: 'v2', changes: null };
   const ctx = {
+    HB_BOOK: null, readHoursBooking: () => {},   // builder item 978: with booking on, the hours note is read again as well
     S, window: { ddsToast: (words, kind) => { const t = { words, kind, isConnected: true, remove() { t.isConnected = false; up.splice(up.indexOf(t), 1); } }; up.push(t); return t; } }, tabHeard: () => {},
     api: async () => { const answer = structuredClone(page.waits); await page.gate; if (page.refuse) throw new Error('No.'); return { data: answer }; }, $: () => ({ classList: { contains: () => false } }),
     ...Object.fromEntries(['renderPosts', 'renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),

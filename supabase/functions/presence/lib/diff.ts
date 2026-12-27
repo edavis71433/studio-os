@@ -10,6 +10,7 @@ import { siteVocab, tradeWords } from './industry_vocab.ts';
 import { hoursWords } from './phone_bar.ts';
 import { sectionChanges, sectionSentences, type OffSection } from './section_changes.ts';   // builder item 857
 import { companionKind } from './page_access.ts';
+import { zoneWords } from './booking_words.ts';
 
 export interface Change {
   section: 'business' | 'offerings' | 'faqs' | 'testimonials' | 'updates' | 'media' | 'site';
@@ -179,6 +180,8 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
       const prev = lByDay.get(dd.day);
       if (!jeq(dd, prev)) out.push({ section: 'business', sentence: `${DAY[dd.day] || dd.day} hours change from “${dayText(prev)}” to “${dayText(dd)}”.` });
     }
+    const clock = (x: LocationContent) => zoneWords(x.timezone || 'America/Los_Angeles');   // builder item 998
+    if (clock(dl) !== clock(ll)) out.push({ section: 'business', sentence: `Your site goes by ${clock(dl)}.` });
     if (!jeq(dl.holiday_exceptions || [], ll.holiday_exceptions || [])) out.push({ section: 'business', sentence: 'Your special dates are updated.' });
     if (!!dl.temporarily_closed !== !!ll.temporarily_closed) {
       out.push({ section: 'business', sentence: dl.temporarily_closed ? 'Your site will show a temporarily-closed notice.' : 'The temporarily-closed notice comes down.' });

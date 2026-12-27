@@ -10,7 +10,7 @@
 <title>Your booking</title>
 <style>
   :root{--bg:#faf8f5;--ink:#1b1525;--soft:#6b6478;--line:#e4dfec;--card:#fff;--plum:#5b3fa0;--btn-ink:#fff;--warn:#a3423a}
-  @media (prefers-color-scheme:dark){:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc;--line:#2e2740;--card:#1f1a2b;--plum:#b79ceb;--btn-ink:#171320;--warn:#f0a39b}}
+  @media (prefers-color-scheme:dark){input{color-scheme:dark}:root{--bg:#171320;--ink:#efeaf7;--soft:#a79ebc;--line:#2e2740;--card:#1f1a2b;--plum:#b79ceb;--btn-ink:#171320;--warn:#f0a39b}}
   *{box-sizing:border-box;margin:0}
   body{background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased}
   .center{max-width:520px;margin:10vh auto;padding:0 20px 40px;text-align:center}
@@ -28,6 +28,7 @@
   .msg p{color:var(--soft);font-size:15px;overflow-wrap:anywhere}
   .note{margin:0 0 14px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-weight:600}
   .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+  .row+.note{margin-top:18px}
   button{margin-top:18px;min-height:44px;padding:10px 20px;border:0;border-radius:999px;background:var(--plum);color:var(--btn-ink);font:inherit;font-weight:600;cursor:pointer}
   button.second{background:var(--card);color:var(--ink);border:1px solid var(--line)}
   button.quiet{background:none;color:var(--ink);text-decoration:underline;font-weight:500}
@@ -35,7 +36,7 @@
   label{display:block;margin-top:18px;font-weight:600;font-size:15px}
   input[type=date]{margin-top:6px;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit}
   .slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:14px}
-  .slots button{margin:0;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:500}
+  .slots button{margin:0;padding:10px 6px;white-space:nowrap;background:var(--card);color:var(--ink);border:1px solid var(--line);font-weight:500}
   .err{color:var(--warn);font-size:14px;margin-top:10px;min-height:1.4em}
   .cal a{white-space:nowrap}
   a{color:inherit}
@@ -157,7 +158,9 @@
       var row=line('div','row','');
       if(B.can_move) row.appendChild(btn('Pick another time','',pick));
       row.appendChild(btn('Cancel booking','second',askCancel));
-      if(!B.can_move) reach(line('p','muted','Online booking is off just now, so the time can’t be changed here.'),'To change it,');
+      // builder item 1092: a business closed for now says so in its own words, the ones its site shows
+      if(B.closed) line('p','note',B.closed);
+      if(!B.can_move) reach(line('p','muted',(B.closed?'The':'Online booking is off just now, so the')+' time can’t be changed here'+(B.closed?' just now':'')+'.'),'To change it,');
     } else if(B.state==='too_late'){
       reach(line('p','muted','It’s too close to the time to change this booking online.'),'To change or cancel,');
     } else {
@@ -207,7 +210,8 @@
       list.innerHTML='';
       var sl=(o.r.ok&&o.j&&o.j.data&&o.j.data.slots)||null;
       if(!sl){ err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; return; }
-      if(!sl.length){ list.appendChild(node('p','muted','No open times that day — try another.')); return; }
+      if(!sl.length){ list.appendChild(node('p','muted',o.j.data.closed||'No open times that day — try another.')); return; }
+      if(B.times_zone) list.appendChild(node('p','muted','Times are '+B.times_zone+'.'));   // builder item 977
       var grid=node('div','slots');
       sl.forEach(function(s){ grid.appendChild(btn(hm(s),'',function(){ askMove(s); })); });
       list.appendChild(grid);
@@ -215,7 +219,7 @@
   }
   function askMove(slot){
     head('Move your booking?');
-    line('p','muted','From '+B.when+' to '+human(slot)+'.');
+    line('p','muted','From '+B.when+' to '+human(slot)+(B.times_zone?' '+B.times_zone:'')+'.');
     var err=node('p','err','');
     var row=line('div','row','');
     var yes=btn('Move my booking','',function(){

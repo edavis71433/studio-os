@@ -31,6 +31,7 @@ import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoi
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
 import { formatMoney } from '../lib/doc_placeholders.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
+import { closedForBookings } from '../lib/booking_links.ts';   // builder item 1092
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
 import { readVisitStats } from '../lib/visit_stats.ts';
@@ -231,14 +232,17 @@ export async function handleClientBook(req: Request, site: SiteRow, _principal: 
 
 /** Builder item 450: does this studio take bookings online right now: switched on, with a service
  *  to book? What its public types answer (/book/:site/types) would say, read the same way. Null
- *  when it can't be told. */
+ *  when it can't be told. Builder item 1092: a studio that is closed for now takes none, unless it said to go on. */
 export async function studioTakesBookings(agencySiteId: string): Promise<boolean | null> {
-  const [s, t] = await Promise.all([
+  const [s, t, closed] = await Promise.all([
     svc(`presence_booking_settings?site_id=eq.${agencySiteId}&select=enabled&limit=1`).catch(() => null),
     svc(`presence_appointment_types?site_id=eq.${agencySiteId}&deleted_at=is.null&active=is.true&select=id,name,duration_min,price_cents,description,sort_order&limit=60`).catch(() => null),
+    closedForBookings(agencySiteId).catch(() => null),
   ]);
   if (!s || !t || !s.ok || !t.ok) return null;
   if (!rows(s)[0]?.enabled) return false;
+  if (closed === null) return null;
+  if (closed) return false;
   return rows(t).some((x) => normalizeAppointmentType(x).ok);
 }
 

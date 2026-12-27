@@ -348,7 +348,7 @@ export async function handleRestoreToDraft(req: Request, site: SiteRow, principa
   return json({
     data: {
       ok: true,
-      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + (safetyId ? '' : detailsSentence(res.applied?.details)) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
+      message: (safetyId ? 'Your draft is back as it was before the restore.' : `The version from ${when} is now in your draft. Look it over, then publish when you’re happy.`) + (safetyId ? '' : detailsSentence(res.applied?.details, res.applied?.zone)) + leftOffSentence(res.applied?.dropped_media ?? 0, safetyId ? 'that copy' : 'that version'),
       ...setAsideAnswer(res.safety_snapshot_id, kept),
       applied: res.applied,
     },

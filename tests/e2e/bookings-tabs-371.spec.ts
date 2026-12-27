@@ -51,7 +51,7 @@ test('371: Bookings has switches and Business details’ hour rows; Closed turns
     expect(await sw.evaluate(look)).toBe(like);
   }
   await view.getByRole('radio', { name: 'Different hours for bookings' }).check();
-  const mon = view.locator('.bk-days [data-day="1"]');
+  const mon = view.locator('.bk-days [data-day="mon"]');
   await expect(mon.getByLabel('Monday closed')).not.toBeChecked();
   await expect(mon.getByLabel('Monday opens')).toBeEnabled();
   await mon.getByLabel('Monday closed').check();

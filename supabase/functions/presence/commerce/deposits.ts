@@ -30,7 +30,7 @@ import { tableMissing } from '../lib/table_missing.ts';
 import { appBase } from '../../_shared/app_url.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { manageToken } from '../lib/booking_links.ts';
-import { priceText, HOLD_MINUTES } from '../lib/booking.ts';
+import { priceText, HOLD_MINUTES } from '../lib/booking_words.ts';
 import {
   stripeConfigured, connectedIdOk, createConnectedAccount, createOnboardingLink, retrieveConnectedAccount,
   createDepositSession, retrieveDepositSession, expireDepositSession, refundDeposit as stripeRefund, retrieveConnectedCharge, StripeError,

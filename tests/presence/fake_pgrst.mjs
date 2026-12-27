@@ -46,6 +46,10 @@
 // an insert, or a change, that leaves two rows passing `where` with clash(a, b) true answers 400 23P01,
 // as PostgREST answers an exclusion violation. `maxRows` gives no read more rows than that, whatever
 // its limit asks, as the project's max-rows setting (1,000) does: a read that asks for more is cut.
+// `parts: true` (builder item 978) answers a read that asks for parts of a JSON column (posts:content->posts) or for a joined
+// row by the name of its rule (copy:presence_snapshots!presence_publishes_snapshot_id_fkey(…)) as PostgREST does: each under
+// its own name, null when there is none, a wrong column or rule refused, and failing when the joined table can't be read.
+// Without it such a read gives whole rows, which some older suites go by.
 // `siteChanges: true` (builder item 701) keeps a site's last_change_at from the lines written to its history, as the
 // trigger in migration 0229 does. Home, Sites, the bell and the coach take that date, set against the last publish, for
 // changes that wait, so a suite that asks them needs it. A line that brings no created_at is dated by the suite's clock.
@@ -242,6 +246,22 @@ export function installFakePostgrest(opts = {}) {
   };
   const EXCLUDED = { code: '23P01', details: null, hint: null, message: 'conflicting key value violates exclusion constraint' };
 
+  // builder item 978, opts.parts: what a select= names beyond plain columns, a row's own answer to it, and the tables it joins
+  const JOIN = /^(?:(\w+):)?(\w+)!(\w+)\((.*)\)$/s, PATH = /^(?:(\w+):)?(\w+)((?:->>?\w+)*)$/;
+  const joinsIn = (select) => splitTop(select).map((p) => JOIN.exec(p.trim())).filter(Boolean).map(([, as, table, rule, inner]) => ({ as: as || table, table, rule, inner }));
+  const joinedBy = (table, j) => Object.keys(TABLES[table] || {}).find((c) => `${table}_${c}_fkey` === j.rule);   // the rule's name, as Postgres gives it: <table>_<column>_fkey
+  const badJoin = (table, select) => joinsIn(select).map((j) => !TABLES[j.table] || !joinedBy(table, j)
+    ? { code: 'PGRST200', details: null, hint: null, message: `Could not find a relationship between '${table}' and '${j.table}' in the schema cache` }
+    : unknownColumn(j.table, [['select', j.inner]], null, 'GET') || badJoin(j.table, j.inner)).find(Boolean) || null;
+  const partsOf = (table, select, row) => Object.fromEntries(splitTop(select).flatMap((raw) => {
+    const p = raw.trim(), j = joinsIn(p)[0];
+    if (p === '*') return Object.entries(row);
+    if (j) { const hit = (db.tables[j.table] || []).find((x) => String(x.id) === String(row[joinedBy(table, j)])); return [[j.as, hit ? partsOf(j.table, j.inner, hit) : null]]; }
+    const [, as, col, path] = PATH.exec(p) || [null, null, p, ''], steps = [...path.matchAll(/->(>?)(\w+)/g)];
+    const v = steps.reduce((o, [, , k]) => (o && typeof o === 'object' ? o[k] ?? null : null), row[col] ?? null), text = steps.at(-1)?.[1];
+    return [[as || steps.at(-1)?.[2] || col, text && v !== null ? (typeof v === 'object' ? JSON.stringify(v) : String(v)) : v]];
+  }));
+
   const answer = async (url, init = {}) => {
     const u = new URL(String(url));
     const method = (init.method || 'GET').toUpperCase();
@@ -264,10 +284,12 @@ export function installFakePostgrest(opts = {}) {
     const OPS = /^(not\.)?(eq|neq|is|isdistinct|in|like|ilike|match|imatch|gte|lte|gt|lt|cs|cd|ov|sl|sr|nxl|nxr|adj|fts|plfts|phfts|wfts)\./;
     const unparsable = params.find(([k, v]) => !META.has(k) && !['columns', 'or', 'and', 'not.or', 'not.and'].includes(k) && !OPS.test(v));
     if (unparsable) return reply({ code: 'PGRST100', message: `"failed to parse filter (${unparsable[1]})"` }, 400);
-    const made = unknownColumn(table, params, body, method);
+    const select = u.searchParams.get('select') || '*';
+    if (opts.parts && joinsIn(select).some((j) => db.fail.has(j.table) || db.failMethod.get(j.table) === 'GET')) return reply({ message: 'boom' }, 500);
+    const made = unknownColumn(table, params, body, method) || (opts.parts ? badJoin(table, select) : null);
     if (made) { (db.madeUp ||= []).push(`${method} ${made.message}`); return refuse(loud(made), method, u, made.code === 'PGRST205' ? 404 : 400); }
     if (method !== 'GET' && method !== 'HEAD' && halfEmojiIn(body)) return refuse(loud(HALF_REFUSED), method, u);
-    const asked = (list) => { const cols = columnsOf(u.searchParams.get('select')); return list.map((r) => withOnly(cols, r)); };
+    const asked = (list) => { const cols = columnsOf(select); return list.map((r) => (!cols && opts.parts ? partsOf(table, select, r) : withOnly(cols, r))); };
     if (token !== SERVICE) {
       if (table === 'presence_sites' && method === 'GET') return reply(ownSite[token] ? asked((db.tables.presence_sites || []).filter((s) => s.id === ownSite[token])) : []);
       return reply([]);

@@ -31,7 +31,7 @@ export const ROLE_REFUSED = 'Your role on this site doesn’t include that — a
  *  lets siteDb send it: a write contentWriteNeeds doesn't recognise is never cleared,
  *  so it fails closed there. Reads a clone of the body, so the handler can still read it. */
 export async function memberWriteGate(req: Request, route: string, method: string, member: NonNullable<Principal['member']>, cors: Record<string, string>): Promise<Response | null> {
-  const fields = route === '/settings' ? Object.keys(await req.clone().json().catch(() => null) ?? {}) : [];
+  const fields = route === '/settings' || route === '/location' ? Object.keys(await req.clone().json().catch(() => null) ?? {}) : [];
   const content = contentWriteNeeds(route, method, fields);
   const needs = content ?? memberWriteNeeds(route, method);
   // builder item 220: the seat, not the role alone, says whether a Designer publishes (item 495: or a Developer)

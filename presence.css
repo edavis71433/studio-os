@@ -451,7 +451,7 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
    short), Closed at the end. In a card under 400px wide inside (any phone) its short name
    ("Wed") stands in for the long one, which a screen reader still hears. A phone too narrow
    for all of it moves Closed under the times rather than squeeze them. */
-.biz-card{container-type:inline-size}
+.biz-card,.bk-days{container-type:inline-size}   /* .bk-days: Bookings' own hours, the same rows (builder item 1093) */
 /* a card's save line never changes the height of its heading, or what is under a finger jumps and the tap misses (Dec 21, on a
    phone): "Try again" is 44px tall on a touch screen, and in the two long headings the line wrapped the words. On a narrow card
    those two say it in the gap just under the heading */
@@ -459,17 +459,17 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 @container (max-width:470px){:is(#bizAboutH,#fpH){position:relative}:is(#bizAboutH,#fpH)>.whisper{position:absolute;left:0;bottom:-16px;align-items:flex-end;margin:0;line-height:16px;white-space:nowrap}}
 .hrow .day-short{display:none}
 @container (max-width:470px){
-.biz-card .hrow{flex-wrap:wrap;gap:6px 8px}
-.biz-card .hrow .day{width:6.2em}
-.biz-card .hrow input[type=time]{flex:none}
-.biz-card .hrow label.closedlab{width:auto;margin:0 0 0 auto;padding:0}   /* its tap stays off the closing time beside it */
+:is(.biz-card,.bk-days) .hrow{flex-wrap:wrap;gap:6px 8px}
+:is(.biz-card,.bk-days) .hrow .day{width:6.2em}
+:is(.biz-card,.bk-days) .hrow input[type=time]{flex:none}
+:is(.biz-card,.bk-days) .hrow label.closedlab{width:auto;margin:0 0 0 auto;padding:0}   /* its tap stays off the closing time beside it */
 }
 @container (max-width:400px){
-.biz-card .hrow{gap:6px 4px}
-.biz-card .hrow .day{width:2.3em}
-.biz-card .hrow .day-long{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.biz-card .hrow .day-short{display:inline}
-.biz-card .hrow input[type=time]{padding-left:3px;padding-right:3px}
+:is(.biz-card,.bk-days) .hrow{gap:6px 4px}
+:is(.biz-card,.bk-days) .hrow .day{width:2.3em}
+:is(.biz-card,.bk-days) .hrow .day-long{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:is(.biz-card,.bk-days) .hrow .day-short{display:inline}
+:is(.biz-card,.bk-days) .hrow input[type=time]{padding-left:3px;padding-right:3px}
 }
 /* builder item 529: Footer and privacy: the footer's own line and links, the privacy page's own words or own
    page, and how each will look. A link's row is its words, where it goes and Remove; its address, when it goes
@@ -523,7 +523,6 @@ html:not(.is-studio) #dcModeSeg [data-dcmode="timewarp"]{display:none}
 .sd-span{display:inline-flex;align-items:center;gap:8px}
 .sd-span .to{color:var(--ink-2);font-size:12px}
 .sd-form input[type=date],.sd-form input[type=time]{border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--sheet);font-family:var(--sans);font-size:13px;color:var(--ink);padding:var(--dds-s1,4px) 6px}
-.sd-form input[type=time]:disabled{color:var(--dds-faint)}
 .sd-msg{margin:0 0 var(--dds-s2,8px);font-size:12.5px;color:var(--clay)}
 .sd-msg.sd-info{color:var(--ink)}
 .sd-btns{display:flex;flex-wrap:wrap;gap:8px}
@@ -1906,7 +1905,7 @@ html.plan-watch #svWords{display:none}
 .hrow:last-child{border-bottom:0}
 .hrow .day{width:96px;flex:none;font-size:14px;font-weight:500}
 .hrow input[type=time]{border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--sheet);font-family:var(--sans);font-size:13px;color:var(--ink);padding:var(--dds-s1,4px) 6px;caret-color:var(--plum)}
-.hrow input[type=time]:disabled{color:var(--dds-faint)}
+:is(.hrow,.sd-form) input[type=time]:disabled{color:var(--dds-faint);-webkit-text-fill-color:var(--dds-faint)}   /* the second for Safari on a computer, which darkens a box that is off (item 1095) */
 .hrow .to{color:var(--ink-2);font-size:12px}
 .hrow .closedlab{display:flex;align-items:center;gap:var(--dds-s2,8px);font-size:12.5px;color:var(--ink-2);margin-left:auto;cursor:pointer}
 /* builder item 578: a day's openings under one another, "＋ Add another opening" under them */
@@ -1914,8 +1913,8 @@ html.plan-watch #svWords{display:none}
 .hrow-iv{display:flex;align-items:center;flex-wrap:wrap;gap:var(--dds-s4,16px)}   /* the row's own gaps, so a one-opening day still fits on one line */
 .hrow{align-items:flex-start}   /* the day's name and Closed beside its first opening, not halfway down its list */
 .hrow>.day,.hrow>.closedlab{min-height:30px;display:flex;align-items:center}
-@container (max-width:470px){.biz-card .hrow-iv{gap:6px 8px}}
-@container (max-width:400px){.biz-card .hrow-iv{gap:6px 4px}}
+@container (max-width:470px){:is(.biz-card,.bk-days) .hrow-iv{gap:6px 8px}}
+@container (max-width:400px){:is(.biz-card,.bk-days) .hrow-iv{gap:6px 4px}}
 .hrow-more,.hrow-rm,.sd-add-iv,.sd-rm-iv{background:none;border:0;cursor:pointer;font-family:inherit;font-size:12.5px}
 .hrow-rm,.sd-rm-iv{color:var(--clay)}
 .hrow-more[hidden],.hrow-rm[hidden],.sd-add-iv[hidden],.sd-rm-iv[hidden]{display:none}
@@ -1928,7 +1927,13 @@ html.plan-watch #svWords{display:none}
 /* builder item 472: Set hours, By appointment, Open 24 hours */
 .hours-mode{display:flex;flex-wrap:wrap;gap:8px 18px;margin:4px 0 12px;font-size:13.5px;color:var(--ink-2)}.hours-mode label{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer}
 .closedrow input[type=checkbox]{accent-color:var(--plum)}
+/* builder item 998: the business's time zone, under its week */
+.biz-clock{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;max-width:560px;margin:12px 0;font-size:13.5px}.biz-clock select{font:inherit;min-height:36px;padding:0 10px;border:1px solid var(--hair);border-radius:var(--r)}.biz-clock .hint{flex-basis:100%;margin:0}:is(.biz-clock,#bkClock) .textact{margin-right:12px}
 #f-closednote{margin-top:10px}
+.closedkeep{margin-top:var(--dds-s3,12px)}
+#closedBook{margin:8px 0 0}
+#bkClosed,#bkClock{margin:0 0 12px}
+.bk-days{margin-bottom:14px}
 
 /* ── menu-as-menu ── */
 .menuhead{display:flex;align-items:baseline;gap:var(--dds-s4,16px);margin:var(--dds-s8,40px) 0 var(--dds-s1,4px)}
@@ -2901,14 +2906,14 @@ textarea.stk-in{line-height:1.55;resize:vertical}
   .view input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),.view select{min-height:44px}
   .pg-grab,.pg-gear{width:44px;height:44px}
   .closedrow{display:flex;align-items:center;gap:8px;min-height:44px;padding-left:16px;margin-left:-16px}   /* the switch's label takes the tap all round it */
-  .view .field select{height:44px}   /* a select keeps its fixed height over a min-height */
+  .view :is(.field,.biz-clock,#bookingsWrap) select{height:44px}   /* a select keeps its fixed height over a min-height */
   .tabhelp::after{inset:-13px}   /* the help button's clear ring: a full 44px round its 20px circle and border */
   .biz-card button{min-height:44px}
   #designCard .ins-heros button{min-height:44px}   /* builder item 330: the front-page layouts */
-  .biz-card .hrow .closedlab{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;margin:0 -16px}   /* a day's Closed box: its label takes the tap */
+  :is(.biz-card,.bk-days) .hrow .closedlab{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;margin:0 -16px}   /* a day's Closed box: its label takes the tap */
   .biz-card .sd-times .closedlab{min-height:44px;padding-left:16px;margin-left:-16px}   /* item 432: a special date's Closed all day, its tap all round its box */
   /* the phone line (item 432): "Closed" then its box, the label's tap running past the row's end, never over the closing time */
-  @container (max-width:470px){.biz-card .hrow label.closedlab{flex-direction:row-reverse;padding:0 16px 0 0;margin:0 -16px 0 auto}}
+  @container (max-width:470px){:is(.biz-card,.bk-days) .hrow label.closedlab{flex-direction:row-reverse;padding:0 16px 0 0;margin:0 -16px 0 auto}}
 }
 /* builder item 611 (the phone pass of Nov 30): on a touch screen the Pages card's and the Photos panel's
    buttons are 44-point taps, as the rest of Edit mode is (tests/e2e/tap-targets-611.spec.ts): Done,

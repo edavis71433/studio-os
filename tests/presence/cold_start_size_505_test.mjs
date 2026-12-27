@@ -180,6 +180,9 @@ ok('the emails about a domain load once one is looked at, not with every round',
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 3_100_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+// Dec 26, builder item 978: hours that run past midnight added 5 kB to the booking engine, and the job had 2.5 left. It loaded
+// the whole engine, 36 kB, for a price, a time in words and the reminders' rules; those are in lib/booking_words.ts now: 2.111 MB.
+ok('…and never the booking engine, for a price, a time in words and the reminders\' rules (lib/booking_words.ts)', exists(presence('lib/booking.ts').href) && due(['tick']).has(presence('lib/booking_words.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/booking.ts').href));
 // Dec 27: the repeat invoices need routes/sales.ts, and it loaded the whole import of contacts with it, 62 kB with the rules for
 // broken letters (sales item 420), for the one route that takes a row of a file. It asks for them there now: 3.86 MB, 3.92 before.
 for (const m of ['routes/contacts_more.ts', 'lib/contact_merge.ts', 'lib/broken_letters.ts']) ok(`…nor, for its repeat invoices, the import of contacts (${m})`, exists(presence(m).href) && staticClosure(presence('routes/contacts_more.ts')).has(presence(m).href) && !due(['tick', 'hour', 'day']).has(presence(m).href));

@@ -55,7 +55,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { raiseNotice, clearNotice, clearNoticePrefix, dealFollowupPeriod, dealFollowupPeriodPrefix, leadFollowupPeriod, noticeWeekBucket, dealTaskPeriod, dealTaskPeriodPrefix, nextStepPeriod, nextStepPeriodPrefix, todoMailPeriod, todoMailPeriodPrefix } from '../lib/notice.ts';
 import { summarizePipeline, splitLineItems } from '../lib/sales_lifecycle.ts';
 import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, retainerDealsPath, RETAINER_DEALS_PAGE } from './retainers.ts';
-import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking.ts';
+import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking_words.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
@@ -2641,10 +2641,10 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
   // Sales item 351 (review L03 #6c): every confirmed booking in the window, a page at a time. It read the next 50
   // across every site, so on a busy day the 51st booking got no day-before note; the ones already reminded held
   // their places. `limit` is now how many reminders one run sends (the next run, 15 minutes on, sends the rest).
-  type Appt = { id: string; site_id: string; type_name?: string; slot_start: string; slot_end?: string; slot_start_local?: string; duration_min?: number; status?: string; updated_at?: string; price_cents?: number | null; customer_name?: string; customer_email?: string };
+  type Appt = { id: string; site_id: string; type_name?: string; slot_start: string; slot_end?: string; slot_start_local?: string; duration_min?: number; status?: string; updated_at?: string; price_cents?: number | null; customer_name?: string; customer_email?: string; customer_address?: string; timezone?: string };
   const appts: Appt[] = [];
   for (let page = 0; page < 5; page++) {
-    const q = await svc(`presence_appointments?status=eq.confirmed&slot_start=gt.${encodeURIComponent(nowIso)}&slot_start=lte.${encodeURIComponent(horizon)}&select=id,site_id,type_name,slot_start,slot_end,slot_start_local,duration_min,status,updated_at,price_cents,customer_name,customer_email&order=slot_start.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);
+    const q = await svc(`presence_appointments?status=eq.confirmed&slot_start=gt.${encodeURIComponent(nowIso)}&slot_start=lte.${encodeURIComponent(horizon)}&select=id,site_id,type_name,slot_start,slot_end,slot_start_local,duration_min,status,updated_at,price_cents,customer_name,customer_email,customer_address,timezone&order=slot_start.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);
     if (!q || !q.ok || !Array.isArray(q.json)) { if (page === 0) return { reminded: 0 }; break; }   // pre-0099 → clean no-op
     appts.push(...(q.json as Appt[]));
     if (q.json.length < 200) break;
@@ -2709,8 +2709,8 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
       if (!bits) { bits = bookingBits(a.site_id); bitsCache.set(a.site_id, bits); }
       const mail = await bookingMail(a, now, bits);
       const biz = mail.biz.name || 'the team';
-      const brand = await loadEmailBrand(a.site_id);
-      const when = humanSlot(String(a.slot_start_local || '')) || String(a.slot_start_local || '');
+      const brand = await loadEmailBrand(a.site_id, { live: bits.then((b) => b.live) });   // builder item 1094: the business as its live site has it
+      const when = humanSlot(String(a.slot_start_local || ''), a.timezone) || String(a.slot_start_local || '');   // builder item 977: with whose clock it is
       const price = priceText(a.price_cents);
       const lead = plan.band === 'same_day'
         ? `Just a quick reminder — your appointment with ${esc(biz)} is coming up soon.`

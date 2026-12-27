@@ -338,6 +338,7 @@
     pick.replaceChildren(...BK.types.map((t) => { const o = el("option", null, t.name + " · " + (t.duration_min || 30) + " min"); o.value = t.id; o.selected = t.id === was; return o; }));
     return pick;
   }
+  const clock = () => (BK.settings && BK.settings.clock) || {};   // builder item 998: the business's, as Business details has it
   function addBox() {
     const add = el("button", "bk-add-booking", "＋ Add a booking"); add.type = "button"; add.setAttribute("aria-expanded", "false");
     const holder = el("div");
@@ -358,7 +359,7 @@
       tellRow.append(tell, el("span", null, "Email them a confirmation, when there is an email"));
       const say = el("p", "hint bk-say"); say.setAttribute("role", "status");
       const save = el("button", "bk-btn bk-btn-go", "Add booking"); save.type = "submit";
-      const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time"), when.box);
+      const whenLab = el("div", "bk-lab"); whenLab.append(el("span", null, "Day and time" + (clock().words ? ", " + clock().words : "")), when.box);
       // builder item 828: a health practice's bookings keep no note (item 555), so its form asks for none
       const health = !!(BK.settings && BK.settings.health_practice);
       f.append(lab("Service", type), whenLab, lab("Customer’s name", name), lab("Email (optional)", email), lab("Phone (optional)", phone), ...(health ? [] : [lab("Note (optional)", note)]), tellRow, say, save);
@@ -369,7 +370,7 @@
         if (!name.value.trim()) { say.textContent = "Add the customer’s name."; name.focus(); return; }
         save.disabled = true; say.textContent = "";
         try {
-          const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
+          const r = await api("POST", "/bookings/appointments", { type_id: type.value, slot, clock: clock().zone, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ...(health ? {} : { note: note.value.trim() }), tell: tell.checked });
           toast(r && r.data && r.data.told ? "Booking added. They’ve been emailed a confirmation." : "Booking added. The time is no longer offered online.");
           close(); bkLand(add); bkPut("appt", bkGiven(r));
         } catch (err) { say.textContent = nice(err); save.disabled = false; }
@@ -380,7 +381,9 @@
   }
   function moveForm(a, row) {
     const f = el("form", "bk-move"); f.noValidate = true;
-    const when = dayTime(a.slot_start_local || a.when);
+    // builder item 998: the business's clock, said beside the time. A booking made on another one shows its same moment on this one, and how it was booked
+    const c = clock(), odd = a.clock && c.words && a.clock !== c.words, was = a.slot_start_local || a.when;
+    const when = dayTime(odd ? new Date(a.slot_start).toLocaleString("sv", { timeZone: c.zone }).replace(" ", "T") : was);
     const hasMail = !!String(a.customer_email || "").trim();
     const tellRow = el("label", "bk-tellrow");
     const tell = el("input", "bk-tell"); tell.type = "checkbox"; tell.checked = hasMail; tell.disabled = !hasMail;
@@ -390,7 +393,7 @@
     const save = el("button", "bk-btn bk-btn-go", "Move booking"); save.type = "submit";
     const keep = el("button", "bk-btn bk-btn-tap", "Keep the time"); keep.type = "button";
     acts.append(save, keep);
-    f.append(when.box, tellRow, say, acts);
+    f.append(when.box, ...(c.words ? [el("p", "hint bk-whose", c.words + "." + (odd ? " It was booked as " + bkWhenLabel(was) + " " + a.clock + "." : ""))] : []), tellRow, say, acts);
     keep.addEventListener("click", () => { f.remove(); const b = row.querySelector(".bk-move-btn"); if (b) b.focus(); });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -398,7 +401,7 @@
       if (!slot) { say.textContent = "Choose a day and a time."; when.focus(); return; }
       save.disabled = true; say.textContent = "";
       try {
-        const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, tell: tell.checked });
+        const r = await api("POST", "/bookings/appointments/" + a.id + "/move", { slot, clock: clock().zone, tell: tell.checked });
         toast("Moved to " + bkWhenLabel(slot) + (r && r.data && r.data.told ? ". They’ve been emailed the new time." : "."));
         bkPut("appt", bkGiven(r), row);
       } catch (err) { if (bkTold(err, row)) return; say.textContent = nice(err); save.disabled = false; }

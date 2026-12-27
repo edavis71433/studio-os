@@ -227,6 +227,11 @@ jobs:
               supabase/functions/presence/lib/search_tools.ts) run=true ;;
               supabase/functions/presence/lib/health_score.ts) run=true ;;
               supabase/functions/presence/lib/ai_crawlers.ts) run=true ;;
+              # business-clock-998.spec.ts asks the time zone question in the first one's own words (builder item 998).
+              supabase/functions/presence/lib/business_clock.ts) run=true ;;
+              supabase/functions/presence/lib/booking_words.ts) run=true ;;
+              supabase/functions/presence/lib/closed_words.ts) run=true ;;
+              # booking-small-1095.spec.ts draws the booking form with the published pages' own rules, lib/site_blocks.ts above and what it reaches (builder item 1095).
               docs/*|supabase/*|runbooks/*|sql/*|templates/*) ;;
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;

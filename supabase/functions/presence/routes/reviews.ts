@@ -35,7 +35,8 @@ import { rateAllow, rateGiveBack, clientIp, tooMany } from '../lib/ratelimit.ts'
 import { hostIp } from '../lib/host_ip.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { loadEmailBrand, type EmailBrand } from '../lib/email_brand.ts';
+import { EMAIL_BRAND_DEFAULT, loadEmailBrand, type EmailBrand } from '../lib/email_brand.ts';
+import { liveCopy } from '../lib/live_hours.ts';
 import { linkStudioOf, type LinkStudio } from './studio_brand.ts';   // builder item 774
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import type { SiteRow } from '../lib/site.ts';
@@ -559,12 +560,11 @@ export async function reviewDestination(siteId: string): Promise<string> {
 // Builder item 494: `opts.link` is the address the button goes to (the ask after a booking uses a
 // link of this server's that notes the open first), and `opts.reminder` words the one reminder.
 export async function sendReviewAsk(siteId: string, email: string, name: string, replyTo?: string, googleLink?: string, opts?: { link?: string; reminder?: boolean; survey?: string }): Promise<boolean> {
-  const [identR, brand, ownerAddress] = await Promise.all([
-    svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
-    loadEmailBrand(siteId),
+  const [brand, ownerAddress] = await Promise.all([
+    loadEmailBrand(siteId, { live: liveCopy(siteId) }),   // builder item 1094: its name and address as its live site has them
     replyTo === undefined ? ownerReplyTo(siteId) : replyTo,
   ]);
-  const biz = rows(identR)[0]?.business_name || 'us';
+  const biz = brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : 'us';
   // Item 115: a Google-destination ask links the Google review box; the words
   // change only where honesty demands it (a Google review is public right away —
   // nothing is "seen by us first").
