@@ -17,13 +17,14 @@
 //
 // Pure: no I/O, no clock.
 import type { FileMap } from './render_types.ts';
+import { cutAt } from './cut_at.ts';
 
 /** One tool the studio named for this site. */
 export interface OutsideTool { id: string; name: string; url: string }
 /** The most tools one site may name. */
 export const MAX_TOOLS = 6;
 
-const s = (x: unknown, n: number) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const s = (x: unknown, n: number) => cutAt(String(x ?? '').replace(/\s+/g, ' ').trim(), n);
 const slug = (x: unknown) => String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
 
 /** A tool's address, made safe: https only, a real host name (no address in numbers, no

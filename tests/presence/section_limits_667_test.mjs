@@ -58,6 +58,27 @@ for (const type of Object.keys(WHOLE)) {
 ok(`667: the editor counts against the limit the page is cut at (${tried} fields)`, tried > 80 && !wrong.length, wrong.join('; '));
 ok('667: and against none for words the page never shows', !none.length, none.join('; '));
 
+// ═══ a cut never ends inside an emoji (review of Dec 22, 16): the page shows half of one as a box, and the database refuses it ═══
+{
+  const half = [];
+  let asked = 0;
+  for (const type of Object.keys(WHOLE)) {
+    for (const path of leaves(sample(type)).filter((p) => !SKIP.test(p))) {
+      const cap = pageCap(type, path);
+      if (cap === null) continue;
+      // the emoji's first half as the last letter kept, where words end plainly and where they end with "…"
+      for (const at of [cap - 1, cap - 2]) {
+        const got = get(drawn(put(sample(type), path, 'x'.repeat(at) + '\u{1F600}'.repeat(30))), path); asked++;
+        if (typeof got !== 'string' || !got.isWellFormed() || !got.startsWith('x'.repeat(at)) || got.length > cap) half.push(`${type}.${path}: ${JSON.stringify(String(got).slice(-4))}`);
+      }
+    }
+  }
+  ok(`a cut never ends inside an emoji, in any of the boxes (${asked} tried)`, asked > 160 && !half.length, half.join('; '));
+  const pair = '\u{1F469}\u{1F3FD}\u200D\u2764\uFE0F\u200D\u{1F48B}\u200D\u{1F468}\u{1F3FF}';   // one emoji of 15 letters: an icon is 12
+  const icon = drawn({ type: 'features', items: [{ title: 'A', icon: pair }] }).items[0].icon;
+  ok('and neither does an icon that is one long emoji', icon.isWellFormed() && icon.length > 0 && pair.startsWith(icon), JSON.stringify(icon));
+}
+
 // ═══ the count itself: spaces and blank lines count the way the page's own check counts them ═══
 {
   const { capLen, capSays } = new Function(`${piece('function capLen(', '\n}')}\n${piece('function capSays(', '\n}')}\nreturn { capLen: typeof capLen === 'function' ? capLen : () => -1, capSays: typeof capSays === 'function' ? capSays : () => [] };`)();

@@ -22,6 +22,7 @@
 // its own safe path (lib/form_files.ts checks each file's bytes and keeps it privately).
 
 import { esc, attr, safeHref } from './markdown.ts';
+import { cutAt } from './cut_at.ts';
 import { FORM_PRIVACY_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';
 
 // ── field types ──────────────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 /** Builder item 747 (review Dec 13, L06 #14): a day that exists ("2026-02-31" and "2026-99-99" passed). */
 const realDate = (v: string): boolean => { if (!ISO_DATE_RE.test(v)) return false; const t = Date.parse(`${v}T00:00:00Z`); return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v; };
-const s = (x: unknown, n: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const s = (x: unknown, n: number): string => cutAt(String(x ?? '').replace(/\s+/g, ' ').trim(), n);
 const slug = (x: unknown, n: number): string =>
   String(x ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, n);
 const arr = (x: unknown): any[] => (Array.isArray(x) ? x : []);

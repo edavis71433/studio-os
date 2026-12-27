@@ -40,6 +40,7 @@ import { mapKey, MAP_CREDIT_HTML } from './place_map_core.ts';   // builder item
 import { parseWindow, isVisibleNow, boundAt } from './content_window.ts';
 import { normHex, darken, contrastRatio } from './brand_kit.ts';
 import { UUID_RE } from './uuid.ts';
+import { cutAt } from './cut_at.ts';
 import { UNNAMED_REVIEWER } from './reviews.ts';
 import { notWords } from './not_words.ts';   // builder item 776: a file's name in a section gives way to the photo's own words
 import { GOOGLE_WALL_CSS, googleReviewsEndpoint, googleWallPart, googleWallScript } from './google_wall.ts';   // builder item 545
@@ -114,7 +115,7 @@ const SINGLETON = new Set<string>(['toc', 'reviews_wall']);
 // Item 57: the Blocks section joins it too: a column cell is one small stack already.
 const NOT_IN_CELL = new Set<string>(['columns', 'cards', 'form', 'toc', 'freeform', 'stack']);
 
-const s = (x: unknown, max: number): string => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const s = (x: unknown, max: number): string => cutAt(String(x ?? '').replace(/\s+/g, ' ').trim(), max);
 /** Builder item 747 (review Dec 13, 25 #20b): a link as an owner types it in a banner's link box.
  *  "contact" is this site's Contact page, "www.partner.com" or "partner.com/menu" a website over
  *  https, "http://" becomes "https://". The banner's button was dropped without a word for each of
@@ -133,11 +134,11 @@ export function typedLink(raw: string): string {
 // two fifths of the limit, else at the last word, with "…"; one long word is cut with "…". Pure.
 export function clipWords(t: string, max: number): string {
   if (t.length <= max) return t;
-  const cut = t.slice(0, max);
+  const cut = cutAt(t, max);
   const end = Math.max(...['. ', '! ', '? ', '.\n', '!\n', '?\n', '\n'].map((m) => cut.lastIndexOf(m)));
   if (end >= max * 0.6) return cut.slice(0, end + 1).trimEnd();
   const sp = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('\n'));
-  return (sp >= max * 0.6 ? cut.slice(0, sp) : cut.slice(0, max - 1)).trimEnd() + '…';
+  return (sp >= max * 0.6 ? cut.slice(0, sp) : cutAt(t, max - 1)).trimEnd() + '…';
 }
 // a line of words in a section (a feature's line, a bio, a banner): s() with a clean end
 const sw = (x: unknown, max: number): string => clipWords(String(x ?? '').replace(/\s+/g, ' ').trim(), max);
@@ -478,7 +479,7 @@ function validateBlocksTracked(raw: unknown): { blocks: StoredBlock[]; src: numb
     switch (type as SiteBlockType) {
       case 'features': {
         // item 304: an icon is one of the line icons ("icon:<name>") or, as before, a few typed characters
-        const iconOf = (v: unknown) => { const t = s(v, 20); return /^icon:/.test(t) ? (LINE_ICONS[t.slice(5)] ? t : '') : t.slice(0, 12); };
+        const iconOf = (v: unknown) => { const t = s(v, 20); return /^icon:/.test(t) ? (LINE_ICONS[t.slice(5)] ? t : '') : cutAt(t, 12); };
         const items = arr((b as any).items).map((it) => ({ title: s(it?.title, 80), text: sw(it?.text, 240) || undefined, icon: iconOf(it?.icon) || undefined })).filter((it) => it.title).slice(0, CAP.features);
         if (items.length) block = { type: 'features', title, items } as SiteBlockFeatures;
         break;
