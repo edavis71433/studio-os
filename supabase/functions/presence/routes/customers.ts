@@ -28,7 +28,7 @@ import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
-import { sameName } from '../crm/dedupe.ts';
+import { isPossibleDuplicate, sameName } from '../crm/dedupe.ts';
 import { validEmail, attachOwnerLogin, findClientByEmail } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -564,8 +564,10 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
  *  deleted? Then POST /sales/customers makes and changes nothing, and answers 409 with who they are: a row of
  *  the Customers list import is left out and counted, and Add a customer asks, where Restore brings them back
  *  whole. A sign-in of theirs is one customer for good; somebody never invited can be saved as new (`anyway`).
- *  Null when they aren't there, or when a contact with that email or phone is live, since it's that one's now. */
-export async function inRecentlyDeleted(studioSiteId: string, o: { email: string; phone: string; name: string; anyway: boolean }, cors: Record<string, string>): Promise<Response | null> {
+ *  Null when they aren't there, or when a contact with that email or phone is live, since it's that one's now.
+ *  A phone alone is shared by a couple or an office (sales item 383), so the name decides: the person by it, or else whoever
+ *  may well be them, as the contacts ask of two alike (a letter apart, another alphabet, the business's name). */
+export async function inRecentlyDeleted(studioSiteId: string, o: { email: string; phone: string; name: string; business: string; anyway: boolean }, cors: Record<string, string>): Promise<Response | null> {
   const list = await deletedCustomers(studioSiteId);
   if (!list) throw new ReadFailed('Recently deleted');   // never read as "not there"
   if (!list.length) return null;
@@ -574,9 +576,11 @@ export async function inRecentlyDeleted(studioSiteId: string, o: { email: string
   let who = account ? list.find((d) => d.id === account.id) : undefined;
   if (who && await worksElsewhere(studioSiteId, who.id)) return null;   // asked, as anybody else's customer is
   if (!who && !account && !o.anyway) {
-    const people = mustRows(await svc(`presence_contacts?site_id=eq.${studioSiteId}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(o.phone)}`}&select=id,name,deleted_at&limit=100`), 'their contact')
-      .filter((p) => email || !String(p.name || '').trim() || sameName(p.name, o.name));   // sales item 383: a couple or an office can share a phone
-    if (people.every((p) => p.deleted_at)) who = list.find((d) => people.some((p) => d.person_ids.includes(String(p.id))));
+    const people = mustRows(await svc(`presence_contacts?site_id=eq.${studioSiteId}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(o.phone)}`}&select=id,name,deleted_at&limit=100`), 'their contact');
+    const deletedOf = (ps: any[]) => list.find((d) => ps.some((p) => d.person_ids.includes(String(p.id))));
+    const them = people.filter((p) => email || !String(p.name || '').trim() || sameName(p.name, o.name)), phone = '1';   // the phone is the same already: it was asked for
+    if (them.every((p) => p.deleted_at)) who = deletedOf(them) || deletedOf(people.filter((p) => p.deleted_at
+      && (isPossibleDuplicate({ name: p.name, phone }, { name: o.name, phone }).match || [o.name, o.business].some((n) => n && sameName(deletedOf([p])?.name, n)))));
   }
   if (!who) return null;
   return json({ error: 'recently_deleted', message: `${who.name} is in Recently deleted. Restore them there, or use another ${email ? 'email' : 'phone number'}.`,

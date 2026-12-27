@@ -362,6 +362,36 @@ for (const [what, o, canAdd] of [['somebody never invited', {}, true], ['somebod
   const bo = await add({ mode: 'connect', save: true, name: 'bo ', phone });
   ok('…and Bo again, with Ann a customer on that phone, is still asked about, so there is never a second Bo', bo.status === 409 && bo.body?.customer?.client_id === id, JSON.stringify(bo));
 }
+// …and the studio is asked, not told, so whoever may well be them is asked about too: typed by the business's name, a letter apart, or in another alphabet
+{
+  const phone = '(818) 555-0142';
+  /** Somebody saved with a phone and no email, then deleted; `beside` is a customer on the same phone who stays. */
+  const gone = async (person, business, beside) => {
+    db.reset(base());
+    const id = (await add({ mode: 'save', name: person, business_name: business, phone })).body?.data?.client_id;
+    await route('POST', `/sales/customers/${id}/delete`, {});
+    if (beside) await add({ mode: 'save', name: beside, phone, new_anyway: true });
+    return id;
+  };
+  for (const [what, person, business, typed, beside] of [
+    ['the business’s name typed as the name', 'Bo Miller', 'Bo Plumbing', { name: 'Bo Plumbing' }],
+    ['the business’s name, beside somebody else’s', 'Bo Miller', 'Bo Plumbing', { name: 'Ann', business_name: 'Bo Plumbing' }],
+    ['one letter apart', 'Jane Moss', 'Moss Garden', { name: 'Jayne Moss' }],
+    ['kept in Armenian, typed in English', 'Աննա Պետրոսյան', 'Lavash Corner', { name: 'Anna Petrosyan' }],
+    ['kept in English, typed in Armenian', 'Anna Petrosyan', 'Lavash Corner', { name: 'Աննա Պետրոսյան' }],
+    ['by their own name, with somebody a letter apart a customer on that phone', 'Jane Moss', 'Moss Garden', { name: 'Jane Moss' }, 'Jayne Moss'],
+  ]) {
+    const id = await gone(person, business, beside), had = T().clients.length;
+    const r = await add({ mode: 'save', ...typed, phone });
+    ok(`the same phone, ${what}: it asks about them, and makes nobody yet`, r.status === 409 && r.body?.customer?.client_id === id && T().clients.length === had, JSON.stringify(r));
+    const anyway = await add({ mode: 'save', ...typed, phone, new_anyway: true });
+    ok('…and “Add as new anyway” is taken at its word', anyway.status === 201 && anyway.body?.data?.client_id !== id, JSON.stringify(anyway));
+  }
+  for (const [what, typed, beside] of [['somebody else altogether', { name: 'Ann Lee', business_name: 'Lee Flowers' }], ['somebody who is a customer on that phone, a letter apart from them', { name: 'Jayne Moss' }, 'Jayne Moss']]) {
+    const id = await gone('Jane Moss', 'Moss Garden', beside), r = await add({ mode: 'save', ...typed, phone });
+    ok(`the same phone, ${what}: nobody asks`, r.status < 300 && r.body?.data?.client_id !== id, JSON.stringify(r));
+  }
+}
 {
   const { id } = await away('Harbor Yoga', 'lena@harbor.example', { signIn: true });
   for (const d of T().presence_deleted_customers) d.deleted_at = new Date(Date.now() - 31 * 86_400_000).toISOString();

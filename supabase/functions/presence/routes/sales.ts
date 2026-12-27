@@ -4972,7 +4972,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // sites.html) sets them up; 'connect' alone is the Customers CSV import's.
   const mode = b.mode === 'provision' ? 'provision' : b.mode === 'connect' && b.save !== true ? 'connect' : 'save';
   // builder item 868: someone in Recently deleted is asked about, never brought back by a spreadsheet's row (routes/customers.ts)
-  const away = (email ? validEmail(email) : mode === 'save' && phone && name) ? await (await import('./customers.ts')).inRecentlyDeleted(site.id, { email, phone, name, anyway: b.new_anyway === true }, cors) : null;
+  const away = (email ? validEmail(email) : mode === 'save' && phone && name) ? await (await import('./customers.ts')).inRecentlyDeleted(site.id, { email, phone, name, business: businessNameIn, anyway: b.new_anyway === true }, cors) : null;
   if (away) return away;
   // sales item 150: a customer can be saved with a name and a phone and no email (a plumber who
   // gave a mobile number). Setting them up now (provision) still needs the address their sign-in
