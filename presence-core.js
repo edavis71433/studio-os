@@ -4439,7 +4439,8 @@ function bkField(label, node) {
 // Item 291: one line for the business hours the booking hours follow ("Monday to Friday, 9 AM to 5 PM").
 function bkTime(hm) { const [h, m] = String(hm).split(":").map(Number); const ap = h < 12 ? "AM" : "PM"; const h12 = h % 12 || 12; return h12 + (m ? ":" + String(m).padStart(2, "0") : "") + " " + ap; }
 function bkHoursLine(weekly) {
-  const day = (idx) => ((Array.isArray(weekly) && weekly[idx]) || []).map((r) => bkTime(r.start) + " to " + bkTime(r.end)).join(" and ");
+  // builder item 978: an end at 12 AM is the midnight after, and from 12 AM to 12 AM is the whole day
+  const day = (idx) => ((Array.isArray(weekly) && weekly[idx]) || []).map((r) => (r.end !== "00:00" ? bkTime(r.start) + " to " + bkTime(r.end) : r.start === r.end ? "open 24 hours" : bkTime(r.start) + " to midnight")).join(" and ");
   const runs = [];
   BK_DAYS.forEach(([idx, name]) => { const t = day(idx); const last = runs[runs.length - 1]; if (last && last.t === t) last.to = name; else runs.push({ from: name, to: name, t }); });
   const open = runs.filter((r) => r.t).map((r) => (r.from === r.to ? r.from : r.from + " to " + r.to) + ", " + r.t);

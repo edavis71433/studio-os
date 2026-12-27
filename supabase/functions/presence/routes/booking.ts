@@ -46,7 +46,7 @@ import { siteOrigin, SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
-  slotEndLocal, humanSlot, priceText, type BookingConfig, type AppointmentType,
+  slotEndLocal, onClock, humanSlot, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
   payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES, DEPOSIT_SAY,
 } from '../lib/booking.ts';
@@ -93,6 +93,13 @@ function localToUtcIso(local: string, tz: string): string {
   if (!Number.isFinite(guess)) return new Date().toISOString();
   return new Date(wallToUtc(guess, tz)).toISOString();
 }
+/** Builder item 978: when a booking that starts then is over, by its real minutes. Its end on the wall's clock, turned into
+ *  an instant, made one over the hour the clocks skip in March no time long, which the no-double-book rule can't see. */
+function endUtcIso(local: string, minutes: number, tz: string): string {
+  return new Date(Date.parse(localToUtcIso(local, tz)) + minutes * 60_000).toISOString();
+}
+/** The same end as the clock on the wall shows it. */
+const endOf = (slot: string, minutes: number, tz: string) => onClock({ start: slot, end: slotEndLocal(slot, minutes) }, tz).end;
 
 // ═════════ shared loaders / degradation ═════════
 // Builder item 765: a visitor's booking waited on up to 16 trips to the database in a row, with the
@@ -130,7 +137,7 @@ function withHoursOf(loc: any, config: BookingConfig): BookingConfig {
   if (!loc) return config;
   if (!followsBusinessHours(config.weekly)) return withSpecialDates(config, loc.holiday_exceptions);
   // builder item 472: open 24 hours takes bookings all day, every day (a closed special date still closes one)
-  const week = loc.hours_mode === 'always' ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: [{ open: '00:00', close: '24:00' }] })) : loc.hours;
+  const week = loc.hours_mode === 'always' ? ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: [{ open: '00:00', close: '00:00' }] })) : loc.hours;
   const biz = bookingHoursFromBusiness(week, loc.holiday_exceptions);
   return { ...config, weekly: biz.weekly, closed_dates: [...new Set([...config.closed_dates, ...biz.closed_dates])], date_hours: biz.date_hours };
 }
@@ -291,14 +298,14 @@ async function storedFor(siteId: string): Promise<Map<string, unknown>> {
 const optionsIn = (stored: Map<string, unknown>) => bookingOptionsFrom(stored.get(RESERVED_NAMES.bookingOptions));
 const busyIn = (siteId: string, stored: Map<string, unknown>, cfg: BookingConfig) =>
   busyFor(siteId, optionsIn(stored), stored.get(RESERVED_NAMES.bookingBusy) ?? null, cfg).catch(() => [] as BusyRange[]);
-/** The bookings on one day, as read. */
-const bookedRows = (siteId: string, date: string) => takenRows(siteId, `slot_start_local=like.${date}T*`);
+/** The bookings on one day and the days either side, as read (builder item 978: one from 11:30 PM takes midnight too). */
+const bookedRows = (siteId: string, date: string) => takenRows(siteId, `slot_start_local=gte.${addDays(date, -1)}T00:00&slot_start_local=lte.${addDays(date, 1)}T23:59`);
 /** Booked and busy times on one day, for the slot engine, from those two reads; null when the bookings
  *  couldn't be read. `except` leaves out the booking a customer is moving, so its own time doesn't
  *  block the times beside it. */
 async function takenFrom(siteId: string, date: string, cfg: BookingConfig, booked: any[] | null, stored: Map<string, unknown>, except = ''): Promise<Array<{ start: string; end: string }> | null> {
   if (!booked) return null;
-  return [...booked.filter((a) => a.slot_start_local && a.id !== except).map(takenRange), ...busyOnDate(await busyIn(siteId, stored, cfg), date, cfg.timezone)];
+  return [...booked.filter((a) => a.slot_start_local && a.id !== except).map(takenRange).map((r) => onClock(r, cfg.timezone)), ...busyOnDate(await busyIn(siteId, stored, cfg), date, cfg.timezone)];
 }
 /** The same, reading both now; null when either couldn't be read. */
 async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Array<{ start: string; end: string }> | null> {
@@ -410,12 +417,14 @@ async function openDaysFor(siteId: string, typeId: string, from: string, to: str
   const cfg = settings.config;
   const now = nowLocal(cfg.timezone), today = now.slice(0, 10);
   const [booked, busy] = await Promise.all([
-    bookedBetween(siteId, today, addDays(today, cfg.max_days_ahead)),   // the days wait for the business's own "today"
+    // the days wait for the business's own "today"; a day either side comes along, for a booking that runs over midnight (978)
+    bookedBetween(siteId, addDays(today, -1), addDays(today, cfg.max_days_ahead + 1)),
     reads.stored.then((s) => busyIn(siteId, s, cfg)),
   ]);
   if (!booked) return cantCheck(cors);
+  for (const [d, list] of booked) booked.set(d, list.map((r) => onClock(r, cfg.timezone)));
   const r = openDays({ from, to: to < addDays(from, DAYS_SPAN_MAX - 1) ? to : addDays(from, DAYS_SPAN_MAX - 1), config: cfg, duration_min: type.duration_min, now_local: now,
-    taken: (d) => [...(booked.get(d) || []), ...busyOnDate(busy, d, cfg.timezone)] });
+    taken: (d) => [...[addDays(d, -1), d, addDays(d, 1)].flatMap((x) => booked.get(x) || []), ...busyOnDate(busy, d, cfg.timezone)] });
   return json({ data: { today: r.today, last: r.last, open: r.open, next: r.next } }, 200, cors);
 }
 
@@ -499,9 +508,8 @@ async function placeBooking(req: Request, siteId: string, b: any, save: { sent: 
   }
 
   const tz = settings.config.timezone;
-  const slotEnd = slotEndLocal(v.booking.slot_start, type.duration_min);
   const startIso = localToUtcIso(v.booking.slot_start, tz);
-  const endIso = localToUtcIso(slotEnd, tz);
+  const endIso = endUtcIso(v.booking.slot_start, type.duration_min, tz);
 
   // Attach/create a CRM contact (find-or-create by site+email), like a lead. Phone-
   // only bookings still record the appointment; the contact is best-effort.
@@ -1380,7 +1388,7 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
   const status = cfg.auto_confirm ? 'confirmed' : 'pending';
   const up = await svc(asRead(a), {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ slot_start: localToUtcIso(slot, cfg.timezone), slot_end: localToUtcIso(slotEndLocal(slot, dur), cfg.timezone), slot_start_local: slot, timezone: cfg.timezone, status, updated_at: new Date().toISOString() }),
+    body: JSON.stringify({ slot_start: localToUtcIso(slot, cfg.timezone), slot_end: endUtcIso(slot, dur, cfg.timezone), slot_start_local: slot, timezone: cfg.timezone, status, updated_at: new Date().toISOString() }),
   });
   if (takenNow(up)) return taken();                    // the no-double-book rules: someone took it a moment ago
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
@@ -1462,6 +1470,9 @@ const clash = (cors: Record<string, string>) => json({ error: 'slot_taken', mess
 // a time already gone would email the customer a past date and drop out of the upcoming list
 const passed = (slot: string, tz: string) => Date.parse(localToUtcIso(slot, tz)) < Date.now();
 const past = (cors: Record<string, string>) => json({ error: 'past_slot', message: 'That time has already passed. Choose a time still to come.' }, 400, cors);
+// builder item 978: the clocks skip an hour one night in March, so a time inside it can't be kept; it was stored an hour off
+const skipped = (slot: string, tz: string) => wallString(utcToWall(Date.parse(localToUtcIso(slot, tz)), tz)) !== slot;
+const noSuchTime = (slot: string, cors: Record<string, string>) => json({ error: 'no_such_time', message: `The clocks go forward that night, so there’s no ${(humanSlot(slot) || slot).split(' at ').pop()}. Choose another time.` }, 400, cors);
 
 /** POST /bookings/appointments: { type_id, slot, name, email?, phone?, note?, tell? } */
 export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
@@ -1481,13 +1492,14 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   if (passed(slot, tz)) return past(cors);
+  if (skipped(slot, tz)) return noSuchTime(slot, cors);
   const name = String(b?.name || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!name) return json({ error: 'bad_name', message: 'Add the customer’s name.' }, 400, cors);
   const email = normEmail(b?.email).slice(0, 254);
   if (email && !OWNER_EMAIL_RE.test(email)) return json({ error: 'bad_email', message: 'That email doesn’t look right. Check it, or leave it empty.' }, 400, cors);
   const phone = String(b?.phone || '').replace(/[^\d+()\-.\s]/g, '').trim().slice(0, 40);
   const note = health ? '' : String(b?.note || '').trim().slice(0, 1000);
-  const dur = Number(type.duration_min) || 30, endLocal = slotEndLocal(slot, dur);
+  const dur = Number(type.duration_min) || 30, endLocal = endOf(slot, dur, tz);
   const taken = await takenOn(site.id, slot.slice(0, 10), cfg);
   if (!taken) return cantCheck(cors, 'We couldn’t check the diary just now, so nothing was added. Please try again in a minute.');
   if (overlapsAny(slot, endLocal, taken)) return clash(cors);
@@ -1504,7 +1516,7 @@ export async function handleOwnerBookingCreate(req: Request, site: SiteRow, _pri
     method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({
       site_id: site.id, type_id: type.id, type_name: type.name, contact_id: contactId,
-      slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot,
+      slot_start: localToUtcIso(slot, tz), slot_end: endUtcIso(slot, dur, tz), slot_start_local: slot,
       duration_min: dur, timezone: tz, price_cents: type.price_cents ?? null,
       // builder item 654: the three are NOT NULL, so a blank is stored as '' (as the website's booking path does);
       // a null failed the whole save, "That didn't save". Every reader treats '' as no email, phone or note
@@ -1532,15 +1544,16 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   const slot = String(b?.slot || '').trim();
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Choose a day and a time.' }, 400, cors);
   if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time it has already.' }, 400, cors);
-  const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = slotEndLocal(slot, dur);
+  const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = endOf(slot, dur, tz);
   if (passed(slot, tz)) return past(cors);
+  if (skipped(slot, tz)) return noSuchTime(slot, cors);
   const taken = await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id));
   if (!taken) return cantCheck(cors, 'We couldn’t check the diary just now, so the booking hasn’t moved. Please try again in a minute.');
   if (overlapsAny(slot, endLocal, taken)) return clash(cors);
   // the booking keeps its status: a confirmed one stays confirmed
   const up = await svc(asRead(a), {
     method: 'PATCH', headers: { Prefer: 'return=representation' },
-    body: JSON.stringify({ slot_start: localToUtcIso(slot, tz), slot_end: localToUtcIso(endLocal, tz), slot_start_local: slot, updated_at: new Date().toISOString() }),
+    body: JSON.stringify({ slot_start: localToUtcIso(slot, tz), slot_end: endUtcIso(slot, dur, tz), slot_start_local: slot, updated_at: new Date().toISOString() }),
   });
   if (takenNow(up)) return clash(cors);
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);

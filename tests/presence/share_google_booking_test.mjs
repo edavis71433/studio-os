@@ -256,7 +256,7 @@ const HOLIDAYS = [{ date: '2026-11-26', label: 'Thanksgiving', closed: true }, {
 {
   const h = B.bookingHoursFromBusiness(HOURS, HOLIDAYS);
   ok('291: the business week becomes the booking week (Sunday first)', JSON.stringify(h.weekly[1]) === '[{"start":"09:00","end":"17:00"}]' && h.weekly[2].length === 2 && JSON.stringify(h.weekly[0]) === '[{"start":"10:00","end":"18:00"}]');
-  ok('291: a closed day takes no bookings; a time past midnight stops at midnight; a bad time is left out', h.weekly[3].length === 0 && JSON.stringify(h.weekly[5]) === '[{"start":"18:00","end":"23:59"}]' && h.weekly[6].length === 0);
+  ok('291: a closed day takes no bookings; hours past midnight keep their end (item 978: it once stopped at midnight); a bad time is left out', h.weekly[3].length === 0 && JSON.stringify(h.weekly[5]) === '[{"start":"18:00","end":"02:00"}]' && h.weekly[6].length === 0);
   ok('291: a closed holiday is a closed date; a short holiday keeps its own hours', h.closed_dates.join() === '2026-11-26' && JSON.stringify(h.date_hours['2026-12-24']) === '[{"start":"09:00","end":"12:00"}]');
   ok('291: a week with no booking hours follows the business hours; one with any does not', B.followsBusinessHours([[], [], [], [], [], [], []]) && !B.followsBusinessHours([[], [{ start: '09:00', end: '10:00' }], [], [], [], [], []]));
   const cfg = { ...B.normalizeBookingConfig({ lead_time_hours: 0, max_days_ahead: 60, slot_interval_min: 30 }), ...h };

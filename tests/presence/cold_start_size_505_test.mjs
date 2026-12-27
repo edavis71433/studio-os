@@ -170,6 +170,9 @@ call('the 15-minute job, with only what runs every time and nothing to do', due(
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
+// Dec 26, builder item 978: hours that run past midnight added 5 kB to the booking engine, and the job had 2.5 left. It loaded
+// the whole engine, 36 kB, for a price, a time in words and the reminders' rules; those are in lib/booking_words.ts now: 2.111 MB.
+ok('…and never the booking engine, for a price, a time in words and the reminders\' rules (lib/booking_words.ts)', exists(presence('lib/booking.ts').href) && due(['tick']).has(presence('lib/booking_words.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/booking.ts').href));
 // Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
 // above and could grow unseen. What they load over the everyday routes has a figure of its own: 0.51 MB in 42 files today,
 // 0.52 with the branches waiting to merge.

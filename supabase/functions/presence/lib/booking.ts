@@ -13,11 +13,11 @@
 // and the owner notice — reusing the ONE of each (no parallel systems).
 //
 // TIME MODEL (MVP, honest + testable): all slot math is done in the business's
-// LOCAL wall-clock, as strings "YYYY-MM-DD" + "HH:MM". generateSlots never touches
-// a real timezone database, so it is deterministic and unit-testable. The route
-// converts local ↔ UTC once (using the site's configured IANA timezone) purely for
-// storage (timestamptz) and the "now / lead-time" boundary. DST-exact conversion
-// and multi-timezone staff are DEFERRED (see routes/booking.ts TODOs).
+// LOCAL wall-clock, as strings "YYYY-MM-DD" + "HH:MM". generateSlots asks for the
+// zone's rules only on the nights its clocks change (lib/zoned_time.ts, pure too;
+// builder item 978), so it is deterministic and unit-testable. The route converts
+// local ↔ UTC once (using the site's configured IANA timezone) purely for storage
+// (timestamptz) and the "now / lead-time" boundary. Multi-timezone staff are DEFERRED.
 //
 // DEFERRED (reserved, NOT half-built): pay-at-booking (Stripe), Google/Calendly
 // two-way sync, complex recurrence, group/class bookings, per-staff calendars,
@@ -25,6 +25,11 @@
 // data ready). None are stubbed here; each is a clean future addition.
 
 import { UUID_RE } from './uuid.ts';   // pure, like this file
+import { isWallTime, tzOffsetMin, wallEnd, wallString } from './zoned_time.ts';   // builder item 978; pure too
+import { DATE_RE, dayOfWeek, LOCAL_DT_RE } from './booking_words.ts';
+// the words, the hold and the reminder rules have a small file of their own (item 978); the same names from here still
+export { dayOfWeek, dueReminderBand, HOLD_MINUTES, humanSlot, noShowNudgeDue, planReminder, priceText, REMINDER_DAY_HRS, REMINDER_SAMEDAY_HRS } from './booking_words.ts';
+export type { ReminderBand, ReminderPlanInput } from './booking_words.ts';
 
 // ── appointment types ────────────────────────────────────────────────────────
 export interface AppointmentType {
@@ -41,7 +46,7 @@ export interface AppointmentType {
 }
 
 // ── weekly availability + booking window config ──────────────────────────────
-export interface TimeRange { start: string; end: string }   // "HH:MM"–"HH:MM", local
+export interface TimeRange { start: string; end: string }   // "HH:MM"–"HH:MM", local; the end may be the next day's (item 978)
 /** index 0 = Sunday … 6 = Saturday; each day holds 0+ open ranges. */
 export type WeeklyHours = TimeRange[][];
 
@@ -71,17 +76,10 @@ type BizHoliday = { date?: unknown; closed?: unknown; intervals?: Array<{ open?:
 export function followsBusinessHours(weekly: WeeklyHours): boolean {
   return weekly.every((d) => !d.length);
 }
-/** One business-hours day's open times as booking ranges: a time that runs past midnight
- *  stops at midnight, and a range that doesn't parse is left out. */
+/** One business-hours day's open times as booking ranges; one that opens nothing is left out. */
 function bizRanges(intervals: unknown): TimeRange[] {
-  const out: TimeRange[] = [];
-  for (const i of (Array.isArray(intervals) ? intervals : []).slice(0, MAX_RANGES_PER_DAY)) {
-    const a = hhmmToMin(s((i as { open?: unknown })?.open, 5)), b0 = hhmmToMin(s((i as { close?: unknown })?.close, 5));
-    if (a == null || b0 == null) continue;
-    const b = b0 <= a ? 1439 : b0;   // open late, closing after midnight
-    if (b > a) out.push({ start: minToHHMM(a), end: minToHHMM(b) });
-  }
-  return out;
+  return (Array.isArray(intervals) ? intervals : []).slice(0, MAX_RANGES_PER_DAY)
+    .map((i) => openingOf(s((i as { open?: unknown })?.open, 5), s((i as { close?: unknown })?.close, 5))).filter((r): r is TimeRange => !!r);
 }
 /** The business hours (lib/render_types HoursDay[] and HolidayException[]) as booking hours:
  *  the week, the days closed for a holiday, and a holiday's own shorter hours. */
@@ -97,7 +95,8 @@ export function bookingHoursFromBusiness(hours: unknown, holidays: unknown): { w
   for (const h of ((Array.isArray(holidays) ? holidays : []) as BizHoliday[]).slice(0, MAX_CLOSED_DATES)) {
     const date = s(h?.date, 10);
     if (!DATE_RE.test(date) || dateMin(date, 0) == null) continue;
-    const r = h.closed === true ? [] : bizRanges(h.intervals);
+    // a date from 12 AM to 12 AM shows as closed on the site (lib/special_dates.ts), so it is closed here too
+    const r = h.closed === true ? [] : bizRanges(h.intervals).filter((x) => x.start !== x.end);
     if (r.length) date_hours[date] = r; else closed_dates.push(date);
   }
   return { weekly, closed_dates, date_hours };
@@ -111,17 +110,66 @@ export function withSpecialDates(config: BookingConfig, holidays: unknown): Book
   const date_hours: Record<string, TimeRange[]> = { ...(config.date_hours || {}) };
   for (const [date, open] of Object.entries(biz.date_hours)) {
     const dow = dayOfWeek(date);
-    const both: TimeRange[] = [];
-    for (const a of dow == null ? [] : config.weekly[dow] || []) {
-      for (const b of open) {
-        const s0 = Math.max(hhmmToMin(a.start) ?? 0, hhmmToMin(b.start) ?? 0), e0 = Math.min(hhmmToMin(a.end) ?? 0, hhmmToMin(b.end) ?? 0);
-        if (e0 > s0) both.push({ start: minToHHMM(s0), end: minToHHMM(e0) });
-      }
-    }
-    if (both.length) date_hours[date] = both.sort((x, y) => (x.start < y.start ? -1 : 1));
+    const both = dow == null ? [] : bothOpen(spansOf(config.weekly[dow]), spansOf(open)).map(([a, z]) => ({ start: minToHHMM(a), end: minToHHMM(z % DAY_MIN) }));
+    if (both.length) date_hours[date] = both;
     else { closed.add(date); delete date_hours[date]; }
   }
   return { ...config, closed_dates: [...closed], date_hours };
+}
+
+// ═════════ builder item 978: hours that reach midnight, and past it ═════════
+// An opening is two times of day, so its end can be the next day's: 6 PM to 2 AM runs past midnight, and 12 AM as an end
+// is the midnight that closes the day. 11:59 PM is how people type that midnight, and "24:00" how the code once wrote it,
+// which nothing here could read: a business open 24 hours offered no times at all. 12 AM to 12 AM is the whole day; any
+// other two equal times are a slip, and open nothing. An opening belongs to the day it starts on, as on the site's own
+// Open now line (lib/template_kit.ts), so a date has its own openings and what is left of the evening before.
+type Span = [number, number];   // minutes from a date's midnight: under 0 is the day before, past 1440 the day after
+const DAY_MIN = 1440;
+/** Where an opening that starts at `start` ends, in the same minutes; null when it opens nothing. */
+function endsAt(start: number, end: string): number | null {
+  const e = end === '24:00' ? DAY_MIN : hhmmToMin(end);
+  if (e == null) return null;
+  if (e === start) return start === 0 ? DAY_MIN : null;
+  return e < start ? e + DAY_MIN : e === DAY_MIN - 1 ? DAY_MIN : e;
+}
+/** Two typed times as an opening a time box can hold, or null when they open nothing. */
+function openingOf(start: string, end: string): TimeRange | null {
+  const a = hhmmToMin(start);
+  return a == null || endsAt(a, end) == null ? null : { start: minToHHMM(a), end: end === '24:00' ? '00:00' : minToHHMM(hhmmToMin(end)!) };
+}
+function spansOf(list: TimeRange[] | undefined): Span[] {
+  const out: Span[] = [];
+  for (const r of list || []) { const a = hhmmToMin(r.start), z = a == null ? null : endsAt(a, r.end); if (a != null && z != null) out.push([a, z]); }
+  return out;
+}
+/** Openings in order, the ones that overlap as one (item 747, review Dec 13, L04 #9: 9 to 12 and 11 to 2 offered 11:00
+ *  twice). Two that only meet stay two, so no booking runs over a noon close; at a midnight they are one evening. */
+function joined(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const [a, z] of [...spans].sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && (a < last[1] || (a === last[1] && a % DAY_MIN === 0))) last[1] = Math.max(last[1], z);
+    else out.push([a, z]);
+  }
+  return out;
+}
+/** The stretches in both lists, in order. */
+function bothOpen(x: Span[], y: Span[]): Span[] {
+  return x.flatMap(([a, z]) => y.map(([b, w]): Span => [Math.max(a, b), Math.min(z, w)])).filter(([a, z]) => a < z).sort((p, q) => p[0] - q[0]);
+}
+/** A date's own openings: its special hours when it has them, else its weekday's; none when it's marked closed. */
+function openingsOn(c: BookingConfig, date: string): Span[] {
+  const dow = dayOfWeek(date);
+  return dow == null || c.closed_dates.includes(date) ? [] : joined(spansOf(c.date_hours?.[date] || c.weekly[dow]));
+}
+/** When the business is open from the evening before a date to the morning after it, in the date's own minutes. */
+function openAround(c: BookingConfig, date: string): Span[] {
+  return joined([-1, 0, 1].flatMap((n) => openingsOn(c, addDays(date, n)).map(([a, z]): Span => [a + n * DAY_MIN, z + n * DAY_MIN])));
+}
+/** A booking's stretch as the wall's clock shows it: over the hour the clocks skip in March it ends an hour later. */
+export function onClock<T extends { start: string; end: string }>(r: T, tz: string): T {
+  const a = localToMin(r.start), z = localToMin(r.end);
+  return a == null || z == null || z <= a ? r : { ...r, end: wallString(wallEnd(a * 60_000, (z - a) * 60_000, tz)) };
 }
 
 // ── caps (bounded, never unbounded) ──────────────────────────────────────────
@@ -132,9 +180,7 @@ const CAP = { name: 80, desc: 400, note: 1000, person: 120, email: 200, phone: 4
 const DUR_MIN = 5, DUR_MAX = 8 * 60;               // 5 min … 8 hours
 const INTERVAL_CHOICES = [5, 10, 15, 20, 30, 45, 60, 90, 120];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
-const LOCAL_DT_RE = /^\d{4}-\d{2}-\d{2}T([01]?\d|2[0-3]):([0-5]\d)$/;
 
 const s = (x: unknown, n: number): string => {
   let o = ''; for (const ch of String(x ?? '')) { const c = ch.codePointAt(0)!; o += (c < 0x20 || c === 0x7f) ? ' ' : ch; }
@@ -175,12 +221,6 @@ export function localToMin(local: string): number | null {
   const [date, time] = local.split('T');
   const mo = hhmmToMin(time); if (mo == null) return null;
   return dateMin(date, mo);
-}
-/** 0 = Sunday … 6 = Saturday for a local "YYYY-MM-DD" (deterministic via Date.UTC). */
-export function dayOfWeek(dateStr: string): number | null {
-  const m = DATE_RE.exec(dateStr); if (!m) return null;
-  const [y, mo, d] = dateStr.split('-').map(Number);
-  return new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
 }
 /** Add whole days to a local "YYYY-MM-DD" → a new "YYYY-MM-DD" (pure). */
 export function addDays(dateStr: string, days: number): string {
@@ -249,7 +289,6 @@ export const PAY_URL_MAX = 500;
 export const DEPOSIT_MIN_CENTS = 100;            // $1: Stripe takes no less than 50 cents
 export const DEPOSIT_MAX_CENTS = 1_000_000;      // $10,000
 export const DEPOSIT_REFUND_HOURS_MAX = 720;     // 30 days
-export const HOLD_MINUTES = 30;
 export const DEPOSIT_SAY = {
   amount: 'A deposit is between $1 and $10,000.',
   over: 'The deposit can’t be more than the price.',   // builder item 996
@@ -306,19 +345,17 @@ export function normalizeBookingConfig(raw: unknown): BookingConfig {
   for (let d = 0; d < 7; d++) {
     const day = Array.isArray(rawWeekly[d]) ? rawWeekly[d] : [];
     for (const rg of day.slice(0, MAX_RANGES_PER_DAY)) {
-      const start = s(rg?.start, 5), end = s(rg?.end, 5);
-      const a = hhmmToMin(start), b = hhmmToMin(end);
-      if (a == null || b == null || b <= a) continue;     // drop empty/backwards ranges
-      weekly[d].push({ start: minToHHMM(a), end: minToHHMM(b) });
+      const r1 = openingOf(s(rg?.start, 5), s(rg?.end, 5));   // builder item 978: one that ends past midnight counts
+      if (r1) weekly[d].push(r1);                              // one that opens nothing is dropped
     }
     // keep ranges ordered + non-overlapping (merge is overkill; order + de-overlap)
     weekly[d].sort((x, y) => hhmmToMin(x.start)! - hhmmToMin(y.start)!);
     const merged: TimeRange[] = [];
     for (const rg of weekly[d]) {
-      const last = merged[merged.length - 1];
-      if (last && hhmmToMin(rg.start)! < hhmmToMin(last.end)!) {
-        if (hhmmToMin(rg.end)! > hhmmToMin(last.end)!) last.end = rg.end;   // extend
-      } else merged.push({ ...rg });
+      const last = merged[merged.length - 1], [a, z] = spansOf([rg])[0], [la, lz] = last ? spansOf([last])[0] : [0, 0];
+      // extend, but never to a whole day or more, which two times of day can't say (generateSlots joins them anyway)
+      if (last && a < lz && (z <= lz || z - la < DAY_MIN)) { if (z > lz) last.end = rg.end; }
+      else merged.push({ ...rg });
     }
     weekly[d] = merged;
   }
@@ -338,7 +375,7 @@ export function normalizeBookingConfig(raw: unknown): BookingConfig {
 }
 
 // ═════════ generateSlots — the PURE availability engine ═════════
-// Open slots on ONE local date = the day's weekly ranges, stepped by the interval,
+// Open slots on ONE local date = its openings and the evening before's end, stepped by the interval,
 // where the appointment (start + duration) fits inside a range, is not inside a
 // closed day, is at/after the lead-time boundary, is within the max-days window,
 // and does not collide with an already-booked appointment (± buffer). Returns local
@@ -353,10 +390,10 @@ export interface SlotGenInput {
 export function generateSlots(input: SlotGenInput): string[] {
   const { date, config, duration_min } = input;
   if (!DATE_RE.test(date)) return [];
-  const dur = Math.max(DUR_MIN, Math.trunc(duration_min || 0));
-  const dow = dayOfWeek(date);
-  if (dow == null) return [];
-  if (config.closed_dates.includes(date)) return [];
+  const long = Math.max(DUR_MIN, Math.trunc(duration_min || 0));
+  const day = dateMin(date, 0);
+  if (day == null) return [];
+  if (config.closed_dates.includes(date)) return [];   // nothing starts on it, the end of the evening before included
 
   // window bounds — the requested date must sit in [todayLocal, todayLocal+maxDays].
   const nowMin = localToMin(input.now_local);
@@ -372,18 +409,18 @@ export function generateSlots(input: SlotGenInput): string[] {
     .filter((b): b is { a: number; z: number } => b.a != null && b.z != null);
 
   const out: string[] = [];
-  // builder item 747 (review Dec 13, L04 #9): hours that overlap (9 to 12 and 11 to 2) offered 11:00
-  // twice; the day's ranges are sorted and overlapping ones joined first
-  const ranges: Array<[number, number]> = [];
-  for (const range of config.date_hours?.[date] || config.weekly[dow] || []) {   // item 291: a holiday's own hours first
-    const rs = hhmmToMin(range.start), re = hhmmToMin(range.end);
-    if (rs != null && re != null && re > rs) ranges.push([rs, re]);
-  }
-  ranges.sort((a, b) => a[0] - b[0]);
-  const joined: Array<[number, number]> = [];
-  for (const r of ranges) { const last = joined[joined.length - 1]; if (last && r[0] < last[1]) last[1] = Math.max(last[1], r[1]); else joined.push([r[0], r[1]]); }
-  for (const [rs, re] of joined) {
-    for (let m = rs; m + dur <= re; m += config.slot_interval_min) {
+  // builder item 978: the times step from each opening's own start: the date's, and past midnight the evening before's
+  const own = openingsOn(config, date), late = openingsOn(config, addDays(date, -1)).map(([a, z]): Span => [a - DAY_MIN, z - DAY_MIN]).filter(([, z]) => z > 0);
+  if (!own.length && !late.length) return out;
+  const doors = openAround(config, date), step = config.slot_interval_min, tz = config.timezone;
+  const turns = tzOffsetMin(tz, (day - DAY_MIN) * 60_000) !== tzOffsetMin(tz, (day + 2 * DAY_MIN) * 60_000);   // the clocks change about now
+  for (const [rs, re] of [...late, ...own]) {
+    for (let m = rs < 0 ? ((rs % step) + step) % step : rs; m < Math.min(re, DAY_MIN); m += step) {
+      if (rs < 0 && own.some(([a, z]) => a <= m && m < z)) continue;   // a time the date's own opening gives
+      const at = (day + m) * 60_000;
+      if (turns && !isWallTime(at, tz)) continue;                      // the hour the clocks skip in March
+      const dur = turns ? (wallEnd(at, long * 60_000, tz) - at) / 60_000 : long;
+      if (!doors.some(([a, z]) => a <= m && m + dur <= z)) continue;   // open for all of it
       const startAbs = dateMin(date, m);
       if (startAbs == null) continue;
       if (startAbs < earliestMin) continue;                       // before lead-time
@@ -394,7 +431,7 @@ export function generateSlots(input: SlotGenInput): string[] {
       out.push(`${date}T${minToHHMM(m)}`);
     }
   }
-  return out;
+  return out.sort();
 }
 
 // ═════════ builder item 291: the days a visitor can pick ═════════
@@ -450,86 +487,4 @@ export function validateBookingInput(body: any):
   if (!email && !phone) return { ok: false, error: 'need_contact' };
   if (email && !EMAIL_RE.test(email)) return { ok: false, error: 'bad_email' };
   return { ok: true, booking: { type_id, slot_start, name, email, phone, note, address } };
-}
-
-// ── display helpers (used by the confirmation copy + owner list; pure) ──────────
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-/** "2026-07-20T14:30" → "Monday, Jul 20 at 2:30 PM" (null when malformed). */
-export function humanSlot(local: string): string | null {
-  if (!LOCAL_DT_RE.test(local)) return null;
-  const [date, time] = local.split('T');
-  const dow = dayOfWeek(date); if (dow == null) return null;
-  const [y, mo, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  const ampm = hh < 12 ? 'AM' : 'PM';
-  const h12 = hh % 12 === 0 ? 12 : hh % 12;
-  return `${DAYS[dow]}, ${MONTHS[mo - 1]} ${d} at ${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
-}
-/** cents → "$40" / "$39.50" (null when no price). Pure. */
-export function priceText(cents?: number | null): string | null {
-  if (cents == null || !Number.isFinite(cents)) return null;
-  const whole = cents % 100 === 0;
-  return `$${whole ? String(cents / 100) : (cents / 100).toFixed(2)}`;
-}
-
-// ═════════ reminders + no-show handling — PURE decision cores (task #164) ═════════
-// The data (0099) was made ready; this is the logic the sweeps in commerce/
-// lifecycle.ts run against it. Kept here, pure + unit-tested, exactly like the
-// slot engine: the sweep supplies the clock, the DB, the notice-ledger dedup, and
-// the branded email (all impure), and calls these to DECIDE.
-//
-// A confirmed appointment earns a calm customer reminder in ONE of two mutually-
-// exclusive bands before the slot — so a single appointment is never reminded
-// twice at once, and a very-soon booking gets exactly one nudge, not two:
-//   (2h, 24h]  → 'day_before'  (the ~24h-out reminder)
-//   (0, 2h]    → 'same_day'    (a short "see you soon" nudge)
-// The sweep dedups each band once via the ONE notice model (period
-// `remind:<id>:<band>`); suppression is inherited from sendEmail's ONE gate.
-export const REMINDER_DAY_HRS = 24;      // upper edge of the day-before band
-export const REMINDER_SAMEDAY_HRS = 2;   // upper edge of the same-day band
-
-export type ReminderBand = 'day_before' | 'same_day';
-
-/** Which reminder band (if any) is due for a slot right now. Pure + tz-free (both
- *  args are epoch-ms). Mutually exclusive bands; null when past or still too far. */
-export function dueReminderBand(slotStartMs: number, nowMs: number): ReminderBand | null {
-  if (!Number.isFinite(slotStartMs) || !Number.isFinite(nowMs)) return null;
-  const hrs = (slotStartMs - nowMs) / 3600_000;
-  if (hrs <= 0) return null;                                   // slot started/past — reminders stop
-  if (hrs <= REMINDER_SAMEDAY_HRS) return 'same_day';
-  if (hrs <= REMINDER_DAY_HRS) return 'day_before';
-  return null;                                                 // too far out yet
-}
-
-export interface ReminderPlanInput {
-  status?: string;
-  slotStartMs: number;
-  customer_email?: string;
-}
-/** The one reminder to send for an appointment now, or null. Encapsulates the
- *  whole customer-reminder decision so it is testable without any I/O:
- *    • only 'confirmed' appointments are reminded,
- *    • only when a band is due (dueReminderBand),
- *    • send-once — a band already in `sent` (from the notice ledger) yields null,
- *    • a phone-only booking (no email) has nothing to send.
- *  The sweep still guards send-once ATOMICALLY via the unique notice insert; this
- *  `sent` pre-filter just avoids a redundant write on the common path. */
-export function planReminder(
-  a: ReminderPlanInput, nowMs: number, sent: ReadonlySet<string>,
-): { band: ReminderBand } | null {
-  if (a.status !== 'confirmed') return null;                   // only confirmed appointments
-  if (!a.customer_email) return null;                          // phone-only → no email reminder
-  const band = dueReminderBand(a.slotStartMs, nowMs);
-  if (!band) return null;
-  if (sent.has(band)) return null;                             // send-once per band
-  return { band };
-}
-
-/** Is a no-show / completion nudge due for the OWNER? The slot has fully ELAPSED
- *  and the appointment is still 'confirmed' — i.e. the owner never marked it done,
- *  no-show, or canceled. Pure; the sweep bounds "not ancient" in SQL and dedups
- *  once via the notice ledger. */
-export function noShowNudgeDue(a: { status?: string; slotEndMs: number }, nowMs: number): boolean {
-  return a.status === 'confirmed' && Number.isFinite(a.slotEndMs) && a.slotEndMs < nowMs;
 }
