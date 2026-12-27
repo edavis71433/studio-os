@@ -62,7 +62,6 @@
   </div>
 </div>`;
     host.appendChild(card);
-    if (!host.ddsCaret) { host.ddsCaret = true; ['focusin', 'change'].forEach((e) => host.addEventListener(e, entered)); }
     const $ = (id) => card.querySelector('#' + id);
     const radios = (n) => [...card.querySelectorAll(`input[name="${n}"]`)];
     // fill
@@ -168,29 +167,5 @@
     return card;
   }
 
-  // ── Builder item 1033: these cards and the announcement bar's are drawn again as an Undo lands, or a save from before it ──
-  // The keyboard can be in one of them by then. Its box in the new card gets the keyboard back, and what was typed there since
-  // it was entered or last changed; that is saved as the box is left, like the rest. Called before, answers what to do after.
-  const BOXES = 'input,select,textarea', TYPED = /^(text|url|number|textarea)$/;   // a day saves itself as it is typed
-  function caret(host) {
-    const at = document.activeElement, card = at && host && host.contains(at) && at.closest('#annCard,#popCard,#muCard');
-    if (!card || !at.matches(BOXES)) return () => {};
-    const id = card.id, i = [...card.querySelectorAll(BOXES)].indexOf(at), words = at.value;
-    const typed = TYPED.test(at.type) && at.ddsWas !== undefined && words !== at.ddsWas;
-    let a = null, b = null; try { a = at.selectionStart; b = at.selectionEnd; } catch (_) { /* a kind of box without a caret to read */ }
-    if (typed) at.value = at.ddsWas;   // taken off the page with words in it, a box tells its card to save them, and the rest of that card
-    return () => {
-      const now = document.getElementById(id), n = now && now.querySelectorAll(BOXES)[i]; if (!n) return;
-      n.focus({ preventScroll: true });
-      if (typed) {
-        n.ddsWas = n.value; n.value = words;
-        // a script put them there, so with nothing more typed the browser says nothing as the box is left
-        n.addEventListener('blur', () => { if (n.value !== n.ddsWas) n.dispatchEvent(new Event('change', { bubbles: true })); }, { once: true });
-      }
-      if (a !== null) try { n.setSelectionRange(a, b); } catch (_) { /* as above */ }
-    };
-  }
-  const entered = (e) => { if (e.target.matches && e.target.matches(BOXES)) e.target.ddsWas = e.target.value; };
-
-  window.DDSPopupCard = { mount, mountBubble, caret };
+  window.DDSPopupCard = { mount, mountBubble };
 })();

@@ -601,66 +601,9 @@ test('typed or ticked in those cards while an Undo is on its way: each says what
     await expect.poll(() => puts.length).toBe(n + 2);
     await go();
     await page.waitForTimeout(2200);
-    // words still being typed stay under the keyboard, and are saved as their box is left
-    if (go === goOn[0]) { await expect(page.locator('#ann-text')).toHaveValue(/ and Tuesday/); await page.locator('#ann-text').blur(); await expect.poll(() => kept().announcement_text).toContain(' and Tuesday'); }
     await settled(page);
     await saysWhatIsSaved(page, kept);
   }
-});
-// An Undo, or a save from before it, lands while the keyboard is back in one of those cards. The card said words that weren't
-// saved, and what it saved next took a change back: a card saves all its boxes together
-for (const [what, box, words, back] of [['the pop-up, in the box taken back', '#pop-heading', '20% off your first visit', '#pop-heading'], ['the pop-up, in another box', '#pop-heading', '20% off your first visit', '#pop-text'], ['the bar', '#ann-text', 'Open again on Monday', '#ann-text']]) test(`the keyboard back in a card as its own Undo lands: ${what} says what is saved`, async ({ page }) => {
-  await pinClock(page);
-  const { puts, kept, how } = await cards(page);
-  await page.locator(box).fill(words); await page.locator(box).blur();
-  await expect.poll(() => puts.length).toBe(1);
-  await settled(page);
-  how.slow = 900;
-  await page.locator('#btnUndoTop').click();
-  await expect.poll(() => puts.length).toBe(2);
-  await page.locator(back).focus();
-  await expect(page.locator(box), 'taken back').not.toHaveValue(words);
-  await settled(page);
-  await saysWhatIsSaved(page, kept);
-  await expect(page.locator(back), 'the keyboard stays where it was').toBeFocused();
-  // and what is typed there next is all that changes
-  how.slow = 0;
-  await page.keyboard.press('End'); await page.keyboard.type(back === box ? ' only today' : 'only today');   // the other box is empty
-  await page.locator(back).blur();
-  await expect.poll(() => puts.length).toBe(3);
-  expect(JSON.stringify(puts[2])).toContain('only today');
-  expect(JSON.stringify(puts[2])).not.toContain(words);
-  await settled(page);
-  await saysWhatIsSaved(page, kept);
-});
-for (const [what, box, change, said] of [
-  ['the bar: a new last day', '#ann-text', async (page: Page) => { await page.locator('#ann-until').fill('2027-01-15'); await page.locator('#ann-until').blur(); }, (s: Body) => (s.announcement_expires_at || '').slice(0, 10) === '2027-01-15'],
-  ['the pop-up: off on phones', '#pop-text', async (page: Page) => { await page.locator('#pop-phones').click(); await page.locator('#pop-phones').blur(); }, (s: Body) => s.popup.phones === false],
-] as Array<[string, string, (page: Page) => Promise<void>, (s: Body) => boolean]>) test(`the keyboard already in the new card as an older save lands: ${what} stays, and so do the words typed meanwhile`, async ({ page }) => {
-  await pinClock(page);
-  const { puts, kept, how } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' });
-  const first = box === '#ann-text' ? '#ann-text' : '#pop-heading';
-  await page.locator(first).fill('Open again on Monday'); await page.locator(first).blur();
-  await expect.poll(() => puts.length).toBe(1);
-  await settled(page);
-  how.slow = 900;
-  const card = box === '#ann-text' ? '#annCard' : '#popCard';
-  await page.locator(card).evaluate((e) => { (e as HTMLElement & { before433?: boolean }).before433 = true; });
-  await page.locator('#btnUndoTop').click();
-  await change(page);
-  await page.waitForFunction((c) => { const e = document.querySelector(c) as (HTMLElement & { before433?: boolean }) | null; return !!e && !e.before433; }, card);   // the Undo has landed
-  how.slow = 1500;
-  await page.locator(box).focus();
-  await page.keyboard.press('End'); await page.keyboard.type(box === first ? ' Back soon' : 'Back soon');
-  await expect.poll(() => said(kept())).toBe(true);
-  await page.waitForTimeout(2200);   // its answer is in
-  await expect(page.locator(box)).toBeFocused();
-  await page.keyboard.type(', we promise');
-  await page.locator(box).blur();
-  await expect.poll(() => JSON.stringify(kept())).toContain('Back soon, we promise');
-  await settled(page);
-  expect(said(kept()), 'the change made before').toBe(true);
-  await saysWhatIsSaved(page, kept);
 });
 test.describe('the words fit in those cards', () => {
   for (const c of CARDS) test(c.name, async ({ page }) => {
