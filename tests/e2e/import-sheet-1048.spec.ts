@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV, STUDIO_NAV } from './helpers/app';
 import { headerAction } from './helpers/page-header';
+import { pinClock } from './helpers/clock';
 
 // Builder item 1048: the import sheet that Contacts, Customers and Pipeline share was in shell.js, so every visit to
 // every studio page carried it, and the shared files had no room left. It is a file of its own now, import-sheet.js,
@@ -169,12 +170,13 @@ test.describe('item 1048: a line that never answers', () => {
 
 // somebody with a place in two businesses has a second bar under the first, and the sheet's title opened beneath it
 test.describe('item 1048: in a second business', () => {
+  test.beforeEach(async ({ page }) => { await pinClock(page); });
   const [B1, B2] = ['aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'];
   const businesses = [{ site_id: B1, name: 'Maple & Main Realty', role: 'business_owner', role_words: 'Co-owner', current: false, default: true }, { site_id: B2, name: 'Juniper Floral Co.', role: 'business_owner', role_words: 'Co-owner', current: true, default: false }];
   const mine = { data: { ...STUDIO.data, is_agency: false, landing: '/today.html', nav: STUDIO_NAV, businesses, business: businesses[1] } };
   const id = (n: number) => '00000000-0000-4000-8000-' + String(100000000000 + n);
-  const many = { ...PAGES[0], at: `/contacts.html?client=${B2}`, api: { '/portal/context': mine, '/sales/contacts': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), name: `Made Up ${i}`, email: `p${i}@harbor.example`, created_at: '2026-12-01T00:00:00Z', tags: [] })), total: 40 }, '/sales/contacts/fields': { data: [] } } };
-  const deals = { ...PAGES[2], at: `/pipeline.html?client=${B2}`, api: { '/portal/context': mine, '/sales/deals': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), title: `Deal ${i}`, stage: 'lead', expected_value_cents: 100000, created_at: '2026-12-01T00:00:00Z' })) }, '/sales/summary': { data: { total: 40 } } } };
+  const many = { ...PAGES[0], at: `/contacts.html?client=${B2}`, api: { '/portal/context': mine, '/sales/contacts': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), name: `Made Up ${i}`, email: `p${i}@harbor.example`, created_at: '2026-11-20T18:00:00Z', tags: [] })), total: 40 }, '/sales/contacts/fields': { data: [] } } };
+  const deals = { ...PAGES[2], at: `/pipeline.html?client=${B2}`, api: { '/portal/context': mine, '/sales/deals': { data: Array.from({ length: 40 }, (_, i) => ({ id: id(i), title: `Deal ${i}`, stage: 'lead', expected_value_cents: 100000, created_at: '2026-11-20T18:00:00Z' })) }, '/sales/summary': { data: { total: 40 } } } };
   for (const p of [many, deals]) for (const on of ['stays', 'scrolls on']) test(`${p.what}: its title is clear of both bars, for somebody who ${on} while it loads`, async ({ page }) => {
     if (test.info().project.name === 'mobile') await page.setViewportSize({ width: 375, height: 553 });
     await visit(page, p as typeof PAGES[number]);
@@ -233,7 +235,7 @@ test.describe('item 1048: Contacts reads your own fields first', () => {
     const read = page.waitForResponse((r) => r.url().includes('/sales/contacts/fields'));
     first.open();
     await read;
-    await page.waitForTimeout(100);   // room for a wrong second drawing
+    await settled(page);   // room for a wrong second drawing
     await expect(zone(page)).toContainText(p.says);
   });
 
@@ -248,7 +250,7 @@ test.describe('item 1048: Contacts reads your own fields first', () => {
     const read = page.waitForResponse((r) => r.url().includes('/sales/contacts/fields'));
     later.open();
     await read;
-    await page.waitForTimeout(100);
+    await settled(page);
     await expect(zone(page)).toBeEmpty();
   });
 

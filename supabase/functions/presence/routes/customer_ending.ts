@@ -42,7 +42,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { dayWords } from '../lib/day_in.ts';   // builder item 735
 import { remindWords } from '../lib/next_step.ts';
-import { customerInTrash, remindersOn } from '../lib/trash_quiet.ts';   // builder item 750
+import { customerInTrash, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 
 export const ENDING_STEPS = ['invoice', 'retainer', 'recurring', 'report', 'pack', 'site', 'portal'] as const;
 export type EndingStepKey = typeof ENDING_STEPS[number];

@@ -38,7 +38,7 @@ import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 345
-import { dealInTrash, remindersOn } from '../lib/trash_quiet.ts';   // builder item 750
+import { dealInTrash, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 import { remindWords } from '../lib/next_step.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';

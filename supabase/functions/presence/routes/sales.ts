@@ -32,7 +32,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 2
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { signedFacts, signedWords } from '../lib/signed_time.ts';
-import { dealInTrash, remindersOn } from '../lib/trash_quiet.ts';   // builder item 750
+import { dealInTrash, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';

@@ -98,7 +98,7 @@ export interface NextFacts {
   awaiting_reply?: boolean;
   /** the studio's "reminders for unpaid invoices" switch; null or absent when not known */
   invoice_reminders?: boolean | null;
-  /** their customer is in the Trash, where no reminder goes (lib/trash_quiet.ts); null when that couldn't be read */
+  /** their customer is in the Trash, where no reminder goes (lib/reminders_go.ts); null when that couldn't be read */
   in_trash?: boolean | null;
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
   customer?: {

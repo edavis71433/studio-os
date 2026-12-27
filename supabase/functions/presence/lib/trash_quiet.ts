@@ -7,13 +7,13 @@
 // once a day then answers with a failure, or its day is marked done (routes/system.ts) and next time is tomorrow.
 // A job passes them over before it writes anything down, so nothing is spent and a restored client gets what is due
 // then. During the 15-minute run each of these reads is made once, whoever asks (lib/db.ts).
-import { readAll, svc } from './db.ts';
+import { readAll } from './db.ts';
 
 export interface Trash { sites: Set<string>; clients: Set<string>; deals: Set<string>; projects: Set<string> }
 
 const PART = 100;   // ids in one address
-const ids = (xs: unknown[]): string[] => [...new Set(xs.map((x) => String(x || '')))].filter((x) => /^[0-9a-f-]{36}$/i.test(x)).sort();
-async function rowsOf(table: string, col: string, of: string[], select: string): Promise<any[]> {
+export const ids = (xs: unknown[]): string[] => [...new Set(xs.map((x) => String(x || '')))].filter((x) => /^[0-9a-f-]{36}$/i.test(x)).sort();
+export async function rowsOf(table: string, col: string, of: string[], select: string): Promise<any[]> {
   const out: any[] = [];
   for (let i = 0; i < of.length; i += PART) out.push(...(await readAll(`${table}?${col}=in.(${of.slice(i, i + PART).join(',')})&select=${select}`, { order: 'id.asc' })).rows);
   return out;
@@ -37,29 +37,6 @@ export async function theTrash(): Promise<Trash | null> {
     out.deals = new Set(ids([...await rowsOf('presence_deals', 'converted_client_id', gone, 'id'), ...open].map((r) => r.id)));
     out.projects = new Set(ids((await rowsOf('presence_service_links', 'customer_client_id', gone, 'id,project_id')).map((r) => r.project_id)));
     return out;
-  } catch { return null; }
-}
-
-/** Are the reminders for unpaid invoices switched on here? Null when it couldn't be read. */
-export async function remindersOn(studioSiteId: string): Promise<boolean | null> {
-  const r = await svc(`presence_settings?site_id=eq.${studioSiteId}&select=invoice_reminders&limit=1`).catch(() => null);
-  return r && r.ok && Array.isArray(r.json) ? r.json[0]?.invoice_reminders === true : null;
-}
-/** Is this customer in the Trash, by the same rule (every website of theirs is)? For what the studio reads about their
- *  reminders, which must be what the jobs do. Null when it couldn't be read: then nothing is promised either way. */
-export async function customerInTrash(clientId: string): Promise<boolean | null> {
-  try {
-    const sites = ids((await rowsOf('presence_sites', 'client_id', ids([clientId]), 'id')).map((r) => r.id));
-    if (!sites.length) return false;
-    const gone = new Set((await readAll(`presence_agency_clients?site_id=in.(${sites.join(',')})&status=eq.trashed&select=site_id`, { order: 'site_id.asc', tiebreak: null })).rows.map((r) => String(r.site_id)));
-    return sites.every((x) => gone.has(x));
-  } catch { return null; }
-}
-/** The same for a deal: the customer it was made into, or, not made into anyone yet, the one its person is with. */
-export async function dealInTrash(deal: { converted_client_id?: unknown; contact_id?: unknown } | null | undefined): Promise<boolean | null> {
-  try {
-    const client = deal?.converted_client_id || (await rowsOf('presence_contacts', 'id', ids([deal?.contact_id]), 'id,client_id'))[0]?.client_id;
-    return client ? await customerInTrash(String(client)) : false;
   } catch { return null; }
 }
 

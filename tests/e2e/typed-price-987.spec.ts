@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route, type Locator } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, animationsDone, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, animationsDone, settled, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
 // Builder item 987: in Bookings a service's price typed as "1,200" was saved as $1 and "$60" as no price at all, both
@@ -414,7 +414,7 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     await price(page).press('ControlOrMeta+a');
     await page.keyboard.type('6');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await page.waitForTimeout(900);   // the page sends what waits 0.4 s after the connection is back
+    await settled(page);   // the page sends what waits 0.4 s after the connection is back
     expect(sent).toHaveLength(1);
     await page.keyboard.type('00');
     await price(page).press('Tab');
@@ -445,7 +445,7 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     await asked;
     await halfTyped(page);
     const answer = page.waitForResponse(/\/offerings\/o2$/); saved(); await answer;
-    await page.waitForTimeout(300);
+    await settled(page);
     await goesOn(page, sent, types);
   });
 
@@ -466,7 +466,7 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     const answer = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/offerings\/o3$/.test(r.url()));
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await answer;
-    await page.waitForTimeout(300);
+    await settled(page);
     await goesOn(page, sent, types);
   });
 
