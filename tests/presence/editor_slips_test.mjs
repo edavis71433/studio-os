@@ -180,7 +180,7 @@ const lift = (file, name, ctx = {}) => {
 {
   const words = (title, body) => ({ type: 'richtext', title, body }), KEEP = words('What we keep', 'Only what you send us.');
   const own = (o = {}) => ({ slug: 'privacy-policy', title: 'Privacy policy', serves: 'privacy', hideNav: true, blocks: [KEEP], ...o }), TEAM = { slug: 'our-team', title: 'Our team', blocks: [words('Meet us', 'Two of us.')] };
-  const list = (now, live, more = {}) => describeChanges(draft({ pages: now, ...more }), draft({ pages: live, ...more })).changes.map((c) => [c.sentence, c.page ?? null, ...(c.new_page ? ['new'] : []), ...(c.kept ? ['kept'] : [])]);
+  const list = (now, live, more = {}) => describeChanges(draft({ pages: now, ...more }), draft({ pages: live, ...more })).changes.map((c) => [c.sentence, c.page ?? null, ...(c.new_page ? ['new'] : []), ...(c.opened ? ['opened'] : []), ...(c.kept ? ['kept'] : [])]);
   const is = (got, want) => [JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got)];
   const NEW = ['New page: “Privacy policy”.', 'privacy-policy', 'new'], TAKES = ['“Privacy policy” takes the place of your privacy page.', 'privacy-policy'], GONE = ['The page “Privacy policy” is removed.', null];
   // a page standing in for Privacy or Accessibility is a page like any other: only the ones that hold About's and Contact's sections are not
@@ -207,7 +207,15 @@ const lift = (file, name, ctx = {}) => {
   const SHUT = { ...TEAM, access: 'private' };
   ok('858: a new private page’s change is marked as kept', ...is(list([SHUT], []), [['New page “Our team”, kept private.', 'our-team', 'kept']]));
   ok('858: so is one to a page that was private and still is', ...is(list([{ ...SHUT, blocks: [] }], [SHUT]), [['“Meet us” is removed from “Our team”.', 'our-team', 'kept']]));
-  ok('858: a live page made private, or one opened, is not', ...is([list([SHUT], [TEAM]), list([TEAM], [SHUT])], [[['“Our team” comes off your live site and stays private.', 'our-team']], [['“Our team” is open to everyone.', 'our-team']]]));
+  ok('858: a live page made private, or one opened, is not', ...is([list([SHUT], [TEAM]), list([TEAM], [SHUT])], [[['“Our team” comes off your live site and stays private.', 'our-team']], [['“Our team” is open to everyone.', 'our-team', 'opened']]]));
+  // builder item 1119: the live site doesn't have it yet, so taking it off the menu can't say that it stays there
+  ok('1119: one opened with a password is marked so too, and one that only loses its password is not', ...is([list([{ ...TEAM, access: 'password' }], [SHUT]), list([TEAM], [{ ...TEAM, access: 'password' }])], [[['“Our team” will need a password to open.', 'our-team', 'opened']], [['“Our team” is open to everyone.', 'our-team']]]));
+
+  const FAQ = (n) => ({ presence_faqs: Array.from({ length: n }, (_, i) => ({ id: `77777777-0000-4000-8000-00000000000${i}`, question: `Question ${i}?`, answer: 'Yes.', sort: i, status: 'published' })) });
+  const POST = (n) => ({ presence_posts: Array.from({ length: n }, (_, i) => ({ id: `88888888-0000-4000-8000-00000000000${i}`, title: `News ${i}`, slug: `news-${i}`, body_md: 'Hello.', status: 'published', published_at: `2026-11-0${i + 1}T10:00:00Z` })) });
+  const marked = (now, live) => describeChanges(draft({}, {}, now), draft({}, {}, live)).changes.map((c) => [c.section, c.sentence, !!c.opened]);
+  ok('1119: the first question and the first post open a page the live site doesn’t have, and the next ones don’t', ...is([marked(FAQ(1), {}), marked(FAQ(2), FAQ(1)), marked(POST(1), {}), marked(POST(2), POST(1))],
+    [[['faqs', 'New answer to “Question 0?”.', true]], [['faqs', 'New answer to “Question 1?”.', false]], [['updates', 'New blog post: “News 0”.', true]], [['updates', 'New blog post: “News 1”.', false]]]));
 
   // each way a page can stand, to each other way, with each kind of menu: the files the live site gets differ only when the list says so
   const { renderSnapshot } = await import(`${P}/lib/render.ts`), { liveContent } = await import(`${P}/lib/page_access.ts`), LOCK = '11111111-1111-4111-8111-111111111111';

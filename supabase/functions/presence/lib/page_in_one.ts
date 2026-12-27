@@ -63,8 +63,11 @@ const pressJs = (links: string, start = ''): string => '(function(){var D=docume
   + 'h=t.getAttribute("href");if(h===null)return;if(h.indexOf(A)===0)h=h.slice(A.length);if(/^\\/(?!\\/)[^?#]*\\./.test(h)){e.preventDefault();return say(t)}'
   + links + '})})();';
 const JUMP = 'if(F&&h.charAt(0)==="#"){e.preventDefault();location.replace(A+h)}';
-/** A private link: the page's links are written for the tab it opens in (linksInside). */
-const PAGE_PRESSES = pressJs('');
+/** A private link: the page's links are written for the tab it opens in (linksInside). Builder item 1118: a photo or a
+ *  document offered as a download has an address of its own for ten minutes (lib/preview_env.ts signPreviewImages), so
+ *  the line above that looks for a file of the site's own doesn't see it, and the press put the bare photo in the
+ *  draft's place. It opens in a tab of its own, as it does in Preview. */
+const PAGE_PRESSES = pressJs('if(t.hasAttribute("download")){e.preventDefault();window.open(h,"_blank","noopener")}');
 /** Preview and Look: the page's other links are the app's to follow (presence-core.js loadPreview). */
 const FRAME_PRESSES = pressJs(JUMP);
 /** The portal: a link to another page of the draft asks the portal to turn to it (routes/client_drafts.ts

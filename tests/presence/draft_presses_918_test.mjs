@@ -12,6 +12,10 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 const restoreClock = pinClock('2026-12-22T12:00:00Z');
 const db = installFakePostgrest();
+// the photo store hands out an address that opens for ten minutes
+const rest = globalThis.fetch;
+globalThis.fetch = Object.assign(async (url, init) => (String(url).includes('/storage/v1/object/sign/')
+  ? new Response(JSON.stringify({ signedURL: `/object/sign/${String(url).split('/object/sign/')[1]}?token=ten-minutes` }), { headers: { 'Content-Type': 'application/json' } }) : rest(url, init)), { strict: true });
 const lib = '../../supabase/functions/presence/lib/', routes = '../../supabase/functions/presence/routes/';
 const V = await import(routes + 'preview.ts');
 const PE = await import(routes + 'preview_env.ts');
@@ -49,7 +53,7 @@ async function draftOf(over = {}) {
   db.reset({
     presence_sites: [{ ...site }],
     presence_identity: [{ site_id: SITE, business_name: 'Greenway Lawn Co', tagline: 'Lawns cut weekly', description: 'Mowing and edging.', phone: '(818) 555-0143', email: 'hello@greenway.example', story: 'We started with one mower.', service_area: '', booking_url: '', ordering_url: '', social: {}, seo_title: '', seo_description: '' }],
-    presence_locations: [], presence_offerings: [], presence_testimonials: [], presence_faqs: over.faqs ?? FAQS, presence_posts: over.posts ?? POSTS, presence_redirects: [], presence_reviews: [], presence_dev_customizations: [], presence_media: [],
+    presence_locations: [], presence_offerings: [], presence_testimonials: [], presence_faqs: over.faqs ?? FAQS, presence_posts: over.posts ?? POSTS, presence_redirects: [], presence_reviews: [], presence_dev_customizations: [], presence_media: over.media ?? [],
     presence_settings: [{ site_id: SITE, blocks: over.blocks ?? [
       { type: 'buttons', title: 'Start here', buttons: [{ label: 'Our prices', url: '/our-work/#prices' }, { label: 'Ask', url: '/#ask-us' }, { label: 'Read on', url: '#ask-us' }, { label: 'About us', url: '/about/' }] }, FORM,
     ], pages: over.pages ?? PAGES, nav: over.nav ?? [{ label: 'Home', href: '/' }, { label: 'Prices', href: '/our-work/#prices' }, { label: 'Ask', href: '/#ask-us' }, { label: 'Say hello', href: '/contact/' }], ...(over.settings || {}) }],
@@ -187,6 +191,37 @@ const answers = (html) => [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script\
   const d = await draftOf(), files = await d.files();
   ok('E: a picture runs nothing, so it carries none of it', answers(ONE.pageInOne(String(files['index.html']), files, 'picture')).length === 0);
   ok('E: the published pages carry none of it', Object.entries(files).filter(([k, v]) => k.endsWith('.html') && answers(String(v)).length).length === 0);
+}
+
+// ═══ F. a file to download opens in a tab of its own, and the draft stays (builder item 1118) ═══
+// The server puts an address that opens for ten minutes in the place of each photo and document of the draft. The rule
+// that keeps a file from leaving looked for an address of the site's own ("/files/0a1b.pdf"), so on a private link the
+// press went to the bare photo, in the draft's place.
+{
+  /** Press a link of the page with nothing but the lines that answer a press: what they opened, and what they said. */
+  const press = (code, link) => {
+    const on = [], did = { opened: [], said: 0, stopped: false };
+    const el = () => ({ style: {}, setAttribute() {}, remove() {}, getBoundingClientRect: () => ({ left: 0, top: 0, bottom: 20, width: 90, height: 20 }) });
+    const D = { currentScript: { hasAttribute: () => false }, documentElement: { clientWidth: 800 }, body: { appendChild() { did.said++; } }, getElementById: () => null, querySelectorAll: () => [], createElement: el,
+      addEventListener: (kind, fn, first) => kind === 'click' && on[first ? 'unshift' : 'push'](fn) };
+    const t = { ...el(), form: null, tagName: 'A', parentElement: null, getAttribute: (n) => link[n] ?? null, hasAttribute: (n) => n in link };
+    t.closest = (s) => (s.startsWith('dialog') ? null : t);
+    const w = { open: (...a) => did.opened.push(a) };
+    new Function('document', 'window', 'location', 'innerHeight', 'getComputedStyle', 'setTimeout', 'clearTimeout', 'parent', code)(D, w, { href: 'about:srcdoc', replace() {} }, 800, () => ({ position: 'static' }), () => 0, () => {}, { postMessage() {} });
+    for (const fn of on) fn({ target: t, defaultPrevented: false, preventDefault() { did.stopped = true; this.defaultPrevented = true; } });
+    return did;
+  };
+  const file = (id, mime, name) => ({ id, site_id: SITE, storage_path: `presence-media/${SITE}/${name}`, alt_text: name, mime, width: 4000, height: 3000, focal_x: null, focal_y: null, deleted_at: null });
+  for (const [what, m] of [['a photo', file(uuid('6'), 'image/jpeg', 'wall.jpg')], ['a document', file(uuid('7'), 'application/pdf', 'prices.pdf')]]) {
+    const d = await draftOf({ media: [m], blocks: [{ type: 'download', title: 'Take it with you', file_id: m.id, label: 'Our wall' }] });
+    for (const [door, html, tab] of [['The lasting link', await d.lasting('/'), true], ['The timed link', await d.timed('/'), true], ['The portal', await d.inPortal(''), false]]) {
+      const a = /<a class="dl"([^>]*)>/.exec(html)?.[1] || '', link = Object.fromEntries([...a.matchAll(/([a-z-]+)(?:="([^"]*)")?/g)].map((x) => [x[1], (x[2] ?? '').replaceAll('&amp;', '&')]));
+      ok(`F: ${door}, ${what}: its address opens for a few minutes`, /^https?:.*\/object\/sign\/.*token=ten-minutes$/.test(link.href || ''), a);
+      const did = press(answers(html)[0]?.[2] || '', link);
+      if (tab) ok(`F: ${door}, ${what}: the press opens it in a tab of its own, and the draft stays`, did.stopped && JSON.stringify(did.opened) === JSON.stringify([[link.href, '_blank', 'noopener']]) && did.said === 0, JSON.stringify(did));
+      else ok(`F: ${door}, ${what}: the press says why it can’t work yet, and the draft stays`, did.stopped && did.said === 1 && !did.opened.length, JSON.stringify(did));
+    }
+  }
 }
 
 restoreClock();

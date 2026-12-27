@@ -25,6 +25,9 @@ editor-reviews      6372  presence-reviews.js
 editor-edit-mode  134557  presence-edit.js
 # editor-elsewhere: the card for a website on another host (builder 947), moved out of the core, fetched the first time it shows.
 editor-elsewhere    1051  elsewhere-card.js
+# editor-picture: what a press does in the pictures of the site that run none of its scripts (builder 1117), moved out of the core
+# in part, fetched with the first such picture.
+editor-picture      2433  presence-picture.js
 editor-pages        6202  presence-pages.js
 # Versions' list of deleted pages and posts, which the core loads when the tab is opened (builder 921).
 editor-deleted      1516  presence-deleted.js

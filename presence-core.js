@@ -13,7 +13,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=19","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -5696,8 +5696,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", empty: !(S.faqs || []).length, sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", empty: !(S.posts || []).some((p) => p.status === "published"), sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -5832,7 +5832,7 @@ async function pgMoveNow(ref, zone, beforeRef, focus) {
   }
   if (zone === "off") {
     (item.children || []).forEach((k) => m.nav.push(k));
-    return pgWriteMenu(m.nav, "Off the menu. It stays live on your site. Publish to apply.", focus ? ref : null);
+    return pgWriteMenu(m.nav, pgOffSays(e.pg), focus ? ref : null);
   }
   if (!pgLand(m, item, before && before.it ? before : null)) { renderPagesList(); return; }
   if (JSON.stringify(m.nav) === was) { renderPagesList(); if (focus) pgFocusGrab(ref); return; }
@@ -5886,6 +5886,15 @@ function pgSiteWentLive() {
   if (S.live && typeof S.live.published === "boolean") return S.live.published;
   return !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
 }
+// …and can a visitor open it now? A site taken offline was published once, and shows nobody anything (builder item 1119).
+const pgSiteUp = () => pgSiteWentLive() && !(S.live && (S.live.key === "offline" || S.live.key === "paused"));
+// Builder item 1119: what leaves the menu stays live only when it's a page the live site has: not a link or a
+// folder, not a private page, not an FAQ with no question yet, and not one made, or opened, since the last publish.
+function pgOffSays(pg) {
+  const own = pg && pg.slug ? dcPageObj(pg.slug) : null;
+  const stays = pg && !pg.empty && pgSiteUp() && !(own && own.access === "private") && !((S.changes && S.changes.changes) || []).some((ch) => (ch.new_page || ch.opened) && (pg.slug ? ch.page === pg.slug : !ch.page && (pg.sections || []).includes(ch.section)));
+  return "Off the menu. " + (stays ? "It stays live on your site. " : "") + "Publish to apply.";
+}
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 // ── Builder item 823: a press keeps what it's on ──
 // A browser sends no click when the button pressed is replaced before the press ends, and Safari sends none even when
@@ -5928,7 +5937,7 @@ function renderPagesListNow() {
   list.innerHTML = ""; off.innerHTML = "";
   m.menu.forEach((e) => { list.appendChild(pgRow(e, ctx)); if (pgFolderEmpty(e)) list.appendChild(pgSlot(e.it, "hb-row pg-row")); });
   m.unlinked.forEach((pg) => off.appendChild(pgRow({ it: null, pg, parent: null }, ctx)));
-  if (!m.unlinked.length) off.appendChild(el("div", "pg-empty", "Drag a page here to take it off the menu. It stays live on your site."));
+  if (!m.unlinked.length) off.appendChild(el("div", "pg-empty", "Drag a page here to take it off the menu." + (pgSiteUp() ? " It stays live on your site." : "")));
   const auto = $("btnNavAuto"); if (auto) auto.hidden = !pgHasCustomNav();
 }
 // ── the editor's Pages card (the floating studio, part three) ──
@@ -6047,7 +6056,7 @@ function renderPagesCard(m, ctx) {
   m.menu.forEach((e) => { add(menu, e); if (pgFolderEmpty(e)) menu.appendChild(pgSlot(e.it, "pc-row")); });
   const opens = new Map(); m.unlinked.forEach((pg) => opens.set(pg.path, pg));   // the page an address opens is the last named (pgModel's byHref)
   m.unlinked.forEach((pg) => { if (opens.get(pg.path) === pg) add(off, { it: null, pg, parent: null }); });
-  if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu. It stays live.")).setAttribute("role", "listitem");
+  if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu." + (pgSiteUp() ? " It stays live." : ""))).setAttribute("role", "listitem");
   const auto = $("btnPcAuto"); if (auto) auto.hidden = !pgHasCustomNav();
   const n = hbPageRows().length, links = m.menu.filter((e) => !e.pg && !e.it.folder).length, folders = m.menu.filter((e) => e.it && e.it.folder).length;
   // builder item 527: from 75% on, how many of the pages of its own the site holds
@@ -6210,7 +6219,7 @@ async function pgSetInMenuNow(ref, on) {
   if (!e.it) return;
   const item = pgLift(m, e);
   (item.children || []).forEach((k) => m.nav.push(k));
-  await pgWriteMenu(m.nav, "Off the menu. It stays live on your site. Publish to apply.");
+  await pgWriteMenu(m.nav, pgOffSays(e.pg));
 }
 // Where a page's or a link's settings open: inside the Pages card while it's open, else over the page.
 function pgHost(id, title) { return PAGES_OPEN ? pcPane(id, title) : pgModal(id, title); }
@@ -7236,9 +7245,10 @@ function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.conta
       // the bar above says whether this is live, so the preview ribbon has nothing to add
       const st = doc.createElement("style"); st.textContent = "#presence-preview-badge{display:none!important}"; (doc.head || doc.documentElement).appendChild(st);
       doc.addEventListener("submit", (e) => e.preventDefault(), true);
+      pictureOpen(frame);
       // links walk the site, here in the frame. Anything leading off the site does nothing.
       doc.addEventListener("click", (e) => {
-        if (frameMenu(doc, e)) return;   // builder item 879
+        if (picturePress(frame, e)) return;   // builder items 879 and 1117
         const a = e.target && e.target.closest && e.target.closest("a[href]"); if (!a) return;
         const href = a.getAttribute("href") || "";
         e.preventDefault();
@@ -7561,22 +7571,31 @@ function frameWall(html) {
   const d = /^\s*<!doctype[^>]*>/i.exec(s);   // before anything else, but after the doctype, so the page keeps its mode
   return d ? d[0] + FRAME_RULE + s.slice(d[0].length) : FRAME_RULE + s;
 }
-// Builder item 879: behind the wall a page has no script and no address of its own, so two things a
-// visitor's browser does are done from here. A "#…" link (a gallery photo, a jump down the page) is
-// read against the app's address, which refuses to be framed: Chrome showed an error page in the
-// site's place, and Safari nothing. And Menu, with the lists inside it, opened nothing.
+// Builder item 879: behind the wall a page has no address of its own. A "#…" link (a gallery photo, a
+// jump down the page) is read against the app's address, which refuses to be framed: Chrome showed an
+// error page in the site's place, and Safari nothing. So the page is moved from here.
 function frameJump(frame, href) {
   const y = window.scrollY, stay = () => window.scrollTo(0, y);   // the browser brings the app's own page along, Chrome a frame later: it stays put
   frame.contentWindow.location.replace("about:srcdoc" + href); stay(); requestAnimationFrame(() => requestAnimationFrame(stay));
 }
-function frameMenu(doc, e) {
-  const hit = (s) => e.target && e.target.closest && e.target.closest(s), b = doc.querySelector(".menu-btn"), m = doc.querySelector(".site-menu");
-  if (!b || !m || !b.offsetWidth) return false;   // the menu isn't folded at this width
-  const list = hit(".site-menu li.has-sub>a"), li = list && list.parentNode;
-  if (hit(".menu-btn")) b.setAttribute("aria-expanded", String(m.classList.toggle("open")));
-  else if (li && (list.getAttribute("role") === "button" || !li.classList.contains("open"))) list.setAttribute("aria-expanded", String(li.classList.toggle("open")));
-  else return false;
-  e.preventDefault(); return true;
+// …and it has no script. What the site's own does for a visitor (Menu, the photos, the slideshow) and what
+// Preview says of a press with nothing behind it are presence-picture.js's (builder item 1117). It comes with
+// the first picture; a press before it is in waits for it, and does what it can without it if it can't come.
+DDS_PART_SRC.picture = "/presence-picture.js?v=1";   // bump ?v= whenever presence-picture.js changes
+let PICTURE_OFF = false;
+function pictureOpen(frame) { return ddsPart("picture").then(() => ddsPicture.open(frame)).catch(() => {}); }
+function picturePress(frame, e) {
+  if (ddsPartIn("picture")) return ddsPicture.press(frame, e);
+  const t = e.target;
+  if (PICTURE_OFF) {   // Menu, and a folder in it, still open
+    const b = t.closest(".menu-btn"), n = t.closest(".site-menu li.has-sub>a[role=button]"), box = b ? t.ownerDocument.querySelector(".site-menu") : n && n.parentNode;
+    if (box) (b || n).setAttribute("aria-expanded", String(box.classList.toggle("open")));
+    return !!box;
+  }
+  const again = () => t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  e.preventDefault(); e.stopImmediatePropagation();
+  ddsPart("picture").then(again, () => { PICTURE_OFF = true; again(); PICTURE_OFF = false; });
+  return true;
 }
 // An answer to an older ask (another page or version picked meanwhile, or Preview closed) is
 // dropped, as the Overview's are.
@@ -8987,6 +9006,7 @@ function verWaitExtras(m) {
 // The picture: the site as it was at that moment, drawn small. It is a picture, so nothing in it
 // runs (sandboxed, and frameWall's rule besides); Look opens it full size.
 const VER_FRAME = frameWriter($("verFrameDoc"));
+$("verFrameDoc").addEventListener("load", () => { if (VER_FRAME.doc) pictureOpen($("verFrameDoc")); });   // builder item 1117: its slideshow has the buttons a visitor sees
 function verDoor(m) {
   if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
   if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
