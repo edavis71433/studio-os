@@ -147,8 +147,9 @@ export const SETTINGS_CONTENT_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /** The capability this write needs, or null when it isn't a write on the content
- *  data path. Pure. `settingsFields` is the body's keys, for PUT /settings only. */
+ *  data path. Pure. `settingsFields` is the body's keys, for PUT /settings and PUT /location only. */
 export function contentWriteNeeds(route: string, method: string, settingsFields: string[] = []): SiteCapability | null {
+  if (method === 'PUT' && route === '/location' && settingsFields.includes('timezone')) return 'configure';   // builder item 998: it moves what Bookings offers at once, and takes what Bookings' own settings take
   if (method === 'PUT' && (route === '/identity' || route === '/location' || route === '/brand/profile')) return 'edit';
   if (method === 'POST' && route === '/pages/duplicate') return 'edit';
   if (method === 'POST' && /^\/pages\/deleted\/[0-9a-f-]{36}\/restore$/.test(route)) return 'edit';   // item 154: putting a deleted page back is an edit of the pages

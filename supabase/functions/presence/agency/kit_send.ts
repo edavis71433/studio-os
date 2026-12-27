@@ -14,6 +14,7 @@ import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { zoneForBookings } from '../lib/business_zone.ts';   // builder item 998
 import { removeTemplatePhotos } from '../lib/media.ts';
 import { kitFromSite, layoutFromSite, setupFromSite, inBatches } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
@@ -127,7 +128,7 @@ async function sendToSite(siteId: string, kit: KitPayload, now: Awaited<ReturnTy
       const fields = { slot_interval_min: w.slot_interval_min, buffer_min: w.buffer_min, lead_time_hours: w.lead_time_hours, max_days_ahead: w.max_days_ahead, auto_confirm: w.auto_confirm, intro: w.intro };
       // whether the site takes bookings is never sent: a new row starts with booking off
       const r = g.s ? await svc(`presence_booking_settings?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ ...fields, updated_at: new Date().toISOString() }) }).catch(notRead)
-        : await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...fields }) }).catch(notRead);
+        : await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...await zoneForBookings(siteId), ...fields }) }).catch(notRead);
       ok = r.ok !== false && (!!g.s || rows(r).length > 0);
     } else if (g.key.startsWith('todo:') || g.key.startsWith('project:')) {
       const kind = g.key.startsWith('todo:') ? 'todo' as const : 'project' as const;

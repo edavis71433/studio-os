@@ -194,7 +194,7 @@ test.describe('“Temporarily closed right now” and the bookings (builder item
     await expect(box(page)).toBeVisible();
     says.fail = '/bookings/settings';
     await box(page).click();   // not check(): the box is back the way it was as soon as the save has failed
-    await expect(page.locator('#save-hours')).toContainText('didn’t save');
+    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
     await expect(box(page)).not.toBeChecked();
     says.fail = '';
     await page.locator('#topWhisper').click();

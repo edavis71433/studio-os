@@ -864,7 +864,7 @@ function go(view, early) {
   if (view === "styles") paintStylesView();
   if (view === "business" && !TAB_ASKED.monitor) { TAB_ASKED.monitor = true; renderMonitorCard(); }
   if (view === "business") voiceLoad();   // item 328
-  if (view === "business") readHoursBooking();   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
+  if (view === "business") { TZ_SAID = null; readHoursBooking(); }   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
   // CP-2.5: the live proof warms on entry. Item 85: already on a drawn canvas (a section's
   // Edit, its cog, a double-click on a picture) nothing has changed, so nothing is drawn
   // again; that full redraw 350 ms later also left sections below a new one resolving one
@@ -1787,7 +1787,7 @@ function renderHoursMode() {
   $("hoursGrid").hidden = !!mode;
   const hint = $("hoursModeHint"); hint.hidden = !mode;
   hint.textContent = mode === "appointment" ? "Your site shows no opening hours and no “Open now”. It says “By appointment” with your phone number to call. Your weekly hours stay saved here." : mode === "always" ? "Your site says “Open 24 hours, every day” and shows “Open now” all day. Special dates below still close a day." : "";
-  try { if (HB_BOOK !== undefined) renderHoursBooking(); } catch (_) { /* drawn before the booking read is declared: nothing to say yet */ }   // what online booking does with them follows the choice
+  try { renderHoursBooking(); } catch (_) { /* drawn before the booking read is declared: nothing to say yet */ }   // what online booking does with them follows the choice
 }
 async function saveHoursMode(mode) {
   const was = (S.location && S.location.hours_mode) || "";
@@ -4474,14 +4474,54 @@ function bkHoursLine(weekly) {
 // and Bookings' hours card shows the business hours it follows, with the way to them.
 // Builder item 978: until a publish a time is offered only where the live site has it open too. The server says what waits
 // (`hours_note`, lib/hours_note.ts), and both places say it; read again when a change is in, or a publish.
-let HB_BOOK, HB_ASK = 0;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
+let HB_BOOK, HB_ASK = 0, TZ_SAID = null;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
+// Builder item 998: one time zone for the business, picked in its Hours card, and Bookings goes by the same one. The server says
+// whose clock bookings are on, what there is to ask (the two differ, or the address is on another clock) and what a pick did
+// (`clock`, lib/business_clock.ts). TZ_SAID: the zone picked last, those words, and what there was to ask then
+function clockSaid(p, c, words, more = []) {
+  const all = words ? more : (c && c.offers) || [], say = words || (c && c.say) || "", key = JSON.stringify([say, all]);
+  if (p.said === key) return;   // read again and the same: the keyboard stays where it is
+  const here = p.contains(document.activeElement);
+  p.said = key; p.hidden = !(p.textContent = say);
+  all.forEach((o) => { const b = el("button", "textact", o.label); b.type = "button"; b.addEventListener("click", () => (o.go ? goBusinessHours("bizTz") : o.keep ? keepZone() : saveZone(o.zone))); p.append(" ", b); });
+  if (here) (p.querySelector("button") || $("bizTz")).focus();   // the answer pressed is gone with its question
+}
+function drawClock() {
+  const c = HB_BOOK && HB_BOOK.clock, z = (S.location && S.location.timezone) || (c && c.zone) || BK_TZS[0], sel = $("bizTz");
+  if (![...sel.options].some((o) => o.value === z)) sel.replaceChildren(...[...new Set([...BK_TZS, z])].map((v) => { const o = el("option", null, bkTzWords(v)); o.value = v; return o; }));
+  if (sel.value !== z) sel.value = z;
+  clockSaid($("bizTzSay"), c, TZ_SAID && TZ_SAID[0] === z && c && TZ_SAID[2] === c.say && TZ_SAID[1]);
+}
+async function saveZone(z) {
+  saveLanded("location:timezone");
+  // Undo puts back one zone for both, so there is a step only where both were on it
+  const was = (S.location || {}).timezone, c = HB_BOOK && HB_BOOK.clock, no = !was || !c || c.zone !== was ? 1 : 0;
+  whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try {
+    UNDO_QUIET += no; const call = api("PUT", "/location", { timezone: z }); UNDO_QUIET -= no;
+    const now = (await call).clock || {};
+    S.location = { ...(S.location || {}), timezone: z }; TZ_SAID = [z, now.said, now.say]; if (HB_BOOK) HB_BOOK.clock = now;
+    whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
+    if ($("view-bookings").classList.contains("on")) { toast(now.said || now.say || "Saved"); await loadBookings(true); const b = $("bkClock"); if (b) bkLand(b.querySelector("button") || b); }
+  } catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("location:timezone", () => saveZone(z)); }
+  drawClock();
+}
+async function keepZone() {
+  try { UNDO_QUIET++; const call = api("PUT", "/bookings/settings", { keep_zone: true }); UNDO_QUIET--; await call; readHoursBooking(); }
+  catch (err) { toast(nice(err), true); }
+}
+$("bizTz").addEventListener("change", () => saveZone($("bizTz").value));
 function readHoursBooking() {
-  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking(); bkSaid(s || { ...BK.settings, hours_note: "", closed_note: "" }); };
+  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking();
+    const c = s && s.clock, b = BK.settings; if (c && b && b.clock && b.clock.zone !== c.zone && $("view-bookings").classList.contains("on")) return loadBookings(true);   // item 998: every time on the page has its clock beside it
+    bkSaid(s || { ...BK.settings, hours_note: "", closed_note: "" }); };
   api("GET", "/bookings/settings").then((r) => got((r && r.data) || null), () => got(null));
 }
 const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
 // Bookings' own two lines, as the settings now stand
-function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch")); }
+function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch"));
+  const p = $("bkClock"), c = s.clock; if (!p || !c) return;   // item 998
+  clockSaid(p, c, c.say ? "" : "These times are " + c.words + ".", [{ label: "Change it in Business details", go: true }]); }
 // Bookings, at one of its cards: its first control has the keyboard, or the card itself
 function goBookings(id) {
   go("bookings");
@@ -4489,13 +4529,14 @@ function goBookings(id) {
   (function look() { const c = $(id); if (c) { c.scrollIntoView({ behavior: "smooth", block: c.offsetHeight < innerHeight ? "center" : "start" }); (c.querySelector(".bk-hours-from:checked") || c.querySelector("input") || c).focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
 }
 const goBookingHours = () => goBookings("bkHoursCard");
-// The Hours card's week, or (item 1092) its "Temporarily closed right now"
+// The Hours card's week, or one control of the card: "Temporarily closed right now" (item 1092), the time zone
 function goBusinessHours(at) {
   go("business");
-  setTimeout(() => { const sw = at === "closedSwitch" && $(at), c = sw || $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = sw || $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
+  setTimeout(() => { const sw = typeof at === "string" && $(at), c = sw || $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = sw || $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
 }
 function renderHoursBooking() {
   const p = $("hoursBooking"); if (!p) return;
+  drawClock();
   const s = HB_BOOK;
   $("closedKeepRow").hidden = !(s && s.enabled && "keep_when_closed" in s && S.location && S.location.temporarily_closed); $("closedKeep").checked = !!(s && s.keep_when_closed);
   closedSaid("closedBook", s, "Open Bookings", () => goBookings("bkComing"));
@@ -4530,7 +4571,6 @@ function bkGatherSettings(root) {
     buffer_min: +g(".bk-buffer").value || 0,
     lead_time_hours: +g(".bk-lead").value || 0,
     max_days_ahead: +g(".bk-maxdays").value || 60,
-    timezone: g(".bk-tz").value,
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
@@ -4580,6 +4620,7 @@ function renderBookings(wrap, appts, more = 0) {
   };
   pick.append(choice("business", "The same as my business hours"), choice("own", "Different hours for bookings"));
   c2.appendChild(pick);
+  const clock = el("p", "hint"); clock.id = "bkClock"; clock.hidden = true; c2.appendChild(clock);   // item 998: whose clock the times are on
   // hours set in one place: the business hours it follows, said as Business details says them, with the way there. By
   // appointment, Business details hides its week, so the hours bookings take are named as the weekly ones saved there
   const bizMode = (S.location && S.location.hours_mode) || "";
@@ -4615,8 +4656,7 @@ function renderBookings(wrap, appts, more = 0) {
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
   const lead = el("input"); lead.type = "number"; lead.className = "bk-lead"; lead.min = 0; lead.max = 720; lead.value = s.lead_time_hours != null ? s.lead_time_hours : 2; lead.style.cssText = BK_ICSS;
   const maxd = el("input"); maxd.type = "number"; maxd.className = "bk-maxdays"; maxd.min = 1; maxd.max = 365; maxd.value = s.max_days_ahead || 60; maxd.style.cssText = BK_ICSS;
-  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
-  opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
+  opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd));
   c2.appendChild(opts);
   // builder item 490: closed days are Special dates in Business details, which bookings follow too
   const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
@@ -4659,7 +4699,7 @@ function renderBookings(wrap, appts, more = 0) {
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
-  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way."); c4.id = "bkComing"; c4.tabIndex = -1;
+  const c4 = bkCard("Upcoming appointments", (s.clock ? "Times are " + s.clock.words + ". " : "") + "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way."); c4.id = "bkComing"; c4.tabIndex = -1;
   const alist = el("div"); alist.id = "bkUpcoming"; alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(bkNone(true));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
@@ -4684,7 +4724,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=6";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=7";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4884,11 +4924,13 @@ function bkWhenLabel(s) {
   const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   return m[4] ? day + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : day;
 }
+// builder item 998: a booking made on another clock than the business's keeps it, and says so beside its time
+const bkOddClock = (a) => { const c = BK.settings && BK.settings.clock; return c && a.clock && a.clock !== c.words ? " " + a.clock : ""; };
 // Who booked and what, for the list of upcoming ones and (item 893) of the ones that have been, which says the year
 // when it was another year's and promises no email
 function bkApptInfo(a, past) {
   const info = el("div"); info.style.cssText = "flex:1;min-width:200px";
-  info.appendChild(el("div", null, bkWhenLabel((!past && a.when) || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
+  info.appendChild(el("div", null, bkWhenLabel((!past && a.when) || a.slot_start_local) + bkOddClock(a) + " · " + a.type_name)).style.cssText = "font-weight:600";
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   // builder item 581: no email, so nothing is emailed: said on the row, not promised
@@ -7277,7 +7319,7 @@ function scheduleChangesRefresh() {
     try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
-    if ($("view-bookings").classList.contains("on") || (HB_BOOK && HB_BOOK.enabled && $("view-business").classList.contains("on"))) readHoursBooking();   // item 978: a change to the hours, or a publish
+    if (["bookings", "business"].some((v) => $("view-" + v).classList.contains("on"))) readHoursBooking();   // item 978: a change to the hours, or a publish; item 998: or to the address, which says the time zone
   }, 1200);
 }
 // Builder item 625: pages changed outside this tab, in another tab, an import or by someone
@@ -11842,7 +11884,7 @@ const UNDO_FIELD_WORDS = {
   story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
   booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
   opening_more: "the second line at the top of Home", booking_label: "the words on your booking button",   // builder item 619
-  hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
+  hours: "your opening hours", timezone: "the time zone", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
   goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
   city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",
   announcement_text: "the announcement bar", announcement_url: "the announcement bar", announcement_expires_at: "the announcement bar", popup: "the pop-up",

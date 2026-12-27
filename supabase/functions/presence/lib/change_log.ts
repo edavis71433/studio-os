@@ -81,6 +81,7 @@ const LOCATION: Record<string, string> = {
   hours: 'the opening hours', holiday_exceptions: 'the special dates', address_line1: 'the address', address_line2: 'the address',
   city: 'the address', region: 'the address', postal_code: 'the address', country: 'the address', phone: 'the phone number',
   temporarily_closed: 'the temporarily closed notice', temporarily_closed_note: 'the temporarily closed notice', lat: 'the map pin', lng: 'the map pin',
+  timezone: 'the time zone',   // builder item 998
 };
 const SETTINGS: Record<string, [string, ChangeArea]> = {
   blocks: ['the page sections', 'website'], pages: ['the pages', 'website'], nav: ['the menu', 'website'],

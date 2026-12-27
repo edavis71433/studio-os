@@ -29,6 +29,7 @@ import { ensureCoverPhoto, kindWords, stockPhoto } from '../lib/cover_photo.ts';
 import type { CoverOutcome } from '../lib/cover_photo.ts';
 import type { WriterRequest } from '../writer/contract.ts';
 import { ownWordsPlace, welcomePost } from '../lib/new_site_answers.ts';
+import { zoneOfPlace } from '../lib/business_clock.ts';   // builder item 998
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -279,7 +280,8 @@ export async function handleFirstDraft(req: Request, site: SiteRow, principal: P
     let town = false;   // the City box took it
     const place = townParts(ask.town), loc = (Array.isArray(locR?.json) && locR!.json[0]) as { id?: string; city?: string; region?: string } | undefined;
     if (place.city && locR?.ok && !String(loc?.city || '').trim()) {
-      const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}) };
+      const region = String(loc?.region || '').trim() || place.region;
+      const at = { city: place.city, ...(place.region && !String(loc?.region || '').trim() ? { region: place.region } : {}), ...(loc?.id ? {} : zoneOfPlace({ city: place.city, region })) };   // builder item 998: a new address starts on its town's clock
       const put = await (loc?.id ? svc(`presence_locations?id=eq.${loc.id}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(at) })
         : svc('presence_locations', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ site_id: site.id, ...at }) })).catch(() => null);
       town = !!put?.ok;

@@ -930,7 +930,7 @@ export async function handleCheckpointRestore(req: Request, site: SiteRow, princ
   if (res.error === 'section_locked') return json({ error: 'section_locked', message: lockedRestoreMessage(res.locked || [], 'that checkpoint'), sections: res.locked }, 403, cors);
   if (!res.ok) return json(restoreFailedBody(res), 502, cors);   // builder item 254: honest about a part-way stop
   const kept = await keepSafetyCopy(site, principal, res.safety_snapshot_id, `Your draft before returning to “${row.name}”`);   // review Dec 13 (01 #4)
-  return json({ data: { ok: true, message: `Checkpoint “${row.name}” is now in your draft.${detailsSentence(res.applied?.details)}${leftOffSentence(res.applied?.dropped_media ?? 0, 'that checkpoint')}`, ...setAsideAnswer(res.safety_snapshot_id, kept), applied: res.applied } }, 200, cors);
+  return json({ data: { ok: true, message: `Checkpoint “${row.name}” is now in your draft.${detailsSentence(res.applied?.details, res.applied?.zone)}${leftOffSentence(res.applied?.dropped_media ?? 0, 'that checkpoint')}`, ...setAsideAnswer(res.safety_snapshot_id, kept), applied: res.applied } }, 200, cors);
 }
 
 // ── G10 · Unpublish / take offline — the reversible veil ─────────────────────

@@ -44,7 +44,7 @@ export async function readManageToken(token: unknown, key = signingKey()): Promi
  *  function-mediated), because that address reads their whole calendar. */
 // Builder item 494: review_asks, "Ask for a review the day after a booking" (off unless turned on)
 // Builder item 1092: keep_when_closed, "Keep taking bookings for later" beside "Temporarily closed right now" (off unless ticked)
-export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean; keep_when_closed?: boolean }
+export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean; keep_when_closed?: boolean; zone_kept?: string }
 export async function bookingOptions(siteId: string): Promise<BookingOptions> {
   return bookingOptionsFrom(await readReservedJson(siteId, RESERVED_NAMES.bookingOptions));
 }
@@ -55,6 +55,7 @@ export function bookingOptionsFrom(stored: unknown): BookingOptions {
     self_manage: r?.self_manage !== false,
     review_asks: r?.review_asks === true,
     keep_when_closed: r?.keep_when_closed === true,
+    zone_kept: typeof r?.zone_kept === 'string' ? r.zone_kept : '',   // builder item 998 (lib/business_clock.ts keptKey)
     calendar_url: typeof r?.calendar_url === 'string' ? r.calendar_url : '',
     calendar_host: typeof r?.calendar_host === 'string' ? r.calendar_host : '',
   };

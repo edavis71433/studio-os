@@ -120,6 +120,7 @@ const CONTROLS = [
   ['POST /site/coming-soon', 'presence.html', `api("POST", "/site/coming-soon", {`, ['cs.dataset.needs = "configure"', 'go.dataset.needs = "configure"']],   // builder list item 158: the panel's button and the sheet's
   ['PUT /bookings/settings', 'presence.html', `api("PUT", "/bookings/settings", payload)`, ['c1.dataset.needs = "configure"', 'c2.dataset.needs = "configure"']],
   ['PUT /bookings/settings', 'presence.html', `api("PUT", "/bookings/settings", { keep_when_closed: now })`, ['id="closedKeepRow" data-needs="configure"']],   // builder item 1092: beside "Temporarily closed right now"
+  ['PUT /bookings/settings', 'presence.html', `api("PUT", "/bookings/settings", { keep_zone: true })`, ['class="biz-clock" data-needs="configure"', 'c2.dataset.needs = "configure"']],   // builder item 998: "Keep Pacific time", under the time zone and on Bookings' hours card
   ['PUT /sales/contacts/fields', 'contacts.html', `api('/sales/contacts/fields','PUT',{fields})`, ['id="manageFields" data-needs="configure"']],
   ['PUT /sales/stages', 'settings.html', `api('/sales/stages', 'PUT', { names })`, ['id="automations" aria-labelledby="autoHead" hidden data-needs="configure"']],
   ['POST /sales/setup', 'agency.html', `apiSend('POST','/sales/setup',{hidden})`, ['id="setup" class="scard setup" aria-labelledby="setupHead" hidden data-needs="configure"', 'id="setupHide" data-needs="configure"']],   // sales item 105: Home's setup strip, and its Hide
@@ -243,7 +244,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     }
   }
   // builder list item 149: the Bookings view's own-calendar and change-or-cancel cards save through PUT /bookings/settings too
-  ok('tripwire: the configure scan found every call in the table', seen === 18, String(seen));   // builder item 1092: Keep taking bookings for later   // item 525: the forwarding route   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
+  ok('tripwire: the configure scan found every call in the table', seen === 19, String(seen));   // builder item 998: Keep the time zone   // builder item 1092: Keep taking bookings for later   // item 525: the forwarding route   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
 }
 
 // ═══ 4. settings: one row, two kinds of field ═══
@@ -254,6 +255,9 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
   ok('the rest the builder saves stays edit, so staff keep it', settingsNeed('category_order', 'pages_noindex', 'page_seo', 'hero_layout', 'nav_style', 'pages', 'nav', 'blocks', 'sections_order', 'sections_hidden', 'announcement_text', 'announcement_url', 'announcement_expires_at', 'logo_media_id', 'cover_media_id', 'og_media_id') === 'edit');
 
   const builder = SOURCE['presence.html'], settings = SOURCE['settings.html'];
+  // builder item 998: the address and the hours stay an edit; the time zone moves what Bookings offers at once, so it is the owner's
+  ok('PUT /location timezone is configure, the rest of it edit', contentWriteNeeds('/location', 'PUT', ['timezone']) === 'configure' && contentWriteNeeds('/location', 'PUT', ['city', 'hours', 'hours_mode', 'holiday_exceptions', 'temporarily_closed']) === 'edit');
+  ok('builder: the one save of a time zone is saveZone, from the marked menu and its answers', count(builder, 'api("PUT", "/location", { timezone') === 1 && builder.includes('class="biz-clock" data-needs="configure"><label for="bizTz">') && !/class(Name)? ?= ?"bk-tz"/.test(builder));
   ok('builder: the industry field is marked', builder.includes('<div class="field" data-needs="configure"><label for="f-industry">'));
   ok('builder: the verification codes are marked', /<details data-needs="configure"[^>]*>\s*<summary[^>]*>Verification codes/.test(builder));
   ok('settings: the industry field is marked', settings.includes('<div data-needs="configure"><div class="flab"><label for="f-industry">'));
