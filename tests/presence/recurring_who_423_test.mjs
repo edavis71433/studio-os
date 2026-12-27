@@ -103,6 +103,13 @@ for (const [table, name] of [['presence_deals', 'the deal'], ['presence_contacts
   await run();
   ok('C: …and three days before, nothing says it goes out', !db.tables.presence_plan_notices.length, db.tables.presence_plan_notices.map((n) => n.headline));
 }
+{
+  // on the list again under a new record since: they wrote, or somebody added them. The deal keeps the old one
+  world({ person: { deleted_at: '2026-12-01T17:00:00.000Z' } });
+  db.tables.presence_contacts.push({ ...db.tables.presence_contacts[0], id: '43230000-0000-4000-8000-0000000000aa', deleted_at: null });
+  await run();
+  ok('C: on the list again under a new record, it goes out on its day', mail.length === 1 && schedule().status === 'active' && !told().length, [mail.length, schedule().status, schedule().paused_reason]);
+}
 // ═══ D. there really is no email ═══
 {
   world({ person: { email: '' } });

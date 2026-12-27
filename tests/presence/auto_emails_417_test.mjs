@@ -6,7 +6,8 @@
 // B. A follow-up on a quiet enquiry looks for an answer under every address of that person, in every place one can land.
 // C. A follow-up, or the note that a proposal has a week left, that the email service refused isn't noted as sent.
 // D. Nothing goes by itself to somebody who was taken off the contact list. What they owe stays owed, and the studio is told
-//    once, with where to send it by hand and how to bring them back. A failed read of the person is never "removed".
+//    once, with where to send it by hand and how to bring them back. A failed read of the person is never "removed". Somebody
+//    who is on the list again under a new record (they wrote, or were added) is on it: one address is one person there.
 // The email service, the sign-in service and the database are stand-ins; every name here is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -29,6 +30,7 @@ const jres = (status, body) => new Response(JSON.stringify(body), { status, head
 // the email service: takes it, is down (503), refuses this one for good (422), or never answers
 const mail = { mode: 'ok', out: [], tries: 0 };
 const signIns = { down: false };
+const lost = { read: null };   // the reads whose address this matches get no answer worth having
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(typeof url === 'string' ? url : url.url);
@@ -44,6 +46,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.hostname === 'api.stripe.com') return jres(200, u.pathname === '/v1/payment_links' ? { id: `plink_${mail.tries}`, url: 'https://pay.example/new' } : { id: 'x_1', active: false });
   if (u.pathname === '/rest/v1/rpc/rate_hit') return jres(200, true);
   if (signIns.down && u.pathname.startsWith('/auth/v1/admin/')) return jres(500, { message: 'boom' });
+  if (lost.read?.test(decodeURIComponent(u.href))) return jres(500, { message: 'boom' });
   return pg(url, init);
 };
 
@@ -73,7 +76,7 @@ const EL = id(1);   // Lena's enquiry, four days old: its first follow-up is due
 const enquiry = (eid, name, email, more = {}) => ({ id: eid, site_id: STUDIO, form_kind: 'contact', name, email, phone: '', message: 'Do you redo dental sites?', source_page: '/contact', status: 'read', spam: false, fields: {}, created_at: day(-4), ...more });
 const settings = (more = {}) => ({ site_id: STUDIO, invoice_reminders: true, invoice_remind_after_days: 2, invoice_overdue_repeat: false, quote_expiry_reminders: true, enquiry_followups: true, enquiry_followup_1_days: 3, enquiry_followup_2_days: 7, late_fee_mode: 'off', late_fee_value: 0, late_fee_days: 7, ...more });
 const start = (more = {}, when = NOW) => {
-  at(when); mail.mode = 'ok'; mail.out = []; mail.tries = 0; signIns.down = false;
+  at(when); mail.mode = 'ok'; mail.out = []; mail.tries = 0; signIns.down = false; lost.read = null;
   db.reset({
     presence_sites: [{ id: STUDIO, client_id: STUDIO_CLIENT, status: 'live', edition: 'presence' }],
     clients: [{ id: STUDIO_CLIENT, name: 'Pine Studio', email: 'owner@studio.example', contact_email: null, deleted_at: null }],
@@ -395,6 +398,30 @@ for (const [what, more, key] of [
   start({ presence_appointments: [{ id: id(70), site_id: STUDIO, type_name: 'Call', customer_name: 'Jordan Ellis', customer_email: 'jordan@client.example', customer_phone: '', note: '', status: 'confirmed', slot_start: day(0.9), slot_end: day(0.92), slot_start_local: '2026-12-23 07:36', duration_min: 30, price_cents: null, created_at: day(-10), updated_at: day(-10) }] }); off();
   await quiet(() => LC.runBookingReminders(50));
   ok('D33 a booking’s own reminder still goes', sent() === 1 && mail.out[0].to === 'jordan@client.example', seen());
+}
+{
+  // on the list again under a new record: they wrote through the website, or somebody added them. The deal keeps the old one
+  const again = (more = {}) => push('presence_contacts', contact(id(61), 'Jordan Ellis', 'Jordan@Client.example', { created_at: day(-1), ...more }));
+  const stopped = () => bell().some((n) => /have stopped|off your contact list/.test(say(n)));
+  start({ presence_invoices: [invoice()] }); off(); again(); await invoices();
+  ok('D34 on the list again under a new record, the reminder goes, and nobody is told that they stopped', sent() === 1 && mail.out[0].to === 'jordan@client.example' && !stopped(), seen());
+  start({ presence_invoices: [invoice()] }); off(); await invoices();
+  const up = stopped(); again(); await invoices();
+  ok('D35 …and the line that was up comes down', up && sent() === 1 && !stopped(), seen());
+  start({ presence_contracts: [agreement('sent', { sent_at: day(-5), created_at: day(-5) })] }); off(); again(); await papers();
+  ok('D36 …the same for a document’s reminder', sent() === 1 && !stopped(), seen());
+  start({ presence_invoices: [invoice({ title: 'Payment 2 of 3', stripe_url: null, stripe_payment_link_id: null, first_sent_at: null, link_gen: 0, send_on_due: true, due_date: ymd(1), created_at: day(-30) })] }); off(); again(); await invoices();
+  ok('D37 …and for a payment part set to go by itself', sent() === 1 && !stopped(), seen());
+  start({ presence_invoices: [invoice()] }); off(); again({ site_id: uuid('9') }); await invoices();
+  ok('D38 another studio’s contact with that address isn’t on this list', sent() === 0 && stopped(), seen());
+  start({ presence_invoices: [invoice()] }); off(); again({ deleted_at: day(-1) }); await invoices();
+  ok('D39 nor is a second record that was taken off too', sent() === 0 && stopped(), seen());
+  start({ presence_invoices: [invoice()] }); off(); again({ email: 'jordanXellis@client.example' }); row('presence_contacts', JORDAN).email = 'jordan_ellis@client.example'; await invoices();
+  ok('D40 nor somebody whose address only looks like it', sent() === 0 && stopped(), seen());
+  start({ presence_invoices: [invoice()] }); off(); again(); lost.read = /presence_contacts\?.*ilike/; await invoices();
+  ok('D41 when that can’t be read nothing goes and nothing is said', sent() === 0 && db.tables.presence_plan_notices.length === 0, seen());
+  lost.read = null; await invoices();
+  ok('D42 …and the next run sends it', sent() === 1 && !stopped(), seen());
 }
 
 restore();

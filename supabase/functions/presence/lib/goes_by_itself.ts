@@ -11,11 +11,12 @@ import { svc, mustRows } from './db.ts';
 import { raiseNotice, clearNotice } from './notice.ts';
 import { DELETED_KEEP_DAYS } from './deleted_rows.ts';
 import { studioZone, localClock } from './studio_clock.ts';
-import { byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
+import { byEmails, byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
+import { normEmail } from './contact_email.ts';
 import type { SendResult } from '../commerce/account.ts';
 
-/** Who a deal's emails go to. `none`: the deal has nobody on it. `removed`: off the contact list since `at`. `unread`: that
- *  couldn't be read, so nobody can say. `work` is the deal's title. */
+/** Who a deal's emails go to. `none`: the deal has nobody on it. `removed`: off the contact list since `at`, and not on it
+ *  again under a new record. `unread`: that couldn't be read, so nobody can say. `work` is the deal's title. */
 export interface Who { kind: 'here' | 'none' | 'removed' | 'unread'; id: string; name: string; email: string; at: string; work: string }
 interface OnDeal { site_id: string; deal_id?: string | null }
 const nobody = (kind: 'none' | 'unread', work = ''): Who => ({ kind, id: '', name: '', email: '', at: '', work });
@@ -23,7 +24,7 @@ const keys = (list: unknown[]): string[] => [...new Set(list.map((x) => String(x
 /** Who some deals go to, read together. A record merged into another is that one. */
 export async function peopleOn(list: OnDeal[]): Promise<(x: OnDeal) => Who> {
   const read = async (table: string, cols: string, want: string[]) => (await Promise.all(chunks(want).map(async (c) => mustRows<Row>(await svc(`${table}?id=in.(${c.join(',')})&select=${cols}&limit=${c.length}`), table)))).flat();
-  const people = new Map<string, Row>(), HOPS = 6;
+  const people = new Map<string, Row>(), HOPS = 6, here = new Set<string>(), onList = (p: Row): string => `${p.site_id} ${normEmail(p.email)}`;
   let deals: Map<string, Row>;
   try {
     deals = byId(await read('presence_deals', 'id,site_id,contact_id,title', keys(list.map((x) => x.deal_id))));
@@ -33,13 +34,16 @@ export async function peopleOn(list: OnDeal[]): Promise<(x: OnDeal) => Who> {
       for (const p of got) people.set(String(p.id), p);
       next = keys(got.map((p) => p.merged_into)).filter((id) => !people.has(id));
     }
+    // taken off, and on the list again since (they wrote, or somebody added them): the deal keeps the old record. An address is one person's there
+    const off = [...people.values()].filter((p) => p.deleted_at && !p.merged_into && normEmail(p.email));
+    if (off.length) for (const p of await byEmails(`presence_contacts?site_id=in.(${ids(off.map((o) => o.site_id)).join(',')})&deleted_at=is.null&select=id,site_id,email`, 'email', keys(off.map((o) => normEmail(o.email))))) here.add(onList(p));
   } catch { return () => nobody('unread'); }
   return (x) => {
     const d = deals.get(String(x.deal_id || '')), work = String(d?.title || '').trim();
     let p = d && String(d.site_id) === String(x.site_id) ? people.get(String(d.contact_id || '')) : undefined;
     for (let i = 0; p?.merged_into && i < HOPS; i++) p = people.get(String(p.merged_into));
     if (!p || String(p.site_id) !== String(x.site_id)) return nobody('none', work);
-    return { kind: p.deleted_at ? 'removed' : 'here', id: String(p.id), name: String(p.name || '').trim(), email: String(p.email || '').trim(), at: String(p.deleted_at || ''), work };
+    return { kind: p.deleted_at && !here.has(onList(p)) ? 'removed' : 'here', id: String(p.id), name: String(p.name || '').trim(), email: String(p.email || '').trim(), at: String(p.deleted_at || ''), work };
   };
 }
 export const whoOn = async (x: OnDeal): Promise<Who> => (await peopleOn([x]))(x);
