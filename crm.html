@@ -2582,7 +2582,7 @@ function retainerPaidNow(){const r=DEAL&&DEAL.retainer_paid;return r&&typeof r==
 const estExpired=(e)=>!!(e&&e.status==='sent'&&e.expires_at&&Date.parse(e.expires_at)<Date.now());
 function estWord(e){if(propReplaced(e))return['Replaced',''];if(e.status==='approved')return['Approved','good'];if(e.status==='declined')return['Not now','bad'];if(e.status==='withdrawn')return['Withdrawn',''];if(estExpired(e))return['Expired',''];if(e.status==='sent')return['Sent',''];return['Draft','warn'];}
 const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
+const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='removed'?'they’re off your contact list':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':r==='not_started'?'saved, not started yet':'you paused it';   // not_started: sales item 279
 // the inline forms: invoice · deposit · proposal · estimate (each filled in like the document
 // itself, sales item 164: lines with words, quantity and amount, "+ another line", a due date
 // and a note) · retainer

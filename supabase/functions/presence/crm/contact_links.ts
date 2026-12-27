@@ -100,7 +100,9 @@ export function attachmentWarning(who: string, s: AttachmentSummary): string {
   const kept = s.converted
     ? 'They became a customer. Removing them takes them off your contact list only — the deal, the agreement, the invoices and the project all stay exactly where they are, and nothing is deleted with them.'
     : 'Removing them takes them off your contact list only — everything above stays exactly where it is, and nothing is deleted with them.';
-  return `${lead} ${kept}`;
+  // sales item 417: what this does stop, said before the yes (lib/goes_by_itself.ts)
+  const stops = s.counts.deals || s.counts.open_invoices ? ' Reminders about their invoices and papers stop, and a monthly invoice pauses.' : '';
+  return `${lead} ${kept}${stops}`;
 }
 
 // ── roster duplicate hints ───────────────────────────────────────────────────

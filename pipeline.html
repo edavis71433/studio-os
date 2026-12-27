@@ -2834,7 +2834,7 @@ async function openDeal(id,opts){
     // item 47: recurring invoices — a fresh bill on a schedule that the client
     // pays themselves (the retainer above charges their card for them)
     const everyWord=(e)=>e==='quarter'?'every 3 months':e==='year'?'every year':'every month';
-    const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':'you paused it';
+    const pauseWhy=(r)=>r==='unpaid'?'the last two invoices are still unpaid':r==='no_email'?'there’s no client email on this deal':r==='removed'?'they’re off your contact list':r==='no_stripe'?'Stripe isn’t connected':r==='no_tax_rate'?'there’s no tax rate in Settings':'you paused it';
     const notStarted=(s)=>s.status==='paused'&&s.paused_reason==='not_started';   // sales item 279: saved, waiting for their yes
     const RECS=(data.recurring||[]);
     const recRows=RECS.map(s=>{

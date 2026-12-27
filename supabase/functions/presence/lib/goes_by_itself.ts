@@ -1,6 +1,7 @@
 // ── WHAT GOES BY ITSELF, AND TO WHOM (sales item 417) ─────────────────────────────────────
 // 1. Nothing goes by itself to somebody the studio took off its contact list: not an invoice's reminder, the note about a late
-//    fee, a payment part, a document's reminder or the note that it has a week left. What they owe stays owed, so the studio is
+//    fee, a payment part, a document's reminder or the note that it has a week left, nor a recurring invoice, which pauses
+//    (routes/recurring_invoices.ts). What they owe stays owed, so the studio is
 //    told once, with both ways on: send it yourself, or bring them back. What a person presses Send on still goes, and so does a
 //    booking's own reminder. Somebody who can't be read is never "removed" and never "no email": the next run asks again.
 // 2. A claim in the notice ledger is written before its email goes, so it already says the email went. When it didn't, the claim
@@ -51,7 +52,7 @@ const called = (who: Who): string => who.name || who.email || 'your client';
 const removedPeriod = (dealId: unknown, who: Who): string => `removed:${dealId}:${who.id}:${who.at.replace(/\D/g, '').slice(0, 14)}`;
 export const heldPartPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself:off`;
 /** How to have them back, on the studio's own clock: Recently deleted holds somebody for a month. */
-async function comesBack(siteId: string, who: Who, then: string): Promise<string> {
+export async function comesBack(siteId: string, who: Who, then: string): Promise<string> {
   const end = ms(who.at) + DELETED_KEEP_DAYS * 86_400_000;
   if (end <= Date.now()) return `put their name and email on the deal again and ${then}.`;
   const last = localClock(await studioZone(siteId).catch(() => ''), end).ymd;
