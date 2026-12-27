@@ -6,6 +6,7 @@
 // always shipped in the snapshot; now the owner can manage them).
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
+import { rateAllow } from '../lib/ratelimit.ts';
 import { siteVocab, vocabFor } from '../lib/industry_vocab.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -213,6 +214,8 @@ export async function ownPageList(site: SiteRow): Promise<Array<{ path: string; 
   return [...new Set([...FIXED, ...ownPagePaths(settings)])].map((path) => ({ path, title: titled.get(path) || '' }));
 }
 export async function handleRedirectSuggest(req: Request, site: SiteRow, cors: Record<string, string>) {
+  // one allowance with POST /redirects/old, which reads the same website
+  if (!(await rateAllow(`oldpages:${site.id}`, 20, 3600))) return json({ error: 'rate_limited', message: 'That was read a lot just now. Try again in an hour.' }, 429, cors);
   const read = await readOldPages(site, new URL(req.url).searchParams.get('from') || '');
   if (!read.ok) return json({ error: read.error, message: read.message }, read.status, cors);
   const own = await ownPageList(site);

@@ -53,6 +53,7 @@ const PAGES = {
 };
 // each old website answers its own way: `up` its address, and what is at a path
 let world = {}; const asked = [];
+let limiter = null;   // Map of what was counted, while a check plays the limiter; null lets everything through
 const answer = (body, status = 200, headers = { 'content-type': 'text/html' }) => new Response(body, { status, headers });
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -63,6 +64,10 @@ globalThis.fetch = async (url, init = {}) => {
     if (!w) throw new TypeError('no one there');
     const r = w(u.pathname + u.search, u);
     return r || answer('not here', 404);
+  }
+  if (limiter && u.pathname.endsWith('/rpc/rate_hit')) {
+    const b = JSON.parse(init.body), n = (limiter.get(b.p_bucket) || 0) + 1; limiter.set(b.p_bucket, n);
+    return answer(JSON.stringify(n <= b.p_max), 200, { 'content-type': 'application/json' });
   }
   return inner(url, init);
 };
@@ -161,6 +166,21 @@ for (const [name, w] of [['a home page with no links', { [`https://${OLD}`]: (p)
   ['one that sends visitors to another website', { [`https://${OLD}`]: (p) => new Response(null, { status: 301, headers: { location: `https://new-diner.example${p}` } }), 'https://new-diner.example': plain }], ['nothing there', {}]]) {
   fresh(); world = w; const r = await readIts(OLD);
   eq(`C6: ${name}: paste them instead, and nothing is kept`, [r.status, r.body?.message, kept()], [422, `We couldn’t find a list of pages on ${OLD}. Paste the old addresses instead, one per line.`, []]);
+}
+// the same website is read by the suggestions alone (GET /redirects/suggest), which had no limit at all (review of Dec 22, 17)
+fresh(); world = { [`https://${OLD}`]: plain };
+{
+  const { handleRedirectSuggest } = await import('../../supabase/functions/presence/routes/search.ts');
+  const suggest = async (from = OLD) => res(await handleRedirectSuggest(new Request(`https://fn.test/functions/v1/presence/redirects/suggest?from=${from}`), site(), cors));
+  limiter = new Map();
+  const first = await suggest(), codes = [first.status];
+  for (let i = 0; i < 18; i++) codes.push((await suggest()).status);
+  eq('C7: the suggestions alone answer as before, nineteen times in an hour', [codes.every((c) => c === 200), first.body?.data?.found, kept()], [true, 5, []]);
+  eq('C8: …the twentieth may be Read its pages: the two share one allowance, as they read the same website', (await readIts(OLD)).status, 200);
+  asked.length = 0;
+  const over = await suggest(), both = await readIts(OLD);
+  eq('C9: …and after that neither asks the old website again', [over.status, over.body?.error, over.body?.message, both.status, asked.length], [429, 'rate_limited', 'That was read a lot just now. Try again in an hour.', 429, 0]);
+  limiter = null;
 }
 
 // ═══ D. only its own pages, each once (review of Dec 22) ═══
