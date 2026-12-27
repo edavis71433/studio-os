@@ -6,7 +6,7 @@
 //                    nobody has changed it again since the import
 //   mergeValues    — folding a duplicate into the record you keep: the values you
 //                    picked, tags and your own fields from both, notes from both
-import { normalizeTags, normalizeAddress, addressLine, MAX_TAGS } from './contact_fields.ts';
+import { normalizeTags, normalizeAddress, addressLine, ADDRESS_KEYS, MAX_TAGS } from './contact_fields.ts';
 import { GOOD_TO_KNOW_MAX } from './sales_ai.ts';   // sales item 232: "Good to know" from both
 
 /** The fields an import can fill and a merge lets you pick between. */
@@ -16,9 +16,31 @@ export type MergePick = typeof MERGE_PICKS[number];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
 // Sales item 420: letters lost before they came here show as "�", or as the "?" Excel writes in their place.
-const sameButLost = (was: string, now: string) => { const a = [...was.normalize('NFC')], b = [...now.normalize('NFC')]; return a.length === b.length && b.every((c, i) => c === a[i] || c === '?' || c === '\ufffd'); };
-/** A value that lost its letters ("Jos�", "Nguy?n") never takes the place of one there already, however it came to be read. Pure. */
-export const lostLetters = (was: unknown, now: unknown): boolean => { const a = String(was ?? '').trim(), b = String(now ?? '').trim(); return !!a && (b.includes('\ufffd') || sameButLost(a, b)); };
+const sameButLost = (was: string, now: string) => {
+  const w = was.normalize('NFC'), n = now.normalize('NFC');
+  if (w === n || !/[?\ufffd]/.test(n)) return w === n;
+  const a = [...w], b = [...n];
+  return a.length === b.length && b.every((c, i) => c === a[i] || c === '?' || c === '\ufffd');
+};
+// …or they were read as another program's: "Mar’a Garc’a" is a Mac's "María García" read as Windows' letters, "JosÃ©" and "Jos√©"
+// are what Windows and a Mac show for UTF-8's "José". So the name already here is misread in those ways too, and compared.
+const tidy = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
+const plainer = (s: string) => tidy(s.replace(/[\x80-\x9f\xad]/g, '')).toLowerCase();   // signs with no print get dropped on the way, and a tag is kept in small letters
+const above = (as: string) => [...new TextDecoder(as).decode(Uint8Array.from({ length: 128 }, (_, i) => i + 128))];
+const MAC = above('macintosh'), WIN = above('windows-1252');
+// The same two sets of letters misread the other way give "JosÈ" and "OíBrien": there the file has it right and takes their place.
+// So one letter here has to stand as letters do: a capital not right after a small one, or a small one beside a small one.
+const STANDS = /(?<!\p{Ll})(?![\x00-\x7f])\p{Lu}|(?![\x00-\x7fƒﬁﬂ])(?:\p{Ll}(?=\p{Ll})|(?<=\p{Ll})\p{Ll})/u;
+const misread = (was: string): string[] => {
+  if (!/[^\x00-\x7f]/.test(was)) return [];
+  const a = tidy(was), utf8 = new TextEncoder().encode(a), all = ['windows-1252', 'macintosh'].map((as) => new TextDecoder(as).decode(utf8));
+  if (STANDS.test(a)) all.push([...a].map((c) => c < '\x80' ? c : WIN[MAC.indexOf(c)] || '?').join(''));
+  return all.map(plainer);
+};
+/** What tells the broken copies of a value already here. Worked out once: a person has up to twelve tags, and so has a row of the file. */
+const brokenOf = (was: string) => { const read = misread(was); return (now: string): boolean => sameButLost(was, now) || (!!read.length && /[^\x00-\x7f]/.test(now) && ((n) => read.some((r) => sameButLost(r, n)))(plainer(now))); };
+/** A value that lost its letters ("Jos�", "Nguy?n", "Mu–oz") never takes the place of one there already, however it came to be read. Pure. */
+export const lostLetters = (was: unknown, now: unknown): boolean => { const a = String(was ?? '').trim(), b = String(now ?? '').trim(); return !!a && (b.includes('\ufffd') || brokenOf(a)(b)); };
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
 
 /** What an import row changes on a contact already there: `patch` to write and
@@ -33,12 +55,16 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
     const v = incoming[k];
     if (typeof v === 'string' && v.trim() && !lostLetters(existing[k], v)) put(k, v.trim());
   }
-  if (incoming.address !== undefined) { const a = normalizeAddress(incoming.address); if (!empty(a) && !lostLetters(addressLine(existing.address), addressLine(a))) put('address', a); }
+  if (incoming.address !== undefined) {
+    const a = normalizeAddress(incoming.address), here = normalizeAddress(existing.address);
+    for (const k of ADDRESS_KEYS) if (a[k] && lostLetters(here[k], a[k])) a[k] = here[k];   // its street may have lost a letter, and its zip code be new
+    if (!empty(a)) put('address', a);
+  }
   if (incoming.tags !== undefined) {
-    const add = normalizeTags(incoming.tags).filter((t) => !normalizeTags(existing.tags).some((w) => sameButLost(w, t)));
+    const here = normalizeTags(existing.tags).map(brokenOf), add = normalizeTags(incoming.tags).filter((t) => !here.some((broken) => broken(t)));
     if (add.length) put('tags', normalizeTags([...(Array.isArray(existing.tags) ? existing.tags : []), ...add]));
   }
-  if (typeof incoming.notes === 'string' && incoming.notes.trim() && !String(existing.notes || '').split('\n\n').some((p) => sameButLost(p.trim(), incoming.notes.trim()))) {
+  if (typeof incoming.notes === 'string' && incoming.notes.trim() && !String(existing.notes || '').split('\n\n').some((p) => brokenOf(p.trim())(incoming.notes.trim()))) {
     const cur = String(existing.notes || '');
     const add = incoming.notes.trim();
     // sales item 382: only what fits is added, cut at a word and marked "…" as a merge does, so what was there is never cut

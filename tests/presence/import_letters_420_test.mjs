@@ -114,6 +114,26 @@ eq('…but a real question mark is a name like any other', L.importChanges({ nam
 eq('a right name takes the place of a broken one', L.importChanges({ name: 'Jos\ufffd N\ufffd\ufffdez', company: 'Pe?a Caf?' }, { name: 'José Núñez', company: 'Peña Café' }).patch, { name: 'José Núñez', company: 'Peña Café' });
 eq('someone with no company gets what the file has, whole or not', L.importChanges({ name: 'Ana', company: '' }, { name: 'Ana', company: 'Caf\ufffd' }).patch, { company: 'Caf\ufffd' });
 
+{ // a list read as another program's. A Mac's own letters with nothing in it that says so come in as Windows'; and UTF-8 that was
+  // opened as Windows' letters, or as an older Excel on a Mac opens it, and saved again, holds what came of that
+  const NAMES = ['María García', 'Sofía Muñoz', 'León Ríos', 'Raúl Peña', 'Jörg Köhler', 'Zoë', 'Ángel Ruiz', 'Óscar Gomez', 'Úrsula Bell', 'Søren Holm', 'Anna Strauß', 'GARCÍA', 'JOÃO', 'Peña’s Diner'];
+  const reads = (as) => (s) => new TextDecoder(as).decode(utf8(s)), opened = reads('windows-1252'), onMac = reads('macintosh');
+  const read = (await rowsOf(mac(list([['Name', 'Email'], ...NAMES.map((n, i) => [n, `p${i}@example.com`])])))).slice(1).map((r) => r[0]);
+  eq('a Mac’s list of names like María, Muñoz and Ángel comes in as Windows’ letters, which the sheet asks about', [read[0], read[1], read[6], read[9]], ['Mar’a Garc’a', 'Sof’a Mu–oz', 'çngel Ruiz', 'S¿ren Holm']);
+  const over = (files) => NAMES.filter((name, i) => 'name' in L.importChanges({ name }, { name: files[i] }).patch);
+  eq('…and not one of them takes the place of the right name', over(read), []);
+  eq('…nor “JosÃ©”, what Windows shows for UTF-8, nor a Mac’s “Jos√©”', [over(NAMES.map(opened)), over(NAMES.map(onMac))], [[], []]);
+  eq('…nor one whose last sign was a space, or had no print, and was dropped', [['Pizzeria Libertà', 'Pizzeria LibertÃ'], ['Ángel', 'Ãngel'], ['María', 'MarÃa']].filter(([name, file]) => 'name' in L.importChanges({ name }, { name: file }).patch), []);
+  eq('…nor a Mac’s with a letter it hasn’t got', L.importChanges({ name: 'Łukasz Wójcik' }, { name: '?ukasz W—jcik' }).patch, {});
+  eq('…nor in the business, the address, a tag, a note or a field of their own', L.importChanges(was, { company: 'Pe–a CafŽ', address: { street: '12 Ca–on Dr', city: 'Glendale' }, tags: ['ni–os', 'CafŽ', opened('Café')], notes: 'Llam— en mayo', custom: { barrio: 'Pe–a' } }).patch, {});
+  eq('an address that lost a letter in one part and is new in another changes only that other part', ['12 Ca–on Dr', '12 Ca?on Dr', '12 Ca\ufffdon Dr'].map((street) => L.importChanges(was, { address: { street, city: 'Glendale', zip: '91203' } }).patch.address), Array(3).fill({ street: '12 Cañon Dr', city: 'Glendale', zip: '91203' }));
+  eq('the same people brought in again, right this time, take their names back', NAMES.filter((name, i) => [read[i], opened(name), onMac(name)].some((there) => L.importChanges({ name: there }, { name }).patch.name !== name)), []);
+  const RIGHT = [['Müller', 'Möller'], ["O'Brien", 'O’Brien'], ['OíBrien', 'O’Brien'], ['Zoe', 'Zoë'], ['JosÈ MarÌa', 'José María'], ['¡ngel G·lvez', 'Ángel Gálvez'], ['Muńoz', 'Muñoz'], ['Smith ñ Jones', 'Smith – Jones'], ['Smith', 'Smith–Jones'], ['Ana', 'Aní'], ['Café Luna', 'Cafe Luna']];
+  eq('a name put right in the file is still taken, its accents too', RIGHT.map(([a, b]) => L.importChanges({ name: a }, { name: b }).patch.name), RIGHT.map(([, b]) => b));
+  const t0 = performance.now(), many = { tags: Array.from({ length: 12 }, (_, i) => `niños del año ${i}`) }; for (let i = 0; i < 500; i++) L.importChanges(many, { tags: many.tags.map((t) => t.replace('ñ', 'ã')) });
+  console.log(`        500 people with twelve accented tags each: ${(performance.now() - t0).toFixed(0)} ms`);
+}
+
 { // the whole way: a list from Outlook, then one whose letters were lost before it was saved, over the same two people
   const SITE = '11111111-1111-4111-8111-111111111111', site = { id: SITE, client_id: '22222222-2222-4222-8222-222222222222', status: 'live', edition: 'presence' };
   const owner = { kind: 'client', userId: '33333333-3333-4333-8333-333333333333', email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
