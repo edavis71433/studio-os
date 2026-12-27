@@ -83,6 +83,10 @@ async function pressJump(f: Frame) {
   await top();
 }
 
+// Preview and Look show the site as a visitor will see it, so they ask for it with its motion (builder item 941); the
+// Overview's picture, the one in Versions and the canvas (preview-motion-941.spec.ts) never do.
+const MOVING = '&motion=1';
+
 const VERSIONS = {
   '/publishes': { data: [{ id: 'pub-now', kind: 'publish', status: 'live', summary: 'New photos', label: '', at: '2026-11-20T15:00:00Z', restorable: true }, { id: 'pub-old', kind: 'publish', status: 'live', summary: 'Spring prices', label: '', at: '2026-11-08T15:00:00Z', restorable: true }] },
   '/publishes/checkpoints': { data: [] },
@@ -97,6 +101,7 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     await at(page, width);
     const asked = await editor(page, '/presence.html#preview');
     let f = await frameOf(page, '#previewFrame');
+    expect(asked).toContain(`version=draft${MOVING} /`);
     asked.length = 0;
     await pressMenu(f, width);
     await pressPhotos(f);
@@ -105,7 +110,7 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     expect(asked).toEqual([]);   // nothing above left the page: a list's name in the menu isn't a link to follow there
     await goToOurWork(f, width);
     await expect(page.frameLocator('#previewFrame').getByText('Gardens we planted.')).toBeVisible();
-    expect(asked).toEqual(['version=draft /our-work/']);
+    expect(asked).toEqual([`version=draft${MOVING} /our-work/`]);
     f = await frameOf(page, '#previewFrame');
     await pressMenu(f, width);   // the next page answers too
   });
@@ -115,17 +120,20 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     const asked = await editor(page, '/presence.html#history', VERSIONS);
     for (const [row, door] of [['Holiday hours', 'scheduled_id=sched-1'], ['The new look', 'launch_id=launch-1'], ['Spring prices', 'publish_id=pub-old']]) {
       await page.locator('#pubList .ver-moment', { hasText: row }).click();
+      await expect.poll(() => asked, 'its picture in the list stays still').toContain(`${door} /`);
+      expect(asked.filter((a) => a.includes(MOVING))).toEqual([]);
       asked.length = 0;
       await page.locator('#verLook').click();
       await expect(page.locator('#stage')).toBeVisible();
       const f = await frameOf(page, '#previewFrame');
-      expect(asked).toContain(`${door} /`);
+      expect(asked).toContain(`${door}${MOVING} /`);
       await pressMenu(f, width);
       await pressPhotos(f);
       await pressScripted(page, f);
       await page.locator('#btnStageClose').click();
       await expect(page.locator('#stage')).toBeHidden();
       if (width === PHONE) await page.locator('#verPicBack').click();   // from the version's own sheet to the list
+      asked.length = 0;
     }
   });
 
@@ -176,6 +184,8 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     await at(page, width);
     const asked = await editor(page, '/presence.html');
     const f = await frameOf(page, '#siteFrame');
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.filter((a) => a.includes(MOVING)), 'a picture of the site stays still').toEqual([]);
     asked.length = 0;
     const folded = await f.locator('header.site .menu-btn').isVisible();   // the picture is narrower than the screen
     if (width === PHONE) expect(folded).toBe(true);
