@@ -33,7 +33,7 @@ const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
 const create = read('create.js');
 const a = create.indexOf('/* create-pure:start'), b = create.indexOf('/* create-pure:end */');
 ok('create.js has its pure block', a > 0 && b > a);
-const K = new Function(create.slice(a, b) + '\nreturn { crDue, crMoney, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
+const K = new Function(create.slice(a, b) + '\nreturn { crDue, crCallBody, crCandidates, crMatch, crSuggest, crNewDealTitle, crPickDeal, crMerge, crGoLabel };')();
 
 // ── dates from the chips, in the studio's own calendar ──
 const MON = new Date(2026, 10, 9, 15, 30).getTime();    // Monday 9 Nov 2026, mid-afternoon local
@@ -49,7 +49,8 @@ eq('next week is next Monday, from a Monday too', [K.crDue('nextweek', MON), K.c
 eq('"No date" is no date', K.crDue('', MON), '');
 
 // ── money (how a typed amount is read: typed_money_996_test, the one reading for the whole app) ──
-eq('shown back the way it reads', [K.crMoney(120050), K.crMoney(70000), K.crMoney(5)], ['$1,200.50', '$700', '$0.05']);
+globalThis.window ??= globalThis; await import('../../shell-kit.js');   // the shell's one money format writes every amount here
+eq('shown back the way it reads', [ddsMoney(120050), ddsMoney(70000), ddsMoney(5)], ['$1,200.50', '$700', '$0.05']);
 
 // ── a call needs no note of its own ──
 eq('a voicemail says so', K.crCallBody('voicemail', ''), 'Left a voicemail.');

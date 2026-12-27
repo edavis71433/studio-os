@@ -51,30 +51,22 @@ export function pickLiveUrl(site: HeartbeatSite): string | null {
 export interface ProbeResult { ok: boolean; https: boolean; status: number; error: string }
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** HEAD (cheap) then GET fallback. "ok" = the site answered 2xx/3xx — reachable
- *  from a visitor's point of view — or 401, a site asking for its visitor password
- *  (list item 175), which is up and answering. A thrown fetch (timeout, connection
- *  refused, TLS/cert failure) IS an outage → ok:false, error captured, NEVER re-thrown. */
+/** HEAD (cheap), then a GET when that isn't a yes: some hosts refuse HEAD with 405 or 501, as if the
+ *  page weren't there or weren't allowed (404, 403), or not at all, and show the page to anybody. Only a GET
+ *  that fails too is an outage. "ok" = the site answered 2xx/3xx — reachable from a visitor's point of
+ *  view — or 401, a site asking for its visitor password (list item 175), which is up and answering.
+ *  A thrown fetch (timeout, connection refused, TLS/cert failure) → ok:false, error captured, NEVER re-thrown. */
 export async function probeSite(url: string, fetchImpl: FetchLike = fetch): Promise<ProbeResult> {
   const reachable = (r: Response): ProbeResult => ({ ok: (r.status >= 200 && r.status < 400) || r.status === 401, https: r.url.startsWith('https://'), status: r.status, error: '' });
-  try {
-    const h = await fetchImpl(url, { method: 'HEAD', redirect: 'follow', signal: timed(10_000) });
-    // Some hosts reject HEAD (405/501) — fall back to a GET before believing it's down.
-    if (h.status === 405 || h.status === 501) {
-      const g = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: timed(10_000) });
-      return reachable(g);
-    }
-    return reachable(h);
-  } catch (e1) {
-    // HEAD threw — some environments block HEAD entirely. Try GET once before
-    // declaring an outage; only if THAT also fails is the site really unreachable.
-    try {
-      const g = await fetchImpl(url, { method: 'GET', redirect: 'follow', signal: timed(10_000) });
-      return reachable(g);
-    } catch (e2) {
-      return { ok: false, https: url.startsWith('https://'), status: 0, error: String((e2 as Error)?.message || (e1 as Error)?.message || 'unreachable').slice(0, 120) };
-    }
-  }
+  const ask = async (method: string) => {
+    const r = await fetchImpl(url, { method, redirect: 'follow', signal: timed(10_000) });
+    try { await r.body?.cancel(); } catch { /* only its answer counts, never the page */ }
+    return reachable(r);
+  };
+  let why: unknown = null;
+  try { const h = await ask('HEAD'); if (h.ok) return h; } catch (e) { why = e; }
+  try { return await ask('GET'); }
+  catch (e) { return { ok: false, https: url.startsWith('https://'), status: 0, error: String((e as Error)?.message || (why as Error)?.message || 'unreachable').slice(0, 120) }; }
 }
 
 // ── Confirmed-down state machine (PURE — the tested heart of the feature) ─────
@@ -112,7 +104,7 @@ export function studioDownEmail(url: string, clientTold: boolean, clientName: st
     // builder item 490: a subject is plain text, so a name with "&" arrived as "&amp;"
     subject: `${clientName || 'A client'}: ${url.replace(/^https?:\/\//, '')} isn’t answering`,
     html: `<p><strong>${who}</strong> at <a href="${esc(url)}">${esc(url)}</a> didn’t answer two checks in a row, so visitors may be seeing an error.</p>`
-      + `<p>${clientTold ? 'Your client has been emailed the same news, in calm words, and will be told when it’s back.' : 'Your client has NOT been emailed: you chose to tell them yourself for this site (Settings, Notifications).'}</p>`
+      + `<p>${clientTold ? 'Your client has been emailed the same news, in calm words, and will be told when it’s back.' : 'Your client has NOT been emailed: you chose to tell them yourself for this site (Settings, Notifications). Their portal says it isn’t answering, and that you have been told.'}</p>`
       + '<p>Often this clears on its own within minutes. If it doesn’t, it’s usually the domain or the hosting: open the site’s Domains sheet to check.</p>',
   };
 }
@@ -364,6 +356,9 @@ export async function clearNeverPublishedDown(): Promise<number> {
   return rows.length;
 }
 
+/** Builder item 946: whether the studio was told of this outage, for the client's portal (lib/site_answers.ts). */
+const keepTold = (siteId: string, told: boolean) => import('../lib/site_answers.ts').then((m) => m.keepTold(siteId, told)).catch(() => {});
+
 // Confirmed outage → the ONE notice model (bell + push, both idempotent via the
 // unique client/kind/period key) + a calm branded email, sent exactly once per
 // outage.
@@ -392,16 +387,19 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
     fresh = !!(back && back.ok && Array.isArray(back.json) && back.json.length);
   }
   if (!fresh) return;   // already raised for this outage — don't re-email/re-push
+  await keepTold(site.id, false);
   // item 267: the studio that looks after the site hears FIRST, in its own words, and chooses per
   // client whether the client is emailed too; item 268: the client's address from wherever their record keeps it
   const [studioSite, reach] = await Promise.all([studioSiteFor(site.id), clientReach(site.client_id)]);
   const tellClient = await tellsClientDown(studioSite, site.id);
-  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false); }
+  let told = false;
+  if (studioSite) { const m = studioDownEmail(url, tellClient && !!reach.email, reach.name); told = await emailOperator(studioSite, m.subject, m.html, 'site-down').catch(() => false); if (told) await keepTold(site.id, true); }
   // customer email, on their brand (reuses the ONE branded send path)
   const email = tellClient ? reach.email : null;
+  let wrote = false;
   if (email) {
     const brand = await loadEmailBrand(site.id).catch(() => undefined);
-    await sendEmail(email, DOWN_HEADLINE, `<p>${DOWN_BODY}</p>`, brand, { critical: true }).catch(() => {});
+    wrote = await sendEmail(email, DOWN_HEADLINE, `<p>${DOWN_BODY}</p>`, brand, { critical: true }).catch(() => false);
   }
   // operator heads-up too — a customer outage is worth an ops eye. critical:true
   // for the same reason the customer's copy above carries it: this is
@@ -409,7 +407,8 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
   // marketing opt-out must not be able to silence "a site is down". (A
   // bounce/complaint still suppresses it — account.ts:112-116.)
   const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
-  if (ops) sendEmail(ops, `[Studio OS ops] Site down: ${url}`, `<p>${url} failed ${DOWN_THRESHOLD} consecutive uptime probes. The studio has been told${tellClient ? ', and the owner' : '; the owner was not, by the studio’s choice'}; we clear it automatically on recovery.</p>`, undefined, { critical: true }).catch(() => {});
+  // builder item 678: waited for, as the two above, so a run that ends can't cut it off; and it says who was told only when they were
+  if (ops) await sendEmail(ops, `[Studio OS ops] Site down: ${url}`, `<p>${url} failed ${DOWN_THRESHOLD} consecutive uptime probes. ${told ? 'The studio has been told' : 'No studio could be told'}${wrote ? ', and the owner was emailed' : email ? '; the email to the owner didn’t go' : tellClient ? '; there is no email address for the owner' : '; the owner was not, by the studio’s choice'}; we clear it automatically on recovery.</p>`, undefined, { critical: true }).catch(() => {});
 }
 
 // Recovery → clear the down notice (idempotent) + one calm "back online" email.
@@ -419,6 +418,7 @@ export async function notifyConfirmedDown(site: HeartbeatSite & { client_id: str
 // pre-bucket rows) is cleared too: the LIKE's trailing colon deliberately can't
 // reach it (same both-shapes teardown as supportAgingLegacyPeriod).
 export async function notifySiteRecovered(site: HeartbeatSite & { client_id: string }): Promise<void> {
+  await keepTold(site.id, false);
   await clearNoticePrefix(site.client_id, 'site_down', siteDownPeriodPrefix(site.id));
   await clearNotice(site.client_id, 'site_down', siteDownLegacyPeriod(site.id));
   // items 267 and 268: the studio first; the client only if the studio tells them about outages

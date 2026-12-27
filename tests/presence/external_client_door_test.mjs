@@ -81,7 +81,7 @@ const page = (p) => { if (p === 'presence.html') return editorSource(); return D
 
 // ═══ 3. the CTA lands on a page that can act ════════════════════════════════
 {
-  const h = page('presence.html');
+  const h = page('presence.html'), card = page('elsewhere-card.js');   // builder item 947: what the card draws loads the first time it shows
   ok('presence.html routes the #monitor hash (the CTA no longer lands on "the other screenshot")',
     /if \(h === "monitor"\) \{\s*\n\s*go\("business"\);/.test(h));
   ok('#monitor scrolls the monitor card into view once visibility is decided',
@@ -92,7 +92,7 @@ const page = (p) => { if (p === 'presence.html') return editorSource(); return D
     && /if \(!monitorEdition && !unpublishedHosted\) \{ \$\("monitorCard"\)\.hidden = true; return; \}/.test(h));
   ok('a hosted rebuild gets its own wording — record the address, building here continues',
     /Already live somewhere else\? Add that website’s address/.test(h)
-    && /"Add the website’s address"/.test(h));
+    && /"Add the website’s address"/.test(card) && h.includes('ddsPart("elsewhere").then(() => elsewhereCard()'));
   ok('a PUBLISHED hosted site keeps the card hidden — no second "website" surface competing with the real one',
     /edition 'presence', PUBLISHED\s*→ hidden/.test(h.replace(/\s+/g, ' ')) || /PUBLISHED    → hidden/.test(h));
 

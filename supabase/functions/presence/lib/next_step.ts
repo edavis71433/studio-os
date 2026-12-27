@@ -103,6 +103,10 @@ export interface NextFacts {
   awaiting_reply?: boolean;
   /** the studio's "reminders for unpaid invoices" switch; null or absent when not known */
   invoice_reminders?: boolean | null;
+  /** their customer is in the Trash, where no reminder goes (lib/reminders_go.ts); null when that couldn't be read */
+  in_trash?: InTrash;
+  /** what else keeps an open invoice's reminders back, by its id (lib/reminders_go.ts heldReminders); absent: nothing known of */
+  reminders_held?: Record<string, RemindersHeld | null>;
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
   customer?: {
     client_id?: unknown;
@@ -201,6 +205,7 @@ function proposalCents(p: NextProposal): number {
 function liveInvoices(list: NextInvoice[] | null | undefined): NextInvoice[] {
   return live(list).filter((i) => { const s = str(i.status || 'open'); return s !== 'void' && s !== 'canceled' && !i.payment_for; });
 }
+const heldOf = (f: NextFacts, i: NextInvoice): RemindersHeld | null => (f.reminders_held ? f.reminders_held[str(i.id)] ?? null : '');
 const waitsOnThem = (i: NextInvoice): boolean => str(i.status || 'open') === 'open' && !i.processing_since && i.not_sent !== true;
 
 // ── a payment plan's later payments (sales item 400) ────────────────────────
@@ -262,11 +267,33 @@ const AFTER_SIGN = 'They sign: you get told, and the deposit invoice is waiting 
 const AFTER_PAY = 'They pay: you get told, and the button becomes Start building.';
 const AFTER_BOX = 'Start building asks what to make: their project, their website, a portal invite. You tick which.';
 
-/** The words about reminders, true to the studio's switch. */
-function remindWords(on: boolean | null | undefined): string {
-  if (on === true) return 'Reminders go to them on their own.';
-  if (on === false) return 'Reminders are off, so nothing goes to them unless you press Remind now.';
-  return '';
+/** What keeps an invoice's reminders back beside the switch and the Trash: no address on its deal, the last one gone, their
+ *  word that they paid, that the studio took them off its contact list, or its agreement: not signed yet, or not out any more. */
+export type RemindersHeld = '' | 'nobody' | 'done' | 'claim' | 'removed' | 'unsigned' | 'agreement_off';
+/** Is the customer in the Trash, or 'deleted' by the studio and gone from there too (lib/reminders_go.ts)? Null when not read. */
+export type InTrash = boolean | 'deleted' | null;
+const GOES = 'Reminders go to them on their own.';
+/** The words about the reminders of an unpaid invoice, one sentence wherever the studio reads of them: true to its switch
+ *  and to the Trash, since nothing scheduled is emailed to a customer in it (builder item 750), and promised only while
+ *  one is still to come. Of reminders only, but for the Trash: a late fee is emailed whatever they do. Nothing is said when
+ *  what it hangs on couldn't be read. */
+export function remindWords(on: boolean | null | undefined, inTrash: InTrash = false, held: RemindersHeld | null = ''): string {
+  if (held === 'nobody') return 'There’s no email address on the deal, so no reminder can go.';
+  if (on === false) return 'Reminders are off, so none goes to them unless you press Remind now.';
+  if (on !== true) return '';
+  if (inTrash) return `${inTrash === 'deleted' ? 'You deleted this customer' : 'Their website is in the Trash'}, so nothing goes to them unless you press Remind now.`;
+  if (inTrash === null || held === null) return '';
+  return held === 'done' ? 'No more reminders are planned, so none goes to them unless you press Remind now.'
+    : held === 'claim' ? 'They say they paid, so no reminder goes until you press Confirm or Not received.'
+    : held === 'removed' ? 'They’re off your contact list, so nothing goes to them unless you press Remind now.'
+    : held === 'unsigned' ? 'They haven’t signed the agreement it goes with yet, so no reminder goes until they do.'
+    : held === 'agreement_off' ? 'The agreement it came with isn’t out any more, so nothing goes to them unless you press Remind now.' : GOES;
+}
+/** The same for all the invoices a customer still owes, on their leaving list. */
+export function remindWordsAll(on: boolean | null | undefined, inTrash: InTrash | undefined, held: Array<RemindersHeld | null>): string {
+  const each = held.map((h) => remindWords(on, inTrash, h)), n = each.filter((w) => w === GOES).length;
+  if (new Set(each).size < 2) return each[0] || '';
+  return each.includes('') ? '' : n ? `Reminders go to them on their own for ${n} of these.` : 'No reminder goes to them about these unless you press Remind now.';
 }
 
 // ── the steps behind them, as they went (sales item 401) ────────────────────
@@ -312,10 +339,11 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
   const late = inv.filter((i) => waitsOnThem(i) && !!dayOf(i.due_date) && !!today && dayOf(i.due_date) < today)
     .sort((a, b) => (dayOf(a.due_date) < dayOf(b.due_date) ? -1 : 1))[0];
   if (late) {
-    const amt = cents(late.amount_cents);
+    const amt = cents(late.amount_cents), held = heldOf(f, late), id = str(late.id) || null;
     return { ...s, state: 'todo', key: `${s.step}:overdue:${str(late.id)}`, title: `${invoiceName(late)} is overdue.`,
-      words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders)].filter(Boolean).join(' '),
-      button: { label: 'Remind them', act: 'remind_invoice', id: str(late.id) || null }, after: ['They pay: you get told.'] };
+      words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders, f.in_trash, held)].filter(Boolean).join(' '),
+      // nobody to remind, or something to look at or wait for first: the invoice's own row has both
+      button: held && ['nobody', 'claim', 'unsigned', 'agreement_off'].includes(held) ? { label: 'See the invoice', act: 'see_invoice', id } : { label: 'Remind now', act: 'remind_invoice', id }, after: ['They pay: you get told.'] };
   }
   const notYet = partsNotYet(f, s);   // sales item 400
   const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since && !notYet.includes(i));
@@ -367,14 +395,14 @@ function pathStep(f: NextFacts): NextStep | null {
   const saidYes = said.length > 1 ? 'They accepted another proposal. Write the agreement.' : 'They said yes. Write the agreement.';
   const yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
   const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
-  const reminders = remindWords(f.invoice_reminders);
+  const reminders = (i: NextInvoice): string => remindWords(f.invoice_reminders, f.in_trash, heldOf(f, i));
 
   // signed: the deposit, then building
   if (signed) {
     if (deposit && str(deposit.status || 'open') === 'open') {
       const amt = cents(deposit.amount_cents);
       if (deposit.processing_since) return make('deposit', 'waiting', 'paying', 'They signed. Their deposit payment is on its way.', `${amt ? money(amt) + ' is' : 'It is'} being paid now. Card and bank payments can take a few days to land.`, { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
-      return make('deposit', 'waiting', 'deposit', 'They signed. The deposit invoice is waiting for them.', [`It’s for ${amt ? money(amt) : 'the deposit'}, and they were asked to pay it right after signing.`, reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
+      return make('deposit', 'waiting', 'deposit', 'They signed. The deposit invoice is waiting for them.', [`It’s for ${amt ? money(amt) : 'the deposit'}, and they were asked to pay it right after signing.`, reminders(deposit)].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(deposit.id) || null }, [AFTER_PAY, AFTER_BOX], null, f);
     }
     // a plan with no one-time price (sales item 329): the retainer is how they start paying
     const plan = agreedPlan(props);   // sales item 371: every agreed proposal's plan
@@ -461,7 +489,7 @@ function pathStep(f: NextFacts): NextStep | null {
     const unsent = counts.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true) || null;
     if (unsent) return make('deposit', 'todo', 'unsent', 'An invoice is written and not sent yet.', `${cents(unsent.amount_cents) ? money(cents(unsent.amount_cents)) + ', n' : 'N'}ot sent yet. Check it, then send it.`, { label: 'Send the invoice', act: 'send_invoice', id: str(unsent.id) || null }, ['They pay: you get told.'], null, f);
     const open = counts.find((i) => str(i.status || 'open') === 'open') || null;
-    if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
+    if (open) return make('deposit', 'waiting', 'invoice', 'An invoice is with them.', [`${cents(open.amount_cents) ? money(cents(open.amount_cents)) + ' is' : 'It is'} waiting to be paid.`, open.processing_since ? '' : reminders(open)].filter(Boolean).join(' '), { label: 'See the invoice', act: 'see_invoice', id: str(open.id) || null }, [AFTER_PAY], null, f);
     return make('build', 'todo', 'start', 'They paid. Start building.', 'Make their project and their website, and invite them to their portal. Only what’s ticked in the box is made or sent.', { label: 'Start building', act: 'start_building' }, ['A website is made only if you tick it, and nothing is published until you press Publish.'], null, f);
   }
 

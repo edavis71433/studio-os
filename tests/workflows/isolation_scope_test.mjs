@@ -207,7 +207,7 @@ ok('every path the local server tool follows exists, comments included', unresol
 
 // ── The seed only ever touches a database on this machine ────────────────────
 const seed = await new Deno.Command(Deno.execPath(), {
-  args: ['run', '--allow-env', new URL('tests/isolation/scratch_seed.mjs', ROOT).pathname],
+  args: ['run', '--allow-env', decodeURIComponent(new URL('tests/isolation/scratch_seed.mjs', ROOT).pathname)],   // the folder's name may hold a space
   env: { SCRATCH_API: 'https://example.supabase.co', SCRATCH_ANON_KEY: 'a', SCRATCH_SERVICE_KEY: 's' }, stdout: 'piped', stderr: 'piped',
 }).output();
 ok('the seed refuses a database that isn\'t on this machine, before any request', seed.code === 2 && /refusing to seed https:\/\/example\.supabase\.co/.test(new TextDecoder().decode(seed.stderr)));

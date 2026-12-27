@@ -1,6 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
+import { installApp, settled, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { galleryPayload } from '../../supabase/functions/presence/lib/design_gallery.ts';
 import { openingsPayload } from '../../supabase/functions/presence/lib/kind_openings.ts';
@@ -454,6 +454,125 @@ test.describe('one services list (builder item 740)', () => {
     await expect(page.locator('.dds-toast').filter({ hasText: 'Online booking is off for Leak repair. The 2 bookings already made stay.' }).first()).toBeVisible();
     await expect(page.locator('[data-offering="o1"] .svc-booktag')).toHaveCount(0);
     await expect(page.locator('[data-offering="o1"] .dn')).toHaveText('Leak repair');
+  });
+
+  // builder item 908: the whole list was drawn again when bookings answered, so a service opened before that closed by
+  // itself and lost what was typed in it. Here the answer waits until the test lets it go, as on a slow connection.
+  const YES = (b: any, id: string) => ({ data: { offering_id: id, type: { ...TYPES.data.types[0], id: 'pt-' + id, offering_id: id, duration_min: b.duration_min, active: b.bookable }, future: 0 } });
+  const OFF = { data: { types: [{ ...TYPES.data.types[0], active: false }] } };
+  async function waitsFor(page: Page, answer: ReturnType<typeof json>) {
+    let go!: () => void;
+    const held = new Promise<void>((r) => { go = r; });
+    let asked = 0;
+    await page.route('**/functions/v1/presence/bookings/types', async (route: Route) => { asked++; await held; await route.fulfill(answer); });
+    return { go, asked: () => asked };
+  }
+  const openOf = (page: Page, id: string) => page.locator(`[data-offering="${id}"] .editor`);
+  const markOf = (page: Page, id: string) => page.locator(`[data-offering="${id}"] .svc-booktag`);
+  const row = (page: Page, name: string) => page.getByRole('button', { name: `Edit ${name}`, exact: true });
+
+  test('908: a service opened before bookings answers stays open, with its words and the cursor, and is ticked there', async ({ page }) => {
+    const { writes, sent } = await svcTab(page, YES);
+    const late = await waitsFor(page, json(TYPES));
+    await page.reload();
+    await row(page, 'Water heaters').click();
+    const words = openOf(page, 'o2').getByLabel('Description'), tick = openOf(page, 'o2').getByRole('checkbox', { name: 'Can be booked online' });
+    await words.fill('Tank and tankless.');
+    await expect(tick).toBeDisabled();   // not known yet, and its place is kept, so nothing moves under a finger later
+    const doneAt = (await openOf(page, 'o2').getByRole('button', { name: 'Done' }).boundingBox())!.y - (await words.boundingBox())!.y;
+    late.go();
+    await expect(markOf(page, 'o1')).toBeVisible();   // the answer is in
+    await expect(words).toBeFocused();
+    await page.keyboard.type(' Fitted the same day.');
+    await expect(words).toHaveValue('Tank and tankless. Fitted the same day.');
+    await expect(page.locator('.svc-book-note')).toHaveCount(0);   // the line over the list waits, and pushes nothing down
+    expect((await openOf(page, 'o2').getByRole('button', { name: 'Done' }).boundingBox())!.y - (await words.boundingBox())!.y).toBeCloseTo(doneAt, 0);
+    await openOf(page, 'o2').getByText('Can be booked online').click();
+    await expect.poll(() => sent).toEqual([{ id: 'o2', body: { bookable: true, duration_min: 60 } }]);
+    await expect(markOf(page, 'o2')).toBeVisible();
+    await openOf(page, 'o2').getByRole('button', { name: 'Done' }).click();
+    await expect(openOf(page, 'o2')).toHaveCount(0);
+    await expect(page.locator('[data-offering="o2"] .dd')).toHaveText('Tank and tankless. Fitted the same day.');
+    await expect(page.locator('.svc-book-note')).toHaveText('Names, prices and order reach the booking form when you publish.');
+    expect(writes.filter((w) => w.path === '/offerings/o2').at(-1)?.body.description).toBe('Tank and tankless. Fitted the same day.');
+  });
+
+  test('908: a new one being typed stays too, and so does the place reached with Tab', async ({ page }) => {
+    await svcTab(page, YES);
+    const late = await waitsFor(page, json(TYPES));
+    await page.reload();
+    await page.locator('#offeringsWrap .addline').first().click();
+    const name = page.locator('.editor.adding [data-k="name"]');
+    await name.fill('Gas lines');
+    late.go();
+    await expect(markOf(page, 'o1')).toBeVisible();
+    await expect(name).toHaveValue('Gas lines');
+    await expect(name).toBeFocused();
+    await page.unroute('**/functions/v1/presence/bookings/types');
+    const again = await waitsFor(page, json(TYPES));
+    await page.reload();
+    await row(page, 'Drain cleaning').focus();
+    again.go();
+    await expect(markOf(page, 'o1')).toBeVisible();
+    await expect(row(page, 'Drain cleaning')).toBeFocused();
+  });
+
+  test('908: back on the tab, the answer puts an open one right, and an older answer never undoes a tick just made', async ({ page }) => {
+    const { sent } = await svcTab(page, YES);
+    await expect(markOf(page, 'o1')).toBeVisible();
+    const tab = (view: string) => page.evaluate((v) => (window as unknown as { go: (v: string) => void }).go(v), view);
+    const leaveAndCome = async () => { await tab('faqs'); await expect(page.locator('#view-offerings')).toBeHidden(); await tab('offerings'); await expect(row(page, 'Leak repair')).toBeVisible(); };
+    // taken out of Bookings meanwhile: the service opened before the answer says so once it is in
+    const off = await waitsFor(page, json(OFF));
+    await leaveAndCome();
+    await row(page, 'Leak repair').click();
+    const tick = openOf(page, 'o1').getByRole('checkbox', { name: 'Can be booked online' });
+    await expect(tick).toBeChecked();
+    off.go();
+    await expect(markOf(page, 'o1')).toHaveCount(0);
+    await expect(tick).not.toBeChecked();
+    await expect(openOf(page, 'o1')).toContainText('Online booking is off for this one.');
+    // ticked while an answer asked for before it is still on its way
+    await page.unroute('**/functions/v1/presence/bookings/types');
+    const older = await waitsFor(page, json(OFF));
+    await leaveAndCome();
+    if (!(await openOf(page, 'o1').count())) await row(page, 'Leak repair').click();
+    const answered = page.waitForResponse('**/functions/v1/presence/bookings/types');
+    await tick.click();
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(markOf(page, 'o1')).toBeVisible();
+    older.go();
+    await answered;
+    await settled(page);
+    await expect(markOf(page, 'o1')).toBeVisible();
+    await expect(tick).toBeChecked();
+  });
+
+  test('908: when bookings can’t say, the open one keeps its words and only the tick goes', async ({ page }) => {
+    await svcTab(page, YES);
+    const late = await waitsFor(page, json({ error: 'server_error', message: 'Try again in a moment.' }, 500));
+    await page.reload();
+    await row(page, 'Water heaters').click();
+    const words = openOf(page, 'o2').getByLabel('Description');
+    await words.fill('Tank and tankless.');
+    late.go();
+    await expect(openOf(page, 'o2').getByRole('checkbox')).toHaveCount(0);
+    await expect(words).toHaveValue('Tank and tankless.');
+    await expect(words).toBeFocused();
+  });
+
+  test('908: the same list in a card beside the page, in Edit mode, asks bookings too', async ({ page }) => {
+    await svcTab(page, YES);
+    await page.goto('/presence.html#design');
+    await page.reload();
+    await expect(page.locator('html')).toHaveClass(/dc-edit/);
+    await page.waitForFunction(() => typeof (window as unknown as { eeEditCore?: unknown }).eeEditCore === 'function');
+    await page.evaluate(() => (window as unknown as { eeEditCore: (v: string) => void }).eeEditCore('offerings'));
+    const card = page.locator('#settingsPanel #view-offerings');
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-offering="o1"] .svc-booktag')).toBeVisible();
+    await card.locator('[data-offering="o1"] button.dish').click();
+    await expect(card.getByRole('checkbox', { name: 'Can be booked online' })).toBeChecked();
   });
 
   test('Move up and Move down choose the order, which Bookings follows', async ({ page }) => {

@@ -14,6 +14,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { customersOfDeals } from '../lib/customer_invoices.ts';   // sales item 395
 import { moneyState, invoiceNotSent, partsCentsById } from '../lib/money_state.ts';
 import { invoiceNo } from '../lib/documents.ts';
+import { typedNote } from '../lib/invoice_note.ts';   // sales item 438
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { todayIn } from '../lib/special_dates.ts';
@@ -147,7 +148,7 @@ export async function readInvoiceBook(site: SiteRow, today: string, more = false
       // sales item 148: the page's Record a payment box offers a receipt only when there is someone to email
       has_email: !!(p && p.email), first: p ? String(p.name || '').trim().split(/\s+/)[0] || '' : '',
       returned: returnedBy.get(String(i.id)) || [],
-      note: String(i.description || ''), lines: Array.isArray(i.lines) ? i.lines : [],
+      note: typedNote(i), lines: Array.isArray(i.lines) ? i.lines : [],
       // sales items 172, 167: what the client told us, and a late fee added
       client_says_paid: i.client_says_paid && typeof i.client_says_paid === 'object' ? i.client_says_paid : null, late_fee_cents: Number(i.late_fee_cents) || 0,
       send_on_due: i.send_on_due === true,   // sales item 238: a plan's part set to go by itself

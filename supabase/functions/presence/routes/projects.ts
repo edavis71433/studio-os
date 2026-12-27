@@ -216,6 +216,8 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
       if (!held.ok || !Array.isArray(held.json)) return json({ error: 'read_failed', message: 'That project didn’t save — please try again.' }, 502, cors);
       if (held.json[0] && held.json[0].agency_site_id !== site.id) return json({ error: 'bridge_denied', message: 'That customer is managed by another studio.' }, 409, cors);
     }
+    // builder item 868: someone in Recently deleted comes back first, with what they had; when that can't be done, no project is made
+    const back = customerClientId ? await (await import('../lib/deleted_customer.ts')).bringBackDeleted(site.id, customerClientId, customerSiteId) : null;
 
     const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, client_id: customerClientId, deal_id: null, name,
@@ -243,7 +245,7 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
     // sales item 345: dated from the studio's day (after 4 PM in Burbank it was tomorrow, on London's)
     if (tmpl) await applyTemplate(site.id, project.id, tmpl, sd.v || (await import('../lib/special_dates.ts')).todayIn(new Date().toISOString(), await (await import('../lib/studio_clock.ts')).studioZone(site.id).catch(() => null)));
 
-    return json({ data: project, templated: !!tmpl, bridged: !!customerClientId }, 201, cors);
+    return json({ data: project, templated: !!tmpl, bridged: !!customerClientId, ...(back ? { restored: back.name, people_note: back.people_note } : {}) }, 201, cors);
   }
   return json({ error: 'method_not_allowed' }, 405, cors);
 }

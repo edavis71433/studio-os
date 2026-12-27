@@ -18,6 +18,7 @@ import { notifyStudioOfClientAction } from '../lib/service_bridge.ts';
 import { isUniqueViolation } from '../lib/contact_email.ts';
 import { normalizeSubject } from '../lib/inbound_email.ts';
 import { askSubject, studioSignerOf } from '../lib/agreement_layout.ts';
+import { clientWorkName } from '../lib/client_words.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -38,12 +39,12 @@ export async function studioSigner(siteId: string): Promise<{ name: string; titl
   return studioSignerOf({ signsAsName: s.signs_as_name, signsAsTitle: s.signs_as_title, ownerName, business: rows(ident)[0]?.business_name });
 }
 
-/** The deal a page's link is about, and which document the question is on. */
+/** The deal a page's link is about, which document the question is on, and that document's own title (the deal's page has none). */
 async function dealForToken(tok: { t: string; id: string; site_id: string }, kind: unknown): Promise<{ dealId: string; docKind: 'proposal' | 'contract' | 'estimate'; title: string } | null> {
   if (tok.t === 'flow') {
-    const deal = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id,title&limit=1`))[0];
+    const deal = rows(await svc(`presence_deals?id=eq.${tok.id}&site_id=eq.${tok.site_id}&deleted_at=is.null&select=id&limit=1`))[0];
     if (!deal) return null;
-    return { dealId: deal.id, docKind: kind === 'contract' ? 'contract' : 'proposal', title: String(deal.title || '') };
+    return { dealId: deal.id, docKind: kind === 'contract' ? 'contract' : 'proposal', title: '' };
   }
   const table = tok.t === 'contract' ? 'presence_contracts' : tok.t === 'estimate' ? 'presence_estimates' : tok.t === 'proposal' ? 'presence_proposals' : '';
   if (!table) return null;
@@ -77,11 +78,14 @@ export async function handleSalesAsk(req: Request, cors: Record<string, string>)
     email = typed;
   }
   const name = String(contact?.name || '').trim();
-  const subject = askSubject(about.docKind, about.title || deal?.title);
+  // sales item 446: what they read the work by, never the deal's title, the studio's own label
+  const subject = askSubject(about.docKind, about.title || await clientWorkName(siteId, about.dealId));
   const externalId = key ? `ask:${about.dealId}:${key}` : null;
-  // the person's open thread with this subject takes it; otherwise a new request
-  const open = rows(await svc(`presence_support_requests?site_id=eq.${siteId}&status=in.(open,in_progress)&deleted_at=is.null&requester=eq.${encodeURIComponent(email)}&select=id,subject,requester&order=created_at.desc&limit=20`));
-  const thread = open.find((t) => normalizeSubject(t.subject) === normalizeSubject(subject));
+  // the person's open thread with this subject takes it, or the one begun when it still said the deal's title; otherwise a
+  // new request. A thread begun on another deal's page never does: with no name of their own, two deals' questions read the same
+  const named = [subject, askSubject(about.docKind, about.title || deal?.title)].map(normalizeSubject), mine = `ask:${about.dealId}:`;
+  const open = rows(await svc(`presence_support_requests?site_id=eq.${siteId}&status=in.(open,in_progress)&deleted_at=is.null&requester=eq.${encodeURIComponent(email)}&select=id,subject,requester,external_id&order=created_at.desc&limit=20`));
+  const thread = open.find((t) => named.includes(normalizeSubject(t.subject)) && (!/^ask:/.test(String(t.external_id || '')) || String(t.external_id).startsWith(mine)));
   let requestId = '';
   if (thread) {
     const ins = await svc('presence_support_messages', { method: 'POST', headers: { Prefer: 'return=representation' },
@@ -103,7 +107,7 @@ export async function handleSalesAsk(req: Request, cors: Record<string, string>)
   await notifyStudioOfClientAction({
     agencySiteId: siteId, kind: 'client_request', threadKey: `req:${requestId}`,
     customerClientId: contact?.client_id || null, actorName: name || email, projectId: null,
-    subject, excerpt: body.slice(0, 400), href: `/projects.html?support=${requestId}`,
+    subject: String(thread?.subject || subject), excerpt: body.slice(0, 400), href: `/projects.html?support=${requestId}`,
   }).catch(() => {});
   return json({ data: { sent: true } }, 200, cors);
 }

@@ -29,6 +29,7 @@ import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
 import { mintPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { typedNote } from '../lib/invoice_note.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { raiseNotice, raiseNoticeDetailed } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -38,6 +39,8 @@ import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
+import { remindWords } from '../lib/next_step.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { dayLabel } from '../lib/documents.ts';
@@ -157,7 +160,8 @@ export async function clearSaidPaid(site: { id: string; client_id?: string | nul
   if (site.client_id) await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(id)).catch(() => {});
 }
 /** POST /sales/invoices/:id/not-paid: the money never came; the reminders carry on. Each answer is
- *  counted (said_paid_refused, APPLY-0297): after two, a claim no longer pauses anything. */
+ *  counted (said_paid_refused, APPLY-0297): after two, a claim no longer pauses anything. `words` is what the page
+ *  says: it promised reminders also with the switch off, or for a customer in the Trash, where none goes. */
 export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const got = await loadInvoice(site.id, id);
@@ -170,8 +174,11 @@ export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _princi
     const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null&said_paid_refused=eq.${was}&select=id,said_paid_refused`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ said_paid_refused: Math.min(1000, was + 1), client_says_paid: null }) }).catch(() => null);
     if (up && up.ok && rows(up)[0]) refused = Number(rows(up)[0].said_paid_refused) || was + 1;
   }
-  await clearSaidPaid(site, id);
-  return json({ data: { ok: true, cleared: true, refused, pauses_next: refused === null ? null : refused < SAID_PAID_REFUSALS } }, 200, cors);
+  const its = UUID_RE.test(String(got.row.deal_id || '')) ? svc(`presence_deals?id=eq.${got.row.deal_id}&site_id=eq.${site.id}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0], site.id) : null)).catch(() => null) : Promise.resolve(false);
+  const [on, away, held] = await Promise.all([remindersOn(site.id), its, heldReminders(site.id, [{ ...got.row, client_says_paid: null }]).then((x) => x[id]), clearSaidPaid(site, id)]);
+  const pauses_next = refused === null ? null : refused < SAID_PAID_REFUSALS;
+  const words = ['Noted: not received.', remindWords(on, away, held), on && away === false && held === '' && pauses_next === false ? 'If they say they paid again, the reminders keep going until you find it.' : ''].filter(Boolean).join(' ');
+  return json({ data: { ok: true, cleared: true, refused, pauses_next, words } }, 200, cors);
 }
 
 // ═══ 162. Change an unpaid invoice ═══
@@ -225,7 +232,8 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
   // sales item 220 (Nov 29 2026 review): a cost whose line was taken off is let go, so it waits
   // for the next invoice (it used to stay tied to this one for good, never billed)
   let costsFreed: Array<{ id: string; label: string; amount_cents: number }> = [];
-  if ('lines' in v.patch) {
+  // (not when all that changed is that a plain amount got its line, for the note under it: sales item 438)
+  if ('lines' in v.patch && (inv.lines?.length || v.changes.some((c) => c.field === 'lines'))) {
     const { costsOnInvoice, droppedCosts, freeCostsOf } = await import('./costs.ts');
     // lines taken down to none: the invoice is one line now, its title for the whole amount
     const after = v.patch.lines === null ? [{ label: String(v.patch.title ?? inv.title ?? ''), amount_cents: Math.round(Number(v.patch.amount_cents ?? inv.amount_cents) || 0) }] : v.patch.lines;
@@ -397,7 +405,7 @@ export function waiveNote(no: string, purpose: unknown, feeCents: number, nowCen
   return `We took the late fee of ${usd(feeCents)} off ${purpose === 'deposit' ? 'the deposit request' : 'the invoice'}${no ? ' ' + no : ''}, so it now comes to ${usd(nowCents)}. Please use this link: the one in our last email no longer works.`;
 }
 /** The invoice's lines with its late fee line taken off; null when what is left is one plain line. Pure. */
-export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label: string; qty: number; amount_cents: number }> | null {
+export function linesWithoutFee(lines: unknown, feeCents: number, inv: { title?: unknown; description?: unknown } | null = null): Array<{ label: string; qty: number; amount_cents: number }> | null {
   const all = Array.isArray(lines) ? (lines as any[]).filter(Boolean) : [];
   let gone = false;
   const left = all.filter((l) => {
@@ -406,7 +414,8 @@ export function linesWithoutFee(lines: unknown, feeCents: number): Array<{ label
   });
   // sales item 392: one line typed as a quantity and a price each stays; a plain amount goes back to being one. 427: a
   // cost's own line stays too: without it the cost reads as not billed yet, and the next invoice bills it again
-  return left.length > 1 || (left.length === 1 && (Number.isInteger(left[0].unit_cents) || /^cost:/i.test(String(left[0].label || '').trim()))) ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
+  // 438: and the line a typed note is printed under: with none, the note takes its place
+  return left.length > 1 || (left.length === 1 && (Number.isInteger(left[0].unit_cents) || /^cost:/i.test(String(left[0].label || '').trim()) || !!typedNote(inv))) ? left.map((l) => ({ label: String(l.label || ''), qty: Number(l.qty) || 1, amount_cents: Math.round(Number(l.amount_cents) || 0), ...(Number.isInteger(l.unit_cents) ? { unit_cents: l.unit_cents } : {}), ...(l.taxed === true ? { taxed: true } : {}), ...(l.tax_pct !== undefined ? { tax_pct: Number(l.tax_pct) } : {}) })) : null;   // sales item 236: a price each stays
 }
 export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
@@ -426,7 +435,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   const hadLink = !!inv.stripe_url;
   const at = nowIso();
   const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.${fee}&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=${INV_COLS_0297}`,
-    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
+    { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: now, lines: linesWithoutFee(inv.lines, fee, inv), late_fee_cents: 0, late_fee_waived_at: at, stripe_url: null, stripe_payment_link_id: null, link_gen: Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1, updated_at: at }) });
   let updated = up.ok ? (rows(up)[0] || null) : null;
   if (!updated) return json({ error: 'conflict', message: 'This invoice changed just now (it may have been paid). Nothing changed. Reload and take another look.' }, 409, cors);
   // its link was for the amount with the fee: it comes off, and the amount without it gets its own

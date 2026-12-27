@@ -1,9 +1,10 @@
 /* ── Builder item 795: read an Excel file (.xlsx) as it is ────────────────────────────────────
-   The import sheet that Contacts, Customers and Pipeline share (shell.js importPanel) loads this
+   The import sheet that Contacts, Customers and Pipeline share (import-sheet.js) loads this
    file the first time someone picks an Excel file, and never before that.
      ddsExcel.read(file) → { rows, exact }  the first sheet that has rows, as lists of text: what the
                                      CSV reader makes of the same list, so the same checks follow
-                                     (exact: a number is the cell's own, with a point for its decimals)
+                                     (exact: a number is the cell's own, with a point for its decimals;
+                                     a row's own.<column> says that a cell is such a number, not words)
                          → { why }   the one sentence to show when it can't be read
      (it fails only when the browser can't open the file at all, which the sheet says itself)
    An .xlsx is a zip of XML files. The browser unpacks it (DecompressionStream) and reads the XML
@@ -205,12 +206,12 @@
         for (const c of kids(row, 'c')) {
           at = column(attr(c, 'r'), at + 1);
           const text = show(c);
-          if (text.trim()) { cells.push([at, text]); width = Math.max(width, at + 1); }
+          if (text.trim()) { cells.push([at, text, /^n?$/.test(attr(c, 't'))]); width = Math.max(width, at + 1); }
         }
         if (cells.length) rows.push(cells);
       }
       spend(rows.length * width * 8);   // two cells far apart make a wide table out of a tiny file
-      return rows.map((cells) => { const r = Array(width).fill(''); for (const [i, text] of cells) r[i] = text; return r; });
+      return rows.map((cells) => { const r = Array(width).fill(''); r.own = {}; for (const [i, text, own] of cells) { r[i] = text; r.own[i] = own; } return r; });
     };
 
     // The first sheet with a heading row and something under it. A hidden sheet (a list for a drop-down,

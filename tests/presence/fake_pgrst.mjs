@@ -208,6 +208,7 @@ export function installFakePostgrest(opts = {}) {
     return test(row, k, v);
   }));
   // a unique key clash with an existing row (partial indexes via a `where` predicate)
+  let clashed = { cols: [], name: '' };   // which key it was, for the answer below
   const clashOf = (table, rows, rec) => {
     for (const spec of unique[table] || []) {
       const cols = Array.isArray(spec) ? spec : spec.cols;
@@ -216,10 +217,14 @@ export function installFakePostgrest(opts = {}) {
       const key = Array.isArray(spec) ? null : spec.key;
       if (where && !where(rec)) continue;
       const hit = rows.find((r) => (!where || where(r)) && (key ? key(r) === key(rec) : cols.every((c) => String(r[c]) === String(rec[c]))));
-      if (hit) return hit;
+      if (hit) { clashed = { cols, name: (!Array.isArray(spec) && spec.name) || '' }; return hit; }
     }
     return null;
   };
+  // Builder item 868: a clash is told as PostgREST tells it, with the name of the index, which begins with the table's own
+  // name (Postgres's <table>_<columns>_key when a spec gives none). It said no name here, so a route that looked for the
+  // table's name in an error took "already there" for "that table isn't there", and no suite could see it.
+  const clashReply = (table, cols, name) => reply({ code: '23505', details: `Key (${cols.join(', ')})=(…) already exists.`, hint: null, message: `duplicate key value violates unique constraint "${name || `${table}_${cols.join('_')}_key`}"` }, 409);
 
   // an exclusion rule's clash: a row (other than `self`) that both pass `where` for and clash() calls a clash
   const excludedBy = (table, rows, rec, self = null) => {
@@ -294,7 +299,7 @@ export function installFakePostgrest(opts = {}) {
         if (clash) {
           if (prefer.includes('ignore-duplicates')) continue;
           if (prefer.includes('merge-duplicates') && rows.includes(clash)) { Object.assign(clash, rec0); out.push(clash); continue; }
-          return reply({ code: '23505', message: 'duplicate key value violates unique constraint' }, 409);
+          return conflictCols.length ? clashReply(table, conflictCols, '') : clashReply(table, clashed.cols, clashed.name);
         }
         if (excludedBy(table, pool, rec)) return reply(EXCLUDED, 400);
         pending.push(rec); out.push(rec);

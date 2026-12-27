@@ -48,7 +48,7 @@ export const SENDABLE: ReadonlySet<ChangeKind> = new Set(['update', 'add', 'thei
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const lower = (s: string) => s.trim().toLowerCase();
 const clip = (s: unknown, n = 140) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const money = (c: unknown) => (c === null || c === undefined || c === '' ? '' : `$${(Number(c) / 100).toFixed(Number(c) % 100 ? 2 : 0)}`);
+const money = (c: unknown) => (c === null || c === undefined || c === '' ? '' : `$${(Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: Number(c) % 100 ? 2 : 0, maximumFractionDigits: 2 })}`);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const WORD_LABEL: Record<SetupWord, string> = { auto_ack_message: 'The reply to a new enquiry', enquiry_followup_1_message: 'The first follow-up to a quiet enquiry', enquiry_followup_2_message: 'The second follow-up to a quiet enquiry' };

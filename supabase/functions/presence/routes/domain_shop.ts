@@ -35,9 +35,10 @@ import { NETLIFY_APEX_IP } from '../platform/dns.ts';
 import { connectTarget, hostingNameReady } from '../lib/hosting_name.ts';
 import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContact, ncRefused } from '../lib/registrar_namecom.ts';
 import { amountSays, centsSent } from '../lib/amount.ts';   // builder item 996
+import { formatMoney } from '../lib/doc_placeholders.ts';
 import { raiseNotice } from '../lib/notice.ts';
 import { todayIn } from '../lib/special_dates.ts';
-import { studioZone } from '../lib/studio_clock.ts';
+import { studioDay, studioZone } from '../lib/studio_clock.ts';
 import { seatFilter } from '../lib/workspace.ts';
 import type { NcRecord } from '../lib/registrar_namecom.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -55,7 +56,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nowIso = () => new Date().toISOString();
 const say = (status: number, error: string, message: string, cors: Record<string, string>, more: Record<string, unknown> = {}) => json({ error, message, ...more }, status, cors);
 const NOT_SET_UP = 'Buying and keeping domains here needs the studio’s Name.com account first. Your studio sets it up once.';
-const money = (c: number) => `$${(c / 100).toFixed(2)}`;
+const money = (c: number) => formatMoney(c, true);   // always with its cents, as on the Domain card
 const listWords = (xs: string[]) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
 async function bodyOf(req: Request): Promise<Record<string, unknown>> { try { const b = await req.json(); return b && typeof b === 'object' ? b : {}; } catch { return {}; } }
 
@@ -153,11 +154,10 @@ async function tellStudio(site: SiteRow, buyer: { isStudio: boolean; who: string
     }).catch(() => false);
   }
   if (o.sandbox || o.costCents === null || o.costCents < 1 || studio === site.id || !UUID.test(String(site.client_id || ''))) return;
-  const zone = await studioZone(studio);   // the studio's own day (lib/studio_clock.ts), Pacific when it has none
   await svc('presence_customer_costs', { method: 'POST', body: JSON.stringify({
     site_id: studio, customer_client_id: site.client_id,
     label: `${o.kind === 'buy' ? 'Domain' : o.kind === 'renew' ? 'Domain renewal' : 'Domain move'}: ${o.domain}${o.kind === 'move' ? '' : `, ${o.years} year${o.years === 1 ? '' : 's'}`}`.slice(0, 200),
-    amount_cents: o.costCents, spent_on: todayIn(new Date().toISOString(), zone), bill: true, note: `Name.com, ${byStudio ? 'by the studio' : `by ${String(buyer.who || 'the client')}`}`.slice(0, 300), created_by: 'domain-shop',
+    amount_cents: o.costCents, spent_on: await studioDay(studio), bill: true, note: `Name.com, ${byStudio ? 'by the studio' : `by ${String(buyer.who || 'the client')}`}`.slice(0, 300), created_by: 'domain-shop',
   }) }).catch(() => null);
 }
 
@@ -256,6 +256,7 @@ export async function handleShopBuy(req: Request, site: SiteRow, principal: Prin
  *  name on the studio's domain (builder item 550), and says nothing about records to add. Then its
  *  own records point at the site: the root and www, at that name once it is ready, else at the host. */
 export async function connectBought(site: SiteRow, domain: string, principal: Principal, cors: Record<string, string>): Promise<{ ok: boolean; why?: string }> {
+  if (site.edition === 'monitor') return { ok: false, why: 'It’s kept on your studio’s Name.com account. There’s no website here to connect it to.' };   // builder item 944
   if (!site.netlify_site_id) return { ok: false, why: 'Publish the site first, then connect the domain from its Domain card.' };
   const nf = await getSite(site.netlify_site_id).catch(() => null);
   const hostName = nf && nf.ok && nf.site ? nf.site.default_domain : null;

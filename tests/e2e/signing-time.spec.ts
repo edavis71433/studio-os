@@ -55,9 +55,10 @@ for (const [where, timezoneId] of [['New York', 'America/New_York'], ['London', 
 
     test('the deal, on Pipeline and on the customer’s record', async ({ page }) => {
       const m = MOMENTS[1];
-      await installApp(page, { api: record(SIGNED(facts(m))) as never });
+      await installApp(page, { api: record(SIGNED({ ...facts(m), body: 'This is a 12-month term beginning at signing.' })) as never });
       await page.goto(`/pipeline.html?deal=${DEAL}&dtab=billing`);
       await expect(page.getByText(`signed by Sam Lee and by Alex Rivera for you on ${m.words}`)).toBeVisible();
+      await expect(page.locator('#con-term-k-1')).toHaveValue('2027-12-21');   // a year from the day it was signed at the studio, not from this computer's
       await page.goto(`/crm.html?deal=${DEAL}&tab=billing`);
       await expect(page.getByText(`Signed by Sam Lee on ${m.words}`)).toBeVisible();
     });

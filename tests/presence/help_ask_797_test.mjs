@@ -121,6 +121,14 @@ const OTHER_WORDS = [
   ['show reviews on my site', ['reviews']],
   ['turn off notifications', ['emails_off']],
 ];
+// builder item 860: bringing in a list. Contacts, Customers and Pipeline all did it, and Help had no word about it
+const IMPORT_WORDS = ['import my contacts', 'how do I import a spreadsheet', 'upload my customer list', 'add customers from excel', 'import a csv', 'import my clients from another tool', 'bring my customers over from another tool', 'import deals',
+  'bring in my mailing list', 'how do I add a list of people', 'import from google contacts', 'can I upload a csv of leads', 'add all my customers at once', 'transfer my customer list', 'where do I import contacts', 'import all my contacts',
+  'how do I undo an import', 'bring in a list', 'import customers', 'upload a contact list', 'transfer my customers from squarespace', 'how do I transfer my contacts'];
+// …and words close to those that mean something else, or could: never answered with it as if sure
+const NOT_IMPORT = ['export my customer list', 'download a spreadsheet of my customers', 'import photos', 'import my website', 'import my blog posts', 'import my old invoices', 'import my calendar', 'bring back a customer I deleted', 'where is my customer list',
+  'how do I bring in more customers', 'attach an excel file to an email', 'upload a spreadsheet', 'add someone to my mailing list', 'email my customer list', 'delete my contact list', 'put a price list on my site', 'turn a contact into a customer', 'add a customer', 'import',
+  'transfer my customer to another studio', 'transfer my contacts out', 'transfer my clients to another company', 'how do I transfer my contacts to a new phone'];
 // nothing in Studio OS's help answers these: it must say it isn't sure, never guess
 const NOT_OURS = ['what is the weather today', 'how do I bake bread', 'send a text message to all my customers', 'can you build me an app', 'asdf qwer', 'tell me a joke', 'who won the game last night', 'help', 'what is the capital of France'];
 
@@ -158,6 +166,14 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   if (g.none.length) console.log(`   none: ${g.none.join(' | ')}`);
   ok('25 other wordings of the same jobs: at least 20 right', g.right.length >= 20, say(g));
   ok('…and none wrong', g.wrong.length === 0, g.wrong.join(' | '));
+  const im = await grade(IMPORT_WORDS.map((q) => [q, ['import_list']]));
+  console.log(`   bringing in a list: ${say(im)}${im.none.length ? `; none: ${im.none.join(' | ')}` : ''}`);
+  ok('860: ways to ask about bringing in a list: all but two right, and none wrong', im.right.length >= IMPORT_WORDS.length - 2 && im.wrong.length === 0, `${say(im)} ${im.wrong.join(' | ')}`);
+  const taken = [];
+  for (const q of NOT_IMPORT) { const d = await ask(q); if (given(d) && d.id === 'import_list') taken.push(q); }
+  ok('…and words close to it that mean something else are never answered with it', taken.length === 0, taken.join(' | '));
+  const bare = await ask('upload a spreadsheet');
+  ok('…“upload a spreadsheet” could be for Files too, so it is offered, not given', !given(bare) && (bare.near || []).some((n) => n.id === 'import_list'), JSON.stringify(bare.near));
   const guessed = [];
   for (const q of NOT_OURS) { const d = await ask(q); if (given(d)) guessed.push(`${q} → ${d.id}`); }
   ok('questions Studio OS’s help doesn’t cover get "not sure", never a guess', guessed.length === 0, guessed.join(' | '));
@@ -202,6 +218,10 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   ok('"team" and "post" are answered, but a word that only holds a piece of one of ours finds nothing', H.answerHelp('team', 'studio').sure && H.answerHelp('post', 'studio').sure && pieces.length === 0, pieces.map(([q, a]) => `${q}: ${a.id}`).join(' | '));
   const team = H.answerHelp('give my assistant access', 'studio'), teamSite = H.answerHelp('give my assistant access', 'site');
   ok('a teammate: a studio’s Team in Settings, a business’s Team & access', team.steps.some((s) => /Team$/.test(s.text)) && teamSite.steps.some((s) => /Team & access/.test(s.text)) && teamSite.go.href === '/sharing.html');
+  // builder item 860: what the answer says is what the sheet does (import-sheet.js, contacts.html openImport)
+  const list = H.helpAnswerFor('import_list', 'studio');
+  ok('860: bringing in a list: where, which files, that nothing is saved or sent first, and Undo', !!list && ['Contacts', 'Customers', 'Pipeline', 'Excel', 'CSV', 'before anything is saved', 'Nobody is emailed', '500', 'undone for a day'].every((w) => list.answer.includes(w)) && list.go.href === '/contacts.html', list?.answer);
+  ok('…500 rows a time and a day to undo are what the code does', /var IMPORT_MAX = 500;/.test(Deno.readTextFileSync(new URL('../../import-sheet.js', import.meta.url))) && /undone for a day/.test(Deno.readTextFileSync(new URL('../../contacts.html', import.meta.url))));
   const howto = H.answerHelp('make a new page', 'site');
   ok('a how-to keeps its four steps, after the step that opens the website', howto.steps.length === 5 && howto.steps.slice(1).map((s) => s.text).join('|') === HOWTOS.find((h) => h.id === 'add-page').steps.join('|') && /^1\. /.test(howto.answer));
   // the words people read: plain, short, and every press names a page and a thing to press
@@ -322,13 +342,13 @@ const UNCLEAR = 'my clients keep asking where they stand';
   ok('…as a plain page name, never anything else', L.cleanPortalPage('Documents') === 'Documents' && L.cleanPortalPage('Your account') === 'Your account' && [null, '', '<b>x</b>', 'https://x.test', 'A'.repeat(60), 7].every((v) => L.cleanPortalPage(v) === null));
 }
 
-// ═══ 9. the browser gets the current show-me.js, ask-help.js and excel-reader.js ═══
+// ═══ 9. the browser gets the current show-me.js, ask-help.js, excel-reader.js and import-sheet.js ═══
 {
   const S = await import('../../scripts/ask-help/stamp.ts');
   const behind = await S.behind();
-  ok('every page that loads show-me.js, ask-help.js or excel-reader.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
+  ok('every page that loads show-me.js, ask-help.js, excel-reader.js or import-sheet.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
   ok('…show-me.js from ask-help.js and from shell.js, where a walk carries on; ask-help.js from Help', S.loads('show-me.js') >= 2 && S.loads('ask-help.js') >= 1);
-  ok('…excel-reader.js (builder item 795) from shell.js, for the import sheet', S.loads('excel-reader.js') >= 1);
+  ok('…the import sheet (builder item 1048) from shell.js, and excel-reader.js (item 795) from the sheet', S.loads('import-sheet.js') >= 1 && S.loads('excel-reader.js') >= 1);
 }
 
 const failed = results.filter((r) => !r.p);

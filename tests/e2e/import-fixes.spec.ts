@@ -4,7 +4,7 @@ import { settled } from './helpers/app';
 import { headerAction } from './helpers/page-header';
 
 // List item 97 (Nov 10 bug hunt, B2 · B5 · B6 and two small ones): the CSV importers.
-// Contacts, Customers and Pipeline share one importer now (shell.js importPanel —
+// Contacts, Customers and Pipeline share one importer now (import-sheet.js —
 // Contacts had its own copy with every bug twice).
 //   B2  a Google or Outlook file: the label/type columns beside each value are never
 //       read, and the first column with a value wins (the last one used to, even empty)
@@ -148,7 +148,8 @@ test.describe('the shared CSV reader (B21)', () => {
   test('a quote inside a cell is an inch mark — the rows after it stay rows', async ({ page }) => {
     await installApp(page);
     await page.goto('/pipeline.html');
-    const rows = await page.evaluate(() => (window as unknown as { ddsListKit: { parseCsv: (t: string) => string[][] } }).ddsListKit.parseCsv('Name,Note\nAna,"6"" sub, extra cheese"\nBo,6" sub\nCy,ok\n'));
+    await page.addScriptTag({ url: '/import-sheet.js' });   // builder item 1048: a file of its own, fetched as the sheet opens
+    const rows = await page.evaluate(() => (window as unknown as { ddsImportSheet: { parseCsv: (t: string) => string[][] } }).ddsImportSheet.parseCsv('Name,Note\nAna,"6"" sub, extra cheese"\nBo,6" sub\nCy,ok\n'));
     expect(rows).toEqual([['Name', 'Note'], ['Ana', '6" sub, extra cheese'], ['Bo', '6" sub'], ['Cy', 'ok']]);
   });
 });

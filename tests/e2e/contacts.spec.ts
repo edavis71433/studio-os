@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { headerAction } from './helpers/page-header';
 
 // ── Editing and removing a contact ───────────────────────────────────────────
@@ -383,9 +383,10 @@ test.describe('Contacts — reachable at 390px', { tag: '@touch' }, () => {
 // A card opens the contact's record on Enter or Space — and it did that for
 // Enter on the email or phone link inside it too, so the link went to crm.html
 // instead of starting an email or a call. Links and buttons in a card act for
-// themselves now, as the table rows' always have. Keys only.
+// themselves now, as the table rows' always have. Keys only. Since sales item 366
+// the name is the card's own button, and the card itself is no longer one.
 test.describe('Contacts — keyboard on a card', () => {
-  test('Enter on the card’s email or phone link follows the link; only the card itself opens the record', async ({ page }) => {
+  test('Enter on the card’s email or phone link follows the link; only their name opens the record', async ({ page }) => {
     await page.addInitScript(() => { try { localStorage.setItem('dds-display:contacts', 'cards'); } catch { /* denied */ } });
     await installApp(page);
     await mockContacts(page);
@@ -420,10 +421,81 @@ test.describe('Contacts — keyboard on a card', () => {
       .toEqual(['mailto:marigold@example.com', 'tel:3105550134']);
     expect(records).toEqual([]);
     await expect(page).toHaveURL(/\/contacts\.html$/);
-    // the card itself still opens the record
-    await card.focus();
+    // their name opens the record
+    await card.getByRole('button', { name: 'Open Marigold Smith' }).focus();
     await page.keyboard.press('Enter');
     await page.waitForURL(/\/crm\.html\?contact=ct-marigold&tab=details/);
+  });
+});
+
+// A list of fields that couldn't be read counted as "no fields yet": Manage fields opened with one empty row, and saving there
+// took away every field of the studio's own, and with them the values each contact had.
+test.describe('Contacts — Manage fields', () => {
+  const OWN = [{ key: 'birthday', label: 'Birthday', type: 'date', choices: [] }, { key: 'size', label: 'Team size', type: 'number', choices: [] }];
+  /** The fields as the server has them. `line.no` answers a read with a fault; `line.hold` keeps it waiting until `go()`. */
+  async function opened(page: Page) {
+    const line = { no: false, hold: false }, held: (() => void)[] = [], puts: unknown[] = [];
+    let list: unknown[] = OWN;
+    await pinTable(page); await installApp(page); await mockContacts(page);
+    await page.route(/\/functions\/v1\/presence\/sales\/contacts\/fields/, async (route: Route) => {
+      const send = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (route.request().method() === 'PUT') { const b = route.request().postDataJSON(); puts.push(b); list = b.fields; return send(200, { data: list }); }
+      if (line.hold) await new Promise<void>((ok) => held.push(ok));
+      return line.no ? send(502, { error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }) : send(200, { data: list });
+    });
+    await page.goto('/contacts.html');
+    await expect(page.locator('#main [data-edit]').first()).toBeVisible();
+    return { line, held, puts, go: () => { line.hold = false; held.splice(0).forEach((f) => f()); } };
+  }
+  const labels = (page: Page) => page.locator('#fieldsRows .fr-label').evaluateAll((boxes) => boxes.map((b) => (b as HTMLInputElement).value));
+
+  test('fields that can’t be read never open as “none yet”: it says so, and the next press opens them all', async ({ page }) => {
+    const { line, puts } = await opened(page);
+    line.no = true;
+    await (await headerAction(page, '#manageFields')).click();
+    await expect(page.locator('.dds-toast')).toContainText('We couldn’t load your fields just now. Try again in a moment.');
+    await expect(page.locator('#fieldsDlg')).toBeHidden();
+    line.no = false;
+    await (await headerAction(page, '#manageFields')).click();
+    await expect(page.locator('#fieldsDlg')).toBeVisible();
+    expect(await labels(page)).toEqual(['Birthday', 'Team size']);
+    // opened once already and then unreadable: the list it had then may be an old one, so that isn't offered either
+    await page.locator('#fields-cancel').click();
+    line.no = true;
+    await (await headerAction(page, '#manageFields')).click();
+    await expect(page.locator('.dds-toast').last()).toContainText('We couldn’t load your fields just now.');
+    await expect(page.locator('#fieldsDlg')).toBeHidden();
+    expect(puts).toEqual([]);
+  });
+
+  test('pressed again while a slow line reads them: it opens once, and keeps what is typed by then', async ({ page }) => {
+    const { line, held, go } = await opened(page);
+    line.hold = true;
+    await page.evaluate(() => { const b = document.getElementById('manageFields')!; b.click(); b.click(); });
+    await expect.poll(() => held.length).toBe(2);
+    held.shift()!();
+    await expect(page.locator('#fieldsDlg')).toBeVisible();
+    await page.locator('#fieldsRows .fr-label').first().fill('Date of birth');
+    const second = page.waitForResponse(/\/sales\/contacts\/fields/);
+    go(); await second; await settled(page);
+    await expect(page.locator('.dds-toast')).toHaveCount(0);
+    expect(await labels(page)).toEqual(['Date of birth', 'Team size']);
+  });
+
+  test('read there after an import that couldn’t: the next import has them among its columns, and no longer says they are missing', async ({ page }) => {
+    const { line } = await opened(page);
+    line.no = true;
+    await (await headerAction(page, '#importCsv')).click();
+    const sheet = page.locator('#csvZone');
+    await expect(sheet).toContainText('Your own fields didn’t load, so they aren’t among the columns');
+    await sheet.locator('.dds-csvx').click();
+    line.no = false;
+    await (await headerAction(page, '#manageFields')).click();
+    await page.locator('#fieldsForm').getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('#fieldsDlg')).toBeHidden();
+    await (await headerAction(page, '#importCsv')).click();
+    await expect(sheet).toContainText('Bring a list from anywhere');
+    await expect(sheet).not.toContainText('Your own fields didn’t load');
   });
 });
 

@@ -41,7 +41,7 @@ const CONSOLE_ON = { ...CONSOLE_OFF, status: 'connected', health: 'ok', readines
   monthly: [{ period: '2026-09', clicks: 30, impressions: 300 }, { period: '2026-10', clicks: 40, impressions: 400 }],
   top_terms: [{ term: 'wine bar burbank', clicks: 9, impressions: 90 }], top_pages: [{ path: '/menu/', clicks: 5, impressions: 50 }] };
 const LISTING_ON = { ...LISTING_OFF, status: 'connected', health: 'ok', property: { id: 'locations/1', name: 'Marlow’s Kitchen', auto_selected: true },
-  data: { label: 'your Google listing', rating: 4.6, review_count: 128, new_reviews: 2, unreplied_reviews: 3, calls: 5, direction_requests: 7, website_clicks: 12, listing_name: 'Marlow’s Kitchen', listing_address: '12 Main St, Burbank, CA', listing_maps_uri: 'https://maps.google.com/?cid=1', hours_set: false, as_of: '2026-11-04T00:00:00Z' } };
+  data: { label: 'your Google listing', rating: 4.6, review_count: 128, new_reviews: 2, unreplied_reviews: 3, calls: 5, direction_requests: 7, website_clicks: 12, listing_name: 'Marlow’s Kitchen', listing_address: '12 Main St, Burbank, CA', listing_maps_uri: 'https://maps.google.com/?cid=1', hours_set: false, as_of: new Date().toISOString() } };
 
 async function openSearch(page: Page, visibility: unknown, extra: Record<string, unknown> = {}) {
   await installApp(page, { api: { ...PAGE_API, '/site': SITE(), '/visibility': visibility as never, ...extra } as never });

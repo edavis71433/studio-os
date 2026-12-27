@@ -69,9 +69,50 @@ test.describe('sales item 93 — the hand-over pack', () => {
     await expect(dlg.getByRole('button', { name: 'Download the pack' })).toBeEnabled();
   });
 
-  test('the portal: Help lets the owner download their hand-over pack', async ({ page }) => {
+  // the pack holds no website for a customer whose own is with another host, or who has none: it is never offered as one
+  for (const [state, says] of [['elsewhere', 'Making it changes nothing. Their website is with its own host, so its pages aren’t in it.'], ['workspace', 'Making it changes nothing.'], ['ours', 'Making it changes nothing: their site stays live until you pause it.']] as const) {
+    test(`the record: what the dialog says is in the pack, for a website that is "${state}"`, async ({ page }) => {
+      const site = { state, live: state === 'ours', site_id: 'site-juniper', address: state === 'elsewhere' ? 'https://juniper.example' : null, in_trash: false };
+      await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } },
+        '/sales/customers/c-juniper': { data: { client_id: 'c-juniper', business_name: 'Juniper Floral Co.', website: site, portal: { state: 'none' }, offers: {}, next_job: null } } } });
+      await page.goto('/crm.html?client=site-juniper');
+      await expect(page.locator('#custsteps')).toContainText(state === 'elsewhere' ? 'Hosted elsewhere' : 'Their website');
+      await page.locator('#act-more').click();
+      await page.locator('#act-handover').click();
+      const dlg = page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' });
+      await expect(dlg.locator('.hosub')).toHaveText(`Everything they need if they move on, in one download. ${says}`);
+      await expect(dlg.getByRole('listitem')).toHaveCount(state === 'ours' ? 6 : 5);
+      await expect(dlg.getByText('Their website, ready to host anywhere')).toHaveCount(state === 'ours' ? 1 : 0);
+    });
+  }
+
+  // whether we host their website comes with a read of its own: until it is there, or when it failed, nothing is promised about one
+  test('the record: with the customer not read yet, the dialog promises no website, and says so once it is known', async ({ page }) => {
+    let answer: () => void = () => {}; const known = new Promise<void>((ok) => { answer = ok; });
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/crm/record': RECORD, '/crm/activity': { data: { items: [], upcoming: [] } } } });
+    await page.route(/\/functions\/v1\/presence\/sales\/customers\/c-juniper$/, async (route: Route) => {
+      await known;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { client_id: 'c-juniper', business_name: 'Juniper Floral Co.', website: { state: 'elsewhere', live: false, site_id: 'site-juniper', address: 'https://juniper.example', in_trash: false }, portal: { state: 'none' }, offers: {}, next_job: null } }) });
+    });
+    await page.goto('/crm.html?client=site-juniper');
+    await page.locator('#act-more').click();
+    await page.locator('#act-handover').click();
+    const dlg = page.getByRole('dialog', { name: 'Hand-over pack for Juniper Floral Co.' });
+    await expect(dlg.locator('.hosub')).toHaveText('Everything they need if they move on, in one download. Making it changes nothing.');
+    await expect(dlg.getByText('Their website, ready to host anywhere')).toHaveCount(0);
+    await expect(dlg.getByText('Their website, if we host it')).toBeVisible();
+    await page.keyboard.press('Escape');
+    answer();
+    await expect(page.locator('#custsteps')).toContainText('Hosted elsewhere');
+    await page.locator('#act-more').click();
+    await page.locator('#act-handover').click();
+    await expect(dlg.locator('.hosub')).toContainText('Their website is with its own host, so its pages aren’t in it.');
+    await expect(dlg.getByText(/^Their website, /)).toHaveCount(0);
+  });
+
+  for (const edition of ['presence', 'monitor']) test(`the portal: Help lets the owner download their hand-over pack (${edition === 'monitor' ? 'their website is with its own host' : 'their website is ours'})`, async ({ page }) => {
     const PID = '11111111-1111-4111-8111-111111111111';
-    const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true,
+    const CTX = { data: { site_role: 'business_owner', edition, edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ['website', 'client_portal'], is_agency: false, is_operator: false, sees_full_workspace: true,
       is_client_portal: false, is_managed_client: true, capabilities: ['view_all'], landing: '/client.html', attention_count: 0, nav: [], studio: { name: 'Marlow & Co', logo_url: null, accent: '#8c3b2e', is_default: false }, client_first_name: 'Ivy' } };
     await installApp(page, { api: {
       '/portal/context': CTX, '/portal/feed': { data: { role: 'business_owner', moments: [], notices: [], pending_approvals: [], last_published: null } },
@@ -84,6 +125,7 @@ test.describe('sales item 93 — the hand-over pack', () => {
     await page.locator('#tabnav [data-tab="account"]').click();   // builder 803: the pack is on Account
     const card = page.locator('#packCard');
     await expect(card.getByRole('heading', { name: 'Take everything with you' })).toBeVisible();
+    await expect(card).toContainText(edition === 'monitor' ? 'One download with your photos and files, what’s on file about your domain, your customers’ enquiries,' : 'One download with your website as plain files, your photos and files, your domain and its records,');
     const dl = page.waitForEvent('download');
     await card.getByRole('button', { name: 'Download your hand-over pack' }).click();
     expect((await dl).suggestedFilename()).toBe('hand-over-pack-juniper-floral-co-2026-11-12.zip');

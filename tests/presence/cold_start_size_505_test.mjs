@@ -176,6 +176,7 @@ ok('every chore of the job is read here (guard against an empty list)', steps.le
 ok('each chore loads when its turn comes', steps.every((s) => s.file || light.includes(s.name)), steps.filter((s) => !s.file && !light.includes(s.name)).map((s) => s.name).join(', '));
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
 call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_140_000);
+ok('the emails about a domain load once one is looked at, not with every round', exists(presence('lib/domain_notify.ts').href) && !due(['tick']).has(presence('lib/domain_notify.ts').href));   // Dec 22: 19 kB
 call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 3_100_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));

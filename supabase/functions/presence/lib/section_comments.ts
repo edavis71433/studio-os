@@ -22,6 +22,7 @@
 // client-side mirror (presence.html cmSectionIds) is retired.
 import { sectionSidsFor } from './site_blocks.ts';
 import { SECTION_NAME } from './section_words.ts';
+import { companionKind } from './page_access.ts';
 
 export { SECTION_NAME } from './section_words.ts';
 
@@ -120,13 +121,14 @@ export function sectionIdsFor(blocks: unknown): Array<{ id: string; name: string
 }
 
 /** The section list for one page of a snapshot's content ('' = home →
- *  settings.blocks; a slug → that settings.pages[] entry). Unknown page → []. Pure. */
+ *  settings.blocks; a slug → that settings.pages[] entry). About and Contact have the
+ *  sections drawn on them (builder items 618 and 918). Unknown page → []. Pure. */
 export function sectionsForContent(content: unknown, pageSlug: string): Array<{ id: string; name: string }> {
   const c = (content && typeof content === 'object' ? content : {}) as Record<string, any>;
   const settings = (c.settings && typeof c.settings === 'object' ? c.settings : {}) as Record<string, any>;
   if (!pageSlug) return sectionIdsFor(settings.blocks);
   const pages = Array.isArray(settings.pages) ? settings.pages : [];
-  const page = pages.find((p: any) => p && typeof p === 'object' && p.slug === pageSlug);
+  const page = pages.find((p: any) => p && typeof p === 'object' && p.slug === pageSlug) || pages.find((p: any) => companionKind(p) === pageSlug);
   return page ? sectionIdsFor(page.blocks) : [];
 }
 

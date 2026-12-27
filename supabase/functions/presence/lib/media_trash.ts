@@ -20,7 +20,7 @@
 //     (putBackUsed), so nothing goes up with a gap.
 // Pure helpers first; the reads and writes after.
 import { svc } from './db.ts';
-import { goesAt, daysLeft } from './site_trash.ts';
+import { goesAt, daysLeft } from './kept_days.ts';
 import { writeChangeEvent } from './provenance.ts';
 import type { Principal } from '../../_shared/auth.ts';
 

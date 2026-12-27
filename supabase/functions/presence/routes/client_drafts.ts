@@ -28,6 +28,8 @@ import { PUBLISH_BLOCKED_STATES } from '../lib/lifecycle.ts';
 import { cleanCommentBody, normalizePageSlug, normalizeBlockId, sectionsForContent, MAX_OPEN_CLIENT_COMMENTS, COMMENT_BODY_MAX } from '../lib/section_comments.ts';
 import { rateAllow, tooMany } from '../lib/ratelimit.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { siteVocab } from '../lib/industry_vocab.ts';
+import { companionKind } from '../lib/page_access.ts';
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 
@@ -39,28 +41,42 @@ export const DRAFT_NAV = '#dds-draft-page=';
 /** Approvals that still take notes: waiting, or sent back for changes. */
 export const NOTE_STATUSES: ReadonlySet<string> = new Set(['pending', 'changes_requested']);
 
+interface DraftPage { slug: string; title: string }
 /** The pages of a snapshot's content, Home first: { slug ('' = Home), title }.
+ *  Builder item 918: then the pages every site has, by name and in its menu's order (lib/template_kit.ts:
+ *  FAQ and Updates only with something on them), and then the owner's own. Only Home and the owner's were
+ *  listed, and a press on About or Contact in the draft did nothing. An own page drawn on About or Contact
+ *  has no address of its own (page_access.ts companionKind), so it isn't one to open.
  *  Junk entries are skipped; a page without a title reads as its slug. Pure. */
-export function draftPages(content: unknown): Array<{ slug: string; title: string }> {
-  const c = (content && typeof content === 'object' ? content : {}) as Record<string, any>;
+export function draftPages(content: unknown, templateSlug?: string | null): DraftPage[] {
+  const out: DraftPage[] = [{ slug: '', title: 'Home' }];
+  if (!content || typeof content !== 'object') return out;
+  const c = content as Record<string, any>;
   const settings = (c.settings && typeof c.settings === 'object' ? c.settings : {}) as Record<string, any>;
-  const out: Array<{ slug: string; title: string }> = [{ slug: '', title: 'Home' }];
-  const seen = new Set<string>(['']);
+  const some = (list: unknown) => Array.isArray(list) && list.length > 0;
+  const add = (slug: string | null, title: string) => { if (slug && !out.some((p) => p.slug === slug)) out.push({ slug, title }); };
+  const v = siteVocab(settings.industry, templateSlug);
+  add(v.offeringPath.replace(/\//g, ''), v.offeringLabel); add('about', 'About');
+  if (some(c.faqs)) add('faq', 'FAQ');
+  if (some(c.posts)) add('updates', 'Updates');
+  add('contact', 'Contact');
   for (const p of (Array.isArray(settings.pages) ? settings.pages : [])) {
-    const slug = p && typeof p === 'object' ? normalizePageSlug(p.slug) : null;
-    if (!slug || seen.has(slug)) continue;
-    seen.add(slug);
-    const title = String(p.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    out.push({ slug, title: title || slug.replace(/-/g, ' ').replace(/^./, (m) => m.toUpperCase()) });
+    const slug = p && typeof p === 'object' && !companionKind(p) ? normalizePageSlug(p.slug) : null;
+    if (slug) add(slug, String(p.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || slug.replace(/-/g, ' ').replace(/^./, (m) => m.toUpperCase()));
   }
   return out;
+}
+/** A page of the draft as its links name it ('' = Home). An update has its list's name in front
+ *  ("updates/before-the-frost"), so more than one part. Null for anything that couldn't be a page. Pure. */
+export function draftPath(raw: unknown): string | null {
+  const s = String(raw ?? '').trim().toLowerCase().replace(/^\/+|\/+$/g, '');
+  return s.length <= 118 && /^(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*)?$/.test(s) ? s : null;   // no longer than routes/preview_env.ts cleanPage takes
 }
 
 /** A client's notes as the portal shows them: which page and part, the words, and
  *  whether the studio has dealt with it. The part's name comes from the sections of
  *  the draft being viewed; a part that has gone since reads as the whole page. Pure. */
-export function noteRows(notes: any[], content: unknown): Array<{ id: string; page: string; page_title: string; part: string; body: string; status: 'open' | 'done'; created_at: string }> {
-  const pages = draftPages(content);
+export function noteRows(notes: any[], content: unknown, pages: DraftPage[] = draftPages(content)): Array<{ id: string; page: string; page_title: string; part: string; body: string; status: 'open' | 'done'; created_at: string }> {
   const titleOf = (slug: string) => (pages.find((p) => p.slug === slug)?.title) || 'A page';
   const sections: Record<string, Array<{ id: string; name: string }>> = {};
   const partOf = (slug: string, block: string) => {
@@ -96,7 +112,7 @@ export async function captureWebsiteDraft(agencySiteId: string, projectId: strin
 }
 
 // ═══ The client's side ═══
-type Found = { ok: true; a: any; content: unknown } | { ok: false; resp: Response };
+type Found = { ok: true; a: any; content: unknown; pages: DraftPage[] } | { ok: false; resp: Response };
 /** The approval a client asked about, checked all the way down: theirs (the bridge
  *  link to its project), still put to them, a website approval, and its snapshot a
  *  version of the CALLER'S OWN site. Anything else is a plain 404. */
@@ -113,7 +129,7 @@ async function draftFor(site: SiteRow, id: string, cors: Record<string, string>)
   if (!snap) return notHere();
   const loaded = await loadStagedSnapshot(String(a.subject_id));
   if (!loaded) return { ok: false, resp: json({ error: 'gone', message: 'This draft can’t be shown any more. Ask your studio to send it again.' }, 410, cors) };
-  return { ok: true, a, content: loaded.snapshot.content };
+  return { ok: true, a, content: loaded.snapshot.content, pages: draftPages(loaded.snapshot.content, loaded.snapshot.template_slug) };
 }
 
 /** Builder item 576: the draft of this client's website their studio sent them to look at (a
@@ -152,20 +168,21 @@ async function clientNotes(siteId: string): Promise<any[]> {
 // The page as the shared-draft link draws it (one renderer, signed photos, the
 // draft badge), its sections for the "Which part?" list, the draft's pages, and
 // the client's notes. The photos' links expire, so nothing here is cached.
+// Builder item 918: any page the draft has, whether or not it's on the list: an
+// update, or the privacy page at the foot, is opened by the links on the others.
 export async function handleClientDraft(req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
-  const slug = normalizePageSlug(new URL(req.url).searchParams.get('page') ?? '');
+  const slug = draftPath(new URL(req.url).searchParams.get('page') ?? '');
   if (slug === null) return json({ error: 'bad_request', message: 'That page isn’t in this draft.' }, 400, cors);
   const f = await draftFor(site, id, cors);
   if (!f.ok) return f.resp;
-  const pages = draftPages(f.content);
-  if (!pages.some((p) => p.slug === slug)) return json({ error: 'not_found', message: 'That page isn’t in this draft.' }, 404, cors);
   const { renderSnapshotPage } = await import('./preview_env.ts');
-  const [out, notes] = await Promise.all([renderSnapshotPage(site.id, String(f.a.subject_id), slug ? `/${slug}/` : '/', DRAFT_NAV), clientNotes(site.id)]);
-  if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw this page of the draft just now.' }, out.status === 404 ? 404 : 502, cors);
+  const [out, notes] = await Promise.all([renderSnapshotPage(site.id, String(f.a.subject_id), slug ? `/${slug}/` : '/', DRAFT_NAV, 'sealed'), clientNotes(site.id)]);
+  if (out.status === 404) return json({ error: 'not_found', message: 'That page isn’t in this draft.' }, 404, cors);
+  if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw this page of the draft just now.' }, 502, cors);
   return json({ data: {
     approval: { id: f.a.id, status: f.a.status },
-    page: slug, pages, sections: sectionsForContent(f.content, slug),
-    notes: noteRows(notes, f.content), html: out.html,
+    page: slug, pages: f.pages, sections: sectionsForContent(f.content, slug),
+    notes: noteRows(notes, f.content, f.pages), html: out.html,
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
@@ -177,7 +194,7 @@ export async function handleClientDraftNote(req: Request, site: SiteRow, princip
   if (!(await rateAllow(`draft_notes:${site.id}`, 20, 600))) return tooMany(cors, 600);
   let b: any = {}; try { b = await req.json(); } catch { /* an empty body fails the checks below */ }
   const slug = normalizePageSlug(b?.page ?? '');
-  if (slug === null || !draftPages(f.content).some((p) => p.slug === slug)) return json({ error: 'bad_request', message: 'That page isn’t in this draft.' }, 422, cors);
+  if (slug === null || !f.pages.some((p) => p.slug === slug)) return json({ error: 'bad_request', message: 'That page isn’t in this draft.' }, 422, cors);
   const blockId = normalizeBlockId(b?.block_id ?? '');
   if (blockId === null || (blockId && !sectionsForContent(f.content, slug).some((s) => s.id === blockId))) return json({ error: 'bad_request', message: 'That part of the page isn’t in this draft.' }, 422, cors);
   const v = cleanCommentBody(b?.body);
@@ -192,5 +209,5 @@ export async function handleClientDraftNote(req: Request, site: SiteRow, princip
   if (!ins.ok || !row) return json({ error: 'write_failed', message: 'That note didn’t send. Please try again.' }, 502, cors);
   // the site's timeline says a note arrived, never its words (contract G1 §14)
   await writeChangeEvent({ siteId: site.id, entityType: 'site', entityId: null, action: 'update', summary: 'The client left a note on the draft', principal, provenance: 'human' }).catch(() => {});
-  return json({ data: noteRows([row], f.content)[0] }, 201, cors);
+  return json({ data: noteRows([row], f.content, f.pages)[0] }, 201, cors);
 }

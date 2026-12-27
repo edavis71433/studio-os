@@ -1,9 +1,10 @@
 import { ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
+import { WALK_NOW } from './helpers/clock';
 
 // Made-up fixtures for builder item 98's tap-target walk (tests/e2e/tap-targets-98.spec.ts). Every name is invented.
-const DAY = 86_400_000;
-const ago = (d: number) => new Date(Date.now() - d * DAY).toISOString();
-const ymd = (d: number) => new Date(Date.now() + d * DAY).toISOString().slice(0, 10);
+const DAY = 86_400_000, NOW = Date.parse(WALK_NOW);   // the moment the walks pin, so a row is as many days old on every day they run
+const ago = (d: number) => new Date(NOW - d * DAY).toISOString();
+const ymd = (d: number) => new Date(NOW + d * DAY).toISOString().slice(0, 10);
 
 // ── a studio at studio level (as agency.spec / home-redesign.spec use) ──────
 export const STUDIO_CTX = { data: {
@@ -116,7 +117,7 @@ const PORTFOLIO = [
   site({ site_id: 'site-8', name: 'Harbor Light Realty', last_published_at: null }),
 ];
 const NEEDS = [
-  { key: 'money:i1', kind: 'money', site_id: 'site-1', client_id: 'c-1', name: 'Quinn & Rowe Bakery', what: 'invoice $1,200 is overdue by 4 days', when: 'Sent ' + new Date(Date.now() - 12 * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) + ' · no payment yet', verb: 'Resend', href: '/crm.html?deal=d-1&tab=billing' },
+  { key: 'money:i1', kind: 'money', site_id: 'site-1', client_id: 'c-1', name: 'Quinn & Rowe Bakery', what: 'invoice $1,200 is overdue by 4 days', when: 'Sent ' + new Date(NOW - 12 * DAY).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) + ' · no payment yet', verb: 'Resend', href: '/crm.html?deal=d-1&tab=billing' },
   { key: 'enquiry:e1', kind: 'enquiry', site_id: 'site-2', client_id: null, name: 'Lantern Yoga Loft', what: 'new enquiry from Priya', when: 'Yesterday', verb: 'Reply', href: '/inbox.html?client=site-2#enquiries', at: ago(1) },
   { key: 'support:s1', kind: 'support', site_id: 'site-4', client_id: 'c-4', name: 'Brandt Auto Care', what: 'support request: holiday hours', when: 'Opened 2 days ago', verb: 'Reply', href: '/inbox.html#support', at: ago(2) },
   { key: 'broken:publish:site-7', kind: 'broken', site_id: 'site-7', client_id: null, name: 'Kettle & Crumb Café', what: 'the last publish didn’t finish', when: 'Found by the health check', verb: 'Fix', href: '/presence.html?client=site-7#publish' },
@@ -165,7 +166,7 @@ export const BROADCASTS_API = {
   ] } },
   '/broadcasts': { data: { broadcasts: [
     bc(1, 'November opening hours', 'draft', { created_at: ago(1) }),
-    bc(2, 'Holiday gift cards', 'scheduled', { audience: 'customers', scheduled_at: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 6 * DAY).toISOString(), recipient_count: 8, created_at: ago(2) }),
+    bc(2, 'Holiday gift cards', 'scheduled', { audience: 'customers', scheduled_at: new Date(Math.ceil(NOW / 3_600_000) * 3_600_000 + 6 * DAY).toISOString(), recipient_count: 8, created_at: ago(2) }),
     bc(3, 'Fall menu is here', 'sent', { audience: 'subscribers', sent_at: ago(9), recipient_count: 14, sent_count: 13, skipped_count: 1, failed_count: 0 }),
     bc(4, 'Thanks for a great summer', 'sent', { sent_at: ago(40), recipient_count: 42, sent_count: 40, skipped_count: 1, failed_count: 1 }),
     bc(5, 'Our new booking page', 'sent', { sent_at: ago(62), recipient_count: 39, sent_count: 39, skipped_count: 0, failed_count: 0 }),

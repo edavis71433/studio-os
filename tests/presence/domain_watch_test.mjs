@@ -53,9 +53,9 @@ ok('issued and renewed are on; pending and none are not', certIsOn('issued') && 
   const one = (over) => buildDomains([{ ...base, ...over }], NOW).domains[0];
   ok('a padlock stuck over a day reads "Padlock not on yet"', one({ cert_pending_since: '2026-11-10T06:00:00Z' }).status_words === 'Padlock not on yet');
   ok('…but not before a day', one({ cert_pending_since: '2026-11-11T06:00:00Z' }).status === 'checking');   // builder item 194: no page comparison yet, so "Not checked yet"
-  ok('a padlock ending inside 14 days says when', one({ cert_expires_at: '2026-11-20T00:00:00Z' }).status_words === 'Padlock ends in 9 days');
+  ok('a padlock ending inside 14 days says when', one({ cert_expires_at: '2026-11-20T17:00:00Z' }).status_words === 'Padlock ends in 9 days');
   ok('its end date travels for the Padlock until column', one({ cert_expires_at: '2027-02-01T00:00:00Z' }).padlock_until === '2027-02-01T00:00:00Z');
-  ok('a site on its own host has no padlock of ours', one({ edition: 'monitor', cert_expires_at: '2026-11-20T00:00:00Z' }).padlock_until === null);
+  ok('a site on its own host has its own host’s padlock, and says when that ends (builder item 947)', ((d) => d.status_words === 'Padlock ends in 9 days' && d.padlock_until === '2026-11-20T17:00:00Z' && d.hosted === false)(one({ edition: 'monitor', cert_expires_at: '2026-11-20T17:00:00Z' })));
   ok('a failed or empty lookup reads as unreadable, an untried one as unknown', one({ domain_lookup_status: 'failed' }).record === 'unreadable' && one({ domain_lookup_status: 'not_found' }).record === 'unreadable' && one({ domain_lookup_status: null }).record === 'unknown');
   ok('expiry still comes first', one({ domain_expires_at: '2026-11-20T00:00:00Z', cert_expires_at: '2026-11-20T00:00:00Z' }).status === 'expiring');
 }
@@ -123,6 +123,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (table === 'presence_plan_notices' && method === 'PATCH') { world.dismissed.push(q); return reply([]); }
   if (table === 'clients') return reply([{ email: world.clientEmail, name: 'Bistro' }]);
   if (table === 'presence_service_links') return reply([{ agency_site_id: STUDIO }]);
+  if (table === 'presence_locations') { world.zonesAsked = (world.zonesAsked || 0) + 1; return reply(world.zone && q.includes(STUDIO) ? [{ site_id: STUDIO, timezone: world.zone }] : []); }   // builder item 860
   if (table === 'presence_identity') return reply([{ business_name: 'The Studio', email: q.includes(STUDIO) ? 'studio@studio.example' : '' }]);
   return reply([]);
 };
@@ -181,13 +182,40 @@ ok('a client without an email: the studio still hears, and is told the client wa
   reset({ list: [row(A, 'one.example'), row(B, 'two.example'), row(C, 'three.example')], breakPatch: new Set([B]),
     rdap: { 'one.example': { status: 200, expires: '2027-06-01T00:00:00Z' }, 'two.example': { status: 200, expires: '2027-06-01T00:00:00Z' }, 'three.example': { status: 200, expires: '2027-06-01T00:00:00Z' } } });
   const r = await quiet(() => runDomainWatch(10));
-  ok('365: the round asks for the never-checked first, then the longest since a check', /order=domain_checked_at\.asc\.nullsfirst,id\.asc/.test(world.listAsked) && /limit=10/.test(world.listAsked), world.listAsked);
+  ok('365: the round asks for the never-checked first, then the longest since a check', /order=domain_checked_at\.asc\.nullsfirst,id\.asc/.test(world.listAsked) && /limit=50$/.test(world.listAsked), world.listAsked);   // 945: five times the ten it looks at, as some are passed over
   ok('365: a check that breaks doesn’t stop the round: the one after it is checked too', world.patches.some((x) => x._id === C && x.domain_lookup_status === 'ok') && world.patches.some((x) => x._id === A && x.domain_lookup_status === 'ok'), JSON.stringify(world.patches.map((x) => x._id)));
   const bp = world.patches.filter((x) => x._id === B);
   ok('365: …and the broken one is written down on its own row: checked today, its lookup failed', bp.length === 1 && bp[0].domain_lookup_status === 'failed' && bp[0].domain_checked_at === '2026-11-11T12:00:00.000Z' && Object.keys(bp[0]).length === 3, JSON.stringify(bp));
   ok('365: the run counts it apart', r.checked === 2 && r.failed === 1, JSON.stringify(r));
 }
 restoreClock();
+
+// ═══ builder item 860: the reminder counts days as Sites and Domains do, on the studio's calendar ═══
+// It counted whole 24 hours: at 4:30 PM on Dec 19 in Burbank it said "expires tomorrow" of a domain that ends on Dec 21
+{
+  const at = async (now, ends, zone = '') => {
+    const back = pinClock(now);
+    try {
+      reset({ rdap: { 'bistro.example': { status: 200, expires: ends } }, zone });
+      await quiet(() => runDomainWatch(10));
+      const d = buildDomains([{ site_id: SITE, name: 'Bistro', edition: 'presence', status: 'live', custom_domain: 'www.bistro.example', domain_expires_at: ends, domain_lookup_status: 'ok' }], now, zone).domains[0];
+      return { rung: world.notices.map((n) => n.period.split(':').pop()).join(), bell: world.notices[0]?.headline || '', mail: world.emails.map((e) => e.subject).join(' | '), page: d.status_words };
+    } finally { back(); }
+  };
+  const said = (w) => `Your domain www.bistro.example ${w} | www.bistro.example ${w}`;
+  const two = await at('2026-12-20T00:30:00.000Z', '2026-12-22T00:00:00Z');
+  ok('860: 4:30 PM on Dec 19 in Burbank, ends at 4 PM on Dec 21: “in 2 days”, as Domains says', two.mail === said('expires in 2 days') && two.page === 'Expires in 2 days' && two.rung === '7' && /expires in 2 days/.test(two.bell), JSON.stringify(two));
+  const eve = await at('2026-12-21T01:00:00.000Z', '2026-12-21T17:00:00Z');
+  ok('860: 5 PM the evening before it ends at 9 AM: “tomorrow”, not “today”', eve.mail === said('expires tomorrow') && eve.page === 'Expires in 1 day' && eve.rung === '1', JSON.stringify(eve));
+  const day = await at('2026-12-21T17:30:00.000Z', '2026-12-22T00:00:00Z');
+  ok('860: the morning of the day: “today”', day.mail === said('expires today') && day.page === 'Expires today' && day.rung === '1', JSON.stringify(day));
+  const gone = await at('2026-12-22T03:00:00.000Z', '2026-12-22T00:00:00Z');
+  ok('860: …and once it has ended, “has expired” that same evening', gone.mail === said('has expired') && gone.rung === 'expired', JSON.stringify(gone));
+  const london = await at('2026-12-19T17:00:00.000Z', '2026-12-21T04:00:00Z', 'Europe/London');
+  ok('860: a studio in London counts on its own calendar', london.mail === said('expires in 2 days') && london.page === 'Expires in 2 days', JSON.stringify(london));
+  const far = await at('2026-12-19T17:00:00.000Z', '2027-03-21T04:00:00Z');
+  ok('860: …and a domain with months left says nothing and asks nobody’s clock', far.mail === '' && far.rung === '' && !world.zonesAsked, JSON.stringify([far, world.zonesAsked]));
+}
 
 const passed = results.filter((r) => r.p).length;
 console.log(`${passed}/${results.length} passed`);

@@ -38,7 +38,7 @@ function rgOpenHistory() {
     RG_SHOW = latest && latest.id === h.id ? null : { ...h, spacing: h.spacing || g.spacing, read: h.ranks.filter((v) => v != null).length, out: h.ranks.filter((v) => v === 0).length, change: null };
     d.close(); renderRankGrid();
   }));
-  const month = new Date().toISOString().slice(0, 7), mine = rows.filter((h) => String(h.scanned_at).slice(0, 7) === month);
+  const month = ddsDate.ymd().slice(0, 7), mine = rows.filter((h) => ddsDate.ymd(h.scanned_at).slice(0, 7) === month);
   d.body.appendChild(el("p", "hint", `This month: ${mine.length} scan${mine.length === 1 ? "" : "s"}, ${rgCost(mine.reduce((a, h) => a + (h.cost_usd || 0), 0))} at Google’s prices. Pick a date to show that scan on the card.`));
 }
 function rgBizBox(host, g, onChange) {

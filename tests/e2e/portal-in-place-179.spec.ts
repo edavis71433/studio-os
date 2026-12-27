@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { pageInOne, onlyItsOwnScripts } from '../../supabase/functions/presence/lib/page_in_one';
 
 // Builder list item 179, part two: every to-do opens the thing itself, and a
 // client approves or comments on the website draft inside the portal. Drawn in
@@ -52,9 +53,10 @@ const API = {
 
 async function start(page: Page, api: Record<string, unknown> = {}) {
   await installApp(page, { api: { ...API, ...api } });
-  await page.route(`**/functions/v1/presence/client/approvals/${AW}/draft*`, (route) => {
-    const pg = new URL(route.request().url()).searchParams.get('page') || '';
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(pg === 'menu' ? DRAFT_MENU : DRAFT_HOME) });
+  await page.route(`**/functions/v1/presence/client/approvals/${AW}/draft*`, async (route) => {
+    const { data } = (new URL(route.request().url()).searchParams.get('page') || '') === 'menu' ? DRAFT_MENU : DRAFT_HOME;
+    // finished as the server finishes it (builder item 879): the lines that follow the draft's links, and the rule that lets nothing else run
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { ...data, html: await onlyItsOwnScripts(pageInOne(data.html, {}, 'sealed'), {}) } }) });
   });
 }
 const row = (page: Page, title: string) => page.locator('#needs-body .qrow', { has: page.getByRole('heading', { name: title }) });
@@ -101,9 +103,12 @@ test.describe('Client portal part two — every to-do opens the thing itself (it
     const dialog = page.getByRole('dialog', { name: 'Your website draft, full screen' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
-    await expect.poll(() => frameText(page, '#dfull iframe')).toContain('Fresh flowers daily');
+    // it runs the site's own script now, so it's kept from the portal: no allow-same-origin
+    await expect(page.locator('#dfull iframe')).toHaveAttribute('sandbox', 'allow-scripts');
+    const full = page.frameLocator('#dfull iframe').locator('#dh');
+    await expect(full).toHaveText('Fresh flowers daily');
     await page.frameLocator('#dfull iframe').locator('#tomenu').click();
-    await expect.poll(() => frameText(page, '#dfull iframe')).toContain('Our menu');
+    await expect(full).toHaveText('Our menu');
     await expect(dialog.getByRole('button', { name: 'Our menu' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();

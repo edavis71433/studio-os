@@ -115,7 +115,7 @@ const settings = read('settings.html');
 ok('the Settings card is inside a client only and needs configure', /key: 'report'[^\n]*scopedOnly: true[^\n]*cap: 'configure'/.test(settings) && /c\.scopedOnly && !inC/.test(settings));
 ok('the card reads what happened last, not the bare month mark', /function reportStatusLine\(d\)/.test(settings) && !/d\.last_month \? 'Last sent/.test(settings));
 const mr = read('supabase/functions/presence/ops/monthly_report.ts');
-ok('the job claims the month before it sends', mr.indexOf('const claimed = await SAVE(') > 0 && mr.indexOf('const claimed = await SAVE(') < mr.indexOf('await sendReport(site, win, setting, reach.email'));
+ok('the job claims the month before it sends', mr.indexOf('const claimed = await SAVE(') > 0 && mr.indexOf('const claimed = await SAVE(') < mr.indexOf('await give(reach.email'));
 ok('the visits are read in full pages, not one capped read', /svcPages\(`presence_visits\?site_id=eq\./.test(mr) && !/limit=\$\{VISITS_CAP\}/.test(mr));
 ok('switching on for a client who can’t be emailed is refused with the reason', /error: 'cannot_send', blocked: reach\.blocked/.test(mr));
 
@@ -152,7 +152,7 @@ ok('switching on for a client who can’t be emailed is refused with the reason'
   // a publish at 7pm Pacific on October 20 is October 21 in London
   const pub = foldReport({ month: octLA.month, label: octLA.label, startMs: Date.parse(octLA.startIso), endMs: Date.parse(octLA.endIso), visits: [], enquiries: 0, publishes: [{ created_at: '2026-10-21T02:00:00.000Z' }], address: '', visitsCap: 5000, timeZone: LA });
   ok('D7: "the last on …" names the day it was published there', /the last on October 20\./.test(reportHtml(pub, { studioName: 'S', note: '' }).html) && /the last on October 21\./.test(reportHtml({ ...pub, timeZone: undefined }, { studioName: 'S', note: '' }).html));
-  ok('D7: on a day no clock is on a send day the job reads nothing; on the 3rd Kiritimati is already on the 4th', !anyZoneInSendDays('2026-11-15T00:00:00.000Z') && anyZoneInSendDays('2026-12-03T12:00:00.000Z') && anyZoneInSendDays('2026-12-07T11:00:00.000Z') && !anyZoneInSendDays('2026-12-08T00:00:00.000Z'));
+  ok('D7: on a day no clock is on a send day the job reads nothing; on the 3rd Kiritimati is already on the 4th', !anyZoneInSendDays('2026-11-15T00:00:00.000Z') && anyZoneInSendDays('2026-12-03T12:00:00.000Z') && anyZoneInSendDays('2026-12-08T11:00:00.000Z') && !anyZoneInSendDays('2026-12-09T00:00:00.000Z'));
   ok('D7: with no zone given, the UTC clock, as before', lastMonth('2026-11-02T03:00:00.000Z').startIso === '2026-10-01T00:00:00.000Z' && monthNow('2026-11-01T01:00:00.000Z') === '2026-11');
 }
 

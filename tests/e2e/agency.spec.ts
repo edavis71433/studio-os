@@ -378,7 +378,7 @@ test.describe('Agency portfolio', () => {
     await pinDisplay(page, 'table');
     await installApp(page, { api: agencyApi });
     await page.goto('/agency.html');
-    await page.locator('tbody tr', { hasText: 'Bright Dental' }).focus();
+    await page.locator('tbody tr', { hasText: 'Bright Dental' }).getByRole('button', { name: 'Open Bright Dental' }).focus();   // builder item 886
     await page.keyboard.press('Enter');
     await page.waitForURL(/crm\.html\?client=a2/);
   });

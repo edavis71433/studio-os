@@ -13,6 +13,8 @@
 
 import { svc } from '../lib/db.ts';
 import { probeSite, nextUptimeState, roundConcurrency, type UptimeState } from './heartbeat.ts';
+import { elsewhereHost } from '../lib/portal_address.ts';
+import { sameSiteName } from '../lib/old_addresses.ts';
 import { studioSiteFor, clientReach } from '../lib/client_reach.ts';
 import { emailOperator } from '../lib/service_bridge.ts';
 import { recordedHost } from '../lib/portal_address.ts';
@@ -31,7 +33,7 @@ export function watchedDownEmail(url: string, clientName: string | null): { subj
   return {
     subject: `${name || 'A site you watch'}: ${hostOf(url)} isn’t answering`,
     html: `<p><strong>${name ? esc(name) + '’s website' : 'A website you watch'}</strong> at <a href="${esc(url)}">${esc(hostOf(url))}</a> didn’t answer two checks in a row, so visitors may be seeing an error.</p>`
-      + '<p>It is on their own host, so the fix is theirs or their host’s. They have not been emailed by us: you decide what to tell them.</p>'
+      + '<p>It is on their own host, so the fix is theirs or their host’s. They have not been emailed by us: you decide what to tell them. Their portal says it isn’t answering, and that you have been told.</p>'
       + '<p>We check it every 15 minutes and will tell you when it answers again.</p>',
   };
 }
@@ -55,10 +57,11 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
     const urlOf = new Map<string, string>();
     type Conn = { site_id?: string; url?: string; domain?: string; status?: string };
     for (const c of rowsOf<Conn>(conns)) if (c.site_id && c.status === 'verified' && /^https?:\/\/[^/\s]+/i.test(String(c.url || ''))) urlOf.set(String(c.site_id), String(c.url));
-    for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id))) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
+    const recorded = new Map(rowsOf<Conn>(conns).map((c) => [String(c.site_id), c]));   // builder item 945: where the two differ, the one rule's
+    for (const a of rowsOf<{ id?: string; custom_domain?: string }>(addressed)) if (a.id && a.custom_domain && !urlOf.has(String(a.id)) && sameSiteName(elsewhereHost({ edition: 'monitor', ...a }, recorded.get(String(a.id))), a.custom_domain)) urlOf.set(String(a.id), `https://${String(a.custom_domain).toLowerCase()}/`);
     // builder item 836 (which finishes 652): an address saved in the record but not proven yet (Add a customer,
     // "watch it") shows on its Sites card, which says it is checked every 15 minutes; no round visited it. Nobody
-    // proved it, so each step of the visit goes through the public-address guard, and one it refuses is left alone.
+    // proved it, so one whose own address isn't a public one is left alone.
     const unproven = new Set<string>();
     for (const c of rowsOf<Conn>(conns)) { const host = c.site_id && !urlOf.has(String(c.site_id)) ? recordedHost(c) : ''; if (host) { urlOf.set(String(c.site_id), `https://${host}/`); unproven.add(String(c.site_id)); } }
     if (!urlOf.size) return out;
@@ -76,9 +79,10 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         const site = sites[cursor++];
         const url = urlOf.get(site.id);
         if (!url) continue;
-        const guarded = unproven.has(site.id);
-        if (guarded && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
-        const probe = await probeSite(url, guarded ? (u, init) => guardedFetch(u, init, { maxHops: 10 }) : undefined).catch(() => ({ ok: false }));
+        if (unproven.has(site.id) && !(await assertPublicHttpUrl(url).then(() => true, () => false))) continue;
+        // every look at a watched website goes through the same guard, each step of it; one it refuses is a miss: nobody can open that address
+        const probe = await probeSite(url, (u, init) => guardedFetch(u, init, { maxHops: 20 })).catch(() => ({ ok: false, error: '' }));
+        if (probe.error === 'blocked_partly') continue;   // a public address beside one that isn't: a browser may well open it, so it is left as it was
         probes.push({ site, url, ok: !!probe.ok });
       }
     };
@@ -92,11 +96,14 @@ export async function runWatchedUptime(limit = WATCHED_ROUND_MAX, budgetMs = WAT
         await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ uptime_ok: step.ok, uptime_fail_streak: step.fail_streak, uptime_checked_at: nowIso }) }).catch(() => {});
         await svc('rpc/presence_uptime_tick', { method: 'POST', body: JSON.stringify({ p_site: site.id, p_ok: ok }) }).catch(() => {});
         if (step.transition !== 'confirmed_down' && step.transition !== 'recovered') continue;
+        const { keepTold } = await import('../lib/site_answers.ts');   // builder item 946: whether the studio was told, for the client's portal
+        await keepTold(site.id, false).catch(() => {});
         const studio = await studioSiteFor(site.id).catch(() => null);
         if (!studio) continue;
         const name = site.client_id ? (await clientReach(site.client_id).catch(() => ({ name: null }))).name : null;
         const m = step.transition === 'confirmed_down' ? watchedDownEmail(url, name) : watchedUpEmail(url, name);
-        await emailOperator(studio, m.subject, m.html, step.transition === 'confirmed_down' ? 'watched-site-down' : 'watched-site-up').catch(() => false);
+        const went = await emailOperator(studio, m.subject, m.html, step.transition === 'confirmed_down' ? 'watched-site-down' : 'watched-site-up').catch(() => false);
+        if (went && step.transition === 'confirmed_down') await keepTold(site.id, true).catch(() => {});
         if (step.transition === 'confirmed_down') out.confirmed_down++; else out.recovered++;
       } catch { /* best-effort: one site never stops the round */ }
     }

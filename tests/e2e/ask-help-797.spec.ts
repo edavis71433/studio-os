@@ -224,6 +224,32 @@ test.describe('Ask for help (builder 797)', () => {
     expect(await page.evaluate(() => sessionStorage.getItem('dds-showme'))).toBeNull();
   });
 
+  test('item 860: Show me walks to the Import button on Contacts, on a computer and a phone', async ({ page }, testInfo) => {
+    const small = testInfo.project.name === 'mobile';
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/studio/customers': { data: [] }, '/sales/contacts': { data: [], total: 0 }, '/sales/contacts/fields': { data: [], max: 5 } } as never });
+    await helpServer(page);
+    await page.goto('/customers.html');
+    await loadAsk(page);
+    await openAsk(page, 'import my contacts');
+    await expect(panel(page).locator('.dds-ask-q')).toHaveText('import my contacts');
+    await expect(panel(page).locator('.dds-ask-steps li')).toHaveCount(4);
+    await panel(page).getByRole('button', { name: 'Show me' }).click();
+    // it starts on Customers, so the menu press is done: the People tab, then the link to Contacts
+    await expect(tip(page).locator('h2')).toHaveText('Press People');
+    await expect.poll(() => ringsAround(page, '#tabPeople')).toBe(true);
+    await page.locator('#tabPeople').click();
+    await expect(tip(page).locator('h2')).toHaveText('Press Add or edit people');
+    await page.getByRole('link', { name: 'Add or edit people' }).click();
+    await page.waitForURL('**/contacts.html*');
+    await expect(tip(page).locator('h2')).toHaveText('Press Import');
+    await expect.poll(() => ringsAround(page, small ? 'header.dds-ph .dds-ph-dots' : '#importCsv')).toBe(true);
+    if (small) await page.locator('header.dds-ph .dds-ph-dots').click();
+    await page.locator('#importCsv').click();
+    // the sheet says the rest in its own words, so the walk ends there
+    await expect(page.locator('#csvZone')).toContainText('Choose an Excel file (.xlsx) or a CSV');
+    await expect(tip(page)).toHaveCount(0);
+  });
+
   test('every menu press the answers point at is on the page, for a business and for a studio', async ({ page }) => {
     const menuTargets = (where: HelpWhere) => [...new Set(HELP_TOPICS.flatMap((t) => (helpAnswerFor(t.id, where)?.steps || []).flatMap((s) => (s.marks || []).filter((m) => m.page === '*' && /data-href=/.test(m.target)).map((m) => m.target))))];
     await installApp(page, { api: OWNER as never });

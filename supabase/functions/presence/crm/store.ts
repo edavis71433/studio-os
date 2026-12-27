@@ -5,6 +5,8 @@
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteState } from '../lib/site_live.ts';
+import { elsewhereUrlOf, readRecordedAddress } from '../lib/portal_address.ts';
+import { NO_WEBSITE_WORDS } from '../agency/portfolio.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import {
   type TimelineItem, type ClientProfileSummary, type Audience,
@@ -16,7 +18,8 @@ const arr = (r: { json: unknown }): any[] => (Array.isArray(r.json) ? r.json : [
 
 /** Aggregate the relationship profile + calm health from existing signals. */
 export async function loadProfile(site: SiteRow, nowIso: string): Promise<ClientProfileSummary> {
-  const [ident, members, conns, moments, infra, writes, facts] = await Promise.all([
+  const watched = site.edition === 'monitor';
+  const [ident, members, conns, moments, infra, writes, facts, address] = await Promise.all([
     svc(`presence_identity?site_id=eq.${site.id}&select=business_name&limit=1`),
     svc(`presence_site_members?site_id=eq.${site.id}&status=eq.active&select=id`),
     svc(`presence_connections?site_id=eq.${site.id}&select=status,health`),
@@ -25,9 +28,12 @@ export async function loadProfile(site: SiteRow, nowIso: string): Promise<Client
     svc(`presence_connection_writes?site_id=eq.${site.id}&status=eq.proposed&select=id`),
     // builder item 458: the one live rule's two facts beside the site row (a failed read leaves them out)
     svc(`presence_sites?id=eq.${site.id}&select=offline_at,uptime_fail_streak&limit=1`).catch(() => ({ json: null as unknown })),
+    watched ? readRecordedAddress(site.id) : null,
   ]);
   const connRows = arr(conns);
-  const state = siteState(site, { id: site.id, ...(arr(facts)[0] || {}) });
+  // builder item 868: no website here and no address of one elsewhere is "No website yet", as the card beside it says, never "Hosted elsewhere"
+  const none = watched && address !== 'failed' && !elsewhereUrlOf(address?.domain || address?.url, site.custom_domain);
+  const state = none ? { key: 'none', words: NO_WEBSITE_WORDS } : siteState(site, { id: site.id, ...(arr(facts)[0] || {}) });
   const connected = connRows.filter((c) => c.status === 'connected').length;
   const needing = connRows.filter((c) => ['error', 'expired', 'revoked'].includes(c.status) || ['attention', 'down'].includes(c.health)).length;
   const base = {

@@ -19,10 +19,10 @@
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from './reserved_store.ts';
 import { renderSubject, buildEmailHtml, cleanBody, cleanSubject } from './broadcast.ts';
 import { loadUpdateExtras, mediaIdsIn } from './update_media.ts';
-import { loadEmailBrand, type EmailBrand } from './email_brand.ts';
+import { svc } from './db.ts';
+import { visitorBrand, type EmailBrand } from './email_brand.ts';
 import { ownerReplyTo } from './service_bridge.ts';
 import { sendEmail } from '../commerce/account.ts';
-import { svc } from './db.ts';
 
 export const WELCOME_SUBJECT = 'Welcome to {{business_name}}';
 export const WELCOME_BODY = 'Hi {{first_name}},\n\nThanks for joining our list. You’ll hear from us now and then with news, offers and what’s new.\n\nReply to this email any time if you have a question.';
@@ -113,9 +113,10 @@ export async function liveName(siteId: string): Promise<string> {
   const kept = live && await first(`presence_snapshots?id=eq.${live.snapshot_id}&site_id=eq.${siteId}&select=name:content->identity->>business_name&limit=1`);
   return String(kept?.name || '').trim();
 }
-/** What the list's emails wear ("Yes, add me", and the welcome): the business's brand, under that name. */
+/** What the list's emails wear ("Yes, add me", and the welcome): the business's brand, under that name; with
+ *  no name anywhere, its website's address (builder item 860), never the platform's. */
 export async function listBrand(siteId: string): Promise<EmailBrand> {
-  const [brand, name] = await Promise.all([loadEmailBrand(siteId), liveName(siteId)]);
+  const [brand, name] = await Promise.all([visitorBrand(siteId), liveName(siteId)]);
   return name ? { ...brand, name } : brand;
 }
 

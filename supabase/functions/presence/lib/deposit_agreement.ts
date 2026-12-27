@@ -53,6 +53,12 @@ export function signedFirst(invoices: Row[]): (inv: Row, auto: { invoice_reminde
     return !due || due >= signed || ms(today) - ms(signed) >= auto.invoice_remind_after_days * 86_400_000;
   };
 }
+/** For what the app says of their reminders (lib/reminders_go.ts): what each deposit among these invoices waits for, by its
+ *  id. A read that fails throws ReadFailed. */
+export async function depositsWait(list: unknown[]): Promise<Map<string, DepositAgreement['waits']>> {
+  const deposits = await byIds(`${KEYED}&purpose=eq.deposit`, 'id', ids(list)), of = await agreementsOf(deposits);
+  return new Map(deposits.map((v) => [String(v.id), of(v).waits]));
+}
 /** For a late fee: the studio's day they signed the agreement this deposit came with, or '' when it waits for none. Null while
  *  it isn't signed, or when that can't be read: no fee then. */
 export async function signedDay(inv: Row): Promise<string | null> {

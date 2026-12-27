@@ -201,7 +201,6 @@
   .tscroll thead th .arrow{font-size:10px;color:var(--p)}
   .tscroll tbody tr{cursor:pointer}
   .tscroll tbody tr:hover{background:var(--p-soft)}
-  .tscroll tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   .tscroll tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   .tscroll tbody tr:last-child td{border-bottom:none}
   .tscroll td .n{font-weight:600}
@@ -274,6 +273,8 @@
   .rowmenu .danger{color:var(--bad)}
   .dbody ul.points{margin:4px 0 0;padding-left:18px;font-size:13.5px;color:var(--soft);line-height:1.5}
   .dbody ul.points li{margin:6px 0}
+  /* longer than a phone's screen: its buttons stay in sight, so it opens at the question, not at its foot */
+  #trashDlg .row2{position:sticky;bottom:-24px;margin:0 -24px -24px;padding:16px 24px 24px;background:var(--card)}
   /* builder item 534: Client is leaving, a last day and the pack, asked in one small dialog */
   .dbody label.lvpack{display:flex;align-items:center;gap:var(--dds-s2,8px);font-weight:500;color:var(--ink);font-size:13.5px;margin-top:var(--dds-s3,12px)}
   .dbody label.lvpack input{width:auto;min-width:18px;min-height:18px}
@@ -336,7 +337,7 @@
   .bvframe.phone iframe{width:390px;height:100%;border-radius:18px;box-shadow:0 10px 30px -10px rgba(0,0,0,.35)}
   .bvfoot{flex:0 0 auto;display:flex;justify-content:flex-end;gap:12px;padding:12px 20px;border-top:1px solid var(--line)}
   .bvfoot .btn{min-height:44px;padding:10px 18px;border-radius:10px;font-weight:600}
-  @media (max-width:760px){dialog.bigview{width:100%;height:100vh;height:100dvh;border-radius:0}.bvtop{flex-wrap:wrap;padding:12px 16px}.bvt{flex-basis:calc(100% - 60px)}}
+  @media (max-width:760px){dialog.bigview{width:100%;height:100vh;height:100dvh;margin:0;border-radius:0}.bvtop{flex-wrap:wrap;padding:12px 16px}.bvt{flex-basis:calc(100% - 60px)}}
   /* builder item 481: the questions, their own words, and the draft drawn beside them */
   .nabout,.nmake{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;min-width:0}
   .nabout legend,.nmake legend{padding:0;margin:0 0 2px}
@@ -620,7 +621,7 @@
 <dialog id="addrDlg" aria-labelledby="addrHead">
   <form id="addrForm" class="dbody">
     <h3 id="addrHead">Their website’s address</h3>
-    <p class="note" id="addrNote">Their website stays where it is. With its address here, its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t.</p>
+    <p class="note" id="addrNote">Their website stays where it is. With its address here, its domain’s renewal date is watched, we check every 15 minutes that it answers with its padlock on, and you hear if it doesn’t. Before a domain of their own runs out, we email them and you.</p>
     <label for="addrIn">Address</label>
     <input id="addrIn" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="pineandpour.com" required>
     <p class="lverr" id="addrErr" role="alert" hidden></p>
@@ -934,9 +935,9 @@ const whoLabel=(t)=>(t.me?'You':t.who)+' — '+(t.side==='studio'?'your studio':
 function domainFact(s){
   if(!s.domain)return'<span class="sfd">No domain yet</span>';
   if(!s.domain_expires_at)return`<span class="sfd">${esc(s.domain)}</span>`;
-  const days=Math.round((new Date(s.domain_expires_at)-Date.now())/86400000);
-  if(days<0)return`<span class="sfd bad">${esc(s.domain)} expired ${esc(day(s.domain_expires_at))}</span>`;
-  return`<span class="sfd${days<=30?' warn':''}">${esc(s.domain)}, renews ${esc(day(s.domain_expires_at))}</span>`;
+  const days=domainDays(s),on=day(s.domain_ends||s.domain_expires_at);
+  if(days<0)return`<span class="sfd bad">${esc(s.domain)} expired ${esc(on)}</span>`;
+  return`<span class="sfd${days<=30?' warn':''}">${esc(s.domain)}, renews ${esc(on)}</span>`;
 }
 
 // ── the cards: built once per load ──
@@ -1157,9 +1158,9 @@ function tableHtml(list){
   const cap=NUM_HEAD?`<div class="tcap"><span>${rolling()?`Visits: ${esc(visitsIn())}, compared with ${esc(visitsPriorWord())}. Google gives search clicks a whole month at a time: `:''}${esc(NUM_HEAD.month_label)}, compared with ${esc(NUM_HEAD.prior_label)}. A drop is red.</span><button type="button" class="lnk" data-sort="drop" aria-pressed="${SORT&&SORT.key==='drop'?'true':'false'}">Biggest drop first</button></div>`:'';
   const allOn=pick&&list.length&&list.every(s=>PICKED.has(s.site_id));
   const ths=(pick?`<th scope="col" class="pick"><label class="pk"><input type="checkbox" id="pickAll" aria-label="Pick every site shown"${allOn?' checked':''}><span class="pkw" aria-hidden="true">All</span></label></th>`:'')+COLS.map(([k,label])=>{const on=SORT&&SORT.key===k;if(k==='tags'&&ORG.read&&ORG.folders.length)label='Folder · Tags';return `<th scope="col"${['owner','plan','people','updated','tags'].includes(k)?` class="wide${k==='tags'?' tagcol':''}"`:''}${on?` aria-sort="${SORT.dir>0?'ascending':'descending'}"`:''}><button type="button" class="thb" data-sort="${k}">${esc(label)}${on?`<span class="arrow" aria-hidden="true">${SORT.dir>0?'▲':'▼'}</span>`:''}</button></th>`;}).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
-  const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}" tabindex="0" aria-label="Open ${esc(s.name||'(unnamed)')}’s website"`:''}${on?' class="picked"':''}>
+  const trs=list.map(s=>{const st=statusOf(s);const on=PICKED.has(s.site_id);return `<tr${META.can_open?` data-row="${esc(s.site_id)}"`:''}${on?' class="picked"':''}>
     ${pick?`<td class="pick"><label class="pk"><input type="checkbox" data-pick="${esc(s.site_id)}" aria-label="${esc('Pick '+(s.name||'this site'))}"${on?' checked':''}></label></td>`:''}
-    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.studio_own?' · Your own site':s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
+    <td class="name"><span class="n">${s.pinned?'<span aria-label="Pinned" title="Pinned">📌 </span>':''}${META.can_open?`<button type="button" class="dds-rowgo" tabindex="0" data-opens="${esc(s.site_id)}" aria-label="Open ${esc(s.name||'(unnamed)')}’s website">${esc(s.name||'(unnamed)')}</button>`:esc(s.name||'(unnamed)')}</span><div class="sub">${esc(s.domain||hostOf(s.address)||'No address yet')} · <span class="pill ${st.cls}">${esc(st.w)}</span>${s.studio_own?' · Your own site':s.no_owner?' · No owner yet':''}${s.unpaid&&s.unpaid.count?' · <span class="umark">Unpaid</span>':''}</div></td>
     <td class="wide">${ownerCell(s)}</td>
     <td class="num" data-label="Health"><div class="nv">${healthCell(s)}</div></td>
     <td class="num" data-label="Visits"><div class="nv">${visitorsCell(s)}</div></td>
@@ -1175,7 +1176,9 @@ function tableHtml(list){
 }
 
 // ── the filters (the band's numbers and the pills share them) and the search ──
-const domainDays=(s)=>s.domain&&s.domain_expires_at?Math.round((new Date(s.domain_expires_at)-Date.now())/86400000):null;
+// builder item 860: calendar days, on the studio's own calendar (the server's domain_days, beside domain_ends for the day itself), so the
+// day on a card and "In 14 days" in the band agree in the evening too; an answer without them is counted on this device's
+const domainDays=(s)=>!s.domain||!s.domain_expires_at?null:Number.isFinite(s.domain_days)?s.domain_days:ddsDate.days(s.domain_expires_at);
 // builder item 774: a domain already past its date said "in -3 days"; the when comes first, since a long address is cut short
 const domainWhen=(d)=>{const n=Math.abs(d),days=`${n} day${n===1?'':'s'}`;return d<0?`Expired ${days} ago`:d===0?'Today':`In ${days}`;};
 // Item 173: a site hosted elsewhere has nothing here to publish, so it never says
@@ -1380,11 +1383,8 @@ function wireTable(){
     applyView();const nb=document.querySelector('#tableHost [data-sort="'+k+'"]');if(nb)nb.focus();
   }));
   document.querySelectorAll('#tableHost [data-people]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();openPeople(b.getAttribute('data-people'),'people');}));
-  document.querySelectorAll('#tableHost tr[data-row]').forEach(tr=>{
-    const go=(e)=>{if(e.target.closest('button,a,input,label,td.pick'))return;location.href=scoped('/presence.html',tr.getAttribute('data-row'));};   // item 176: a tick box is not a way in
-    tr.addEventListener('click',go);
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button,a,input')){e.preventDefault();go(e);}});
-  });
+  // a press anywhere on the row, or its name's button (builder item 886); item 176: a tick box is not a way in
+  document.querySelectorAll('#tableHost tr[data-row]').forEach(tr=>tr.addEventListener('click',(e)=>{if(!e.target.closest('button:not(.dds-rowgo),a,input,label,td.pick'))location.href=scoped('/presence.html',tr.getAttribute('data-row'));}));
   document.querySelectorAll('#tableHost [data-menu]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();toggleMenu(b.getAttribute('data-menu'));}));
 }
 
@@ -2019,6 +2019,7 @@ function openTrash(id){
     !published?'Nothing is online to take down, and nothing goes to its owner: it was never published here.':live?'It goes offline now: visitors see a short “temporarily offline” page.':'Nothing is online here to take down: it’s hosted elsewhere.',
     'It leaves Sites and Home. For '+TRASH_DAYS+' days you can restore it from the Trash at the foot of this page.',
     'Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.',   // builder item 534
+    'No reports or reminders are emailed to them while it’s in the Trash. A retainer, monthly or yearly, is still charged, and the note before a yearly one still goes. A recurring invoice still goes to them on its day, unless you pause it on their deal.',   // builder item 750
     'On '+esc(goes)+' it’s deleted for good'+(published?': its website comes down':'')+'. If its owner signs in, they keep their sign-in, files and invoices.',
     s.domain?'Its domain, '+esc(s.domain)+', isn’t cancelled. It stays wherever it was bought; point it elsewhere if the business still needs it. Its hosting is never removed while the domain still points here, so nobody else can take it.':'',
     s.domain&&!s.leaving&&s.state!=='elsewhere'?'If they’re leaving, use Client is leaving instead: their website stays up until their domain has moved to the new host.':'',   // builder item 534
@@ -2853,7 +2854,7 @@ $('invForm').onsubmit=async(e)=>{
   $('inv-fields').style.display='none';
   const done=$('inv-done');
   done.innerHTML=`<div class="done"><div class="tick" aria-hidden="true">✓</div><h3 style="margin:0 0 4px">${d.invited===false?'Their sign-in is ready':'Invitation sent'}</h3>`
-    +`<p>${d.invited===false?'Our email to '+esc(email)+' didn’t go out. Share their sign-in page with them instead.'+(/^https:\/\//.test(d.portal_url||'')?' <a class="link" href="'+esc(d.portal_url)+'" target="_blank" rel="noopener">Their sign-in page →</a>':''):esc(who)+' will get an email at '+esc(email)+' with a sign-in link to their client portal.'}</p><p>${esc(s.name||'This business')} is now one of your customers.</p></div>`
+    +`<p>${d.invited===false?'Our email to '+esc(email)+' didn’t go out. Share their sign-in page with them instead.'+(/^https:\/\//.test(d.portal_url||'')?' <a class="link" href="'+esc(d.portal_url)+'" target="_blank" rel="noopener">Their sign-in page →</a>':''):esc(who)+' will get an email at '+esc(email)+' with a sign-in link to their client portal.'}</p><p>${d.restored?esc(d.restored)+' was in Recently deleted, and is back on Customers.'+(d.people_note?' '+esc(d.people_note):''):esc(s.name||'This business')+' is now one of your customers.'}</p></div>`
     +'<div class="row2"><button type="button" class="btn" id="inv-close">Done</button></div>';
   done.style.display='';
   const cl=$('inv-close');cl.focus();cl.onclick=()=>$('invDlg').close();

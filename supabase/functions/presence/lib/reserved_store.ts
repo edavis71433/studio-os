@@ -45,6 +45,7 @@ export const RESERVED_NAMES = {
   domainRegistration: '__domain_registration__',   // builder list item 519: the domain this site's studio bought or moved in for it at Name.com (routes/domain_shop.ts)
   domainPrices: '__domain_prices__',       // builder list item 519: the studio's own price on top of a domain's yearly cost, on the studio's site
   domainLive: '__domain_live__',          // builder list item 164: the domain the "your website is live" email went out for, so it goes once (lib/domain_notify.ts)
+  downTold: '__down_told__',              // builder list item 946: whether the studio's email about the outage went out, so the client's portal says so only then (lib/site_answers.ts)
   domainAccess: '__domain_access__',      // builder list item 222: the studio's ask for access to a client's DNS records, until it arrives (lib/domain_access.ts)
   formCheck: '__form_check__',           // builder list item 140: since when the site's pages ask for a time ticket (lib/form_check.ts)
   spamSenders: '__spam_senders__',        // builder list item 140: hashes of the addresses the owner marked as spam (lib/form_check.ts)

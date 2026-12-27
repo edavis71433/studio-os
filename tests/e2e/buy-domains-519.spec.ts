@@ -95,6 +95,23 @@ test.describe('find and buy a domain (builder item 519)', () => {
     await settled(page);
   });
 
+  // builder item 1064: as every other page writes an amount
+  test('a price of $1,000 or more has its comma, for a year and for several', async ({ page }) => {
+    await shop(page, true);
+    const dear = { data: { sandbox: true, results: [{ ...RESULTS.data.results[0], price_cents: 101299, renewal_cents: 120000 }] } };
+    await page.route(/\/functions\/v1\/presence\/domains\/shop(\?|$)/, (route: Route) => route.request().method() === 'GET' ? route.fulfill(json(dear)) : route.fallback());
+    const panel = page.locator('[data-shop="on"]');
+    await panel.getByLabel('A name you’d like').fill('maple-lawn');
+    await panel.getByRole('button', { name: 'Look' }).click();
+    const row = panel.locator('[data-shop-name="maple-lawn.com"]');
+    await expect(row).toContainText('$1,012.99 a year, then $1,200.00 a year.');
+    await row.getByRole('button', { name: 'Buy maple-lawn.com' }).click();
+    await expect(panel).toContainText('Buy maple-lawn.com for $1,012.99 a year, then $1,200.00 a year.');
+    await panel.getByLabel('Years').selectOption('3');
+    await expect(panel.locator('[data-shop-total]')).toHaveText('Today: $3,038.97 for 3 years.');
+    await settled(page);
+  });
+
   // builder item 996: "free" and "$" were saved as $0, "5 to 10" as $510, under "Saved. Prices now include it."
   test('the studio’s price on top is read as it was typed, or said beside its box', async ({ page }) => {
     const sent = await shop(page, true);

@@ -560,7 +560,7 @@ test.describe('Files (the DAM, customer-facing)', () => {
     await expect(page.locator('#f-name')).toHaveValue('Logo');
     await page.keyboard.press('Escape');
     await expect(page.locator('#panel')).not.toHaveClass(/on/);
-    await row.focus();
+    await row.getByRole('button', { name: 'Open Logo' }).focus();   // builder item 886: the name is the button
     await page.keyboard.press('Enter');
     await expect(page.locator('#panel')).toHaveClass(/on/);
     await expect(page.locator('#f-name')).toHaveValue('Logo');

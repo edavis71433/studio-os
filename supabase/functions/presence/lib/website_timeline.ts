@@ -20,6 +20,7 @@ import {
   type TimelineItem,
 } from '../crm/contract.ts';
 import { notifLabel } from './notifications.ts';
+import { dayIn, dayWords } from './day_in.ts';
 
 // ── raw inputs (already fetched by the route; the adapter never does I/O) ─────
 export interface RawPublish { id: string; kind?: string; status?: string; change_summary?: string; actor_kind?: string; created_at: string; completed_at?: string }
@@ -45,6 +46,8 @@ export interface MilestoneSignals {
 
 export interface WebsiteTimelineInput {
   now: string;
+  /** the site's own zone (builder item 735): "today", "yesterday" and the groups are its days, never London's */
+  tz?: string | null;
   publishes: RawPublish[];
   changes: RawChange[];
   connections: RawConnection[];
@@ -114,19 +117,30 @@ const trim = (s?: string, n = 140): string | undefined => {
 };
 
 // ── day bucketing (deterministic; uses the passed-in `now`, never a live clock) ─
-function dayOrdinal(iso: string): number {
-  const t = Date.parse(String(iso).slice(0, 10) + 'T00:00:00Z');
-  return Number.isFinite(t) ? Math.floor(t / 86400000) : NaN;
+/** Whole days from `at` to `now`, by the calendar in `tz`: 0 is today there, 1 yesterday, -1 tomorrow. */
+function daysSince(at: string, now: string, tz?: string | null): number {
+  const n = (iso: string) => Date.parse(dayIn(iso, tz) + 'T00:00:00Z');
+  return Math.round((n(now) - n(at)) / 86_400_000);
 }
-function bucketOf(at: string, now: string): TimelineGroup['key'] {
+function bucketOf(at: string, now: string, tz?: string | null): TimelineGroup['key'] {
   const ta = Date.parse(at), tn = Date.parse(now);
   if (Number.isFinite(ta) && Number.isFinite(tn) && ta > tn) return 'upcoming';
-  const d = dayOrdinal(now) - dayOrdinal(at);
+  const d = daysSince(at, now, tz);
   if (!Number.isFinite(d)) return 'earlier';
   if (d <= 0) return 'today';
   if (d === 1) return 'yesterday';
   if (d < 7) return 'this_week';
   return 'earlier';
+}
+/** "today", "yesterday", "3 days ago", by the calendar in `tz`. What is still to come says when it comes: "today",
+ *  "tomorrow", "on Dec 30" (every publish set for later said "today", whatever day it was set for). */
+function whenWords(at: string, now: string, tz?: string | null): string {
+  if (Date.parse(at) > Date.parse(now)) {
+    const d = -daysSince(at, now, tz);
+    return d <= 0 ? 'today' : d === 1 ? 'tomorrow' : `on ${dayWords(at, tz)}`;
+  }
+  const noon = (iso: string) => dayIn(iso, tz) + 'T12:00:00Z';
+  return humanWhen(noon(at), noon(now));
 }
 const GROUP_LABEL: Record<TimelineGroup['key'], string> = {
   upcoming: 'Coming up', today: 'Today', yesterday: 'Yesterday', this_week: 'This week', earlier: 'Earlier',
@@ -149,7 +163,7 @@ function anniversaries(onlineSince: string, now: string): Array<{ years: number;
 
 /** Build the calm, grouped Website Timeline from existing events. Pure. */
 export function buildWebsiteTimeline(input: WebsiteTimelineInput): WebsiteTimeline {
-  const now = input.now;
+  const now = input.now, tz = input.tz;
   const ms = input.milestones || {};
   const events: Internal[] = [];
   const item = (m: TimelineItem) => ({ title: m.title, description: trim(m.detail), at: m.at });
@@ -222,7 +236,7 @@ export function buildWebsiteTimeline(input: WebsiteTimelineInput): WebsiteTimeli
 
   // Scheduled publishes — future-dated → "Coming up"
   for (const r of input.scheduled || []) {
-    const soon = humanWhen(r.scheduled_for, now);
+    const soon = whenWords(r.scheduled_for, now, tz);
     events.push({
       at: r.scheduled_for,
       category: 'Publishing', actor: 'You',
@@ -302,13 +316,13 @@ export function buildWebsiteTimeline(input: WebsiteTimelineInput): WebsiteTimeli
 
   const byKey = new Map<TimelineGroup['key'], TimelineEvent[]>();
   for (const e of capped) {
-    const key = bucketOf(e.at, now);
+    const key = bucketOf(e.at, now, tz);
     const list = byKey.get(key) || [];
     list.push({
       title: e.title,
       description: e.description,
       at: e.at,
-      when: humanWhen(e.at, now),
+      when: whenWords(e.at, now, tz),
       icon: e.iconOverride || ICON[e.category],
       category: e.category,
       actor: e.actor,
@@ -323,15 +337,15 @@ export function buildWebsiteTimeline(input: WebsiteTimelineInput): WebsiteTimeli
     .filter((k) => (byKey.get(k) || []).length > 0)
     .map((k) => ({ key: k, label: GROUP_LABEL[k], events: byKey.get(k)! }));
 
-  const past = capped.filter((e) => bucketOf(e.at, now) !== 'upcoming');
+  const past = capped.filter((e) => bucketOf(e.at, now, tz) !== 'upcoming');
   const lastAt = past[0]?.at || null; // capped is already newest-first
-  const upcoming = capped.filter((e) => bucketOf(e.at, now) === 'upcoming').length;
+  const upcoming = capped.length - past.length;
 
   return {
     groups,
     total: capped.length,
     last_activity_at: lastAt,
-    last_activity_when: lastAt ? humanWhen(lastAt, now) : null,
+    last_activity_when: lastAt ? whenWords(lastAt, now, tz) : null,
     upcoming_count: upcoming,
   };
 }

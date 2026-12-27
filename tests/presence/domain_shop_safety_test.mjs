@@ -380,6 +380,11 @@ async function call(jwt, method, route, body) {
   ok('…the studio sees its mark-up and its limit for clients', ours.body?.data?.markup_cents === 500 && ours.body?.data?.client_limit_cents === 6000, JSON.stringify(ours.body));
   const lim = await res(S.handleShopPrice(req('PUT', '/domains/shop/price', { client_limit_cents: 2500 }), 'PUT', siteRow(), studioWho, {}));
   ok('the studio can set its own limit; the mark-up stays as it was', lim.status === 200 && lim.body?.data?.client_limit_cents === 2500 && lim.body?.data?.markup_cents === 500, JSON.stringify(lim.body));
+  // builder item 1064: a price of $1,000 or more reads as the rest of the app writes one
+  await res(S.handleShopPrice(req('PUT', '/domains/shop/price', { markup_cents: 100000 }), 'PUT', siteRow(), studioWho, {}));
+  T().presence_agency_clients[0].client_runs_site = true;
+  const says = []; for (const b of [{ expect_cents: 1299 }, { expect_cents: 101299, years: 5 }]) says.push((await buy({ domain: 'bakery-fresh.com', owner: OWNER, ...b }, clientWho)).body?.message || '');
+  ok('a price of $1,000 or more has its comma: the price now, and what five years cost', says[0].includes('it is $1,012.99 a year now') && says[1].includes('for 5 years costs $5,064.95,') && says[1].includes('($25.00)') && !W.orders.length, JSON.stringify(says));
 }
 
 // ═══ 7. L08 #4: every call to Name.com has a time limit ═══
@@ -400,6 +405,45 @@ async function call(jwt, method, route, body) {
   Deno.env.delete('NAMECOM_API');
   const cost = (T().presence_customer_costs || [])[0];
   ok('a real purchase is kept on the studio\'s costs for that customer, to bill', b.status === 200 && cost && cost.site_id === STUDIO && cost.customer_client_id === CLIENT && cost.amount_cents === 1299 && /Domain: bakery-fresh\.com, 1 year/.test(cost.label) && cost.bill === true, JSON.stringify(cost));
+}
+
+// ═══ 9. the money is spent, then one read fails: it is still theirs, the studio's cost is kept, and nobody reads an error ═══
+// One read of the studio's time zone was enough: a paid domain answered with an error, unconnected and never billed.
+{
+  Deno.env.set('NAMECOM_API', 'https://api.name.com');
+  const real = globalThis.fetch, log = console.error;
+  const spent = () => W.orders.length + W.renewals.length + W.transfers.length;
+  let from = 0, seen = null, refuse = '';
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    if ((init.method || 'GET').toUpperCase() === 'GET' && u.pathname.startsWith('/rest/v1/') && spent() > from) {
+      const what = u.pathname.split('/').pop() + '?' + (u.searchParams.get('name') || u.searchParams.get('select') || '');
+      if (seen) seen.add(what);
+      if (refuse && what === refuse) return reply({ message: 'busy' }, 503);
+    }
+    return real(url, init);
+  };
+  const costs = () => (T().presence_customer_costs || []).length;
+  const presses = {
+    'a bought domain': { before: async () => {}, press: () => buy({ domain: 'fresh-bakery.com', years: 1, owner: OWNER, expect_cents: 1299 }), good: (r) => r.body?.data?.bought === true && reg()?.status === 'active' },
+    'a renewed domain': { before: () => buy({ domain: 'fresh-bakery.com', years: 1, owner: OWNER, expect_cents: 1299 }), press: () => res(S.handleShopRenew(req('POST', '/domains/shop/renew', { years: 1, expect_expires_at: '2027-12-06T00:00:00Z', expect_cents: 1599 }), siteRow(), studioWho, {})), good: (r) => r.body?.data?.ok === true },
+    'a move that started': { before: async () => {}, press: () => res(S.handleShopTransfer(req('POST', '/domains/shop/transfer', { domain: 'old-bakery.com', auth_code: 'CODE-1' }), siteRow(), studioWho, {})), good: (r) => r.body?.data?.ok === true && reg()?.status === 'transfer_in' },
+  };
+  for (const [name, p] of Object.entries(presses)) {
+    const run = async (lose, watch) => {
+      reset(); refuse = ''; seen = null; await p.before();
+      from = spent(); const had = costs(); refuse = lose; seen = watch; console.error = () => {};
+      let r; try { r = await p.press(); } catch (e) { r = { status: 500, body: { thrown: String(e?.message || e).slice(0, 160) } }; }
+      console.error = log; refuse = ''; seen = null;
+      return { r, fine: r.status === 200 && p.good(r) && spent() === from + 1 && costs() === had + 1 };
+    };
+    const after = new Set(), all = await run('', after);
+    ok(`${name}: every read answers, and the cost is kept to bill`, all.fine && after.size > 0, JSON.stringify([all.r, [...after]]));
+    const lost = [];
+    for (const what of after) { const one = await run(what, null); if (!one.fine) lost.push([what, one.r.status, one.r.body?.thrown || one.r.body?.error || '', costs()]); }
+    ok(`${name}: whichever of the ${after.size} kinds of read after the payment fails, it is still theirs and billed`, lost.length === 0, JSON.stringify(lost));
+  }
+  globalThis.fetch = real; Deno.env.delete('NAMECOM_API');
 }
 
 const passed = results.filter(Boolean).length;

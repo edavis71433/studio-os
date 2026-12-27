@@ -86,7 +86,7 @@
   .docf-title{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--faint);font-weight:600}
   .docf-title input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%}
   .docf-lines{display:grid;gap:6px;margin-top:10px}
-  .dl{display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}
+  .dl:where(div){display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}   /* never a bare .dl: a name in the phone's Menu is one too, and stood one letter to a line */
   .dl input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%;min-height:40px}
   .dl input:focus,.docf-title input:focus{outline:none;border-color:var(--p)}
   .dl-x{font:inherit;border:0;background:none;color:var(--soft);min-height:36px;min-width:36px;cursor:pointer;border-radius:8px}
@@ -95,7 +95,7 @@
   .docf-total b{font-size:18px}
   .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
   .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
-  @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
+  @media (max-width:560px){.dl:where(div){grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
   .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
   .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
   .brow2 input:focus,.brow2 select:focus{outline:none;border-color:var(--p)}
@@ -113,8 +113,6 @@
   .pf-rcpt{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;color:var(--ink);white-space:normal}
   .pf-rcpt input{width:18px;height:18px;accent-color:var(--p)}
   .pf-note-h{font-size:12.5px;margin:6px 0 0}
-  .pf-private{display:block;margin-top:10px;font-size:13px}
-  .pf-private input{display:block;width:100%;margin-top:4px}
   .pf-what{font-size:12.5px;margin:10px 0 0;white-space:normal}
   .btable tr.paying td{background:var(--p-soft)}
   @media (max-width:640px){.pf-chip span{min-height:44px}}
@@ -219,8 +217,8 @@
   @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
   /* ── two-region body ── */
-  .body{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
-  @media (max-width:1000px){.body{grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
+  .body:where(#main *){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
+  @media (max-width:1000px){.body:where(#main *){grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
 
   .tabs{display:flex;gap:var(--dds-s1,4px);border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
   .tabs button{border:none;background:transparent;font-family:inherit;font-size:14.5px;font-weight:500;color:var(--soft);padding:var(--dds-s3,12px) var(--dds-s4,16px);cursor:pointer;border-bottom:2.5px solid transparent;border-radius:0;white-space:nowrap;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out)}
@@ -405,7 +403,7 @@
   .btable td.racts{text-align:right;white-space:normal}
   .btable .racts{justify-content:flex-end;flex-wrap:wrap;gap:2px}   /* item 77: five verbs wrap rather than widen the table past the screen */
   .btable .racts .rbtn{font-size:12px;padding:var(--dds-s1,4px) var(--dds-s2,8px)}
-  .btable td .rt{white-space:nowrap}
+  .btable td .rt{white-space:nowrap} .btable td .rt .s{white-space:normal}
   .card.tcard{overflow-x:auto;position:relative}   /* item 77: its hidden "Actions" header label stays inside the scroll (it widened the page on a tablet) */
   .btable{min-width:540px}
   .rbtn{border-color:transparent;color:var(--soft);padding:var(--dds-s1,4px) var(--dds-s2,8px)}
@@ -422,12 +420,14 @@
   .dkv span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dkv .muted{color:var(--faint);font-size:12.5px}
   .dkv a{color:var(--p);text-decoration:none} .dkv a:hover{text-decoration:underline}
+  @media (pointer:coarse){.dkv a{max-width:100%;white-space:normal;overflow-wrap:anywhere}}   /* shell.css makes it a 44px box there, and a box is cut off with no "…" */
   .composer-tabs button{font-size:12.5px;padding:var(--dds-s2,8px) var(--dds-s2,8px);border-bottom-width:2px}
+  @media (max-width:359.98px){.composer-tabs{gap:0}.composer-tabs button{padding-inline:6px;min-width:44px;flex-shrink:0}}   /* builder item 985: Note ended past the edge of the screen */
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
   /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
-  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fchips button{flex:1 0 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -452,7 +452,7 @@
   /* ══ Bold redesign — the record (Nov 2026): the verbs sit in the header, five
      facts in one strip, and the path's one button names the next stage ══ */
   .rec-head{align-items:center;flex-wrap:wrap;gap:12px 16px}
-  .rec-head .rec-who{min-width:0;flex:1 1 300px}
+  .rec-head .rec-who{min-width:0;flex:1 1 300px;overflow-wrap:anywhere}
   .rec-head .obj-ic{width:56px;height:56px;min-width:56px;border-radius:50%;font-size:19px;font-weight:700;color:#fff;background:var(--dds-grad-brand,var(--p))}
   .rec-head .actbar{margin:0;flex:0 1 auto;justify-content:flex-end;align-items:center}
   .rec-head .abtn{border-radius:999px;padding:9px 16px;font-weight:600}
@@ -616,7 +616,11 @@ const personOnClient=()=>!!(REC&&REC.identity&&REC.identity.person_site==='clien
 const personScope=()=>personOnClient()?scopeParam():ownBusiness();
 const apiP=(path,method,body)=>ddsApi(path,{method,body,scope:personScope()});
 const contactsHref=()=>'/contacts.html'+(personOnClient()?'?client='+encodeURIComponent(scopeParam()):'');
-if(window.ddsContext)window.ddsContext().then(c=>{if(c&&(c.studio_name||c.business_name))IDENT_NAME=String(c.studio_name||c.business_name);}).catch(()=>{});   // sales item 164: the From line on the document-shaped forms
+// sales item 439: the studio's name, read when a form or an agreement wants it; the shell's answer has no such name. An
+// agreement's words take Business details'; the From line says what the paper will (paperName: the account's, with none there)
+const nameAt=(at)=>apiAg(at).then(r=>(r.ok&&r.body&&r.body.data)||{}).catch(()=>({}));
+const studioName=()=>nameAt('/identity').then(d=>d.business_name||'');
+const paperName=()=>nameAt('/brand/studio').then(d=>d.is_default||d.name==='Studio OS'?'':d.name||'');   // the platform's own name with a logo: nobody has said one
 // Same doctrine for the outbound pipeline/projects links: the trailing `client=`
 // is deliberate — it pins these links UNSCOPED so shell.js's scope-carry
 // (carryScopeGlobally) doesn't rewrite them onto the customer's site.
@@ -663,6 +667,9 @@ const atLabel=(ts)=>{const s=String(ts||''),t=/T\d/.test(s)?Date.parse(s):NaN;re
 // a picked day sent as local noon, so the server never files it under a neighbouring day
 // sales item 375: today means now (noon put a note under this afternoon's "Deal created"); an earlier day is its noon
 function recDayAtNoon(ymd){if(ymd===recTodayYmd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
+// sales item 433: is every date box in `form` whole, or empty? One typed without its whole year reads as no date, and an invoice
+// went out "due on receipt". Now that is said beside the box, the keyboard goes back there, and whoever asked saves nothing.
+const wholeDates=(form)=>!!ddsAmount.all([...form.querySelectorAll('[type=date]')].map(x=>[x,{date:1,within:'.composer-row,.pp-row,.row2,.qrow,.ced'}]));
 const invState=(v)=>moneyState(v,recTodayYmd());
 // still WAITING on the client (upcoming + overdue) — a processing payment is on its way, not owed
 const invWaiting=(list)=>(list||[]).filter(v=>{const s=invState(v);return s==='upcoming'||s==='overdue';});
@@ -965,7 +972,7 @@ function renderCustSteps(){
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
-  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
+  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We check it every 15 minutes and watch its domain’s renewal date. Before a domain of their own runs out, we email them and you. Nothing is published, and nothing is sent now.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
   else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
@@ -1524,7 +1531,7 @@ function seeRow(sel){
   if(TAB!=='billing')showTab('billing');
   const tb=$('tabbody');
   const find=()=>tb&&tb.querySelector(sel);
-  const show=(row)=>{row.scrollIntoView({block:'center'});row.classList.add('lit');setTimeout(()=>row.classList.remove('lit'),2400);const f=row.querySelector('button,a');if(f)f.focus({preventScroll:true});};
+  const show=(row)=>{row.scrollIntoView({block:'center'});row.classList.add('lit');setTimeout(()=>row.classList.remove('lit'),2400);const f=row.querySelector('button,a');if(f){f.focus({preventScroll:true});f.scrollIntoView({block:'nearest',inline:'nearest'});}};
   const row=find(); if(row){show(row);return;}
   if(tb)tb.scrollIntoView({block:'start'});
 }
@@ -1587,7 +1594,7 @@ async function checkAgreement(act,id,btn){
   let text='',title='',write=null;
   if(draft&&typeof draft.body==='string'&&draft.body&&(act==='send_agreement'||stale)){text=draft.body;title=draft.title||'';}
   else if(acc){
-    const biz=await apiAg('/identity').then(r=>(r.ok&&r.body&&r.body.data&&r.body.data.business_name)||'').catch(()=>'');
+    const biz=await studioName();
     write=(agree)=>{   // its words, for the proposals ticked
       const covers=coveredProposals(props,agree), plan=dealParts(props,agree), T=propTotals(covers[0].line_items), recur=agree?agree.plan:(T.meta||{}).recurring||null, own=agreementFromProposal(covers,docTz(DEAL));
       const raw=planIntoAgreement(plan?partsIntoAgreement(own,plan.parts,plan.total).text:own,recur,agree?agree.total_cents:T.total).text;
@@ -1858,6 +1865,7 @@ function editContact(host){
   const ecTags=window.ddsListKit?window.ddsListKit.tagInput($('ec-tagbox'),Array.isArray(c.tags)?c.tags:[],{id:'ec-tags',label:'Tags'}):null;   // item 89
   $('ec-cancel').onclick=()=>loadDetails(host);
   $('ec-save').onclick=async()=>{
+    if(!wholeDates(host))return;
     const body={name:$('ec-name').value.trim(),company:$('ec-company').value.trim(),email:$('ec-email').value.trim(),phone:$('ec-phone').value.trim(),found_via:$('ec-found').value,   // item 69
       job_title:$('ec-title').value.trim(),phone2:$('ec-phone2').value.trim(),   // item 89
       address:{street:$('ec-address').value.trim(),city:$('ec-city').value.trim(),state:$('ec-state').value.trim(),zip:$('ec-zip').value.trim()},tags:ecTags?ecTags.get():undefined};
@@ -2102,7 +2110,7 @@ function renderBillingTab(host){
       if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
       due=v.due_date?esc(dueLabel(v.due_date)):'On receipt'; dueCls=st==='overdue'?'due':'';
       // sales item 172: the client says they paid another way; Confirm records it, Not received puts the reminders back
-      if(v.client_says_paid){sub=(sub?sub+' · ':'')+'<b>They say they paid '+esc((PAY_WORDS[v.client_says_paid.method]||'Paid').replace(/^Paid ?/,'')||'another way')+(v.client_says_paid.on?' on '+esc(dueLabel(v.client_says_paid.on)):'')+'</b>';acts+=act(`data-confirm-inv="${esc(v.id)}"`,'Confirm','Record the payment they say they made')+act(`data-notpaid-inv="${esc(v.id)}"`,'Not received','The money never came: reminders carry on');}
+      if(v.client_says_paid){sub=(sub?sub+' · ':'')+'<b>They say they paid '+esc((PAY_WORDS[v.client_says_paid.method]||'Paid').replace(/^Paid ?/,'')||'another way')+(v.client_says_paid.on?' on '+esc(dueLabel(v.client_says_paid.on)):'')+'</b>';acts+=act(`data-confirm-inv="${esc(v.id)}"`,'Confirm','Record the payment they say they made')+act(`data-notpaid-inv="${esc(v.id)}"`,'Not received','The money never came');}
       acts+=act(`data-pay-inv="${esc(v.id)}"`,'Record payment','Paid by check, cash, bank transfer or Zelle? Mark it paid here');
       acts+=act(`data-send-inv="${esc(v.id)}"`,v.stripe_url?'Resend':'Send');
       if(v.stripe_url)acts+=act(`data-copy="${esc(v.stripe_url)}"`,'Copy link')+act(`data-remind-inv="${esc(v.id)}"`,'Remind now','One reminder email now, in words for where the invoice stands');   // sales item 166
@@ -2253,13 +2261,13 @@ function wireBilling(host,d){
     const off=!!v.payment_for&&/^(void|canceled)$/.test((((DEAL&&DEAL.invoices)||[]).find(x=>x.id===v.payment_for)||{}).status||'');   // sales item 372: the rest of its invoice was voided
     if(!(await ddsConfirm(off?`Take out this ${fmtC(v.amount_cents)} part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:v.payment_for?`Undo this ${fmtC(v.amount_cents)} part payment? Its amount goes back on the invoice as due.`:`Undo this payment? ${no} goes back to unpaid (${fmtC(v.amount_cents)} due) and its reminders can start again. Use this only for a payment recorded by mistake.`,null,off?'Take it out':v.payment_for?'Undo part payment':'Undo payment',{danger:true})))return;
     b.disabled=true; const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/payment/undo','POST',{});
-    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
+    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link.';
       toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''));reloadDeal();}
     else{toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;}}));
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
   // sales item 172: Confirm opens Record payment with what they said; Not received clears it
   host.querySelectorAll('[data-confirm-inv]').forEach(b=>b.addEventListener('click',()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-confirm-inv'));const row=b.closest('tr');if(!v||!row)return;payForm(row,v);const sp=v.client_says_paid||{};const how=host.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`)||document.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`);if(how)how.checked=true;const on=$('pf-on');if(on&&sp.on)on.value=String(sp.on).slice(0,10);}));
-  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));   // sales item 226
+  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){toast((r.body&&r.body.data&&r.body.data.words)||'Noted: not received.');reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));   // sales item 226
   // sales item 224: take the late fee off; they get the invoice again at the new amount
   host.querySelectorAll('[data-waive-inv]').forEach(b=>b.addEventListener('click',async()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-waive-inv'));if(!v)return;const no=invNo(v.number)||'this invoice';
     if(!(await ddsConfirm(`Waive the ${fmtC(v.late_fee_cents)} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;
@@ -2406,7 +2414,7 @@ function handBacks(v){
   return ((DEAL&&DEAL.returns)||[]).filter(r=>r.invoice_id===v.id&&r.by_hand&&r.kind==='refund').map(r=>act(`data-unback="${esc(r.id)}" data-inv="${esc(v.id)}" data-needs="delete"`,'Undo '+fmtC(r.amount_cents)+' given back','Recorded by mistake? It comes off the invoice and off that month’s figures')).join('');
 }
 // item 81: the studio's running invoice number — "#0013"; '' before the number exists (APPLY-0167)
-let IDENT_NAME='';   // the studio's name on the document-shaped forms (filled from the context when it is in)
+let IDENT_NAME='';   // the studio's name on the document-shaped forms, kept from the last one opened (paperName)
 const invNo=(n)=>{const v=Math.trunc(Number(n));return v>0?'#'+String(v).padStart(4,'0'):'';};
 // item 77: how a payment came in; '' is a payment Stripe took (card or bank, online)
 const PAY_WORDS={check:'Paid by check',cash:'Paid in cash',bank_transfer:'Paid by bank transfer',zelle:'Paid by Zelle',other:'Paid'};
@@ -2448,9 +2456,9 @@ function payForm(row,v){
   const due=Number(v.amount_cents)||0; const no=invNo(v.number)||'this invoice';
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform" role="group" aria-labelledby="pf-h" data-for="${esc(v.id)}"><p class="pf-h" id="pf-h">Record a payment for ${esc(no)}${v.title?' · '+esc(v.title):''}</p>
-    <div class="brow2"><div><label>Amount received (USD)<input type="text" inputmode="decimal" autocomplete="off" id="pf-amt" value="${(due/100).toFixed(2)}"></label></div><label>Paid on<input type="date" id="pf-on" max="${today}" value="${today}"></label><label>Note on their receipt (optional)<input type="text" id="pf-note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h"></label></div>
+    <div class="brow2"><div><label>Amount received (USD)<input type="text" inputmode="decimal" autocomplete="off" id="pf-amt" value="${(due/100).toFixed(2)}"></label></div><div><label>Paid on<input type="date" id="pf-on" max="${today}" value="${today}"></label></div><label>Note on their receipt (optional)<input type="text" id="pf-note" maxlength="120" placeholder="e.g. Check #1042" aria-describedby="pf-note-h"></label></div>
     <p class="muted pf-note-h" id="pf-note-h">Shown on their receipt: the client sees this note on the receipt, its PDF and the receipt email.</p>
-    <label class="pf-private">Private note, only you see it (optional)<input type="text" id="pf-private" maxlength="300" placeholder="e.g. Paid late, waived the fee"></label>
+    <label class="docf-title" style="margin-top:10px">Private note, only you see it (optional)<input type="text" id="pf-private" maxlength="300" placeholder="e.g. Paid late, waived the fee"></label>
     <fieldset class="pf-how"><legend>How they paid</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l],i)=>`<label class="pf-chip"><input type="radio" name="pf-how" value="${k}"${i===0?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
     ${c.email?`<label class="pf-rcpt"><input type="checkbox" id="pf-rcpt" checked> Email ${esc(first||'them')} a receipt (the PDF is attached)</label>`:''}
     <p class="muted pf-what" id="pf-what" aria-live="polite"></p>
@@ -2466,6 +2474,7 @@ function payForm(row,v){
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   go.addEventListener('click',async()=>{
     const a=ddsAmount.read(amt,{need:'Enter the amount you received.',least:1});if(a===undefined)return;   // builder item 996
+    if(!wholeDates(box))return;
     const on=$('pf-on').value; const how=(box.querySelector('input[name="pf-how"]:checked')||{}).value||'';
     if(a>due){toast('That’s more than the '+fmtC(due)+' due. Record what’s due here.');amt.focus();return;}
     if(!on){toast('Enter the day you were paid.','err');$('pf-on').focus();return;}
@@ -2508,7 +2517,7 @@ function editForm(row,v){
     <label class="docf-title">Title<input type="text" id="ef-title" maxlength="200" value="${esc(v.title||'')}"></label>
     <div class="docf-lines" id="ef-lines">${lines.map((l,i)=>docLine(l,i,false,tax)).join('')}</div>
     ${parts>0?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${esc(fmtC(parts))} was already paid toward it, so the amount and lines stay. The title, the note and the due date can still change.</p>`:'<button type="button" class="link-btn" id="ef-add">+ another line</button>'}
-    <div class="brow2" style="margin-top:10px"><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="300" value="${esc(v.description||'')}"></label></div>
+    <div class="brow2" style="margin-top:10px"><div><label>Due (blank = on receipt)<input type="date" id="ef-due" value="${esc(String(v.due_date||'').slice(0,10))}"></label></div><label>Note on the invoice (optional)<input type="text" id="ef-note" maxlength="1000" value="${esc(v.note??v.description??'')}"></label></div>
     ${feeLine&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">Its late fee of ${esc(fmtC(fee))} stays on it: Waive the late fee takes it off.</p>`:''}
     <div class="docf-tax" id="ef-tax" hidden></div>${!tax&&DEAL.tax_unread&&!ddsTax.own(lines)&&!(parts>0)?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
     <div class="docf-total"><span>Amount due</span><b id="ef-total">${esc(fmtC(v.amount_cents))}</b></div>
@@ -2526,7 +2535,7 @@ function editForm(row,v){
   box.scrollIntoView({block:'nearest',behavior:'smooth'});
   $('ef-title').focus({preventScroll:true});
   $('ef-go').addEventListener('click',async()=>{
-    const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}
+    const go=$('ef-go'); const title=($('ef-title').value||'').trim(); if(!title){toast('Give the invoice a title.','err');return;}if(!wholeDates(box))return;
     const body={title,due_date:$('ef-due').value||null,description:($('ef-note').value||'').trim(),resend:!!($('ef-resend')&&$('ef-resend').checked),opened};
     if(parts===0){if(!linesRight(ls,feeLine))return;const l0=docLines(ls);if(l0.some(x=>!x.label)){toast('Every line needs a few words saying what it is for.','err');return;}const l=feeLine?l0.concat([feeLine]):l0;const t=l0.some(x=>x.taxed);body.amount_cents=l.reduce((n,x)=>n+x.amount_cents,ddsTax.on(l0,tax));if(t)body.tax_pct=tax;body.lines=l.length>1||t||!off&&its.length||l[0].qty!==1?l:null;   // sales items 392, 427: one line left is kept as it is typed: it may be a cost's
       if(lines0.length<2&&l.length<2&&(!kept1||lines0[0].label===v.title)){const w=ddsTax.one(title,v.title,l[0].label);if(w===null){toast(ddsTax.ONE_LINE,'err');return;}body.title=l[0].label=w;}
@@ -2555,7 +2564,7 @@ function backForm(row,v){
   const kept=(Number(v.amount_cents)||0)+parts-(Number(v.refunded_cents)||0);
   row.classList.add('paying');
   host.innerHTML=`<div class="bform payform backform" role="group" aria-labelledby="gb-h" data-for="${esc(v.id)}"><p class="pf-h" id="gb-h">Give money back on ${esc(no)}</p>
-    <div class="brow2"><div><label>Amount given back (USD)<input type="text" inputmode="decimal" autocomplete="off" id="gb-amt" placeholder="${(kept/100).toFixed(2)}"></label></div><label>The day you gave it back<input type="date" id="gb-on" max="${today}" value="${today}"></label><label>Why, in a few words (optional)<input type="text" id="gb-note" maxlength="300" placeholder="e.g. Goodwill credit"></label></div>
+    <div class="brow2"><div><label>Amount given back (USD)<input type="text" inputmode="decimal" autocomplete="off" id="gb-amt" placeholder="${(kept/100).toFixed(2)}"></label></div><div><label>The day you gave it back<input type="date" id="gb-on" max="${today}" value="${today}"></label></div><label>Why, in a few words (optional)<input type="text" id="gb-note" maxlength="300" placeholder="e.g. Goodwill credit"></label></div>
     <fieldset class="pf-how"><legend>How</legend>${[['check','Check'],['cash','Cash'],['bank_transfer','Bank transfer'],['zelle','Zelle'],['other','Other']].map(([k,l])=>`<label class="pf-chip"><input type="radio" name="gb-how" value="${k}"${k===(v.paid_method||'check')?' checked':''}><span>${l}</span></label>`).join('')}</fieldset>
     <p class="muted pf-what">${esc(fmtC(kept))} is kept from this invoice${v.refunded_cents>0?' after '+esc(fmtC(v.refunded_cents))+' already given back':''}. It will read Paid with the amount refunded, come off the month it went back, and the receipt will say so. Nothing is emailed.</p>
     <div class="bacts"><button type="button" id="gb-cancel">Cancel</button><button type="button" class="primary" id="gb-go">Record it</button></div></div>`;
@@ -2566,7 +2575,7 @@ function backForm(row,v){
   $('gb-go').addEventListener('click',async()=>{
     const a=ddsAmount.read($('gb-amt'),{need:'Enter the amount you gave back.',least:1});if(a===undefined)return;
     const how=(box.querySelector('input[name="gb-how"]:checked')||{}).value||'';
-    if(a>kept){toast('That’s more than the '+fmtC(kept)+' kept from this invoice.','err');return;}
+    if(a>kept){toast('That’s more than the '+fmtC(kept)+' kept from this invoice.','err');return;}if(!wholeDates(box))return;
     const go=$('gb-go'); go.disabled=true;
     const r=await apiAg('/sales/invoices/'+encodeURIComponent(v.id)+'/money-back?today='+today,'POST',{amount_cents:a,on:$('gb-on').value||today,method:how,note:($('gb-note').value||'').trim()});
     if(!r.ok){toast((r.body&&r.body.message)||'That didn’t save.','err');go.disabled=false;return;}
@@ -2628,17 +2637,17 @@ function billingForm(kind){
     const hint=[fill?`${fmtC(fill.left)} of the agreed ${fmtC(fill.total)} isn’t billed yet, so it’s filled in.`:dep?'':prop?'A proposal is what they accept before any work. Nothing is sent until you press Send to client.':est?'An estimate is a price before anything is agreed. Nothing is sent until you press Send to client.':!lp?'Enter the amount to bill.':lp.unclear?lp.unclear:lp.count>1?(lp.left<50?`The accepted proposals (${fmtC(lp.total)} in all) are billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposals: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposals (${fmtC(lp.left)} in all).`):lp.left<50?`The accepted proposal (${fmtC(lp.total)}) is billed in full. Enter an amount to bill something else.`:lp.billed?`Leave the amount blank to bill what’s left of the accepted proposal: ${fmtC(lp.left)} of ${fmtC(lp.total)}.`:`Leave the amount blank to bill the accepted proposal (${fmtC(lp.left)}).`,...back].filter(Boolean).join(' ');
     const first=dep?{label:'Deposit',qty:1,amount_cents:0,placeholder:'500'}:{label:'',qty:1,amount_cents:fill?fill.left:0,placeholder:(!prop&&!est&&lp&&lp.left>=50?String(lp.left/100):'2500')};
     const label=dep?'Deposit request':prop?'Proposal':est?'Estimate':'Invoice';
-    const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From ${esc((IDENT_NAME||'your studio'))} · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
+    const html=`<div class="bform docform" role="group" aria-labelledby="bf-h"><div class="docf-head"><p class="pf-h" id="bf-h">${label}${(prop||est)?'':' · numbered when it is saved'}</p><p class="muted" style="margin:0;font-size:13px">From <span id="bf-from">${esc(IDENT_NAME||'your studio')}</span> · ${prop?'Prepared for':est?'Prepared for':'Billed to'} ${esc(who)}</p></div>
       <label class="docf-title">Title<input type="text" id="bf-title" maxlength="200" placeholder="${dep?'Deposit':prop?'e.g. Website for Maple & Rye':est?'e.g. Logo refresh':'e.g. Balance at launch'}" value="${dep?'Deposit':''}"></label>
       <div class="docf-lines" id="bf-lines">${docLine(first,0,true,tax)}</div>
       <button type="button" class="link-btn" id="bf-add">+ another line</button>
-      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><label>Due<input type="date" id="bf-due" min="${today}"></label><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="300" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
+      ${(prop||est)?'':`<div class="brow2" style="margin-top:10px"><div><label>Due<input type="date" id="bf-due" min="${today}"></label></div><label>Note on the ${dep?'request':'invoice'} (optional)<input type="text" id="bf-note" maxlength="1000" placeholder="e.g. Thank you for choosing us"></label></div>`}${!prop&&!est&&!dep&&(DEAL.late_fee||DEAL.late_fee_unread)?`<label class="bf-late" style="display:flex;gap:8px;margin-top:10px"><input type="checkbox" id="bf-late" checked><span>Add the late fee if it’s paid late: ${DEAL.late_fee?esc(lateFeeWords(DEAL.late_fee))+', from Settings':'the one in Settings'}</span></label>`:''}
       ${(prop||est)?`<label class="docf-title" style="margin-top:10px">Good to know (optional)<input type="text" id="bf-terms" maxlength="2000" placeholder="e.g. Good for 30 days. Two rounds of changes included."></label>`:''}
       <div class="docf-tax" id="bf-tax" hidden></div>${kind==='invoice'&&DEAL.tax_unread?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">${ddsTax.UNREAD}</p>`:''}
       <div class="docf-total"><span>${(prop||est)?'Total':dep?'Deposit':'Amount due'}</span><b id="bf-total">$0.00</b></div>${(prop||est)?'':'<p class="muted" id="bf-costs" style="font-size:12.5px;margin:4px 0 0" hidden></p>'}
       ${hint?`<p class="muted" id="bf-hint" style="font-size:12.5px;margin:6px 0 0">${esc(hint)}</p>`:''}
       <div class="bacts"><button type="button" id="bf-cancel">Cancel</button>${(prop||est)?'':'<button type="button" id="bf-save">Save without sending</button>'}<button type="button" class="primary" id="bf-go">${dep?'Request deposit':prop?'Save the draft':est?'Save the draft':'Send invoice'}</button></div></div>`;
-    host.innerHTML=html;
+    host.innerHTML=html;paperName().then(n=>{const f=$('bf-from');if(n&&f)f.textContent=IDENT_NAME=n;});
     const lines=$('bf-lines');
     total=()=>{const ls=docLines(lines),x=ddsTax.on(ls,tax),t=ls.reduce((n,l)=>n+(prop||est?Math.round(l.qty*Math.max(0,l.unit_cents)):l.amount_cents),x);paintTax('bf-tax',x,tax);if(prop||est){$('bf-total').textContent=fmtC(t);return;}
       // left blank, it bills what's left of what they accepted; the costs waiting ride on either
@@ -2667,7 +2676,7 @@ function billingForm(kind){
       return;
     }
     const dep=kind==='deposit', prop=kind==='proposal', est=kind==='estimate';
-    if(!linesRight($('bf-lines'))){go.disabled=false;return;}
+    if(!linesRight($('bf-lines'))||!wholeDates(host)){go.disabled=false;return;}
     const ls=docLines($('bf-lines'));
     // one line may go without words (the invoice's title, or the server's own, names it); every extra line needs them
     if(ls.slice(1).some(l=>!l.label)){toast('Every line needs a few words saying what it is for.','err');go.disabled=false;return;}
@@ -2703,12 +2712,12 @@ function billingForm(kind){
 function statementForm(host,d){
   const today=recTodayYmd(); const jan=today.slice(0,4)+'-01-01';
   host.innerHTML=`<div class="bform" role="group" aria-labelledby="st-h"><p class="pf-h" id="st-h">Statement for this customer</p><p class="muted" style="font-size:13px;margin:0 0 8px">One page: every invoice, payment, charge and refund in those days, with the balance as it went.</p>
-    <div class="brow2"><label>From<input type="date" id="st-from" value="${jan}" max="${today}"></label><label>To<input type="date" id="st-to" value="${today}" max="${today}"></label></div>
+    <div class="brow2"><div><label>From<input type="date" id="st-from" value="${jan}" max="${today}"></label></div><div><label>To<input type="date" id="st-to" value="${today}" max="${today}"></label></div></div>
     <p class="muted" id="st-err" role="alert" style="font-size:13px;margin:6px 0 0" hidden></p>
     <div class="bacts"><button type="button" id="st-cancel">Cancel</button><button type="button" id="st-email">Email it to them</button><button type="button" class="primary" id="st-dl">Download the PDF</button></div></div>`;
   host.scrollIntoView({block:'center',behavior:'smooth'});
   const err=(m)=>{const e=$('st-err');e.textContent=m;e.hidden=!m;};
-  const range=()=>{const f=$('st-from').value,t=$('st-to').value;if(!f||!t){err('Pick the first and last day.');return null;}return{f,t};};
+  const range=()=>{if(!wholeDates(host))return null;const f=$('st-from').value,t=$('st-to').value;if(!f||!t){err('Pick the first and last day.');return null;}return{f,t};};
   $('st-cancel').addEventListener('click',()=>{host.innerHTML='';});
   $('st-dl').addEventListener('click',async()=>{const r=range();if(!r)return;const b=$('st-dl');b.disabled=true;err('');
     try{const res=await ddsApi.raw('/sales/statement?deal='+encodeURIComponent(d.id)+'&from='+r.f+'&to='+r.t+'&tzo='+new Date().getTimezoneOffset()+'&today='+recTodayYmd(),{scope:ownBusiness()});
@@ -2783,8 +2792,8 @@ function costReceiptHref(id){const b=ownBusiness();return '/files.html?'+(b?'cli
 function costForm(host,d){
   const today=recTodayYmd();
   host.innerHTML=`<div class="bform" role="group" aria-labelledby="co-h"><p class="pf-h" id="co-h">A cost you paid for them</p>
-    <div class="brow2"><label>What for<input type="text" id="co-label" maxlength="200" placeholder="e.g. Domain renewal, example.com"></label><div><label>How much (USD)<input type="text" inputmode="decimal" autocomplete="off" id="co-amt" placeholder="18.00"></label></div><label>The day you paid it<input type="date" id="co-on" value="${today}" max="${today}"></label></div>
-    <label class="pf-private">Note (optional)<input type="text" id="co-note" maxlength="300" placeholder="e.g. Namecheap order 12345"></label>
+    <div class="brow2"><label>What for<input type="text" id="co-label" maxlength="200" placeholder="e.g. Domain renewal, example.com"></label><div><label>How much (USD)<input type="text" inputmode="decimal" autocomplete="off" id="co-amt" placeholder="18.00"></label></div><div><label>The day you paid it<input type="date" id="co-on" value="${today}" max="${today}"></label></div></div>
+    <label class="docf-title" style="margin-top:10px">Note (optional)<input type="text" id="co-note" maxlength="300" placeholder="e.g. Namecheap order 12345"></label>
     <label class="pf-rcpt"><input type="checkbox" id="co-bill" checked> Add it to the next invoice, as its own line</label>
     <div class="co-rcpt" role="group" aria-label="Receipt"><span class="rc-name" id="co-rc-name" aria-live="polite">Receipt (optional): none yet.</span><button type="button" class="abtn" id="co-rc-pick">Pick from Files</button><button type="button" class="abtn" id="co-rc-up">Upload a receipt</button><button type="button" class="abtn" id="co-rc-rm" hidden>Remove the receipt</button><input type="file" id="co-rc-file" accept="image/*,application/pdf" hidden></div>
     <p class="muted" style="font-size:12.5px;margin:6px 0 0">Listed in the bookkeeper file either way. An uploaded receipt is kept in your Files.</p>
@@ -2804,7 +2813,7 @@ function costForm(host,d){
     if(got.error){toast(got.error,'err');showRcpt();return;}
     rcpt=got;showRcpt();toast('Receipt uploaded to your Files');});
   $('co-go').addEventListener('click',async()=>{const go=$('co-go');const label=$('co-label').value.trim();
-    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}const amt=ddsAmount.read($('co-amt'),{need:'Enter what it cost.',least:1});if(amt===undefined)return;
+    if(!label){toast('Say what the cost was for.','err');$('co-label').focus();return;}const amt=ddsAmount.read($('co-amt'),{need:'Enter what it cost.',least:1});if(amt===undefined||!wholeDates(host))return;
     go.disabled=true;const r=await apiAg('/sales/deals/'+encodeURIComponent(d.id)+'/costs?today='+today,'POST',{label,amount_cents:amt,spent_on:$('co-on').value||today,bill:$('co-bill').checked,note:$('co-note').value.trim(),...(rcpt?{receipt_media_id:rcpt.id}:{})});
     if(!r.ok){toast((r.body&&r.body.message)||'That cost didn’t save.','err');go.disabled=false;return;}
     toast('Cost saved'+($('co-bill').checked?'. It goes on the next invoice.':'.'));host.innerHTML='';loadCosts(d.id);});
@@ -3158,7 +3167,7 @@ function renderComposer(){
   host.querySelectorAll('[data-lk]').forEach(b=>b.addEventListener('click',()=>{LOGKIND=b.getAttribute('data-lk');host.querySelectorAll('[data-lk]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const g=$('logGo');if(g)g.textContent=logLabel(LOGKIND);}));
   const lg=$('logGo'); if(lg)lg.addEventListener('click',logActivity);
   const la=$('logAi'); if(la)tidyInto(la);   // sales item 250
-  host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());DRAFTS.logFollow=f.value;f.focus();}}));
+  host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());ddsAmount.beside(f,'');DRAFTS.logFollow=f.value;f.focus();}}));
   const tg=$('taskGo'); if(tg)tg.addEventListener('click',addTask);
   host.querySelectorAll('[data-aud]').forEach(b=>b.addEventListener('click',()=>{NEWAUD=b.getAttribute('data-aud');host.querySelectorAll('[data-aud]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const hh=$('notehint');if(hh)hh.textContent=NEWAUD==='shared'?'The client will see this note.':'Internal notes stay with your studio.';}));
   const ng=$('noteGo'); if(ng)ng.addEventListener('click',addNote);
@@ -3184,7 +3193,7 @@ function tidyInto(row){
 function suggestFollow(t){
   const f=$('logFollow'),w=$('logFollowWhat'),rowW=w&&w.closest('.fu-what');if(!f||!w||!t||!t.title)return null;
   const was={on:f.value,what:w.value,shown:!!(rowW&&!rowW.hidden)};
-  f.value=t.due||recTodayYmd(Date.now()+86400000);w.value=t.title;if(rowW)rowW.hidden=false;
+  f.value=t.due||recTodayYmd(Date.now()+86400000);ddsAmount.beside(f,'');w.value=t.title;if(rowW)rowW.hidden=false;
   DRAFTS.logFollow=f.value;DRAFTS.logFollowWhat=w.value;storeDrafts();
   return()=>{if(!f.isConnected)return;f.value=was.on;w.value=was.what;if(rowW)rowW.hidden=!was.shown;DRAFTS.logFollow=was.on;DRAFTS.logFollowWhat=was.what;storeDrafts();};
 }
@@ -3326,6 +3335,7 @@ async function logActivity(){
   const deal=idParams().deal; if(!deal&&!hasPerson())return;
   const body=($('logBody')&&$('logBody').value||'').trim();
   if(LOGKIND==='note'&&!body){toast('Write a short note.','err');return;}
+  if(!wholeDates($('composer')))return;
   const btn=$('logGo'); btn.disabled=true;
   // item 85: on the deal when there is one, else on the person (or the customer) themselves; "Follow up on" adds a to-do for them
   const fu=($('logFollow')&&$('logFollow').value)||'',who=(REC&&REC.header&&(REC.header.person||REC.header.name))||'';
@@ -3343,7 +3353,7 @@ async function logActivity(){
 async function addTask(){
   const deal=idParams().deal; if(!deal&&!hasPerson())return;
   const title=($('taskTitle')&&$('taskTitle').value||'').trim();
-  if(!title){toast('Give the to-do a title.','err');return;}
+  if(!title){toast('Give the to-do a title.','err');return;}if(!wholeDates($('composer')))return;
   const btn=$('taskGo'); btn.disabled=true;
   const due=($('taskDue')&&$('taskDue').value)||'';
   // item 85: on the deal when there is one, else a to-do for the person (or the customer) themselves
@@ -3515,10 +3525,10 @@ const HO_ITEMS=[['site','Their website, ready to host anywhere','Every page as p
   ['key','Who owns what','The accounts to hand over: the domain, the Google listing and Search Console, with a step for each.']];
 function openHandover(){
   let d=$('handoverDlg');
-  const name=((REC&&REC.header&&REC.header.name)||'this customer');
+  const name=((REC&&REC.header&&REC.header.name)||'this customer'),at=CUST&&CUST.website?CUST.website.state:'';   // one with its own host, or none at all: no website is in the pack. '' while it isn't known, or couldn't be read: nothing is promised about one
   if(!d){d=document.createElement('dialog');d.id='handoverDlg';d.setAttribute('aria-labelledby','hoH');document.body.appendChild(d);}
-  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing: their site stays live until you pause it.</p>
-    <ul>${HO_ITEMS.map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
+  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing${at==='ours'?': their site stays live until you pause it.':at==='elsewhere'?'. Their website is with its own host, so its pages aren’t in it.':'.'}</p>
+    <ul>${HO_ITEMS.filter(([i])=>i!=='site'||!at||at==='ours').map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(i==='site'&&!at?'Their website, if we host it':t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
     <p class="hoerr" id="hoErr" role="alert" hidden></p>
     <div class="hofoot"><span class="note">The email asks them to sign in and download it from Account in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
   const err=(m)=>{const e=$('hoErr');e.textContent=m;e.hidden=false;};
@@ -3666,7 +3676,7 @@ function openEndDialog(current){
   d.addEventListener('close',()=>{const t=after||$('act-more')||$('pagehead');if(t)t.focus();},{once:true});
   $('endNo').addEventListener('click',()=>d.close());
   $('endForm').addEventListener('submit',async(ev)=>{
-    ev.preventDefault();
+    ev.preventDefault();if(!wholeDates(ev.target))return;
     const v=($('endDate').value||'').trim();
     if(!v)return err('Pick their last day.');
     const go=$('endGo');go.disabled=true;$('endErr').hidden=true;

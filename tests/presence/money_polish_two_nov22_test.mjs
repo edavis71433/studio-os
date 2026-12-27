@@ -97,7 +97,7 @@ function seed(o = {}) {
     presence_money_returns: o.returns || [],
     presence_customer_costs: o.costs || [],
     presence_stripe_checks: [],
-    presence_proposals: [], presence_contracts: [], presence_plan_notices: [], clients: [{ id: CUSTOMER.client_id, name: 'Maple & Rye', email: 'jordan@client.example' }], presence_media: [],
+    presence_proposals: o.proposals || [], presence_contracts: [], presence_plan_notices: [], clients: [{ id: CUSTOMER.client_id, name: 'Maple & Rye', email: 'jordan@client.example' }], presence_media: [],
   });
   Object.assign(world, { stripe: [], mail: [], pis: o.pis || {}, refuse: new Set() });
 }
@@ -169,7 +169,7 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
 // ═══ 163, 174. retainer receipts, the yearly note, a refunded charge in the portal ═══
 {
   const retainer = { status: 'active', amount_cents: 40000, interval: 'month', stripe_subscription_id: 'sub_x', stripe_customer_id: 'cus_x', stripe_payment_link_id: null, checkout_url: null, current_period_end: '2026-12-18T00:00:00Z', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', canceled_at: null };
-  seed({ retainer });
+  seed({ retainer, proposals: [{ id: '88888888-8888-4888-8888-888888888888', site_id: STUDIO.id, deal_id: DEAL, title: 'Website care', status: 'accepted', line_items: [], created_at: '2026-10-02T00:00:00Z', deleted_at: null }] });   // sales item 446: named by their proposal, not by the deal
   const rec = await quiet(() => RT.recordRetainerCharge({ id: 'in_stripe_1', amount_paid: 40000, status_transitions: { paid_at: Math.floor(NOW / 1000) } }, { dealId: DEAL, siteId: STUDIO.id, interval: 'month', fallbackCents: 40000 }));
   const ev = events('invoice_paid')[0];
   ok('163: the charge is recorded and the client gets a branded receipt with its PDF and a page of its own', rec.ok && rec.recorded && !!ev && world.mail.length === 1 && /Receipt: \$400\.00 monthly retainer payment/.test(world.mail[0].subject) && world.mail[0].to === 'jordan@client.example' && world.mail[0].attachments.length === 1 && /doc\.html\?t=/.test(world.mail[0].html), JSON.stringify({ rec, mail: world.mail.map((m) => m.subject) }));

@@ -198,7 +198,7 @@
 # "+ Create" (create.js) — the shell loads it on idle; same policy as shell.js
 /create.js
   Cache-Control: no-cache, must-revalidate
-# the reading of a typed amount (amount.js, builder item 996): six pages name it, and the shell loads it before + Create
+# the reading of a typed amount or date (amount.js, builder item 996): the pages with such a box name it, and the shell loads it before + Create
 /amount.js
   Cache-Control: no-cache, must-revalidate
 # AI help (sales-ai.js, sales item 94): the record and the Inbox load it, and + Create's Log a call (sales
@@ -227,7 +227,14 @@
 # builder item 102: Home, Customers, Contacts, the record and the Pipeline load them; same policy as shell.js
 /customer-add.js
   Cache-Control: no-cache, must-revalidate
+# The questions that box may ask before it saves (customer-ask.js): fetched as the box opens
+/customer-ask.js
+  Cache-Control: no-cache, must-revalidate
 /deal-path.js
+  Cache-Control: no-cache, must-revalidate
+# The import sheet Contacts, Customers and Pipeline share (import-sheet.js, builder item 1048): fetched the first time it
+# opens, and by this plain name when the fetch before it failed
+/import-sheet.js
   Cache-Control: no-cache, must-revalidate
 # round ten (builder item 807): the agreements and their helpers, one copy for the Pipeline and the
 # client's page (agreement-kit.js); same policy

@@ -7,7 +7,7 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, svcCount, svcPages, readAll } from '../lib/db.ts';
+import { mustRows, svc, svcCount, svcPages, readAll } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { sendEmail, findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, validEmail, undoCustomerAccount, type SendResult } from '../commerce/account.ts';
 import { mintSignInLink } from '../lib/workspace.ts';
@@ -22,7 +22,8 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../l
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
-import { CHANGED_WHILE_SENDING, keepPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { CHANGED_WHILE_SENDING, keepPayLink, payWords, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { typedNote } from '../lib/invoice_note.ts';   // sales item 438
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { wroteJustNow } from '../lib/reminder_once.ts';
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
@@ -31,8 +32,9 @@ import { withTax, taxOn, taxRate, isTaxLine, NO_RATE, RATE_MOVED } from '../lib/
 import { studioTaxRate } from '../lib/tax_rate.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 238: only a missing column drops a plan's switch
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
-import { studioZone } from '../lib/studio_clock.ts';   // sales item 152
+import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { signedFacts, signedWords } from '../lib/signed_time.ts';
+import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -792,12 +794,13 @@ export async function possibleSamePeople(siteId: string, who: { name?: string; p
   return findPossibleDuplicates({ name: who.name, phone: who.phone, email: who.email }, all, 5);
 }
 /** GET /sales/people/check?name=&email=&phone= → { matches }: Add a customer and + Create ask
- *  before adding someone, the way Add a contact does. A read: it saves nothing. */
+ *  before adding someone, the way Add a contact does. A read: it saves nothing. Each match says
+ *  whether they are a customer yet (`customer`, sales item 407). */
 export async function handlePeopleCheck(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const u = new URL(req.url);
   const name = clean(u.searchParams.get('name'), 120), email = clean(u.searchParams.get('email'), 160).toLowerCase(), phone = clean(u.searchParams.get('phone'), 40);
   if (!name && !email && !phone) return json({ data: { matches: [] } }, 200, cors);
-  return json({ data: { matches: await possibleSamePeople(site.id, { name, email, phone }) } }, 200, cors);
+  return json({ data: { matches: await (await import('./customers.ts')).withCustomer(site.id, await possibleSamePeople(site.id, { name, email, phone })) } }, 200, cors);
 }
 
 /** Item 69 (and 89): insert a row; when the database doesn't have one of the newer
@@ -841,7 +844,7 @@ export async function handleSalesContactFields(req: Request, site: SiteRow, prin
     const body = JSON.stringify(defs);
     // upsert the ONE reserved row (find-or-create) — a solo operator edits their
     // own field set, no concurrent-writer race to design around.
-    const existing = rows(await svc(`presence_sales_templates?site_id=eq.${site.id}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=id&limit=1`))[0];
+    const existing = mustRows(await svc(`presence_sales_templates?site_id=eq.${site.id}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=id&limit=1`), 'the studio’s own contact fields')[0];   // not read is not "none": a second list went in beside it
     const wrote = existing
       ? rows(await svc(`presence_sales_templates?id=eq.${existing.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ body, updated_at: nowIso() }) }))[0]
       : rows(await svc('presence_sales_templates', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, kind: 'proposal', name: CONTACT_FIELDS_NAME, title: '', body, created_by: principal.email || principal.userId || 'system' }) }))[0];
@@ -1497,7 +1500,7 @@ export async function handleSalesReports(_req: Request, site: SiteRow, _principa
     pipeline: dealsOff ? { unavailable: true } : { ...dealsByStage(deals, lastMoveInto, now, await labelsP, await chancesP), partial: failed.has('stages') },
     outcomes: dealsOff ? { unavailable: true } : { ...wonAndLost(deals, now, 365, closedAt), partial: failed.has('closes') },
     enquiries: failed.has('enquiries') ? { unavailable: true } : enquiriesBySource(subs, becameDeal, now),
-    overdue: failed.has('overdue') || !rcv ? { unavailable: true } : overdueInvoices((rcv as any).items || [], now),
+    overdue: failed.has('overdue') || !rcv ? { unavailable: true } : overdueInvoices((rcv as any).items || [], callerToday(new URL(_req.url).searchParams.get('today'), now)),   // sales item 345
   } }, 200, cors);
 }
 
@@ -1823,6 +1826,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
     const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}), ...(costs ? { cost_cents: costs.on.get(String(i.id)) || 0 } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    for (const i of invoiceRows) i.note = typedNote(i);   // sales item 438: what a person typed, for Change's note box
     // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
     const tax_unclear = taxOnTop(agreedProposals(rows(proposals)).map((p: any) => proposalTotals(p.line_items).tax_cents > 0), invoiceRows as any[]) || null;
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
@@ -2012,11 +2016,14 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     const askReply = String(deal?.stage || '') === 'lead' && !parts.last_contacted_at && UUID_RE.test(sub);
     const converted = UUID_RE.test(String(deal?.converted_client_id || ''));
     const projectId = String(deal?.created_project_id || '');
-    const [enq, settings, website, project] = await Promise.all([
+    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ ...i, deal_id: deal.id }));
+    const [enq, reminders, website, project, inTrash, held] = await Promise.all([
       askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
-      svc(`presence_settings?site_id=eq.${site.id}&select=invoice_reminders&limit=1`).then((r) => (r.ok ? { on: rows(r)[0]?.invoice_reminders === true } : null)).catch(() => null),
+      remindersOn(site.id),
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
       converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
+      owed.length ? dealInTrash(deal, site.id) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
+      heldReminders(site.id, owed),
     ]);
     // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
     const going = converted && String(project?.status || '') === 'archived' ? (await import('./customers.ts').then((m) => m.customerProject(site.id, String(deal.converted_client_id))).catch(() => null)) || project : project;
@@ -2027,7 +2034,7 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
       leaving, deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
       awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
       work_done_at: converted ? await workDoneAt(site.id, parts.invoices, project, website) : null,   // sales item 400: a payment for when the work is done
-      invoice_reminders: settings ? settings.on : null,
+      invoice_reminders: reminders, in_trash: inTrash, reminders_held: held,
       today,
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project: going } : {}),
     };
@@ -2762,6 +2769,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   if (!inv) {
     const newRow: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title, description, amount_cents: amountCents, currency: 'usd', purpose, status: 'open', due_date: dueDate, created_by: principal.email || principal.userId || 'system' };
     if (lines && lines.length) newRow.lines = lines;
+    // sales item 438: a typed note is printed under the lines, so one plain amount gets a line of its own, its title. The
+    // note used to take its place
+    else if (typedNote({ title, description })) newRow.lines = [{ label: title, qty: 1, amount_cents: amountCents }];
     // Builder item 811: the form's late fee tick, its default from Settings. Unticked, this invoice is made with its
     // fee waived ahead (late_fee_waived_at, APPLY-0297), so the late fee run never adds one; ticked, as before.
     if (b.late_fee === false) newRow.late_fee_waived_at = nowIso();
@@ -2789,9 +2799,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   let repaired = false;
   if (!payUrl) {
     try {
-      // Use the STORED row's description so a retry sends Stripe identical params
+      // Use the STORED row's words so a retry sends Stripe identical params
       // under the per-row idempotency key (changed params + same key = hard error).
-      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || description), invoiceId: inv.id, gen: inv.link_gen });
+      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords(inv)), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
       if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
@@ -2919,7 +2929,7 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
   let repaired = false;
   if (!payUrl) {
     try {
-      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title || 'Invoice'), invoiceId: inv.id, gen: inv.link_gen });
+      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords(inv)), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
       if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
@@ -4023,7 +4033,8 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
   // Sales item 106: paid in parts — signing makes the later parts as invoices, each with its due
   // date (a "days after you sign" part counts from today). They wait on the Billing tab for the
   // studio's Send, like any open invoice. At most once: a deal that already has them is left.
-  await mintLaterParts(tok.site_id, dealId, signedAt.slice(0, 10), c).catch(() => {});
+  // sales item 396: today at the studio, the day the signed paper prints (from 4 PM in Burbank it was tomorrow)
+  await mintLaterParts(tok.site_id, dealId, await studioDay(tok.site_id, signedAt), c).catch(() => {});
 
   // The delivery checklist's step 1 is a FACT the system just established, so it
   // ticks itself rather than waiting for the studio to remember. A no-op when
@@ -4380,9 +4391,14 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   return htmlResp(renderDocument(tok.k, data, brand, ctx));
 }
 
-/** One document's row, site-scoped, with the columns its page prints. Sales item 81's
- *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+/** One document's row, as its paper may say it: an older invoice's kept words can end in the deal's own title (sales item 441). */
 export async function docRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
+  const row = await storedRow(kind, id, siteId);
+  return row && kind === 'invoice' ? (await import('../lib/older_words.ts')).asClientReads(siteId, row) : row;
+}
+/** That row as it is stored, site-scoped, with the columns its page prints. Sales item 81's
+ *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+async function storedRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
   if (!UUID_RE.test(id)) return null;
   const one = async (path: string) => { const r = await svc(path); return r.ok ? (rows(r)[0] || null) : undefined; };
   // sales items 183, 184: who said yes (the typed name) and where from, for the printed copy
@@ -4902,11 +4918,13 @@ export async function inviteParts(studioSiteId: string, studioName: string): Pro
 export async function bridgeCustomerToStudio(opts: {
   agencySiteId: string; clientId: string; customerSiteId: string | null; label: string;
   links?: Link[];   // builder 888: their links, when the caller read them before it changed anything ([] for a customer just made)
-}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean }> {
+}): Promise<{ bridged: boolean; projectId: string | null; ownedElsewhere: boolean; restored?: { name: string; people_left: number; people_note: string } }> {
   const { agencySiteId, clientId, customerSiteId, label } = opts;
-  const links = opts.links || await linksForCustomer(clientId);   // stops when it can't be read (builder 888)
+  // builder item 868: someone in Recently deleted comes back whole first, and their link is live before it is looked for, so two presses never make two projects
+  const restored = await (await import('../lib/deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId);
+  const links = (!restored && opts.links) || await linksForCustomer(clientId);   // stops when it can't be read (builder 888); read again when somebody has just come back
   const mine = links.find((l) => l.agency_site_id === agencySiteId);
-  if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false };   // reuse — no duplicate project
+  if (mine) return { bridged: true, projectId: mine.project_id, ownedElsewhere: false, ...(restored ? { restored } : {}) };   // reuse — no duplicate project
   if (links.length) return { bridged: false, projectId: null, ownedElsewhere: true };       // linked to a DIFFERENT agency already
   const ins = await svc('presence_projects', { method: 'POST', headers: { Prefer: 'return=representation' },
     body: JSON.stringify({ site_id: agencySiteId, client_id: clientId, name: String(label || 'New project').slice(0, 200), description: '', status: 'active', client_visible: true }) });
@@ -4999,6 +5017,9 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
   // and emailed a sign-in link with nothing ticked. Only a request that says 'provision' (+ New site's Duplicate,
   // sites.html) sets them up; 'connect' alone is the Customers CSV import's.
   const mode = b.mode === 'provision' ? 'provision' : b.mode === 'connect' && b.save !== true ? 'connect' : 'save';
+  // builder item 868: someone in Recently deleted is asked about, never brought back by a spreadsheet's row (routes/customers.ts)
+  const away = (email ? validEmail(email) : mode === 'save' && phone && name) ? await (await import('./customers.ts')).inRecentlyDeleted(site.id, { email, phone, name, business: businessNameIn, anyway: b.new_anyway === true }, cors) : null;
+  if (away) return away;
   // sales item 150: a customer can be saved with a name and a phone and no email (a plumber who
   // gave a mobile number). Setting them up now (provision) still needs the address their sign-in
   // link goes to. The refusal no longer talks about an invitation that is not sent.
@@ -5022,6 +5043,7 @@ export async function handleSalesAddCustomer(req: Request, site: SiteRow, princi
     if (existing) {
       // Already this studio's customer → (re)connect: idempotent, nothing taken.
       const clientId = existing.id;
+      await (await import('../lib/deleted_customer.ts')).bringBackDeleted(site.id, clientId);   // builder item 868: deleted over 30 days ago and not let go yet: back first, so the contact found below is the one they had
       const customerSite = rows(await svc(`presence_sites?client_id=eq.${clientId}&select=id&limit=1`))[0];
       const managed = await linkAgencyPortfolio(principal, customerSite?.id, email);
       // Sales item 377: Add a customer with another customer's sign-in email says "nothing new was made", and it added the

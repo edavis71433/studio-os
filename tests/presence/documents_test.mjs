@@ -45,7 +45,7 @@ const XSS = '<script>alert(1)</script>';
     content_hash: HASH, signed_evidence: { hash: HASH, at: '2026-07-11T14:03:22.511Z', ip_hash: 'a1b2c3d4' },
   }, brand);
   ok('signed contract renders a certificate of record', con.includes('Certificate of record') && con.includes('Signed agreement'));
-  ok('certificate shows the typed signer and the moment, UTC by name when the studio has no zone', con.includes('Dana Lee') && con.includes('Jul 11, 2026, 2:03 PM UTC'));
+  ok('certificate shows the typed signer and the moment, Pacific by name when the studio has no zone on file', con.includes('Dana Lee') && con.includes('Jul 11, 2026, 7:03 AM Pacific time'));
   ok('certificate shows the content_hash fingerprint', con.includes(HASH));
   // sales item 184: the scrambled address helped no one; a signature from before the real one was kept says so
   ok('certificate says where it was signed from: an older signature says it was not kept, never the scrambled address', con.includes('Not kept: this was signed before Studio OS kept the internet address and browser') && !con.includes('a1b2c3d4'));

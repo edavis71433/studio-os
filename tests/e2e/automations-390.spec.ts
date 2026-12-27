@@ -50,6 +50,7 @@ test.describe('sales 390: what already goes by itself', () => {
     page.on('request', (r) => { if (r.method() === 'PUT') puts++; });
     await page.goto('/settings.html#automations');
     await expect(page.locator('#fs-row-doc')).toContainText('Couldn’t load');
+    await settled(page);   // Settings goes back to this card each time a part of the page comes in, and a forced press is tried only once (builder 1056)
     await page.locator(sw).click({ force: true });
     await settled(page);
     expect(puts).toBe(0);

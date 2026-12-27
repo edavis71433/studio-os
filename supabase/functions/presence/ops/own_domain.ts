@@ -11,6 +11,8 @@ import { readOpsState, writeOpsState } from '../lib/ops_state.ts';
 import { rdapLookupDetailed, expiryRung, expiryWords, withStop } from '../lib/rdap.ts';
 import { dnsRecords, dnsRecordsSure, guessRegistered, mailHosts } from '../lib/domain_health.ts';
 import { appBase } from '../../_shared/app_url.ts';
+import { daysLeft } from '../agency/needs_dates.ts';   // builder item 860: the one count of days left, on Pacific's calendar here
+import { dayWords } from '../lib/day_in.ts';
 
 export interface OwnDomain {
   domain: string; checked_at: string; lookup: 'ok' | 'not_found' | 'failed';
@@ -18,7 +20,6 @@ export interface OwnDomain {
   mail: { has: boolean; spf: boolean; dmarc: boolean; words: string } | null;
   told: Record<string, string>;
 }
-const DAY = 86_400_000;
 
 /** The studio's own registered name, from the app's address: app.studio.com is studio.com. Pure. */
 export function ownDomainName(base: string): string | null {
@@ -42,9 +43,9 @@ export function mailWords(mx: string[], txt: string[], dmarcTxt: string[]): { ha
 export function ownDomainLine(d: OwnDomain | null | undefined, nowIso: string): { words: string; soon: boolean } | null {
   if (!d || !d.domain) return null;
   if (!d.expires_at) return { words: `${d.domain}, the studio’s own: ${d.lookup === 'failed' ? 'its registry didn’t answer at the last check' : 'its renewal date isn’t public'}.`, soon: false };
-  const days = Math.floor((Date.parse(d.expires_at) - Date.parse(nowIso)) / DAY);
-  if (days <= 30) return { words: withStop(`${d.domain}, the studio’s own, ${expiryWords(d.domain, days, d.registrar).when}${d.registrar ? ' at ' + d.registrar : ''}`), soon: true };
-  const on = new Date(d.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const days = daysLeft(d.expires_at, nowIso);
+  if (days !== null && days <= 30) return { words: withStop(`${d.domain}, the studio’s own, ${expiryWords(d.domain, days, d.registrar).when}${d.registrar ? ' at ' + d.registrar : ''}`), soon: true };
+  const on = dayWords(d.expires_at, null, { month: 'short', day: 'numeric', year: 'numeric' });
   return { words: withStop(`${d.domain}, the studio’s own, renews ${on}${d.registrar ? ' at ' + d.registrar : ''}`), soon: false };   // builder item 657: "NameCheap, Inc.." had two stops
 }
 
@@ -69,10 +70,9 @@ export async function runOwnDomainWatch(nowIso = new Date().toISOString(), send?
     };
     let sent = 0;
     if (next.expires_at) {
-      const days = Math.floor((Date.parse(next.expires_at) - Date.parse(nowIso)) / DAY);
-      const rung = expiryRung(days);
+      const days = daysLeft(next.expires_at, nowIso), rung = expiryRung(days);
       const period = rung ? `own:${domain}:${next.expires_at.slice(0, 10)}:${rung}` : '';
-      if (rung && !next.told[period]) {
+      if (rung && days !== null && !next.told[period]) {
         const w = expiryWords(domain, days, next.registrar);
         const html = `<p>${w.body}</p><p>This is the studio’s own domain: the app and its email live on it.</p>`;
         const go = send || (async (subject: string, body: string) => {

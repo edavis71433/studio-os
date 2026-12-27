@@ -15,7 +15,8 @@
 //     devices, and the saved versions of the site (published reviews are baked into them);
 //     email that didn't land and people's other addresses (sales item 202), and emails sent
 //     from a record, with whom each went to and which files it linked (sales item 203);
-//     round eight (review 07 #5): Google reviews, Recently deleted, the AI helper's drafts,
+//     round eight (review 07 #5): Google reviews, Recently deleted (of a customer a studio deleted,
+//     only that it did stays: builder item 750), the AI helper's drafts,
 //     costs paid for customers, the team, site hand-overs, prospects, documents' words,
 //     emails waiting to go, spare sign-in codes, and the portal's questions;
 //   · builder item 863: a studio's answers to its project survey, kept in an old table that names
@@ -57,7 +58,7 @@ export const ERASE_TABLES = [
   // Round eight, review 07 #5: the tables made after item 205 that hold people. Nothing points at
   // any of them in a way that stops a delete (checked against the migrations).
   'presence_google_reviews',    // reviewers' names and words (builder item 545)
-  'presence_deleted_rows', 'presence_deleted_customers',   // Recently deleted: enquiries whole, customers' names and emails
+  'presence_deleted_rows',      // Recently deleted: enquiries whole
   'presence_sales_ai',          // the AI helper's drafts, written about customers
   'presence_customer_time',     // time logged on a customer, with notes (sales item 199)
   'presence_customer_costs',    // costs paid for a customer, with notes (sales item 176)
@@ -91,6 +92,7 @@ export const KEPT_TABLES: Readonly<Record<string, string>> = {
   presence_publishes: 'the publish history, which names no customer',
   presence_signups: 'the platform’s own record of the account, anonymised by email in the same run',
   presence_agency_clients: 'the studio’s own link to its client, which the studio keeps',
+  presence_deleted_customers: 'that a studio deleted this customer, so nothing it had set up goes to them again (lib/trash_quiet.ts); their name and email come off in the same run',
   presence_ai_usage_events: 'what the AI cost, the platform’s own billing',
   presence_email_site_months: 'how many emails went each month: counts only',
   presence_scheduled_runs: 'the scheduler’s own runs',
@@ -194,6 +196,10 @@ export async function eraseSiteData(siteId: string, deps: EraseDeps = eraseDeps)
     const r = await svc(`${table}?${key}=eq.${siteId}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
     if (!r.ok) return { ok: false, step: `${table} (${key})` };
   }
+  // builder item 750: with this row gone too, the bills, plan parts and late fees a studio had left behind all went to
+  // them the next morning, months after it deleted them. It stays, and names nobody
+  const d = await svc(`presence_deleted_customers?site_id=eq.${siteId}`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ name: '', email: '', closed_at: new Date().toISOString() }) });
+  if (!d.ok) return { ok: false, step: 'presence_deleted_customers' };
   // round eight, review 07 #5: the business's own Stripe link is marked disconnected (nothing in
   // Stripe changes: their account stays theirs), so nothing here takes money for them again
   const { disconnect } = await import('./deposits.ts');

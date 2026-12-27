@@ -14,7 +14,7 @@ name: E2E (Playwright)
 # five parts and the desktop in three (Playwright's own --shard), two workers on each machine.
 # Chrome at an Android phone's size runs the visitor's tests alone, in one part (builder item 843).
 # On a pull request and on main the tablet runs its touch and layout tests alone, in one part;
-# in the nightly run and a run by hand it runs in full, in three. They run inside Playwright's
+# in the nightly run and a run by hand it runs in full, in six. They run inside Playwright's
 # own image, which has the browsers and their system libraries in it. Until Nov 8 2026 one machine
 # ran all three on two workers and installed the browsers every time: a run took 44 to
 # 60 minutes against a 60-minute cap, and on Nov 6 the browser install alone took 40
@@ -123,6 +123,12 @@ jobs:
               supabase/functions/presence/lib/phone_bar.ts) run=true ;;
               # dev-html-clean.spec.ts hands this cleaner's result to a real browser (builder item 190).
               supabase/functions/presence/lib/dev_html.ts) run=true ;;
+              # draft-looks-879.spec.ts and draft-presses-918.spec.ts (both through helpers/draft.ts) and portal-in-place-179.spec.ts put a draft's own files into its page with the first of these; the second draws the draft's badge, and reaches the third (builder items 879 and 918).
+              supabase/functions/presence/lib/page_in_one.ts) run=true ;;
+              supabase/functions/presence/lib/preview_env.ts) run=true ;;
+              supabase/functions/presence/lib/diff.ts) run=true ;;
+              # blog-40.spec.ts draws a post's words with this, as the site does (builder item 850).
+              supabase/functions/presence/lib/blog.ts) run=true ;;
               # notes-159.spec.ts draws the shared draft's feedback panel with this (builder item 159).
               supabase/functions/presence/lib/feedback_panel.ts) run=true ;;
               # editor-comforts-158.spec.ts scrolls a page drawn with this (builder item 158).
@@ -193,8 +199,10 @@ jobs:
           # The machines, a part each, the longest parts first: when GitHub's machines are busy, a matrix
           # starts in this order. Builder item 767: the tablet's touch and layout tests take about 6 minutes
           # in all, so on a pull request and on main they are one part. Two more machines used to start, run
-          # nothing for 40 seconds and stop.
-          case "$EVENT" in pull_request|push) tablet=1 ;; *) tablet=3 ;; esac
+          # nothing for 40 seconds and stop. Builder item 1052: in the nightly run and a run by hand it runs
+          # everything, in six parts. Three took 21 to 40 minutes each, and on Dec 23 and 25 2026 the devices'
+          # 40-minute cap cut the night's run off.
+          case "$EVENT" in pull_request|push) tablet=1 ;; *) tablet=6 ;; esac
           parts=
           for device in mobile:5 desktop-chromium:3 android:1 "tablet:$tablet"; do
             for i in $(seq 1 "${device#*:}"); do
@@ -227,13 +235,14 @@ jobs:
   # minutes, the desktop's 12 and 20, and the tablet's three 2 each, so a release waited 43
   # minutes at the middle. The phone now has five parts and the desktop three, about 15 and 11
   # minutes each by those figures, and the tablet's 6 minutes run in one part on pull requests
-  # and main.
+  # and main. In full, by Dec 26 2026, the tablet held about 100 minutes of a machine's time,
+  # so it has six parts at night (builder item 1052).
   devices:
     needs: scope
     if: needs.scope.outputs.run == 'true'
     name: browser on ${{ matrix.project }} (${{ matrix.shard }} of ${{ matrix.shards }})
     runs-on: ubuntu-latest
-    # One part takes about 10 to 15 minutes. A run that hits this cap is cancelled with
+    # One part takes about 10 to 25 minutes. A run that hits this cap is cancelled with
     # no test summary at all, so it stays well under the 80 minutes deploy.yml waits for
     # the check. Until item 419 one machine ran a whole device: the full tablet took up to
     # 67 minutes against a 75-minute cap.

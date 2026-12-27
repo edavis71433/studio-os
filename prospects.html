@@ -64,6 +64,7 @@
   .pwork{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .pwork textarea{flex:1 1 260px;min-height:44px;font:inherit;font-size:14px;padding:10px;border:1px solid var(--line);border-radius:var(--dds-r,8px);resize:vertical;box-sizing:border-box}
   .pwork label.cb{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--soft)}
+  .pwork .dds-why{text-align:right}
   .pwork input[type=date],.pfilt select{min-height:44px;font:inherit;padding:0 8px;border:1px solid var(--line);border-radius:var(--dds-r,8px);background:var(--card)}
   .pfilt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 12px}
   .pfilt label{font-size:13.5px;color:var(--soft);display:inline-flex;align-items:center;gap:6px}
@@ -154,7 +155,7 @@
     </div>
   </form>
 </dialog>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -443,6 +444,8 @@ function wire(){
     if(!r.ok){toast('That note didn’t save. Try again.','err');return;}
     p.notes=t.value.trim();toast('Note saved.');
   }));
+  // sales item 447: half a date is said as its box is left, once shell-kit.js has taken a short year back
+  document.querySelectorAll('input[data-pcb]').forEach(d=>d.addEventListener('blur',()=>setTimeout(()=>ddsAmount.read(d,{date:true,still:true}))));
   document.querySelectorAll('input[data-pcb]').forEach(d=>d.addEventListener('change',async()=>{
     const p=SAVED.find(x=>x.id===d.dataset.pcb);if(!p)return;
     // sales item 255: the box shows the call-back that is set; emptied, it stays set (To-dos is where one is ticked or deleted)

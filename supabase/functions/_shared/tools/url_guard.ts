@@ -93,7 +93,8 @@ export async function assertPublicHttpUrl(raw: string, resolve: Resolver | null 
       resolve(host, 'AAAA').catch(() => [] as string[]),
     ]);
     const ips = [...(a || []), ...(aaaa || [])];
-    if (ips.some((ip) => ipBlocked(ip))) throw new Error('blocked_resolved');
+    // a public address beside one that isn't is refused with a word of its own: a browser may still open that name, so the refusal doesn't say its website is down
+    if (ips.some((ip) => ipBlocked(ip))) throw new Error(ips.every((ip) => ipBlocked(ip)) ? 'blocked_resolved' : 'blocked_partly');
   }
   return u;
 }
@@ -117,7 +118,8 @@ export async function guardedFetch(url: string, init: RequestInit = {}, opts: Gu
     await guard(current);
     const r = await doFetch(current, { ...init, redirect: 'manual' });
     if (opts.onHop) { try { opts.onHop(r, current); } catch { /* a note-taker never stops the fetch */ } }
-    const loc = r.headers.get('location');
+    // a server that sends its Location line twice is read as one, "address, address": the first is where a browser goes
+    const loc = (r.headers.get('location') || '').split(/,\s+(?=https?:\/\/|\/)/i)[0];
     if (opts.follow === false || !(r.status >= 300 && r.status < 400 && loc)) return r;
     try { await r.body?.cancel(); } catch { /* the next hop goes ahead either way */ }
     current = new URL(loc, current).href;

@@ -66,11 +66,11 @@
   details.more>summary:hover{color:var(--accent)}
   details.more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--dds-r-sm,6px)}
   @media (prefers-reduced-motion:reduce){details.more>summary::before{transition:none}}
-  .ask{margin-top:var(--dds-s7,32px);padding-top:var(--dds-s6,24px);border-top:1px solid var(--line)}
+  .ask:where(div){margin-top:var(--dds-s7,32px);padding-top:var(--dds-s6,24px);border-top:1px solid var(--line)}
   .ask h3{font-family:var(--sans);font-weight:600;font-size:19px;margin:0 0 var(--dds-s1,4px)}
   .ask p{margin:0 0 var(--dds-s4,16px);color:var(--soft);font-size:14px}
   .askbox{display:flex;gap:10px}
-  .askbox input{flex:1;font-family:inherit;font-size:15px;padding:var(--dds-s3,12px) var(--dds-s4,16px);border-radius:var(--dds-r-lg,10px);border:1px solid var(--line);background:var(--card);color:var(--ink)}
+  .askbox input{flex:1;min-width:0;font-family:inherit;font-size:15px;padding:var(--dds-s3,12px) var(--dds-s4,16px);border-radius:var(--dds-r-lg,10px);border:1px solid var(--line);background:var(--card);color:var(--ink)}
   .askbox input:focus{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
   .muted{color:var(--soft);font-size:14px}
   .center{text-align:center;padding:56px var(--dds-s5,20px)}
@@ -1281,11 +1281,11 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r)=>documen
       ctxRead,   // PERF: reuse the shell's /portal/context (window.ddsContext) — fall back to our own read
       apiGet('/portal/feed').catch(()=>{feedFailed=true;return null;}),
       rBridged,
-      apiGet('/analytics/dashboard').catch(()=>null),        // "This month" — hidden if the route 404s (deploy-order tolerance)
+      apiGet('/analytics/dashboard?tzo='+new Date().getTimezoneOffset()).catch(()=>null),        // "This month", on this device's clock (sales item 345) — hidden if the route 404s (deploy-order tolerance)
       apiGet('/bookings/appointments').catch((e)=>e===404||e===403?'dormant':null),   // "Today's schedule" — 404/403 = bookings dormant (no card); else an honest couldn't-check line
       apiGet('/sales/deals?limit=100').catch(()=>null),      // "Key deals" (C6) — hidden entirely on empty/403/failure, never an empty card. ?limit=100 (the route's MAX_PAGE): the default page is only the 25 most-recently-UPDATED deals, which could hide a big open deal from the top-5 window
-      apiGet('/sales/summary').catch(()=>null),              // the stat strip — its three money tiles drop on a failed/403 read, never fake zeros
-      apiGet('/sales/receivables').catch(()=>null),          // the money band — hidden on a failed read (a 5xx must never paint "nothing is due")
+      apiGet('/sales/summary?'+dayQ()).catch(()=>null),      // builder item 735: overdue on this device's day; the stat strip — its three money tiles drop on a failed/403 read, never fake zeros
+      apiGet('/sales/receivables?'+dayQ()).catch(()=>null),  // the money band — hidden on a failed read (a 5xx must never paint "nothing is due")
       rCustomers,
       rExample,
       rRec,

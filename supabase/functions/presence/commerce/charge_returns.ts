@@ -304,10 +304,11 @@ export function disputeClosedCopy(p: { what: string; who: string; amount: number
 async function emailRefund(m: Match, p: People, refund: { amount: number; full: boolean }, bank: boolean, paidCents: number): Promise<'sent' | 'queued' | false> {
   if (!p.email) return false;
   try {
-    const [{ sendEmail }, { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts }, { firstNameOf }] = await Promise.all([
-      import('./account.ts'), import('../lib/email_brand.ts'), import('../routes/sales.ts'),
+    const [{ sendEmail }, { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts }, { firstNameOf }, { clientWorkName }] = await Promise.all([
+      import('./account.ts'), import('../lib/email_brand.ts'), import('../routes/sales.ts'), import('../lib/client_words.ts'),
     ]);
     const brand = await loadEmailBrand(m.siteId);
+    const work = m.applies === 'retainer' ? await clientWorkName(m.siteId, m.dealId) : '';   // sales item 446: as their receipt says it, never the deal's title
     const studio = brand.name && brand.name !== EMAIL_BRAND_DEFAULT.name ? esc(brand.name) : 'We';
     const has = studio === 'We' ? 'have' : 'has';
     const first = firstNameOf(p.first);
@@ -320,7 +321,7 @@ async function emailRefund(m: Match, p: People, refund: { amount: number; full: 
       : `refunded <strong>${money}</strong> of your payment for ${what}.`;
     const where = bank ? 'It goes back to the bank account you paid from, usually within a few business days.' : 'It goes back to the card or account you paid with. Most banks show it within 5 to 10 business days.';
     const facts = emailFacts([
-      [m.applies === 'retainer' ? 'Retainer' : m.inv?.purpose === 'deposit' ? 'Deposit' : 'Invoice', m.applies === 'retainer' ? (p.dealTitle || 'Retainer') : `${String(m.inv?.title || 'Invoice')}${no ? ' ' + no : ''}`],
+      [m.applies === 'retainer' ? 'Retainer' : m.inv?.purpose === 'deposit' ? 'Deposit' : 'Invoice', m.applies === 'retainer' ? (work || 'Retainer') : `${String(m.inv?.title || 'Invoice')}${no ? ' ' + no : ''}`],
       ['You paid', usd(paidCents)],
       ['Refunded', money],
     ], { big: true });

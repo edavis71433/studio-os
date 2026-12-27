@@ -180,7 +180,7 @@ html.dds-side .dds-nav .sec.has-site-menu > .it .car{display:none}
 .content.design-wide{max-width:none}
 .view{display:none}
 .view.on{display:block;animation:viewin var(--dur) var(--ease)}
-@keyframes viewin{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes viewin{from{opacity:0}to{opacity:1}}   /* a fade alone: while a view moves it holds the panels parked past the edge, and the page is too wide */
 button:disabled{opacity:.55;cursor:default}
 
 /* ── the overview board (view-today): stat strip · pages · waiting to publish ·

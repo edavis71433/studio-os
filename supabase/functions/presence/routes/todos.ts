@@ -13,6 +13,7 @@ import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { tableMissing } from '../lib/table_missing.ts';   // builder item 868
 import { loadMyTasks, clearDealReminders } from './sales.ts';
 import { customerOfThisStudio } from './crm.ts';
 import { isDealActivityKind, activityNeedsBody, cleanActivityBody, normalizeOccurredAt, type DealActivityKind } from '../crm/deal_activity.ts';
@@ -161,7 +162,7 @@ export async function handlePeopleActivity(req: Request, site: SiteRow, principa
     actor: principal.email || principal.userId || 'system', actor_kind: principal.kind,
   }) });
   if (!ins.ok || !rows(ins)[0]) {
-    const missing = ins.status === 404 || /presence_person_events|relation .* does not exist|PGRST205/i.test(String(ins.text || JSON.stringify(ins.json || '')));
+    const missing = tableMissing(ins);
     return json({ error: missing ? 'needs_update' : 'write_failed', message: missing ? NEEDS_UPDATE : 'That didn’t save — please try again.' }, missing ? 409 : 502, cors);
   }
   // "Follow up on [day]" in the same step: a to-do for the same person, due that day

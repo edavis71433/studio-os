@@ -87,13 +87,14 @@ async function importWholeFile(site: SiteRow, principal: Principal, b: any, cors
   if (!asked.length) return json({ error: 'validation', message: 'That file has no one to import.' }, 422, cors);
   if (asked.length > IMPORT_MAX_ROWS) return json({ error: 'too_many_rows', message: `An import takes ${IMPORT_MAX_ROWS} people at a time. Put the rest in a second file.` }, 413, cors);
   const onExisting: 'skip' | 'update' = b.on_existing === 'update' ? 'update' : 'skip';
+  // their own fields, when the file fills any: read first, so a list that can't be read stops it before anything is written
+  const defs = asked.some((x: any) => x && typeof x.custom === 'object' && x.custom) ? await loadContactFieldDefs(site.id) : [];
   // the import itself, for Undo; before APPLY-0168 the people still go in, without an Undo
   const ir = await svc('presence_contact_imports', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, file_name: String(b.file_name ?? '').replace(/[\u0000-\u001F]/g, '').trim().slice(0, 160), started_by: who(principal), on_existing: onExisting }) });
   if (!ir.ok && !tableMissing(ir)) return json({ error: 'write_failed', message: 'The import couldn’t start — please try again.' }, 502, cors);
   const importId: string | null = ir.ok && rows(ir)[0] ? String(rows(ir)[0].id) : null;
   const counts = { added: 0, updated: 0, existed: 0, failed: 0, notes_cut: 0 };   // notes_cut: people whose note from the file isn't all there
   const notes: Array<{ contact_id: string; action: 'added' | 'updated'; changes: Record<string, unknown> }> = [];
-  const defs = asked.some((x: any) => x && typeof x.custom === 'object' && x.custom) ? await loadContactFieldDefs(site.id) : [];
   const people = asked.map((x) => contactIn(x, defs));
   const longNote = new Set(people.filter((c, i) => c && String((asked[i] as any)?.notes ?? '').trim().length > MERGE_NOTES_MAX));   // cut as it was read
   counts.failed += people.filter((c) => !c).length;   // neither a name nor an email: nothing to keep

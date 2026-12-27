@@ -8,20 +8,31 @@
 // kept saying "Your website is live" at the old address. The rule below is the one both the
 // Sites card and the portal show, and the two writes keep the record in step with the card.
 import { svc } from './db.ts';
+import { sameSiteName } from './old_addresses.ts';
 
 type Reply = { ok?: boolean; json?: unknown } | null | undefined;
 export type RecordedAddress = { domain?: string | null; url?: string | null };
 
+/** Our own free address (lib/site.ts hostedName), left on a card from when the website was here. */
+const OURS = /^presence-[0-9a-f]{12}\.netlify\.app$/;
+/** The free addresses website builders and hosts give out. */
+const FREE = Object.entries({ 'wixsite.com': 'Wix', 'wixstudio.com': 'Wix', 'squarespace.com': 'Squarespace', 'godaddysites.com': 'GoDaddy', 'weebly.com': 'Weebly', 'square.site': 'Square', 'wordpress.com': 'WordPress.com',
+  'myshopify.com': 'Shopify', 'webflow.io': 'Webflow', 'framer.website': 'Framer', 'jimdosite.com': 'Jimdo', 'sites.google.com': 'Google', 'netlify.app': 'Netlify', 'vercel.app': 'Vercel', 'github.io': 'GitHub', 'pages.dev': 'Cloudflare',
+  'canva.site': 'Canva', 'carrd.co': 'Carrd', 'blogspot.com': 'Blogger', 'web.app': 'Google', 'firebaseapp.com': 'Google' });
+/** Whose free address a website is at ("harborbakery.wixsite.com": Wix), '' when the domain is its owner's. The website is
+ *  watched as any other, but its domain isn't theirs: there is no date to give, nothing to renew and nobody to remind. Pure. */
+export const freeAddressFrom = (host: unknown): string => FREE.find(([d]) => `.${String(host || '').toLowerCase()}`.endsWith(`.${d}`))?.[1] || '';
+
 /** The website's https origin: the address the studio recorded for it first, else its own
- *  domain on file; never the host's own name (a .netlify.app left from before, which mostly
- *  answered "Not Found"), never junk. '' when there is none. Pure. */
+ *  domain on file; never our own free address (one left from before, which mostly answered
+ *  "Not Found"), never junk. '' when there is none. Pure. */
 export function elsewhereUrlOf(recorded: unknown, customDomain: unknown): string {
   for (const v of [recorded, customDomain]) {
     const raw = String(v ?? '').trim();
     if (!raw) continue;
     let host = '';
     try { const u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`); host = u.hostname.toLowerCase(); } catch { continue; }
-    if (host.includes('.') && !/\.netlify\.app$/.test(host)) return `https://${host}`;
+    if (host.includes('.') && !OURS.test(host)) return `https://${host}`;
   }
   return '';
 }
@@ -32,10 +43,19 @@ export function recordedHost(r: RecordedAddress | null | undefined): string {
   return url ? url.slice('https://'.length) : '';
 }
 
+/** Builder items 943 and 945: where a website on its own host is, the one rule: the address on record for it (typed on the
+ *  customer's page), else the one on its Sites card. The same website on both, "www." aside, is as the card spells it:
+ *  the name its reminders went out under. '' when nobody gave one, or when we host it. Pure. */
+export function elsewhereHost(site: { edition?: string | null; custom_domain?: string | null }, kept: RecordedAddress | null | undefined): string {
+  if (site.edition !== 'monitor') return '';
+  const card = recordedHost({ domain: site.custom_domain }), record = recordedHost(kept);
+  return record && !sameSiteName(record, card) ? record : card;
+}
+
 /** The watched-site record of one site: the row, null when there is none, or 'failed' when it
  *  couldn't be read (never taken as "none"). */
 export async function readRecordedAddress(siteId: string): Promise<RecordedAddress | null | 'failed'> {
-  const r: Reply = await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=site_id,domain,url,status&limit=1`).catch(() => null);
+  const r: Reply = await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=site_id,domain,url,status,verified_at&limit=1`).catch(() => null);
   if (!r || !r.ok || !Array.isArray(r.json)) return 'failed';
   return (r.json[0] as RecordedAddress | undefined) || null;
 }
@@ -54,6 +74,29 @@ export async function moveRecordedAddress(siteId: string, host: string): Promise
   const r: Reply = await svc(`presence_monitor_connections?site_id=eq.${siteId}`, {
     method: 'PATCH', headers: { Prefer: 'return=minimal' },
     body: JSON.stringify({ url: `https://${host}/`, domain: host, status: 'pending', verified_at: null, last_check_note: '' }),
+  }).catch(() => null);
+  return !!r && !!r.ok;
+}
+
+/** Builder item 649: what the daily watch keeps about a watched site's address, taken off with it when the
+ *  address changes or goes. domain_registrar is never null, migration 0060, so it goes back to empty. */
+export const OLD_ADDRESS_FACTS = { domain_checked_at: null, domain_lookup_status: null, domain_registered_name: null, domain_registrar: '', domain_expires_at: null,
+  domain_lock: null, domain_dns_host: null, domain_statuses: null, domain_registered_at: null, domain_signed: null, domain_serving: null, domain_checks: null, cert_expires_at: null };
+
+/** The row of a watched website for the lists (Home, Sites, Domains, Health): at the address the rule says and, when that
+ *  is a builder's free one, without what was ever read about the builder's own domain. Pure. */
+export function rowElsewhere<T extends { edition?: string | null; custom_domain?: string | null }>(s: T, kept: RecordedAddress | null | undefined): T {
+  const at = elsewhereHost(s, kept);
+  return { ...s, ...(freeAddressFrom(at) ? OLD_ADDRESS_FACTS : {}), custom_domain: at || null } as T;
+}
+
+/** Builder item 887: put an address on record that was only on the site itself, waiting to be checked, as Add a
+ *  customer's "watch it" does (routes/sales.ts recordExistingWebsite). True when it is there. Nothing is written
+ *  over: a record that turned up meanwhile, with its ownership proof, stays. */
+export async function keepRecordedAddress(siteId: string, host: string): Promise<boolean> {
+  const r: Reply = await svc('presence_monitor_connections?on_conflict=site_id', {
+    method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify({ site_id: siteId, url: `https://${host}/`, domain: host, platform: 'custom', method: 'meta', token: 'dds-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24), status: 'pending', last_check_note: '' }),
   }).catch(() => null);
   return !!r && !!r.ok;
 }

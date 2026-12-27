@@ -265,7 +265,7 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     if (r && r.cut) cutFiles.push('history.csv');
     recordNotes = r ? recordNotes.concat(r.rows) : null;
   }
-  const fieldDefs = await loadContactFieldDefs(id).catch(() => []);
+  const fieldDefs = await loadContactFieldDefs(id).catch(() => null);   // not read: contacts.csv is named so, never sent without those columns
   // the customers behind this studio's service links (one batched read)
   // the ones with a link, and (sales item 199) the ones known only by a won deal whose time or costs were logged
   const clientIds = [...new Set([...(links || []), ...(times || []), ...(costs || [])].map((l: any) => s(l.customer_client_id)).filter((x: string) => UUID_RE.test(x)))];
@@ -298,8 +298,8 @@ export async function handleSalesExport(site: SiteRow, principal: Principal, cor
     { name: 'customers.csv', header: ['Customer', 'Email', 'Working together', 'Since'],
       rows: links && clients ? (links as any[]).filter((l) => clientById.has(s(l.customer_client_id))).map((l) => { const c = clientById.get(s(l.customer_client_id)); return [c.name, c.email || c.contact_email, l.status, day(l.created_at)]; }) : null },
     // item 212: every field a contact keeps, your own fields last (one column each, by their label)
-    { name: 'contacts.csv', header: [...CONTACT_HEADER, ...fieldDefs.map((f) => f.label)],
-      rows: contacts && contacts.map((c) => [...contactRow(c, day), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },
+    { name: 'contacts.csv', header: [...CONTACT_HEADER, ...(fieldDefs || []).map((f) => f.label)],
+      rows: contacts && fieldDefs && contacts.map((c) => [...contactRow(c, day), ...fieldDefs.map((f) => s(c.custom && typeof c.custom === 'object' ? (c.custom as any)[f.key] : ''))]) },
     { name: 'deals.csv', header: ['Deal', 'Stage', 'Value', 'Expected close', 'Where it came from', 'How they found you', 'Contact email', 'Not a fit because', 'Opened', 'Won on', 'Rounds of changes included'],
       rows: deals && deals.map((d) => [d.title, stage(d.stage), dollars(d.expected_value_cents), d.expected_close, d.source, d.found_via, contactEmail(d.contact_id), d.lost_reason, day(d.created_at), wonOn(d), d.revision_rounds ?? '']) },
     { name: 'proposals.csv', header: ['Deal', 'Proposal', 'Version', 'Status', 'Total', 'Sent', 'Decided', 'Accepted by', 'Reminded'],
