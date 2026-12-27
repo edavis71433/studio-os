@@ -142,6 +142,11 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   eq('the file’s name is taken', TAKEN.filter(([here, file]) => !takes(here, file)).filter(([, file]) => file !== 'Caf\ufffd Luna'), []);
   const STAYS = [['José Núñez', 'Jos\ufffd N\ufffd\ufffdez'], ['José Núñez', 'Jos? N??ez'], ['Ana Ruiz', 'Caf\ufffd'], ['Ana Ruiz', 'Nguy?n Th? H?nh'], ['Ana Ruiz', '??? ?????????'], ['Ana Ruiz', 'JosÃ© NÃºÃ±ez'], ['Ana Ruiz', 'JosŽ Nœ–ez'], ['Ana Ruiz', 'TomÕs Diner'], ['José', 'Jos\ufffd\ufffd'], ['José', 'Jose\ufffd'], ['Pizzeria Libertà', 'Pizzeria LibertÃ'], ['Ángel', 'Ãngel'], ['María', 'MarÃa'], ['Łukasz Wójcik', '?ukasz W—jcik'], ['Smith-Jönes', 'Smith-J?nes']];
   eq('a right name stays when the file’s has a broken letter, that person’s or another’s, and the import says so', STAYS.filter(([here, file]) => 'name' in run(here, file).patch || !told(here, file)), []);
+  // a list opened and saved in the wrong letters twice ("JosÃƒÂ©"), or in one word of a name only
+  const TWICE = { 'Windows’, twice': (s) => as('windows-1252')(as('windows-1252')(s)), 'a Mac’s, then Windows’': (s) => as('windows-1252')(as('macintosh')(s)), 'Windows’, then a Mac’s': (s) => as('macintosh')(as('windows-1252')(s)), 'a Mac’s, twice': (s) => as('macintosh')(as('macintosh')(s)) };
+  const PEOPLE = ['José Núñez', 'María García', 'Ángel Ruiz', 'Zoë Noël', 'O’Brien José', 'JOSÉ NÚÑEZ', 'Peña’s Diner', 'Łukasz Wójcik'];
+  for (const [how, f] of Object.entries(TWICE)) eq(`a name broken twice (${how}) never takes the place of a right one, its own or another’s, and gives way to it`, PEOPLE.filter((n) => 'name' in run(n, f(n)).patch || !told(n, f(n)) || 'name' in run('Ana Bell', f(n)).patch || !takes(f(n), n)), []);
+  eq('…nor one with a broken word beside a right one', ['JosÃ© Núñez', 'José NÃºÃ±ez', 'JosŽ Núñez'].filter((b) => 'name' in run('José Núñez', b).patch || !told('José Núñez', b)), []);
   let pairs = 0; const refused = []; for (const x of FORMS) for (const y of FORMS) { if (x.normalize('NFC') === y.normalize('NFC')) continue; pairs++; if (!takes(x, y) || run(x, y).unread.length) refused.push(x + ' < ' + y); }
   eq(`no right name is ever refused for another right one (${pairs} pairs)`, refused, []);
 }
@@ -155,6 +160,9 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   eq('a tag with its letters right joins a broken one, and a new tag joins the rest', L.importChanges({ tags: ['ni–os', 'café'] }, { tags: ['niños', 'caf\ufffd', 'maría'] }).patch.tags, ['ni–os', 'café', 'niños', 'maría']);
   eq('a link with a “?” in it is a value like any other', L.importChanges({ found_via: 'site.example/a?b=1', custom: { link: 'https://a.example/?x=1' } }, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } }).patch, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } });
   const t0 = performance.now(), many = { tags: Array.from({ length: 12 }, (_, i) => `niños del año ${i}`), notes: 'Habló con María sobre el menú. '.repeat(60) }; for (let i = 0; i < 500; i++) L.importChanges(many, { tags: many.tags.map((t) => t.replace('ñ', 'ã')), notes: many.notes.replace('ó', '?') });
+  // a note in Chinese or Thai is one word of hundreds of letters, and a list can bring it back as so many "?"
+  for (const [what, text] of [['Chinese', '客户打电话询问新网站的报价并希望在月底之前收到回复'], ['Thai', 'ลูกค้าโทรมาถามเรื่องเว็บไซต์ใหม่และขอใบเสนอราคา']]) { const note = text.repeat(80).slice(0, 2000), words = 'Habló con María sobre el menú. '.repeat(70).slice(0, 2000), took = (n, f) => { let best = 1e9; for (let i = 0; i < 3; i++) { const from = performance.now(); L.importChanges({ notes: n }, { notes: f }); best = Math.min(best, performance.now() - from); } return best; };
+    const long = took(note, '?'.repeat(2000)), plain = took(words, words.replace(/ó/g, '?')); ok(`a note of 2,000 letters in ${what} takes about as long as one in Spanish`, long < plain * 60 + 20, `${long.toFixed(1)} ms, and ${plain.toFixed(1)} ms`); }
   const ms = performance.now() - t0; ok('500 people with twelve accented tags and a long note each take no time to speak of', ms < 6000, ms.toFixed(0) + ' ms'); console.log(`        ${ms.toFixed(0)} ms`);
 }
 
@@ -164,6 +172,10 @@ eq('someone with no company gets what the file has, whole or not', L.importChang
   const TABLE = [
     ['moved, to a street with a lost letter', HOME, at(`12 Ca${L_}on Dr`, 'Glendale', 'CA', '91203'), STAY],
     ['moved, to a town with one', HOME, at('88 Foothill Blvd', `La Ca${L_}ada`, 'CA', '91011'), STAY],
+    ['moved, to a street none of whose letters is left, as long as the one here', { ...HOME, street: '7 Elm Ave' }, at('7 ??? ???', 'Yerevan', '', '0010'), STAY],
+    ['…with “�” for each', { ...HOME, street: '7 Elm Ave' }, at(`7 ${L_.repeat(3)} ${L_.repeat(3)}`, 'Glendale', 'CA', '91203'), STAY],
+    ['moved, to a street one lost letter away from the one here', { ...HOME, street: '9 Ana Way' }, at(`9 A${L_}a Way`, 'Glendale', 'CA', '91203'), STAY],
+    ['moved, the street broken twice', HOME, at('12 CaÃƒÂ±on Dr', 'Glendale', 'CA', '91203'), STAY],
     ['moved, both', HOME, at(`12 Ca${L_}on Dr`, `La Ca${L_}ada`, 'CA', '91011'), STAY],
     ['moved, the letter turned into “?”', HOME, at('12 Ca?on Dr', 'Glendale', 'CA', '91203'), STAY],
     ['moved, read as another program’s letters', HOME, at('12 Ca–on Dr', 'Glendale', 'CA', '91203'), STAY],

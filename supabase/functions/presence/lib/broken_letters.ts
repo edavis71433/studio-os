@@ -20,38 +20,42 @@ const nfc = (s: string) => s.normalize('NFC');
 /** As it is compared: signs with no print get dropped on the way, and a space more or less. */
 const plain = (s: string) => nfc(s).replace(/[\x80-\x9f\xad]/g, '').replace(/\s+/g, ' ').trim();
 
-const LOST = /[?\ufffd]/;
+const LOST = /[?\ufffd]/, NONE_LEFT = /(?<![\p{L}?\ufffd])[?\ufffd]+(?![\p{L}?\ufffd])/u;
 /** `now` is `was` with letters lost: "�", one for a letter or for each of its bytes, or the "?" Excel writes (after its plain
- *  letter, for an accent that is a sign of its own). */
-function lost(was: string, now: string): boolean {
-  if (was === now || !LOST.test(now)) return false;
-  let at = [0];   // how far into `now` the letters of `was` so far may reach
-  for (const c of was) {
-    const next = new Set<number>(), out = (j: number) => LOST.test(now[j] || '');
-    for (const j of at) {
-      if (now.startsWith(c, j)) next.add(j + c.length);
-      for (let n = 0; n < (c < '\x80' ? 1 : 3) && out(j + n); n++) next.add(j + n + 1);
-      if (c > '\x7f' && now[j] === c.normalize('NFD')[0] && out(j + 1)) next.add(j + 2);
+ *  letter, for an accent that is a sign of its own). `sure`: it can be nothing else. A plain letter is never lost, and a word with
+ *  none of its letters left ("7 ??? ???") may be any word. */
+function lost(was: string, now: string, sure = false): boolean {
+  if (was === now || !LOST.test(now) || (sure && NONE_LEFT.test(now))) return false;
+  const out = (j: number) => LOST.test(now[j] || '');
+  return [false, true].some((bytes) => {   // one sign for a letter or one for each byte, the same through the whole text
+    let at = [0];   // how far into `now` the letters of `was` so far may reach
+    for (const c of was) {
+      const next = new Set<number>(), n = c < '\x80' ? (sure ? 0 : 1) : !bytes ? 1 : c < '\u0800' ? 2 : c.length > 1 ? 4 : 3;
+      for (const j of at) {
+        if (now.startsWith(c, j)) next.add(j + c.length);
+        if (n) { let k = 0; while (k < n && out(j + k)) k++; if (k === n) next.add(j + n); }
+        if (c > '\x7f' && now[j] === c.normalize('NFD')[0] && out(j + 1)) next.add(j + 2);
+      }
+      if (!next.size) return false;
+      at = [...next];
     }
-    if (!next.size) return false;
-    at = [...next];
-  }
-  return at.includes(now.length);
+    return at.includes(now.length);
+  });
 }
-const isOr = (image: string, now: string) => plain(image) === now || lost(plain(image), now);
+const isOr = (image: string, now: string) => plain(image) === now || lost(plain(image), now, true);
 const misread = (was: string, now: string) => ['windows-1252', 'macintosh'].some((as) => isOr(utf8As(was, as), now));
 const swapped = (a: string, b: string) => isOr(swap(a, MAC, WIN), b) || isOr(swap(a, WIN, MAC), b);
 
 // Where a sign stands in words that read well: a capital first in its word, or in a word of capitals; a small letter beside a small
 // one, or alone ("Maison à louer", never "Smith ñ Jones" or "Smith Ð Jones"); an apostrophe at a letter; quotes around words; a dash
 // between spaces, or between two names ("Smith–Jones"); a mark or a unit where they go. Broken signs mostly don't: "JosŽ", "GARCêA",
-// "Mu–oz", "N˙Òez".
+// "Mu–oz", "N˙Òez". A word is looked at 40 letters far: Chinese and Thai notes are one word of thousands.
 const STANDS = new RegExp([
-  '(?<!\\p{L})\\p{Lu}(?=\\p{Ll})', '(?<!\\p{Ll}\\p{L}*)(?!(?<!\\S)Ð(?!\\S))\\p{Lu}(?!\\p{L}*\\p{Ll})',
+  '(?<!\\p{L})\\p{Lu}(?=\\p{Ll})', '(?<!\\p{Ll}\\p{L}{0,40})(?!(?<!\\S)Ð(?!\\S))\\p{Lu}(?!\\p{L}{0,40}\\p{Ll})',
   '(?![ƒﬁﬂ])(?:\\p{Ll}(?=\\p{Ll})|(?<=\\p{Ll})\\p{Ll}|(?<=(?<!\\p{L})\\p{Lu})\\p{Ll}(?!\\p{L}))', '(?<!\\S)(?![ñíìîëïƒﬁﬂ])\\p{Ll}(?!\\S)',
   '(?![ªºˆˇ])[\\p{Lo}\\p{Lt}\\p{Lm}]', '(?<=\\d|(?<!\\p{L})\\p{Lu})[ªº]',
   '(?<=[\\p{L}\\d.])’', '(?<!\\S)’(?=[\\p{L}\\d])', '(?<=\\p{L})‘(?=\\p{L})', '(?<![^\\s(])[“‘](?=[\\p{L}\\d])', '(?<=[\\p{L}\\d.!?,])”(?!\\p{L})',
-  '(?<!\\S)[–—]', '[–—](?!\\S)', '(?<=[\\p{L}\\d])[–—](?=[\\p{Lu}\\p{Lo}\\d])', '(?<=(?<!\\p{L})\\p{Ll}+)[–—](?=\\p{Ll})', '(?<!\\S)[•·×†](?!\\S)', '(?<=l)·(?=l)|(?<=L)·(?=L)',
+  '(?<!\\S)[–—]', '[–—](?!\\S)', '(?<=[\\p{L}\\d])[–—](?=[\\p{Lu}\\p{Lo}\\d])', '(?<=(?<!\\p{L})\\p{Ll}{1,40})[–—](?=\\p{Ll})', '(?<!\\S)[•·×†](?!\\S)', '(?<=l)·(?=l)|(?<=L)·(?=L)',
   '(?<![\\p{L}\\d])[¡¿](?=\\p{Lu})', '(?<![^\\s(])«(?=\\s?[\\p{L}\\d])', '(?<=[\\p{L}\\d.!?]\\s?)»(?!\\p{L})',
   '[…™®©](?!\\p{L})', '(?<!\\p{L})[½¼¾]', '(?<=\\d\\s?)[°€£¥¢]', '[€£¥§](?=\\s?\\d)', '(?<=[\\p{L}\\d])[¹²³](?!\\p{L})',
 ].join('|'), 'gu');
@@ -62,19 +66,23 @@ const stands = (s: string) => ![...s.replace(STANDS, '')].some((c) => OLDER.has(
 export function readsWell(value: string, words = true): boolean {
   const s = nfc(value);
   if (s.includes('\ufffd') || (words && /\?(?=\p{L})|(?<![\p{L}?])\?\?/u.test(s))) return false;
-  if (!/[^\x00-\x7f]/.test(s) || stands(s)) return true;
-  return ![swap(s, MAC, WIN), swap(s, WIN, MAC), utf8From(s, WIN), utf8From(s, MAC)].some((r) => r && r !== s && !r.includes('?') && stands(r));
+  if (!/[^\x00-\x7f]/.test(s)) return true;
+  // word by word: one of them can be broken beside a right one. A word that is UTF-8 read as older letters is that by no chance,
+  // whatever comes of it: read so twice ("JosÃƒÂ©"), it is still broken after one step back
+  const each = s.split(/[ \n]+/).filter((w) => /[^\x00-\x7f]/.test(w) && !stands(w));
+  if (each.some((w) => [WIN, MAC].some((set) => { const r = utf8From(w, set); return !!r && r !== w; }))) return false;
+  return stands(plain(s)) || !each.map(plain).some((w) => [swap(w, MAC, WIN), swap(w, WIN, MAC)].some((r) => r !== w && !r.includes('?') && stands(r)));
 }
 
-/** What to do with the file's value beside the one here: 'same' (one text), 'file' or 'here'. `twin`: the two are one text, one of
- *  them with broken signs. Only an answer of 'here' is worth telling somebody. Pure. */
+/** What to do with the file's value beside the one here: 'same' (one text), 'file' or 'here'. `twin`: the two are surely one text,
+ *  one of them with broken signs. Only an answer of 'here' is worth telling somebody. Pure. */
 export function whichReads(here: string, file: string, words = true): { keep: 'same' | 'file' | 'here'; twin: boolean } {
   if (nfc(here) === nfc(file)) return { keep: 'same', twin: true };
   const h = plain(here), f = plain(file);
   if (!/[^\x00-\x7f]|\?/.test(h + f)) return { keep: 'file', twin: false };
-  if (lost(h, f) || misread(h, f)) return { keep: 'here', twin: true };
+  if (lost(h, f) || misread(h, f)) return { keep: 'here', twin: lost(h, f, true) || misread(h, f) };
   if (lost(f, h) || misread(f, h)) return { keep: 'file', twin: true };
-  const twin = swapped(h, f), a = readsWell(h, words), b = readsWell(f, words);
+  const twin = swapped(h, f), a = readsWell(here, words), b = readsWell(file, words);
   return { keep: a !== b ? (b ? 'file' : 'here') : twin ? 'here' : 'file', twin };
 }
 
