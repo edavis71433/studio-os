@@ -29,19 +29,28 @@ export function cleanEmail(v: unknown): string {
 // linked across them either.
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+// A US number, whatever stands between its parts (818 • 555-0142, 818 / 555-0142, (818): 555-0142): its last seven digits
+// alone are other people's too, and an erase can't be undone. An extension is no area code (x212, 555-0199), and neither is
+// the end of a longer number (+61 412 345 678, 555-0199).
+const US_NUMBER = /(?<![\d+]|(?<![a-z])(?:ext(?:n|ension)?|x)\.?\s?)\(?([2-9]\d\d)\)?[\s\u00b7\u2022:\/,;|#.\u2010-\u2015-]*([2-9]\d\d)[\s\u00b7\u2022:\/.\u2010-\u2015-]*(\d{4})(?!\d)/gi;
 /** The numbers in a phone box, as a person is matched by them: each by its last ten digits, so a leading 1 or +1 drops.
  *  Builder item 1026: every digit typed was counted, an extension's too, so "Nothing is kept" was said of a record with
  *  (818) 555-0142 ext. 5. Now it is what a Call link would dial (lib/phone_bar.ts: an extension, "(cell)" and other words
  *  left out), and every number when the box holds two. A row of digits alone is read whole as well: a country code may
  *  stand there without its "+". A label ends at its colon ("Cell 1:"), and a dot parts two numbers as a comma does. A box
- *  where no part holds a number is read as it was before 1026: the last ten of every digit typed. Pure. */
+ *  where no part holds a number is read for a US number in it (#2 818-555-0142 ext 55), and else as it was before 1026:
+ *  the last ten of every digit typed. Pure. */
 export const phoneTails = (p: unknown): string[] => {
-  const box = String(p ?? '').slice(0, 200), typed = box.replace(/\D/g, '');
-  const each = ownDots(box).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:\u00b7\u2022\n]/i).flatMap((one) => {
+  const box = String(p ?? '').slice(0, 200), typed = box.replace(/\D/g, ''), us: string[] = [];
+  const whole = box.replace(US_NUMBER, (m, a, b, c, at) => {
+    if (/[\u00b7\u2022:\/,;|#\n]/.test(m) && /\d\d[\s.\u00b7\u2022-]$/.test(box.slice(0, at))) return m;
+    us.push(a + b + c); return `${a}-${b}-${c}`;
+  });
+  const each = ownDots(whole).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:\u00b7\u2022\n]/i).flatMap((one) => {
     const dial = dialNumber(one).replace(/\D/g, ''), all = /[a-z]/i.test(one) ? '' : one.replace(/\D/g, '');
     return (all.length > 11 && all.length < 16 ? [all, dial] : [dial, all]).filter((d) => d.length >= 7).map((d) => d.slice(-10));
   });
-  return [...new Set(each.length || typed.length < 7 ? each : [typed.slice(-10)])];
+  return [...new Set(each.length ? each : us.length || typed.length < 7 ? us : [typed.slice(-10)])];
 };
 /** The first of them; '' for none. Pure. */
 export const phoneTail = (p: unknown): string => phoneTails(p)[0] || '';

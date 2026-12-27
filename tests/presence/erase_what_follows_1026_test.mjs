@@ -173,6 +173,30 @@ const twice = (over = {}) => world({
   eq('C10: and by one from abroad with dots between its parts', (await look({ phone: '+61 412 345 678' })).name, 'Ann Bell');
   db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '#2 818-555-0142 (cell)')] }));
   eq('C11: and in a box where no part reads as a number', (await look({ phone: '818-555-0142' })).name, 'Ann Bell');
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '#2 818-555-0142 ext 55')] }));
+  eq('C11b: with an extension behind it too', [(await look({ phone: '818-555-0142' })).name, (await look({ phone: '855-501-4255' })).nothing], ['Ann Bell', true]);
+  // an area code with a dot after it: the seven digits behind it alone are other people's too
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '818 \u2022 555-0142')], presence_form_submissions: [message(M(1), 'Bob Bell', '747 \u2022 555-0142'), message(M(2), 'Dee Bell', '555-0142')] }));
+  eq('C12: an area code with a dot after it is part of the number', (await look({ phone: '818-555-0142' })).name, 'Ann Bell');
+  db.reset(world({ presence_contacts: [contact(BOB, 'Bob Bell', '747 \u2022 555-0142')], presence_form_submissions: [message(M(1), '', '555-0142')] }));
+  eq('C13: and somebody with another area code, or none, is never found by it', (await look({ phone: '818 \u2022 555-0142' })).nothing, true);
+  // the same whatever mark stands there: a slash, a colon, a comma, a bar, a line of its own
+  const reach = [];
+  for (const mark of [' / ', '/ ', ': ', ', ', '; ', ' | ', '\n']) {
+    db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', `818${mark}555-0142`)], presence_form_submissions: [message(M(1), 'Bob Bell', `747${mark}555-0142`), message(M(2), 'Dee Bell', '555-0142')] }));
+    reach.push([JSON.stringify(mark), (await look({ phone: '818-555-0142' })).name]);
+    db.reset(world({ presence_contacts: [contact(BOB, 'Bob Bell', `747${mark}555-0142`)], presence_form_submissions: [message(M(1), '', '555-0142')] }));
+    reach.push([JSON.stringify(mark), (await look({ phone: `818${mark}555-0142` })).nothing]);
+  }
+  eq('C14: the same with any other mark after the area code', reach.filter(([, x]) => x !== 'Ann Bell' && x !== true).map((x) => x.join(' ')), []);
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '818-555-0142 x212, 555-0199')] }));
+  eq('C15: but an extension is no area code for the number after it', (await look({ phone: '555-0199' })).name, 'Ann Bell');
+  const abroad = [];
+  for (const [box, number] of [['Suite 500 \u2022 020 7946 0958 (cell)', '020 7946 0958'], ['+61 412 345 678, 555-0199', '+61 412 345 678'], ['+61 412 345 678, 555-0199', '555-0199'], ['818 / 555 / 0142 (cell)', '818-555-0142']]) {
+    db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', box)] }));
+    if ((await look({ phone: number })).name !== 'Ann Bell') abroad.push(`${number} in ${box}`);
+  }
+  eq('C16: and the end of a number from abroad is none either', abroad, []);
 }
 
 // ═══ D. on somebody else's record, with an address of hers ═══
