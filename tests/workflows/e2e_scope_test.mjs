@@ -144,7 +144,8 @@ for (const event of Object.keys(madeOf)) {
   ok(`${event}: the longest parts come first, so they start first when machines are busy`, madeOf[event][0]?.project === 'mobile' && madeOf[event].at(-1)?.project === 'tablet');
 }
 ok('the tablet is one part on a pull request and on main, where it runs its touch and layout tests alone (item 767)', partsOf('tablet', 'pull_request').length === 1 && partsOf('tablet', 'push').length === 1);
-ok('…and three in the nightly run and a run by hand, where it runs in full', partsOf('tablet', 'schedule').length === 3 && partsOf('tablet', 'workflow_dispatch').length === 3);
+// Builder item 1052: with three, a part took 21 to 40 minutes, and on Dec 23 and 25 2026 the 40-minute cap cut the night off.
+ok('…and six in the nightly run and a run by hand, where it runs in full (item 1052)', partsOf('tablet', 'schedule').length === 6 && partsOf('tablet', 'workflow_dispatch').length === 6);
 // Builder item 843: Chrome at an Android phone's size, for what a visitor opens: published pages, booking and forms.
 const visitorSpecs = [...(CONFIG.match(/const VISITOR_SPECS = \[([^\]]*)\]/)?.[1] || '').matchAll(/'([\w-]+)'/g)].map((m) => m[1]);
 const notThere = visitorSpecs.filter((n) => { try { return !Deno.statSync(new URL(`../e2e/${n}.spec.ts`, import.meta.url)).isFile; } catch { return true; } });
@@ -174,7 +175,7 @@ ok('the devices run in Playwright\'s own image, at the version package-lock.json
 ok('Playwright\'s two packages are on the same version', lock.packages?.['node_modules/playwright-core']?.version === pw);
 // A device stopped by its cap leaves no `browser` pass, and deploy.yml waits its time out for nothing.
 const cap = Number(JOBS.devices?.match(/^ {4}timeout-minutes: (\d+)$/m)?.[1]);
-ok('a part may take 40 minutes (a part takes 10 to 15; before item 419 a whole device took up to 69)', cap === 40, String(cap));
+ok('a part may take 40 minutes (a part takes 10 to 25; before item 419 a whole device took up to 69)', cap === 40, String(cap));
 const gateWait = Number(Deno.readTextFileSync(new URL('.github/workflows/deploy.yml', ROOT)).match(/\$\{WAIT_MINUTES:-(\d+)\}/)?.[1]);
 ok('a device\'s cap stays under the time deploy.yml waits for the check', cap > 0 && gateWait > cap, `${cap} < ${gateWait}`);
 
@@ -198,7 +199,7 @@ for (const event of ['pull_request', 'push']) {   // item 419: main's release wa
   ok(`on ${event === 'push' ? 'main' : 'a pull request'} the tablet runs all its touch and layout tests in its one part`, t.code === 0 && t.ran === 'playwright test --project=tablet --grep @touch|@layout', t.ran);
 }
 ok('no machine is started to run nothing (item 767)', !/"suites":\[\]/.test(JOBS.devices || ''));
-for (const [p, e, part] of [['tablet', 'schedule', '1/3'], ['tablet', 'workflow_dispatch', '2/3'], ['desktop-chromium', 'pull_request', '1/3'], ['desktop-chromium', 'schedule', '3/3'], ['mobile', 'pull_request', '5/5'], ['mobile', 'push', '1/5']]) {
+for (const [p, e, part] of [['tablet', 'schedule', '1/6'], ['tablet', 'schedule', '6/6'], ['tablet', 'workflow_dispatch', '2/6'], ['desktop-chromium', 'pull_request', '1/3'], ['desktop-chromium', 'schedule', '3/3'], ['mobile', 'pull_request', '5/5'], ['mobile', 'push', '1/5']]) {
   const r = await device(p, e, part);
   ok(`${p} on ${e} runs everything in part ${part}`, r.code === 0 && r.ran === `playwright test --project=${p} --shard=${part}`, r.ran);
 }
