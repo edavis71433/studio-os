@@ -508,6 +508,25 @@ let r0;
       ok(`${name} unreadable: pressing ${k} does nothing and says so`, press.status === 502 && /nothing changed\. Try again in a moment\./.test(press.body?.message || '') && !row.steps[k] && outside.mails.length === 0, JSON.stringify(press.body));
     }
   }
+  // the money steps: "nothing to stop" said of a list nobody could read let a monthly invoice go on (sales item 388)
+  const money = ['invoice', 'retainer', 'recurring'];
+  for (const [name, address, chores] of [
+    ['their deals', '/presence_deals?', money],
+    ['their invoices', '/presence_invoices?', ['invoice']],
+    ['their recurring invoices', '/presence_recurring_invoices?', ['recurring']],
+  ]) {
+    const row = await start(), marks = JSON.stringify(row.steps); unreadable = address;
+    const got = await list(), d = got.body?.data;
+    ok(`${name} unreadable: ${chores.join(', ')} can’t be told, and the rest reads as before`, got.status === 200 && money.every((k) => stepOf(got, k).done === !chores.includes(k) && (stepOf(got, k).words === UNREAD) === chores.includes(k)) && chores.every((k) => !stepOf(got, k).buttons.length) && four.every((k) => !stepOf(got, k).done && stepOf(got, k).words !== UNREAD), JSON.stringify((d?.steps || []).map((x) => [x.key, x.done, x.words])));
+    ok(`${name} unreadable: nobody is a past client, on the list or on their row`, d?.status?.key === 'ended' && d?.left === 4 + chores.length && !row.done_at, JSON.stringify([d?.status, d?.left, row.done_at]));
+    const said = await card();
+    ok(`${name} unreadable: their deal doesn’t say everything is done`, !!said && !/Everything on their leaving list is done/.test(said), said);
+    for (const k of chores) {
+      forgetAgencyMembers();
+      const was = outside.stripe.length, press = await route('POST', `/sales/customers/${C1}/ending/${k}`, k === 'invoice' ? { how: 'nothing' } : { today: TODAY });
+      ok(`${name} unreadable: pressing ${k} does nothing and says so`, press.status === 502 && /nothing changed\. Try again in a moment\./.test(press.body?.message || '') && JSON.stringify(row.steps) === marks && outside.stripe.length === was && outside.mails.length === 0, JSON.stringify([press.status, press.body, row.steps]));
+    }
+  }
   // a list that was all done keeps its mark while one read fails
   {
     const row = await start();
