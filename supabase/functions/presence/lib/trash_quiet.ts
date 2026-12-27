@@ -19,14 +19,16 @@ export async function rowsOf(table: string, col: string, of: string[], select: s
   return out;
 }
 
-/** The clients a studio deleted, whose website is on no Sites list any more: the Trash empties itself after 90 days, and
- *  nobody asked for what had waited. Not one added again since. `more` narrows the read. */
-export async function deletedForGood(more = ''): Promise<string[]> {
-  const them = ids((await readAll(`presence_deleted_customers?restored_at=is.null&site_id=not.is.null${more}&select=id,client_id`, { order: 'id.asc' })).rows.map((r) => r.client_id));
-  const sites = await rowsOf('presence_sites', 'client_id', them, 'id,client_id');
-  const listed = new Set((await rowsOf('presence_agency_clients', 'site_id', ids(sites.map((r) => r.id)), 'site_id&status=eq.active', 'site_id')).map((r) => r.site_id));
-  const here = new Set([...(await rowsOf('presence_service_links', 'customer_client_id', them, 'id,customer_client_id&status=eq.active')).map((r) => r.customer_client_id), ...sites.filter((r) => listed.has(r.id)).map((r) => r.client_id)]);
-  return them.filter((c) => !here.has(c));
+/** The clients a studio deleted, whose website is on its Sites list no more, each as "the studio's site|the client": the
+ *  Trash empties itself after 90 days, and nobody asked for what had waited. Not one it added again since. Another studio
+ *  they work with now says nothing about this one, and a list whose studio isn't on record counts for each. `more` narrows the read. */
+export async function deletedForGood(more = ''): Promise<Set<string>> {
+  const gone = (await readAll(`presence_deleted_customers?restored_at=is.null&site_id=not.is.null${more}&select=id,client_id,studio_site_id`, { order: 'id.asc' })).rows, them = ids(gone.map((r) => r.client_id));
+  const whose = new Map((await rowsOf('presence_sites', 'client_id', them, 'id,client_id')).map((r) => [r.id, r.client_id]));
+  const listed = await rowsOf('presence_agency_clients', 'site_id', ids([...whose.keys()]), 'site_id,agency_id&status=eq.active', 'site_id');
+  const home = new Map((await rowsOf('presence_agencies', 'id', ids(listed.map((r) => r.agency_id)), 'id,home_site_id')).map((r) => [r.id, r.home_site_id]));
+  const here = new Set([...(await rowsOf('presence_service_links', 'customer_client_id', them, 'id,customer_client_id,agency_site_id&status=eq.active')).map((r) => `${r.agency_site_id}|${r.customer_client_id}`), ...listed.map((r) => `${home.get(r.agency_id) || ''}|${whose.get(r.site_id)}`)]);
+  return new Set(gone.filter((r) => ![r.studio_site_id, ''].some((s) => here.has(`${s}|${r.client_id}`))).map((r) => `${r.studio_site_id}|${r.client_id}`));
 }
 
 export async function theTrash(): Promise<Trash | null> {
@@ -38,13 +40,15 @@ export async function theTrash(): Promise<Trash | null> {
     // a client with another workspace still in use isn't in the Trash: only that one workspace is
     const inUse = new Set((await rowsOf('presence_sites', 'client_id', theirs, 'id,client_id')).filter((r) => !sites.has(String(r.id))).map((r) => String(r.client_id)));
     out.clients = new Set(theirs.filter((c) => !inUse.has(c)));
-    const gone = [...new Set([...out.clients, ...await deletedForGood()])];   // their own website, if they kept it, is theirs: only the studio's work with them is quiet
+    // their own website, if they kept it, is theirs: only the work of the studio that deleted them is quiet
+    const deleted = await deletedForGood(), gone = ids([...out.clients, ...[...deleted].map((x) => x.split('|')[1])]);
+    const quiet = (studio: unknown, client: unknown) => out.clients.has(String(client)) || deleted.has(`${studio}|${client}`);
     // their deals: the ones made into them, and those not made into anyone yet, which only their person ties to them. One
     // made into another customer is that customer's, whoever its person is with (as lib/customer_invoices.ts has it)
-    const people = ids((await rowsOf('presence_contacts', 'client_id', gone, 'id')).map((r) => r.id));
+    const people = ids((await rowsOf('presence_contacts', 'client_id', gone, 'id,site_id,client_id')).filter((r) => quiet(r.site_id, r.client_id)).map((r) => r.id));
     const open = (await rowsOf('presence_deals', 'contact_id', people, 'id,converted_client_id')).filter((d) => !d.converted_client_id);
-    out.deals = new Set(ids([...await rowsOf('presence_deals', 'converted_client_id', gone, 'id'), ...open].map((r) => r.id)));
-    out.projects = new Set(ids((await rowsOf('presence_service_links', 'customer_client_id', gone, 'id,project_id')).map((r) => r.project_id)));
+    out.deals = new Set(ids([...(await rowsOf('presence_deals', 'converted_client_id', gone, 'id,site_id,converted_client_id')).filter((d) => quiet(d.site_id, d.converted_client_id)), ...open].map((r) => r.id)));
+    out.projects = new Set(ids((await rowsOf('presence_service_links', 'customer_client_id', gone, 'id,project_id,agency_site_id,customer_client_id')).filter((l) => quiet(l.agency_site_id, l.customer_client_id)).map((r) => r.project_id)));
     return out;
   } catch { return null; }
 }

@@ -174,7 +174,7 @@ export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _princi
     const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null&said_paid_refused=eq.${was}&select=id,said_paid_refused`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ said_paid_refused: Math.min(1000, was + 1), client_says_paid: null }) }).catch(() => null);
     if (up && up.ok && rows(up)[0]) refused = Number(rows(up)[0].said_paid_refused) || was + 1;
   }
-  const its = UUID_RE.test(String(got.row.deal_id || '')) ? svc(`presence_deals?id=eq.${got.row.deal_id}&site_id=eq.${site.id}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0]) : null)).catch(() => null) : Promise.resolve(false);
+  const its = UUID_RE.test(String(got.row.deal_id || '')) ? svc(`presence_deals?id=eq.${got.row.deal_id}&site_id=eq.${site.id}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0], site.id) : null)).catch(() => null) : Promise.resolve(false);
   const [on, away, held] = await Promise.all([remindersOn(site.id), its, heldReminders(site.id, [{ ...got.row, client_says_paid: null }]).then((x) => x[id]), clearSaidPaid(site, id)]);
   const pauses_next = refused === null ? null : refused < SAID_PAID_REFUSALS;
   const words = ['Noted: not received.', remindWords(on, away, held), on && away === false && held === '' && pauses_next === false ? 'If they say they paid again, the reminders keep going until you find it.' : ''].filter(Boolean).join(' ');

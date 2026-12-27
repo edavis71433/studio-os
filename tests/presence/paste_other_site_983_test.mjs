@@ -50,7 +50,7 @@ const newTab = () => { const kept = new Map(); return { getItem: (k) => (kept.ha
 /** The editor, open on one site in a tab: its sections and what it said, saved and opened. */
 function editor(tab, site, o = {}) {
   const did = { said: [], undo: 0, saves: 0, opened: [], asked: [] };
-  const S = { site: { id: site }, media: o.media || [], faqs: o.faqs || [], posts: o.posts || [], settings: { blocks: o.home || o.work || [], pages: o.pages || [], outside_tools: o.tools, health_practice: o.health } };
+  const S = { site: { id: site }, media: o.media || [], faqs: o.faqs || [], posts: o.posts || [], unread: o.unread || {}, settings: { blocks: o.home || o.work || [], pages: o.pages || [], outside_tools: o.tools, health_practice: o.health } };
   const ctx = {
     S, sessionStorage: tab, VOCAB: { path: '/services/', label: 'Services' }, BLOCK_DEFS: [{ type: 'form', name: 'Form' }], CL_ITEMS: o.library || null,
     toast: (words, bad) => { did.said.push(words); if (bad) did.bad = true; }, toastAction: (words, label, fn) => { did.said.push(words); did.button = label; did.press = fn; }, dcUndo: () => { did.undo++; },
@@ -187,6 +187,7 @@ const id = (n) => `99999999-0000-4000-8000-0000000009${String(n).padStart(2, '0'
   ok('983: one that is here isn’t: a page of its own, or one every site has', !nowhere(goes('/spring-menu/', { pages: [{ slug: 'spring-menu', title: 'Spring menu', blocks: [] }] }), '/spring-menu/') && ['/', '/contact/', '/about/', '/services/', '/privacy/'].every((u) => !/nowhere/.test(goes(u).said)));
   ok('983: a part of a page that isn’t here is said too', nowhere(goes('/spring-menu/#drinks'), '/spring-menu/#drinks') && !/nowhere/.test(goes('/contact/#map').said));
   ok('983: the FAQ and Updates pages count once they are on the live site', nowhere(goes('/faq/'), '/faq/') && !nowhere(goes('/faq/', { faqs: [{ id: 'q1' }] }), '/faq/') && nowhere(goes('/updates/'), '/updates/') && !nowhere(goes('/updates/', { posts: [{ status: 'published' }] }), '/updates/'));
+  ok('1085: questions or updates that couldn’t be read aren’t “none”, so nothing is said of a link to their page', !nowhere(goes('/faq/', { unread: { faqs: true } }), '/faq/') && !nowhere(goes('/updates/', { unread: { posts: true } }), '/updates/'));
   ok('983: a button that opens a form this site hasn’t got', nowhere(goes('#form-quote'), '#form-quote') && !nowhere(goes('#form-quote', { work: [PLAIN] }), '#form-quote') && !nowhere(goes('#form-quote', { pages: [{ slug: 'ask', blocks: [BLOCKS] }] }), '#form-quote'));
   ok('983: one that comes along with its form is fine', !nowhere(carry({ type: 'stack', items: [{ kind: 'button', buttons: [{ label: 'Ask us', url: '#form-quote' }] }, BLOCKS.items[1]] }), '#form-quote'));
   const deep = carry({ type: 'columns', id: 'columns', columns: [{ body: 'See [our menu](/spring-menu/) or [write](/contact/).' }, { body: 'Hi', button: { label: 'Events', url: '/events/' } }] });
@@ -242,7 +243,7 @@ const id = (n) => `99999999-0000-4000-8000-0000000009${String(n).padStart(2, '0'
   const open = (tab, site, work) => {
     const did = { said: [] }, nothing = () => {};
     const ctx = {
-      S: { site: { id: site }, media: [], faqs: [], posts: [], settings: { blocks: work, pages: [] } }, sessionStorage: tab, VOCAB: { path: '/services/', label: 'Services' }, CL_ITEMS: null, BLOCK_DEFS: [{ type: 'form', name: 'Form' }, { type: 'richtext', name: 'Text' }],
+      S: { site: { id: site }, media: [], faqs: [], posts: [], unread: {}, settings: { blocks: work, pages: [] } }, sessionStorage: tab, VOCAB: { path: '/services/', label: 'Services' }, CL_ITEMS: null, BLOCK_DEFS: [{ type: 'form', name: 'Form' }, { type: 'richtext', name: 'Text' }],
       toast: (words) => { did.said.push(words); }, toastAction: (words, _label, press) => { did.said.push(words); did.press = press; }, eeEditBlock: nothing, lockStop: () => false, hbMoreSections: () => '', undoOnItsPage: () => false, $: () => null,
       ...Object.fromEntries(['dcSoloEnd', 'dcCanvasSlot', 'dcCaptureScroll', 'dcComposeSrcMap', 'dcShiftIndex', 'renderBlocksCard', 'dcCanvasAdded', 'dcCanvasEl', 'dcCanvasDrop', 'updateUndoButtons'].map((n) => [n, nothing])),
     };

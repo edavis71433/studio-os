@@ -1924,7 +1924,7 @@ async function dcAddSavedPage(saved, title, slug) {
     if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
-    api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
+    api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) takePhotos(m.data); }).catch(() => {});   // its photos are in Files now
     toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
   } catch (err) { toast(nice(err), true); }
 }
@@ -6317,6 +6317,7 @@ function pfPaint(grid, allow, seq) {
   // FL_load's client-side kind filter so a PDF can never ride in as a "photo section"
   let imgs = (S.media || []).filter((m) => (m.kind == null || m.kind === "image") && (!allow || allow.has(String(m.id))));
   if (PF_S.col === "recent") imgs = imgs.slice().sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || ""))).slice(0, 24);
+  if (S.unread.media) { grid.appendChild(unreadList("media", "photos", () => pfPaint(grid, allow))); return; }   // builder item 1085
   if (!imgs.length) {
     grid.innerHTML = `<p style="grid-column:1/-1;color:var(--ink-2);font-size:13px">${pfQ().trim() ? "No files match that search." : ((S.media || []).length ? "Nothing in this collection yet." : "No files in this collection yet.")}</p>`;
     return;

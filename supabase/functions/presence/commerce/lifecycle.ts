@@ -1066,15 +1066,23 @@ export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unkn
   if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url) return null;   // nothing to pay, or already settling
   const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);   // the day it went out where the studio is (builder item 735)
   if (!sent || sent >= todayYmd) return null;                       // never on the day it went out
-  const n = Math.max(1, Math.trunc(Number(afterDays)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
+  const n = remindAfter(afterDays);
   const explicitDue = ymdOf(inv.due_date);
-  const due = explicitDue || new Date(Date.parse(sent + 'T00:00:00Z') + UNDATED_INVOICE_DUE_DAYS * 86400_000).toISOString().slice(0, 10);
-  const d = daysFromTo(due, todayYmd);                               // days past due (negative = before)
+  const d = pastDue(inv, sent, todayYmd);                               // days past due (negative = before)
   if (again && d >= n + INVOICE_AGAIN_DAYS) return 'again';          // the runner sends it only a week after the after-leg went
   if (d >= n) return 'after';
   if (d >= 0) return 'due';
   if (explicitDue && d >= -INVOICE_REMIND_BEFORE_DAYS) return 'before';
   return null;
+}
+const remindAfter = (days: unknown): number => Math.max(1, Math.trunc(Number(days)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
+const pastDue = (inv: { due_date?: unknown }, sent: string, todayYmd: string): number => daysFromTo(ymdOf(inv.due_date) || new Date(Date.parse(sent + 'T00:00:00Z') + UNDATED_INVOICE_DUE_DAYS * 86400_000).toISOString().slice(0, 10), todayYmd);
+/** The reminders that go by the due date and whose time isn't over, whether they went already or not: a date moved later
+ *  brings them back, also after the last one. For what the pages say (lib/reminders_go.ts). Pure. */
+export function remindersByDate(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown }, todayYmd: string, afterDays: unknown, tz?: string | null): InvoiceReminderSlot[] {
+  const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);
+  const d = sent ? pastDue(inv, sent, todayYmd) : Infinity;
+  return [...(d < 0 && ymdOf(inv.due_date) ? ['before' as const] : []), ...(d < remindAfter(afterDays) ? ['due' as const] : [])];
 }
 export const invoiceReminderPeriod = (invoiceId: string, slot: InvoiceReminderSlot): string => `invremind:${invoiceId}:${slot}`;
 /** Sales item 416: the due day's reminder goes after that day when the invoice went out on it, or when reminders came on

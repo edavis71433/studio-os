@@ -2012,13 +2012,13 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     const askReply = String(deal?.stage || '') === 'lead' && !parts.last_contacted_at && UUID_RE.test(sub);
     const converted = UUID_RE.test(String(deal?.converted_client_id || ''));
     const projectId = String(deal?.created_project_id || '');
-    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ id: i.id, deal_id: deal.id, client_says_paid: i.client_says_paid }));
+    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ ...i, deal_id: deal.id }));
     const [enq, reminders, website, project, inTrash, held] = await Promise.all([
       askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
       remindersOn(site.id),
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
       converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
-      owed.length ? dealInTrash(deal) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
+      owed.length ? dealInTrash(deal, site.id) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
       heldReminders(site.id, owed),
     ]);
     // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
