@@ -33,7 +33,7 @@ import { siteOrigin, hostedName } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, ownHost, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
-import { sitemapLocs, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
+import { sitemapLocs, sitemapEntries, robotsLists, parseRedirectList, planImport, REDIRECT_CAP } from '../lib/redirect_import.ts';
 import { classifyOldAddress, homePageLinks, isOldHome, oldAddress, oldFolder, samePage, readOldPage, pageSections, oldPostText, importedPageSlug, importedPostSlug, linkHere, knownKey, relinkPages, photoKey, IMPORT_BATCH, PHOTOS_PER_PAGE } from '../lib/site_import.ts';
 import { sameSiteName } from '../lib/old_addresses.ts';
 import { PAGES_MAX } from '../lib/site_limits.ts';
@@ -116,7 +116,7 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
     const at = new URL(page.url);
     folder = oldFolder(at.pathname + at.search); front = folder ? page : null;
   }
-  const declared = robots && robots.status === 200 && theirs(robots.url) && !looksLikeHtml(robots.text) ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  const declared = robots && robots.status === 200 && theirs(robots.url) && !looksLikeHtml(robots.text) ? robotsLists(robots.text) : [];
   const tries = [...new Set([...(folder ? [origin + folder + 'sitemap.xml'] : []), ...declared.filter(theirs), origin + '/sitemap.xml'])].slice(0, folder ? 4 : 3);
   const found = new Map<string, { url: string; path: string; list: string; lastmod: string | null }>();   // each page once, by samePage
   const take = (url: string, list: string, lastmod: string | null = null, typed = false) => {
@@ -131,9 +131,9 @@ export async function handleImportPlan(req: Request, site: SiteRow, cors: Record
     const top = sitemapLocs(r.text);
     const lists = [{ name: url, xml: r.text }, ...(await Promise.all(top.children.filter(theirs).slice(0, 8).map(async (c) => ({ name: c, xml: await get(c).then((x) => (x && x.status === 200 ? x.text : '')).catch(() => '') }))))];
     for (const l of lists) {
-      for (const m of l.xml.matchAll(/<url>([\s\S]*?)<\/url>/gi)) {
-        const loc = (/<loc>\s*([^<\s]+)\s*<\/loc>/i.exec(m[1]) || [])[1]; if (!loc) continue;
-        const lastmod = (/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i.exec(m[1]) || [])[1] || null;
+      for (const x of sitemapEntries(l.xml)) {
+        const loc = (/<loc>\s*([^<\s]+)\s*<\/loc>/i.exec(x) || [])[1]; if (!loc) continue;
+        const lastmod = (/<lastmod>\s*([^<\s]+)\s*<\/lastmod>/i.exec(x) || [])[1] || null;
         const at = loc.replace(/&amp;/g, '&'); if (theirs(at)) take(at, l.name.split('/').pop() || '', lastmod);
       }
     }

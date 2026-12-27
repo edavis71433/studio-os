@@ -12,7 +12,7 @@ import { writeChangeEvent } from '../lib/provenance.ts';
 import type { SiteRow } from '../lib/site.ts';
 import { siteOrigin, hostedName, waitsForDomain } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
-import { parseRedirectList, planImport, suggestTargets, sitemapLocs, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
+import { parseRedirectList, planImport, suggestTargets, sitemapLocs, robotsLists, REDIRECT_CAP, IMPORT_MAX_LINES } from '../lib/redirect_import.ts';
 import { keptAddress, foldFolders, OLD_PAGES_MAX } from '../lib/old_addresses.ts';   // builder item 524
 import { assertPublicHttpUrl, normalizeSiteUrl, guardedFetch } from '../../_shared/tools/url_guard.ts';
 import { fetchPublic, sameSite, looksLikeHtml } from '../../_shared/site_discovery.ts';
@@ -180,7 +180,7 @@ export async function readOldPages(site: SiteRow, raw: string): Promise<{ ok: tr
   const safeAt = new URL(origin).origin, openAt = /^\s*https?:/i.test(raw) ? '' : safeAt.replace(/^https:/, 'http:');
   const [safe, open] = await Promise.all([robotsAt(safeAt), openAt ? robotsAt(openAt) : null]);
   const robots = safe || open, base = !safe && open ? openAt : safeAt;
-  const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? [...robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)].map((m) => m[1]) : [];
+  const declared = robots && robots.status === 200 && !looksLikeHtml(robots.text) ? robotsLists(robots.text) : [];
   const tries = [...declared.filter((u) => { try { return sameSite(new URL(u).hostname, host); } catch { return false; } }), base + '/sitemap.xml'];
   const pages = new Set<string>();
   for (const url of [...new Set(tries)].slice(0, 3)) {

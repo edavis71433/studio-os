@@ -306,5 +306,21 @@ for (const [table, what, words] of [['presence_sales_templates', 'the list of wh
   eq('G1: a page broken twenty thousand times is read in a moment, with its words', slow, []);
 }
 
+// ── a broken page list, thousands of openings with no end, is read once too ──
+seed(); world = { [`https://${OLD}`]: (p) => (p === '/sitemap.xml' ? answer(`<urlset><url><loc>https://${OLD}/about.html</loc></url>${'<url>'.repeat(100000)}`, 200, { 'content-type': 'application/xml' }) : null) };
+{
+  const t = performance.now(), r = await plan(OLD), ms = Math.round(performance.now() - t);
+  ok('G2: a page list with 100,000 openings that never end is answered in a moment', ms < 3000 && list(r).join() === 'page /about.html', `${ms} ms, ${JSON.stringify(r.body).slice(0, 200)}`);
+}
+// ── and a robots.txt of empty lines, which is read first, here and by the suggestions ──
+seed(); world = { [`https://${OLD}`]: (p) => (p === '/robots.txt' ? answer(`  Sitemap: https://${OLD}/list.xml\r\n${'\n'.repeat(70000)}`, 200, { 'content-type': 'text/plain' }) : p === '/list.xml' ? answer(`<urlset><URL><loc>https://${OLD}/about.html</loc></URL></urlset>`, 200, { 'content-type': 'application/xml' }) : null) };
+{
+  const { handleRedirectSuggest } = await import('../../supabase/functions/presence/routes/search.ts');
+  let t = performance.now(); const took = () => { const ms = Math.round(performance.now() - t); t = performance.now(); return ms; };
+  const r = await plan(OLD), a = took();
+  const s = await res(await handleRedirectSuggest(new Request(`https://fn.test/functions/v1/presence/redirects/suggest?from=${OLD}`), site(), cors)), b = took();
+  ok('G3: a robots.txt that ends in 70,000 empty lines is read in a moment, and the list it names is found', a < 3000 && b < 3000 && list(r).join() === 'page /about.html' && s.body?.data?.found === 1, `${a} and ${b} ms, ${JSON.stringify([r.body, s.body]).slice(0, 300)}`);
+}
+
 console.log(`\n════ BRING IN AN OLD WEBSITE WITH NO PAGE LIST (item 878): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) { console.log('failed:\n  ' + failed.join('\n  ')); Deno.exit(1); }
