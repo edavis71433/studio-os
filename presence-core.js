@@ -538,7 +538,7 @@ async function takeOwnLateSave() {
   const j = await apiSend("GET", "/changes?who=1");
   const d = (j && j.data) || {}, lc = d.last_change;
   tabHeard(d);
-  if (!d.draft_hash || !lc || lc.mine !== true) return false;
+  if (!d.draft_hash || !lc || lc.mine !== true || S.draftHash === UNREAD) return false;   // not on this page yet: a restore, whose reading failed
   if (d.draft_hash !== S.draftHash) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
   return true;
 }
@@ -580,7 +580,7 @@ async function api(method, route, body, named) {
   const undoRec = undoPlan(method, route, body);   // reads the state BEFORE this write
   // Builder item 250: honest about THIS change: it isn't saved, and it goes when the connection
   // returns (retryFailedSaves runs on `online`)
-  if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
+  if (!navigator.onLine) { const e = new Error(method === "GET" ? "You’re offline just now. Try again when your connection is back." : "This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
   if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
@@ -650,7 +650,8 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
       // as a passive "Last edit" line (display only; the guard stays automatic).
       if (lc) S.lastChange = lc;
       const who = lcWho(lc);
-      const e = new Error("This site was changed by " + who + " while you had it open — nothing was overwritten. Load the latest, then reapply your change.");
+      const e = new Error(version === UNREAD ? "This page still shows your site as it was before, so that wasn’t saved. Load the latest, then make the change again."
+        : "This site was changed by " + who + " while you had it open — nothing was overwritten. Load the latest, then reapply your change.");
       e.status = 409; e.stale = true; e.lastChange = lc; e.who = who;
       if (DRAFT_WRITE.test(route)) offerLoadLatest(e.message);   // Publish has its own Try again, which reads the review afresh
       throw e;
@@ -725,6 +726,7 @@ async function apiHtml(route) {
 /* ── state ── */
 const S = { site: null, identity: null, location: null, settings: null,
   offerings: [], faqs: [], testimonials: [], posts: [], media: [],
+  unread: {} /* builder item 1085: the lists that couldn't be read, by name */,
   changes: null, health: null, publishes: [], restoreTarget: null,
   draftHash: null /* M9: current M3 draft version, sent as If-Match on writes */ };
 const DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
@@ -2163,6 +2165,7 @@ function renderOfferings() {
     if (i < 0) { ed._gone(); return; }
     S.offerings[i] = ed._fresh(S.offerings[i]); cards.set(id, ed);
   });
+  if (S.unread.offerings) { placeIn(wrap, [unreadList("offerings", VOCAB.many, renderOfferings)]); $("newSectionWrap").innerHTML = ""; return; }
   const note = svcOpen() && wrap.querySelector(".svc-book-note"); if (note) put(note);   // with one open it waits (builder item 908)
   const cats = categoriesInOrder();
   const wash = changedIds();
@@ -2689,8 +2692,26 @@ function estateWithAction(quote, help, actionLabel, actionFn) {
   a.appendChild(b); e.appendChild(a);
   return e;
 }
+// Builder item 1085: a list that couldn't be read says so, and Try again asks for that one alone. It counted as empty, and an owner
+// with services read that theirs were waiting for the first one
+function unreadList(name, what, draw) {
+  const e = estateWithAction("Your " + what + " couldn’t load just now.", "Nothing is lost. Try again in a moment.", "Try again", async (ev) => {
+    const b = ev.currentTarget, host = e.parentNode, mine = () => document.activeElement === document.body || host.contains(document.activeElement);
+    b.disabled = true;
+    try {
+      const r = await api("GET", name === "media" ? PHOTO_LIST : "/" + name);
+      if (name === "media") takePhotos(r.data); else S[name] = r.data || [];
+      S.unread[name] = false;
+      const at = mine(); draw();
+      const to = at && host.querySelector("button:enabled, a[href]"); if (to) to.focus({ preventScroll: true });   // the keyboard goes on in the list
+    } catch (err) { b.disabled = false; if (mine()) b.focus(); toast(nice(err), true); }
+  });
+  e.style.gridColumn = "1/-1";
+  return e;
+}
 function renderFaqs() {
   const list = $("faqList"); list.innerHTML = "";
+  if (S.unread.faqs) { list.appendChild(unreadList("faqs", "questions", renderFaqs)); return; }
   const wash = changedIds();
   if (!S.faqs.length) {
     list.appendChild(estateWithAction(VOCAB.firstQuestion || "“Do you take walk-ins?”",   // builder item 464: the trade's own example
@@ -2717,6 +2738,7 @@ function renderFaqs() {
 }
 function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
+  if (S.unread.testimonials) { list.appendChild(unreadList("testimonials", "testimonials", renderTes)); return; }
   const wash = changedIds();
   if (!S.testimonials.length) {
     list.appendChild(estateWithAction(VOCAB.firstReview || "“The gnocchi alone is worth the drive.”",   // builder item 464: the trade's own example
@@ -2792,6 +2814,7 @@ function paintPostRoom() {
 function renderPosts() {
   const list = $("postList"); if (!list) return;
   list.innerHTML = "";
+  if (S.unread.posts) { $("blFilters").textContent = ""; list.appendChild(unreadList("posts", "posts", renderPosts)); return; }
   paintBlogFilters();
   if (!S.posts.length) {
     list.appendChild(estateWithAction(VOCAB.firstPost || "Summer patio is open.",
@@ -4249,7 +4272,7 @@ function laterPhotos(use) {
   LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
 }
 function takePhotos(list) {
-  S.media = Array.isArray(list) ? list : [];
+  S.media = Array.isArray(list) ? list : []; S.unread.media = false;
   if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
 }
 async function loadMedia() {
@@ -4323,7 +4346,7 @@ async function FL_load() {
     // action itself succeeded), and reconcile image rows against S.media so a
     // just-deleted photo can't ghost back as a stale tile. Archived images may
     // drop from this paint too — they return on the next successful load.
-    FL_S.rows = FL_S.rows.filter((r) => r.kind !== "image" || S.media.some((m) => String(m.id) === String(r.id)));
+    FL_S.rows = FL_S.rows.filter((r) => S.unread.media || r.kind !== "image" || S.media.some((m) => String(m.id) === String(r.id)));
   }
   FL_render();
 }
@@ -5011,6 +5034,7 @@ const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
+  if (S.unread.media) { grid.appendChild(unreadList("media", "photos", () => renderMediaGrid(grid, manage, onPick, onEdit))); return; }
   const list = manage ? S.media : S.media.filter(pickerShows);
   if (!manage && PICK_FILES) list.sort((a, b) => isFileOnly(b) - isFileOnly(a));   // files first, then the photos, each newest first
   if (!list.length) {
@@ -5357,7 +5381,7 @@ function openPicker(onPick, opts) {
   const inp = $("pickUploadIn"); inp.accept = inp.accept.replace(/^application\/pdf,/, ""); if (PICK_FILES) inp.accept = "application/pdf," + inp.accept;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
-  pickerShowTab(PICK_FILES || (S.media || []).length ? "mine" : "stock");
+  pickerShowTab(PICK_FILES || S.unread.media || (S.media || []).length ? "mine" : "stock");
   openSheet("pickerScrim");
 }
 $("btnPickNone").addEventListener("click", () => { const cb = pickerCb; closeSheet("pickerScrim"); if (cb) cb(null); });
@@ -5644,8 +5668,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", sum: S.unread.faqs || (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", sum: S.unread.posts || (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -7308,10 +7332,11 @@ function renderPublishButton() {
 // answered since the read left has moved the draft on, and one still out is about to, so
 // that version would refuse our next write as someone else's change: leave it, and read
 // again.
-async function readChanges() {
+async function readChanges(landed) {
   const answered = WRITES_ANSWERED;
   const c = await api("GET", "/changes");
   tabHeard(c && c.data);   // 01 #7
+  await landed;   // read along with the whole site: the version is the page's once the rest of it is (builder item 1085)
   if (c.data && c.data.draft_hash && (DRAFT_SEED || !S.draftHash)) {
     if (answered === WRITES_ANSWERED && !DRAFT_WRITES_OUT) { S.draftHash = c.data.draft_hash; DRAFT_SEED = false; }
     else scheduleChangesRefresh();
@@ -7343,7 +7368,7 @@ async function lookForOutsideChange() {
     const d = ((await api("GET", "/changes?who=1")) || {}).data || {};
     if (!d.draft_hash || d.draft_hash === held || S.draftHash !== held || answered !== WRITES_ANSWERED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
     const lc = d.last_change || null;
-    offerLoadLatest(lc && lc.mine
+    offerLoadLatest(held === UNREAD ? "This page still shows your site as it was before. Load the latest before you change anything here." : lc && lc.mine
       ? "This site changed in another tab or window while this one was open. Load the latest before you change anything here."
       : "This site was changed by " + lcWho(lc) + " while you had it open. Load the latest before you change anything here.");
   } catch (_) { /* a look that fails says nothing; a save still can't overwrite */ }
@@ -9479,7 +9504,7 @@ async function openReads(soft, tagged) {
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
-    if (!p) return soft(api("GET", path));
+    if (!p || p.status >= 500) return soft(api("GET", path));   // one it couldn't bring is asked for once more, by itself
     if ("data" in p) return Promise.resolve({ data: p.data });
     const err = new Error(p.error || "read_failed"); err.status = p.status;
     return soft(Promise.reject(err));
@@ -9491,6 +9516,7 @@ async function openReads(soft, tagged) {
     part("media", PHOTO_LIST), part("settings", "/settings"),
   ]);
 }
+const UNREAD = "unread";
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
 async function refreshAll() {
   // The website-content reads are TOLERANT: a plan without the website feature
@@ -9498,20 +9524,31 @@ async function refreshAll() {
   // a locked area renders empty, it never takes Settings down with it.
   // Tolerate a LOCKED area (403) AND a transient/one-off server error (5xx) on the
   // non-critical content reads — one flaky endpoint must never blank the whole
-  // editor. Only /site is truly required. `tagged` prefixes an error with which
+  // editor. Only /site and /settings are truly required. `tagged` prefixes an error with which
   // call failed so a real failure is diagnosable, not a generic "couldn't load".
-  DRAFT_SEED = true;   // everything is read again below, so the next read's version is the page's
-  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [] } : Promise.reject(e)));
+  // Builder item 1085: a list that couldn't be read is not an empty one. Opening, the editor comes up and that list says so
+  // (unreadList); without the pages it doesn't open, since a section added there took the place of all the others. Read again (Load
+  // the latest, a restore, an accepted draft), all of it comes or nothing here changes: one failed read closed every open card, with
+  // its words. Until it has come, a save built on what was here before names a version no draft has, and is refused: after a restore it
+  // passed for one built on the newest
+  const again = !!S.site, held = S.draftHash; let landed;
+  if (again) S.draftHash = UNREAD;
+  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [], unread: e.status !== 403 && e } : Promise.reject(e)));
   const tagged = (name, p) => p.catch((e) => { if (e && typeof e.message === "string") e.message = "[" + name + "] " + e.message; throw e; });
   // Item 84: the Overview's own two reads go out with the first wave, not after it.
-  const todayFirst = Promise.all([api("GET", "/health"), readChanges()]);
+  const todayFirst = Promise.all([api("GET", "/health"), readChanges(new Promise((ok) => { landed = ok; }))]);
   todayFirst.catch(() => {});   // loadToday reports a failure
   // PERF: reuse the shell's /portal/context (window.ddsContext) — fall back to our own read.
   // Item 84: this script runs before the deferred shell.js, so window.ddsContext usually
   // didn't exist yet and the page read the context a second time. The shell has run by
   // DOMContentLoaded; its handoff waits for its own read, or gives up after 2.5 s.
   const ctxP = SHELL_LOADED.then(() => (window.ddsContext ? window.ddsContext().then((d) => ({ data: d })) : Promise.reject())).catch(() => api("GET", "/portal/context").catch(() => null));
-  const [[siteR, off, faq, tes, pos, med, set], ctxR] = await Promise.all([openReads(soft, tagged), ctxP]);
+  const [[siteR, ...parts], ctxR] = await Promise.all([openReads(soft, tagged), ctxP]).then((all) => {
+    const no = all[0].slice(1).find((r, i) => r.unread && (OPEN_PARTS[i] === "settings" || (again && !S.unread[OPEN_PARTS[i]])));
+    if (no) throw again ? new Error("Some of your site couldn’t load just now, so this page still shows what it had. Try again in a moment.") : no.unread;
+    return all;
+  }).catch((e) => { if (again) offerLoadLatest(nice(e)); throw e; });
+  const [off, faq, tes, pos, med, set] = parts;
   S.site = siteR.data.site; S.identity = siteR.data.identity; S.location = siteR.data.location;
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
@@ -9519,6 +9556,10 @@ async function refreshAll() {
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
   S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.settings = set.data || {}; takePhotos(med.data);
+  S.unread = Object.fromEntries(OPEN_PARTS.map((n, i) => [n, !!(parts[i] && parts[i].unread)]));
+  // what was read is the page's from here on, and so is the version it had
+  if (S.draftHash === UNREAD) S.draftHash = held;
+  DRAFT_SEED = true; landed();
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
