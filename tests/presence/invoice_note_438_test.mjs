@@ -87,6 +87,20 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
   ok('an older one for one plain amount: its line says the work as the client knows it', none(docs) && docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 700));
   docs = await opened({ title: 'December care', description: `December care — ${PRIVATE}` }, { presence_proposals: [] });
   ok('…or its title alone when the work has no name for them', none(docs) && docs[0].includes('|December care|$500.00|'), docs[0].slice(0, 700));
+  // until this item a title changed with Change left the one before it in those words: over lines it would print as a note
+  const renamed = { presence_deal_events: [{ id: 'abababab-0000-4000-8000-000000000009', site_id: SITE, deal_id: DEAL, kind: 'invoice_changed', actor: 'owner', detail: { invoice_id: INV, changes: [{ field: 'title', from: 'Balance at launch', to: 'Final balance' }] }, created_at: '2026-12-10T00:00:00Z' }], presence_proposals: [] };
+  for (const [what, description] of [['with no name for the work', 'Balance at launch'], ['with the title its deal had until it was renamed', 'Balance at launch — Corner Café, asks for a discount']]) {
+    docs = await opened({ title: 'Final balance', description, lines: LINES }, renamed);
+    ok(`an older invoice with lines, its title changed before today, ${what}: the title before is no note`, none(docs) && docs.every((x) => !x.includes('Balance at launch') && !x.includes('discount')), docs[0].slice(0, 700));
+  }
+  docs = await opened({ title: 'Final balance', description: THANKS, lines: LINES }, renamed);
+  ok('…and a note somebody typed on one like it still prints', docs[0].includes(`|Note|${THANKS}|`) && docs[1].includes(THANKS), docs[0].slice(0, 700));
+  const other = structuredClone(renamed); other.presence_deal_events[0].detail.invoice_id = 'ffffffff-0000-4000-8000-000000000099';
+  docs = await opened({ title: 'Final balance', description: 'Balance at launch', lines: LINES }, other);
+  ok('…so do words that were only another invoice’s title', docs[0].includes('|Note|Balance at launch|'), docs[0].slice(0, 700));
+  const later = structuredClone(renamed); later.presence_deal_events[0].created_at = '2027-01-10T00:00:00Z';
+  docs = await opened({ title: 'Final balance', description: 'Balance at launch — see you on Monday', lines: LINES }, later);
+  ok('…and a note that begins like a title changed since then: that change took its words along, so these were typed', docs[0].includes('|Note|Balance at launch — see you on Monday|'), docs[0].slice(0, 700));
   docs = await opened({ title: 'Final balance', description: 'Thank you — it was a joy', lines: LINES });
   ok('…and a note somebody typed is on both, a dash in it or not', docs.every((x) => x.includes('it was a joy')) && docs[0].includes('|Note|Thank you — it was a joy|'), docs[0].slice(0, 700));
   const FEE = { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }, late = { title: 'December care', amount_cents: 52500, late_fee_cents: 2500, lines: [{ label: `December care — ${PRIVATE}`, qty: 1, amount_cents: 50000 }, FEE] };
@@ -94,6 +108,21 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
     docs = await opened({ ...late, description });
     ok(`an older one with a late fee${what}: the line the fee wrote says it too`, docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|December care — ${WORK}|$500.00|Late fee (added 2026-12-20)|$25.00|`) && docs[0].includes('|Note|') === !!what, docs[0].slice(0, 700));
   }
+  seed([stored({ ...late, description: `December care — ${PRIVATE}` })]); await call(CH.handleInvoiceEdit, INV, { resend: false, title: 'Care, last month of the year' }, 'PATCH');
+  { const v = await S.docRow('invoice', INV, SITE), ctx = await docContextFor(SITE, 'invoice', v); docs = [text(paper(v, ctx)), pdf(v, ctx)]; }
+  ok('…and its title changed after the fee: that line still never says the deal’s own title', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`— ${WORK}|$500.00|Late fee (added 2026-12-20)|$25.00|`), docs[0].slice(0, 700));
+  // made with the tax tick on the deal's page before this item: its one line is the deal's own title
+  const ticked = { title: 'Invoice', amount_cents: 54750, lines: [{ label: PRIVATE, qty: 1, amount_cents: 50000, taxed: true }, { label: 'Tax (9.5%)', qty: 1, amount_cents: 4750, tax_pct: 9.5 }] };
+  docs = await opened({ ...ticked, description: `Invoice — ${WORK}` });
+  ok('an older invoice with tax, made on the deal’s page: its line says the client’s name for the work, never the deal’s own title', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|Invoice — ${WORK}|$500.00|Tax (9.5%)|$47.50|`), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, description: 'Invoice' }, { presence_proposals: [] });
+  ok('…or “Invoice” alone, with no proposal, as a new one does', docs.every((x) => !x.includes('haggle')) && docs[0].includes('|Invoice|$500.00|Tax (9.5%)|$47.50|'), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, title: 'December', description: 'Invoice', amount_cents: 57250, late_fee_cents: 2500, lines: [...ticked.lines, { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }] });
+  ok('…also with its title changed since, and a late fee under it', docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|December — ${WORK}|$500.00|Tax (9.5%)|$47.50|Late fee (added 2026-12-20)|$25.00|`), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, description: 'Invoice', lines: [{ ...ticked.lines[0], label: 'Two days of photos' }, ticked.lines[1]] });
+  ok('…and a line somebody typed there stays as they typed it', docs[0].includes('|Two days of photos|$500.00|'), docs[0].slice(0, 700));
+  docs = await opened({ ...ticked, title: PRIVATE, description: PRIVATE }, { presence_proposals: [] });
+  ok('…and so does one that is the title they gave the invoice too', docs[0].includes(`|${PRIVATE}|$500.00|Tax (9.5%)|`), docs[0].slice(0, 700));
   docs = await opened({ title: 'Balance at launch', description: 'Balance at launch', lines: [{ label: 'Photos — Corner Café, likes to haggle', qty: 1, amount_cents: 50000 }] });
   ok('a line somebody typed stays as they typed it', docs[0].includes('|Photos — Corner Café, likes to haggle|$500.00|'), docs[0].slice(0, 700));
   const up = globalThis.fetch; globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
