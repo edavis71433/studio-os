@@ -47,6 +47,7 @@ import { bookingScript, signupForm, BOOKING_JS } from './site_send.ts';
 import { isAnchor, anchorOf, siteLink } from './section_links.ts';
 import { capAtTwice, photoSteps } from './photo_files.ts';
 import { toolUrl, openWords, toolNote } from './outside_tools.ts';   // builder item 554
+import { cellWords } from './head_fit.ts';   // where a long email, address or name may wrap (items 966, 968)
 
 /** The block types this engine realizes (⊆ the site_components catalog keys). */
 export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
@@ -1431,11 +1432,7 @@ export function plainPrice(p?: string | null): { price: string; priceCurrency: s
 /** Builder item 959: what a strip that scrolls sideways needs to be moved with the keyboard: a tab stop, as Safari gives
  *  a box that scrolls none of its own, and a name to be read out when the keyboard lands on it (the slideshow has both). */
 const stripKeys = (name: string, attr: (s: string) => string): string => ` tabindex="0" role="group" aria-label="${attr(name)}"`;
-/** Builder item 966, in a table's cell: every word stays whole, so only one longer than words are (an email or web address)
- *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore, and before a capital inside it, as in
- *  a business named by its web address (item 968). The words themselves never change. */
-export const cellWords = (t: string, esc: (s: string) => string): string =>
-  t.split(/(\s+)/).map((w) => (w.length > 20 ? esc(w).replace(/([@./_-]|[a-z](?=[A-Z]))(?=.)/g, '$1<wbr>') : esc(w))).join('');
+export { cellWords };
 /** Builder item 966: about how wide a figure is, in ems of its bold face, so a card half a phone wide can hold it on one
  *  line. One too long for that ("Over 10 years of care") is measured by its longest word, and wraps between its words. */
 const figureEms = (v: string): number => {
@@ -2932,10 +2929,13 @@ table.site-table tbody tr:last-child td{border-bottom:none}
 .block-pricing.v-list .price-list{margin-top:8px;max-width:720px}
 .block-pricing.v-list .pl-row{padding:14px 0;border-bottom:1px solid var(--line)}
 .block-pricing.v-list .pl-row:last-child{border-bottom:none}
-.block-pricing.v-list .pl-head{display:flex;align-items:baseline;gap:12px}
+.block-pricing.v-list .pl-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px}
+/* builder item 968: a name is as wide as its longest word, then takes the room there is; a price with none left goes under it */
+.block-pricing :is(.pl-name,.pm-name){flex:99999 1 auto;width:min-content;min-width:0;max-width:max-content;overflow-wrap:break-word}
+.block-pricing :is(.pl-price,.pm-price){margin-left:auto;text-align:right}
 .block-pricing.v-list .pl-name{font-weight:700}
 .block-pricing.v-list .pl-rule{flex:1;border-bottom:1px dotted var(--line);align-self:center;min-width:24px}
-.block-pricing.v-list .pl-price{font-weight:700;color:var(--accent-dark,var(--accent));white-space:nowrap}
+.block-pricing.v-list .pl-price{font-weight:700;color:var(--accent-dark,var(--accent))}
 .block-pricing.v-list .pl-feats{margin:6px 0 0;color:var(--soft);font-size:.92rem}
 /* Reviews wall 'quotes' — large, centered pull-quotes in the display face. */
 .block-reviews-wall.v-quotes .rw-quotes{max-width:720px;margin:18px auto 0;display:flex;flex-direction:column;gap:36px}
@@ -3164,10 +3164,10 @@ export const DESIGN_CSS = `/* IW-A 'overlap': the photo runs off the page's edge
 .block-pricing.v-menu .pm-cols.pm-two{max-width:none}
 .block-pricing.v-menu .pm-col{list-style:none;margin:0;padding:6px 0 0;border-top:2px solid}
 .block-pricing.v-menu .pm-row{margin:0;padding:10px 0}
-.block-pricing.v-menu .pm-line{display:flex;align-items:baseline;gap:10px}
-.block-pricing.v-menu .pm-name{min-width:0;font-size:1.05rem;overflow-wrap:anywhere}
+.block-pricing.v-menu .pm-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+.block-pricing.v-menu .pm-name{font-size:1.05rem}
 .block-pricing.v-menu .pm-dots{flex:1 1 24px;min-width:24px;border-bottom:2px dotted var(--line,rgba(0,0,0,.25));transform:translateY(-.3em)}
-.block-pricing.v-menu .pm-price{flex:0 0 auto;font-family:var(--font-display,inherit);font-size:1.15rem;font-weight:700;white-space:nowrap}
+.block-pricing.v-menu .pm-price{font-family:var(--font-display,inherit);font-size:1.15rem;font-weight:700}
 .block-pricing.v-menu .pm-note{display:block;margin-top:2px;color:var(--soft);font-size:.9rem}
 @media(min-width:760px){.block-pricing.v-menu .pm-two{grid-template-columns:1fr 1fr}}
 @media(max-width:759px){.block-pricing.v-menu .pm-two .pm-col+.pm-col{border-top:0;padding-top:0}}

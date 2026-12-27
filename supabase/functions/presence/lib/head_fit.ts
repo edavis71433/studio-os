@@ -16,3 +16,10 @@ export function fitHeadline(text: string, safe: string): { on: string; words: st
   if (Number(ems) <= 6.4) return { on: '', words: safe };   // as wide as the biggest headline can hold on a phone 320 wide
   return { on: ` style="width:100%;min-width:min(100%,${ems}em);container-type:inline-size"`, words: `<span style="display:block;font-size:min(1em,calc(100cqw / ${ems}))">${safe}</span>` };
 }
+
+/** Builder item 966, in a table's cell: every word stays whole, so only one longer than words are (an email or web address)
+ *  is told where it may wrap: after an @, a dot, a slash, a dash or an underscore, and before a capital inside it, as in
+ *  a business named by its web address (item 968). The words themselves never change. `longest` is what a line holds: 20
+ *  letters in a cell or a button, more in a sentence, where a shorter one simply starts the next line. */
+export const cellWords = (t: string, esc: (s: string) => string, longest = 20): string =>
+  t.split(/(\s+)/).map((w) => (w.length > longest ? esc(w).replace(/([@./_-]|[a-z](?=[A-Z]))(?=.)/g, '$1<wbr>') : esc(w))).join('');

@@ -191,8 +191,8 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
-.hero{overflow-wrap:anywhere}
-.built,footer.site .cols{overflow-wrap:break-word}
+body{overflow-wrap:break-word}
+.hero,.annbar,.post-cats,.post-text,.post-author,.post-more,.search-hit,.ff-opt,.ff-consent,.ps-pop-btns,.item{overflow-wrap:anywhere}
 .built>h1{margin:0 0 .45em}
 .built>p,.built>.prose{margin:0 0 1em}
 .built>h2{margin:1.6em 0 .5em}
@@ -210,7 +210,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;overflow-wrap:anywhere;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
@@ -222,6 +222,10 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary li.has-sub.open>ul.subnav,.site-menu nav.primary li.has-sub:focus-within>ul.subnav{display:block}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
 .site-menu .sitesearch{max-width:none;margin:10px 0 0;min-height:44px}
+}
+@media (max-width:345px){header.site .nav{gap:8px}
+header.site .nav :is(.call-btn,.menu-btn){padding:0 10px;gap:6px}
+header.site .nav .brand{font-size:.95rem}
 }
 @media (max-width:720px){
 a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .cols a,.map-dir a,.annbar a{display:inline-flex;align-items:center;min-height:44px}

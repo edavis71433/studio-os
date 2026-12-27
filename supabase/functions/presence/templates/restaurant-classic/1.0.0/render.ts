@@ -105,7 +105,7 @@ footer.site .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220p
 footer.site h2{font-size:1.05rem;color:#fff;margin-bottom:10px}
 footer.site table.hours td,footer.site table.hours th{color:#cfc4b2}
 .credit{margin-top:30px;padding-top:16px;border-top:1px solid rgba(255,255,255,.15);font-size:.85rem;color:#a99e8c;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-@media(max-width:560px){.item{flex-wrap:wrap}.dots{display:none}.item .pr{width:100%}}
+@media(max-width:560px){.item{flex-wrap:wrap}.dots{display:none}.item .pr{width:100%;white-space:normal}}
 ${BLOCK_CSS}
 ${SEARCH_CSS}${SEARCH_ROW_CSS}`;
 

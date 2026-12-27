@@ -19,6 +19,9 @@
 //     is a little smaller there (its own box, .brand-name, in template_kit). Builder item 828 (live
 //     check, Dec 21): it was also held to two lines, which cut a longer name off; it now takes the
 //     lines it needs
+//   · item 968: beside Call and Menu a phone 320 wide left the name about 70px, so an ordinary one ("Two Brothers
+//     Landscaping") took four lines with a word cut in two. There the two buttons are a little narrower and the name a
+//     little smaller. A site named by its web address has the narrower buttons on any phone (LONG_NAME_CSS).
 //   · item 462: the sheet closes on any link tapped in it (a link to a part of the same page
 //     included), reaches no lower than the phone bar's top, dims the page behind it, and a tap
 //     on the dimmed page only closes it; the page the visitor is on is marked in it. Turned
@@ -82,6 +85,9 @@ export function shellNoscript(fold = MENU_BREAK): string {
 }
 export const SHELL_NOSCRIPT = shellNoscript();
 
+// Item 968: the phone header's two buttons a little narrower and nearer, so the name beside them has about 25px more.
+const TIGHT_HEADER = 'header.site .nav{gap:8px}header.site .nav :is(.call-btn,.menu-btn){padding:0 10px;gap:6px}';
+
 // (the rules below are explained at the top of this file; no comments ride to the site)
 // Item 470: .dds-row is the script's measuring pose, the header's row unwrapped for a moment so its
 // full width can be read (never painted: it is taken off in the same moment).
@@ -106,7 +112,7 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
-.hero{overflow-wrap:anywhere}.built,footer.site .cols{overflow-wrap:break-word}
+body{overflow-wrap:break-word}.hero,.annbar,.post-cats,.post-text,.post-author,.post-more,.search-hit,.ff-opt,.ff-consent,.ps-pop-btns,.item{overflow-wrap:anywhere}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
@@ -121,7 +127,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;overflow-wrap:anywhere;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
 .site-menu nav.primary li{margin:0}
@@ -133,6 +139,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
 .site-menu .sitesearch{max-width:none;margin:10px 0 0;min-height:44px}
 }
+@media (max-width:345px){${TIGHT_HEADER}header.site .nav .brand{font-size:.95rem}}
 @media (max-width:${MENU_BREAK}px){
 a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .cols a,.map-dir a,.annbar a{display:inline-flex;align-items:center;min-height:44px}
 .nl-form .nl-consent label{min-height:44px;align-items:center}
@@ -141,6 +148,9 @@ a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .
 @media print{.menu-btn{display:none}.site-menu{display:block;position:static;box-shadow:none}}`;
 }
 export const SHELL_CSS = shellCss();
+/** Builder item 968: for a name with a word longer than words are (cellWords in lib/head_fit.ts marks where it may wrap), which took
+ *  three or four lines beside Call and Menu. Rides only on a site with such a name (lib/template_kit.ts). */
+export const LONG_NAME_CSS = `\n@media (max-width:430px){${TIGHT_HEADER}}`;
 
 /** Builder item 476: "Words over a light photo" (hero_layout 'photo-light'): a soft-edged shade behind the
  *  words only, in the look's page colour, with every word on it in the page's ink. Eric's version A. It

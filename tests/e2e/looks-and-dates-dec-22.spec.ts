@@ -3,11 +3,12 @@ import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { API } from './helpers/editor';
 import { allIndustryKeys } from '../../supabase/functions/presence/lib/industry_vocab';
-import { bookingScript, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
-import { validateBlocks, resolveBlockMedia, renderSiteBlocks, cellWords, BLOCK_CSS } from '../../supabase/functions/presence/lib/site_blocks';
+import { bookingScript, popupTags, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
+import { validateBlocks, resolveBlockMedia, renderSiteBlocks, cellWords, BLOCK_CSS, DESIGN_CSS } from '../../supabase/functions/presence/lib/site_blocks';
 import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
+import { LONG_NAME_CSS } from '../../supabase/functions/presence/lib/site_shell';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Small faults seen on the live site, Dec 21 and 22 2026 (builder items 872 and 959 to 967, 873, 920).
@@ -290,8 +291,8 @@ test.describe('builder 873: small slips in the workspace', () => {
 
 // ── builder 968: a business named by its web address. The headline was wider than a phone in all eight designs, and the page slid sideways with it. ──
 test.describe('builder 968: a name like a web address keeps to the phone', { tag: '@layout' }, () => {
-  const NAME = 'BurbankPipePros.example', MAIL = 'service@burbankpipefittings.example';   // .example is nobody's: no real business is named here
-  for (const design of DESIGNS) test(`home and Contact [${design}]`, async ({ page }) => {
+  const NAME = 'BurbankPipePros.example', MAIL = 'service@burbankpipefittings.example', INLINE = 'appointments@burbankpipefittings.example';   // .example is nobody's: no real business is named here
+  for (const design of DESIGNS) test(`home, Contact and Privacy [${design}]`, async ({ page }) => {
     // the design's own sample pages, with the name and the email in the places that show them, as the renderer writes them today
     const file = (path: string) => readFileSync(join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`, path)), head = fitHeadline(NAME, esc(NAME));
     const named = (html: string) => html.replace('</head>', `<style>${BLOCK_CSS}</style></head>`)
@@ -302,11 +303,14 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
     await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
     await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await page.route(`${SHOP}/assets/site.css`, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') }));
-    for (const path of ['/', '/contact/']) await page.route(SHOP + path, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: named(file(`${path.slice(1)}index.html`).toString()) }));
-    for (const path of ['/contact/', '/']) {
+    // Privacy says the email in a sentence, where nothing marks a place to wrap
+    const PATHS = ['/privacy/', '/contact/', '/'];
+    for (const path of PATHS) await page.route(SHOP + path, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: named(file(`${path.slice(1)}index.html`).toString()).replace(/(You can reach us at: [^<]* · )[^<\s]+@(?:[^<\s]|<wbr>)+/, `$1${INLINE}.`) }));
+    for (const path of PATHS) {
       await page.goto(SHOP + path);
       await expect(page.locator('footer.site h2').first()).toHaveText(NAME);
       expect(await page.locator('a[href^="mailto:"]', { hasText: MAIL }).count()).toBeGreaterThan(0);
+      if (path === '/privacy/') await expect(page.locator('main')).toContainText(`· ${INLINE}.`);
       for (const width of [320, 360, 390]) {
         await page.setViewportSize({ width, height: 800 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} at ${width} wide`).toBeLessThanOrEqual(width);
@@ -324,5 +328,123 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
     const wide = await headline();
     expect(wide, 'on a computer it is on one line too').toMatchObject({ words: NAME, lines: 1, inside: true });
     if (await page.locator('.hero.wrap, .hero-grid.solo').count()) expect(wide.size, '…at nearly the design’s own size, where the column has the room').toBeGreaterThan(wide.own * .9);
+  });
+
+  /** The words of these parts that a line's end cuts in two, but not at a place marked to wrap. */
+  const cut = (page: Page, parts: string) => page.evaluate((parts) => [...document.querySelectorAll(parts)].flatMap((el) => {
+    const out: string[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) for (const m of t.data.matchAll(/\S+/g)) {
+      const r = document.createRange(); r.setStart(t, m.index!); r.setEnd(t, m.index! + m[0].length);
+      if (new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1) out.push(m[0]);
+    }
+    return out;
+  }), parts);
+  const ARIAL = '<style>*{font-family:Arial,"Liberation Sans",sans-serif!important}</style></head>';   // as wide here as on GitHub's machines
+
+  // Beside Call and Menu a phone 320 wide left the name about 70 px: "Two Brothers Landscaping" took four or five lines with a word cut
+  for (const design of DESIGNS) test(`the name beside Call and Menu on a small phone [${design}]`, async ({ page }) => {
+    const root = join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`), html = readFileSync(join(root, 'index.html')).toString().replace('</head>', ARIAL);
+    const web = 'BurbankUmbrellaExperts.example';   // a web address has a rule of its own: three or four lines on a phone 360 wide before
+    let name = '';
+    await page.route(`${SHOP}/**`, (route) => {
+      const at = new URL(route.request().url()).pathname;
+      if (at === '/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html.replace(/(<span class="brand-name">)[\s\S]*?(<\/span>)/, (_m, open, close) => open + cellWords(name, esc) + close).replace('</head>', `<style>${name === web ? LONG_NAME_CSS : ''}</style></head>`) });
+      return at === '/assets/site.css' ? route.fulfill({ status: 200, contentType: 'text/css', body: readFileSync(join(root, 'assets', 'site.css')) }) : route.fulfill({ status: 404, body: '' });
+    });
+    for (const who of ['Two Brothers Landscaping', 'Rosewood Photography', web]) {
+      name = who;
+      await page.goto(SHOP + '/');
+      await expect(page.locator('.brand-name')).toHaveText(who);
+      for (const width of [320, 340, 360, 390]) {
+        await page.setViewportSize({ width, height: 700 });
+        expect(await cut(page, '.brand-name'), `${who} at ${width} wide`).toEqual([]);
+        const [box, line] = await page.locator('.brand-name').evaluate((n) => [n.getBoundingClientRect().height, parseFloat(getComputedStyle(n).lineHeight)]);
+        if (who !== web || width >= 360) expect(Math.round(box / line), `lines of ${who} at ${width} wide`).toBeLessThanOrEqual(who === web && design === 'editorial' && width < 375 ? 3 : 2);
+        for (const b of await page.locator('header.site .call-btn, .menu-btn').all()) { const at = (await b.boundingBox())!; expect(Math.min(at.width, at.height), 'a finger’s width').toBeGreaterThanOrEqual(44); }
+      }
+    }
+  });
+
+  // The same fault with a price. One at its longest (40 letters) held its row wider than a phone in the price list and the menu arrangement, on
+  // Atelier's services and Restaurant Classic's dishes, and an ordinary name beside a long one was cut, letter by letter in the menu arrangement.
+  const PRICE = 'Starting at $4,500 per event, with setup', DISH = 'MARKET PRICE, PLEASE ASK FOR TODAY’S', ROLE = 'Master stylist, bridal hair and color specialist, Burbank and Glendale';
+  for (const design of DESIGNS) test(`a name beside a long price, and a long role [${design}]`, async ({ page }) => {
+    const root = join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`), html = readFileSync(join(root, 'index.html')).toString().replace('</head>', `<style>${BLOCK_CSS}${DESIGN_CSS}</style>${ARIAL}`);   // the menu arrangement's rules are in the second
+    const tiers = [['Photography and prints', PRICE], ['Transmission service', 'From $1,450 installed'], ['Deep cleaning', '$95']].map(([name, price_text]) => ({ name, price_text, features: ['Two hours'] }));
+    const parts = renderSiteBlocks(validateBlocks([{ type: 'pricing', id: 'a', title: 'Prices', variant: 'list', tiers }, { type: 'pricing', id: 'b', title: 'More prices', variant: 'menu', tiers }, { type: 'pricing', id: 'd', title: 'Packages', tiers },
+      { type: 'team', id: 'c', title: 'Team', members: [{ name: 'Maya Torres', role: ROLE }, { name: 'Sam Ortiz', role: 'Owner' }] }] as never), { esc, attr, safeHref } as never).map((b) => b.html).join('');
+    // the design's own services or dishes, each with an ordinary name and the long price
+    const home = html.replace(/(class="nm"[^>]*>)[^<]*/g, '$1Photography and prints').replace(/(class="pr"[^>]*>)[^<]*/g, `$1${DISH}`).replace(/<\/main>/, `${parts}</main>`);
+    expect(home.split(DISH).length, 'the design’s own prices are long too').toBeGreaterThan(3);
+    for (const said of [`>${ROLE}<`, 'class="card price-tier"']) expect(home).toContain(said);
+    await page.route(`${SHOP}/**`, (route) => {
+      const at = new URL(route.request().url()).pathname;
+      if (at === '/') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: home });
+      if (at === '/assets/site.css') return route.fulfill({ status: 200, contentType: 'text/css', body: readFileSync(join(root, 'assets', 'site.css')) });
+      return at.startsWith('/img/') ? route.fulfill({ status: 200, contentType: 'image/png', body: PNG }) : route.fulfill({ status: 404, body: '' });
+    });
+    await page.goto(SHOP + '/');
+    await expect(page.locator('.pl-price').first()).toHaveText(PRICE);
+    const beside = (row: string, name: string, price: string) => page.locator(row).evaluateAll((rows, [name, price]) => rows.map((r) => { const n = r.querySelector(name)!.getBoundingClientRect(), p = r.querySelector(price)!.getBoundingClientRect(); return p.left > n.right && p.top < n.bottom; }), [name, price]);
+    for (const width of [320, 360, 390, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `the page at ${width} wide`).toBeLessThanOrEqual(width);
+      expect(await cut(page, '.pl-name,.pm-name,.nm,.pr'), `words cut at ${width} wide`).toEqual([]);
+      for (const [row, name, price] of [['.pl-head', '.pl-name', '.pl-price'], ['.pm-line', '.pm-name', '.pm-price']]) {
+        const at = await beside(row, name, price);
+        expect(at.at(-1), `a short price stays beside its name at ${width} wide (${row})`).toBe(true);
+        if (width === 1280) expect(at, `where there is room every price is beside its name (${row})`).toEqual([true, true, true]);
+      }
+    }
+  });
+
+  // A web address pasted into a post made the post 740 to 1,010 px wide on a phone, and up to 2,040 on a computer; the list, the site's
+  // search, the bar at the top, the phone's menu, a sentence to agree to and the pop-up's buttons did the same.
+  const LINK = 'https://www.burbank-example.example/departments/community-development/building-permits/water-heaters', WORD = 'WaterHeatersAndDrainsInBurbankAndGlendaleToday';
+  for (const design of DESIGNS) test(`a web address pasted into a post, a form, the bar and the pop-up [${design}]`, async ({ page }) => {
+    const root = join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`), file = (path: string) => readFileSync(join(root, path)).toString().replace('</head>', `<style>${BLOCK_CSS}</style></head>`);
+    const post = readdirSync(join(root, 'updates'), { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(root, 'updates', d.name, 'index.html')) && file(`updates/${d.name}/index.html`).includes('class="post-author"'))[0].name;
+    const put = (html: string, at: RegExp, words: string) => { expect(html, `${at} is on the page`).toMatch(at); return html.replace(at, words); };
+    const form = renderSiteBlocks(validateBlocks([{ type: 'form', id: 'ask', title: 'Ask us', kind: 'contact', submit_label: 'Send', fields: [{ key: 'name', label: 'Your name', type: 'text' },
+      { key: 'which', label: 'Which page?', type: 'radio', choices: [WORD, 'Another'] }, { key: 'ok', label: `I agree to the terms at ${LINK}`, type: 'consent', required: true }] }] as never), { esc, attr, safeHref } as never).map((b) => b.html).join('');
+    const popup = popupTags({ on: true, heading: `${WORD}.example`, text: `See ${LINK}`, action: 'buttons', buttons: [{ label: WORD, url: '/updates/' }], after: 'scroll', seconds: 60, scroll: 90, pages: 'all', picked: [], again: 'week', phones: true, from: '', until: '' });
+    const pages: Record<string, string> = {
+      '/': put(put(file('index.html').replace(/<div class="annbar"[\s\S]*?<\/div>/, ''), /<header class="site">/, `<div class="annbar" role="status"><a href="/updates/">New: ${LINK}</a></div><header class="site">`), /<\/body>/, `${popup}</body>`).replace(/(<nav class="primary"[\s\S]*?<li>\s*<a href="[^"]*">)[^<]*/, `$1${WORD}`)
+        .replace(/(<p class="tagline"[^>]*>)[^<]*/, `$1See ${LINK}`).replace(/(<div class="ds">)[^<]*/, `$1See ${LINK}`),
+      '/updates/': put(put(file('updates/index.html'), /(<div class="post-text">[\s\S]*?<\/h2>[\s\S]*?<\/p>\s*<p>)[^<]*/, `$1See ${LINK}`), /(<nav class="post-cats"[\s\S]*?<a href="\/updates\/category\/[^"]*">)[^<]*/, `$1${WORD}`),
+      [`/updates/${post}/`]: put(put(put(file(`updates/${post}/index.html`), /(<article class="post prose">[\s\S]*?<h1>)[^<]*/, `$1What ${WORD}.example says`), /<\/article>/, `<p>The list is here: ${LINK}</p><ul><li>${LINK}</li></ul></article>`), /(<p class="post-author-name">)[\s\S]*?(<\/p>)/, `$1Written by Sam: ${LINK}$2`).replace(/(<p class="post-more">[\s\S]*?>More in )[^<]*/, `$1${WORD}`),
+      '/search/': file('search/index.html'),
+      '/contact/': put(file('contact/index.html'), /<\/main>/, `${form}</main>`),
+    };
+    for (const at of ['<p class="tagline" data-pr="identity.tagline">', '<div class="ds">']) expect(pages['/'], 'the opening’s line and a service hold the address').toContain(`${at}See ${LINK}`);
+    expect(pages[`/updates/${post}/`], 'the post has a topic at its foot').toContain(`More in ${WORD}<`);
+    const found = JSON.stringify([{ t: 'Where to look', s: `The list is here: ${LINK}`, u: '/faq/', k: 'faq' }]);
+    await page.route(`${SHOP}/**`, (route) => {
+      const at = new URL(route.request().url()).pathname;
+      if (at in pages) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: pages[at] });
+      if (at === '/assets/site.css') return route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') });
+      if (/^\/assets\/site-[^/]+\.js$/.test(at)) return route.fulfill({ status: 200, contentType: 'text/javascript', body: file(at.slice(1)) });   // the menu's own script
+      if (at === '/search-index.json') return route.fulfill({ status: 200, contentType: 'application/json', body: found });
+      return at.startsWith('/img/') ? route.fulfill({ status: 200, contentType: 'image/png', body: PNG }) : route.fulfill({ status: 404, body: '' });
+    });
+    for (const path of [...Object.keys(pages).filter((p) => p !== '/search/' && p !== '/'), '/search/?q=list', '/']) {
+      await page.goto(SHOP + path);
+      if (path.startsWith('/search/')) await expect(page.locator('.search-hit')).toHaveCount(1);
+      await expect(page.locator(path === '/' ? '.annbar' : 'main')).toContainText(LINK);
+      for (const width of [320, 390, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} at ${width} wide`).toBeLessThanOrEqual(width);
+      }
+    }
+    // still on Home: the phone's menu with a long label, then the pop-up
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.locator('.menu-btn').click();
+    const label = page.locator('.site-menu a', { hasText: WORD });
+    await expect(label).toBeVisible();
+    expect(await label.evaluate((a) => { const r = document.createRange(); r.selectNodeContents(a); return Math.ceil(r.getBoundingClientRect().right); }), 'the label keeps to the phone').toBeLessThanOrEqual(320);
+    await page.evaluate(() => (document.getElementById('ps-pop') as HTMLDialogElement).showModal());
+    const pop = page.locator('#ps-pop');
+    await expect(pop).toBeVisible();
+    expect(await pop.evaluate((d) => d.scrollWidth - d.clientWidth), 'the pop-up has nothing past its edge').toBeLessThanOrEqual(0);
   });
 });

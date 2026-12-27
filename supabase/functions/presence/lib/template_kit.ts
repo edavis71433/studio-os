@@ -32,7 +32,7 @@ import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, nor
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
 import { contactPlace, footerPlace, ldPlaces, PLACE_CSS } from './place_render.ts';
 import { townLine } from './second_location.ts';
-import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS } from './site_shell.ts';
+import { shellCss, shellCritical, shellNoscript, MENU_JS, MENU_BREAK, FOLD_ALWAYS, menuButtonHtml, callButtonHtml, menuCallHtml, onceStyles, HERO_LIGHT_CSS, LONG_NAME_CSS } from './site_shell.ts';
 import { dialable, dialNumber } from './phone_bar.ts';
 import { isNewOpening, openingCss, PANEL_LEFT_CSS, type OpeningKind } from './template_openings.ts';
 import { HERO_CARD_CSS, TODAY_JS } from './hero_cards.ts';
@@ -1146,7 +1146,8 @@ export function makeRender(look: TemplateLook): RenderFn {
     const labels = c.settings?.nav?.length ? c.settings.nav.map((it) => `${it.label || ''}${Array.isArray(it.children) && it.children.length ? ' ▾' : ''}`) : nav.map(([, label]) => label);
     const fold = foldWidth(look.header, labels, { name: brandMode === 'logo' ? '' : i.business_name, logo: logoW, search: styleTokens.site_search !== 'off', column: c.settings?.nav_style === 'centered', scale: Number(styleTokens.font_scale) || 1,
       button: c.settings?.nav_style === 'button' ? headerActionWords(c, look) : '' });   // builder item 476: the main button ends the row
-    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
+    const longName = brandMode !== 'logo' && cellWords(i.business_name, esc) !== esc(i.business_name);   // builder item 968
+    const effCss = look.css + POST_CSS + PLACE_CSS + shellCss(fold) + (longName ? LONG_NAME_CSS : '') + (c.settings?.nav?.length ? '\n' + NAV_DROPDOWN_CSS : '') + (op ? '\n' + openingCss(op.kind) : '')
       + (left ? PANEL_LEFT_CSS : '') + (cardKind ? HERO_CARD_CSS : '') + (c.settings?.footer?.columns?.length ? FOOT_COLS_CSS : '')   // builder item 622
       + (c.settings?.footer?.line ? FOOT_LINE_CSS : '')   // builder item 529
       + (c.settings?.nav_style === 'button' ? HEADER_BUTTON_CSS : c.settings?.nav_style === 'over' ? HEADER_OVER_CSS : '')   // builder item 476

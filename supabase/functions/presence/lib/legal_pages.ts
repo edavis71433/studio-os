@@ -22,6 +22,7 @@ import { adTagsOf, adTagNames, adCompanies } from './ad_tags.ts';
 import { normalizePopup } from './popup.ts';
 import { formsIn } from './forms.ts';   // builder 687: a form's file question
 import { townLine } from './second_location.ts';
+import { cellWords } from './head_fit.ts';
 import type { SiteConfig, SnapshotContent } from './render_types.ts';
 
 function contactLine(c: SnapshotContent): string {
@@ -31,7 +32,7 @@ function contactLine(c: SnapshotContent): string {
     l && l.goes_to_customers !== true ? [l.address_line1, townLine(l)].filter(Boolean).join(', ') : '',
     (l?.phone || i.phone || '').trim(),
     i.email,
-  ].filter(Boolean).map((x) => esc(String(x)));
+  ].filter(Boolean).map((x) => cellWords(String(x), esc, 30));   // builder item 968: an email too long for a small phone's line wraps after its @ and its dots
   return bits.join(' · ');
 }
 

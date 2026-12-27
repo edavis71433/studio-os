@@ -30,7 +30,13 @@ for (const t of TEMPLATES) {
   ok(`${t}: …and stays as it was for a name with no long word`, headline(String(usual['about/index.html'] ?? '')) === '<h1>About Harbor &amp; Pine Studio</h1>', headline(String(usual['about/index.html'] ?? '')).slice(0, 200));
   const css = styles(long);
   ok(`${t}: any other word in the opening may break before it leaves the page`, /(?:^|[},\n])\.hero(?:,[^{}]*)?\{overflow-wrap:anywhere\}/.test(css), (/[^}]*\{overflow-wrap:anywhere\}/.exec(css) || [''])[0].slice(0, 160));
-  ok(`${t}: …and so may one on About, Services, Contact and the rest, where a table keeps its columns`, /(?:^|[},\n])\.built(?:,[^{}]*)?\{overflow-wrap:break-word\}/.test(css));
+  ok(`${t}: …and so may one anywhere on a page, a post, Privacy and Accessibility too, where a table keeps its columns`, /(?:^|[},\n])body\{overflow-wrap:break-word\}/.test(css));
+  // words in a row (a post in the list, the bar at the top, a sentence to agree to) hold the row as wide as their longest word unless they may break anywhere
+  const rows = (/(?:^|[},\n])(\.hero,[^{}]*)\{overflow-wrap:anywhere\}/.exec(css) || [])[1]?.split(',') || [];
+  ok(`${t}: …and one in a row lets the row go narrower`, ['.hero', '.annbar', '.post-cats', '.post-text', '.post-author', '.post-more', '.search-hit', '.ff-opt', '.ff-consent', '.ps-pop-btns', '.item'].every((k) => rows.includes(k)), rows.join(' '));
+  ok(`${t}: …but not the rows that hold a button beside something, where its word would break in two`, !rows.some((k) => /^\.(?:presence-form|nl-form|ff-nav|ps-pop|btn|nav|primary)$/.test(k)), rows.join(' '));
+  const atMenu = css.indexOf('.site-menu{display:none;'), menu = css.slice(atMenu, css.indexOf('}', atMenu));
+  ok(`${t}: …and a long menu label only in the phone’s menu, never squeezing the row on a computer`, atMenu > 0 && /overflow-wrap:anywhere/.test(menu) && css.split('.site-menu').filter((x) => /^[^{}]*\{[^{}]*overflow-wrap/.test(x)).length === 1, menu.slice(0, 200));
   ok(`${t}: no list keeps a column wider than a small phone`, !/minmax\((?:29[0-9]|[3-9][0-9]{2})px/.test(css), (css.match(/[^{}]*\{[^{}]*minmax\((?:29[0-9]|[3-9][0-9]{2})px[^{}]*\}/g) || []).join(' ').slice(0, 200));
 }
 // a long email runs off a small phone too, and so does the name in the footer: they may wrap after an @ or a dot, and the words stay the same
@@ -47,12 +53,37 @@ for (const t of TEMPLATES) {
   ok('the name in the header and in the footer may wrap before a capital and after its dot', /<span class="brand-name">Burbank<wbr>Pipe<wbr>Pros\.<wbr>example<\/span>/.test(html) && /<footer[\s\S]*<h2>Burbank<wbr>Pipe<wbr>Pros\.<wbr>example<\/h2>/.test(html));
   ok('…and on the page for a wrong address, where the button leads back Home', String(files['404.html']).includes('<a class="btn" href="/"><span>Back to Burbank<wbr>Pipe<wbr>Pros.<wbr>example</span></a>') && String(short['404.html']).includes('<a class="btn" href="/">Back to Harbor &amp; Pine Studio</a>'));
   ok('…and one no longer than words are is left alone', /<span class="brand-name">MacGillicuddy’s Place<\/span>/.test(String((await draw('harbor', { business_name: 'MacGillicuddy’s Place' }))['index.html'])));
-  ok('the footer’s columns may break a longer word still', /footer\.site \.cols\{overflow-wrap:break-word\}/.test(styles(files)));
+  ok('the footer gets that from the page, and only the figures, which are sized to fit, take it back', (styles(files).match(/[^{}]*\{[^{}]*overflow-wrap:normal/g) || []).every((r) => /\.stats-fit \.stat-v\{/.test(r)), (styles(files).match(/[^{}]*\{[^{}]*overflow-wrap:normal/g) || []).join(' '));
 }
 // the newer openings: the line under the name is the headline there, and the name is when there is none
 for (const opening of ['panel', 'editorial', 'type']) {
   const html = String((await draw('aurora', { business_name: LONG, tagline: '' }, { hero_layout: opening }))['index.html']), h = headline(html);
   ok(`the newer opening '${opening}': the same`, words(h) === LONG && /container-type:inline-size/.test(h), h.slice(0, 200));
+}
+// Privacy and Accessibility say the email in a sentence: one too long for a small phone's line wraps after its @ and its dots
+for (const [email, says] of [['appointments@burbankpipefittings.example', 'appointments@<wbr>burbankpipefittings.<wbr>example'], ['hello@vermilionandvine.example', 'hello@vermilionandvine.example']]) {
+  const files = await draw('harbor', { email });
+  for (const page of ['privacy', 'accessibility']) ok(`${page}: ${email} is said as ${says}`, String(files[`${page}/index.html`]).includes(` · ${says}`), (/ · [^·]*@[^ ]*/.exec(String(files[`${page}/index.html`])) || ['no email there'])[0]);
+}
+// a price with no room beside its name goes under it (the widths are measured in a browser): the rule reaches a site that has
+// only one of the two arrangements, as a site gets only the rules its pages use
+{
+  const { validateBlocks, sectionStyles, pageClasses, renderSiteBlocks } = await import(`${P}/lib/site_blocks.ts`);
+  const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
+  const css = (variant) => sectionStyles(pageClasses(renderSiteBlocks(validateBlocks([{ type: 'pricing', title: 'Prices', ...(variant ? { variant } : {}), tiers: [{ name: 'Photography', price_text: '$95', features: [] }] }]), { esc, attr, safeHref }).map((b) => b.html).join('')));
+  const name = /\{flex:99999 1 auto;width:min-content;min-width:0;max-width:max-content;overflow-wrap:break-word\}/, price = /\.p[lm]-price\)?\{margin-left:auto;text-align:right\}/;
+  for (const [variant, row] of [['list', '.pl-head'], ['menu', '.pm-line']]) {
+    const c = css(variant);
+    ok(`a site with only the '${variant}' prices has the whole rule`, name.test(c) && price.test(c) && c.includes(`${row}{display:flex;flex-wrap:wrap;`), c.slice(0, 300));
+    ok(`…and nothing there says a price never wraps`, !/\.p[lm]-price\{[^}]*white-space:nowrap/.test(c));
+  }
+  ok('a site with neither is no heavier for it', !name.test(css('')));
+}
+// beside Call and Menu a small phone leaves the name little room: the buttons are a little narrower there, on any phone for a name marked to wrap
+for (const t of TEMPLATES) {
+  const [usual, long] = [styles(await draw(t)), styles(await draw(t, { business_name: LONG }))], any = /@media \(max-width:430px\)\{header\.site \.nav\{gap:8px\}header\.site \.nav :is\(\.call-btn,\.menu-btn\)\{/;
+  ok(`${t}: the header gives the name more room on a phone 345 wide or less`, [usual, long].every((c) => /@media \(max-width:345px\)\{header\.site \.nav\{gap:8px\}/.test(c) && /header\.site \.nav \.brand\{font-size:\.95rem\}/.test(c)));
+  ok(`${t}: …and on any phone for a name that is a web address, a rule no other site carries`, any.test(long) && !any.test(usual));
 }
 console.log(`\n════ A LONG NAME ON A PHONE (builder item 968): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);
