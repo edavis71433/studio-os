@@ -30,6 +30,8 @@
   /* ── builder item 165: the page header is the shared one (shell.css .dds-ph). The view
         picker (#viewBtn, .dds-ph-pick) sits beside the title; its menu hangs under it ── */
   .viewdd{position:relative;min-width:0;max-width:100%}
+  /* builder item 985: on a phone it hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  @media (max-width:760.98px){.dds-ph-tl{position:relative}.viewdd{position:static}}
   /* Second walk (Nov 8, item 59): on a phone "All customers" broke onto two centred
      lines beside the icon. The view name stays on one line and trims with … */
   #viewBtn{max-width:100%;min-width:0}
@@ -211,7 +213,7 @@
   @media (max-width:600px){
     .clist{grid-template-columns:0 40px minmax(0,1fr) 0}
     .cust .facts,.cust .nofacts{grid-column:3;justify-content:flex-start;flex-wrap:wrap}
-    .cust .cacts{grid-column:3}
+    .cust .cacts{grid-column:3;flex-wrap:wrap}
   }
   /* beside the preview the list keeps what tells rows apart: the preview has
      the record and the website, so the row actions and the email go */
@@ -239,7 +241,7 @@
   }
   .pill.lead{background:var(--dds-up,#f7f6fb);color:var(--soft);text-transform:none}
   /* the preview: a panel beside the list, laid over it below 1180px, a sheet on phones */
-  dialog.cprev{position:fixed;z-index:2147483002;inset:var(--dds-side-gap,12px) var(--dds-side-gap,12px) var(--dds-side-gap,12px) auto;margin:0;padding:0;width:min(420px,calc(100vw - 24px));height:auto;max-width:none;max-height:none;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-xl,20px);box-shadow:0 24px 60px -12px rgba(23,21,34,.30),0 2px 6px rgba(23,21,34,.06);overflow:hidden;animation:cp-in .18s ease-out}
+  dialog.cprev{position:fixed;z-index:2147483002;inset:var(--dds-side-gap,12px) var(--dds-side-gap,12px) var(--dds-side-gap,12px) auto;margin:0;padding:0;width:min(420px,calc(100vw - 24px));height:auto;max-width:none;max-height:none;flex-direction:column;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-xl,20px);box-shadow:0 24px 60px -12px rgba(23,21,34,.30),0 2px 6px rgba(23,21,34,.06);overflow:hidden auto;animation:cp-in .18s ease-out}   /* 980: too short for it all, it slides */
   dialog.cprev[open]{display:flex}
   dialog.cprev::backdrop{background:rgba(19,17,32,.36)}
   /* on the dark canvas the light scrim barely shows; a darker one sets the box apart */
@@ -257,7 +259,7 @@
   .cp-t p{font-size:12.5px;color:var(--soft);margin-top:2px;overflow-wrap:anywhere}
   .cp-x{flex:0 0 auto;width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--soft);font-size:22px;line-height:1;cursor:pointer}
   .cp-x:hover{background:var(--dds-up,#f7f6fb);color:var(--ink)}
-  .cp-body{flex:1;overflow:auto;padding:0 18px 12px}
+  .cp-body{flex:1;min-height:min(120px,30vh);overflow:auto;padding:0 18px 12px}
   .cp-acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
   .cp-acts>*{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 10px;border-radius:var(--dds-r,12px);background:var(--dds-up,#f7f6fb);color:var(--ink);font:inherit;font-size:12.5px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer}
   .cp-acts>*:hover{border-color:color-mix(in srgb,var(--p) 40%,transparent);color:var(--p)}

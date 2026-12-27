@@ -254,9 +254,9 @@
   .gw-bar{display:block;height:6px;border-radius:999px;background:var(--line);overflow:hidden}
   .gw-bar i{display:block;height:100%;border-radius:999px;background:var(--dds-grad-btn,var(--p))}
   .replinks{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px}
-  .rl{font:inherit;font-size:13px;font-weight:500;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);padding:10px 14px;cursor:pointer;box-shadow:var(--shadow);min-width:0}
-  .rl span{color:var(--p)}
-  .rl:hover{border-color:color-mix(in srgb,var(--p) 45%,var(--line))}
+  .rl:where(button){font:inherit;font-size:13px;font-weight:500;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);padding:10px 14px;cursor:pointer;box-shadow:var(--shadow);min-width:0}
+  .rl:where(button) span{color:var(--p)}
+  .rl:where(button):hover{border-color:color-mix(in srgb,var(--p) 45%,var(--line))}
   .bandsub{display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:var(--soft);font-size:13px;margin:-2px 0 10px}
   .band.sub{font-size:13.5px;color:var(--soft);font-weight:600;margin-top:var(--dds-s5,20px)}
   .glance-off{background:var(--card);border:1px dashed var(--line);border-radius:var(--dds-r-lg,10px);padding:14px 16px}
@@ -266,8 +266,8 @@
     .gl-grid{grid-template-columns:1fr}
     .nums{grid-template-columns:repeat(2,minmax(0,1fr))}
     .replinks{grid-template-columns:1fr;gap:0;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,12px);overflow:hidden;box-shadow:var(--shadow)}
-    .rl{border:0;border-radius:0;border-top:1px solid var(--line);box-shadow:none;min-height:48px}
-    .rl:first-child{border-top:0}
+    .rl:where(button){border:0;border-radius:0;border-top:1px solid var(--line);box-shadow:none;min-height:48px}
+    .rl:where(button):first-child{border-top:0}
   }
   @media (max-width:760px){
     .num{padding:12px 14px}
@@ -279,7 +279,7 @@
     svg.rev12{display:none}
     svg.rev6{display:block}
   }
-  @media (pointer:coarse){.rl{min-height:48px}}
+  @media (pointer:coarse){.rl:where(button){min-height:48px}}
   @media print{
     body[data-print="report"] *{visibility:hidden!important;transition:none!important}
     body[data-print="report"] #repPrint,body[data-print="report"] #repPrint *{visibility:visible!important}

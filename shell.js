@@ -373,8 +373,9 @@
         + '.dds-tags .chip,.dds-tag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;line-height:1.3;color:var(--p,#5b3fa0);background:var(--p-soft,#efe9fa);border-radius:999px;padding:3px 10px;white-space:nowrap}'
         + '.dds-tags .chip button{font:inherit;font-size:11px;line-height:1;color:inherit;background:none;border:0;padding:2px;margin-right:-4px;cursor:pointer;min-width:20px;min-height:20px}'
         + 'button.dds-tag{border:0;cursor:pointer;font-family:inherit}button.dds-tag:hover{text-decoration:underline}'
-        // builder item 98: on a touch screen a tag is a 44px tap; the pill keeps its size (the extra is clear border)
-        + '@media (pointer:coarse){button.dds-tag{border:11px solid transparent;border-left-width:0;border-right-width:0;background-clip:padding-box;min-width:44px;justify-content:center}}'
+        // builder item 98: on a touch screen a tag is a 44px tap; the pill keeps its size (the extra is clear border).
+        // Its corners are the box's less that border, 11 across and 11 down: round ends, not an oval's (builder item 1029)
+        + '@media (pointer:coarse){button.dds-tag{border:11px solid transparent;border-left-width:0;border-right-width:0;border-radius:11px/22px;background-clip:padding-box;min-width:44px;justify-content:center}}'
         + '@media (pointer:coarse){.dds-tags .chip button{min-width:32px;min-height:32px}}'
         // item 86: the import's matching step
         + '.dds-csvfile{margin:10px 0 8px;font-size:13px;color:var(--soft,#5c5468)}'
@@ -3104,7 +3105,10 @@
   var drawer, drawerOpener = '';
   function ensureDrawer() {
     if (drawer) return;
-    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><div class="dlist"></div></div></div>');
+    // builder item 980: Account is in Menu too. Sign out, Switch studio, notifications, light or dark and the rest
+    // had one way in, a button at the bar's far end, and a phone could lose it; this one opens the same box
+    drawer = el('<div class="dds-drawer" id="dds-drawer" role="navigation" aria-label="Menu"><div class="dsheet"><h2 class="dh">Menu</h2><button type="button">' + icon('account') + 'Account</button><div class="dlist"></div></div></div>');
+    drawer.querySelector('button').addEventListener('click', function () { toggleProfile(true); });   // closes this sheet as it opens
     // clicks INSIDE the panel (links navigate) must not bubble to the
     // document-level outside-click closer; the dimmed page around the phone's
     // sheet is the panel's own box, and a tap there closes it without reaching
@@ -3116,7 +3120,7 @@
     // slice-2 popup contract: arrows move between the panel's links
     drawer.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      var links = [].slice.call(drawer.querySelectorAll('a'));
+      var links = [].slice.call(drawer.querySelectorAll('a,button'));
       var i = links.indexOf(document.activeElement);
       e.preventDefault();
       if (links.length) links[e.key === 'ArrowDown' ? Math.min(i + 1, links.length - 1) : Math.max(i - 1, 0)].focus();
