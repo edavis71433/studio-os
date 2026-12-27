@@ -2530,7 +2530,7 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
       if (!bits) { bits = bookingBits(a.site_id); bitsCache.set(a.site_id, bits); }
       const mail = await bookingMail(a, now, bits);
       const biz = mail.biz.name || 'the team';
-      const brand = await loadEmailBrand(a.site_id);
+      const brand = await loadEmailBrand(a.site_id, { live: bits.then((b) => b.live) });   // builder item 1094: the business as its live site has it
       const when = humanSlot(String(a.slot_start_local || ''), a.timezone) || String(a.slot_start_local || '');   // builder item 977: with whose clock it is
       const price = priceText(a.price_cents);
       const lead = plan.band === 'same_day'

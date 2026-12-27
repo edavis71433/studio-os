@@ -87,7 +87,7 @@ function seed(o = {}) {
     presence_appointment_types: [{ id: TYPE, site_id: SITE, name: 'Haircut', duration_min: 60, price_cents: 5000, description: '', active: true, deleted_at: null, sort_order: 0, ...(o.type || {}) }],
     // the site is live with the hours it has now (item 978): what a visitor is offered is read from both
     presence_publishes: [{ id: 'b0000000-0000-4000-8000-000000000765', site_id: SITE, status: 'live', snapshot_id: 'f0000000-0000-4000-8000-000000000765', created_at: '2026-12-01T00:00:00Z' }],
-    presence_snapshots: [{ id: 'f0000000-0000-4000-8000-000000000765', site_id: SITE, content: { locations: [{ hours: week, holiday_exceptions: [], ...(o.loc || {}) }], settings: { industry: o.kind || 'salon' } } }],
+    presence_snapshots: [{ id: 'f0000000-0000-4000-8000-000000000765', site_id: SITE, content: { identity: { business_name: 'Example Cuts', email: 'owner@business.example', phone: '' }, locations: [{ hours: week, holiday_exceptions: [], ...(o.loc || {}) }], settings: { industry: o.kind || 'salon' } } }],
     presence_appointments: [], presence_contacts: [], email_suppressions: [], presence_plan_notices: [],
     presence_sales_templates: [reserved(RESERVED_NAMES.formCheck, { since: '2026-01-01T00:00:00Z', short_since: '2026-01-01T00:00:00Z' }), ...(o.reserved || [])],
   });
@@ -107,7 +107,9 @@ const book = async (over = {}) => {
 const WAS = { services: [3, 6], 'free times': [6, 7], 'free times, own calendar connected': [7, 8], 'open days': [6, 7], 'booking, new customer': [16, 32], 'booking, known customer': [15, 31], 'booking, phone only': [13, 19], 'the customer’s own page': [5, 10] };
 // Builder item 978 (Dec 26): one call more in each but the last, and not one wait more. The live site's hours are read beside
 // the typed ones, in the first wave, in one joined read, as a time is offered only when both have it open.
-const MOST = { services: [2, 6], 'free times': [2, 7], 'free times, own calendar connected': [2, 7], 'open days': [3, 7], 'booking, new customer': [6, 22], 'booking, known customer': [5, 21], 'booking, phone only': [5, 13], 'the customer’s own page': [4, 12] };
+// Builder item 1094 (Dec 27): who the business is comes with that same read, for the emails and the customer's page, so the typed
+// name and address aren't asked for: three calls fewer in a booking, two in the customer's page.
+const MOST = { services: [2, 6], 'free times': [2, 7], 'free times, own calendar connected': [2, 7], 'open days': [3, 7], 'booking, new customer': [6, 19], 'booking, known customer': [5, 18], 'booking, phone only': [4, 12], 'the customer’s own page': [4, 9] };
 const seen = {};
 const within = (name, g) => {
   seen[name] = [g.waits, g.calls.length];
@@ -221,7 +223,7 @@ const NOT = 'We couldn’t check that time just now, so nothing is booked yet. P
   db.tables.presence_settings = [{ site_id: SITE, industry_key: 'salon', brand_kit: { primary: '#0a5c4a' }, logo_media_id: null }];
   let g = await count(() => manage(t));
   ok('page: the business’s name and colour, and no logo when it has none', g.body.data.brand?.name === 'Example Cuts' && g.body.data.brand.accent === '#0a5c4a' && g.body.data.brand.logo_url === null, JSON.stringify(g.body.data.brand));
-  db.tables.presence_identity = [];
+  db.tables.presence_identity = []; db.tables.presence_snapshots[0].content.identity.business_name = '';
   g = await count(() => manage(t));
   ok('page: with no business name anywhere it’s plain, never the platform’s name', g.status === 200 && g.body.data.brand === null && !JSON.stringify(g.body).includes('Studio OS'), JSON.stringify(g.body.data.brand));
   seed(); await count(() => book());

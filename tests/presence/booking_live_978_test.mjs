@@ -343,13 +343,14 @@ const save = (weekly, over = {}) => send(R.handleBookingSettingsPut, { ...PUTS, 
   eq('D1: “We go to our customers” switched off and not published: the customer’s calendar entry doesn’t send them to the shop', await made({}, { goes_to_customers: true }), [null, null, false]);
   eq('D2: a visit to the shop still names it', await made({}, {}), ['12 Main St, Burbank, CA 91502', '12 Main St, Burbank, CA 91502', true]);
   const { runBookingReminders } = await import(`${P}/commerce/lifecycle.ts`);
-  const reminded = async (address) => {
-    seed({ typed: {}, live: { goes_to_customers: true } });
+  const reminded = async (address, live) => {
+    seed({ typed: {}, live });
     db.tables.presence_appointments = [{ id: 'b1000000-0000-4000-8000-000000009782', site_id: SITE, type_id: TYPE, type_name: 'Haircut', slot_start: '2027-01-05T18:00:00.000Z', slot_end: '2027-01-05T19:00:00.000Z', slot_start_local: `2027-01-05T10:00`, duration_min: 60, timezone: LA, status: 'confirmed', customer_name: 'Pat Example', customer_email: 'pat@example.com', customer_address: address, updated_at: '2027-01-02T00:00:00.000Z' }];
     const sent = (await runBookingReminders()).reminded, one = mail[0] || {}, file = atob(one.attachments?.[0]?.content || '');
     return [sent, /Main(%20|\+)St/.test(one.html || ''), /^SUMMARY:/m.test(file), /^LOCATION:/m.test(file)];
   };
-  eq('D3: the reminder keeps to that: no shop address in the entry of a visit they come to, and the shop’s in any other', [await reminded('12 Example Ave, Burbank'), await reminded('')], [[1, false, true, false], [1, true, true, true]]);
+  eq('D3: the reminder keeps to that: no shop address in the entry of a visit they come to, and the shop’s in any other', [await reminded('12 Example Ave, Burbank', { goes_to_customers: true }), await reminded('12 Example Ave, Burbank', {}), await reminded('', {})], [[1, false, true, false], [1, false, true, false], [1, true, true, true]]);
+  // (a live site that goes to its customers shows no address, so none is given: booking_live_words_1094_test.mjs, B7)
 }
 
 // ═══ E. a publish writes what the booking form offers into the pages, by the version going up ═══

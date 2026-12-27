@@ -617,7 +617,7 @@ async function placeBooking(req: Request, siteId: string, b: any, save: { sent: 
   // Item 391: past the site's day of automatic replies the booking still lands, and the owner is told no confirmation went.
   // Item 765: the business's name is the one thing not read yet; it's read while the reply is counted,
   // for the page's links and the email alike.
-  const bits = bookingBits(siteId, { loc: settings.locRead, settings: settings.settingsRead, opts: optionsIn(options) });
+  const bits = bookingBits(siteId, { loc: settings.locRead, settings: settings.settingsRead, opts: optionsIn(options), live: reads.live });
   const [verdict, links] = await Promise.all([
     appt.customer_email ? autoReplyVerdict('booking', siteId, String(appt.customer_email), { failOpen: true, suppressed: reads.suppressed }) : 'unchecked' as const,
     linksForPage(appt, true, bits),
@@ -637,8 +637,9 @@ const NOT_CHECKED = 'We couldn’t check that time just now, so nothing is booke
 /** Item 765: everything a visitor's booking is judged on, read together. Nothing here writes. Each is
  *  awaited where its answer is judged, so the guards stay in their order (handleBookingCreate). */
 function readForBooking(siteId: string, b: { type_id: string; slot_start: string; email: string; phone: string; name: string }, stored?: Map<string, unknown> | null) {
-  const live = liveCopy(siteId);   // builder item 978: read once, for the hours and the kind of business
+  const live = liveCopy(siteId);   // builder item 978: read once, for the hours, the kind of business and (1094) who it is
   return together({
+    live,
     settings: visitorSettings(siteId, live),
     type: bookableType(siteId, b.type_id),
     health: healthNow(siteId, live),
@@ -765,9 +766,11 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
   // "just reply" goes — the business owner's own email (item 72), never the platform's.
   // Item 149: it ends with the calendar links and the private change-or-cancel link, and
   // carries the booking as a calendar file. `moved` is the time it had, when it moved.
+  // Builder item 1094: all of it as the live site has the business (lib/booking_links.ts), its footer and sender too.
+  const bits = known || bookingBits(siteId);
   const [mail, brand, replyTo, pay] = await Promise.all([
-    bookingMail({ ...appt, site_id: siteId }, Date.now(), known),
-    loadEmailBrand(siteId),
+    bookingMail({ ...appt, site_id: siteId }, Date.now(), bits),
+    loadEmailBrand(siteId, { live: bits.then((b) => b.live) }),
     ownerReplyTo(siteId),
     moved ? undefined : servicePay(siteId, appt.type_id, status),
   ]);
@@ -1281,12 +1284,11 @@ function depositLine(appt: any, deposit: DepositOnCancel, biz: string): string {
 async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false, deposit: DepositOnCancel = 'none'): Promise<void> {
   const to = String(appt.customer_email || '');
   if (!to) return;
-  const [identR, brand, replyTo] = await Promise.all([   // a reply reaches the business (item 72)
-    svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
-    loadEmailBrand(siteId),
+  const [brand, replyTo] = await Promise.all([   // a reply reaches the business (item 72)
+    loadEmailBrand(siteId, { live: liveCopy(siteId) }),   // builder item 1094: its name and address as its live site has them
     ownerReplyTo(siteId),
   ]);
-  const biz = rows(identR)[0]?.business_name || 'the team';
+  const biz = brand.name !== EMAIL_BRAND_DEFAULT.name ? brand.name : 'the team';
   const when = humanSlot(String(appt.slot_start_local || ''), appt.timezone) || String(appt.slot_start_local || '');
   const body =
     `<p>${byCustomer ? `You canceled your booking with ${esc(biz)}, and they’ve been told.` : `Your booking with ${esc(biz)} has been canceled.`}</p>` +
@@ -1313,7 +1315,7 @@ const MANAGE_SAY: Record<Exclude<ManageState, 'open'>, string> = {
 /** `live`: the live site's copy (undefined when it couldn't be read: the booking still shows, and a move says to try again).
  *  `closed`: the notice's words while no other time can be taken (item 1092). */
 interface Managed { appt: any; settings: Settings | null; bits: Awaited<ReturnType<typeof bookingBits>>; state: ManageState; live: LiveCopy | null | undefined; closed: string }
-async function managed(token: unknown, found?: (siteId: string) => void): Promise<Managed | null> {
+async function managed(token: unknown, found?: (siteId: string, live: Promise<LiveCopy | null | undefined>) => void): Promise<Managed | null> {
   const id = await readManageToken(token);
   if (!id) return null;
   // a read that fails is said as "try again" (item 765), never as "that link didn't work"
@@ -1321,8 +1323,9 @@ async function managed(token: unknown, found?: (siteId: string) => void): Promis
   if (!appt) return null;
   const siteId = String(appt.site_id), asked = loadSettings(siteId);
   asked.catch(() => {});
-  found?.(siteId);
-  const [settings, live, bits] = await Promise.all([asked, liveNow(siteId), bookingBits(siteId, { loc: asked.then((s) => s?.locRead ?? null), settings: asked.then((s) => s?.settingsRead ?? null) })]);
+  const going = liveNow(siteId);
+  found?.(siteId, going);
+  const [settings, live, bits] = await Promise.all([asked, going, bookingBits(siteId, { live: going, loc: asked.then((s) => s?.locRead ?? null), settings: asked.then((s) => s?.settingsRead ?? null) })]);
   const leadHours = settings ? settings.config.lead_time_hours : bits.leadHours;
   const closed = settings?.enabled && live !== undefined ? shutFor(openInBoth(settings, live), bits.opts) : '';
   return { appt, settings, bits, live, closed, state: manageState(appt, { selfManage: bits.opts.self_manage, leadHours }, Date.now()) };
@@ -1379,8 +1382,8 @@ function depositView(appt: any, state: string, tz: string): Record<string, unkno
  *  the studio's. Asked only for a booking whose link was read and found, so a made-up link hears the
  *  same "not found" as ever, with no name in it. Null when there's no name to show; the page is plain then. */
 export interface PageBrand { name: string; logo_url: string | null; accent: string }
-async function businessBrand(siteId: string): Promise<PageBrand | null> {
-  const b = await loadEmailBrand(siteId, { logoTtl: 60 * 60 });
+async function businessBrand(siteId: string, live: Promise<LiveCopy | null | undefined>): Promise<PageBrand | null> {
+  const b = await loadEmailBrand(siteId, { logoTtl: 60 * 60, live });   // builder item 1094: the name on its live site
   // Business details left empty: the name on its account, never the platform's
   const name = b.name !== EMAIL_BRAND_DEFAULT.name ? b.name : await (await import('./studio_brand.ts')).accountNameOf(siteId);
   return name ? { name, logo_url: b.logoUrl || null, accent: b.accent } : null;
@@ -1393,7 +1396,7 @@ export async function handleManageGet(req: Request, cors: Record<string, string>
   if (!(await rateAllow(`book:manage:${clientIp(req)}`, 40, 60))) return tooMany(cors);
   const t = new URL(req.url).searchParams.get('t');
   let brand: Promise<PageBrand | null> = Promise.resolve(null);
-  let m = await managed(t, (siteId) => { brand = businessBrand(siteId).catch(() => null); });   // read while the rest is
+  let m = await managed(t, (siteId, live) => { brand = businessBrand(siteId, live).catch(() => null); });   // read while the rest is
   if (m && m.state === 'held') {
     const r = await settleDeposit(m.appt);
     if (r === 'paid' || r === 'released') m = await managed(t);
