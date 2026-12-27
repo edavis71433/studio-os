@@ -26,6 +26,7 @@ import { svc } from '../lib/db.ts';
 import { raiseNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink } from '../commerce/stripe.ts';
 import { stampFirstSent, dropUnheldLink, payWords } from '../lib/pay_link.ts';
+import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
@@ -131,7 +132,7 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
     }
     const ins = await svc('presence_invoices', { method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: s.site_id, deal_id: s.deal_id, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null,
-        title, description: `${title} — ${deal.title || 'ongoing work'}`, amount_cents: billCents, ...(taxLines ? { lines: taxLines } : {}), currency: s.currency || 'usd', purpose: 'service', status: 'open',
+        title, description: withWork(title, await clientWorkName(s.site_id, s.deal_id)), amount_cents: billCents, ...(taxLines ? { lines: taxLines } : {}), currency: s.currency || 'usd', purpose: 'service', status: 'open',
         due_date: addDays(ctx.localYmd, Number(s.due_days ?? 14)), created_by: 'recurring', recurring_id: s.id, recurring_on: s.next_on }) });
     inv = rows(ins)[0] || null;
     if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=id,title,description,amount_cents,status,due_date,recurring_on,stripe_url&limit=1`))[0] || null;
