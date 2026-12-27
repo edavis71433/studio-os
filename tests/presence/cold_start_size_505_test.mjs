@@ -181,6 +181,9 @@ ok('…nor, with every chore due, all a template\'s set-up for the words of what
 // left. It loaded all of the media library, 70 kB with what that loads, for the store's name and what a photo is; those have a
 // file of their own now, and an email's photo asks for the library when somebody opens it.
 ok('…nor, with nothing to do, the media library for the store\'s name and what a photo is (lib/media_facts.ts)', exists(presence('lib/media.ts').href) && !due(['tick']).has(presence('lib/media.ts').href));
+// The same day: with the small-faults set joined, the job with every chore due came 6 kB over its figure. It loaded the drawing
+// of a document as a PDF, 30 kB, with the sales routes; those ask for it at the moment a PDF is made.
+ok('…nor, with every chore due, the drawing of a document as a PDF (lib/doc_pdf.ts)', exists(presence('lib/doc_pdf.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/doc_pdf.ts').href));
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
 // industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at

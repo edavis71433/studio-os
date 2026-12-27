@@ -49,7 +49,7 @@ import { editionFor } from '../commerce/catalog.ts';
 import type { PlanKey } from '../commerce/catalog.ts';
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { signDocToken, readDocToken, lastingRecord, renderDocument, invoiceNo, dayLabel, type DocKind } from '../lib/documents.ts';
-import { documentPdf, pdfFileName } from '../lib/doc_pdf.ts';   // sales item 82: the same documents as real PDFs
+// sales item 82: the same documents as real PDFs. lib/doc_pdf.ts is asked for where one is made: 30 kB the jobs would read for nothing
 import { docContextFor } from '../lib/doc_context.ts';   // sales item 81: from, billed to, dates, part payments
 import { declineReason, declineWords, validSignerEmail, maskEmail, agreementHtml } from '../lib/agreement_layout.ts';   // sales item 88
 import { partsIntoAgreement, planIntoAgreement } from '../lib/agreement_words.ts';   // sales items 106, 349
@@ -2514,7 +2514,8 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     const what = (isDeposit ? `a deposit request${no ? ' ' + no : ''}` : (no ? `invoice ${no}` : 'an invoice')) + (title && !/^(invoice|deposit)$/i.test(title.trim()) ? ` (${escH(title)})` : '');
     // A branded, printable copy of the invoice (a keepable record alongside the pay link).
     const doc = invoiceId ? await docLink('invoice', invoiceId, siteId) : null;
-    const pdf = row ? (() => { try { const { deal_id: _d, ...data } = row; return documentPdf('invoice', data, brand, ctx); } catch { return null; } })() : null;
+    let pdf: { filename: string; content: Uint8Array } | null = null;
+    if (row) try { const { documentPdf, pdfFileName } = await import('../lib/doc_pdf.ts'); const { deal_id: _d, ...data } = row; pdf = { filename: pdfFileName('invoice', row), content: documentPdf('invoice', data, brand, ctx) }; } catch { pdf = null; }   // the invoice goes without it
     // sales item 350 (review L15 #13a): "attached as a PDF" only when one is (it was said whenever the link was made)
     const docLine = doc ? `<p style="margin-top:6px">${pdf ? `The ${isDeposit ? 'request' : 'invoice'} is attached as a PDF. ` : ''}<a href="${doc}" style="color:${brand.accentDark}">View it online →</a></p>` : '';
     const noteLine = note ? `<p>${escH(note)}</p>` : '';
@@ -2531,7 +2532,7 @@ export async function emailInvoice(siteId: string, dealId: string, title: string
     }
     return await sendEmail(String(email), `${title}${no ? ' ' + no : ''} — ${amount}`,
       `${emailBand(`${isDeposit ? 'Deposit request' : 'Invoice'}${no ? ' ' + no : ''}`, title)}<p>${first ? `Hi ${escH(first)},` : 'Hi there,'}</p><p>${who ? `${who} has sent you` : 'Here is'} ${what} for <strong>${amount}</strong>, ${due}. You can pay securely here — nothing else needed.</p>${noteLine}${emailFacts([['Due', row?.due_date ? dayLabel(row.due_date, ctx?.tz) : 'On receipt'], ['Amount due', amount]], { big: true })}<p class="cta">${btn}</p>${otherLine}${docLine}`,
-      brand, { critical: true, asBusiness: true, siteId, keep: 'money', result: said?.result, ...(said?.once ? { once: invoiceId } : {}), ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [{ filename: pdfFileName('invoice', row), content: pdf }] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
+      brand, { critical: true, asBusiness: true, siteId, keep: 'money', result: said?.result, ...(said?.once ? { once: invoiceId } : {}), ...(invoiceId ? { about: { invoice_id: invoiceId, status: 'open' as const, url, amount_cents: amountCents } } : {}), ...(pdf ? { attachments: [pdf] } : {}) });   // a payment link = transactional; their answer lands in the Inbox; sales item 237: what it says, checked again if it waits
   } catch { return false; }
 }
 /** The first name a greeting uses: the first word of the name, if it reads as one. Pure. */
@@ -4055,7 +4056,7 @@ export async function handleSalesContractSign(req: Request, id: string, cors: Re
       let signedPdf: { filename: string; content: Uint8Array } | null = null;
       try {
         const row = await docRow('contract', id, tok.site_id);
-        if (row && row.status === 'signed') { const ctx = await docContextFor(tok.site_id, 'contract', row); const { deal_id: _d, ...data } = row; signedPdf = { filename: pdfFileName('contract', row), content: documentPdf('contract', data, brand, ctx) }; }
+        if (row && row.status === 'signed') { const { documentPdf, pdfFileName } = await import('../lib/doc_pdf.ts'); const ctx = await docContextFor(tok.site_id, 'contract', row); const { deal_id: _d, ...data } = row; signedPdf = { filename: pdfFileName('contract', row), content: documentPdf('contract', data, brand, ctx) }; }
       } catch { signedPdf = null; }
       // Signature certificate: name · timestamp (the studio's time, zone named) · document fingerprint —
       // only facts this request already holds; deliberately no IP or device data.
@@ -4367,6 +4368,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
     const by = replacedBy(tok.k, row, sib && sib.ok ? rows(sib) : []);
     if (docState(tok.k, row, nowIso(), by) === 'replaced') row.replaced = by || 'version';
   }
+  const { documentPdf, pdfFileName } = await import('../lib/doc_pdf.ts');
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
   const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
