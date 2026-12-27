@@ -350,16 +350,30 @@ test.describe('A service’s booking change that hasn’t saved', () => {
   const card = (page: Page, id: string) => page.locator(`[data-offering="${id}"] .editor`);
   const long = (page: Page) => card(page, 'o2').getByLabel('How long Water heaters takes'), price = (page: Page) => card(page, 'o2').getByLabel('Price to book Water heaters online');
   const leavingAsks = (page: Page) => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
-  /** The card of a service booked at $400 for an hour, open. `away`: saves don't reach the server; `blind`: nor can bookings be read. */
+  const row = (page: Page, id: string) => page.locator(`[data-offering="${id}"] .dish`), bar = (page: Page) => page.locator('#topWhisper');
+  const done = (page: Page, id: string) => press(page, card(page, id).getByRole('button', { name: 'Done' }));
+  /** The card of a service booked at $400 for an hour, open; `list` is what the server holds of the services. `away`: saves don't reach
+   *  the server; `lost`: they do, and their answer never comes; `no`: it refuses them; `blind`: bookings can't be read. */
   async function opened(page: Page) {
-    const { sent, types } = await open(page, '#offerings', [heaters()], OFF.map((o) => ({ ...o })));
-    const line = { away: false, blind: false };
-    await page.route(/\/offerings\/o2\/booking$/, (route) => (line.away ? route.abort() : route.fallback()));
+    const list: Row[] = OFF.map((o) => ({ ...o }));
+    const { sent, types } = await open(page, '#offerings', [heaters()], list);
+    const line = { away: false, blind: false, lost: false, no: false };
+    await page.route(/\/offerings\/o2\/booking$/, (route) => {
+      const b = route.request().postDataJSON() as Body;
+      if (line.no) return route.fulfill(json({ error: 'forbidden', message: 'Your role can’t change bookings.' }, 403));
+      if (line.lost) Object.assign(types[0], { active: b.bookable, duration_min: b.duration_min }, 'price_cents' in b ? { price_cents: b.price_cents } : {});
+      return line.away || line.lost ? route.abort() : route.fallback();
+    });
     await page.route(/\/bookings\/types$/, (route) => (line.blind ? route.abort() : route.fallback()));
-    await page.route(/\/offerings\/o[23]$/, (route) => { const id = route.request().url().split('/').pop(), o = OFF.find((x) => x.id === id)!; return route.fulfill(json({ ...o, ...(route.request().postDataJSON() as Body) })); });
-    await page.locator('[data-offering="o2"] .dish').click();
+    await page.route(/\/offerings$/, (route) => (route.request().method() === 'GET' ? route.fulfill(json(list)) : route.fallback()));
+    await page.route(/\/offerings\/o[23]$/, (route) => {
+      const o = list.find((x) => x.id === route.request().url().split('/').pop())!;
+      if (route.request().method() === 'DELETE') { list.splice(list.indexOf(o), 1); return route.fulfill(json({ deleted: true })); }
+      return route.fulfill(json(Object.assign(o, route.request().postDataJSON() as Body)));
+    });
+    await row(page, 'o2').click();
     await expect(price(page)).toHaveValue('400');
-    return { sent, types, line };
+    return { sent, types, line, list };
   }
 
   test('stays on its card when the list is drawn again: Done on another service, and a move', async ({ page }) => {
@@ -398,13 +412,14 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     await expect.poll(() => types[0].duration_min).toBe(45);
     await expect(page.locator('#topWhisper')).not.toHaveText('Not saved · Try again');
     expect(sent).toHaveLength(1);
-    // put back as it was, nothing waits any more, and the bar doesn't go on saying so
-    line.away = true;
+    // refused and put back as it was, nothing waits any more, and the bar doesn't go on saying so
+    line.no = true;
     await long(page).selectOption('30');
-    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
     await long(page).selectOption('45');
-    await expect(page.locator('#topWhisper')).toHaveText('Everything saved');
+    await expect(bar(page)).toHaveText('Everything saved');
     expect(await leavingAsks(page)).toBe(false);
+    line.no = false;
     // $6 on the way to $600 would be what visitors pay, at once
     line.away = true;
     await long(page).selectOption('90');
@@ -451,23 +466,99 @@ test.describe('A service’s booking change that hasn’t saved', () => {
 
   test('a price half typed stays put when another service’s words go through at last', async ({ page }) => {
     const { sent, types } = await opened(page);
-    await press(page, card(page, 'o2').getByRole('button', { name: 'Done' }));
     let away = true;
     await page.route(/\/offerings\/o3$/, (route) => (away && 'description' in (route.request().postDataJSON() as Body) ? route.abort() : route.fallback()));
-    await page.locator('[data-offering="o3"] .dish').click();
+    await row(page, 'o3').click();
     await card(page, 'o3').getByLabel('Description').fill('Tiles and all.');
     await press(page, card(page, 'o3').getByRole('button', { name: 'Done' }));
     await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
-    await press(page, page.getByRole('button', { name: 'Move Water heaters down' }));   // the list is drawn again: that card is gone, its words still wait
-    await expect(card(page, 'o3')).toHaveCount(0);
-    await page.locator('[data-offering="o2"] .dish').click();
     await halfTyped(page);
     away = false;
     const answer = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/offerings\/o3$/.test(r.url()));
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await answer;
     await settled(page);
+    await expect(card(page, 'o3').getByLabel('Description')).toHaveValue('Tiles and all.');
+    await page.evaluate('renderOfferings()');   // the list is drawn again, as after an Undo, a move or a save: around both cards
+    await expect(page.locator('[data-offering="o3"] .dd')).toHaveText('Tiles and all.');
     await goesOn(page, sent, types);
+  });
+
+  test('a price whose answer got lost may be with visitors already: put back or emptied, the card sends what it shows', async ({ page }) => {
+    // $600 was saved and its answer never came. The box put back to what the card had known was “nothing changed”: the bar
+    // said Everything saved, and visitors went on being asked $600
+    const { types, line } = await opened(page);
+    for (const [box, cents] of [['400', 40000], ['', null]] as const) {
+      line.lost = true;
+      await price(page).fill('600');
+      await price(page).press('Tab');
+      await expect(bar(page)).toHaveText('Not saved · Try again');
+      expect(types[0].price_cents).toBe(60000);
+      line.lost = false; line.away = true;
+      await price(page).fill(box);
+      await price(page).press('Tab');
+      await settled(page);
+      await expect(bar(page)).toHaveText('Not saved · Try again');
+      expect(await leavingAsks(page)).toBe(true);
+      line.away = false;
+      await done(page, 'o2');
+      await expect(card(page, 'o2')).toHaveCount(0);
+      expect(types[0].price_cents).toBe(cents);
+      expect(await leavingAsks(page)).toBe(false);
+      await row(page, 'o2').click();
+      await expect(price(page)).toHaveValue(box);
+    }
+  });
+
+  test('a tick whose answer got lost stays as it was pressed until an answer says; one that is refused goes back', async ({ page }) => {
+    // it went back by itself: the card said the service can't be booked while visitors booked it, or the other way round
+    const { types, line } = await opened(page);
+    const tick = card(page, 'o2').getByRole('checkbox', { name: 'Can be booked online' });
+    for (const on of [false, true]) {
+      line.lost = true;
+      await card(page, 'o2').getByText('Can be booked online').click();
+      await expect(bar(page)).toHaveText('Not saved · Try again');
+      expect(types[0].active).toBe(on);
+      await expect(tick).toBeChecked({ checked: on });
+      await expect(tick).toBeEnabled();
+      line.lost = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(page.locator('.dds-toast').filter({ hasText: on ? 'Online booking for Water heaters starts now' : 'Online booking is off for Water heaters' }).first()).toBeVisible();
+      await expect(tick).toBeChecked({ checked: on });
+      expect(types[0].active).toBe(on);
+      expect(await leavingAsks(page)).toBe(false);
+    }
+    line.no = true;
+    await card(page, 'o2').getByText('Can be booked online').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Your role can’t change bookings.' }).first()).toBeVisible();
+    await expect(tick).toBeChecked();
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
+  test('removed for good with a change and words that haven’t saved: nothing waits any more, and the bar says so', async ({ page }) => {
+    const { line, list } = await opened(page);
+    line.away = true;
+    await page.route(/\/offerings\/o2$/, (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback()));
+    await long(page).selectOption('45');
+    await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    const remove = card(page, 'o2').locator('[data-act="del"]');
+    await press(page, remove);
+    await press(page, remove);
+    await expect(row(page, 'o2')).toHaveCount(0);
+    expect(list.map((o) => o.id)).toEqual(['o3']);
+    await expect(bar(page)).toHaveText('Everything saved');
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
+  test('Publish says which one waits', async ({ page }) => {
+    const { line } = await opened(page);
+    line.away = true;
+    await long(page).selectOption('45');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    await page.evaluate('openRitual()');
+    await expect(page.locator('#ritTitle')).toHaveText('One change hasn’t saved yet.');
+    await expect(page.locator('#ritSub')).toHaveText('It’s what you changed for booking Water heaters online, and it’s still on its card. Nothing was published. Try again before you publish.');
   });
 
   test('a price taken away is gone for visitors too, whatever couldn’t be read meanwhile', async ({ page }) => {
@@ -486,5 +577,143 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     await press(page, card(page, 'o2').getByRole('button', { name: 'Done' }));
     await expect(card(page, 'o2')).toHaveCount(0);
     expect(types[0].price_cents).toBeNull();
+  });
+
+  // The list is drawn again after every save, a move, an Undo and Load the latest. A card that was open went with it, and what was
+  // being typed in it; one kept for its booking change went on with the words it had, and wrote them over newer ones.
+  const slow = async (page: Page, id: string) => {
+    let go!: () => void; const wait = new Promise<void>((ok) => { go = ok; });
+    await page.route(new RegExp(`/offerings/${id}$`), async (route) => { await wait; return route.fallback(); });
+    return go;
+  };
+
+  test('Done on one service, on a slow line, leaves another’s card as it is: its words, and the cursor in them', async ({ page }) => {
+    await opened(page);
+    const saved = await slow(page, 'o2');
+    await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.');
+    await done(page, 'o2');
+    await row(page, 'o3').click();
+    const words = card(page, 'o3').getByLabel('Description');
+    await words.click();
+    await page.keyboard.type('Tiles');
+    saved();
+    await expect(card(page, 'o2')).toHaveCount(0);
+    await expect(page.locator('[data-offering="o2"] .dd')).toHaveText('Fitted the same day.');
+    await expect(words).toBeFocused();
+    await page.keyboard.type(' and all.');
+    await expect(words).toHaveValue('Tiles and all.');
+    await done(page, 'o3');
+    await expect(page.locator('[data-offering="o3"] .dd')).toHaveText('Tiles and all.');
+  });
+
+  test('a service moved on a slow line gives the keyboard its place back at once, and never takes it from a card later', async ({ page }) => {
+    await opened(page);
+    const saved = await slow(page, 'o3');
+    await press(page, page.getByRole('button', { name: 'Move Bath refit up' }));
+    await expect(row(page, 'o3')).toBeFocused();   // first of all now, so it can't go up again
+    const words = card(page, 'o2').getByLabel('Description'), landed = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/offerings\/o2$/.test(r.url()));   // the second of its two saves
+    await words.click();
+    await page.keyboard.type('Fitted');
+    saved();
+    await landed;
+    await settled(page);
+    await expect(words).toBeFocused();
+    await page.keyboard.type(' the same day.');
+    await expect(words).toHaveValue('Fitted the same day.');
+  });
+
+  test('…and so does a new one being typed', async ({ page }) => {
+    await opened(page);
+    const saved = await slow(page, 'o2');
+    await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.');
+    await done(page, 'o2');
+    await page.locator('#offeringsWrap .addline').first().click();
+    const name = page.locator('.editor.adding [data-k="name"]');
+    await name.click();
+    await page.keyboard.type('Gas');
+    saved();
+    await expect(page.locator('[data-offering="o2"] .dd')).toHaveText('Fitted the same day.');
+    await expect(name).toBeFocused();
+    await page.keyboard.type(' lines');
+    await expect(name).toHaveValue('Gas lines');
+  });
+
+  test('closed by a press on its row, or by Done: the row has the new words, and the keyboard', async ({ page }) => {
+    await opened(page);
+    await card(page, 'o2').getByRole('textbox', { name: 'Price', exact: true }).fill('From $450');
+    await press(page, row(page, 'o2'));
+    await expect(card(page, 'o2')).toHaveCount(0);
+    await expect(row(page, 'o2')).toContainText('From $450');
+    await expect(row(page, 'o2')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await card(page, 'o2').getByRole('textbox', { name: 'Price', exact: true }).fill('From $500');
+    await done(page, 'o2');
+    await expect(row(page, 'o2')).toContainText('From $500');
+    await expect(row(page, 'o2')).toBeFocused();
+  });
+
+  test('a photograph chosen leaves its card and every other one open, and no longer asks for one', async ({ page }) => {
+    const { list } = await opened(page);
+    Object.assign(list[1], { media_id: 'm1' });
+    await page.evaluate('refreshAll()');
+    await row(page, 'o3').click();
+    await card(page, 'o3').getByLabel('Description').fill('Tiles and all.');
+    if (!(await card(page, 'o2').count())) await row(page, 'o2').click();
+    await expect(card(page, 'o2').locator('[data-photo-hint]')).toBeVisible();
+    await page.route(/\/offerings\/o2$/, (route) => ('media_id' in (route.request().postDataJSON() as Body) ? route.fulfill(json(Object.assign(list[0], { media_id: 'm2' }))) : route.fallback()));
+    await press(page, card(page, 'o2').getByRole('button', { name: 'Choose one' }));
+    await page.locator('#btnPickNone').click();
+    await expect(card(page, 'o2').getByRole('button', { name: 'Change photograph' })).toBeVisible();
+    await expect(card(page, 'o2').locator('[data-photo-hint]')).toBeHidden();
+    await expect(card(page, 'o3').getByLabel('Description')).toHaveValue('Tiles and all.');
+  });
+
+  test('an open card takes what Undo puts back, so it never saves the words that were undone', async ({ page }) => {
+    const { list } = await opened(page);
+    const words = card(page, 'o2').getByLabel('Description'), cost = card(page, 'o2').getByRole('textbox', { name: 'Price', exact: true });
+    await words.fill('Fitted the same day.');
+    await words.press('Tab');
+    await expect.poll(() => list[0].description).toBe('Fitted the same day.');
+    await expect(bar(page)).toHaveText('Saved just now');
+    await page.evaluate('void dcUndo()');
+    await expect.poll(() => list[0].description).toBe('');
+    await expect(words).toHaveValue('');
+    await cost.fill('From $450');
+    await done(page, 'o2');
+    await expect(row(page, 'o2')).toContainText('From $450');
+    expect(list[0]).toMatchObject({ price_text: 'From $450', description: '' });
+  });
+
+  test('a card open while everything is read again shows the price Bookings has by now, and saves that one with a new length', async ({ page }) => {
+    const { sent, types } = await opened(page);
+    types[0].price_cents = 45000;   // changed in Bookings, on another computer
+    await page.evaluate('refreshAll()');
+    await expect(price(page)).toHaveValue('450');
+    await long(page).selectOption('45');
+    await expect.poll(() => sent.at(-1)?.body).toEqual({ bookable: true, duration_min: 45, price_cents: 45000 });
+  });
+
+  test('a card open while the list is read again says somebody else’s newer words, and never saves the older ones over them', async ({ page }) => {
+    const { list, line } = await opened(page);
+    line.away = true;
+    await long(page).selectOption('45');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    const words = card(page, 'o2').getByLabel('Description');
+    await words.click();
+    await page.keyboard.type('Fitted');
+    Object.assign(list[0], { name: 'Water heaters and boilers', price_text: 'From $450', is_visible: false });   // on another computer
+    await page.evaluate('refreshAll()');
+    await expect(card(page, 'o2').getByRole('textbox', { name: 'Price', exact: true })).toHaveValue('From $450');
+    await expect(row(page, 'o2')).toContainText('Water heaters and boilers');
+    await expect(card(page, 'o2').locator('[data-act="vis"]')).toHaveText('Put it back on your site');
+    await expect(words).toBeFocused();
+    await page.keyboard.type(' the same day.');
+    await expect(card(page, 'o2').locator('[data-book-min]')).toHaveValue('45');
+    line.away = false;
+    await done(page, 'o2');
+    await expect(card(page, 'o2')).toHaveCount(0);
+    expect(list[0]).toMatchObject({ name: 'Water heaters and boilers', price_text: 'From $450', description: 'Fitted the same day.' });
+    await expect(row(page, 'o2')).toContainText('From $450');
+    await expect(page.locator('[data-offering="o2"] .dd')).toHaveText('Fitted the same day.');
   });
 });

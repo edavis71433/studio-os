@@ -1183,6 +1183,14 @@ function editorAutosave(ed, read, patch, close, row) {
   };
   const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
   ed._flush = flush; ed._close = close;
+  // The row was read again. A box nobody has typed in since it was saved takes what changed there; one the server keeps a little
+  // differently from what was typed (a space less) is left alone
+  ed._fill = (was, now) => {
+    const kept = JSON.parse(saved);
+    ed.querySelectorAll("[data-k]").forEach((i) => { const k = i.dataset.k, v = String(now[k] ?? ""); if (v !== String(was[k] ?? "") && i.value === kept[k]) i.value = kept[k] = v; });
+    saved = JSON.stringify(kept);
+  };
+  ed._gone = () => { clearTimeout(t); ed.remove(); saveLanded(name); if (!unsavedLeft()) whisper("topWhisper", ""); };   // its row was removed for good: nothing in it waits any more
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
   ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await ed._flush()) close(); });   // the card's own: a service's asks its booking's save too
 }
@@ -1192,8 +1200,8 @@ function editorAutosave(ed, read, patch, close, row) {
 // the card open with its words. A card for adding something new, with words typed, stays open:
 // its own Never mind throws them away.
 async function closeEditorSaved(n) {
-  // drawn again from what saved, unless another card (one with new words in it) is still open
-  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
+  // drawn again from what saved, unless another card (one with new words in it) is still open: only the services list keeps those (_fresh)
+  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { if (n._fresh) { n._close(); return; } n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
   const typed = Array.prototype.some.call(n.querySelectorAll("input,textarea"), (i) => String(i.value || "").trim());
   if (!typed) n.remove();
 }
@@ -2133,25 +2141,40 @@ function listIsFull(key, n, many) {
   toast(limitFullSentence(key, many), true);
   return true;
 }
+// Puts `nodes` into `wrap`, in this order and with nothing else there. One that stands in its place isn't moved, and the one with the
+// cursor in it never is: off the page, even for a moment, it loses the cursor, and a phone puts its keyboard away
+function placeIn(wrap, nodes) {
+  const hot = nodes.find((n) => n.parentNode === wrap && n.contains(document.activeElement));
+  [...wrap.childNodes].forEach((n) => { if (!nodes.includes(n)) n.remove(); });
+  let at = wrap.firstChild;
+  nodes.forEach((n) => {
+    if (n !== at && n !== hot) { wrap.insertBefore(n, at); return; }
+    while (at !== n) { const x = at; at = x.nextSibling; wrap.appendChild(x); }
+    at = n.nextSibling;
+  });
+}
 function renderOfferings() {
-  // a card whose booking change hasn't saved stays as it is, in its row: drawn again without it, the change was lost. While
-  // somebody types in one, the list waits for that card to close: a price taken off the page half typed went to visitors, $6 for $600
-  const wrap = $("offeringsWrap"), held = svcHeld().map((n) => [n.parentNode.dataset.offering, n]).filter(([id]) => S.offerings.some((o) => o.id === id));
-  if (held.some(([, n]) => n.contains(document.activeElement))) return;
-  wrap.innerHTML = "";
-  // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
-  svcBookNote(wrap);
+  // Every card that is open stays, with its words, its booking change and the cursor in it, and so does a new one being typed
+  // (builder item 1069). The list is drawn again after each save, a move, an Undo and Load the latest, and it closed them all: Done on
+  // one service, on a slow line, took the next one's card away under somebody's hands, and a price half typed there went to visitors
+  const wrap = $("offeringsWrap"), adding = wrap.querySelector(".editor.adding"), cards = new Map(), nodes = [], put = (n) => nodes.push(n);
+  wrap.querySelectorAll(".editor:not(.adding)").forEach((ed) => {
+    const id = ed.parentNode.dataset.offering, i = S.offerings.findIndex((o) => o.id === id);
+    if (i < 0) { ed._gone(); return; }
+    S.offerings[i] = ed._fresh(S.offerings[i]); cards.set(id, ed);
+  });
+  const note = svcOpen() && wrap.querySelector(".svc-book-note"); if (note) put(note);   // with one open it waits (builder item 908)
   const cats = categoriesInOrder();
   const wash = changedIds();
   const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
-  if (room) wrap.appendChild(room);
+  if (room) put(room);
   if (!S.offerings.length) {
     const e = el("div", "estate");
     // Item 93: in the business's own words. A plumber saw burrata, dishes and "Mains".
     e.innerHTML = `<div class="eq">${VOCAB.example}</div><div class="eh">${esc(VOCAB.empty)}</div>`;
     const a = el("div", "ea"); const b = el("button", "pillbtn inked", `Add the first ${VOCAB.one}`);
     b.addEventListener("click", () => addDishLine(wrap, VOCAB.firstCat));
-    a.appendChild(b); e.appendChild(a); wrap.appendChild(e);
+    a.appendChild(b); e.appendChild(a); put(e);
   }
   cats.forEach((cat, ci) => {
     const head = el("div", "menuhead");
@@ -2165,14 +2188,17 @@ function renderOfferings() {
     up.addEventListener("click", () => moveCategory(cat, -1));
     dn.addEventListener("click", () => moveCategory(cat, +1));
     ctl.append(up, dn); head.appendChild(ctl);
-    wrap.appendChild(head);
-    S.offerings.filter((o) => (o.category || VOCAB.label) === cat).forEach((o) => wrap.appendChild(dishLine(o, wash)));
+    put(head);
+    S.offerings.filter((o) => (o.category || VOCAB.label) === cat).forEach((o) => put(dishLine(o, wash, cards.get(o.id))));
     const add = el("button", "addline", `＋ Add a ${VOCAB.one} to ${cat}`);
-    add.dataset.cat = cat;   // builder item 740: the Add form comes back here after a re-draw
     add.addEventListener("click", () => addDishLine(add, cat));
-    wrap.appendChild(add);
+    put(add);
+    if (adding && adding.dataset.cat === cat) put(adding);
   });
-  held.forEach(([id, n]) => wrap.querySelector(`[data-offering="${CSS.escape(id)}"]`)?.appendChild(n));
+  if (adding && !nodes.includes(adding)) put(adding);
+  placeIn(wrap, nodes);
+  // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
+  if (!svcOpen()) svcBookNote(wrap);
   const ns = $("newSectionWrap"); ns.innerHTML = "";
   if (S.offerings.length) {
     const b = el("button", "addline", VOCAB.addLine);
@@ -2345,6 +2371,7 @@ function svcBookShow() {
     const ed = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .editor`); if (ed) svcBookInto(ed, o);
   });
 }
+// true: saved; false: it wasn't (no connection, no sign-in, or refused); null: no answer came, so it may have been
 async function svcBook(o, want, ed) {
   const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
   const pb = ed && ed.querySelector("[data-book-price]"), was = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
@@ -2363,7 +2390,7 @@ async function svcBook(o, want, ed) {
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
     else { const f = await bkCardsFollow([bkCardMove(was, o, t, o, SVC_BOOK instanceof Map ? [...SVC_BOOK.values()] : [])]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
     return true;
-  } catch (err) { if (!priceRefused(err, pb, "price_cents")) toast(nice(err), true); return false; }
+  } catch (err) { if (!priceRefused(err, pb, "price_cents")) toast(nice(err), true); return err.offline || err.noSession || (err.status >= 400 && err.status < 500) ? false : null; }
 }
 // Builder item 740, live check Dec 20: services added before this were all saved with order 0, and a move swapped
 // two equal numbers, so nothing moved. The whole list is now numbered 0 to n-1 in the order shown, with the one
@@ -2387,7 +2414,8 @@ function svcMove(o, dir) {
   const ids = S.offerings.filter((x) => (x.category || VOCAB.label) === cat).map((x) => x.id);
   const i = ids.indexOf(o.id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j], ids[i]];
-  svcReorder(cat, ids).then(() => { const b = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] [data-move="${dir < 0 ? "up" : "down"}"]`); if (b && !b.disabled) b.focus(); else { const r = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (r) r.focus(); } });
+  svcReorder(cat, ids);   // drawn by now. Once its saves had landed, the keyboard's place was taken from whoever was typing by then
+  const b = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] [data-move="${dir < 0 ? "up" : "down"}"]`); if (b && !b.disabled) b.focus(); else { const r = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (r) r.focus(); }
 }
 // a drag by the handle: the row follows the finger or the mouse, and lands where it is let go, within its section
 function svcDrag(holder, o, e) {
@@ -2407,8 +2435,8 @@ function svcDrag(holder, o, e) {
   };
   e.target.addEventListener("pointermove", move); e.target.addEventListener("pointerup", up); e.target.addEventListener("pointercancel", up);
 }
-function dishLine(o, wash) {
-  const holder = el("div", "dishwrap");
+function dishLine(o, wash, ed) {   // `ed`: its card, when that is open. It stays where it is, under a new row
+  const holder = ed ? ed.parentNode : el("div", "dishwrap");
   holder.dataset.offering = o.id;   // builder item 439: the publish sheet's Fix opens this one
   holder.dataset.cat = o.category || VOCAB.label;
   const row = el("button", "dish" + (o.is_visible === false ? " offmenu" : "") + (wash.has(o.id) && o.is_visible !== false ? " washed" : ""));
@@ -2423,7 +2451,7 @@ function dishLine(o, wash) {
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
   row.addEventListener("click", async () => {
     const open = holder.querySelector(".editor");
-    if (open) { if (await open._flush()) open.remove(); return; }
+    if (open) { if (await open._flush()) open._close(); return; }
     holder.appendChild(dishEditor(o));
   });
   const line = el("div", "dishrow"); line.appendChild(row);
@@ -2437,7 +2465,7 @@ function dishLine(o, wash) {
   up.dataset.move = "up"; dn.dataset.move = "down"; up.disabled = at <= 0; dn.disabled = at < 0 || at >= sib.length - 1;
   up.addEventListener("click", () => svcMove(o, -1)); dn.addEventListener("click", () => svcMove(o, +1));
   ctl.append(grip, up, dn); line.appendChild(ctl);
-  holder.appendChild(line);
+  if (ed) holder.querySelector(".dishrow").replaceWith(line); else holder.appendChild(line);
   return holder;
 }
 function dishEditor(o) {
@@ -2450,32 +2478,48 @@ function dishEditor(o) {
     <div class="field"><label>Description</label><textarea data-k="description" aria-label="Description" maxlength="500" style="min-height:52px">${esc(o.description || "")}</textarea></div>
     <div class="erow">
       <div class="field"><label>Section</label><input type="text" data-k="category" aria-label="Section" value="${esc(o.category)}" maxlength="60"></div>
-      <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
-    </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
-    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}
+      <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none"></button></div>
+    </div>
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
-      <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
+      <button class="textact" data-act="vis" style="background:none"></button>
       <span class="spacer"></span>
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
-  const photo = ed.querySelector('[data-act="photo"]');
+  const photo = ed.querySelector('[data-act="photo"]'), vis = ed.querySelector('[data-act="vis"]');
+  let told = { ...o };   // what the list said when this card last heard from it: its own save, or the list drawn again
   photo.addEventListener("click", () => openPicker(async (mediaId) => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); photo.textContent = o.media_id ? "Change photograph" : "Choose one";
-      if (await (ed._words || ed._flush)()) renderOfferings(); }   // its words alone: nobody pressed Done, and the booking price beside them may be half typed
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   }));
-  ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
+  vis.addEventListener("click", async () => {
     if (!(await ed._flush())) return;
     try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
-      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
+      Object.assign(o, r.data); ed._close(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
     async (body) => {
-      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; told = { ...Object.assign(o, r.data) };
       await svcCardFollows(o, was);   // builder item 859
-    }, () => renderOfferings(), { col: "offerings", id: o.id });
+    }, () => {   // closed: the list says what saved, and the keyboard goes to its row, unless somebody is at work elsewhere by now
+      const at = document.activeElement, back = ed.isConnected && (at === document.body || ed.parentNode.contains(at));
+      ed.remove(); renderOfferings();
+      const row = back && document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (row) row.focus({ preventScroll: true });
+    }, { col: "offerings", id: o.id });
+  // What the list holds for this service, as it is drawn again. Read again (Load the latest), it is another copy; an Undo, or words
+  // changed on the page itself, are in the one it had. The card goes on with that, so it never writes its older words over newer ones
+  ed._fresh = (row) => {
+    if (row !== o && !(row.updated_at < o.updated_at)) Object.assign(o, row);
+    if (["name", "price_text", "description", "category", "is_visible"].some((k) => o[k] !== told[k])) { ed._fill(told, o); svcBookInto(ed, o); }
+    told = { ...o };
+    photo.textContent = o.media_id ? "Change photograph" : "Choose one";
+    ed.querySelector("[data-photo-hint]").hidden = !!o.media_id || !S.offerings.some((x) => x.id !== o.id && x.media_id && x.is_visible !== false);
+    vis.textContent = o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff;
+    return o;
+  };
+  ed._fresh(o);
   // Builder item 996: the booking's length and price save by themselves as they change, and closing the card asked neither.
   // Safari sends no "change" for a box taken away with the cursor in it, so a price typed and then Escape was gone without
   // a word; and the server's no to one came after Done had closed the card. Every way to close it waits for that save
@@ -2503,25 +2547,29 @@ function svcBookInto(ed, o) {
   // `words`: what closing the card saved before this was drawn. Drawn again when the read comes late, it is asked once, not twice
   const bk = ed.querySelector("[data-book]"), more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._words || (ed._words = ed._flush);
   bk.indeterminate = SVC_BOOK === undefined;
-  const at = () => min.value + "|" + (pb ? pb.value : "");
-  let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take)
-  const bookSave = (want) => {
-    const s = sent = { at: at(), price: pb ? pb.value : "" };
+  const at = () => bk.checked && min.value + "|" + (pb ? pb.value : "");   // false while it can't be booked
+  // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take). One that got no
+  // answer may have taken or not, so then nothing is known, and what the card shows goes again: put back to what it was, the price
+  // visitors had been given by that save stayed, under "Everything saved"
+  let booked = at(), sent = {};
+  const bookSave = (tick) => {
+    const want = bk.checked, s = sent = { at: at(), price: pb ? pb.value : "" };
     return s.out = svcBook(o, want, ed).then((ok) => {
       s.out = null;
-      if (ok) { booked = s.at; if (want && pb && s === sent) pb.defaultValue = s.price; whisper("topWhisper", "saved"); }
-      else if (svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a tick that failed goes back, and a price marked wrong says it itself
+      if (ok) { booked = s.at; if (want && pb && s === sent) pb.defaultValue = s.price; whisper("topWhisper", "saved"); return ok; }
+      if (ok === null) booked = null; else if (tick === true) bk.checked = !want;   // a tick that was refused goes back
+      if (svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a price marked wrong says it itself
       return ok;
     });
   };
   const bookDone = () => {
-    if (bk.checked && at() !== (sent.out ? sent.at : booked)) return bookSave(true);
+    if (at() !== (sent.out ? sent.at : booked)) return bookSave();
     if (sent.no && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
     return sent.out || true;
   };
-  ed._bookHeld = () => !!sent.out || (bk.checked && at() !== booked);
+  ed._bookHeld = () => !!sent.out || at() !== booked;
   ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
-  bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
+  bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
   [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
   ed._flush = async () => {
     const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
@@ -2546,7 +2594,7 @@ function svcBookHtml(o) {
 function addDishLine(afterNode, cat) {
   if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
   document.querySelectorAll(".editor.adding").forEach((n) => n.remove());
-  const ed = el("div", "editor adding");
+  const ed = el("div", "editor adding"); ed.dataset.cat = cat;
   ed.innerHTML = `
     <div class="erow">
       <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" aria-label="${esc(vocabCap(VOCAB.one))}" maxlength="120"></div>
@@ -2562,8 +2610,7 @@ function addDishLine(afterNode, cat) {
     if (!name || !category) { toast(`A ${VOCAB.one} needs a name and a section.`, true); return; }
     try { const r = await api("POST", "/offerings", { name, category, price_text: price, sort_order: svcNextOrder() });   // builder item 740: after the last, never a second 0
       S.offerings.push(r.data); renderOfferings(); toast(VOCAB.added); scheduleChangesRefresh();
-      // builder item 740: the form empties for the next one, with the name ready to type, in its section's place
-      if (!ed.isConnected) { const at = [...document.querySelectorAll("#offeringsWrap .addline")].find((b) => b.dataset.cat === category); if (at) at.after(ed); }
+      // builder item 740: the form empties for the next one, with the name ready to type
       ed.querySelector('[data-k="name"]').value = ""; ed.querySelector('[data-k="price_text"]').value = "";
       if (ed.isConnected) ed.querySelector('[data-k="name"]').focus(); }
     catch (err) { toast(nice(err), true); }
@@ -9297,7 +9344,8 @@ function renderRitualUnsaved(toSchedule) {
   const body = $("ritBody"), acts = $("ritActions");
   body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
   $("ritTitle").textContent = "One change hasn’t saved yet.";
-  $("ritSub").textContent = "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
+  const card = svcHeld(true)[0];   // a service's booking change isn't on the page: it says whose it is
+  $("ritSub").textContent = card ? `It’s what you changed for booking ${card.querySelector('[data-k="name"]').value} online, and it’s still on its card. Nothing was published. Try again before you publish.` : "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
   const again = el("button", "pubbtn", "Try again");
   again.addEventListener("click", async () => {
     again.disabled = true;
@@ -9485,6 +9533,7 @@ async function refreshAll() {
   fillSingles(); await loadToday(todayFirst);
  
   renderOfferings(); renderFaqs(); renderTes(); renderPosts(); renderMediaGrid($("mediaGrid"), true);
+  if (SVC_BOOK !== undefined) readSvcBook();   // what bookings say was read before, so it is read again too: an open card held an older price
   // Item 80: these cards mount once. On a reload (Load the latest, a restore, an accepted
   // draft) the ones already on screen are drawn again from what just loaded, in place,
   // so a restored announcement or section order shows; never while someone types in one.
