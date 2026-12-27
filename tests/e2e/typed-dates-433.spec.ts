@@ -451,15 +451,17 @@ async function cards(page: Page, over: Body = {}) {
   let now: Body = { blocks: [], section_meta: { blocks: [], pages: {} }, pages: [], ...BAR, popup: { ...POP }, ...over };
   const puts: Body[] = [];
   await installApp(page, { api: { ...EDITOR, '/settings': { data: now } } as never });
-  const how = { slow: 0, no: (_b: Body): boolean => false };
+  const how = { slow: 0, out: 0, no: (_b: Body): boolean => false };   // `out`: saves that wait for their answer
   await page.route('**/functions/v1/presence/settings', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
     const body = route.request().postDataJSON() as Body;
     if (how.no(body)) return route.fulfill(json({ error: 'oops', message: 'That didn’t save.' }, 500));
     puts.push(body); now = { ...now, ...body };
     const answer = json({ data: now });
+    how.out++;
     if (how.slow) await new Promise((r) => setTimeout(r, how.slow));
-    return route.fulfill(answer);
+    await route.fulfill(answer);
+    how.out--;
   });
   await page.goto('/presence.html#updates');
   return { puts, kept: () => now, how };
@@ -559,7 +561,8 @@ for (const [what, box, words, before] of [['the bar’s last day', '#ann-until',
   how.no = () => false;
   await page.locator('#btnUndoTop').click();
   await expect(page.locator(before)).not.toHaveValue('Another line');
-  await page.waitForTimeout(2500);
+  // nothing is left to send again: let go of with the Undo, or sent by now
+  await expect.poll(() => page.evaluate(() => (window as unknown as { unsavedLeft: () => boolean }).unsavedLeft())).toBe(false);
   await settled(page);
   await saysWhatIsSaved(page, kept);
 });
@@ -600,7 +603,7 @@ test('typed or ticked in those cards while an Undo is on its way: each says what
     await undo.click();
     await expect.poll(() => puts.length).toBe(n + 2);
     await go();
-    await page.waitForTimeout(2200);
+    await expect.poll(() => how.out).toBe(0);
     await settled(page);
     await saysWhatIsSaved(page, kept);
   }
