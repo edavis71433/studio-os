@@ -87,11 +87,11 @@ const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(
 // ═══ F. a day typed as midnight to 11:59 PM is the whole day in the line at the top too (review of Dec 22, 13) ═══
 {
   const week = (close, date) => { const fx = fixture('harbor'), all = [{ open: '00:00', close }]; fx.content.locations = fx.content.locations.map((l, k) => (k ? l : { ...l, timezone: 'America/Los_Angeles', hours: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: false, intervals: all })), holiday_exceptions: date ? [{ date, closed: false, intervals: all }] : [] })); return fx; };
-  // the page's own script over the page's own hours, at a moment
+  // the page's own script over the page's own hours, at a minute it is handed: the evening run (PINNED_AT) moves every pinned clock
   const at = async (iso, fx) => {
     const home = String((await draw(fx))['index.html']), data = /<script id="hours-data" type="application\/json">([\s\S]*?)<\/script>/.exec(home)[1], el = { textContent: '', className: '' };
-    const back = pinClock(iso);
-    try { new Function('document', OPEN_NOW_JS)({ getElementById: (id) => (id === 'open-now' ? el : { textContent: data }), querySelector: () => null }); } finally { back(); }
+    class Then extends Date { constructor(...given) { if (given.length) super(...given); else super(iso); } }
+    new Function('document', 'Date', OPEN_NOW_JS)({ getElementById: (id) => (id === 'open-now' ? el : { textContent: data }), querySelector: () => null }, Then);
     return el.textContent;
   };
   // Mon Dec 7 2026 in Los Angeles, UTC-8: 11:59 PM there is 07:59Z on Tuesday
