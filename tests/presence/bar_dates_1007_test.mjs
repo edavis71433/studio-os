@@ -4,22 +4,25 @@
 // but the job that sends a site again on a section's last day didn't look at the bar, so "Holiday hours until Dec 24"
 // stayed on the live site until somebody published. The real job is run over a pretend database, with the clock on
 // either side of midnight in Burbank and in New York, and the page is drawn as the job would draw it. At the end the whole
-// way: a real publish to a pretend host with the bar up, the night passing, and what the host is sent. Names are made up.
+// way: a real publish to a pretend host with the bar up, the night passing, and what the host is sent; and every other way
+// a version goes live after that day (Bring back online, a new address, Publish again, a publish the host finishes past
+// midnight). Names are made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 Deno.env.set('SUPABASE_URL', 'https://example.supabase.co'); Deno.env.set('SERVICE_ROLE_KEY', 'svc-key'); Deno.env.set('SUPABASE_ANON_KEY', 'anon-key');
-Deno.env.set('NETLIFY_AUTH_TOKEN', 'nf-test'); Deno.env.delete('RESEND_API_KEY'); Deno.env.delete('OPS_ALERT_EMAIL');
+Deno.env.set('NETLIFY_AUTH_TOKEN', 'nf-test'); Deno.env.delete('RESEND_API_KEY'); Deno.env.delete('OPS_ALERT_EMAIL'); Deno.env.set('DEPLOY_POLL_MS', '1500');   // the last case waits on a slow host
 const db = installFakePostgrest({});
 // the host, pretend: it keeps each file it is sent, by its fingerprint
-const host = { has: new Map(), deploys: [], live: null }, pg = globalThis.fetch;
+const host = { has: new Map(), deploys: [], live: null, slow: false }, pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url instanceof Request ? url.url : url)), m = (init.method || 'GET').toUpperCase(), p = u.pathname.replace('/api/v1', '');
   const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
+  if (m === 'POST' && u.pathname === '/rest/v1/presence_publishes') init = { ...init, body: JSON.stringify({ created_at: new Date().toISOString(), ...JSON.parse(init.body) }) };   // the database's own now(), which the stand-in keeps apart from the suite's clock
   if (u.hostname !== 'api.netlify.com') return u.pathname.startsWith('/storage/v1/') ? new Response('photo') : pg(url, init);
   if (m === 'GET' && /^\/sites\/[^/]+$/.test(p)) return json({ id: 'nf1', name: 'marlows', default_domain: 'marlows.netlify.app', custom_domain: null, state: 'current', published_deploy: host.live ? { id: host.live } : null });
   if (m === 'POST' && p.endsWith('/deploys')) { const files = JSON.parse(init.body).files, id = `dep${host.deploys.length + 1}`; host.deploys.push({ id, files }); return json({ id, required: [...new Set(Object.values(files))].filter((d) => !host.has.has(d)) }); }
   if (m === 'PUT') { const b = new Uint8Array(await new Response(init.body).arrayBuffer()); host.has.set([...new Uint8Array(await crypto.subtle.digest('SHA-1', b))].map((x) => x.toString(16).padStart(2, '0')).join(''), new TextDecoder().decode(b)); return json({}); }
-  if (m === 'GET' && p.startsWith('/deploys/')) { host.live = p.split('/').pop(); return json({ id: host.live, state: 'ready' }); }
+  if (m === 'GET' && p.startsWith('/deploys/')) { const id = p.split('/').pop(); if (host.slow) return json({ id, state: 'processing' }); host.live = id; return json({ id, state: 'ready' }); }
   return json({}, 404);
 };
 const W = await import('../../supabase/functions/presence/lib/content_window.ts');
@@ -93,7 +96,7 @@ async function drawnFast(when, tz, expires) { const s = structuredClone(FX); s.c
   return String((await renderSnapshot(s, { baseUrl: 'https://marlows.example' }))['index.html']).includes('class="annbar"'); }
 
 // ═══ the whole way: published with the bar up, the night passes, and the host gets the site without it ═══
-{ const { handlePublish } = await import('../../supabase/functions/presence/routes/publish.ts');
+{ const { handlePublish, takeSiteOffline, handleBackOnline, republishForAddress, handleRestore } = await import('../../supabase/functions/presence/routes/publish.ts');
   const quiet = async (when, fn) => { const back = pinClock(when, { ticking: true }), e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; back(); } };
   const hours = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((day) => ({ day, closed: day === 'sun', intervals: day === 'sun' ? [] : [{ open: '09:00', close: '17:00' }] }));
   const site = { id: SITE, client_id: 'c', status: 'ready', last_published_at: null, template_slug: 'restaurant-classic', template_version: '1.0.0', custom_domain: null, netlify_site_id: 'nf1', edition: 'presence', offline_at: null, next_window_at: null };
@@ -115,7 +118,28 @@ async function drawnFast(when, tz, expires) { const s = structuredClone(FX); s.c
   const noBar = (t) => t.replace(/<div class="annbar"[^>]*>.*?<\/div>/, ''), others = Object.keys(first).filter((f) => noBar(first[f]) !== second[f]);
   ok('…nothing else on it is changed but the day the privacy page and the sitemap give', others.every((f) => /privacy|sitemap|accessibility/.test(f)), others.join(', '));
   await tick('2026-12-25T08:16:00.000Z');
-  ok('…and a quarter of an hour later it isn’t sent again', host.deploys.length === 2 && now().next_window_at === 'infinity', JSON.stringify([host.deploys.length, now().next_window_at])); }
+  ok('…and a quarter of an hour later it isn’t sent again', host.deploys.length === 2 && now().next_window_at === 'infinity', JSON.stringify([host.deploys.length, now().next_window_at]));
+
+  // ═══ every other way a version goes live once its last day has passed ═══
+  const owner = { kind: 'client', userId: 'u1', email: 'owner@example.com' }, FRESH = structuredClone(db.tables), DEC23 = '2026-12-23T17:00:00.000Z', DEC28 = '2026-12-28T17:00:00.000Z';
+  const again = async () => { host.deploys = []; host.live = null; host.slow = false; db.reset({ ...structuredClone(FRESH), presence_publishes: [], presence_snapshots: [], presence_scheduled_publishes: [], presence_change_events: [], presence_sites: [{ ...FRESH.presence_sites[0], status: 'ready', last_published_at: null, next_window_at: null }] }); await quiet(LIVE, () => handlePublish(null, { ...now() }, owner, {})); };
+  const onLive = () => up(sent(host.deploys.find((d) => d.id === host.live))), later = async () => { for (const t of ['2026-12-28T17:15:00.000Z', '2026-12-28T17:30:00.000Z']) await quiet(t, async () => [await SCH.runWindowExpiries(), await SCH.runDuePublishes(), await SCH.runReconcileStuckPublishes()]); };
+  await again(); const was = onLive();
+  await quiet(DEC23, () => takeSiteOffline({ ...now() }, owner)); await quiet(DEC28, () => handleBackOnline({ ...now() }, owner, {}));
+  { const back = onLive(), n = host.deploys.length; await later(); ok('taken offline on the 23rd and brought back on the 28th: the site is up without the bar', was > 3 && back === 0 && onLive() === 0 && host.deploys.length === n, `the bar on ${was}, ${back} and ${onLive()} pages`); }
+  await again(); await tick(NEXT); now().custom_domain = 'marlowskitchen.example';
+  { const r = await quiet(DEC28, () => republishForAddress(SITE, owner)); ok('a new address on the 28th sends the site again without it', r.status === 'live' && onLive() === 0, `${r.status}, the bar on ${onLive()} pages`); }
+  await again(); const first28 = db.tables.presence_publishes[0].id; db.tables.presence_settings[0].announcement_text = ''; await quiet(DEC23, () => handlePublish(null, { ...now() }, owner, {}));
+  { const r = await quiet(DEC28, () => handleRestore(new Request('https://x/', { method: 'POST', body: JSON.stringify({ publish_id: first28 }) }), { ...now() }, owner, {})); ok('Publish again on the 28th, of the version that had it: the same', r.status === 200 && onLive() === 0, `${r.status}, the bar on ${onLive()} pages`); }
+  // the round itself starts seconds after midnight: the minute it allows for makes it look once more, never again and again
+  await again(); const rounds = [];
+  for (const t of ['2026-12-25T08:00:12.000Z', '2026-12-25T08:15:12.000Z', '2026-12-25T08:30:12.000Z', '2026-12-25T08:45:12.000Z']) { await tick(t); rounds.push([host.deploys.length, db.tables.presence_scheduled_publishes.length, onLive()]); }
+  ok('a round that starts seconds after midnight takes it down, looks once more, and is done', rounds[0][0] === 2 && rounds.every((r) => r[2] === 0) && rounds[3][0] <= 3 && rounds[3][1] <= 2 && rounds[3][1] === rounds[2][1] && now().next_window_at === 'infinity', JSON.stringify([rounds, now().next_window_at]));
+  await again(); db.tables.presence_identity[0].tagline = 'Pressed at the last minute'; host.slow = true;
+  await quiet('2026-12-25T07:59:30.000Z', () => handlePublish(null, { ...now() }, owner, {})); host.slow = false;
+  const tick3 = (when) => quiet(when, async () => [await SCH.runWindowExpiries(), await SCH.runDuePublishes(), await SCH.runReconcileStuckPublishes()]);
+  { await tick3('2026-12-25T08:15:00.000Z'); const stillOn = onLive(); await tick3('2026-12-25T08:30:00.000Z'); const down = onLive(), n = host.deploys.length; await tick3('2026-12-25T08:45:00.000Z');
+    ok('published half a minute before midnight and up after it: the next round takes the bar down, once', stillOn > 3 && down === 0 && host.deploys.length === n && now().next_window_at === 'infinity', JSON.stringify([stillOn, down, n, host.deploys.length, now().next_window_at])); } }
 
 // ═══ sections alone, as before ═══
 ok('a site with no bar counts its sections alone', W.windowedBlocks({ blocks: [{ type: 'richtext' }] }).length === 1 && W.windowedBlocks({}).length === 0 && W.windowedBlocks('junk').length === 0 && W.windowedBlocks({ announcement: 'junk' }).length === 0);
