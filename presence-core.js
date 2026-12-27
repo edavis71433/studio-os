@@ -83,8 +83,7 @@ function dcClipSet(...a) { return ddsStub("edit", "dcClipSet", a, false); }
 // Edit part) tells the core here: pending() says whether something is still waiting or failed
 // (the close-tab warning asks), retry() sends it again (`online`, the sign-in, Try again).
 const SAVE_PARTS = [];
-// `no`: only what failed. A part that can tell the two apart says it itself; the others have nothing waiting but what failed
-function partsPending(no) { return SAVE_PARTS.some((h) => { try { return !!((no && h.failed) || h.pending)(); } catch (_) { return false; } }); }
+function partsPending() { return SAVE_PARTS.some((h) => { try { return !!h.pending(); } catch (_) { return false; } }); }
 // Builder item 442: every other kind of save that can fail (a service, question or review typed
 // on the page or in its card, the hours, special dates, the switches, the announcement) waits
 // here under a name of its own, with what sends it again. Try again, the connection and the
@@ -337,9 +336,9 @@ function saidPublish() {
 // loads that change, whichever save it was. So every such refusal offers the one way
 // out, once while it's up, from apiSend; a caller's own copy of the sentence is dropped.
 let STALE_TOAST = null;
-function offerLoadLatest(msg, bad) {
+function offerLoadLatest(msg) {
   if (STALE_TOAST && STALE_TOAST.parentNode) return;
-  STALE_TOAST = toastAction(msg, "Load the latest", loadLatest, 30000, bad);
+  STALE_TOAST = toastAction(msg, "Load the latest", loadLatest, 30000);
 }
 async function loadLatest() {
   STALE_TOAST = null;
@@ -348,7 +347,6 @@ async function loadLatest() {
   const kept = dcUnsavedBlock();
   try {
     await refreshAll();
-    const gone = dcPageMissing(); if (gone) dcOpenPage("");   // typed there from here on, words went nowhere, under "Saved"
     BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; dcResetHistory();
     // Builder item 443: the steps to undo were taken over the copy this page had before. Undone
     // now, one could save an older copy of a page over someone else's newer change, and the
@@ -357,7 +355,7 @@ async function loadLatest() {
     DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
     if (!unsavedLeft()) whisper("topWhisper", "");   // builder item 854: the words it couldn't save were set aside, and the bar went on saying "Not saved"
-    const fresh = (gone ? " The page you had open was deleted, so this is Home." : "") + (hadSteps ? " Undo starts again from here." : "");
+    const fresh = hadSteps ? " Undo starts again from here." : "";
     if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
     else toast("Loaded the latest version." + fresh);
   } catch (e2) { toast(nice(e2), true); }
@@ -373,8 +371,8 @@ function dcUnsavedBlock() {
     return copy;
   } catch (_) { return null; }
 }
-function toastAction(msg, label, fn, ms, bad) {
-  return window.ddsToast(msg, bad ? "err" : "ok", { label, onClick: fn, ms: ms || 20000 });
+function toastAction(msg, label, fn, ms) {
+  return window.ddsToast(msg, "ok", { label, onClick: fn, ms: ms || 20000 });
 }
 /* ══ Rich-text writing toolbar ═══════════════════════════════════════════════
    Owner need: "normal website writing tools" on the long-form fields — Heading,
@@ -541,7 +539,7 @@ async function takeOwnLateSave() {
   const j = await apiSend("GET", "/changes?who=1");
   const d = (j && j.data) || {}, lc = d.last_change;
   tabHeard(d);
-  if (!d.draft_hash || !lc || lc.mine !== true || S.draftHash === UNREAD) return false;   // not on this page yet: a restore, whose reading failed
+  if (!d.draft_hash || !lc || lc.mine !== true) return false;
   if (d.draft_hash !== S.draftHash) { S.draftHash = d.draft_hash; DRAFT_SEED = false; }
   return true;
 }
@@ -583,7 +581,7 @@ async function api(method, route, body, named) {
   const undoRec = undoPlan(method, route, body);   // reads the state BEFORE this write
   // Builder item 250: honest about THIS change: it isn't saved, and it goes when the connection
   // returns (retryFailedSaves runs on `online`)
-  if (!navigator.onLine) { const e = new Error(method === "GET" ? "You’re offline just now. Try again when your connection is back." : "This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
+  if (!navigator.onLine) { const e = new Error("This change isn’t saved yet. We’ll send it when you’re back online."); e.offline = true; throw e; }
   if (method !== "GET" && STYLE_SAVE.test(route)) stylesSaving();   // builder item 457: the Styles tab reads the look again once this save is answered
   const send = () => apiSend(method, route, body, undoRec, named);
   if (method === "GET" || !DRAFT_WRITE.test(route)) return send();
@@ -653,8 +651,7 @@ async function apiSend(method, route, body, undoRec, named, lateLooked) {
       // as a passive "Last edit" line (display only; the guard stays automatic).
       if (lc) S.lastChange = lc;
       const who = lcWho(lc);
-      const e = new Error(version === UNREAD ? "This page still shows your site as it was before, so that wasn’t saved. Load the latest, then make the change again."
-        : "This site was changed by " + who + " while you had it open — nothing was overwritten. Load the latest, then reapply your change.");
+      const e = new Error("This site was changed by " + who + " while you had it open — nothing was overwritten. Load the latest, then reapply your change.");
       e.status = 409; e.stale = true; e.lastChange = lc; e.who = who;
       if (DRAFT_WRITE.test(route)) offerLoadLatest(e.message);   // Publish has its own Try again, which reads the review afresh
       throw e;
@@ -729,7 +726,6 @@ async function apiHtml(route) {
 /* ── state ── */
 const S = { site: null, identity: null, location: null, settings: null,
   offerings: [], faqs: [], testimonials: [], posts: [], media: [],
-  unread: {} /* builder item 1085: the lists that couldn't be read, by name */,
   changes: null, health: null, publishes: [], restoreTarget: null,
   draftHash: null /* M9: current M3 draft version, sent as If-Match on writes */ };
 const DAYS = [["mon","Monday"],["tue","Tuesday"],["wed","Wednesday"],["thu","Thursday"],["fri","Friday"],["sat","Saturday"],["sun","Sunday"]];
@@ -793,8 +789,8 @@ function retryFailedSaves(o) {
   return out.length;
 }
 // Builder item 445: anything typed for the website that isn't on the server yet
-function unsavedLeft(no) {
-  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending(no) || waitingPending();
+function unsavedLeft() {
+  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending() || waitingPending();
 }
 window.addEventListener("online", () => setTimeout(retryFailedSaves, 400));
 
@@ -1186,7 +1182,7 @@ function editorAutosave(ed, read, patch, close, row) {
     catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
-  const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
+  const again = async () => { if ((await flush()) && !ed.isConnected && !(ed._bookHeld && ed._bookHeld())) close(); };
   ed._flush = flush; ed._close = close;
   // The row was read again. A box nobody has typed in since it was saved takes what changed there; one the server keeps a little
   // differently from what was typed (a space less) is left alone
@@ -1219,7 +1215,6 @@ function whisper(id, state) {
   w.classList.toggle("bad", state === "failed" || state === "notsent");
   w.classList.toggle("idle", !state);   // the resting line can step aside when the bar is short of room
   const idle = id === "topWhisper" || id === "dcWhisper" ? "Everything saved" : "";
-  if (idle && state === "failed") whisper.no = true;
   // builder item 442: "notsent" is a failed change with nothing left to send again (make it again)
   w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "notsent" ? "Not saved" : state === "unsaved" ? "Unsaved changes" : state || idle;
   // Builder item 250: "Not saved" was plain words with nothing to press. While it's failed, the
@@ -1234,13 +1229,7 @@ function whisper(id, state) {
     w.addEventListener("click", go);
     w.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
-  if (state === "saved") setTimeout(() => {
-    if (w.textContent !== "Saved just now") return;
-    // that one is saved; one that failed before it, or is still being typed, isn't, so the bar doesn't say that everything is
-    if (idle && unsavedLeft()) { whisper("topWhisper", whisper.no && unsavedLeft(true) ? "failed" : "unsaved"); return; }
-    if (idle) whisper.no = false;
-    w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle");
-  }, 2600);
+  if (state === "saved") setTimeout(() => { if (w.textContent === "Saved just now") { w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle"); } }, 2600);
 }
 document.querySelectorAll("[data-sing]").forEach((inp) => {
   inp.addEventListener("input", () => {
@@ -2165,17 +2154,18 @@ function placeIn(wrap, nodes) {
     at = n.nextSibling;
   });
 }
+let SVC_AWAY = [];   // the open cards of a list that couldn’t be read: that says nothing about their services, so they wait, with what they hold, and are back in their rows once it is read
 function renderOfferings() {
   // Every card that is open stays, with its words, its booking change and the cursor in it, and so does a new one being typed
   // (builder item 1069). The list is drawn again after each save, a move, an Undo and Load the latest, and it closed them all: Done on
   // one service, on a slow line, took the next one's card away under somebody's hands, and a price half typed there went to visitors
   const wrap = $("offeringsWrap"), adding = wrap.querySelector(".editor.adding"), cards = new Map(), nodes = [], put = (n) => nodes.push(n);
-  wrap.querySelectorAll(".editor:not(.adding)").forEach((ed) => {
+  const open = [...wrap.querySelectorAll(".editor:not(.adding)"), ...SVC_AWAY.filter((n) => n.parentNode)]; SVC_AWAY = [];
+  open.forEach((ed) => {
     const id = ed.parentNode.dataset.offering, i = S.offerings.findIndex((o) => o.id === id);
-    if (i < 0) { ed._gone(); return; }
+    if (i < 0) { if (S.offeringsLost) SVC_AWAY.push(ed); else ed._gone(); return; }
     S.offerings[i] = ed._fresh(S.offerings[i]); cards.set(id, ed);
   });
-  if (S.unread.offerings) { placeIn(wrap, [unreadList("offerings", VOCAB.many, renderOfferings)]); $("newSectionWrap").innerHTML = ""; return; }
   const note = svcOpen() && wrap.querySelector(".svc-book-note"); if (note) put(note);   // with one open it waits (builder item 908)
   const cats = categoriesInOrder();
   const wash = changedIds();
@@ -2360,7 +2350,7 @@ async function readSvcBook() {
     const r = await api("GET", "/bookings/types");
     const types = (r && r.data && Array.isArray(r.data.types)) ? r.data.types : null;
     book = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
-  } catch (_) { if (SVC_BOOK instanceof Map) return; }   // bookings can't say: what they said last stands
+  } catch (_) { /* bookings can't say */ }
   if (ticks !== SVC_TICKS) return;   // asked before a tick made meanwhile, so it is the older of the two
   SVC_BOOK = book; svcBookShow();
 }
@@ -2540,15 +2530,15 @@ function dishEditor(o) {
   // now, sends what was never sent, and stays while the price is wrong or wasn't taken
   svcBookInto(ed, o);
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
-    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
+    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); ed._gone(); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
 }
 // The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
 // wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
-const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor")].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
-SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, failed: () => svcHeld(true).some((n) => n._bookNo()), retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
+const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor"), ...SVC_AWAY].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
+SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
 // answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
 // 60 minutes and no price in its place.
@@ -2565,7 +2555,7 @@ function svcBookInto(ed, o) {
   // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take). One that got no
   // answer may have taken or not, so then nothing is known, and what the card shows goes again: put back to what it was, the price
   // visitors had been given by that save stayed, under "Everything saved"
-  let booked = at(), sent = {}, away = false;
+  let booked = at(), sent = {};
   const bookSave = (tick) => {
     const want = bk.checked, s = sent = { at: at(), price: pb ? pb.value : "" };
     return s.out = svcBook(o, want, ed).then((ok) => {
@@ -2576,23 +2566,15 @@ function svcBookInto(ed, o) {
       return ok;
     });
   };
-  const moved = () => at() !== (sent.out ? sent.at : booked);
   const bookDone = () => {
-    if (moved()) return bookSave();
-    if ((sent.no || $("topWhisper").dataset.state === "unsaved") && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
+    if (at() !== (sent.out ? sent.at : booked)) return bookSave();
+    if (sent.no && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
     return sent.out || true;
   };
   ed._bookHeld = () => !!sent.out || at() !== booked;
-  ed._bookNo = () => !!sent.no;
   ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
   bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
-  if (min) min.addEventListener("change", bookDone);
-  // Another tab or window in front ends the browser's wait for what is typed as well, with the cursor still in the box: $6, on its way
-  // to $600, went to visitors. Only a box that was really left counts, and until then the bar says there is something unsaved
-  if (pb) ["change", "blur"].forEach((e) => pb.addEventListener(e, () => {
-    if (!document.hasFocus()) { if (moved()) { away = true; whisper("topWhisper", "unsaved"); } }
-    else if (away || e === "change" || !moved()) { bookDone(); away = false; }
-  }));
+  [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
   ed._flush = async () => {
     const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
     if (bad) bad.focus();
@@ -2711,26 +2693,8 @@ function estateWithAction(quote, help, actionLabel, actionFn) {
   a.appendChild(b); e.appendChild(a);
   return e;
 }
-// Builder item 1085: a list that couldn't be read says so, and Try again asks for that one alone. It counted as empty, and an owner
-// with services read that theirs were waiting for the first one
-function unreadList(name, what, draw) {
-  const e = estateWithAction("Your " + what + " couldn’t load just now.", "Nothing is lost. Try again in a moment.", "Try again", async (ev) => {
-    const b = ev.currentTarget, host = e.parentNode, mine = () => document.activeElement === document.body || host.contains(document.activeElement);
-    b.disabled = true;
-    try {
-      const r = await api("GET", name === "media" ? PHOTO_LIST : "/" + name);
-      if (name === "media") takePhotos(r.data); else S[name] = r.data || [];
-      S.unread[name] = false;
-      const at = mine(); draw();
-      const to = at && host.querySelector("button:enabled, a[href]"); if (to) to.focus({ preventScroll: true });   // the keyboard goes on in the list
-    } catch (err) { b.disabled = false; if (mine()) b.focus(); toast(nice(err), true); }
-  });
-  e.style.gridColumn = "1/-1";
-  return e;
-}
 function renderFaqs() {
   const list = $("faqList"); list.innerHTML = "";
-  if (S.unread.faqs) { list.appendChild(unreadList("faqs", "questions", renderFaqs)); return; }
   const wash = changedIds();
   if (!S.faqs.length) {
     list.appendChild(estateWithAction(VOCAB.firstQuestion || "“Do you take walk-ins?”",   // builder item 464: the trade's own example
@@ -2757,7 +2721,6 @@ function renderFaqs() {
 }
 function renderTes() {
   const list = $("tesList"); list.innerHTML = "";
-  if (S.unread.testimonials) { list.appendChild(unreadList("testimonials", "testimonials", renderTes)); return; }
   const wash = changedIds();
   if (!S.testimonials.length) {
     list.appendChild(estateWithAction(VOCAB.firstReview || "“The gnocchi alone is worth the drive.”",   // builder item 464: the trade's own example
@@ -2833,7 +2796,6 @@ function paintPostRoom() {
 function renderPosts() {
   const list = $("postList"); if (!list) return;
   list.innerHTML = "";
-  if (S.unread.posts) { $("blFilters").textContent = ""; list.appendChild(unreadList("posts", "posts", renderPosts)); return; }
   paintBlogFilters();
   if (!S.posts.length) {
     list.appendChild(estateWithAction(VOCAB.firstPost || "Summer patio is open.",
@@ -4291,7 +4253,7 @@ function laterPhotos(use) {
   LATER_PHOTOS.then(use).catch(() => {});   // not here: the tiles keep their words
 }
 function takePhotos(list) {
-  S.media = Array.isArray(list) ? list : []; S.unread.media = false;
+  S.media = Array.isArray(list) ? list : [];
   if (S.media.some((m) => m.thumb_later)) laterPhotos((l) => l.list(S.media, [S.posts, S.settings, S.offerings], api));
 }
 async function loadMedia() {
@@ -4365,7 +4327,7 @@ async function FL_load() {
     // action itself succeeded), and reconcile image rows against S.media so a
     // just-deleted photo can't ghost back as a stale tile. Archived images may
     // drop from this paint too — they return on the next successful load.
-    FL_S.rows = FL_S.rows.filter((r) => S.unread.media || r.kind !== "image" || S.media.some((m) => String(m.id) === String(r.id)));
+    FL_S.rows = FL_S.rows.filter((r) => r.kind !== "image" || S.media.some((m) => String(m.id) === String(r.id)));
   }
   FL_render();
 }
@@ -5053,7 +5015,6 @@ const FILE_ICON = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path
 function renderMediaGrid(grid, manage, onPick, onEdit) {
   if (manage && FL_takeover(grid)) return;   // #180: once loaded, the Files library owns the view grid (pickers pass manage=false — untouched)
   grid.innerHTML = "";
-  if (S.unread.media) { grid.appendChild(unreadList("media", "photos", () => renderMediaGrid(grid, manage, onPick, onEdit))); return; }
   const list = manage ? S.media : S.media.filter(pickerShows);
   if (!manage && PICK_FILES) list.sort((a, b) => isFileOnly(b) - isFileOnly(a));   // files first, then the photos, each newest first
   if (!list.length) {
@@ -5400,7 +5361,7 @@ function openPicker(onPick, opts) {
   const inp = $("pickUploadIn"); inp.accept = inp.accept.replace(/^application\/pdf,/, ""); if (PICK_FILES) inp.accept = "application/pdf," + inp.accept;
   pickerPaintGrid();
   // item 317: a library with nothing in it opens on Stock, searched for the kind of business
-  pickerShowTab(PICK_FILES || S.unread.media || (S.media || []).length ? "mine" : "stock");
+  pickerShowTab(PICK_FILES || (S.media || []).length ? "mine" : "stock");
   openSheet("pickerScrim");
 }
 $("btnPickNone").addEventListener("click", () => { const cb = pickerCb; closeSheet("pickerScrim"); if (cb) cb(null); });
@@ -5687,8 +5648,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: S.unread.faqs || (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: S.unread.posts || (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -7351,11 +7312,10 @@ function renderPublishButton() {
 // answered since the read left has moved the draft on, and one still out is about to, so
 // that version would refuse our next write as someone else's change: leave it, and read
 // again.
-async function readChanges(landed) {
+async function readChanges() {
   const answered = WRITES_ANSWERED;
   const c = await api("GET", "/changes");
   tabHeard(c && c.data);   // 01 #7
-  await landed;   // read along with the whole site: the version is the page's once the rest of it is (builder item 1085)
   if (c.data && c.data.draft_hash && (DRAFT_SEED || !S.draftHash)) {
     if (answered === WRITES_ANSWERED && !DRAFT_WRITES_OUT) { S.draftHash = c.data.draft_hash; DRAFT_SEED = false; }
     else scheduleChangesRefresh();
@@ -7387,7 +7347,7 @@ async function lookForOutsideChange() {
     const d = ((await api("GET", "/changes?who=1")) || {}).data || {};
     if (!d.draft_hash || d.draft_hash === held || S.draftHash !== held || answered !== WRITES_ANSWERED || DRAFT_WRITES_OUT || SETTINGS_TURNS || SAVE_TIMED_OUT) return;
     const lc = d.last_change || null;
-    offerLoadLatest(held === UNREAD ? "This page still shows your site as it was before. Load the latest before you change anything here." : lc && lc.mine
+    offerLoadLatest(lc && lc.mine
       ? "This site changed in another tab or window while this one was open. Load the latest before you change anything here."
       : "This site was changed by " + lcWho(lc) + " while you had it open. Load the latest before you change anything here.");
   } catch (_) { /* a look that fails says nothing; a save still can't overwrite */ }
@@ -9523,7 +9483,7 @@ async function openReads(soft, tagged) {
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
-    if (!p || p.status >= 500) return soft(api("GET", path).catch((e) => { if (p && !e.status) e.status = p.status; throw e; }));   // one it couldn't bring is asked for once more, by itself
+    if (!p) return soft(api("GET", path));
     if ("data" in p) return Promise.resolve({ data: p.data });
     const err = new Error(p.error || "read_failed"); err.status = p.status;
     return soft(Promise.reject(err));
@@ -9535,56 +9495,34 @@ async function openReads(soft, tagged) {
     part("media", PHOTO_LIST), part("settings", "/settings"),
   ]);
 }
-const UNREAD = "unread";
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
-// Two readings can be on their way at once, Load the latest and a restore: only the one asked for last is the page's, whichever lands last
-let READ_TURN = 0, READ_LAST;
-function refreshAll() { return READ_LAST = readAll(++READ_TURN); }
-async function readAll(turn) {
+async function refreshAll() {
   // The website-content reads are TOLERANT: a plan without the website feature
   // (e.g. a Customers-only plan opening #settings) must still get this page —
   // a locked area renders empty, it never takes Settings down with it.
   // Tolerate a LOCKED area (403) AND a transient/one-off server error (5xx) on the
   // non-critical content reads — one flaky endpoint must never blank the whole
-  // editor. Only /site and /settings are truly required. `tagged` prefixes an error with which
+  // editor. Only /site is truly required. `tagged` prefixes an error with which
   // call failed so a real failure is diagnosable, not a generic "couldn't load".
-  // Builder item 1085: a list that couldn't be read is not an empty one. Opening, the editor comes up and that list says so
-  // (unreadList); without the pages it doesn't open, since a section added there took the place of all the others. Read again (Load
-  // the latest, a restore, an accepted draft), all of it comes or nothing here changes: one failed read closed every open card, with
-  // its words. Until it has come, a save built on what was here before names a version no draft has, and is refused: after a restore it
-  // passed for one built on the newest
-  const again = !!S.site, held = S.draftHash; let landed;
-  if (again) S.draftHash = UNREAD;
-  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [], unread: e.status !== 403 && e } : Promise.reject(e)));
+  DRAFT_SEED = true;   // everything is read again below, so the next read's version is the page's
+  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [], lost: true } : Promise.reject(e)));
   const tagged = (name, p) => p.catch((e) => { if (e && typeof e.message === "string") e.message = "[" + name + "] " + e.message; throw e; });
   // Item 84: the Overview's own two reads go out with the first wave, not after it.
-  const todayFirst = Promise.all([api("GET", "/health"), readChanges(new Promise((ok) => { landed = ok; }))]);
+  const todayFirst = Promise.all([api("GET", "/health"), readChanges()]);
   todayFirst.catch(() => {});   // loadToday reports a failure
   // PERF: reuse the shell's /portal/context (window.ddsContext) — fall back to our own read.
   // Item 84: this script runs before the deferred shell.js, so window.ddsContext usually
   // didn't exist yet and the page read the context a second time. The shell has run by
   // DOMContentLoaded; its handoff waits for its own read, or gives up after 2.5 s.
   const ctxP = SHELL_LOADED.then(() => (window.ddsContext ? window.ddsContext().then((d) => ({ data: d })) : Promise.reject())).catch(() => api("GET", "/portal/context").catch(() => null));
-  const got = await Promise.all([openReads(soft, tagged), ctxP]).then((all) => {
-    const no = all[0].slice(1).find((r, i) => r.unread && (OPEN_PARTS[i] === "settings" || (again && !S.unread[OPEN_PARTS[i]])));
-    if (no) throw again ? new Error("Some of your site couldn’t load just now, so this page still shows what it had. Try again in a moment.") : no.unread;
-    return all;
-  }).catch((e) => { if (turn !== READ_TURN) return; if (again) offerLoadLatest(nice(e), true); throw e; });
-  if (turn !== READ_TURN) return READ_LAST;
-  const [[siteR, ...parts], ctxR] = got;
-  const [off, faq, tes, pos, med, set] = parts;
+  const [[siteR, off, faq, tes, pos, med, set], ctxR] = await Promise.all([openReads(soft, tagged), ctxP]);
   S.site = siteR.data.site; S.identity = siteR.data.identity; S.location = siteR.data.location;
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
-  S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
+  S.offerings = off.data || []; S.offeringsLost = off.lost; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.settings = set.data || {}; takePhotos(med.data);
-  S.unread = Object.fromEntries(OPEN_PARTS.map((n, i) => [n, !!(parts[i] && parts[i].unread)]));
-  // what was read is the page's from here on, and so is the version it had
-  if (S.draftHash === UNREAD) S.draftHash = held === UNREAD ? null : held;
-  if (STALE_TOAST) { STALE_TOAST.remove(); STALE_TOAST = null; }
-  DRAFT_SEED = true; landed();
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
   // null = no entitlement recorded → all features (studio_os default, unchanged).
@@ -9654,7 +9592,6 @@ function seoFieldsBox(key, label, showLabel) {
   sim.setAttribute("aria-label", "Share picture for " + label);
   const noneOpt = el("option", null, "Your site’s usual picture"); noneOpt.value = ""; sim.appendChild(noneOpt);
   (S.media || []).filter((m) => m.thumb || m.thumb_later).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
-  if (cur.share_image && S.unread.media) { const o = el("option", null, "The picture you chose"); o.value = cur.share_image; sim.appendChild(o); }   // no photo could be read: it isn't gone
   sim.value = cur.share_image || "";
   if (sim.value !== (cur.share_image || "")) sim.value = "";   // the stored photo is gone → fall back
   ti.setAttribute("aria-label", "Search headline for " + label); di.setAttribute("aria-label", "Search description for " + label);
