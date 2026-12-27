@@ -17,7 +17,7 @@ const json = (data: unknown, status = 200) => ({ status, contentType: 'applicati
 const CTX = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES, is_agency: false, is_operator: false, sees_full_workspace: true, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'], landing: '/today.html', attention_count: 0, nav: STUDIO_NAV, plan_key: 'presence', upsell: null } };
 const DEPOSITS = { on: true, why: null, say: '', connect_ready: true, account: { business_name: 'Maple Lane Gardens', charges_enabled: true, details_submitted: true, payouts_enabled: true, disconnected: false, test: false, checked_at: '2026-11-22T17:00:00Z' } };
 const SETTINGS = { enabled: true, intro: '', weekly: [[], [], [], [], [], [], []], closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: true, self_manage: true, calendar: { on: false }, deposits: DEPOSITS };
-const money = (c: unknown) => (c == null ? '' : `$${Number(c) % 100 ? (Number(c) / 100).toFixed(2) : Number(c) / 100}`);
+const money = (c: unknown) => (c == null ? '' : `$${(Number(c) / 100).toLocaleString('en-US', { minimumFractionDigits: Number(c) % 100 ? 2 : 0 })}`);   // as priceText (lib/booking.ts) writes it
 const service = (id: string, name: string, over: Body = {}): Row => ({ id, name, duration_min: 30, price_cents: 4500, price_text: '$45', description: '', active: true, sort_order: 0, offering_id: null, pay_url: '', pay_host: '', deposit_cents: null, deposit_refund_hours: null, deposit_text: '', deposit_rule: '', ...over });
 
 /** The editor at `at`, its booking services answered as the server does; `sent` is each save. */
@@ -75,7 +75,7 @@ async function saidBeside(page: Page, box: Locator, words = SAY) {
 test.describe('A typed price is read as it was written, or said (builder item 987)', () => {
   test('Bookings, a service’s price: one amount is saved as it was typed', async ({ page }) => {
     const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class')]);
-    for (const [typed, cents, reads] of [['1,200', 120000, '$1200'], ['$60', 6000, '$60'], ['$1,200.50', 120050, '$1200.50'], ['95.5', 9550, '$95.50'], ['0', 0, '$0']] as const) {
+    for (const [typed, cents, reads] of [['1,200', 120000, '$1,200'], ['$60', 6000, '$60'], ['$1,200.50', 120050, '$1,200.50'], ['95.5', 9550, '$95.50'], ['0', 0, '$0']] as const) {
       await services(page).getByRole('button', { name: 'Edit' }).click();
       await form(page).getByLabel('Price (optional)').fill(typed);
       await form(page).getByRole('button', { name: 'Save' }).click();
@@ -110,7 +110,7 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     }
     await box.fill('$1,200');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
-    await expect(services(page)).toContainText('30 min · $1200');
+    await expect(services(page)).toContainText('30 min · $1,200');
     expect(sent.map((s) => s.body.price_cents)).toEqual([120000]);
   });
 
@@ -124,12 +124,12 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     await expect(box).toBeFocused();
     await box.fill('2,000');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
-    await expect(services(page)).toContainText('30 min · $2000');
+    await expect(services(page)).toContainText('30 min · $2,000');
     expect(sent.map((s) => s.body.price_cents)).toEqual([20000000, 200000]);
   });
 
   test('Bookings, the deposit: read the same way', async ({ page }) => {
-    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class', { price_cents: 200000, price_text: '$2000' })]);
+    const { sent } = await open(page, '#bookings', [service('t1', 'Bouquet class', { price_cents: 200000, price_text: '$2,000' })]);
     await services(page).getByRole('button', { name: 'Edit' }).click();
     const box = form(page).getByLabel('Deposit to book (optional)');
     for (const typed of ['20 to 40', 'half', '1.000,00']) {
@@ -139,7 +139,7 @@ test.describe('A typed price is read as it was written, or said (builder item 98
       await expect(box).toBeFocused();
       expect(sent, typed).toEqual([]);
     }
-    for (const [typed, cents, reads] of [['1,000', 100000, '$1000 deposit'], ['$25', 2500, '$25 deposit']] as const) {
+    for (const [typed, cents, reads] of [['1,000', 100000, '$1,000 deposit'], ['$25', 2500, '$25 deposit']] as const) {
       await box.fill(typed);
       await form(page).getByRole('button', { name: 'Save' }).click();
       await expect(services(page)).toContainText(reads);
@@ -176,7 +176,7 @@ test.describe('A typed price is read as it was written, or said (builder item 98
     await row.getByRole('button', { name: 'Edit' }).click();
     await form(page).getByLabel('Price (optional)').fill('1,200');
     await press(page, form(page).getByRole('button', { name: 'Save' }));
-    await expect(row).toContainText('30 min · $1200');
+    await expect(row).toContainText('30 min · $1,200');
     await expect(row.getByRole('button', { name: 'Edit' })).toBeFocused();
     await expect(row).toBeInViewport();
     expect(sent.map((s) => s.how)).toEqual(['PATCH /bookings/types/t13']);

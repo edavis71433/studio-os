@@ -229,21 +229,22 @@ export type InTrash = boolean | 'deleted' | null;
 const GOES = 'Reminders go to them on their own.';
 /** The words about the reminders of an unpaid invoice, one sentence wherever the studio reads of them: true to its switch
  *  and to the Trash, since nothing scheduled is emailed to a customer in it (builder item 750), and promised only while
- *  one is still to come. Nothing is said when what it hangs on couldn't be read. */
+ *  one is still to come. Of reminders only, but for the Trash: a late fee is emailed whatever they do. Nothing is said when
+ *  what it hangs on couldn't be read. */
 export function remindWords(on: boolean | null | undefined, inTrash: InTrash = false, held: RemindersHeld | null = ''): string {
   if (held === 'nobody') return 'There’s no email address on the deal, so no reminder can go.';
-  if (on === false) return 'Reminders are off, so nothing goes to them unless you press Remind now.';
+  if (on === false) return 'Reminders are off, so none goes to them unless you press Remind now.';
   if (on !== true) return '';
   if (inTrash) return `${inTrash === 'deleted' ? 'You deleted this customer' : 'Their website is in the Trash'}, so nothing goes to them unless you press Remind now.`;
   if (inTrash === null || held === null) return '';
-  return held === 'done' ? 'No more reminders are planned, so nothing goes to them unless you press Remind now.'
+  return held === 'done' ? 'No more reminders are planned, so none goes to them unless you press Remind now.'
     : held === 'claim' ? 'They say they paid, so no reminder goes until you press Confirm or Not received.' : GOES;
 }
 /** The same for all the invoices a customer still owes, on their leaving list. */
 export function remindWordsAll(on: boolean | null | undefined, inTrash: InTrash | undefined, held: Array<RemindersHeld | null>): string {
   const each = held.map((h) => remindWords(on, inTrash, h)), n = each.filter((w) => w === GOES).length;
   if (new Set(each).size < 2) return each[0] || '';
-  return each.includes('') ? '' : n ? `Reminders go to them on their own for ${n} of these.` : 'Nothing goes to them about these unless you press Remind now.';
+  return each.includes('') ? '' : n ? `Reminders go to them on their own for ${n} of these.` : 'No reminder goes to them about these unless you press Remind now.';
 }
 
 // ── the rule ────────────────────────────────────────────────────────────────

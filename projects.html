@@ -502,7 +502,7 @@ html.dds-embed #detailWrap{padding-top:0}
   <form id="askForm" novalidate><div id="askBody"></div></form>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -1081,7 +1081,8 @@ async function loadCustomerOptions(){
   sel.innerHTML='<option value="">Just my studio (internal)</option>'+rows.map(c=>`<option value="${esc(c.client_id)}">${esc(c.name||'Customer')}</option>`).join('');
   if(keep&&rows.some(c=>String(c.client_id)===keep))sel.value=keep;
 }
-function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; inviteOffer(); $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
+// reset(), never value='': Safari goes on taking a date box emptied that way for a wrong one, and Create project did nothing
+function openNew(){ $('newForm').reset();const t=$('np-target');ddsAmount.beside(t,'');t.ddsHalf=null; inviteOffer(); $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
 // Builder item 810: New project picked a customer but couldn't invite them, and only afterwards said they
 // couldn't see their project. A customer with an email on file and no portal yet is offered "Invite them to
 // their portal now", never ticked for them (round ten's rule 6). Read from their profile (GET
@@ -1116,11 +1117,15 @@ async function loadTemplateOptions(){
   box.querySelectorAll('[data-del-ptpl]').forEach(b=>b.onclick=async()=>{if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again to remove';return;}b.disabled=true;try{await api('/projects/templates/'+b.dataset.delPtpl,'DELETE');TPLS=null;toast('Template removed. Projects already started from it are untouched.');loadTemplateOptions();}catch(e){toast(nice(e),true);b.disabled=false;b.dataset.armed='0';b.textContent='Remove';}});
 }
 $('np-cancel').onclick=()=>$('newDlg').close();
+// sales item 442: a day typed in a box on this page, null when the box is empty. Half a date (no year, or 202) is said beside
+// it, with the keyboard back there, and is undefined: whoever asked saves nothing. It used to be left out without a word
+const typedDay=(box)=>box?ddsAmount.read(box,{date:true}):null;
 $('newForm').onsubmit=async(e)=>{
   e.preventDefault();
   const name=$('np-name').value.trim(); if(!name){toast('A project needs a name.',true);return;}
+  const target=typedDay($('np-target')); if(target===undefined)return;
   const btn=e.submitter; if(btn)btn.disabled=true;
-  const body={name,description:$('np-desc').value.trim(),target_date:$('np-target').value||undefined};
+  const body={name,description:$('np-desc').value.trim(),target_date:target||undefined};
   const cust=$('np-customer')&&$('np-customer').value; if(cust)body.customer_client_id=cust;
   const tmpl=$('np-template')&&$('np-template').value; if(tmpl)body.template=tmpl;
   const row=$('np-invite-row'),invite=!!(cust&&row&&!row.hidden&&row.dataset.cid===cust&&$('np-invite').checked);   // builder item 810
@@ -1153,7 +1158,7 @@ function miniForm(host, fields, onSubmit){
   const save=document.createElement('button'); save.type='submit'; save.className='btn sm'; save.textContent='Save';
   row.appendChild(cancel); row.appendChild(save); f.appendChild(row); host.appendChild(f);
   cancel.onclick=()=>host.innerHTML='';
-  f.onsubmit=async(e)=>{e.preventDefault();save.disabled=true;try{const v={};for(const[k,el]of Object.entries(inputs))v[k]=el.type==='checkbox'?el.checked:el.value.trim();await onSubmit(v);}catch(err){toast(nice(err),true);save.disabled=false;}};
+  f.onsubmit=async(e)=>{e.preventDefault();if(Object.values(inputs).some(el=>el.type==='date'&&typedDay(el)===undefined))return;save.disabled=true;try{const v={};for(const[k,el]of Object.entries(inputs))v[k]=el.type==='checkbox'?el.checked:el.value.trim();await onSubmit(v);}catch(err){toast(nice(err),true);save.disabled=false;}};
   // Focus the first field NOW, not on a timer. The old setTimeout(…,20) fired
   // after the user (or Playwright's fill) had already put the caret in a later
   // field — the note typed into "A note for them" landed in the title instead
@@ -1393,8 +1398,9 @@ function addStepForm(id,phases,CHK){
   const std=$('sfStandard');if(std)std.onclick=()=>stepPicker(host,id,CHK);
   f.onsubmit=async(e)=>{e.preventDefault();const save=$('sfAdd');if(save.disabled)return;
     const title=$('sf-title').value.trim();if(!title){toast('Say what needs doing.',true);$('sf-title').focus();return;}
+    const due=typedDay($('sf-due'));if(due===undefined)return;
     const body={title,client_action_required:$('sf-who-client').checked};
-    if($('sf-due').value)body.due_date=$('sf-due').value;
+    if(due)body.due_date=due;
     const ph=$('sf-phase');if(ph&&ph.value)body.milestone_id=ph.value;
     save.disabled=true;
     try{await api('/projects/'+id+'/tasks','POST',body);host.innerHTML='';toast(body.client_action_required?'Step added. '+theirsWords():'Step added.');openProject(id,{keepSides:true});}
@@ -1471,7 +1477,7 @@ async function askSend(kind){
   const body={kind};
   if(kind==='question'){body.question=val('ask-question');if(!body.question){toast('Write the question you want them to answer.',true);$('ask-question').focus();return;}}
   if(kind==='ok'||kind==='website'){const ti=val('ask-title');if(!ti&&kind==='ok'){toast('Say what needs their OK.',true);$('ask-title').focus();return;}if(ti)body.title=ti;}
-  if(kind!=='question'&&kind!=='questionnaire'){const d=val('ask-details');if(d)body.summary=d;const dd=val('ask-due');if(dd)body.due_date=dd;}
+  if(kind!=='question'&&kind!=='questionnaire'){const d=val('ask-details');if(d)body.summary=d;const dd=typedDay($('ask-due'));if(dd===undefined)return;if(dd)body.due_date=dd;}
   send.disabled=true;
   try{
     let sharedOnly=false;
@@ -1828,22 +1834,23 @@ async function shareFile(id){
   const hid=PROJ_HID===id;   // builder item 954: hidden from them, there is no OK to ask for
   miniForm(host,[{name:'title',label:'File name'},{name:'file',label:'Choose a file',type:'file'},...(hid?[]:[{name:'ask',label:'Needs their OK',type:'checkbox'},{name:'due_date',label:'Answer by (optional)',type:'date'}])],async()=>{});
   const fileInput=host.querySelector('#mf-file'); const titleInput=host.querySelector('#mf-title'); const askBox=host.querySelector('#mf-ask'); const dueInput=host.querySelector('#mf-due_date');
-  // a date only means something with the OK: it shows with the tick
+  // a date only means something with the OK: it shows with the tick. Off without it too: half a date left in a hidden box
+  // held the whole form back, and Share did nothing
   const dueLabel=host.querySelector('label[for="mf-due_date"]');
-  const syncDue=()=>{const on=!!(askBox&&askBox.checked);if(dueInput)dueInput.hidden=!on;if(dueLabel)dueLabel.hidden=!on;};
+  const syncDue=()=>{const on=!!(askBox&&askBox.checked);if(dueInput)dueInput.hidden=dueInput.disabled=!on;if(dueLabel)dueLabel.hidden=!on;};
   if(askBox)askBox.addEventListener('change',syncDue); syncDue();
   // bug hunt H4 (Nov 10): this handler replaces miniForm's, so it keeps Save off while the file
   // goes up itself; a second press used to upload and share the file twice (and ask twice)
   const save=host.querySelector('form button[type="submit"]');
   if(save)save.textContent='Share';
   host.querySelector('form').onsubmit=async(e)=>{e.preventDefault();if(save&&save.disabled)return;const file=fileInput.files&&fileInput.files[0];if(!file){toast('Pick a file first.',true);return;}
-    const title=titleInput.value.trim()||file.name;
+    const title=titleInput.value.trim()||file.name,due=typedDay(dueInput);if(due===undefined)return;   // asked before the file goes up; hidden without the tick
     if(save)save.disabled=true;
     try{ const made=await shareUpload(id,file,title);
       // the OK rides right behind the share — same press, no second trip. A failed ask leaves the file
       // shared and says so.
       if(askBox&&askBox.checked&&made&&made.data&&made.data.id){
-        const body={kind:'file',deliverable_id:made.data.id};if(dueInput&&dueInput.value)body.due_date=dueInput.value;
+        const body={kind:'file',deliverable_id:made.data.id};if(due)body.due_date=due;
         try{ await api('/projects/'+id+'/asks','POST',body); toast('Shared, and their OK asked'+UNSEEN_TOAST(id)+'.'); }
         catch(err){ toast('Shared, but asking for their OK didn’t go through. Use Ask the client, A file to look at.',true); }
       } else toast(hid?'Saved. They can’t see it while the project is hidden.':'Shared'+UNSEEN_TOAST(id)+'.');

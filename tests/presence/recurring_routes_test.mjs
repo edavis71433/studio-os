@@ -337,5 +337,38 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
   ok('10: an invoice email that didn’t go out opens that deal’s Billing too, where Send is', WS.noticeHrefFor({ kind: 'deal_followup', period: `recuremail:${DEAL}:${S1}:${day(-1)}` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`);
 }
 
+// ═══ 11. sales item 441: what the client reads never holds the deal's own title ═══
+// The deal's title is the studio's private label ("likes to haggle"). The client reads the invoice's name and the work's own
+// name, the headline of their proposal, as on every other invoice (sales item 273).
+{
+  const D = await import('../../supabase/functions/presence/lib/documents.ts');
+  const { handleClientBilling } = await import('../../supabase/functions/presence/routes/client_delivery.ts');
+  const PRIVATE = 'Blue Finch, likes to haggle', WORK = 'A new website for Blue Finch Café', month = R.recurringInvoiceTitle('Website care', day(-1));
+  const deals = [{ id: DEAL, site_id: SITE, title: PRIVATE, stage: 'won', contact_id: CT, converted_client_id: CUST, converted_site_id: CUST_SITE, deleted_at: null }];
+  const accepted = { id: uuid('d'), site_id: SITE, deal_id: DEAL, title: 'Proposal', status: 'accepted', page: { cover: { title: WORK } }, line_items: [], created_at: '2026-01-05T00:00:00Z', deleted_at: null };
+  const atStripe = () => stripe.filter((x) => x.path === '/v1/prices').map((x) => x.params['product_data[name]']);
+  const paper = (v) => D.renderInvoiceDocument(v, { name: 'Example Studio', accent: '#5b3fa0' }, { forWhat: '' });
+  const portal = async () => JSON.stringify((await handleClientBilling(new Request('https://fn.test/x'), { id: CUST_SITE, client_id: CUST, status: 'live', edition: 'presence' }, { kind: 'client', userId: uuid('e'), email: 'riley@example.org', jwt: 'j', requestId: 't' }, cors).then(res)).body);
+  for (const [what, proposals, words] of [['no proposal of theirs to name it by', [], month], ['the headline of the proposal they accepted', [accepted], `${month} — ${WORK}`]]) {
+    world({ presence_deals: deals, presence_proposals: proposals, presence_recurring_invoices: [schedule()] });
+    await RI.runRecurringInvoices(20);
+    const v = invoices()[0], reads = { paper: paper(v), 'Stripe’s page': JSON.stringify(stripe), email: JSON.stringify(mail), portal: await portal() };
+    ok(`11: ${what}: the invoice is kept under "${words}"`, v?.title === month && v.description === words, JSON.stringify(v));
+    ok(`11: ${what}: Stripe's page and the paper say that too`, atStripe().join() === words && reads.paper.includes(words), JSON.stringify(atStripe()));
+    ok(`11: ${what}: the deal's own title is on nothing the client gets`, mail.length === 1 && reads.portal.includes(month) && !Object.values(reads).some((x) => x.includes('haggle')), Object.keys(reads).filter((k) => reads[k].includes('haggle')).join(', '));
+  }
+  // one that went out under the old words stays as the client has it; the next one is right by itself
+  const sent = { id: uuid('b'), site_id: SITE, deal_id: DEAL, title: 'Website care — X', description: `Website care — X — ${PRIVATE}`, amount_cents: 50000, status: 'paid', purpose: 'service', recurring_id: S1, recurring_on: day(-31), due_date: day(-17), stripe_url: 'https://pay.example.test/b', stripe_payment_link_id: 'plink_b', deleted_at: null };
+  world({ presence_deals: deals, presence_proposals: [accepted], presence_recurring_invoices: [schedule()], presence_invoices: [{ ...sent }] });
+  await RI.runRecurringInvoices(20);
+  const was = invoices().find((v) => v.id === sent.id), next = invoices().find((v) => v.id !== sent.id);
+  ok('11: one sent before keeps its words and its link, and the next one has the client’s name for the work', Object.keys(sent).every((k) => was[k] === sent[k]) && next?.description === `${month} — ${WORK}` && atStripe().join() === next.description, JSON.stringify([was, next?.description, atStripe()]));
+  // asked for twice, it is asked for in the same words: Stripe refuses a key it has seen with others
+  world({ presence_deals: deals, presence_recurring_invoices: [schedule()] });
+  stripeDown = true; await RI.runRecurringInvoices(20); stripeDown = false;
+  db.tables.presence_proposals = [{ ...accepted }]; await RI.runRecurringInvoices(20);
+  ok('11: Stripe down, a proposal accepted meanwhile, then it works: the same words both times', invoices().length === 1 && mail.length === 1 && atStripe().length === 2 && atStripe().every((x) => x === month), JSON.stringify(atStripe()));
+}
+
 console.log(`\n════ RECURRING INVOICES (routes + sweep): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);

@@ -22,7 +22,8 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailBand, emailFacts } from '../l
 import { applyPlaceholders, buildPlaceholderValues, depositSplit } from '../lib/doc_placeholders.ts';
 import { raiseNotice, raiseNoticeAgain, clearNotice, clearNoticePrefix, dealFollowupPeriodPrefix, dealFollowupLegacyPeriod, dealTaskPeriodPrefix, nextStepPeriodPrefix } from '../lib/notice.ts';
 import { stripeConfigured, createServicePaymentLink, createServiceRetainerLink, deactivatePaymentLink, cancelSubscription } from '../commerce/stripe.ts';
-import { CHANGED_WHILE_SENDING, keepPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { CHANGED_WHILE_SENDING, keepPayLink, payWords, sameLink, stampFirstSent } from '../lib/pay_link.ts';
+import { typedNote } from '../lib/invoice_note.ts';   // sales item 438
 import { shouldAskReminders } from '../lib/reminder_ask.ts';   // sales item 166
 import { cleanLines } from '../lib/invoice_changes.ts';   // sales item 170
 import { centsSent, amountSays, pricingSays, MOST_CENTS } from '../lib/amount.ts';   // builder item 996
@@ -1821,6 +1822,7 @@ export async function handleSalesDeal(req: Request, site: SiteRow, principal: Pr
     // sales item 234: a row paid in parts carries what the parts came to, so "Refunded" compares with the whole invoice
     const partsBy = partsCentsById(rows(invoices));
     const invoiceRows = rows(invoices).map((i: any) => { const parts = partsBy.get(String(i.id)) || 0; const row = { ...i, processing_since: i.processing_since || null, not_sent: invoiceNotSent(i), ...(parts ? { parts_cents: parts } : {}), ...(costs ? { cost_cents: costs.on.get(String(i.id)) || 0 } : {}) }; return { ...row, state: moneyState(row, invToday) }; });
+    for (const i of invoiceRows) i.note = typedNote(i);   // sales item 438: what a person typed, for Change's note box
     // builder item 839: tax added by hand is on top of a price that had none, so the form's "what's left" leaves it out
     const tax_unclear = taxOnTop(agreedProposals(rows(proposals)).map((p: any) => proposalTotals(p.line_items).tax_cents > 0), invoiceRows as any[]) || null;
     // ONE reverse-chronological timeline: manual activities (call/email/meeting/
@@ -2010,13 +2012,13 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     const askReply = String(deal?.stage || '') === 'lead' && !parts.last_contacted_at && UUID_RE.test(sub);
     const converted = UUID_RE.test(String(deal?.converted_client_id || ''));
     const projectId = String(deal?.created_project_id || '');
-    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ id: i.id, deal_id: deal.id, client_says_paid: i.client_says_paid }));
+    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ ...i, deal_id: deal.id }));
     const [enq, reminders, website, project, inTrash, held] = await Promise.all([
       askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
       remindersOn(site.id),
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
       converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
-      owed.length ? dealInTrash(deal) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
+      owed.length ? dealInTrash(deal, site.id) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
       heldReminders(site.id, owed),
     ]);
     // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
@@ -2744,6 +2746,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   if (!inv) {
     const newRow: Record<string, unknown> = { site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, customer_site_id: deal.converted_site_id || null, title, description, amount_cents: amountCents, currency: 'usd', purpose, status: 'open', due_date: dueDate, created_by: principal.email || principal.userId || 'system' };
     if (lines && lines.length) newRow.lines = lines;
+    // sales item 438: a typed note is printed under the lines, so one plain amount gets a line of its own, its title. The
+    // note used to take its place
+    else if (typedNote({ title, description })) newRow.lines = [{ label: title, qty: 1, amount_cents: amountCents }];
     // Builder item 811: the form's late fee tick, its default from Settings. Unticked, this invoice is made with its
     // fee waived ahead (late_fee_waived_at, APPLY-0297), so the late fee run never adds one; ticked, as before.
     if (b.late_fee === false) newRow.late_fee_waived_at = nowIso();
@@ -2771,9 +2776,9 @@ export async function handleSalesInvoice(req: Request, site: SiteRow, principal:
   let repaired = false;
   if (!payUrl) {
     try {
-      // Use the STORED row's description so a retry sends Stripe identical params
+      // Use the STORED row's words so a retry sends Stripe identical params
       // under the per-row idempotency key (changed params + same key = hard error).
-      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || description), invoiceId: inv.id, gen: inv.link_gen });
+      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords(inv)), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
       if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
@@ -2902,7 +2907,7 @@ export async function handleSalesInvoiceSend(req: Request, site: SiteRow, princi
   let repaired = false;
   if (!payUrl) {
     try {
-      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', description: String(inv.description || inv.title || 'Invoice'), invoiceId: inv.id, gen: inv.link_gen });
+      const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords(inv)), invoiceId: inv.id, gen: inv.link_gen });
       payUrl = link.url; repaired = true;
       if (!(await keepPayLink(inv, link))) return json({ error: 'conflict', message: CHANGED_WHILE_SENDING }, 409, cors);   // sales item 389
     } catch {
@@ -4352,9 +4357,14 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   return htmlResp(renderDocument(tok.k, data, brand, ctx));
 }
 
-/** One document's row, site-scoped, with the columns its page prints. Sales item 81's
- *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+/** One document's row, as its paper may say it: an older invoice's kept words can end in the deal's own title (sales item 441). */
 export async function docRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
+  const row = await storedRow(kind, id, siteId);
+  return row && kind === 'invoice' ? (await import('../lib/older_words.ts')).asClientReads(siteId, row) : row;
+}
+/** That row as it is stored, site-scoped, with the columns its page prints. Sales item 81's
+ *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+async function storedRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
   if (!UUID_RE.test(id)) return null;
   const one = async (path: string) => { const r = await svc(path); return r.ok ? (rows(r)[0] || null) : undefined; };
   // sales items 183, 184: who said yes (the typed name) and where from, for the printed copy

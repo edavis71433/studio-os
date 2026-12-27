@@ -87,6 +87,24 @@ test.describe('builder 812 and sales 369: one next step, true to what already ha
     await expect(page.locator(`tr[data-inv-row="${INV}"]`)).toBeInViewport();
   });
 
+  // the card says "press Confirm or Not received": the row's long line pushed both out past the table's edge, where nothing shows it can be moved
+  for (const [w, h] of [[768, 1024], [1024, 768], [1280, 800], [1920, 1080]]) test(`750: they say they paid: See the invoice shows Confirm and Not received, at ${w} wide`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop-chromium' && w !== 768, 'the other widths are a computer’s');
+    if (info.project.name === 'desktop-chromium') await page.setViewportSize({ width: w, height: h });
+    const said = { step: 'won', done: [], state: 'todo', key: 'x:overdue', title: 'The deposit is overdue.', words: '$1,500 was due Dec 15. They say they paid, so no reminder goes until you press Confirm or Not received.', button: { label: 'See the invoice', act: 'see_invoice', id: INV }, after: ['They pay: you get told.'] };
+    await installApp(page, { api: API({ stage: 'won' }, { proposals: [ACCEPTED], contracts: [{ ...SENT_CON, status: 'signed' }], invoices: [{ ...DEPOSIT, number: 13, due_date: '2026-12-15', client_says_paid: { method: 'zelle', on: '2026-12-16' } }], next_job: said }) });
+    await page.goto(`/crm.html?deal=${DEAL}`);
+    await card(page).locator('#nxGo').click();
+    const inv = page.locator(`tr[data-inv-row="${INV}"]`);
+    await expect(inv).toContainText('They say they paid by Zelle on Dec 16');
+    for (const name of ['Confirm', 'Not received']) {
+      const button = inv.getByRole('button', { name: new RegExp(`^${name}`) }).first();
+      await expect(button).toBeInViewport({ ratio: 0.98 });
+      expect(await button.evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && b.contains(e); }), `${name} can be pressed where it is`).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
   test('812: a deal with an invoice on it is worth what it bills, and reads its step, never $0 or New lead', async ({ page }) => {
     const inv = { id: INV, title: 'Website work', amount_cents: 260000, purpose: 'service', status: 'open', stripe_url: 'https://pay.example/w', due_date: '2099-01-01', created_at: '2026-12-10T10:00:00Z', not_sent: false };
     await installApp(page, { api: API({ stage: 'lead', expected_value_cents: 0 }, { invoices: [inv], next_job: NEXT.invoiceOnLead }) });

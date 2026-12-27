@@ -135,6 +135,9 @@ export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow
     if (!m.ok || !Array.isArray(m.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t check the logo just now. Please try again.' }, 502, cors);
     if (!m.json.length) delete kit.logo_media_id;
   }
+  // builder item 1023: the kit from before goes back with the answer, so Undo can bring it back with the colors (unread: left out)
+  const had = await svc(`presence_settings?site_id=eq.${site.id}&select=brand_kit&limit=1`);
+  const was = had.ok && Array.isArray(had.json) ? { was: had.json[0]?.brand_kit || null } : {};
   // 1) persist the kit (the source of truth) on the settings row
   const s = await svc(`presence_settings?on_conflict=site_id`, {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
@@ -144,7 +147,7 @@ export async function handleBrandKitPut(req: Request, jwt: string, site: SiteRow
   // 2) derive tokens and merge into the ONE dev-token layer (owner tier: tokens only)
   const applied = await applyKitTokens(site, kit, principal);
   if (!applied) return json({ error: 'write_failed', message: 'The brand was saved but couldn’t be applied — please try again.' }, 502, cors);
-  return json({ data: { ok: true, brand_kit: kit, applied_tokens: applied, message: 'Brand kit saved and applied. Publish through your normal approval flow to take it live.' } }, 200, cors);
+  return json({ data: { ok: true, brand_kit: kit, ...was, applied_tokens: applied, message: 'Brand kit saved and applied. Publish through your normal approval flow to take it live.' } }, 200, cors);
 }
 
 /** Derive the kit's tokens and merge them into the ONE dev-token layer (the same
@@ -273,6 +276,18 @@ export async function handleDevCustomizationPut(req: Request, jwt: string, site:
   // <script> was dropped rather than silently swallowed)
   const cssStripped = 'custom_css' in clean && String(body.custom_css) !== clean.custom_css;
   const htmlStripped = 'custom_html' in clean && sanitizeDevHtml(String(body.custom_html)) !== String(body.custom_html).trim();
+
+  // Builder item 1023: Undo of a brand kit sends the kit from before with the colors from before (null: there was none).
+  // It stayed saved, so the business's emails kept its color and "Apply my brand" offered to paint the site with it again.
+  if ('theme_tokens' in clean && body.brand_kit !== undefined) {
+    const kit = sanitizeBrandKit(body.brand_kit);
+    if (!kit && body.brand_kit !== null) return json({ error: 'bad_brand_kit', message: 'A brand colour is required (e.g. #2f5d8a).' }, 422, cors);
+    const k = await svc(`presence_settings?on_conflict=site_id`, {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({ site_id: site.id, brand_kit: kit }),
+    });
+    if (!k.ok) return json({ error: 'write_failed', message: 'That didn’t save — please try again.' }, 502, cors);
+  }
 
   const r = await svc(`presence_dev_customizations?on_conflict=site_id`, {
     method: 'POST',

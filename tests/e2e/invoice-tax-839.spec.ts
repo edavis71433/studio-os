@@ -149,7 +149,8 @@ test('the deal: one tick taxes the invoice, and a recurring one says its tax is 
   await expect(page.locator('#inv-tax-say')).toHaveText('Add tax (9.5%): $9.50, $109.50 in all');
   await page.getByRole('button', { name: 'Save without sending' }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, send: false, lines: [{ label: 'Corner Café', amount_cents: 10000, taxed: true }] });
+  // sales item 446: the line prints on the client's invoice, so it never says the deal's own title ("Corner Café" here)
+  expect(sent[0].body).toMatchObject({ amount_cents: 10000, tax_pct: 9.5, send: false, lines: [{ label: 'Invoice', amount_cents: 10000, taxed: true }] });
   await open(); await page.locator('#setupRecurring').click();
   const form = page.locator('#recForm');
   await form.locator('[data-rf="title"]').fill('Care'); await form.locator('[data-rf="amt"]').fill('50');

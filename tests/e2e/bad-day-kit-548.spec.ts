@@ -138,6 +138,35 @@ test.describe('Health: the notice to every client (builder item 548)', () => {
     expect((sent[0] as { until: string }).until).toBe(until);
   });
 
+  // builder item 1064: a date and time half typed answers "no date", and the notice went up with no end at all
+  test('half an end time is said, and the notice waits for the whole of it', async ({ page, browserName }, info) => {
+    test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
+    const sent: Array<{ until: string | null }> = [];
+    await openHealth(page, { '/admin/portal-notice': NOTICE(null, false) });
+    await page.route(/\/functions\/v1\/presence\/admin\/portal-notice$/, (route: Route) => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill(json(200, NOTICE({ ...UP, until: sent[0].until }, true)));
+    });
+    const card = page.locator('#pnCard'), box = card.getByLabel('Show until'), up = card.getByRole('button', { name: 'Put it up for every client' });
+    await card.getByLabel('The notice, in plain words').fill(WORDS);
+    // a day with no year, a whole day with no time, and a year of three digits; ArrowRight leaves the year, which may be longer
+    for (const [what, day, time] of [['no year', '1214', ''], ['no time', '12142026', ''], ['202 for its year', '1214202', '0500P']]) {
+      await box.focus();
+      await page.keyboard.type(day, { delay: 40 });
+      if (time) { await page.keyboard.press('ArrowRight'); await page.keyboard.type(time, { delay: 40 }); }
+      await up.focus();
+      await page.keyboard.press('Enter');
+      await expect(card.locator('#pnMsg'), what).toHaveText('Type the whole date and time it should end, with the year, or empty that box.');
+      await expect(box, what).toBeFocused();
+      expect(sent, what).toEqual([]);
+    }
+    await box.fill('2026-12-14T17:00');
+    await up.click();
+    await expect(card.locator('#pnMsg')).toHaveText('Every client sees it now.');
+    expect(sent.map((x) => x.until)).toEqual(['2026-12-14T17:00:00.000Z']);
+  });
+
   test('a refused notice says why beside the box and keeps the words', async ({ page }) => {
     await openHealth(page, { '/admin/portal-notice': NOTICE(null, false) });
     await page.route(/\/functions\/v1\/presence\/admin\/portal-notice$/, (route: Route) => route.request().method() === 'PUT'

@@ -12,13 +12,26 @@
 // reminder sweep, tries again under the same number.
 import { svc } from './db.ts';
 import { stripeConfigured, createServicePaymentLink, deactivatePaymentLink } from '../commerce/stripe.ts';
+import { typedNote } from './invoice_note.ts';
+import { clientWorkName, withWork } from './client_words.ts';
 
-export interface PayLinkRow { id: string; site_id: string; amount_cents: unknown; currency?: unknown; description?: unknown; title?: unknown; link_gen?: unknown }
+export interface PayLinkRow { id: string; site_id: string; deal_id?: unknown; amount_cents: unknown; currency?: unknown; description?: unknown; title?: unknown; link_gen?: unknown }
+
+/** Sales item 438: what Stripe's page says the money is for. The invoice's title, with the work's name as the client knows it
+ *  (sales item 273), and never the note a studio typed: that page asked $500 for "Thank you for choosing us". The server's own
+ *  words already say it, an older invoice's too once the client's name stands in them (older_words.ts), and an invoice asked
+ *  for twice is asked for in the same words. `was` is what it was asked for in before (commerce/stripe.ts says why Stripe
+ *  needs it). */
+export async function payWords(inv: { site_id?: unknown; deal_id?: unknown; title?: unknown; description?: unknown }): Promise<{ description: string; was?: string }> {
+  const kept = String(inv.description || ''), title = String(inv.title || 'Invoice');
+  if (kept && !typedNote(inv)) return { description: String((await (await import('./older_words.ts')).asClientReads(String(inv.site_id || ''), inv)).description), was: kept };
+  return { description: withWork(title, await clientWorkName(String(inv.site_id || ''), inv.deal_id)), was: kept || title };
+}
 
 export async function mintPayLink(inv: PayLinkRow): Promise<string | null> {
   if (!stripeConfigured() || !inv?.id || !inv?.site_id) return null;
   try {
-    const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: String(inv.currency || 'usd'), description: String(inv.description || inv.title || 'Invoice'), invoiceId: String(inv.id), gen: inv.link_gen });
+    const link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: String(inv.currency || 'usd'), ...(await payWords(inv)), invoiceId: String(inv.id), gen: inv.link_gen });
     if (!/^https:\/\//.test(String(link.url))) return null;   // Stripe's links are https; anything else is no link
     // only onto the row it was made for: still open, still without a link, still this amount
     const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&stripe_url=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents))}&deleted_at=is.null&select=id`,

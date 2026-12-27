@@ -246,7 +246,7 @@ const lift = (file, name, ctx = {}) => {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const sv = (name, duration_min, price_cents, more = {}) => ({ id: 't-' + name + duration_min, name, duration_min, price_cents, active: true, ...more });
   // what the first draft writes for the service as it was becomes what it would write for it as it is, for every shape of length and price
-  const shapes = [[15, null], [30, 4000], [45, 8950], [60, 9500], [90, 0], [120, 120000], [150, 5], [480, 10000]], odd = [];
+  const shapes = [[15, null], [30, 4000], [45, 8950], [60, 9500], [90, 0], [120, 120000], [150, 5], [480, 10000], [60, 1234567]], odd = [];
   for (const [m, c] of shapes) for (const [m2, c2] of shapes) {
     const was = sv('Leak repair', m, c), now = { ...was, name: 'Leak fixing', duration_min: m2, price_cents: c2 }, other = sv('Drain cleaning', m, c);
     const got = await follow(bookingPageBlocks([was, other]), [[was, null, now, null]]);
@@ -262,9 +262,21 @@ const lift = (file, name, ctx = {}) => {
 
   const line = (name, price_text) => ({ id: 'o1', name, price_text }), booked = sv('Leak repair', 60, 9500, { offering_id: 'o1' });
   const CARD = [{ heading: 'Leak repair', text: '1 hour · $95' }];
-  ok('859: on the services list, a new plain price is the card’s', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak repair', '$1,110')]), [{ heading: 'Leak repair', text: '1 hour · $1110' }]));
+  ok('859: on the services list, a new plain price is the card’s', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak repair', '$1,110')]), [{ heading: 'Leak repair', text: '1 hour · $1,110' }]));
   ok('859: a price in words leaves the number the booking keeps', same(await after(CARD, [booked, line('Leak repair', '$95'), booked, line('Leak fixing', 'From $80')]), [{ heading: 'Leak fixing', text: '1 hour · $95' }]));
   ok('859: a card filled in from the list alone takes the list’s new price', same(await after([{ heading: 'Leak repair', text: 'From $95' }], [null, line('Leak repair', 'From $95'), null, line('Leak repair', 'From $110')]), [{ heading: 'Leak repair', text: 'From $110' }]));
+  // builder item 1045: a card filled in before prices had their comma says “$5000”. It is the same card, and still follows
+  const plan = sv('Garden plan', 60, 500000), planLong = sv('Garden plan', 120, 900000), OLD = [{ heading: 'Garden plan', text: '1 hour · $5000' }];
+  const dear = await follow(cards(OLD), [[plan, null, { ...plan, price_cents: 550000 }, null]]);
+  ok('1045: a card that says “$5000” follows a new price, with its comma, and isn’t “something else”', same(dear.blocks[0].cards, [{ heading: 'Garden plan', text: '1 hour · $5,500' }]) && dear.said === ' Its card on “Book a visit” says so too. Publish to show it on your live site.', JSON.stringify([dear.blocks[0].cards, dear.said]));
+  ok('1045: …and a new name', same(await after(OLD, [plan, null, { ...plan, name: 'Garden design' }, null]), [{ heading: 'Garden design', text: '1 hour · $5,000' }]));
+  const still = await follow(cards(OLD), [[plan, null, { ...plan, description: 'Any size.' }, null]]);
+  ok('1045: …and a change no card shows writes nothing', still.writes === 0 && !still.said, still.said);
+  const PLANS = [...OLD, { heading: 'Garden plan', text: '2 hours · $9000' }], plans = [plan, planLong], dearLong = { ...planLong, price_cents: 950000 };
+  ok('1045: …of two with one name, each is still known by its words', same(await after(PLANS, [planLong, null, dearLong, null, plans]), [OLD[0], { heading: 'Garden plan', text: '2 hours · $9,500' }]));
+  const others = await follow(cards(OLD), [[planLong, null, dearLong, null, plans]]);
+  ok('1045: …and one that is the other service’s, and right, is left alone', !others.said && !others.writes, others.said);
+  ok('1045: a card with the list’s own words has them as they are typed', same(await after([{ heading: 'Garden plan', text: '$5000' }], [null, line('Garden plan', '$5000'), null, line('Garden plan', '$6000')]), [{ heading: 'Garden plan', text: '$6000' }]));
   ok('859: one by its name alone gets its length and price once it can be booked', same(await after([{ heading: 'Leak repair' }], [{ ...booked, active: false }, line('Leak repair', '$95'), booked, line('Leak repair', '$95')]), CARD));
 
   // the review of PR 739, finding 3: a service hidden on the list gives its booking form nothing (lib/one_services.ts followPlan), so its card nothing either

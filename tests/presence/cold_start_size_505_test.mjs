@@ -177,6 +177,10 @@ ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href
 call('the seven engines and the AI scan, over the everyday routes', new Map([...staticClosure(...ENGINES.map(presence), SCAN)].filter(([h]) => !everyday.has(h))), 530_000);
 ok('the job with nothing to do doesn\'t load all a deal\'s activity for its four kinds (crm/deal_kinds.ts)', exists(presence('crm/deal_activity.ts').href) && !due(['tick']).has(presence('crm/deal_activity.ts').href));
 ok('…nor, with every chore due, all a template\'s set-up for the words of what waits (lib/setup_waiting.ts)', exists(presence('lib/kit_setup.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/kit_setup.ts').href));
+// Dec 26, five sets joined: builder item 1010's clean-up asks who names a file before it goes, 4 kB more, and the job had 2.5 kB
+// left. It loaded all of the media library, 70 kB with what that loads, for the store's name and what a photo is; those have a
+// file of their own now, and an email's photo asks for the library when somebody opens it.
+ok('…nor, with nothing to do, the media library for the store\'s name and what a photo is (lib/media_facts.ts)', exists(presence('lib/media.ts').href) && !due(['tick']).has(presence('lib/media.ts').href));
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
 // industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at

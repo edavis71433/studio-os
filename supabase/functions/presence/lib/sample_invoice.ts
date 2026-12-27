@@ -20,7 +20,7 @@ export function sampleInvoice(nowIso: string, tz: string | null = null): Record<
   const due = new Date(Date.parse(today + 'T12:00:00Z') + SAMPLE_INVOICE_DUE_DAYS * 86_400_000).toISOString().slice(0, 10);
   return {
     title: 'Test invoice', purpose: 'invoice', status: 'open', currency: 'usd',
-    amount_cents: 45000, description: 'Website care',
+    amount_cents: 45000, description: 'Test invoice',
     lines: [
       { label: 'Website care, one month', qty: 1, amount_cents: 30000 },
       { label: 'New photos on the Services page', qty: 2, amount_cents: 15000 },

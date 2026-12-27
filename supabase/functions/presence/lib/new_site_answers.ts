@@ -106,7 +106,7 @@ export function startDescription(a: StartAbout): string {
  *  priceText, since that file would then load at every wake. Pure. */
 export function lengthAndPrice(min?: number | null, cents?: number | null): string {
   const m = Math.max(0, Math.round(Number(min) || 0)), h = Math.floor(m / 60), r = m % 60;
-  const price = cents == null || !Number.isFinite(cents) ? '' : `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
+  const price = cents == null || !Number.isFinite(cents) ? '' : `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   return [[h ? `${h} hour${h === 1 ? '' : 's'}` : '', r ? `${r} minute${r === 1 ? '' : 's'}` : ''].filter(Boolean).join(' '), price].filter(Boolean).join(' · ');
 }
 

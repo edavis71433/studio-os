@@ -29,6 +29,7 @@ import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } 
 import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
+import { formatMoney } from '../lib/doc_placeholders.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
@@ -111,7 +112,7 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   // processing_since lands with migration 0132 — deploy-order tolerant: the full
   // select first, then the pre-0132 shape, so a function deploy ahead of the
   // migration never blanks the client's money surface.
-  const SEL = 'id,title,description,amount_cents,status,due_date,paid_at,stripe_url,created_at,site_id';
+  const SEL = 'id,title,amount_cents,status,due_date,paid_at,stripe_url,created_at,site_id';
   // sales item 120 (code pass finding 56): the invoice's number, and which invoice a part
   // payment paid toward (APPLY-0167), so the portal reads like the client's own copies
   // sales items 126, 127: what came back through Stripe (APPLY-0233), so a refunded or disputed
@@ -143,7 +144,7 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
     // sales item 234: what was paid toward it in parts counts in "refunded in full"
     const state = moneyState({ ...i, parts_cents: i.paid_so_far_cents || 0 }, today);
     return {
-      id: i.id, name: clean(i.title, 200), description: clean(i.description, 1000), number: invoiceNo(i.number),
+      id: i.id, name: clean(i.title, 200), number: invoiceNo(i.number),
       amount: (Number(i.amount_cents) || 0) / 100, status: i.status, state, due_date: i.due_date, paid_at: i.paid_at,
       processing_since: i.processing_since || null,
       refunded_cents: Number(i.refunded_cents) || 0, dispute_status: i.dispute_status || null,
@@ -712,7 +713,7 @@ export async function handleClientServices(_req: Request, site: SiteRow, _princi
       seen.add(name.toLowerCase());
       if (!offeredTo(name, quoted, mine)) return;   // written for another client (the id keeps its catalog index)
       const cents = Math.max(0, Math.trunc(Number(it?.unit_cents)) || 0);
-      const price = cents > 0 ? '$' + (cents / 100).toFixed(2).replace(/\.00$/, '') : '';
+      const price = cents > 0 ? formatMoney(cents) : '';
       list.push({ id: `svc:${i}`, name, category: '', description: '', price });
     });
   }

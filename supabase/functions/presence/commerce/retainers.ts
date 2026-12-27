@@ -433,7 +433,7 @@ export async function chargeReceiptRow(eventId: string, siteId: string): Promise
   const r = await svc(`presence_deal_events?id=eq.${encodeURIComponent(eventId)}&site_id=eq.${encodeURIComponent(siteId)}&kind=eq.invoice_paid&select=id,deal_id,site_id,detail,created_at&limit=1`).catch(() => ({ ok: false, json: null }));
   const e = r.ok && Array.isArray(r.json) ? r.json[0] : null;
   if (!e || e.detail?.retainer !== true) return null;
-  const deal = (await svc(`presence_deals?id=eq.${encodeURIComponent(String(e.deal_id))}&site_id=eq.${encodeURIComponent(siteId)}&select=title&limit=1`).catch(() => ({ json: null as any }))).json?.[0];
+  const work = await import('../lib/client_words.ts').then((m) => m.clientWorkName(siteId, e.deal_id)).catch(() => '');   // sales item 446: their own name for the work, or none; never the deal's title
   const stripeInvoice = String(e.detail?.stripe_invoice || '');
   let refunded = 0, returned: Array<{ cents: number; at: string | null; kind: string }> = [];
   if (stripeInvoice) {
@@ -441,7 +441,7 @@ export async function chargeReceiptRow(eventId: string, siteId: string): Promise
     for (const x of (rr.ok && Array.isArray(rr.json) ? rr.json : [])) { refunded += Number(x.counted_cents) || 0; returned.push({ cents: Number(x.counted_cents) || 0, at: x.counted_at || null, kind: String(x.kind || 'refund') }); }
   }
   const per = e.detail?.interval === 'year' ? 'yearly' : 'monthly';
-  return { id: e.id, deal_id: e.deal_id, title: `Retainer, ${per}${deal?.title ? ': ' + String(deal.title).slice(0, 120) : ''}`, description: 'Retainer charge', amount_cents: Math.round(Number(e.detail?.amount_cents) || 0), currency: 'usd', purpose: 'service', status: 'paid', paid_at: e.created_at, paid_method: '', paid_note: '', number: null, created_at: e.created_at, refunded_cents: refunded, dispute_status: null, charge: true, returned };
+  return { id: e.id, deal_id: e.deal_id, title: `Retainer, ${per}${work ? ': ' + work.slice(0, 120) : ''}`, description: 'Retainer charge', amount_cents: Math.round(Number(e.detail?.amount_cents) || 0), currency: 'usd', purpose: 'service', status: 'paid', paid_at: e.created_at, paid_method: '', paid_note: '', number: null, created_at: e.created_at, refunded_cents: refunded, dispute_status: null, charge: true, returned };
 }
 
 /** The receipt email for one retainer charge: the same branded receipt an invoice gets, with the

@@ -9,6 +9,8 @@
 //
 // Pure: no I/O and no clock (callers pass the time). routes/estimates.ts does the rest.
 
+import { formatMoney } from './doc_placeholders.ts';
+
 export type EstimateStatus = 'draft' | 'sent' | 'approved' | 'declined' | 'withdrawn';
 export type EstimateDecision = 'approved' | 'declined';
 
@@ -59,7 +61,7 @@ export function estimateState(e: { status?: unknown; expires_at?: unknown } | nu
 /** The deal history line. Mirrored by hand in pipeline.html's evtLabel. */
 export function estimateEventLine(kind: string, d: Record<string, unknown> | null | undefined): string {
   const x = d && typeof d === 'object' ? d : {};
-  const total = Number(x.total_cents) > 0 ? ' — $' + (Number(x.total_cents) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : '';
+  const total = Number(x.total_cents) > 0 ? ' — ' + formatMoney(Number(x.total_cents)) : '';
   if (kind === 'estimate_sent') return `Estimate sent${total}`;
   if (kind === 'estimate_deleted') return 'Draft estimate removed';
   if (kind === 'estimate_decided') return x.decision === 'approved' ? `Estimate approved${total}` : 'They passed on the estimate (Not now)';

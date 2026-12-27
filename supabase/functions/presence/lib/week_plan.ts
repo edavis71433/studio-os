@@ -14,6 +14,7 @@
 // Pure: no DB, no network, no clock (today is an input). agency/client_tools.ts
 // reads the rows and calls these.
 import { todayIn } from './special_dates.ts';
+import { formatMoney } from './doc_placeholders.ts';
 
 export interface WeekThing {
   key: string;                  // stable; the same thing from two sources shares it (money:<invoice>, deal:<deal>)
@@ -45,7 +46,7 @@ export function todayFrom(raw: unknown, nowIso: string): string {
   const mine = nowIso.slice(0, 10), s = String(raw || '');
   return YMD.test(s) && Math.abs(daysBetween(mine, s)) <= 1 ? s : mine;
 }
-export const money = (cents: unknown) => '$' + (Math.round(Number(cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+export const money = (cents: unknown) => formatMoney(Math.round(Number(cents) || 0));   // sales item 442: it read "$1,234.5"
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ── the sources → things ──

@@ -12,6 +12,7 @@
 // way the AI answers check does (the same model and key, low effort); each press costs
 // about 1 cent, the facts sent are capped so it can't cost much more, and a studio
 // stops at 50 presses a day. Pure: routes/sales_ai.ts reads, calls and records.
+import { formatMoney } from './doc_placeholders.ts';
 
 export const AI_DAY_LIMIT = 50;          // presses a studio may make in a day (the last 24 hours)
 export const AI_CENTS_SAID = 1;          // what each press is said to cost, in cents
@@ -109,7 +110,7 @@ export function goalProgress(goalCents: number | null, wonCents: number, expecte
 }
 
 const clip = (s: unknown, n: number) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
-const usd = (c: unknown) => '$' + (Math.round(Number(c) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const usd = (c: unknown) => formatMoney(Math.round(Number(c) || 0));
 export const firstName = (name: unknown) => clip(String(name ?? '').split(/[\s@]/)[0], 40);
 
 /** What a press reads: the business, the person, the deal, the money and to-dos, the

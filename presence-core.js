@@ -13,12 +13,12 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=11","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=12","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
 // every stand-in, so a call can tell whether the part has replaced it yet
-const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, dcRowWords]);
+const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, lookPutBack, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
 // Load a part (once); answers when it is in. A failed load can be tried again.
 function ddsPart(name) {
@@ -116,6 +116,7 @@ function remountSectionsCard(...a) { return ddsStub("edit", "remountSectionsCard
 function renderBlockTray(...a) { return ddsStub("edit", "renderBlockTray", a, false); }
 function mountTemplateGallery(...a) { return ddsStub("edit", "mountTemplateGallery", a, false); }
 function ideRelease(...a) { return ddsStub("edit", "ideRelease", a, false); }   // list line 175: the canvas redraw Preview held
+function lookPutBack(...a) { return ddsStub("edit", "lookPutBack", a, false); }   // builder item 1023
 function dcRowWords(...a) { return ddsStub("edit", "dcRowWords", a, false); }   // builder item 442: a card's words on Edit mode's page
 // └ the stand-ins
 // ── the page's own script, as it was ──
@@ -695,6 +696,8 @@ function settingsTurn(fn) {
 // The body, or a function that builds it when the turn comes (nothing back = no write).
 // landed runs before the next turn, for anything the next write builds on. quiet: no Undo step of its own.
 function settingsPut(build, landed, quiet) {
+  const out = settingsPut.out ||= [];   // what is on its way there (cardHolds)
+  out.push(build);
   return settingsTurn(async () => {
     const body = typeof build === "function" ? build() : build;
     if (!body) return null;
@@ -705,7 +708,7 @@ function settingsPut(build, landed, quiet) {
     S.settings = r.data || { ...S.settings, ...body };
     if (landed) landed();
     return r;
-  });
+  }).finally(() => { out.splice(out.indexOf(build), 1); });
 }
 async function apiHtml(route) {
   const { data } = await sb.auth.getSession();
@@ -2253,7 +2256,8 @@ function bkLength(min) {
   return [h ? h + " hour" + (h === 1 ? "" : "s") : "", r ? r + " minute" + (r === 1 ? "" : "s") : ""].filter(Boolean).join(" ") || "0 minutes";
 }
 const bkCardName = (x) => String((x && x.name) || "").trim().slice(0, 120);
-const bkCardText = (t) => [bkLength(t.duration_min), t.price_cents == null || t.price_cents === "" ? "" : "$" + (Number(t.price_cents) / 100).toFixed(Number(t.price_cents) % 100 ? 2 : 0)].filter(Boolean).join(" · ");
+const bkCardText = (t) => [bkLength(t.duration_min), ddsMoney(t.price_cents)].filter(Boolean).join(" · ");
+const bkBare = (w) => String(w || "").trim().replace(/,(?=\d{3})/g, "");   // how cards are compared: one filled in before builder item 1045 says "$5000"
 // a booking service as its line on the services list has it: the name, and a plain price. While the list hides the line, its
 // booking form goes on with its own name and price (lib/one_services.ts followPlan), and so does its card
 const svcHidden = (o) => !!o && o.is_visible === false;
@@ -2270,7 +2274,7 @@ function bkCardMove(t, o, nt, no, all) {
   const names = [bkCardName(t), its(t, o)].filter(Boolean), listed = (x) => (S.offerings || []).find((l) => l.id === x.offering_id);
   const own = (x) => x.id === (t || nt || {}).id, says = (x) => [line(x), line(x, listed(x))];
   const same = (all || []).filter((x) => on(x) && (own(x) || [bkCardName(x), its(x, listed(x))].some((n) => names.includes(n)))), alike = same.filter((x) => own(x) || says(x).some((w) => texts.includes(w)));
-  return { names, texts, theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
+  return { names, texts: texts.map(bkBare), theirs: same.filter((x) => !own(x)).flatMap(says).filter((w) => !texts.includes(w)).map(bkBare), nth: alike.length > 1 ? alike.findIndex(own) : -1, heading: its(nt, no), text: on(nt) ? line(nt, no) : price(no) };
 }
 const bkHasCards = () => [S.settings, ...dcPagesArr()].some((p) => p && Array.isArray(p.blocks) && p.blocks.some((b) => b && b.type === "cards" && BK_CARDS.test(String(b.id || ""))));
 // On their way: a page change and the publish review wait for them (dcSavePendingEdits)
@@ -2283,15 +2287,15 @@ function bkCardsFollow(moves, many) {
   const none = { said: "", other: "", failed: false }, on = new Set(), off = new Set();
   moves = moves.filter((m) => m.heading && m.names.length);
   if (!moves.length || (S.settings && S.settings.health_practice)) return Promise.resolve(none);
-  const text = (c) => String(c.text || "").trim();
+  const text = (c) => bkBare(c.text);
   const move = (cards, m, slug) => {
-    const mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
-    if (slug !== undefined && m.text && !m.texts.includes(m.text) && mine.some(text) && !mine.some((c) => text(c) === m.text || m.texts.includes(text(c)))) off.add(slug);
+    const to = bkBare(m.text), mine = cards.filter((c) => c && m.names.includes(String(c.heading || "").trim()) && !m.theirs.includes(text(c)));
+    if (slug !== undefined && to && !m.texts.includes(to) && mine.some(text) && !mine.some((c) => text(c) === to || m.texts.includes(text(c)))) off.add(slug);
     const says = mine.filter((c) => m.texts.includes(text(c))), own = m.nth >= 0 && says[Math.min(m.nth, says.length - 1)];
     return cards.map((c) => {
       const filled = !!c && m.texts.includes(text(c));
       if (!mine.includes(c) || (filled ? own && c !== own : mine.length > 1)) return c;   // two services of one name: the one its words say
-      if (c.heading === m.heading && (!filled || text(c) === m.text)) return c;
+      if (c.heading === m.heading && (!filled || text(c) === to)) return c;
       const { text: old, ...rest } = c, now = filled ? m.text : old;
       return { ...rest, heading: m.heading, ...(now ? { text: now } : {}) };
     });
@@ -3455,7 +3459,7 @@ let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed i
 // Builder item 519: find and buy a domain, and look after one bought or moved in here, at Name.com on
 // the studio's account (routes/domain_shop.ts). Until the studio's account is set up, the "I need to get
 // one" panel stays as it was: check a name here, buy it at a domain company.
-const usd = (c) => "$" + (Number(c || 0) / 100).toFixed(2);
+const usd = (c) => ddsMoney(c || 0, { cents: true });
 const shopLine = (t) => { const p = el("p", "aihint", t); p.classList.add("shop-line"); return p; };
 const OWNER_FIELDS = [["firstName", "First name"], ["lastName", "Last name"], ["companyName", "Business name"], ["address1", "Street address"], ["city", "Town or city"], ["state", "State"], ["zip", "ZIP code"], ["email", "Email"], ["phone", "Phone"]];
 function ownerForm(prefill) {
@@ -11973,13 +11977,16 @@ function undoCommit(rec, j) {
   if (rec.fromAnswer) {   // item 560: the brand kit's tokens are known once the server has drawn them
     const t = j && j.data && j.data.applied_tokens; if (!t) return;
     rec.after = { theme_tokens: undoClone(t) }; delete rec.fromAnswer;
+    // builder item 1023: the kit goes back with its colours (it stayed saved as the brand); a server that can't say what it was leaves it be
+    if ("was" in j.data) { rec.before.brand_kit = j.data.was; rec.after.brand_kit = undoClone(j.data.brand_kit); }
   }
-  const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = rec.after ? Object.keys(rec.after) : [];
+  const own = (r) => Object.keys(r.after || {}).filter((k) => k !== "brand_kit");
+  const now = Date.now(), top = DC_UNDO[DC_UNDO.length - 1], keys = own(rec);
   // typing in one field is one step, not one per pause. List line 155 (Nov 6): two menu moves made
   // close together undid as one step, since each saves only the menu; a move is a step of its own
   if (top && typeof top === "object" && rec.kind === "put" && top.kind === "put" && top.route === rec.route && keys.length === 1 && keys[0] !== "nav"
-      && Object.keys(top.after).length === 1 && keys[0] in top.after && now - top.at < 4000) {
-    top.after = rec.after; top.at = now;
+      && own(top).length === 1 && keys[0] in top.after && now - top.at < 4000) {
+    top.before = { ...rec.before, ...top.before }; top.after = { ...top.after, ...rec.after }; top.at = now;
   } else {
     rec.at = now; DC_UNDO.push(rec); while (DC_UNDO.length > 60) DC_UNDO.shift();
   }
@@ -12039,7 +12046,10 @@ async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/location") { S.location = { ...(S.location || {}), ...vals }; fillSingles(); }
   else if (rec.route === "/bookings/settings") { BK.settings = { ...BK.settings, ...vals }; if ($("view-bookings").classList.contains("on")) loadBookings(true); }
-  else if (rec.route === "/dev/customization") { DESIGN_TOKENS = vals.theme_tokens || {}; if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
+  else if (rec.route === "/dev/customization") {
+    const was = DESIGN_TOKENS; DESIGN_TOKENS = vals.theme_tokens || {};
+    if (EDIT_CARDS) { lookPutBack(was, vals); remountInPlace("designCard", () => mountDesignCard(false), true); }   // item 85: the tokens are in hand
+  }
   else if (rec.route === "/site/template") { const s = await api("GET", "/site"); S.site = s.data.site; S.live = s.data.live || S.live; S.limits = s.data.limits || S.limits; LOOKS = null; applyVocab(); if ($("designGallery")) mountTemplateGallery(); const c = $("designCard"); if (c) c.remove(); mountDesignCard(); }
   else if (rec.route === "/settings") {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
@@ -12054,7 +12064,11 @@ async function undoSync(rec, vals, r) {
     remountSectionsCard();
     if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);
     fillSingles();
-    if ($("ann-text")) { $("ann-text").value = S.settings.announcement_text || ""; $("ann-url").value = S.settings.announcement_url || ""; $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10); }
+    // the bar's card, the pop-up's and "Message us" under it, from what is saved now. What didn't save of the card this step is
+    // about goes with the boxes that held it: sent again a while later, it was saved behind a card that said something else.
+    // What didn't save of another card stays in its boxes, and is sent again
+    ["announcement", "popup", "message_bubble"].forEach((k) => { if (Object.keys(vals).some((v) => v.startsWith(k))) saveLanded("settings:" + k); });
+    if (cardHolds("announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12602,6 +12616,19 @@ function savePopup(popup) {
     throw err;
   });
 }
+// Builder item 1033: a date box in a card that saves itself as its boxes are left. Half a date is no date to the browser,
+// and was saved as one: the bar meant to come down on Dec 24 would have stayed up. Now it is said beside its box, and the
+// day it had stays. Answers with a function that reads the day; `save` is for a day taken out a part at a time, which the
+// browser doesn't tell.
+function cardDay(box, save) {
+  let day = box.value;
+  const read = () => (box.validity.badInput ? day : (day = box.value));
+  box.addEventListener("blur", () => setTimeout(() => {   // by then shell-kit.js has taken a short year back
+    const was = day;
+    if (ddsAmount.read(box, { date: true, still: true, within: "div" }) !== undefined && read() !== was) save();
+  }));
+  return read;
+}
 function mountAnnouncementCard() {
   // Only for plans that HAVE a website to announce on (and that can publish).
   if (!hasFeature("website") || (S.site && S.site.edition === "monitor")) return;
@@ -12621,8 +12648,9 @@ function mountAnnouncementCard() {
   $("ann-text").value = S.settings.announcement_text || "";
   $("ann-url").value = S.settings.announcement_url || "";
   $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10);
+  const annDay = cardDay($("ann-until"), () => annSave());
   const annBody = () => {
-    const until = $("ann-until").value;
+    const until = annDay();
     return { announcement_text: $("ann-text").value.trim(), announcement_url: $("ann-url").value.trim(), announcement_expires_at: until ? until + "T23:59:59Z" : null };
   };
   let annSaved = JSON.stringify(annBody());
@@ -12630,23 +12658,31 @@ function mountAnnouncementCard() {
     const body = annBody(), sig = JSON.stringify(body);
     if (sig === annSaved) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
+    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); annLanded(card); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
+  mountUnderAnn();
+}
+// A card with something waiting, or a save on its way: until that is in, its boxes are the only place that has what was typed
+const cardHolds = (name) => SAVE_WAITING.has("settings:" + name) || (settingsPut.out || []).some((b) => Object.keys(b).some((k) => k.startsWith(name)));
+// a card an Undo drew again while a save of its was still out: the new one says what that saved
+function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected && !cardHolds("announcement")) remountInPlace("annCard", mountAnnouncementCard); }
+function mountUnderAnn() {
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
-  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither)
-  const oldPop = $("popCard"), oldMu = $("muCard");
+  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither), nor over what didn't save
+  const host = $("view-updates"), oldPop = $("popCard"), oldMu = $("muCard");
   if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
-  if (oldPop) oldPop.remove();
-  if (oldMu) oldMu.remove();
+  if (oldPop && !cardHolds("popup")) oldPop.remove();
+  if (oldMu && !cardHolds("message_bubble")) oldMu.remove();
   loadPopupCard().then((m) => {
-    m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label,
-      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
+      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(pop) });
+    if (pop && $("muCard")) $("muCard").before(pop);
     // builder item 514: the "Message us" button's card, under the pop-up's
-    if (m.mountBubble) m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
-      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: scheduleChangesRefresh });
+    const mu = m.mountBubble && m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
+      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(mu) });
   }).catch(() => {});
 }
 // Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
@@ -12662,7 +12698,7 @@ let POPUP_CARD = null;
 function loadPopupCard() {
   if (window.DDSPopupCard) return Promise.resolve(window.DDSPopupCard);
   if (!POPUP_CARD) POPUP_CARD = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/popup-card.js?v=2";
+    const s = document.createElement("script"); s.src = "/popup-card.js?v=3";
     s.onload = () => window.DDSPopupCard ? res(window.DDSPopupCard) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);

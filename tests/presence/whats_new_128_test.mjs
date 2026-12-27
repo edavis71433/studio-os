@@ -77,7 +77,7 @@ const list = data.entries;
   const shell = read('shell.js');
   ok('the shell: the button sits beside the bell, for a studio and a business, never a client', /id="dds-bell"[^\n]*\n\s*\(whatsNewWho\(\) \? '<button class="dds-ic" id="dds-new"/.test(shell)
     && /if \(!CTX \|\| CTX\.is_client_portal \|\| isReviewerCtx\(\)\) return '';/.test(shell) && /return CTX\.is_agency \? 'studio' : 'owner';/.test(shell));
-  ok('…loads the panel only when it is needed, and the dot after the page has settled', /s\.src = '\/whats-new\.js\?v=1';/.test(shell) && /requestIdleCallback[^\n]*paintWhatsNewDot/.test(shell));
+  ok('…loads the panel only when it is needed, and the dot after the page has settled', /addScript\('\/whats-new\.js\?v=1', 'DDSWhatsNew'\)/.test(shell) && /requestIdleCallback[^\n]*paintWhatsNewDot/.test(shell));
   ok('…and the account menu has it too, for the narrowest phones', /id="dds-new-row">What’s new/.test(shell) && /#dds-new\{display:none\}|#dds-new{display:none}|,#dds-new\{display:none\}/.test(read('shell.css').replace(/\s/g, '')));
   // the site is published from an allowlist (scripts/build-public.sh): the entries and their pictures must be on it
   const build = read('scripts/build-public.sh');

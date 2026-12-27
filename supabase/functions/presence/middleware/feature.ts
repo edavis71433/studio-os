@@ -38,11 +38,15 @@ export function featureForRoute(route: string, method: string): EditionFeature |
     // ── Website / CMS — authoring, hosting, publishing, the site's own AI ──────
     case 'publish': case 'restore': case 'publishes': case 'launches':
     case 'preview': case 'redirects': case 'search':
-    case 'brand': case 'writer': case 'editor': case 'review':
+    case 'writer': case 'editor': case 'review':
     case 'visual': case 'assets': case 'media': case 'stock': case 'content-library':
     case 'offerings': case 'testimonials': case 'faqs': case 'posts':
     case 'comments':                                     // G11: draft review comments live on the website area
       return 'website';
+    case 'brand':
+      // /brand/studio GET is what clients see of this studio, and its own sign-in page shows it to anybody: a fact of the
+      // business, as GET /identity is. A new invoice says who it is from by it (sales item 439), on a plan without a website too
+      return seg[1] === 'studio' && !isWrite ? null : 'website';
     case 'site':
       return seg.length > 1 ? 'website' : null;          // /site GET = bootstrap (baseline); /site/template(s) = website
     case 'identity': case 'location':

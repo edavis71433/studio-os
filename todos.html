@@ -147,7 +147,7 @@
 <div class="wrap">
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -347,8 +347,9 @@ function openEdit(btn){
   row.querySelectorAll('[data-te-move]').forEach(b=>b.addEventListener('click',()=>{row.querySelector('#te-d').value=plusDays(Number(b.getAttribute('data-te-move'))||1);f.requestSubmit();}));
   f.addEventListener('submit',async(e)=>{
     e.preventDefault();
-    const title=ti.value.trim(),due=row.querySelector('#te-d').value||'';
+    const title=ti.value.trim();
     if(!title){toast('Say what needs doing first.',true);ti.focus();return;}
+    const day=ddsAmount.read(row.querySelector('#te-d'),{date:true,within:'.tedit'}),due=day||'';if(day===undefined)return;   // sales item 442: half a date is said beside its box
     const ch={};if(title!==t.title)ch.title=title;if(due!==(t.due||''))ch.due=due;if(sel&&sel.value!==cur)ch.for=sel.value;
     if(!Object.keys(ch).length){back();return;}
     f.querySelectorAll('button,input,select').forEach(x=>{x.disabled=true;});
@@ -489,7 +490,7 @@ function wire(){
     // DRAFT.auto keeps the day it filled, so the row drawn again still knows the words put it there
     if(!keeping(ti.value))DRAFT.keep='';   // sales item 244: new words read their day again
     const got=DRAFT.keep?null:dueFromWords(ti.value,Date.now()),auto=du&&du.dataset.auto;
-    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
+    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;ddsAmount.beside(du,'');du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
     else if(du&&!got&&auto&&du.value===auto){du.value='';du.dataset.auto='';DRAFT.due=DRAFT.auto='';}
     paintSays();
   });ti.addEventListener('focus',loadPick,{once:true});}
@@ -554,8 +555,8 @@ async function add(e){
   const raw=ti.value||'';let title=raw.trim();
   if(!title){if(!ADDING)toast('Say what needs doing first.',true);ti.focus();return;}   // a second Enter on the emptied row while one saves says nothing
   // sales item 244: the row is novalidate (iPhone Safari stopped Enter at a date box that had been emptied),
-  // so a date only half typed is caught here, as the browser's own check did
-  if(du.validity&&du.validity.badInput){toast('That date isn’t finished. Finish it or clear it.',true);du.focus();return;}
+  // so a date only half typed is caught here, as the browser's own check did; sales item 442: and said beside its box
+  if(ddsAmount.read(du,{date:true,within:'.add'})===undefined)return;
   const wb=$('addWho');if(wb&&wb.value.trim()&&!PICK)await loadPick();   // sales item 244: a name typed before the names came in
   const due=du.value||'';const wv=whoValue(wb?wb.value:'');const fv=wv||'';   // no match is for anyone, as the line under the row says
   const said=keeping(title)?null:dueFromWords(title,Date.now());if(said&&due&&due===du.dataset.auto)title=said.title;   // sales item 204: "Call Ivy friday" is "Call Ivy", due Friday; 244: unless they kept the word

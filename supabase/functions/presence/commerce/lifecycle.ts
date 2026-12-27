@@ -1066,15 +1066,23 @@ export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unkn
   if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url) return null;   // nothing to pay, or already settling
   const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);   // the day it went out where the studio is (builder item 735)
   if (!sent || sent >= todayYmd) return null;                       // never on the day it went out
-  const n = Math.max(1, Math.trunc(Number(afterDays)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
+  const n = remindAfter(afterDays);
   const explicitDue = ymdOf(inv.due_date);
-  const due = explicitDue || new Date(Date.parse(sent + 'T00:00:00Z') + UNDATED_INVOICE_DUE_DAYS * 86400_000).toISOString().slice(0, 10);
-  const d = daysFromTo(due, todayYmd);                               // days past due (negative = before)
+  const d = pastDue(inv, sent, todayYmd);                               // days past due (negative = before)
   if (again && d >= n + INVOICE_AGAIN_DAYS) return 'again';          // the runner sends it only a week after the after-leg went
   if (d >= n) return 'after';
   if (d >= 0) return 'due';
   if (explicitDue && d >= -INVOICE_REMIND_BEFORE_DAYS) return 'before';
   return null;
+}
+const remindAfter = (days: unknown): number => Math.max(1, Math.trunc(Number(days)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
+const pastDue = (inv: { due_date?: unknown }, sent: string, todayYmd: string): number => daysFromTo(ymdOf(inv.due_date) || new Date(Date.parse(sent + 'T00:00:00Z') + UNDATED_INVOICE_DUE_DAYS * 86400_000).toISOString().slice(0, 10), todayYmd);
+/** The reminders that go by the due date and whose time isn't over, whether they went already or not: a date moved later
+ *  brings them back, also after the last one. For what the pages say (lib/reminders_go.ts). Pure. */
+export function remindersByDate(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown }, todayYmd: string, afterDays: unknown, tz?: string | null): InvoiceReminderSlot[] {
+  const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);
+  const d = sent ? pastDue(inv, sent, todayYmd) : Infinity;
+  return [...(d < 0 && ymdOf(inv.due_date) ? ['before' as const] : []), ...(d < remindAfter(afterDays) ? ['due' as const] : [])];
 }
 export const invoiceReminderPeriod = (invoiceId: string, slot: InvoiceReminderSlot): string => `invremind:${invoiceId}:${slot}`;
 /** Sales item 416: the due day's reminder goes after that day when the invoice went out on it, or when reminders came on
@@ -1239,7 +1247,7 @@ async function addLateFee(inv: { id: string; site_id: string; deal_id: string | 
   const lines = [...invoiceLines({ lines: inv.lines, title: inv.title, description: inv.description }, known ? stored : was + parts), { label: `Late fee (added ${localYmd})`, qty: 1, amount_cents: fee }];
   const gen = Math.max(0, Math.trunc(Number(inv.link_gen) || 0)) + 1;
   const { mintPayLink, sameLink } = await import('../lib/pay_link.ts');
-  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=id,site_id,amount_cents,currency,description,title,link_gen`,
+  const up = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&processing_since=is.null&late_fee_cents=eq.0&late_fee_waived_at=is.null&amount_cents=eq.${was}&deleted_at=is.null${sameLink(inv)}&select=id,site_id,deal_id,amount_cents,currency,description,title,link_gen`,
     { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ amount_cents: was + fee, lines, late_fee_cents: fee, stripe_url: null, stripe_payment_link_id: null, link_gen: gen, updated_at: new Date().toISOString() }) });
   const row = up.ok && Array.isArray(up.json) ? up.json[0] : null;
   if (!row) return false;
@@ -1320,6 +1328,7 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
     if (q.json.length < RETAINER_DEALS_PAGE) break;
   }
   let noted = 0;
+  const { clientWorkName } = await import('../lib/client_words.ts');
   for (const d of due) {
     if (noted >= limit) break;
     if (trash.sites.has(String(d.site_id))) continue;   // builder item 750. A client in the Trash does get it: their card is charged there too, and nobody is charged without a word before it
@@ -1339,7 +1348,8 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
     const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(end));
     const first = String(contact?.name || '').trim().split(/\s+/)[0] || '';
     const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
-    const sent = await sendEmail(email, `Your yearly retainer renews on ${day}`, `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>A quick note a week ahead: your yearly retainer with ${esc(studio)}${d.title ? ` for ${esc(String(d.title))}` : ''} renews on <strong>${esc(day)}</strong>, and <strong>${amount}</strong> will be charged to your card then.</p><p>Nothing to do if that is right. To stop it, cancel the retainer from your portal before that day, or reply to this email.</p>`, brand, { critical: true, asBusiness: true, siteId: d.site_id }).catch(() => false);
+    const work = await clientWorkName(d.site_id, d.id);   // sales item 446: their own name for the work, or none; never the deal's title
+    const sent = await sendEmail(email, `Your yearly retainer renews on ${day}`, `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>A quick note a week ahead: your yearly retainer with ${esc(studio)}${work ? ` for ${esc(work)}` : ''} renews on <strong>${esc(day)}</strong>, and <strong>${amount}</strong> will be charged to your card then.</p><p>Nothing to do if that is right. To stop it, cancel the retainer from your portal before that day, or reply to this email.</p>`, brand, { critical: true, asBusiness: true, siteId: d.site_id }).catch(() => false);
     if (sent) noted++;
     else await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(clientId))}&kind=eq.deal_followup&period=eq.${encodeURIComponent(retainerRenewalPeriod(d.id, end))}`, { method: 'DELETE' }).catch(() => {});   // the claim comes off; tried again next tick
   }
@@ -2115,7 +2125,7 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
     return 'waiting';
   }
   let link: { url: string; id: string };
-  try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', description: String(inv.description || title), invoiceId: inv.id, gen: inv.link_gen }); }
+  try { link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents) || 0, currency: 'usd', ...(await (await import('../lib/pay_link.ts')).payWords(inv)), invoiceId: inv.id, gen: inv.link_gen }); }
   catch { return 'failed'; }   // tried again on the next run, under the same key, so Stripe makes no second link
   // the claim: the link is written only where none is yet, so this part is sent once
   const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${inv.site_id}&status=eq.open&send_on_due=eq.true&stripe_url=is.null&first_sent_at=is.null&processing_since=is.null&amount_cents=eq.${Math.round(Number(inv.amount_cents) || 0)}&deleted_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id, updated_at: new Date().toISOString() }) });

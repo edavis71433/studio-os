@@ -104,7 +104,8 @@ const enquiry = (id, email, phone = '', over = {}) => ({ id, site_id: SITE, form
   ok('…and none is both', both.length === 0, both.join(', '));
   const gone = [...named].filter((t) => !withSite.has(t));
   ok('…and every name on the lists is a real table with a site id', gone.length === 0, gone.join(', '));
-  ok('the review\'s seven are cleared: Google reviews, Recently deleted (both), AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_deleted_customers', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
+  ok('the review\'s seven are cleared: Google reviews, Recently deleted, AI drafts, costs, the team, portal questions', ['presence_google_reviews', 'presence_deleted_rows', 'presence_sales_ai', 'presence_customer_costs', 'presence_site_members'].every((t) => ERASE_TABLES.includes(t)) && ERASE_OTHER_KEYS.some(([t]) => t === 'presence_portal_asks'));
+  ok('of a customer a studio deleted, only that it did stays (builder item 750), until the studio closes too', 'presence_deleted_customers' in KEPT_TABLES && ERASE_OTHER_KEYS.some(([t, k]) => t === 'presence_deleted_customers' && k === 'studio_site_id'));
 }
 
 // ═══ 3b. builder item 863: the tables kept by client, with no site id ═══
@@ -169,6 +170,18 @@ const deletion = () => T('presence_account_deletions')[0];
   await runDeletionSweep(5);
   const left = T('contacts')[0];
   ok('L02 #1: one failed write, then a second run: completed, and the person is not still on file', first === 'pending' && deletion().status === 'completed' && left.name === 'Deleted account' && left.email !== 'owner@bloom.example' && left.phone === null, JSON.stringify({ first, d: deletion(), left }));
+}
+{
+  // builder item 750: the row that says a studio deleted them stays and names nobody. A write that failed there isn't passed over
+  const row = { id: uuid('1', 5), site_id: SITE, studio_site_id: STUDIO, client_id: CLIENT, name: 'Bloom Salon', email: 'owner@bloom.example', closed_at: null };
+  seed({ presence_deleted_customers: [row] });
+  db.failMethod.set('presence_deleted_customers', 'PATCH');
+  await runDeletionSweep(5);
+  const first = deletion().status, still = T('presence_deleted_customers')[0]?.name;
+  db.failMethod.delete('presence_deleted_customers');
+  await runDeletionSweep(5);
+  const left = T('presence_deleted_customers')[0];
+  ok('750: the name on that row not taken off, then a second run: completed only when it is, and the row stays', first === 'pending' && still === 'Bloom Salon' && deletion().status === 'completed' && !!left && left.name === '' && left.email === '' && !!left.closed_at, JSON.stringify({ first, d: deletion(), left }));
 }
 {
   // L02 #9 (b): the sign-in lookup fails: never read as "no sign-in"

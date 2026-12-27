@@ -180,7 +180,7 @@
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
 <dialog class="dpanel" id="dpanel" aria-labelledby="dpTitle"><div id="dpBody"></div></dialog>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 // ── Domains (builder list item 52, Nov 2026) ─────────────────────────────────
 // Every domain the studio's clients use, and the studio's own, in one list the
@@ -625,7 +625,8 @@ async function remindThemToo(b){
 }
 async function saveNotes(e){
   e.preventDefault();const d=PANEL;if(!d)return;
-  const body={account:$('dpAcct').value,renews:$('dpRenew').value,renews_confirmed_at:$('dpConf').value||null,note:$('dpNote').value};
+  const confirmed=ddsAmount.read($('dpConf'),{date:true});if(confirmed===undefined)return;   // builder item 1064: a year of three digits is said, not dropped
+  const body={account:$('dpAcct').value,renews:$('dpRenew').value,renews_confirmed_at:confirmed,note:$('dpNote').value};
   const btn=e.target.querySelector('button[type="submit"]');btn.disabled=true;
   let r;try{r=await apiSend('PUT','/agency/domains/'+encodeURIComponent(d.site_id)+'/notes',body);}catch(_){r={ok:false,body:{}};}
   btn.disabled=false;

@@ -90,8 +90,9 @@
         err.textContent = '';
         const n = Number(form.minutes);
         if (!/^\d+$/.test(form.minutes.trim()) || n < 1) return say('Enter the minutes as a whole number, 1 or more.', min);
+        const day = window.ddsAmount.read($('#ct-day'), { date: true }); if (day === undefined) return;   // without its year it was logged as today (sales item 433)
         go.disabled = true;
-        const b = { minutes: n, day: form.day || D.today, note: form.note };
+        const b = { minutes: n, day: day || D.today, note: form.note };
         const r = await o.req('/sales/time' + (form.id ? '/' + form.id : ''), form.id ? 'PATCH' : 'POST', form.id ? b : Object.assign({ client_id: o.clientId }, b)).catch(() => ({ ok: false }));
         if (!host.isConnected) return;
         if (!r.ok) return say((r.body && r.body.message) || 'That didn’t save. Try again.');

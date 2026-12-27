@@ -271,7 +271,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
-  const theirInvoices = svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id,client_says_paid&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice'));
+  const theirInvoices = svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id,client_says_paid,due_date,created_at&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice'));
   const [invoices, recurring, onList, report, portal, pack, invoice_reminders, in_trash, reminders_held] = await Promise.all([
     theirInvoices,
     dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
@@ -279,7 +279,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     ws ? Promise.all([import('../ops/monthly_report.ts'), readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.monthlyReport)]).then(([m, kept]) => m.normalizeReportSetting(kept).enabled).catch(() => lose('report')) : Promise.resolve(null),
     ws ? readReservedJsonOrThrow(studioSiteId, RESERVED_NAMES.portalSettings).then((kept) => !normalizePortal(kept).reminders_off.includes(String(ws.id).toLowerCase())).catch(() => lose('report')) : Promise.resolve(null),
     ws ? readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => lose('pack')) : Promise.resolve(null),
-    remindersOn(studioSiteId), customerInTrash(clientId),
+    remindersOn(studioSiteId), customerInTrash(clientId, studioSiteId),
     theirInvoices.then((all) => heldReminders(studioSiteId, all.filter((i) => String(i.status || 'open') === 'open' && !i.processing_since))),
   ]);
   return {
