@@ -140,7 +140,7 @@ const book = async (slot) => { const r = await R.handleBookingCreate(new Request
   mail = [];
   const moved = await act(`${TUE}T10:00`);
   eq('B8: …and 10 AM in New York is a move, three hours earlier', [moved.status, appts()[0].slot_start, appts()[0].timezone], [200, '2027-01-12T15:00:00.000Z', NY]);
-  const told = mail.map((m) => JSON.stringify(m)).find((m) => m.includes('owner@business.example')) || '';
+  const told = JSON.stringify(mail.find((m) => [].concat(m.to).join().includes('owner@business.example')) || '');   // the customer's own names that address too, to answer to
   ok('B9: …which the owner reads on one clock, from 1:00 PM to 10:00 AM', /from Tuesday, Jan 12 at 1:00 PM/.test(told), told.slice(0, 900));
 
   // the owner's own Move keeps the booking on the clock it was made on
