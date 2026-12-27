@@ -244,12 +244,12 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
 // ═══ THE SWEEP (routes/system.ts, every tick) ═══
 // Reads the schedules due within the next few days, works out each studio's own
 // day and hour, raises the heads-up three days out, and sends the ones that are
-// due. Before APPLY-0145 the read fails and this is a clean no-op.
+// due. Before APPLY-0145 there is no such table (404) and this is a clean no-op.
 export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; paused: number; heads_up: number; failed: number }> {
   const out = { sent: 0, paused: 0, heads_up: 0, failed: 0 };
   const horizon = addDays(new Date().toISOString().slice(0, 10), 4);   // 3 days of heads-up, plus a day for time zones
   const q = await svc(`presence_recurring_invoices?status=eq.active&deleted_at=is.null&next_on=lte.${horizon}&select=${COLS}&order=next_on.asc&limit=${limit * 5}`);
-  if (!q.ok) return out;
+  if (!q.ok) return q.status === 404 ? out : { ...out, failed: 1 };   // a failed read is not "nothing to send": the job hears of it, and the next run asks again
   const due = rows(q);
   if (!due.length) return out;
   const siteIds = [...new Set(due.map((s) => String(s.site_id)))].filter((x) => UUID_RE.test(x));
@@ -257,6 +257,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
     svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id`),
     svc(`presence_locations?site_id=in.(${siteIds.join(',')})&select=site_id,timezone`),
   ]);
+  if (!sitesQ.ok || !zonesQ.ok) return { ...out, failed: 1 };   // whom to tell and whose morning it is aren't known
   const clientOf = new Map(rows(sitesQ).map((r) => [String(r.id), r.client_id || null]));
   const zone = new Map(rows(zonesQ).map((r) => [String(r.site_id), String(r.timezone || '')]));
   const nowMs = Date.now();

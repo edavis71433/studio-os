@@ -5,7 +5,7 @@
 // ended the schedule for good, with nobody told and nothing in its history: the client was never billed again. One refused read of
 // the contact paused it with "There's no client email on this deal". Start and Resume said "Add the client's email" the same way.
 // And it still went by itself to somebody the studio had taken off its contact list, when its reminders no longer do.
-//   A  one read of the deal or the contact refused, or never answered: the date stays, and the next run sends it, once
+//   A  one read of the deal or the contact refused, or never answered, or one of the round's own: the date stays, and the next run sends it, once
 //   B  the deal was really removed: the schedule ends, as it did
 //   C  somebody taken off the contact list: it pauses, says why with both ways on, and goes on once they are back
 //   D  there really is no email: it pauses and says so, as it did
@@ -79,6 +79,14 @@ for (const [table, name] of [['presence_deals', 'the deal'], ['presence_contacts
   moveTo('2026-12-03T17:45:00.000Z');
   const second = await run();
   ok(`A: …the next run sends it, once (${name}, ${how})`, second.sent === 1 && mail.length === 1 && schedule().next_on === '2027-01-03', { second, mails: mail.length, next: schedule().next_on });
+}
+// the round's own reads: a failed one was taken for "nothing to send" (the list), "nobody to tell" (the websites) or Pacific time
+for (const [table, name] of [['presence_recurring_invoices', 'the list'], ['presence_sites', 'the websites'], ['presence_locations', 'the time zones']]) {
+  world(); hurt = { table, how: 'refused', left: 1 };
+  const first = await run(), n = mail.length;
+  ok(`A: ${name} couldn’t be read: the job hears of it, and nothing goes yet`, first.failed === 1 && n === 0 && schedule().next_on === '2026-12-03', { first, n });
+  moveTo('2026-12-03T17:45:00.000Z'); const second = await run();
+  ok(`A: …the next run sends it, once (${name})`, second.sent === 1 && mail.length === 1 && schedule().next_on === '2027-01-03', { second, mails: mail.length });
 }
 // ═══ B. the deal was really removed ═══
 {
