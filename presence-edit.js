@@ -2836,7 +2836,7 @@ function renderBlocksCard() {
       linkPick(u);   // item 225
       sub.appendChild(el("div", "hint", "Visitors tap the button and land on your booking page — nothing external loads on your site."));
     } else if (def.toolSimple) {
-      // builder item 554: its options are presence-tools.js's, which comes in as the first of these is opened. The words typed in
+      // builder item 554: its options are presence-tools.js's, which only a page with such a section brings in. The words typed in
       // the heading meanwhile stay, and what came after the card is held by a lock as the rest of the card is
       const at = document.createComment(""), fill = () => { const f = document.createDocumentFragment(); ddsToolOptions(BLOCKS_WORK[idx], idx, f, ti); at.replaceWith(f); };
       sub.appendChild(at);

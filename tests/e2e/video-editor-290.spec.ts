@@ -185,28 +185,46 @@ test.describe('an Outside tool section takes a pasted link', { tag: '@touch' }, 
     await expect(says(page)).toHaveText('Example Tables is already here to choose, below. Nothing was changed.');
   });
 
-  test('in a section the studio locked, its client can’t change which tool shows', async ({ page }) => {
-    const kept = await open(page, [{ type: 'tool', title: 'Book', name: 'Calendly', url: CAL, lock: { id: 'lock-one', words: true } }], { tools: [TABLES] });
-    await edit(page, 0);
-    await expect(link(page)).toHaveAttribute('readonly', '');
-    await expect(card(page).getByLabel('Or a tool your studio added')).toBeDisabled();
-    await expect(card(page).getByRole('button', { name: 'Tall' })).toBeDisabled();
-    await paste(link(page), OT);
-    await expect(link(page)).toHaveValue(CAL);
-    await settled(page);
-    expect(kept.sent).toEqual([]);
+  // twice: with the options there as the section is opened, and with them coming in after it, when the rest of the card is already held
+  for (const late of [false, true]) test(`in a section the studio locked, its client can’t change which tool shows${late ? ', nor when the options come in late' : ''}`, async ({ page }) => {
+    const part = await holdOptions(page); if (!late) part.go();
+    try {
+      const kept = await open(page, [{ type: 'tool', title: 'Book', name: 'Calendly', url: CAL, lock: { id: 'lock-one', words: true } }], { tools: [TABLES] });
+      if (!late) await expect.poll(() => page.evaluate(() => (window as any).__ddsParts?.tools)).toBe(true);
+      await page.evaluate(() => (window as any).eeEditBlock(0));
+      await expect(card(page).getByLabel('Heading', { exact: true })).toHaveValue('Book');
+      if (late) { await expect(link(page)).toHaveCount(0); part.go(); }
+      await expect(link(page)).toHaveAttribute('readonly', '');
+      await expect(card(page).getByLabel('Or a tool your studio added')).toBeDisabled();
+      await expect(card(page).getByRole('button', { name: 'Tall' })).toBeDisabled();
+      await paste(link(page), OT);
+      await expect(link(page)).toHaveValue(CAL);
+      await settled(page);
+      expect(kept.sent).toEqual([]);
+    } finally { part.go(); }
   });
 
-  // its options are a part of their own: few sites have such a section, so Edit mode doesn't carry them
-  test('its options come in as it is opened, and the words typed in the heading meanwhile stay', async ({ page }) => {
+  // its options are a part of their own: few pages have such a section, so Edit mode doesn't carry them
+  test('a page without one never fetches its options, and adding one brings them', async ({ page }) => {
+    const part = await holdOptions(page); part.go();
+    await open(page, [{ type: 'richtext', title: 'Hello', body: 'Good to see you.' }, { type: 'video', title: 'See us at work', url: YT }]);
+    for (const i of [0, 1]) await edit(page, i);
+    await page.evaluate(() => (window as any).openSettingsPanel('sections'));   // the whole list
+    await settled(page);
+    expect(part.state.asked).toBe(0);
+    await page.evaluate(() => (0, eval)('dcAddAt("tool", 0)'));
+    await edit(page, 0);
+    await expect(link(page)).toBeVisible();
+    expect(part.state.asked).toBe(1);
+  });
+
+  test('its options come in with the page that has one, and the words typed in the heading meanwhile stay', async ({ page }) => {
     const part = await holdOptions(page), heading = card(page).getByLabel('Heading', { exact: true });
     const kept = await open(page, [{ type: 'richtext', title: 'Hello', body: 'Good to see you.' }, { type: 'tool', title: '', name: '', url: '' }, { type: 'tool', title: 'A table', name: '', url: OT }]);
     try {
-      await edit(page, 0);
-      expect(part.state.asked, 'another section doesn’t ask for them').toBe(0);
+      await expect.poll(() => part.state.asked, 'asked for as the page opens, before anybody needs them').toBe(1);
       await page.evaluate(() => (window as any).eeEditBlock(1));
       await expect(heading).toBeFocused();
-      await expect.poll(() => part.state.asked).toBe(1);
       await expect(link(page)).toHaveCount(0);
       await page.keyboard.type('Book with us');
     } finally { part.go(); }
@@ -215,7 +233,7 @@ test.describe('an Outside tool section takes a pasted link', { tag: '@touch' }, 
     await expect(heading).toBeFocused();
     await paste(link(page), CAL_CODE);
     await expect.poll(() => kept.blocks[1]).toEqual({ type: 'tool', title: 'Book with us', name: '', url: CAL });
-    await edit(page, 2);   // the next one has them at once
+    await edit(page, 2);   // the next one has them at once, and they are fetched once
     await expect(link(page)).toHaveValue(OT);
     expect(part.state.asked).toBe(1);
   });

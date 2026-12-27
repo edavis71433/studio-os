@@ -4,9 +4,10 @@
 // tool's address joins the site's safety rule at publish). The section copies the tool's name and address, so it draws as
 // it was picked; the server draws it only while the studio still names that tool. The studio sees the list here too, to add
 // or remove a tool.
-// A part of its own: few sites have such a section, so Edit mode doesn't carry this. presence-edit.js loads it as the first
-// one is opened (renderBlocksCard), and reaches it only through window.ddsToolOptions. It uses Edit mode's functions and the
-// core's, which are both in by then: a pasted link is read there (pastedLink, webLink), as a video's is.
+// A part of its own: few pages have such a section, so Edit mode doesn't carry this. presence-edit.js loads it as it draws the
+// card of a page's sections (renderBlocksCard) with one of these on it, and reaches it only through window.ddsToolOptions. It
+// uses Edit mode's functions and the core's, which are both in by then: a pasted link is read there (pastedLink, webLink), as a
+// video's is.
 (function () {
   // The three tools an owner adds by pasting a link, and the heading and button words each has when the owner wrote none
   const TOOL_WORDS = { Calendly: ["Book a time", "See open times"], OpenTable: ["Reserve a table", "Find a table"], "Google Maps": ["Find us", "Show the map"] };

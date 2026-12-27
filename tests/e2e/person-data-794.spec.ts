@@ -246,7 +246,7 @@ test.describe('Settings: someone asks about their data (builder item 794)', () =
     await expect(card.locator('.pdlog li')).toHaveCount(2);
     expect(sent.find((s) => s.method === 'POST' && s.url === '/people/erase')).toEqual({ method: 'POST', url: '/people/erase', body: { email: WALKIN, confirm: WALKIN }, scope: '' });
     expect(sent.filter((s) => s.url.includes('@') || s.url.includes('%40'))).toEqual([]);   // review of 794a (L7): the address never in a request's address
-    expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the two looks, then the erase's own
+    expect(sent.filter((s) => s.url === '/people/find').map((s) => s.body)).toEqual([{ email: 'nobody@example.com' }, { email: 'old@example.com' }, { email: WALKIN }, { email: WALKIN }]);   // the three looks, then the erase's own
   });
 
   // builder item 867 (night checks, Dec 21): the box took an email address only, so someone who had only ever rung couldn't be looked up

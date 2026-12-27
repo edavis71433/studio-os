@@ -275,7 +275,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('…the card put away meanwhile: nothing opens', run(false, 'a').open.length === 0);
 }
 
-// ═══ presence-tools.js, which presence-edit.js loads as the first Outside tool section is opened (builder items 554 and 290) ═══
+// ═══ presence-tools.js, which presence-edit.js loads for a page with an Outside tool section (builder items 554 and 290) ═══
 {
   const T = parse(Deno.readTextFileSync(new URL('presence-tools.js', ROOT)));
   const said = [], given = [], loose = new Set(), inside = new Set();
@@ -293,7 +293,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('…every name it takes is the core’s, Edit mode’s or the browser’s', loose.size === 0, [...loose].slice(0, 12).join(', '));
   for (const st of T.body[0].expression.callee.body.body) { if (st.type === 'FunctionDeclaration') inside.add(st.id.name); if (st.type === 'VariableDeclaration') st.declarations.forEach((d) => idsIn(d.id).forEach((n) => inside.add(n))); }
   ok('…and Edit mode holds none of its lines still', inside.size > 5 && ![...inside].some((n) => dc.all.has(n) || de.all.has(n)), [...inside].filter((n) => dc.all.has(n) || de.all.has(n)).join(', '));
-  // who asks for it: the card of sections alone, never as Edit mode opens
+  // who asks for it: the card of sections alone, as it draws one of these (tests/e2e/video-editor-290.spec.ts: a page without one never does)
   const asks = []; for (const [ast, src] of [[C, core], [E, edit]]) for (const st of ast.body) if (/ddsToolOptions|dds(?:Part|With|PartIn)\("tools"/.test(src.slice(st.start, st.end))) asks.push(st.id ? st.id.name : st.type);
   ok('…the card of a page’s sections is all that asks for it', asks.join() === 'renderBlocksCard', asks.join());
 }
