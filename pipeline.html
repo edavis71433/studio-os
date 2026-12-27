@@ -2001,7 +2001,7 @@ function editCell(btn){
     }catch(err){sv.disabled=false;toast(nice(err),true);}
   });
 }
-// item 32: deals from a CSV or an Excel file — the contacts importer's flow (shell.js). Each row
+// item 32: deals from a CSV or an Excel file — the contacts importer's flow (import-sheet.js). Each row
 // makes (or reuses, by email) its contact, then the deal at its open stage.
 const STAGE_WORDS=[[/won|closed ?won/,'won'],[/lost|not a fit|closed ?lost|dead/,'lost'],[/contract|agreement|negotiat|sign/,'contract'],[/proposal|quote|estimate/,'proposal'],[/qualif/,'qualified'],[/lead|new|open|prospect/,'lead']];
 // final pass (Nov 8, batch D): an amount as a spreadsheet writes it — "$2,400", "2400.50",
@@ -2093,7 +2093,7 @@ function importDeals(){
       return{title,stage,value_cents:v||0,odd:v===undefined,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
     },
     // builder item 860: the amounts as they were read, beside the names and in all, and the won and lost deals counted apart,
-    // before anything goes in. Here and not in shell.js, so no other page carries it
+    // before anything goes in. Here and not in import-sheet.js, so no other page carries it
     own:(rows,keys)=>{const asks=[],usd=window.ddsMoney;return{
       rows:keys.reduce((rs,k2,i)=>k2==='value'?plainAmounts(rs,i,asks):rs,rows),
       keep:(it)=>it.stage!=='won'&&it.stage!=='lost',

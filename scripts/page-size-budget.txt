@@ -60,6 +60,8 @@ shared             72084  shell.js shell.css shell-kit.js fonts/brand.css
 shared-scripts     33913  fresh-code.js customer-add.js create.js whats-new.js page-errors.js
 # customer-ask: the questions Add a customer may ask before it saves, fetched as its box opens.
 customer-ask        2005  customer-ask.js
+# import-sheet: the import sheet Contacts, Customers and Pipeline share (builder item 1048), fetched the first time it opens.
+import-sheet        3782  import-sheet.js
 # The reading of a typed amount (builder item 996): the six pages with a box for money name it, and the shell loads it
 # before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
 typed-amounts       1280  amount.js

@@ -993,7 +993,7 @@ const ADD=window.ddsAddCustomer.mount({request:(m,p,b)=>api(p,m,b),toast,
 function openAddCustomer(){ADD.open();}
 // ── CSV IMPORT: bring an existing contact list in one go. Pure frontend — the
 // server already dedupes per email and validates every row, so this maps the
-// columns and hands the rows to the shared importer (shell.js importPanel), the
+// columns and hands the rows to the shared importer (shell.js importPanel, import-sheet.js), the
 // one Customers and Pipeline use. Contacts kept its own copy until item 97; the
 // copy had every import bug twice (Google and Outlook columns, the silent stop
 // at 500, a Cancel that didn't stop, a stray quote swallowing rows). ──
@@ -1027,6 +1027,7 @@ function importTargets(){
 async function sendOne(it,ctx){const body=Object.assign({},it,ctx&&ctx.importId?{import_id:ctx.importId}:{});const r=await api('/sales/contacts','POST',body);if(!r.ok)return'failed';return r.body&&r.body.updated?'updated':(r.body&&r.body.deduped?'existed':'added');}
 async function openImport(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
+  k.importOpening(z);   // builder item 1048: a list drawn again while your fields are read threw the empty place away, and the sheet with it
   await loadFieldDefs().catch(()=>{});   // your own fields are columns an import can fill
   // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it

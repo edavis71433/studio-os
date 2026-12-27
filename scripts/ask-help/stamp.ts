@@ -4,10 +4,11 @@
 // where it is loaded. Each file's ?v= is the first 8 hex of its own SHA-256: show-me.js first,
 // because ask-help.js names show-me.js's version inside it. Run after changing any of them, then
 // commit what it wrote. tests/presence/help_ask_797_test.mjs fails until it has run.
-// excel-reader.js (builder item 795) is stamped here too: shell.js fetches it for an Excel file.
-export const FILES = ['show-me.js', 'ask-help.js', 'excel-reader.js'] as const;
+// The import sheet is stamped here too (builder items 795 and 1048): shell.js fetches import-sheet.js, and that
+// fetches excel-reader.js for an Excel file, so excel-reader.js comes first, as show-me.js does.
+export const FILES = ['show-me.js', 'ask-help.js', 'excel-reader.js', 'import-sheet.js'] as const;
 /** Every file that loads one of them. frame-r10's Ask for help button loads ask-help.js from shell.js. */
-export const LOADERS = ['ask-help.js', 'shell.js', 'help.html'] as const;
+export const LOADERS = ['ask-help.js', 'import-sheet.js', 'shell.js', 'help.html'] as const;
 const ROOT = new URL('../../', import.meta.url);
 const read = (p: string) => Deno.readTextFileSync(new URL(p, ROOT));
 const ref = (f: string) => new RegExp(`/${f.replace('.', '\\.')}\\?v=([0-9a-z]+)`, 'g');

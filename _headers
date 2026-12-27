@@ -232,6 +232,10 @@
   Cache-Control: no-cache, must-revalidate
 /deal-path.js
   Cache-Control: no-cache, must-revalidate
+# The import sheet Contacts, Customers and Pipeline share (import-sheet.js, builder item 1048): fetched the first time it
+# opens, and by this plain name when the fetch before it failed
+/import-sheet.js
+  Cache-Control: no-cache, must-revalidate
 # round ten (builder item 807): the agreements and their helpers, one copy for the Pipeline and the
 # client's page (agreement-kit.js); same policy
 /agreement-kit.js

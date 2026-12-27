@@ -5,7 +5,7 @@ import { pinClock } from './helpers/clock';
 import { headerAction } from './helpers/page-header';
 
 // Builder item 795: an Excel file (.xlsx) goes into the import sheet as it is. The sheet that
-// Contacts, Customers and Pipeline share (shell.js importPanel) took only a .csv, so a person with a
+// Contacts, Customers and Pipeline share (import-sheet.js) took only a .csv, so a person with a
 // spreadsheet had to save it as one first. excel-reader.js turns the file into the same rows the CSV
 // reader makes; everything after that (the columns, the checks, the preview, the 500-row limit) is
 // the sheet's own, unchanged.

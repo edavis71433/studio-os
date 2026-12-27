@@ -218,10 +218,10 @@ const say = (g) => `${g.right.length} right, ${g.wrong.length} wrong, ${g.none.l
   ok('"team" and "post" are answered, but a word that only holds a piece of one of ours finds nothing', H.answerHelp('team', 'studio').sure && H.answerHelp('post', 'studio').sure && pieces.length === 0, pieces.map(([q, a]) => `${q}: ${a.id}`).join(' | '));
   const team = H.answerHelp('give my assistant access', 'studio'), teamSite = H.answerHelp('give my assistant access', 'site');
   ok('a teammate: a studio’s Team in Settings, a business’s Team & access', team.steps.some((s) => /Team$/.test(s.text)) && teamSite.steps.some((s) => /Team & access/.test(s.text)) && teamSite.go.href === '/sharing.html');
-  // builder item 860: what the answer says is what the sheet does (shell.js importPanel, contacts.html openImport)
+  // builder item 860: what the answer says is what the sheet does (import-sheet.js, contacts.html openImport)
   const list = H.helpAnswerFor('import_list', 'studio');
   ok('860: bringing in a list: where, which files, that nothing is saved or sent first, and Undo', !!list && ['Contacts', 'Customers', 'Pipeline', 'Excel', 'CSV', 'before anything is saved', 'Nobody is emailed', '500', 'undone for a day'].every((w) => list.answer.includes(w)) && list.go.href === '/contacts.html', list?.answer);
-  ok('…500 rows a time and a day to undo are what the code does', /var IMPORT_MAX = 500;/.test(Deno.readTextFileSync(new URL('../../shell.js', import.meta.url))) && /undone for a day/.test(Deno.readTextFileSync(new URL('../../contacts.html', import.meta.url))));
+  ok('…500 rows a time and a day to undo are what the code does', /var IMPORT_MAX = 500;/.test(Deno.readTextFileSync(new URL('../../import-sheet.js', import.meta.url))) && /undone for a day/.test(Deno.readTextFileSync(new URL('../../contacts.html', import.meta.url))));
   const howto = H.answerHelp('make a new page', 'site');
   ok('a how-to keeps its four steps, after the step that opens the website', howto.steps.length === 5 && howto.steps.slice(1).map((s) => s.text).join('|') === HOWTOS.find((h) => h.id === 'add-page').steps.join('|') && /^1\. /.test(howto.answer));
   // the words people read: plain, short, and every press names a page and a thing to press
@@ -342,13 +342,13 @@ const UNCLEAR = 'my clients keep asking where they stand';
   ok('…as a plain page name, never anything else', L.cleanPortalPage('Documents') === 'Documents' && L.cleanPortalPage('Your account') === 'Your account' && [null, '', '<b>x</b>', 'https://x.test', 'A'.repeat(60), 7].every((v) => L.cleanPortalPage(v) === null));
 }
 
-// ═══ 9. the browser gets the current show-me.js, ask-help.js and excel-reader.js ═══
+// ═══ 9. the browser gets the current show-me.js, ask-help.js, excel-reader.js and import-sheet.js ═══
 {
   const S = await import('../../scripts/ask-help/stamp.ts');
   const behind = await S.behind();
-  ok('every page that loads show-me.js, ask-help.js or excel-reader.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
+  ok('every page that loads show-me.js, ask-help.js, excel-reader.js or import-sheet.js asks for its current version (scripts/ask-help/stamp.ts)', behind.length === 0, behind.join(' | '));
   ok('…show-me.js from ask-help.js and from shell.js, where a walk carries on; ask-help.js from Help', S.loads('show-me.js') >= 2 && S.loads('ask-help.js') >= 1);
-  ok('…excel-reader.js (builder item 795) from shell.js, for the import sheet', S.loads('excel-reader.js') >= 1);
+  ok('…the import sheet (builder item 1048) from shell.js, and excel-reader.js (item 795) from the sheet', S.loads('import-sheet.js') >= 1 && S.loads('excel-reader.js') >= 1);
 }
 
 const failed = results.filter((r) => !r.p);

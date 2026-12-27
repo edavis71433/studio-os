@@ -141,4 +141,24 @@ test.describe('the packed site (item 142)', () => {
     await expect(homeLine(frame)).toHaveText('A quiet sub line');
     expect(errors).toEqual([]);
   });
+
+  // Builder item 1048: a script another script fetches later is packed and pointed at like the rest, and so is the one it
+  // fetches in turn. A page left open since before a release names a copy the host no longer has: then the sheet is
+  // asked for by its plain name, which every build holds, and the same press opens it.
+  test('the import sheet opens from its packed copy, and by its plain name once that copy is gone', async ({ page, baseURL }) => {
+    const asked = await servePacked(page, baseURL);   // first, so the made-up sign-in and answers (registered after) win
+    await installApp(page, { api: { '/studio/customers': { data: [] } } });
+    const came = (name: string) => asked.filter((p) => p.endsWith('/' + name));
+    const open = async () => { await page.getByRole('button', { name: 'Import', exact: true }).click(); await expect(page.locator('#csvZone input[type=file]')).toBeVisible(); };
+    await page.goto('/customers.html');
+    await open();
+    expect(came('import-sheet.js')).toEqual([expect.stringMatching(/^\/v\/[0-9a-f]{12}\/import-sheet\.js$/)]);
+    await page.locator('#csvZone input[type=file]').setInputFiles({ name: 'people.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK\u0003\u0004 and nothing more') });
+    await expect.poll(() => came('excel-reader.js')).toEqual([expect.stringMatching(/^\/v\/[0-9a-f]{12}\/excel-reader\.js$/)]);
+
+    await page.route(/\/v\/[0-9a-f]{12}\/import-sheet\.js$/, (r) => r.fulfill({ status: 404, contentType: 'text/html', body: '<h1>Not found</h1>' }));
+    await page.reload();
+    await open();
+    expect(came('import-sheet.js').slice(1)).toEqual(['/import-sheet.js']);
+  });
 });

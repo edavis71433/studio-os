@@ -1,5 +1,5 @@
 /* ── Builder item 795: read an Excel file (.xlsx) as it is ────────────────────────────────────
-   The import sheet that Contacts, Customers and Pipeline share (shell.js importPanel) loads this
+   The import sheet that Contacts, Customers and Pipeline share (import-sheet.js) loads this
    file the first time someone picks an Excel file, and never before that.
      ddsExcel.read(file) → { rows, exact }  the first sheet that has rows, as lists of text: what the
                                      CSV reader makes of the same list, so the same checks follow
