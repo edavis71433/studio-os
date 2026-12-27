@@ -253,7 +253,7 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     const dlg = page.locator('#invDlg');
     await dlg.locator('#inv-email').fill('june@juniper.example');
     await dlg.locator('#inv-submit').click();
-    await expect(dlg.locator('#inv-done')).toContainText(`Juniper Floral was in Recently deleted, and is back on Customers with their project. ${note}`);
+    await expect(dlg.locator('#inv-done')).toContainText(`Juniper Floral was in Recently deleted, and is back on Customers. ${note}`);
     await expect(dlg.locator('#inv-done')).not.toContainText('is now one of your customers');
   });
 

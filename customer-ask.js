@@ -88,7 +88,7 @@
       }]];
       if (k.can_add) answers.splice(1, 0, ['new', 'Save as new', function () { K.save({ as_new: true }); }]);
       ask(esc(who) + ' is in Recently deleted', (day ? 'They were deleted on ' + esc(day) + '. ' : '')
-        + 'Bring them back, and their project and their people come back too' + (k.website ? ', and their website comes out of the Trash' : '') + '.' + (k.can_add ? ' Or save a new customer, and the deleted one stays where it is.' : ''), '', answers);
+        + 'Bring them back, and what was deleted with them comes back too' + (k.website ? ', and their website comes out of the Trash' : '') + '.' + (k.can_add ? ' Or save a new customer, and the deleted one stays where it is.' : ''), '', answers);
     }
     return { maybe: maybe, same: same, contact: contact, deleted: deleted };
   };

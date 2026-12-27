@@ -59,7 +59,7 @@ test.describe('builder 868: Add a customer, for somebody in Recently deleted', (
     await box.getByRole('button', { name: 'Bring them back' }).click();
     const done = box.locator('#cust-done');
     await expect(done.getByRole('heading', { name: 'Willow & Ash Bakery is back' })).toBeVisible();
-    await expect(done).toContainText('They’re on your Customers list again, with their project and their people. Nobody was emailed.');
+    await expect(done).toContainText('They’re on your Customers list again. Nobody was emailed.');   // a project deleted before them stays deleted, so none is promised
     await expect(done).not.toContainText('nothing new was made');
     await expect(done.locator('#cu-open')).toHaveAttribute('href', `/crm.html?client_id=${CID}`);
     expect(calls.map((c) => c.at)).toEqual(['save', 'restore', 'save']);
@@ -97,12 +97,12 @@ test.describe('builder 868: Add a customer, for somebody in Recently deleted', (
   test('somebody with a sign-in: no Save as new; what didn’t come back is said', async ({ page }) => {
     const { box } = await customersPage(page, { website: true, can_add: false, connected: true, restore: () => [200, { data: { restored: true, client_id: CID, name: 'Willow & Ash Bakery', site: { site_id: 's', restored: false, message: 'Your plan is full, so their website is still in the Trash on Sites.' }, people_left: 1, people_note: NOTE } }] });
     await type(page);
-    await expect(box.locator('#cust-same')).toContainText('and their website comes out of the Trash');
+    await expect(box.locator('#cust-same')).toContainText('Bring them back, and what was deleted with them comes back too, and their website comes out of the Trash.');
     await expect(box.getByRole('button', { name: 'Save as new' })).toHaveCount(0);
     await box.getByRole('button', { name: 'Bring them back' }).click();
     const done = box.locator('#cust-done');
     await expect(done.getByRole('heading', { name: 'Willow & Ash Bakery is back' })).toBeVisible();
-    await expect(done).toContainText('Your plan is full, so their website is still in the Trash on Sites.');
+    await expect(done).toContainText('They’re on your Customers list again. Your plan is full, so their website is still in the Trash on Sites.');
     await expect(done).toContainText(NOTE);
   });
 

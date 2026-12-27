@@ -321,7 +321,7 @@
     } else if (back) {
       // builder item 868: what came back with them, and what couldn't
       heading = esc(back.name) + ' is back';
-      line = 'They’re on your Customers list again, with their project and their people.' + (back.site ? ' ' + esc(back.site.restored ? 'Their website is back on Sites.' : back.site.message || 'Their website is still in the Trash on Sites.') : '')
+      line = 'They’re on your Customers list again.' + (back.site ? ' ' + esc(back.site.restored ? 'Their website is back on Sites.' : back.site.message || 'Their website is still in the Trash on Sites.') : '')
         + (back.people_note ? ' ' + esc(back.people_note) : '') + (done.invited === true || done.web ? '' : ' Nobody was emailed.');
     } else if (d.connected && d.name) {
       // sales item 268: the email is another customer's, so say whose, and name the record Open opens
