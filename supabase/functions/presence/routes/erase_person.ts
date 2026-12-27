@@ -981,9 +981,10 @@ export async function handleEraseAgain(req: Request, method: string, site: SiteR
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   if (!mayErase(principal as never)) return json({ error: 'forbidden', message: 'Only the business’s owner or its studio can erase a person.' }, 403, cors);
   const r = await svc(`presence_erasures?id=eq.${id}&site_id=eq.${site.id}&select=id,marks,erased_at&limit=1`).catch(() => null);
-  const line = r && r.ok ? rows(r)[0] : null;
-  if (r && r.ok && !line) return json({ error: 'not_found', message: 'That erase isn’t on the list.' }, 404, cors);
-  const marks = line && Array.isArray(line.marks) ? line.marks.map(String) : [];
+  if (!r || !r.ok) return json({ error: 'read_failed', message: 'We couldn’t read that erase just now. Nothing was erased. Try again in a moment.' }, 502, cors);
+  const line = rows(r)[0];
+  if (!line) return json({ error: 'not_found', message: 'That erase isn’t on the list.' }, 404, cors);
+  const marks = Array.isArray(line.marks) ? line.marks.map(String) : [];
   if (!marks.length) return json({ error: 'no_marks', message: 'This erase was made before Erase again existed, so who went can’t be found again here.' }, 409, cors);
   const before = String(line.erased_at || '');
   const found = await findMarked(site.id, marks, before);

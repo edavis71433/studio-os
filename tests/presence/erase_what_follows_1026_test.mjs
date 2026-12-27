@@ -268,6 +268,10 @@ const chain = () => world({
   eq('H1: with no record then: the old message is found, though a record of hers has her name now', (a.body.data?.people || []).map((x) => [x.who, x.what]), [['Someone who left the phone number ending 0142, signed Ann Bell', '1 message.']]);
   const r = await again(id, { confirm: 'erase', people: (a.body.data?.people || []).map((x) => x.id) });
   eq('H2: Erase again takes it, and nothing from since', [r.status, ids('presence_contacts'), ids('presence_form_submissions')], [200, [uuid('c', 8)], [M(9)]]);
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, init) => String(url).includes('presence_erasures?id=eq.') ? Promise.resolve(new Response('{"message":"busy"}', { status: 500 })) : real(url, init);
+  const lost = await again(id); globalThis.fetch = real;
+  eq('H2b: when the erase itself can’t be read, it says so, not that they can’t be found again', [lost.status, lost.body.error], [502, 'read_failed']);
   // the same with a record then, which was in Recently deleted: the record she has now is not taken with it
   const w = twice(); w.presence_contacts = [w.presence_contacts[0]];
   db.reset(w);
