@@ -110,8 +110,12 @@ jobs:
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/restore_drill_test.mjs
       - name: The daily copy of the database's rows (real steps, stand-in Supabase, real encryption, loaded through the real drill)
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/database_copy_test.mjs
+      - name: The restore rehearsal (weekly, scratch only; real steps, loud stand-ins, nothing private in the public log)
+        run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/restore_rehearsal_test.mjs
       - name: One site's rows brought back (by hand only, from main, after a dry run; real scripts, stand-in psql)
         run: deno run --allow-read --allow-write --allow-run --allow-env tests/workflows/site_rows_test.mjs
+      - name: The copies, the restores, the undo and the publish journey start from main (real first steps, by hand and as the schedule)
+        run: deno run --allow-read --allow-write --allow-run tests/workflows/from_main_test.mjs
       - name: The publish journey (designed, switched off, never a production secret)
         run: deno run --allow-read tests/workflows/publish_journey_test.mjs
       # Builder item 506: the page size budget. The pages are built as Netlify builds them and each

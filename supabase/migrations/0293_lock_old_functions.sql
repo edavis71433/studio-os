@@ -53,6 +53,7 @@
 --   alter function public.my_client_ids() reset search_path;
 --   grant truncate, trigger, references on all tables in schema public to anon, authenticated;
 --   alter default privileges for role postgres grant execute on functions to public;
+--   delete from public.presence_change_ledger where number = 293;   -- once every step is back: takes 0293 out of the change ledger, so the next release stops and asks for it
 -- After it runs, Supabase's security advisor should list none of the nine for the signed-out
 -- role, no role-mutable search path, and for signed-in callers only the six rule helpers.
 

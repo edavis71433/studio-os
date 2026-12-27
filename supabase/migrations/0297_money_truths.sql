@@ -43,5 +43,6 @@ update public.presence_customer_costs c
 --   alter table public.presence_invoices drop column if exists said_paid_refused;
 --   alter table public.presence_invoices drop column if exists late_fee_waived_at;
 --   (the freed costs need no undo: each waits for the next invoice, as a new cost would)
+--   delete from public.presence_change_ledger where number = 297;   -- takes 0297 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(297, 'money_truths');

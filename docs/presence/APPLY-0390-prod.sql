@@ -21,6 +21,7 @@
 --    alter table public.presence_settings drop column if exists outside_tools;
 --    alter table public.presence_settings drop column if exists own_fonts;
 --    update storage.buckets set allowed_mime_types = array(select m from unnest(allowed_mime_types) as m where m not like 'font/%') where id = 'presence-media';
+--    delete from public.presence_change_ledger where number = 390;   -- takes 0390 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0390_outside_tools_own_fonts.sql
 -- ===========================================================================

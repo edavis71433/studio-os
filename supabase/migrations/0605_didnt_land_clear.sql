@@ -9,3 +9,4 @@ select public.presence_ledger_note(605, 'didnt_land_clear');
 -- rollback: update public.presence_inbound_held set status = 'held' where status = 'dismissed';
 --   alter table public.presence_inbound_held drop constraint if exists presence_inbound_held_status_check;
 --   alter table public.presence_inbound_held add constraint presence_inbound_held_status_check check (status in ('held', 'let_in'));
+--   delete from public.presence_change_ledger where number = 605;   -- takes 0605 out of the change ledger, so the next release stops and asks for it

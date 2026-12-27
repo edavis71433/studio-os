@@ -36,5 +36,6 @@ select (select count(*) from p) as proposals_withdrawn,
 -- rollback: none needed for the data's meaning (a withdrawn document on a Not a fit deal is what
 --   the close does today); to put one back: update ... set status = 'sent', withdrawn_at = null,
 --   withdrawn_why = '' where withdrawn_why = 'not_a_fit' and id = '<id>'.
+--   Either way the change has run, so its number stays in the change ledger.
 
 select public.presence_ledger_note(292, 'withdraw_lost_deals_docs');

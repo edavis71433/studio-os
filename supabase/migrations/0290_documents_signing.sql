@@ -81,5 +81,6 @@ comment on column public.presence_estimates.decided_name is 'Sales item 183: the
 --   alter table public.presence_proposals drop column if exists decided_name, drop column if exists withdrawn_at,
 --     drop column if exists withdrawn_why;
 --   (the two status lists: put 'withdrawn' rows back to 'sent' first, then re-add 0074's and 0145's lists)
+--   delete from public.presence_change_ledger where number = 290;   -- takes 0290 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(290, 'documents_signing');

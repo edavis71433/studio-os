@@ -101,5 +101,6 @@ grant execute on function public.presence_usage_sizes() to service_role;
 --   drop column if exists db_use, drop column if exists limits_checked_at, drop column if exists limits_told;
 --   alter table public.presence_agencies drop column if exists client_limit_set;
 --   Health's two cards then say their readings couldn't be loaded, and the watch does nothing.
+--   delete from public.presence_change_ledger where number = 356;   -- takes 0356 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(356, 'limits_in_one_place');

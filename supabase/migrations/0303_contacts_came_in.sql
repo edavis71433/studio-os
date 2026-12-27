@@ -28,5 +28,6 @@ comment on column public.presence_contacts.came_in is
 -- rollback:
 --   alter table public.presence_contacts drop constraint if exists presence_contacts_came_in_check;
 --   alter table public.presence_contacts drop column if exists came_in;
+--   delete from public.presence_change_ledger where number = 303;   -- takes 0303 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(303, 'contacts_came_in');

@@ -56,5 +56,6 @@ insert into public.presence_ops_state (id) values (1) on conflict (id) do nothin
 --     drop column if exists traffic_week, drop column if exists mass_down_seen_at, drop column if exists mass_down_told_at,
 --     drop column if exists mass_down;
 --   The code then reads as it did before 0335: every site alarms on its own, and the credits watch does nothing.
+--   delete from public.presence_change_ledger where number = 335;   -- takes 0335 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(335, 'bad_days_alarms');

@@ -37,6 +37,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      # Builder item 1024: main's own lines and no others, as deploy and rollback. The run that starts by
+      # itself always stands on main, so it goes on as it always has. tests/workflows/from_main_test.mjs
+      - name: Refuse from anywhere but main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          [ "$REF" = refs/heads/main ] || { echo "::error title=Copy of uploaded files::Run this from main. Nothing was done."; exit 1; }
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Copy every uploaded file into one encrypted archive
         id: copy

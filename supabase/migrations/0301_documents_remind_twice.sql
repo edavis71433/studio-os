@@ -36,5 +36,6 @@ comment on column public.presence_contracts.remind_count is
 --   alter table public.presence_proposals drop constraint if exists presence_proposals_remind_count_check, drop column if exists remind_count;
 --   alter table public.presence_estimates drop constraint if exists presence_estimates_remind_count_check, drop column if exists remind_count;
 --   alter table public.presence_contracts drop constraint if exists presence_contracts_remind_count_check, drop column if exists remind_count;
+--   delete from public.presence_change_ledger where number = 301;   -- takes 0301 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(301, 'documents_remind_twice');

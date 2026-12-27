@@ -7,6 +7,7 @@
 --   2. an index for the lookup by sign-in that every request makes
 -- rollback: drop index if exists public.presence_agency_members_user_active;
 --   alter table public.presence_agency_members drop column if exists last_seen_at;
+--   delete from public.presence_change_ledger where number = 611;   -- takes 0611 out of the change ledger, so the next release stops and asks for it
 
 alter table public.presence_agency_members add column if not exists last_seen_at timestamptz;
 comment on column public.presence_agency_members.last_seen_at is

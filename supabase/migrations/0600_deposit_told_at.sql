@@ -26,3 +26,4 @@ notify pgrst, 'reload schema';
 select public.presence_ledger_note(600, 'deposit_told_at');
 -- rollback: alter table public.presence_appointments drop column if exists deposit_told_at;
 --   (a paid deposit's confirmation is then started once again, the old fault)
+--   delete from public.presence_change_ledger where number = 600;   -- takes 0600 out of the change ledger, so the next release stops and asks for it

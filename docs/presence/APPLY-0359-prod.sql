@@ -19,6 +19,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.presence_care_months;
+--    delete from public.presence_change_ledger where number = 359;   -- takes 0359 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0359_care_months.sql
 -- ===========================================================================

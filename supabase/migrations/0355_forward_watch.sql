@@ -37,5 +37,6 @@ comment on column public.presence_sites.forward_checks is
 
 -- rollback: alter table public.presence_sites drop column if exists cert_blocked_by, drop column if exists forward_checks;
 --   (only with the release before item 553 back in place: it reads neither column)
+--   delete from public.presence_change_ledger where number = 355;   -- takes 0355 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(355, 'forward_watch');

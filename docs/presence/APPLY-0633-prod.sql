@@ -20,6 +20,7 @@
 -- ===========================================================================
 
 -- rollback: drop index if exists public.presence_appointment_types_offering_uidx; alter table public.presence_appointment_types drop column if exists offering_id;
+--    delete from public.presence_change_ledger where number = 633;   -- takes 0633 out of the change ledger, so the next release stops and asks for it
 set local lock_timeout = '3s';   -- house habit for a foreign key; both tables are small
 alter table public.presence_appointment_types add column if not exists offering_id uuid references public.presence_offerings(id) on delete set null;
 create unique index if not exists presence_appointment_types_offering_uidx

@@ -17,6 +17,7 @@
 --
 --  Rollback (only if ever needed):
 --    update storage.buckets set allowed_mime_types = array(select m from unnest(allowed_mime_types) as m where m <> all (array['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv', 'application/vnd.apple.numbers', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.ms-powerpoint', 'application/vnd.apple.keynote', 'application/vnd.apple.pages', 'application/rtf', 'image/gif'])) where id = 'presence-media';
+--    delete from public.presence_change_ledger where number = 430;   -- takes 0430 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0430_client_file_kinds.sql
 -- ===========================================================================

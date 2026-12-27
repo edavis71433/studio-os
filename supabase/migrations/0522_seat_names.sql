@@ -16,3 +16,4 @@ comment on column public.presence_agency_members.display_name is
 
 select public.presence_ledger_note(522, 'seat_names');
 -- rollback: alter table public.presence_agency_members drop column if exists display_name;
+--   delete from public.presence_change_ledger where number = 522;   -- takes 0522 out of the change ledger, so the next release stops and asks for it

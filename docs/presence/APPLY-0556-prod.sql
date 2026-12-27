@@ -19,6 +19,7 @@
 --    alter table public.suppressed_emails drop constraint if exists suppressed_emails_hard_is_all;
 --    alter table public.suppressed_emails add constraint suppressed_emails_hard_is_all
 --      check (coalesce(reason, 'opt_out') = 'opt_out' or scope = 'all');
+--    delete from public.presence_change_ledger where number = 556;   -- takes 0556 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0556_unsubscribe_yes_per_business.sql
 -- ===========================================================================

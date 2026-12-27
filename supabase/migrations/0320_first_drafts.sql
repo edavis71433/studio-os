@@ -1,4 +1,5 @@
 -- rollback: drop table if exists public.presence_first_drafts;
+--   delete from public.presence_change_ledger where number = 320;   -- takes 0320 out of the change ledger, so the next release stops and asks for it
 --
 -- ── One first draft per new site (builder list item 453) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 453 (the release refuses to go out until

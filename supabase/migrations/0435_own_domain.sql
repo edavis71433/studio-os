@@ -1,6 +1,7 @@
 -- rollback:
 --   alter table public.presence_ops_state drop column if exists own_domain;
 --   alter table public.presence_sites drop column if exists domain_signed;
+--   delete from public.presence_change_ledger where number = 435;   -- takes 0435 out of the change ledger, so the next release stops and asks for it
 --
 -- ── The studio's own domain, watched as its clients' are, and a domain's signed records
 --    (builder items 363 and 364) ──

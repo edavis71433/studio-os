@@ -41,6 +41,8 @@
 --    3. For each table wanted back, run its CREATE TABLE (with its indexes and rules) from copy.sql, or
 --       from the migration that first made it, then its COPY public.<table> … FROM stdin section.
 --       ai_log() comes back from 0013_ai_calls.sql, after ai_calls.
+--    4. Leave its number in the change ledger. Nothing in the app waits on these tables, and without the
+--       number the next release would stop and ask for this pack, which drops them again, rows and all.
 --    docs/RUN-SHEET.md, "Restore", has the whole-database version.
 --
 --  Covers: supabase/migrations/0576_old_tables_dropped.sql

@@ -39,3 +39,4 @@ notify pgrst, 'reload schema';
 
 select public.presence_ledger_note(500, 'page_errors');
 -- rollback: drop table if exists public.ops_page_errors; (the server then keeps no page errors and lists the server's crashes only)
+--   delete from public.presence_change_ledger where number = 500;   -- takes 0500 out of the change ledger, so the next release stops and asks for it

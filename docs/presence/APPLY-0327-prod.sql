@@ -36,6 +36,7 @@
 --    alter table public.presence_visits drop constraint if exists presence_visits_kind_check;
 --    alter table public.presence_visits add constraint presence_visits_kind_check
 --      check (kind in ('pageview','phone','email','cta','download','outbound','button','leave'));
+--    delete from public.presence_change_ledger where number = 327;   -- takes 0327 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0327_move_over.sql
 -- ===========================================================================

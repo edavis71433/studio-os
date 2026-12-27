@@ -1,6 +1,7 @@
 -- rollback: drop table if exists public.presence_help_asks;
 --           (the kept questions go with it; Ask for help still answers from the written help,
 --           and says it isn't sure, with Send my question, where it would have asked AI)
+--           delete from public.presence_change_ledger where number = 618;   -- takes 0618 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Ask for help keeps the questions people ask (builder list item 797) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 797 (the release refuses to go out until production's

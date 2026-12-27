@@ -1,4 +1,5 @@
 -- rollback: drop table if exists public.platform_account_checks;
+--   delete from public.presence_change_ledger where number = 267;   -- takes 0267 out of the change ledger, so the next release stops and asks for it
 --
 -- ── The outside accounts Studio OS depends on, checked each quarter (builder list item 398) ──
 -- APPLY THIS BEFORE (OR WITH) DEPLOYING THE FUNCTION. Until the table exists the Health

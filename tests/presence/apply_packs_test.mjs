@@ -10,6 +10,7 @@
 // A statement counts as carried when the pack holds it word for word, once comments and spacing are
 // set aside. A pack may add statements of its own (a guard, a `notify pgrst`, the ledger note).
 
+import { allowedLists, schemaFromSql } from './schema_from_migrations.mjs';
 const ROOT = new URL('../../', import.meta.url);
 const read = (p) => Deno.readTextFileSync(new URL(p, ROOT));
 const results = [];
@@ -34,6 +35,8 @@ function statements(sql) {
 // Differences made on purpose, each with its reason. Anything else missing from a pack fails.
 // `skip` says which of the migration's statements the pack may write its own way.
 const ON_PURPOSE = {
+  '0266': { why: 'the pack takes the grants and turns row security on table by table, and only while the table is there: 0576 has since dropped two of the three', skip: (st) => /^revoke all on table public\.audit_leads, |^alter table public\.\w+ enable row level security$/.test(st) },
+  '0270': { why: 'the migration writes the list of notice kinds out as it was then; the pack adds its three to the list it finds, so it also runs on a database where later changes have added theirs (builder item 1109)', skip: (st) => /^alter table public\.presence_plan_notices (drop|add) constraint (if exists )?presence_plan_notices_kind_check/.test(st) },
   '0339': { why: 'the keep-awake job was unscheduled by hand on production before the pack, which only notes it', skip: () => true },
   '0560': { why: 'the pack\'s check before the no-overlap rule also lists the clashing bookings; the migration only counts them', skip: (st) => st.startsWith('do $$') },
 };
@@ -69,6 +72,30 @@ ok(`every apply pack from 0260 on carries every statement of its migration (${ch
 ok('every pack from 0293 on writes its own number into the change ledger', notNoted.length === 0, notNoted.join(', '));
 ok('every undo from 0650 on says to put the old server back first, and takes its number out of the ledger', undo.length === 0, undo.join(', '));
 ok('…and names the button that can: Rollback Functions (rollback.yml), with rollback-production typed', button.length === 0, button.join(', '));
+
+// Dec 27 (builder item 1109): a list of allowed words that a later change has added to. Written out as it was that day, the
+// list leaves the later words out: the database refuses it while a row uses one, and forgets them when none does. A pack may
+// have to run again on a database with every change in it, so it adds its own words to the list it finds there.
+const changes = migrations.map((f) => [f.slice(0, 4), read(`supabase/migrations/${f}`)]).filter(([n]) => Number(n) >= 260);
+const listFault = (n, sql, later) => {
+  const own = [...sql.replace(/--[^\n]*/g, '').matchAll(/\badd constraint (\w+_check)\s+check \(\s*\(?\w+ in \(\s*'/g)].map((m) => m[1]);
+  const named = own.flatMap((c) => later.filter(([m, s]) => m > n && new RegExp(`\\badd constraint ${c}\\b`).test(s.replace(/--[^\n]*/g, ''))).map(([m]) => m));
+  return named.length ? `${n} writes out a list that ${[...new Set(named)].join(', ')} added to: build it from what is there, as 0705's does` : '';
+};
+const written = [...packs].filter((f) => /^APPLY-\d{4}-prod\.sql$/.test(f)).map((f) => [f.slice(6, 10), read(`docs/presence/${f}`)]).filter(([n]) => Number(n) >= 260).sort().map(([n, sql]) => listFault(n, sql, changes)).filter(Boolean);
+ok('no pack writes out a list of allowed words that a later change has added to', written.length === 0, written.join('; '));
+{ // the rule itself, on made-up packs
+  const fixed = "alter table a drop constraint if exists a_kind_check;\nalter table a add constraint a_kind_check\n  check (kind in (\n 'one','two'));", built = "do $$ begin execute format('alter table a add constraint a_kind_check check (kind in (%s))', 'x'); end $$;";
+  ok('…the rule sees one that does, and lets the last one on a list and one that builds it be', listFault('9001', fixed, [['9001', fixed], ['9002', built]]).startsWith('9001 writes out a list that 9002 added to') && listFault('9002', fixed, [['9001', fixed], ['9002', fixed]]) === '' && listFault('9001', built, [['9002', built]]) === '' && listFault('9001', fixed, [['9002', `-- ${built}`]]) === '');
+}
+{ // 0270's three kinds of notice, on the list as each change before it left it, and on the list as it is now
+  const kinds = (...sql) => allowedLists(schemaFromSql(sql.map((s, i) => [`${i}.sql`, s])).tables)['presence_plan_notices.kind'] || [];
+  const all = migrations.filter((f) => !/^000[345]_/.test(f)).map((f) => [f.slice(0, 4), read(`supabase/migrations/${f}`)]), upTo = (n) => all.filter(([m]) => m < n).map(([, s]) => s), pack = read('docs/presence/APPLY-0270-prod.sql');
+  const first = kinds(...upTo('0270')), asMigration = kinds(...upTo('0271')), now = kinds(...upTo('9999'));
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  ok("0270's pack puts on the list what its migration does, and nothing else", first.length >= 40 && asMigration.length === first.length + 3 && same(kinds(...upTo('0270'), pack), asMigration), `${first.length}, ${asMigration.length}, ${kinds(...upTo('0270'), pack).length}`);
+  ok(`…and run again, twice, on a database with every change it takes nothing off (${now.length} kinds)`, now.length >= 50 && same(kinds(...upTo('9999'), pack, pack), now), `lost ${now.filter((k) => !kinds(...upTo('9999'), pack, pack).includes(k)).join(', ')}`);
+}
 const stale = Object.keys(ON_PURPOSE).filter((n) => !packs.has(`APPLY-${n}-prod.sql`));
 ok('each difference kept on purpose still has its pack', stale.length === 0, stale.join(', '));
 

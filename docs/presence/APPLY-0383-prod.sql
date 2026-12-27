@@ -21,6 +21,7 @@
 --  needs a database update. The release gate stops that order.
 --
 --  Rollback (only if ever needed): see the top of the migration.
+--    delete from public.presence_change_ledger where number = 383;   -- takes 0383 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0383_booking_deposits.sql
 -- ===========================================================================

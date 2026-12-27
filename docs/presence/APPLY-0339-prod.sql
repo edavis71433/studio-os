@@ -18,6 +18,7 @@
 --    select jobname, schedule, active from cron.job order by jobname;
 --
 --  Rollback (only if ever needed): run docs/presence/APPLY-keep-awake-prod.sql again.
+--    delete from public.presence_change_ledger where number = 339;   -- takes 0339 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0339_keep_awake_off.sql
 -- ===========================================================================

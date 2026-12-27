@@ -48,5 +48,6 @@ comment on column public.presence_estimates.extra_work is
 --   alter table public.presence_deals drop column if exists revision_rounds;
 --   alter table public.presence_proposals drop column if exists reminded_at;
 --   alter table public.presence_contracts drop column if exists reminded_at;
+--   delete from public.presence_change_ledger where number = 291;   -- takes 0291 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(291, 'documents_rounds');

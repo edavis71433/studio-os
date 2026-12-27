@@ -122,5 +122,7 @@ end $$;
 --   drop index if exists public.presence_tasks_client_asked_idx; drop index if exists public.presence_surveys_client_asked_idx;
 --   alter table public.presence_tasks drop column if exists asked_at; alter table public.presence_surveys drop column if exists asked_at;
 --   (with the columns gone the daily step reads nothing for to-dos and questionnaires and sends nothing)
+--   delete from public.presence_change_ledger where number = 305;   -- takes 0305 out of the change ledger, so the next release stops and asks for it
+--   -- Later changes built on this: after its own pack, run 0307's and 0685's again too, in that order. Their numbers stay in the ledger.
 
 select public.presence_ledger_note(305, 'client_asked_at');

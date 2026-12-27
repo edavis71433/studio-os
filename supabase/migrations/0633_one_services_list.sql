@@ -1,4 +1,5 @@
 -- rollback: drop index if exists public.presence_appointment_types_offering_uidx; alter table public.presence_appointment_types drop column if exists offering_id;   (the hidden services made below stay: each is is_visible = false and can be removed from the Services tab)
+--   delete from public.presence_change_ledger where number = 633;   -- takes 0633 out of the change ledger, so the next release stops and asks for it
 -- Builder item 740 (sixth full review, Dec 13 2026: reports 11 #7, 12 K7, 11 #12, 11 d4, 12 K8), built in round ten by
 -- site-r10: one services list. Services were typed three times (the site's list, the booking services, the Book a visit
 -- cards) and a rename followed none of them. A booking service is now a service of the site's own list, ticked "Can be

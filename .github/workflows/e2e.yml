@@ -236,7 +236,7 @@ jobs:
               tests/isolation/*|tests/presence/*|tests/smoke/*|tests/workflows/*) ;;
               .github/workflows/ci.yml|.github/workflows/deploy.yml|.github/workflows/rollback.yml|.github/workflows/schema-dump.yml) ;;
               .github/workflows/uptime.yml|.github/workflows/rehearsal.yml|.github/workflows/storage-copy.yml|.github/workflows/restore-drill.yml|.github/workflows/publish-journey.yml) ;;
-              .github/workflows/database-copy.yml) ;;
+              .github/workflows/database-copy.yml|.github/workflows/restore-rehearsal.yml) ;;
               # The page size budget (builder item 506): ci.yml's check reads these and no spec does,
               # so raising a number on its own doesn't wait for the browser suite.
               scripts/page-size.mjs|scripts/page-size-budget.txt) ;;

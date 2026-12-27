@@ -1499,14 +1499,14 @@ function crashesForList(principal: Principal, now: string): Promise<number | nul
   return svcCount(`ops_errors?created_at=gte.${encodeURIComponent(new Date(Date.parse(now) - 24 * 3600_000).toISOString())}`).catch(() => null);
 }
 
-/** Builder item 754: the daily outside copy of the database has stopped, for platform staff only (the backups are the
- *  platform's). What the hourly check kept, never a call out. Null for everyone else, or when it can't be read. */
+/** Builder items 754 and 1210: a daily outside copy has stopped, the database's, the uploaded files' or both, for
+ *  platform staff only (the backups are the platform's). What the hourly check kept, never a call out. Null for everyone else, or when it can't be read. */
 async function lateCopyForList(principal: Principal): Promise<{ gap: string; what: string } | null> {
   if (principal.kind !== 'staff') return null;
   try {
-    const [{ keptGithub, lateCopyRow }, { readOpsState }] = await Promise.all([import('../ops/outside_copies.ts'), import('../lib/ops_state.ts')]);
+    const [{ lateCopiesRow }, { readOpsState }] = await Promise.all([import('../ops/copy_alarms.ts'), import('../lib/ops_state.ts')]);
     const row = await readOpsState('outside_reads');
-    return row ? lateCopyRow(keptGithub(row.outside_reads)) : null;
+    return row ? lateCopiesRow(row.outside_reads) : null;
   } catch { return null; }
 }
 async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: string, now: string, today?: string, tzo?: number) {

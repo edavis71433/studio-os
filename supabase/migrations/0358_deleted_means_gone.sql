@@ -55,5 +55,7 @@ comment on table public.presence_erasures is
 
 -- rollback: drop table if exists public.presence_erasures; drop table if exists public.presence_deleted_rows;
 --   (enquiries kept for 30 days are lost with it: restore any first)
+--   delete from public.presence_change_ledger where number = 358;   -- takes 0358 out of the change ledger, so the next release stops and asks for it
+--   -- A later change built on this: after its own pack, run 0640's again too. Its number stays in the ledger.
 
 select public.presence_ledger_note(358, 'deleted_means_gone');

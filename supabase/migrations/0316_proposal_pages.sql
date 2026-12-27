@@ -27,5 +27,6 @@ comment on column public.presence_proposals.page is
 -- rollback:
 --   alter table public.presence_proposals drop constraint if exists presence_proposals_page_check, drop column if exists page;
 --   (a proposal accepted with a choice keeps its chosen lines in line_items, so nothing it says changes)
+--   delete from public.presence_change_ledger where number = 316;   -- takes 0316 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(316, 'proposal_pages');

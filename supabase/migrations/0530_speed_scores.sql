@@ -42,3 +42,4 @@ notify pgrst, 'reload schema';
 
 select public.presence_ledger_note(530, 'speed_scores');
 -- rollback: drop table if exists public.presence_speed_scores; (the scores go, and every page leaves them out)
+--   delete from public.presence_change_ledger where number = 530;   -- takes 0530 out of the change ledger, so the next release stops and asks for it

@@ -18,6 +18,7 @@
 --
 --  Rollback (only if ever needed):
 --    drop table if exists public.platform_account_checks;
+--    delete from public.presence_change_ledger where number = 267;   -- takes 0267 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0267_account_checks.sql
 -- ===========================================================================
@@ -33,6 +34,10 @@ revoke all on table public.platform_account_checks from anon, authenticated, pub
 
 comment on table public.platform_account_checks is
   'Builder item 398: the last time the platform owner checked each outside account Studio OS depends on (the list lives in presence/lib/outside_accounts.ts). Server key only.';
+
+-- This ran on production before the ledger, which has its number from APPLY-0260. Run again after an undo, it
+-- writes the number down itself (builder item 881).
+select public.presence_ledger_note(267, 'account_checks');
 
 -- ── check (read-only): expect the table, row security on, no grants to the public roles ──
 select relname, relrowsecurity from pg_class

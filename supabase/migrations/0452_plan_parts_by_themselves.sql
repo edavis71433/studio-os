@@ -24,3 +24,4 @@ create index if not exists presence_invoices_send_on_due_idx
 
 select public.presence_ledger_note(452, 'plan_parts_by_themselves');
 -- rollback: drop index if exists public.presence_invoices_send_on_due_idx; alter table public.presence_invoices drop column if exists send_on_due;
+--   delete from public.presence_change_ledger where number = 452;   -- takes 0452 out of the change ledger, so the next release stops and asks for it

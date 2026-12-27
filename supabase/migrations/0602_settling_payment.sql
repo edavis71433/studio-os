@@ -23,3 +23,4 @@ notify pgrst, 'reload schema';
 select public.presence_ledger_note(602, 'settling_payment');
 -- rollback: alter table public.presence_invoices drop column if exists processing_ref;
 --   (any failed payment on a Processing invoice is read as its bounce again, the old fault)
+--   delete from public.presence_change_ledger where number = 602;   -- takes 0602 out of the change ledger, so the next release stops and asks for it

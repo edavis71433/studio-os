@@ -40,5 +40,6 @@ select (select count(*) from p) as proposals_withdrawn,
 --   the delete does today, and Restore puts it back); to put one back by hand: update ... set
 --   status = 'sent', withdrawn_at = null, withdrawn_why = '' where withdrawn_why = 'deal_deleted'
 --   and id = '<id>'.
+--   Either way the change has run, so its number stays in the change ledger.
 
 select public.presence_ledger_note(302, 'withdraw_deleted_deals_docs');

@@ -1,4 +1,5 @@
 -- rollback: alter table public.presence_settings drop column if exists footer_line, drop column if exists footer_links, drop column if exists privacy_words, drop column if exists privacy_url;
+--   delete from public.presence_change_ledger where number = 645;   -- takes 0645 out of the change ledger, so the next release stops and asks for it
 --
 -- ── Footer and privacy words (builder item 529) ──
 -- APPLY THIS BEFORE THE RELEASE THAT SHIPS ITEM 529 (the release refuses to go out until

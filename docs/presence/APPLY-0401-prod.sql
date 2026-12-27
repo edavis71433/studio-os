@@ -16,6 +16,7 @@
 --
 --  Rollback (only if ever needed):
 --    alter table public.presence_settings drop column if exists footer_columns;
+--    delete from public.presence_change_ledger where number = 401;   -- takes 0401 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0401_footer_columns.sql
 -- ===========================================================================

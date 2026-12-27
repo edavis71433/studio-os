@@ -17,6 +17,7 @@
 --  Rollback (only if ever needed):
 --    alter table public.presence_appointments drop constraint if exists presence_appointments_customer_address_len;
 --    alter table public.presence_appointments drop column if exists customer_address;
+--    delete from public.presence_change_ledger where number = 440;   -- takes 0440 out of the change ledger, so the next release stops and asks for it
 --
 --  Covers: supabase/migrations/0440_booking_address.sql
 -- ===========================================================================

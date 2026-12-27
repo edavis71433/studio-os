@@ -1,5 +1,6 @@
 -- rollback: alter table public.presence_settings drop constraint if exists presence_settings_mailing_address_len;
 --           alter table public.presence_settings drop column if exists mailing_address;
+--           delete from public.presence_change_ledger where number = 333;   -- takes 0333 out of the change ledger, so the next release stops and asks for it
 --
 -- ── A mailing address for the foot of marketing email (builder list item 531) ──
 -- APPLY BEFORE THE RELEASE THAT SHIPS ITEM 531 (the release refuses to go out until

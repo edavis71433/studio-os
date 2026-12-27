@@ -53,5 +53,6 @@ update public.presence_entitlements e
 --   alter table public.presence_agency_clients drop column if exists leaving_until, drop column if exists leaving_since,
 --   drop column if exists leaving_by, drop column if exists leaving_told;
 --   Client is leaving then says it needs a database step again, and no card shows a leaving client.
+--   delete from public.presence_change_ledger where number = 336;   -- takes 0336 out of the change ledger, so the next release stops and asks for it
 
 select public.presence_ledger_note(336, 'client_leaving');

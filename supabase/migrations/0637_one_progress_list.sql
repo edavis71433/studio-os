@@ -1,4 +1,5 @@
 -- rollback: delete from public.presence_tasks where source = 'milestone';
+--   delete from public.presence_change_ledger where number = 637;   -- takes 0637 out of the change ledger, so the next release stops and asks for it
 -- Builder item 810 (round ten, Dec 19 2026): one progress list on a project. The Dec 15 whole-app
 -- trace found three on one page: the ten standard steps, the free tasks and the milestones, with
 -- "Mark milestone complete" and "Mark complete" in different places. Each row of the one list is
