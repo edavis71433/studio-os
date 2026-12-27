@@ -1890,7 +1890,7 @@ async function dcAddSavedPage(saved, title, slug) {
     if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
-    api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
+    api("GET", PHOTO_LIST).then((m) => takePhotos(m.data)).catch(() => {});   // its photos are in Files now
     toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
   } catch (err) { toast(nice(err), true); }
 }
@@ -3560,7 +3560,7 @@ function videoCoverRow(host, get, set) {
     pick.textContent = v.poster_id ? "Change your cover" : "Choose your own cover";
     back.textContent = key ? "Use the video’s own picture" : "Remove your cover"; back.hidden = !v.poster_id;
     why.hidden = !key || !!id || blocksDirty();   // said once a save has gone by without one: its company gave none, or Files is full
-    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", "/media").then((r) => { if (r && Array.isArray(r.data)) { S.media = r.data; paint(); } }).catch(() => { VID_ASKED = ""; }); }   // it came into Files on the save
+    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", PHOTO_LIST).then((r) => { takePhotos(r.data); paint(); }).catch(() => { VID_ASKED = ""; }); }   // it came into Files on the save
   };
   const put = (id) => { set(id); paint(); blocksSaveSoon(); dcLiveFromPanel(); };
   pick.addEventListener("click", () => openPicker((id) => put(id || undefined)));
