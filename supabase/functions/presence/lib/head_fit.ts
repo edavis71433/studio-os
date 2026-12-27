@@ -10,8 +10,9 @@ import { LETTERS, WIDTHS } from './head_widths.ts';
 
 /** How a site draws its headline: the rows of lib/head_widths.ts its font may be, in the order of its list, the room between
  *  letters in ems (null: the site's own CSS sets it), whether it is in capitals, how much larger than usual its letters are, and
- *  whether those rows are its real font (not for one of the site's own, which nobody here has measured). */
-export interface HeadFace { rows: string[]; track: number | null; caps: boolean; scale: number; sure: boolean }
+ *  whether those rows are its real font (not for one of the site's own, which nobody here has measured). `own`: the site's own
+ *  CSS draws it, so it is left as it is. */
+export interface HeadFace { rows: string[]; track: number | null; caps: boolean; scale: number; sure: boolean; own?: boolean }
 
 /** Per design, as its own style sheet has it: the room between a headline's letters, and the fonts of a site that chose none. */
 const DESIGN: Record<string, [track: number, fonts: string]> = {
@@ -26,6 +27,8 @@ const AS_TEXT = new Set(['aurora', 'business-classic', 'harbor', 'slate']);
 const DEVICE: Array<[RegExp, string[]]> = [[/^georgia/, ['georgia']], [/^iowan/, ['iowan']], [/^palatino/, ['palatino']], [/^trebuchet/, ['trebuchet']], [/^avenir/, []],
   [/^(system-ui|-apple-system|segoe|roboto|helvetica|arial|sans-serif)/, ['system', 'arial']], [/^(courier|ui-monospace|monospace)/, ['ibm-plex-mono']]];   // every fixed-width face gives each letter .6 em
 
+/** A site's own CSS that sets how its headline's letters look: their size, font, room or capitals. How wide a word is then, nobody here can know. */
+const OWN = /(?:^|[{},\s>+~(])(?:h1|\.hero[\w-]*|body|html|:root|\*)(?![\w-])[^{}]*\{[^{}]*(?:font(?!-smoothing)|letter-spacing|text-transform)/i;
 /** The face a site's headline is drawn in, from its design, its style settings and how its home page opens. Pure. */
 export function headFace(slug = '', tokens: Record<string, unknown> = {}, opening = '', ownCss = ''): HeadFace {
   const [track, usual] = DESIGN[slug] || [0, 'Georgia,system-ui'], weight = headingFace(slug, tokens);
@@ -34,7 +37,7 @@ export function headFace(slug = '', tokens: Record<string, unknown> = {}, openin
   const names = lib ? [lib.id] : known[0] ? [...new Set(known.flatMap((k) => k || []))] : [], sure = names.length > 0;
   const rows = (sure ? names : ['georgia', 'system', 'arial']).map((n) => `${n}-${lib && !lib.weights.includes(weight) ? lib.weights[0] : n === 'system' && weight === 700 && HEAVY.has(slug) ? 800 : weight}`).filter((r) => WIDTHS[r]);
   const caps = tokens.heading_case === 'upper', scale = Number(tokens.font_scale) || 1, spaced = /letter-spacing/.test(ownCss);
-  return { rows, track: spaced ? null : caps ? .01 : opening === 'type' ? -.02 : track, caps, scale, sure: sure && !spaced && !/font-family/.test(ownCss) };
+  return { rows, track: spaced ? null : caps ? .01 : opening === 'type' ? -.02 : track, caps, scale, sure: sure && !spaced && !/font-family/.test(ownCss), own: OWN.test(ownCss) };
 }
 
 /** How wide one letter is, in ems. An accent takes no room of its own; a letter none of the faces has comes from another font. */
@@ -62,6 +65,7 @@ export const LONG_HEADLINE = 60;
  *  - Where a design names several fonts (Iowan Old Style on a Mac, Georgia elsewhere) the first one sets the size, so it isn't smaller
  *    there than it need be. A wider one may take 20 px of the page's margin, which is 24, and is drawn smaller beyond that. */
 export function fitHeadline(text: string, safe: string, face: HeadFace = headFace()): { on: string; words: string } {
+  if (face.own) return { on: ' style="overflow-wrap:normal"', words: safe };   // as it was before: a word counted too narrow would be cut inside, where it had its place
   const t = face.caps ? text.toUpperCase() : text, any = longest(t, face, face.rows), first = face.sure ? longest(t, face, face.rows.slice(0, 1)) : any;
   // the color panel's line is 13 figures long (lib/template_openings.ts), and a narrow hand's figures hold less than some words in capitals do
   const panel = 13 * Math.min(...face.rows.map((row) => wide(row, '0')));
