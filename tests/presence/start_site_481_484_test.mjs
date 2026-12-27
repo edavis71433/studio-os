@@ -122,9 +122,9 @@ const ABOUT = { services: ['Leak repair', 'Water heaters', 'Drain cleaning'], to
     // builder item 772 (review Dec 13, 25 #13): each service as the owner typed it ("botox" read careless)
     ['Leak repair, Water heaters and Drain cleaning in Burbank, CA.', 'LED lighting and Wiring.', '']);
   const LONG = 'We have been fixing pipes in this valley for three generations, we answer the phone ourselves, we show up when we say we will, and we leave every kitchen cleaner than we found it.';
-  eq('A4: their words go under the name when they fit its 140, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
+  eq('A4: their words go under the name when they are short, else whole as the opening’s second line, never cut', [NS.ownWordsPlace(ABOUT.different), NS.ownWordsPlace(LONG), NS.ownWordsPlace('  ')],
     [{ tagline: ABOUT.different }, { opening_more: LONG }, {}]);
-  ok('A4b: the limits are the tagline’s 140 and the second line’s 300', NS.TAGLINE_MAX === 140 && NS.OPENING_MORE_MAX === 300 && LONG.length > 140 && LONG.length <= 300);
+  ok('A4b: the second line holds 300', NS.OPENING_MORE_MAX === 300 && LONG.length > 140 && LONG.length <= 300);
   const layout = PL.listReadyPages().find((p) => p.key === 'book_a_visit').blocks;
   const blocks = NS.bookingPageBlocks(['Leak repair', 'Water heaters']);
   const cards = blocks.find((b) => b.type === 'cards');

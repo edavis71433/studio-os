@@ -23,7 +23,7 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
-import { fitHeadline } from './head_fit.ts';
+import { fitHeadline, LONG_HEADLINE } from './head_fit.ts';
 import { renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
@@ -802,7 +802,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const tagline = (i.tagline || '').trim();
   const headline = tagline || i.business_name;
   const head = fitHeadline(headline, esc(headline));   // a word wider than a phone shrinks to it (builder item 968)
-  const h1 = `<h1${[...headline].length > 60 ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
+  const h1 = `<h1${[...headline].length > LONG_HEADLINE ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
   const short = (i.short_description || '').trim();
   // builder item 619: a second line under it, when the site has one
   const more = (i.opening_more || '').trim();

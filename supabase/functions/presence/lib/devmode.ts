@@ -17,14 +17,16 @@ export interface DevCustomization {
   custom_html: string;                     // a sanitized HTML block for a designated slot
 }
 
+// A color: 3, 4, 6 or 8 digits. One of 5 or 7 was taken, and drew as no color at all (builder item 969).
+const COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 // The theme tokens a developer may set, with the value shape each accepts.
 const TOKEN_RULES: Record<string, RegExp> = {
-  accent: /^#[0-9a-fA-F]{3,8}$/,
-  accent_soft: /^#[0-9a-fA-F]{3,8}$/,
-  accent_dark: /^#[0-9a-fA-F]{3,8}$/,   // Phase COMP: hover/active shade (templates read --accent-dark)
-  soft: /^#[0-9a-fA-F]{3,8}$/,          // Phase COMP: secondary text
-  ink: /^#[0-9a-fA-F]{3,8}$/,
-  bg: /^#[0-9a-fA-F]{3,8}$/,
+  accent: COLOR,
+  accent_soft: COLOR,
+  accent_dark: COLOR,   // Phase COMP: hover/active shade (templates read --accent-dark)
+  soft: COLOR,          // Phase COMP: secondary text
+  ink: COLOR,
+  bg: COLOR,
   radius: /^\d{1,3}(px|rem|em)$/,
   font_display: /^[a-zA-Z0-9'\", -]{3,120}$/,   // CP-2: curated stack strings — no {};()/ url possible
   font_body: /^[a-zA-Z0-9'\", -]{3,120}$/,
@@ -44,10 +46,10 @@ const TOKEN_RULES: Record<string, RegExp> = {
   // builder item 333: the twelve ready-made looks. Each one draws only when set (lib/site_looks.ts).
   look: /^[a-z][a-z0-9_]{1,30}$/,               // the ready-made look the site wears: its small layer of rules keeps every word readable
   scheme: /^dark$/,                             // a dark page: the template's own light surfaces follow the look's dark colours
-  card: /^#[0-9a-fA-F]{3,8}$/,                  // a card's colour (templates read --card)
-  line: /^#[0-9a-fA-F]{3,8}$/,                  // the thin rules between things (--line)
-  wash: /^#[0-9a-fA-F]{3,8}$/,                  // the lightly shaded bands (--wash)
-  accent_band: /^#[0-9a-fA-F]{3,8}$/,           // what an accent section draws behind its white words (--accent-band)
+  card: COLOR,                  // a card's colour (templates read --card)
+  line: COLOR,                  // the thin rules between things (--line)
+  wash: COLOR,                  // the lightly shaded bands (--wash)
+  accent_band: COLOR,           // what an accent section draws behind its white words (--accent-band)
   heading_case: /^upper$/,                      // headings in capitals
   heading_weight: /^400$/,                      // headings at regular weight, for a face drawn in one weight
   button_radius: /^([0-9]|[1-3][0-9]|40)px$/,   // every button's corners, over its set's

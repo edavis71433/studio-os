@@ -6,6 +6,10 @@
 const longest = (t: string): number => Math.max(0, ...t.split(/\s+|(?<=[-–—])/).map((w) =>
   [...w].reduce((n, c) => n + (/[.,:;'’!|iljI]/.test(c) ? .36 : /[MWmw@%&—]/.test(c) ? 1 : /[a-z]/.test(c) ? .62 : .72), 0)));
 
+/** A headline longer than this is drawn smaller in the newer openings (lib/template_openings.ts .op-long), and a first draft's
+ *  longer words go under it instead (lib/new_site_answers.ts). */
+export const LONG_HEADLINE = 60;
+
 /** What a headline's tag needs, and its words: `<h1${on}>${words}</h1>`. `safe` is the text, already escaped. */
 export function fitHeadline(text: string, safe: string): { on: string; words: string } {
   const ems = longest(text).toFixed(1);

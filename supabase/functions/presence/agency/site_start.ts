@@ -103,7 +103,7 @@ export async function startSite(o: {
     const identRow = rowsOf<Record<string, string | null>>(identR)[0] || null, ident = identRow || {};
     const empty = (k: string) => !String(ident[k] || '').trim();
     const fill: Record<string, string> = {};
-    // their words: under the name when they fit its 140 characters, else whole as the opening's second line
+    // their words: under the name when they are short, else whole as the opening's second line
     const own = ownWordsPlace(ask.about.different);
     if (own.tagline && empty('tagline')) fill.tagline = own.tagline;
     if (own.opening_more && empty('opening_more')) fill.opening_more = own.opening_more;
