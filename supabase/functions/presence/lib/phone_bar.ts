@@ -66,9 +66,9 @@ export function dialNumber(raw: unknown): string {
   const at = s.search(/[+\d]/);
   if (at < 0) return '';
   const plus = s[at] === '+';
-  // the first number only: cut at a second one, an extension, or a mark that starts something else; a
+  // the first number only: cut at a second one, an extension, a time (555-0142 8:30-5), or a mark that starts something else; a
   // slash cuts only with a space beside it ("818-555-0147 / 818-555-0199"), as "818/555-0147" is one number
-  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:?!\u00b7\u2022]|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:?!\u00b7\u2022]|(?<!\d)\d{1,2}(?=:\d\d)|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
   // "+44 (0)20": the 0 in brackets is for calls inside that country only (Italy's is always dialled)
   if (plus || one.startsWith('00')) one = one.replace(/^((?:00)?(?!39\D)\d{1,3})\s*\(0\)/, '$1 ');
   const parts = one.split(/[\s().\-\/]+/).filter(Boolean), ends: number[] = [];

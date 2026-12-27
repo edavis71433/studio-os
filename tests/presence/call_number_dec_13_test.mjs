@@ -72,6 +72,8 @@ const CASES = [
   ['(818) 555\u00b70142', '8185550142', 'one dot, when the area code stands in brackets'],
   ['+61\u00b7412\u00b7345\u00b7678', '+61412345678', 'dots in a number from abroad'],
   ['+61\u00b7412\u00b7345\u00b7678\u00b724 horas', '', '…but not when it can\'t be told where it ends'],
+  ['555-0142 8:30-5', '5550142', 'a time behind the number is not part of it'],
+  ['+44 20 7946 0958 9:00-17:00', '+442079460958', '…nor abroad'],
   ['24 hr line 818-555-0142', '8185550142', '…nor "24 hr"'],
   ['24-hour (818) 555-0142', '8185550142', '…nor "24-hour"'],
   ['+44 (0)20 7946 0958', '+442079460958', 'the (0) that is only for calls inside the country is left out'],
