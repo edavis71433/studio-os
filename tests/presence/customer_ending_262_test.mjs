@@ -115,7 +115,7 @@ const base = () => ({
   ],
   presence_recurring_invoices: [{ id: REC1, site_id: STUDIO, deal_id: D1, title: 'Hosting', amount_cents: 2500, currency: 'usd', every: 'month', anchor_day: 1, next_on: day(25), due_days: 14, times: null, sent_count: 3, status: 'active', paused_reason: '', created_by: 'owner@studio.test', deleted_at: null }],
   presence_sales_templates: [reserved(WS1, '__monthly_report__', { enabled: true })],
-  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_contacts: [], presence_settings: [],
+  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_contacts: [], presence_settings: [{ site_id: STUDIO, invoice_reminders: true }],
   contacts: [],
 });
 db.reset(base());
@@ -161,14 +161,14 @@ let r0;
   const inv = (o) => ({ id: crypto.randomUUID(), title: 'Care', status: 'open', amount_cents: 6000, first_sent_at: '2026-11-25T00:00:00Z', processing_since: null, ...o });
   const words = (invoices) => E.endingSteps({ id: 'x', last_day: LAST, started_at: new Date().toISOString(), steps: { invoice: { at: 'x', how: 'nothing' } } }, { invoices, bill_deal: null, retainers: [], recurring: [], workspace: null, on_list: null, report_on: null, reminders_on: null, pack: null })[0].words;
   const way = inv({ processing_since: '2026-12-01T00:00:00Z' });
-  ok('393: a payment on its way is said as that, and isn’t in what still waits', /1 invoice is still waiting to be paid, \$975;/.test(words([way, inv({ amount_cents: 97500 })])) && /A payment of \$60 is on its way\./.test(words([way, inv({ amount_cents: 97500 })])), words([way, inv({ amount_cents: 97500 })]));
+  ok('393: a payment on its way is said as that, and isn’t in what still waits', /1 invoice is still waiting to be paid, \$975\./.test(words([way, inv({ amount_cents: 97500 })])) && /A payment of \$60 is on its way\./.test(words([way, inv({ amount_cents: 97500 })])), words([way, inv({ amount_cents: 97500 })]));
   ok('393: with only that one, nothing is waiting', !/waiting to be paid/.test(words([way])) && /on its way/.test(words([way])), words([way]));
 }
 
 // ═══ 3. Each step, pressed ═══
 {
   const a = await route('POST', `/sales/customers/${C1}/ending/invoice`, { how: 'nothing' });
-  ok('invoice: Nothing more to bill ticks it; the open invoice keeps its reminders', a.status === 200 && stepOf(a, 'invoice').done && /nothing more to bill/.test(stepOf(a, 'invoice').words) && /reminders keep going/.test(stepOf(a, 'invoice').words), JSON.stringify(stepOf(a, 'invoice')));
+  ok('invoice: Nothing more to bill ticks it; the open invoice keeps its reminders', a.status === 200 && stepOf(a, 'invoice').done && /nothing more to bill/.test(stepOf(a, 'invoice').words) && /Reminders go to them on their own/.test(stepOf(a, 'invoice').words), JSON.stringify(stepOf(a, 'invoice')));
 
   const before = outside.stripe.length;
   const b = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });

@@ -41,6 +41,8 @@ import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { dayWords } from '../lib/day_in.ts';   // builder item 735
+import { remindWords } from '../lib/next_step.ts';
+import { customerInTrash, remindersOn } from '../lib/trash_quiet.ts';   // builder item 750
 
 export const ENDING_STEPS = ['invoice', 'retainer', 'recurring', 'report', 'pack', 'site', 'portal'] as const;
 export type EndingStepKey = typeof ENDING_STEPS[number];
@@ -78,6 +80,9 @@ export interface EndingFacts {
   workspace: { id: string; hosted: boolean } | null;
   /** their workspace on the studio's Sites list, and its last day there (builder item 534); null: not on it */
   on_list: { status: string; leaving_until: string | null } | null;
+  /** the studio's switch for invoice reminders, and whether they are in the Trash, where none goes: null when not read */
+  invoice_reminders?: boolean | null;
+  in_trash?: boolean | null;
   report_on: boolean | null;
   reminders_on: boolean | null;
   pack: { sent_at: string | null; can_email: boolean } | null;
@@ -124,7 +129,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i) && !i.processing_since);
     const way = f.invoices.filter((i) => String(i.status || 'open') === 'open' && i.processing_since).reduce((n, i) => n + (Number(i.amount_cents) || 0), 0);
     const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
-    const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0))}; its reminders keep going until it’s paid.`.replace(/its reminders keep going until it’s paid/, open.length === 1 ? 'its reminders keep going until it’s paid' : 'their reminders keep going until they’re paid') : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
+    const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${[money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0)) + '.', remindWords(f.invoice_reminders, f.in_trash)].filter(Boolean).join(' ')}` : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
     if (since) out.push(view('invoice', true, false, `${invName(since)} went ${dayWords(since.first_sent_at, f.tz)}.${owed}`));
     else if (marks.invoice?.how === 'nothing') out.push(view('invoice', true, false, `You said there’s nothing more to bill.${owed}`));
     else {
@@ -253,16 +258,17 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
   const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
-  const [invoices, recurring, onList, report, portal, pack] = await Promise.all([
+  const [invoices, recurring, onList, report, portal, pack, invoice_reminders, in_trash] = await Promise.all([
     svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice')),
     dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
     ws && am ? svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
     ws ? import('../ops/monthly_report.ts').then((m) => m.readReportSetting(String(ws.id))).then((s) => s.enabled === true).catch(() => null) : Promise.resolve(null),
     ws ? readPortalSettings(studioSiteId).then((p) => !p.reminders_off.includes(String(ws.id).toLowerCase())).catch(() => null) : Promise.resolve(null),
     ws ? readReservedJson(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => null) : Promise.resolve(null),
+    remindersOn(studioSiteId), customerInTrash(clientId),
   ]);
   return {
-    invoices, unread,
+    invoices, unread, invoice_reminders, in_trash,
     bill_deal: String((deals.find((d) => d.converted_client_id) || deals[0])?.id || '') || null,
     retainers: deals.filter((d) => d.retainer && typeof d.retainer === 'object' && d.retainer.status).map((d) => ({
       deal_id: String(d.id), title: String(d.title || ''), status: String(d.retainer.status), amount_cents: Number(d.retainer.amount_cents) || 0,

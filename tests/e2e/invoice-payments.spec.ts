@@ -123,8 +123,27 @@ test.describe('item 77 — record a payment on the record', () => {
     await expect.poll(() => undone.length).toBe(1);
     expect(asked).toContain('goes back to unpaid');
     // sales items 116 + 118: it has a pay link again, and an undone deposit puts the deal back
-    await expect(toastWith(page, 'Payment undone. #0012 is open again. It has a fresh payment link, so its reminders carry on. The deal is back where it was.')).toBeVisible();
+    await expect(toastWith(page, 'Payment undone. #0012 is open again. It has a fresh payment link. The deal is back where it was.')).toBeVisible();
   });
+
+  // builder item 750: what happens to the reminders depends on the studio's switch and on the Trash, so the server says it
+  for (const [where, open] of [
+    ['on the record', async (page: Page) => { await recordBilling(page); return invRow(page, OPEN).getByRole('button', { name: 'Not received' }); }],
+    ['on Invoices', async (page: Page) => { await page.goto('/invoices.html'); await page.locator(`[data-menu="${OPEN}"]`).filter({ visible: true }).click(); return page.getByRole('menuitem', { name: 'Not received' }); }],
+  ] as const) {
+    test(`Not received ${where} says what the server says of the reminders`, async ({ page }) => {
+      const says = { client_says_paid: { method: 'zelle', on: '2026-11-10', at: '2026-11-10T18:00:00Z' } };
+      const item = { ...OPEN_INV, ...says, number_label: '#0013', state: 'upcoming', not_sent: false, has_link: true, pay_url: 'https://pay.example/b', issued_at: '2026-11-04T18:00:00Z', processing: false, deal_id: DEAL, business: 'Juniper Floral Co.', person: 'Ivy Chen', email: 'ivy@juniper.example' };
+      await installApp(page, { api: { ...API(dealRead({ invoices: [{ ...OPEN_INV, ...says }] })), '/sales/invoices': { data: { today: TODAY, partial: false, items: [item] } } } });
+      const words = ['Noted: not received. Their website is in the Trash, so nothing goes to them unless you press Remind now.', 'Noted: not received.'];
+      await page.route(`**/functions/v1/presence/sales/invoices/${OPEN}/not-paid`, (route) => route.fulfill(json({ data: { ok: true, cleared: true, refused: 1, pauses_next: true, words: words[0] } })));
+      await (await open(page)).click();
+      await expect(toastWith(page, words[0])).toBeVisible();
+      await page.route(`**/functions/v1/presence/sales/invoices/${OPEN}/not-paid`, (route) => route.fulfill(json({ data: { ok: true, cleared: true } })));   // an answer with no words promises nothing
+      await (await open(page)).click();
+      await expect(page.locator('.dds-toast .t').filter({ hasText: /^Noted: not received\.$/ })).toBeVisible();
+    });
+  }
 
   test('a part payment is its own paid row, under the invoice it went toward', async ({ page }) => {
     const part = { id: PART, number: null, title: 'Part payment — Balance at launch', description: 'Part payment toward invoice #0013', amount_cents: 50000, purpose: 'service', status: 'paid', paid_at: '2026-11-08T20:00:00Z', created_at: '2026-11-08T20:00:00Z', paid_method: 'zelle', paid_note: '', payment_for: OPEN };

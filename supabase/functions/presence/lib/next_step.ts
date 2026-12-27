@@ -98,6 +98,8 @@ export interface NextFacts {
   awaiting_reply?: boolean;
   /** the studio's "reminders for unpaid invoices" switch; null or absent when not known */
   invoice_reminders?: boolean | null;
+  /** their customer is in the Trash, where no reminder goes (lib/trash_quiet.ts); null when that couldn't be read */
+  in_trash?: boolean | null;
   /** for a customer: their website and project (GET /sales/customers/:id, the project read) */
   customer?: {
     client_id?: unknown;
@@ -216,9 +218,11 @@ const AFTER_SIGN = 'They sign: you get told, and the deposit invoice is waiting 
 const AFTER_PAY = 'They pay: you get told, and the button becomes Start building.';
 const AFTER_BOX = 'Start building asks what to make: their project, their website, a portal invite. You tick which.';
 
-/** The words about reminders, true to the studio's switch. */
-function remindWords(on: boolean | null | undefined): string {
-  if (on === true) return 'Reminders go to them on their own.';
+/** The words about the reminders of an unpaid invoice, one sentence wherever the studio reads of them: true to its switch
+ *  and to the Trash, since nothing scheduled is emailed to a customer in it (builder item 750). Nothing is said when either
+ *  couldn't be read. */
+export function remindWords(on: boolean | null | undefined, inTrash: boolean | null = false): string {
+  if (on === true) return inTrash ? 'Their website is in the Trash, so nothing goes to them unless you press Remind now.' : inTrash === null ? '' : 'Reminders go to them on their own.';
   if (on === false) return 'Reminders are off, so nothing goes to them unless you press Remind now.';
   return '';
 }
@@ -243,7 +247,7 @@ function moneyFirst(f: NextFacts, s: NextStep): NextStep | null {
   if (late) {
     const amt = cents(late.amount_cents);
     return { ...s, state: 'todo', key: `${s.step}:overdue:${str(late.id)}`, title: `${invoiceName(late)} is overdue.`,
-      words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders)].filter(Boolean).join(' '),
+      words: [`${amt ? money(amt) + ' was' : 'It was'} due ${shortDay(dayOf(late.due_date))}.`, remindWords(f.invoice_reminders, f.in_trash)].filter(Boolean).join(' '),
       button: { label: 'Remind them', act: 'remind_invoice', id: str(late.id) || null }, after: ['They pay: you get told.'] };
   }
   const unsent = inv.find((i) => str(i.status || 'open') === 'open' && i.not_sent === true && !i.processing_since);
@@ -294,7 +298,7 @@ function pathStep(f: NextFacts): NextStep | null {
   const saidYes = said.length > 1 ? 'They accepted another proposal. Write the agreement.' : 'They said yes. Write the agreement.';
   const yesCents = yes.reduce((a, p) => a + proposalCents(p), 0);
   const fromYes = yes.length > 1 ? `It’s drafted from the ${yes.length} proposals they accepted.` : 'It’s drafted from the proposal they accepted.';
-  const reminders = remindWords(f.invoice_reminders);
+  const reminders = remindWords(f.invoice_reminders, f.in_trash);
 
   // signed: the deposit, then building
   if (signed) {

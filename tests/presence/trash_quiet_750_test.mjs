@@ -205,6 +205,50 @@ for (const job of JOBS) {
   ok('…and one made into the customer in the Trash stays quiet, whoever its person is with', !out.mails.length, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
 }
 
+// ═══ what the app says of an invoice's reminders is what the reminder job does ═══
+// The deal's card, the leaving list and the answer to Not received each say whether reminders go. Each case is
+// read in all three places, then the job runs, and the words must match what went.
+{
+  const { front, owner, req, site } = await import('./elsewhere_world.mjs');
+  const { handleSalesDeal } = await import(`${P}/routes/sales.ts`);
+  const { handleCustomerEnding } = await import(`${P}/routes/customer_ending.ts`);
+  const { handleInvoiceNotPaid } = await import(`${P}/routes/invoice_changes.ts`);
+  const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so nothing goes to them unless you press Remind now/;
+  const CASES = [
+    { name: 'a customer in use', says: GOES, goes: true },
+    { name: 'a customer in the Trash', trashed: true, says: TRASH },
+    { name: 'a customer in the Trash, on a new job not made into anyone yet', trashed: true, open: true, says: TRASH },
+    { name: 'a customer in use, on a job made into them, whose person is with one in the Trash', person: true, says: GOES, goes: true },
+    { name: 'a customer with two websites, one of them in the Trash', trashed: true, two: true, says: GOES, goes: true },
+    { name: 'reminders switched off', off: true, says: OFF },
+    { name: 'the Trash can’t be read', unread: true, says: null },
+  ];
+  for (const k of CASES) {
+    world(NOW);
+    T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
+    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2 });
+    for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_money_returns', 'presence_estimates', 'presence_proposals', 'presence_contracts', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
+    const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example', trashed: !!k.trashed });
+    if (k.two) { const other = '00000009-9000-4000-8000-000000000000'; T().presence_sites.push({ ...c.site(), id: other }); T().presence_agency_clients.push({ ...T().presence_agency_clients[0], site_id: other, status: 'active', trashed_at: null }); }
+    // a job made into them, looked after each month; or a new one with an invoice and no paperwork yet
+    const d = k.open ? deal(c, { stage: 'qualified', converted_client_id: null }) : deal(c, { retainer: { status: 'active', interval: 'month', amount_cents: 15000 } });
+    T().presence_contacts.find((p) => p.id === d.contact_id).client_id = k.person ? client({ name: 'Trashed Bakery', trashed: true }).cid : c.cid;
+    const inv = invoice(c, d, { due_date: day(-2), client_says_paid: null, said_paid_refused: 0 });
+    if (k.unread) out.refuse.push({ has: 'status=eq.trashed' });
+    const card = await front(() => handleSalesDeal(req('GET', `/sales/deals/${d.id}`), site, owner, d.id, {}));
+    const notPaid = await front(() => handleInvoiceNotPaid(req('POST', `/sales/invoices/${inv.id}/not-paid`), site, owner, inv.id, {}));
+    add('presence_customer_endings', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, last_day: day(10), portal_until: null, steps: {}, started_at: ago(1), started_by: 'owner@studio.test', done_at: null, stopped_at: null });
+    const route = `/sales/customers/${c.cid}/ending`, list = await front(() => handleCustomerEnding(req('GET', route), route, 'GET', site, owner, {}));
+    const said = { card: String(card.body?.data?.next_job?.words || ''), list: String(list.body?.data?.steps?.find((s) => s.key === 'invoice')?.words || ''), not_received: String(notPaid.body?.data?.words || '') };
+    await quiet(() => L.runInvoiceReminders()); await settled(() => !k.goes || out.mails.length > 0);
+    ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}`, out.mails.some((m) => m.to.includes(c.email)) === !!k.goes, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+    for (const [where, words] of Object.entries(said)) {
+      const whole = { card: /\$500 (was due|is waiting to be paid)/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
+      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, OFF].every((w) => w.test(words) === (w === k.says)), JSON.stringify(said));
+    }
+  }
+}
+
 // ═══ what the studio reads for a payment plan's part that waits ═══
 {
   world(NOW);
