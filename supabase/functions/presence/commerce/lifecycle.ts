@@ -242,11 +242,19 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
   // no row answers "ok" too, so a plan paid for or ended by another run since it was read counted as ended here, and its customer was told
   const headers = { Prefer: 'return=representation' };
   const lapse = async (e: EntitlementView, still: string): Promise<'ended' | 'changed' | 'failed'> => {
-    const path = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence&status=eq.active&${still}`;
-    let r = await svc(path, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lapsed', lapsed_at: nowIso }) });
-    if (!r.ok) r = await svc(path, { method: 'PATCH', headers, body: JSON.stringify({ status: 'lapsed' }) });
-    if (r.ok && Array.isArray(r.json) && r.json.length) await (await import('../lib/update_wait.ts')).holdUpdatesOfClient(String(e.client_id)).catch(() => {});   // builder item 925: its updates wait in the drafts
-    return !r.ok || !Array.isArray(r.json) ? 'failed' : r.json.length ? 'ended' : 'changed';
+    const plan = `presence_entitlements?client_id=eq.${encodeURIComponent(e.client_id)}&product=eq.presence`;
+    const found = (r: Awaited<ReturnType<typeof svc>> | null) => (r?.ok && Array.isArray(r.json) ? r.json.length : -1);   // -1: refused, or no answer
+    const save = (body: Record<string, unknown>) => svc(`${plan}&status=eq.active&${still}`, { method: 'PATCH', headers, body: JSON.stringify(body) }).catch(() => null);
+    const first = await save({ status: 'lapsed', lapsed_at: nowIso });
+    let n = found(first);
+    if (n < 0) {
+      const unheard = !first || first.status >= 500;   // saved or not: nobody can say
+      n = found(await save({ status: 'lapsed', ...(unheard ? { lapsed_at: nowIso } : {}) }));
+      // a try may have been saved and only its answer lost. Then there is no row left to end, and the plan carries this run's own date
+      if (n < 1 && unheard && found(await svc(`${plan}&status=eq.lapsed&lapsed_at=eq.${encodeURIComponent(nowIso)}&select=client_id&limit=1`).catch(() => null)) > 0) n = 1;
+    }
+    if (n > 0) await (await import('../lib/update_wait.ts')).holdUpdatesOfClient(String(e.client_id)).catch(() => {});   // builder item 925: its updates wait in the drafts
+    return n < 0 ? 'failed' : n ? 'ended' : 'changed';
   };
   {
     const { stampCursor } = await import('../ops/scheduler.ts');
