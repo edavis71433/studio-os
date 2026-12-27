@@ -11,6 +11,9 @@
 //   6  a statement for a deal with nobody's name on it
 // Each goes out once, name or no name. Stripe, the mail service and the database are fakes; every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
+import { pinClock } from './clock.mjs';
+
+pinClock('2026-11-18T20:00:00Z');   // noon in Burbank, on the fixtures' day
 
 for (const [k, v] of Object.entries({ STRIPE_SECRET: 'sk_test_fake_446', RESEND_KEY: 'test-resend-key', SITE_URL: 'https://app.example', SUPABASE_URL: 'https://db.test', APPROVAL_SECRET: 'approval-secret-446' })) Deno.env.set(k, v);
 const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], presence_money_returns: [['stripe_id']], presence_support_requests: [['site_id', 'external_id']] } });
@@ -56,7 +59,7 @@ const id = (d, n = 1) => `${d.repeat(8)}-${d.repeat(4)}-4${d.repeat(3)}-8${d.rep
 const SITE = id('1'), OWNER = id('2'), DEAL = id('3'), CONTACT = id('4'), CLIENT = id('5'), CLIENT_SITE = id('6');
 const site = { id: SITE, client_id: OWNER, status: 'live', edition: 'presence' }, cors = {};
 const owner = { kind: 'client', userId: id('7'), email: 'owner@studio.example', tenantId: null, role: 'owner', jwt: 'jwt', requestId: 't' };
-const NOW = Date.parse('2026-11-18T20:00:00Z');   // noon in Burbank
+const NOW = Date.now();
 const retainer = (over = {}) => ({ status: 'active', amount_cents: 40000, interval: 'month', stripe_subscription_id: 'sub_446', stripe_customer_id: 'cus_446', stripe_payment_link_id: null, checkout_url: null, current_period_end: '2026-12-18T00:00:00Z', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z', canceled_at: null, ...over });
 const deal = (over = {}) => ({ id: DEAL, site_id: SITE, title: PRIVATE, stage: 'won', contact_id: CONTACT, expected_value_cents: 300000, converted_client_id: CLIENT, converted_site_id: CLIENT_SITE, retainer: null, deleted_at: null, created_at: '2026-10-01T00:00:00Z', ...over });
 const accepted = { id: id('8'), site_id: SITE, deal_id: DEAL, title: 'Proposal', status: 'accepted', page: { cover: { title: WORK } }, line_items: [], created_at: '2026-10-02T00:00:00Z', deleted_at: null };
