@@ -71,6 +71,9 @@ const beside = (b) => (b.words && !b.words.hidden ? b.words.textContent : ''), m
   ok('B: …and over a day it had: that day is back, and it remembers', same(typing('2027-01-15', '0002-01-15', '0202-01-15'), { value: '2027-01-15', half: '2027-01-15' }), JSON.stringify(typing('2027-01-15', '0002-01-15', '0202-01-15')));
   ok('B: two digits are this century: nothing to remember', same(typing('', '0002-01-15', '0027-01-15'), { value: '2027-01-15' }), JSON.stringify(typing('', '0002-01-15', '0027-01-15')));
   ok('B: a whole year: nothing to remember', same(typing('', '0002-01-15', '0020-01-15', '0202-01-15', '2027-01-15'), { value: '2027-01-15' }));
+  const asked = [], inForm = { type: 'date', value: '', form: {}, dispatchEvent() {}, setCustomValidity: (words) => asked.push([inForm.value, words]) };
+  tell('keydown', { target: inForm, key: '2' }); inForm.value = '0202-01-15'; tell('change', { target: inForm }); tell('focusout', { target: inForm });
+  ok('B: Safari is asked to look at a box in a form again once it is emptied, or Save does nothing without a word', same(asked, [['', '']]), JSON.stringify(asked));
 }
 
 // ═══ C. every date box ═══

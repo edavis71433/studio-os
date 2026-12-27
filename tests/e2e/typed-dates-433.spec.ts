@@ -395,6 +395,18 @@ test.describe('a day left over from the time before holds nothing back', () => {
     await press(page, go);
     await expect.poll(() => sent.map((s) => [s.how, s.body.name, s.body.target_date])).toEqual([['POST /projects', 'Sunrise Yoga website', undefined]]);
   });
+  // …and the date rule (shell-kit.js) empties a box that way itself, when its year has three digits
+  for (const name of ['Pipeline: a new deal’s Expected close', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Invoices: a sent invoice’s Due']) test(`${name}: a year of three digits is said, and the second press goes on without a date`, async ({ page }) => {
+    await pinClock(page);
+    const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
+    await box.fill('0202-01-15');
+    await press(page, go);
+    await saidBeside(box);
+    await expect(box).toHaveValue('');
+    expect(sent).toEqual([]);
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.how)).toEqual([c.how]);
+  });
 });
 
 // On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as

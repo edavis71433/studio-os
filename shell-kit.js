@@ -676,6 +676,7 @@
       if (!over) return;
       var two = /^00[1-9]\d-/.test(day);
       t.value = two ? '20' + day.slice(2) : (t.ddsHalf = lastDay);   // sales item 433: a form asks for the whole year before it saves
+      if (t.form) t.setCustomValidity('');   // Safari goes on taking a box emptied by a script for a wrong one, and holds its form back without a word: this has it look again
       typedNews = typedNews || two;
       t.dispatchEvent(Object.assign(new Event('input', { bubbles: true }), { yearDone: true }));   // the special dates form listens to this one
     }
