@@ -68,13 +68,15 @@ for (const slug of TEMPLATES) {
   ok(`[${slug}] 288: the stylesheet carries the shell's rules once`, css.split(shellCss(fold)).length === 2);
   // (the rule lives in every page's first-paint rules, checked above; builder item 469 dropped the stylesheet's second copy)
   ok(`[${slug}] 288: the sheet keeps its place in the header row on a wide screen`, SHELL_CRITICAL.startsWith('.menu-btn{display:none}.site-menu{display:contents}'));
+  // builder item 968 paid for its own rules the same way: the Menu button's look was in both, on every site
+  ok(`[${slug}] 288: and what the first-paint rules say of the Menu button, the stylesheet doesn't say again`, !css.includes('.menu-btn{display:inline-flex') && css.includes('.menu-btn{font-size:.95rem;cursor:pointer;flex:none}') && pages.every(([, h]) => h.indexOf('.menu-btn{display:inline-flex') < h.indexOf('<link rel="stylesheet"')));
   // 293
   const home = String(files['index.html']);
   ok(`[${slug}] 293: the welcome photo takes a shape, 16:9 wide and 4:3 on a phone, around its focal point`, SHELL_CSS.includes('.hero-img img{aspect-ratio:16/9;object-fit:cover}') && SHELL_CSS.includes('@media (max-width:640px){.hero-img img{aspect-ratio:4/3}}') && (!/<div class="hero-img">/.test(home) || /<div class="hero-img">(?:<picture>[\s\S]*?)?<img [^>]*fetchpriority="high"[^>]*style="object-position:\d+% \d+%"/.test(home) || !fixture(slug).content.settings?.cover?.focal));
   // 294
   ok(`[${slug}] 294: the page leaves room for the stuck header when it jumps; the script measures it`, css.includes('html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}') && MENU_JS.includes('"--hdr-h"') && MENU_JS.includes('p==="sticky"||p==="fixed"'));
   // 295
-  ok(`[${slug}] 295: the search box shows the keyboard's place and its words are 16px`, css.includes('.sitesearch:focus-within{outline:2px solid') && css.includes('.sitesearch input{font-size:max(16px,.92rem)}'));
+  ok(`[${slug}] 295: the search box shows the keyboard's place and its words are 16px`, css.includes('.sitesearch:focus-within{outline:2px solid') && /\.sitesearch input\{[^}]*font-size:max\(16px,\.92rem\)/.test(css));
   // 297: the full sample has questions and posts, so both pages are there
   ok(`[${slug}] 297: with questions and updates, FAQ and Updates are in the menu, the sitemap and the site`, 'faq/index.html' in files && 'updates/index.html' in files && home.includes('href="/faq/"') && home.includes('href="/updates/"') && String(files['sitemap.xml']).includes('/faq/</loc>') && String(files['sitemap.xml']).includes('/updates/</loc>'));
   // 300

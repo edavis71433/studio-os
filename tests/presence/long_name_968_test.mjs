@@ -5,6 +5,8 @@ const P = '../../supabase/functions/presence';
 Deno.env.set('PRESENCE_PUBLIC_URL', 'https://example-site.example');
 const { renderSnapshot } = await import(`${P}/lib/render.ts`);
 const { fullFixture, TEMPLATES } = await import('./full_fixture.mjs');
+const { FORM_CSS } = await import(`${P}/lib/forms.ts`);
+const { POPUP_STYLE } = await import(`${P}/lib/site_send.ts`);
 let pass = 0, fail = 0;
 const ok = (n, c, note = '') => { if (c) pass++; else { fail++; console.log('FAIL ', n, note); } };
 const SITE = { baseUrl: 'https://example-site.example', siteId: '11111111-1111-4111-8111-111111111111' };
@@ -19,6 +21,20 @@ const headline = (html) => (/<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html) || [''])[0];
 /** the shared style file: its name carries a fingerprint, so it is found, never guessed */
 const styles = (files) => { const k = Object.keys(files).find((x) => /^\/?assets\/site-[^/]*\.css$/.test(x)); if (!k) throw new Error('no shared style file'); return String(files[k]); };
 const words = (html) => html.replace(/<[^>]+>/g, '');
+/** a style sheet's rules: the widths each one holds at, its selectors, and what it says */
+const rulesOf = (css, at = '') => {
+  const out = [];
+  for (let i = 0, a; (a = css.indexOf('{', i)) >= 0;) {
+    let b = a + 1;
+    for (let deep = 1; deep && b < css.length; b++) deep += css[b] === '{' ? 1 : css[b] === '}' ? -1 : 0;
+    const head = css.slice(i, a).trim(), body = css.slice(a + 1, b - 1);
+    if (head.startsWith('@')) out.push(...rulesOf(body, at + head)); else out.push({ at, names: head.split(/,(?![^()]*\))/).map((x) => x.trim()), body });
+    i = b;
+  }
+  return out;
+};
+/** the selectors whose words may break anywhere, at any width */
+const breaksAnywhere = (css) => rulesOf(css.replace(/<\/?style>/g, '')).filter((r) => !r.at && /(?:^|;)overflow-wrap:anywhere(?:;|$)/.test(r.body)).flatMap((r) => r.names);
 
 for (const t of TEMPLATES) {
   const usual = await draw(t, { business_name: 'Harbor & Pine Studio' }), long = await draw(t, { business_name: LONG, tagline: 'Drains and water heaters, done right.' });
@@ -29,16 +45,20 @@ for (const t of TEMPLATES) {
   ok(`${t}: the About page’s heading holds the name, so it shrinks too`, words(about) === `About ${LONG}` && /container-type:inline-size/.test(about), about.slice(0, 200));
   ok(`${t}: …and stays as it was for a name with no long word`, headline(String(usual['about/index.html'] ?? '')) === '<h1>About Harbor &amp; Pine Studio</h1>', headline(String(usual['about/index.html'] ?? '')).slice(0, 200));
   const css = styles(long);
-  ok(`${t}: any other word in the opening may break before it leaves the page`, /(?:^|[},\n])\.hero(?:,[^{}]*)?\{overflow-wrap:anywhere\}/.test(css), (/[^}]*\{overflow-wrap:anywhere\}/.exec(css) || [''])[0].slice(0, 160));
-  ok(`${t}: …and so may one anywhere on a page, a post, Privacy and Accessibility too, where a table keeps its columns`, /(?:^|[},\n])body\{overflow-wrap:break-word\}/.test(css));
+  const rows = breaksAnywhere(css), all = rulesOf(css);
+  ok(`${t}: any other word in the opening may break before it leaves the page`, rows.includes('.hero'), rows.join(' '));
+  ok(`${t}: …and so may one anywhere on a page, a post, Privacy and Accessibility too, where a table keeps its columns`, all.some((r) => !r.at && r.names.includes('body') && r.body === 'overflow-wrap:break-word'));
   // words in a row (a post in the list, the bar at the top, a sentence to agree to) hold the row as wide as their longest word unless they may break anywhere
-  const rows = (/(?:^|[},\n])(\.hero,[^{}]*)\{overflow-wrap:anywhere\}/.exec(css) || [])[1]?.split(',') || [];
-  ok(`${t}: …and one in a row lets the row go narrower`, ['.hero', '.annbar', '.post-cats', '.post-text', '.post-author', '.post-more', '.search-hit', '.ff-opt', '.ff-consent', '.ps-pop-btns', '.item'].every((k) => rows.includes(k)), rows.join(' '));
+  ok(`${t}: …and one in a row lets the row go narrower`, ['.hero', '.annbar', '.post-cats', '.post-text', '.post-author', '.post-more', '.search-hit', '.item'].every((k) => rows.includes(k)), rows.join(' '));
   ok(`${t}: …but not the rows that hold a button beside something, where its word would break in two`, !rows.some((k) => /^\.(?:presence-form|nl-form|ff-nav|ps-pop|btn|nav|primary)$/.test(k)), rows.join(' '));
-  const atMenu = css.indexOf('.site-menu{display:none;'), menu = css.slice(atMenu, css.indexOf('}', atMenu));
-  ok(`${t}: …and a long menu label only in the phone’s menu, never squeezing the row on a computer`, atMenu > 0 && /overflow-wrap:anywhere/.test(menu) && css.split('.site-menu').filter((x) => /^[^{}]*\{[^{}]*overflow-wrap/.test(x)).length === 1, menu.slice(0, 200));
+  const menu = all.filter((r) => /overflow-wrap/.test(r.body) && r.names.some((k) => /site-menu|primary/.test(k)));
+  ok(`${t}: …and a long menu label only in the phone’s menu, never squeezing the row on a computer`, menu.length === 1 && menu[0].names.includes('.site-menu') && /overflow-wrap:anywhere/.test(menu[0].body) && Number(/^@media \(max-width:(\d+)px\)$/.exec(menu[0].at)?.[1]) >= 720, JSON.stringify(menu));
   ok(`${t}: no list keeps a column wider than a small phone`, !/minmax\((?:29[0-9]|[3-9][0-9]{2})px/.test(css), (css.match(/[^{}]*\{[^{}]*minmax\((?:29[0-9]|[3-9][0-9]{2})px[^{}]*\}/g) || []).join(' ').slice(0, 200));
 }
+// a sentence to tick and a pop-up's buttons stand in rows too: their rules ride with the form and with the pop-up, so a site with neither carries nothing for them
+ok('a sentence to tick may break in its row', breaksAnywhere(FORM_CSS).join(' ') === '.presence-form :is(.ff-opt,.ff-consent label)', breaksAnywhere(FORM_CSS).join(' '));
+ok('…and so may the words on a pop-up’s buttons', breaksAnywhere(POPUP_STYLE).join(' ') === '.ps-pop-btns', breaksAnywhere(POPUP_STYLE).join(' '));
+ok('…and a site with no form and no pop-up says nothing of them', !/\.ff-opt|\.ff-consent|ps-pop/.test(styles(await draw('harbor'))));
 // a long email runs off a small phone too, and so does the name in the footer: they may wrap after an @ or a dot, and the words stay the same
 {
   const EMAIL = 'service@burbankpipefittings.example', files = await draw('harbor', { business_name: LONG, email: EMAIL }), short = await draw('harbor', { business_name: 'Harbor & Pine Studio', email: 'hello@pine.example' });
@@ -81,9 +101,13 @@ for (const [email, says] of [['appointments@burbankpipefittings.example', 'appoi
 }
 // beside Call and Menu a small phone leaves the name little room: the buttons are a little narrower there, on any phone for a name marked to wrap
 for (const t of TEMPLATES) {
-  const [usual, long] = [styles(await draw(t)), styles(await draw(t, { business_name: LONG }))], any = /@media \(max-width:430px\)\{header\.site \.nav\{gap:8px\}header\.site \.nav :is\(\.call-btn,\.menu-btn\)\{/;
-  ok(`${t}: the header gives the name more room on a phone 345 wide or less`, [usual, long].every((c) => /@media \(max-width:345px\)\{header\.site \.nav\{gap:8px\}/.test(c) && /header\.site \.nav \.brand\{font-size:\.95rem\}/.test(c)));
-  ok(`${t}: …and on any phone for a name that is a web address, a rule no other site carries`, any.test(long) && !any.test(usual));
+  const [usual, long] = [rulesOf(styles(await draw(t))), rulesOf(styles(await draw(t, { business_name: LONG })))];
+  const tight = (rules, w) => { const at = rules.filter((r) => r.at === `@media (max-width:${w}px)`), says = (name, what) => at.some((r) => r.names.includes(name) && r.body.split(';').includes(what)); return says('header.site .nav', 'gap:8px') && says('header.site .call-btn', 'padding:0 10px') && says('.menu-btn', 'padding:0 10px'); };
+  ok(`${t}: the header gives the name more room on a phone 345 wide or less`, [usual, long].every((r) => tight(r, 345) && r.some((x) => x.at === '@media (max-width:345px)' && x.names.includes('header.site .brand') && x.body === 'font-size:.95rem')));
+  ok(`${t}: …and on any phone for a name that is a web address, a rule no other site carries`, tight(long, 430) && !tight(usual, 430));
+  // these stand after the rules they answer to, with the same weight: the order is what makes them win
+  const last = (name, what) => long.reduce((n, r, i) => (r.names.includes(name) && new RegExp(`(?:^|;)${what}:`).test(r.body) ? i : n), -1), of = (name, what) => long[last(name, what)]?.at;
+  ok(`${t}: …and nothing later in the style sheet takes that room back`, ['header.site .nav', 'header.site .call-btn', '.menu-btn'].every((k, i) => of(k, ['gap', 'padding', 'padding'][i]) === '@media (max-width:430px)') && of('header.site .brand', 'font-size') === '@media (max-width:345px)');
 }
 console.log(`\n════ A LONG NAME ON A PHONE (builder item 968): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);

@@ -3,7 +3,7 @@ import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { API } from './helpers/editor';
 import { allIndustryKeys } from '../../supabase/functions/presence/lib/industry_vocab';
-import { bookingScript, popupTags, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
+import { bookingScript, popupTags, POPUP_STYLE, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 import { validateBlocks, resolveBlockMedia, renderSiteBlocks, cellWords, BLOCK_CSS, DESIGN_CSS } from '../../supabase/functions/presence/lib/site_blocks';
 import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
 import { LONG_NAME_CSS } from '../../supabase/functions/presence/lib/site_shell';
@@ -407,7 +407,7 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
     const put = (html: string, at: RegExp, words: string) => { expect(html, `${at} is on the page`).toMatch(at); return html.replace(at, words); };
     const form = renderSiteBlocks(validateBlocks([{ type: 'form', id: 'ask', title: 'Ask us', kind: 'contact', submit_label: 'Send', fields: [{ key: 'name', label: 'Your name', type: 'text' },
       { key: 'which', label: 'Which page?', type: 'radio', choices: [WORD, 'Another'] }, { key: 'ok', label: `I agree to the terms at ${LINK}`, type: 'consent', required: true }] }] as never), { esc, attr, safeHref } as never).map((b) => b.html).join('');
-    const popup = popupTags({ on: true, heading: `${WORD}.example`, text: `See ${LINK}`, action: 'buttons', buttons: [{ label: WORD, url: '/updates/' }], after: 'scroll', seconds: 60, scroll: 90, pages: 'all', picked: [], again: 'week', phones: true, from: '', until: '' });
+    const popup = POPUP_STYLE + popupTags({ on: true, heading: `${WORD}.example`, text: `See ${LINK}`, action: 'buttons', buttons: [{ label: WORD, url: '/updates/' }], after: 'scroll', seconds: 60, scroll: 90, pages: 'all', picked: [], again: 'week', phones: true, from: '', until: '' });
     const pages: Record<string, string> = {
       '/': put(put(file('index.html').replace(/<div class="annbar"[\s\S]*?<\/div>/, ''), /<header class="site">/, `<div class="annbar" role="status"><a href="/updates/">New: ${LINK}</a></div><header class="site">`), /<\/body>/, `${popup}</body>`).replace(/(<nav class="primary"[\s\S]*?<li>\s*<a href="[^"]*">)[^<]*/, `$1${WORD}`)
         .replace(/(<p class="tagline"[^>]*>)[^<]*/, `$1See ${LINK}`).replace(/(<div class="ds">)[^<]*/, `$1See ${LINK}`),

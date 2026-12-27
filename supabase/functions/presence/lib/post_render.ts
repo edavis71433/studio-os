@@ -124,8 +124,8 @@ export const POST_CSS = `
 .post-cover img{display:block;width:100%;height:auto}
 .post-kicker{color:var(--accent-dark,var(--accent));font-size:.75rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin:0 0 6px}
 .post-cats{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 8px}
-.post-cats a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none}
-.post-cats a:hover{border-color:var(--ink)}
+.post-cats a,.post-pager a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none}
+.post-cats a:hover,.post-pager a:hover{border-color:var(--ink)}
 .post-cats a[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--card,#fff)}
 .post-fig{margin:24px 0}
 .post-fig img{display:block;width:100%;height:auto;border-radius:var(--radius,12px)}
@@ -137,8 +137,6 @@ export const POST_CSS = `
 .post-author-bio{color:var(--soft);margin:2px 0 0}
 .post-more{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:28px}
 .post-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:28px}
-.post-pager a{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none}
-.post-pager a:hover{border-color:var(--ink)}
 .post-pager-at{color:var(--soft);font-size:.92rem}
 .post-feed{margin-top:22px;font-size:.92rem}
 .post-feed a{display:inline-flex;align-items:center;min-height:44px;color:var(--soft)}

@@ -73,7 +73,8 @@ export function menuCallHtml(tel: string, shown: string): string {
 
 /** The first-paint rules for the phone menu, in every page's head beside the template's own, so a
  *  phone never paints the whole menu before the stylesheet arrives. The Call button's rules live
- *  only here (item 469), above the template's own button rules: every page carries them. */
+ *  only here (item 469), above the template's own button rules: every page carries them. So do the
+ *  Menu button's (item 968): the stylesheet, which comes after, adds only what is not here. */
 export function shellCritical(fold = MENU_BREAK): string {
   return `.menu-btn{display:none}.site-menu{display:contents}header.site .call-btn,.menu-call{display:none}@media (max-width:${fold}px){.site-menu{display:none}.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600}header.site .call-btn{display:inline-flex;align-items:center;min-height:44px;margin-left:auto;padding:0 16px}}`;
 }
@@ -86,7 +87,7 @@ export function shellNoscript(fold = MENU_BREAK): string {
 export const SHELL_NOSCRIPT = shellNoscript();
 
 // Item 968: the phone header's two buttons a little narrower and nearer, so the name beside them has about 25px more.
-const TIGHT_HEADER = 'header.site .nav{gap:8px}header.site .nav :is(.call-btn,.menu-btn){padding:0 10px;gap:6px}';
+const TIGHT_HEADER = 'header.site .nav{gap:8px}header.site .call-btn,.menu-btn{padding:0 10px;gap:6px}';
 
 // (the rules below are explained at the top of this file; no comments ride to the site)
 // Item 470: .dds-row is the script's measuring pose, the header's row unwrapped for a moment so its
@@ -107,30 +108,26 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .hero-photo.veil-dark .btn.ghost{color:#fff;border-color:rgba(255,255,255,.75);background:transparent}
 .hero-photo.veil-dark .hp-title,.hero-photo.veil-dark .hp-contact a{color:#fff}
 @media (max-width:640px){.hero-photo{min-height:min(60vh,520px)}}
-.brandlogo{width:auto}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
 .sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
-body{overflow-wrap:break-word}.hero,.annbar,.post-cats,.post-text,.post-author,.post-more,.search-hit,.ff-opt,.ff-consent,.ps-pop-btns,.item{overflow-wrap:anywhere}
+body{overflow-wrap:break-word}.hero,.annbar,.post-cats,.post-text,.post-author,.post-more,.search-hit,.item{overflow-wrap:anywhere}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
-.sitesearch input{font-size:max(16px,.92rem)}
 :where(.wrap){border:0 solid transparent;border-width:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)}:where(.wrap .wrap){border-width:0}
 @media (max-width:${fold}px){
 html{--hdr-h:64px}
 header.site .nav{position:relative;flex-direction:row;flex-wrap:nowrap;align-items:center;justify-content:space-between;gap:12px;padding-top:8px;padding-bottom:8px}
 header.site .brand{font-size:1.05rem;line-height:1.2;min-height:44px;display:inline-flex;align-items:center;min-width:0}
-header.site .brand-name{overflow-wrap:anywhere}
+.site-menu,header.site .brand-name{overflow-wrap:anywhere}
 header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
-.menu-btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;min-width:44px;padding:0 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:transparent;color:inherit;font:inherit;font-weight:600;font-size:.95rem;cursor:pointer;flex:none}
-.menu-btn svg{display:block}
+.menu-btn{font-size:.95rem;cursor:pointer;flex:none}
 .menu-btn .mb-close{display:none}
 .menu-btn[aria-expanded="true"] .mb-open{display:none}
 .menu-btn[aria-expanded="true"] .mb-close{display:block}
-.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;overflow-wrap:anywhere;z-index:30;text-align:left}
+.site-menu{display:none;position:absolute;left:0;right:0;top:100%;background:var(--card,var(--paper,#fff));border-bottom:1px solid var(--line,#ddd);box-shadow:0 0 0 100vmax rgba(0,0,0,.4);clip-path:inset(0 -100vmax -100vmax);padding:8px 16px 18px;max-height:calc(100vh - 72px);overflow:auto;z-index:30;text-align:left}
 .site-menu.open{display:block}
 .site-menu nav.primary ul{display:flex;flex-direction:column;gap:0;padding:0;justify-content:flex-start}
-.site-menu nav.primary li{margin:0}
 .site-menu nav.primary a{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:10px 8px;font-size:1.02rem;border-radius:10px;border-bottom:0}
 .site-menu [aria-current]{font-weight:700;text-decoration:underline 2px var(--accent);text-underline-offset:6px}
 .site-menu .menu-call{display:block}.site-menu .menu-call a{font-weight:700;color:var(--accent-dark,var(--accent))}
@@ -139,7 +136,7 @@ header.site .brand[style] .brandlogo{height:min(var(--logo-h),44px)}
 .site-menu nav.primary li.has-sub.open>a .sub-caret{transform:rotate(180deg)}
 .site-menu .sitesearch{max-width:none;margin:10px 0 0;min-height:44px}
 }
-@media (max-width:345px){${TIGHT_HEADER}header.site .nav .brand{font-size:.95rem}}
+@media (max-width:345px){${TIGHT_HEADER}header.site .brand{font-size:.95rem}}
 @media (max-width:${MENU_BREAK}px){
 a[href^="tel:"],a[href^="mailto:"],.strip a,.credit a,.post-more a,footer.site .cols a,.map-dir a,.annbar a{display:inline-flex;align-items:center;min-height:44px}
 .nl-form .nl-consent label{min-height:44px;align-items:center}

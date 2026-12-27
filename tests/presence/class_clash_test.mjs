@@ -33,7 +33,7 @@ const OWNERS = {
   block: ['template', 'a band of the page'],
   alt: ['template', 'the band in the second colour'],
   btn: ['template', 'the button'],
-  card: ['template', 'a card'],
+  card: ['template', 'a card; a package and a person in Meet the team are drawn in one, their names, prices and words with the look of the services (builder item 965)'],
   cards: ['template', 'a row of cards'],
   cols: ['template', 'columns: the footer, the contact page, the Columns section'],
   'svc-grid': ['template', 'the grid of offerings; the Features section borrows it'],
@@ -55,8 +55,6 @@ const OWNERS = {
   'block--bg-accent': ['sections', 'a section’s brand-colour band; the templates with light Features cards turn them see-through on it'],
   'block--bg-dark': ['sections', 'a section’s dark band; the templates with light Features cards turn them see-through on it'],
   'block--bg-photo': ['sections', 'a section over a photo; Editorial’s bare cards take side room on it, as on the two bands (builder item 965)'],
-  'price-tier': ['sections', 'a package in the Pricing section; each template gives its name and price the look of its services (builder item 965)'],
-  'team-card': ['sections', 'a person in Meet the team; each template gives their name, role and words the look of its services (builder item 965)'],
   // items 305 and 306: the shell's rules (lib/site_shell.ts, in every template's stylesheet) size these for a thumb and set the no-script line
   'presence-form': ['both', 'a form: a Form section’s, and since builder item 828 the contact page’s own, so the section styles’ field rules draw both forms’ boxes alike'],
   'ff-noscript': ['both', 'the no-script line in every form (item 305): the sections draw it, the shell styles the contact form’s'],

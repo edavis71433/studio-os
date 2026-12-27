@@ -48,7 +48,7 @@ const LOOK_LAYER = `${R}{--accent-ink:var(--accent-dark);--steel:var(--accent);-
 const TEMPLATE_LAYER: Record<string, string> = {
   aurora: `${R} header.site{background:color-mix(in srgb,var(--paper) 82%,transparent)}`,
   meadow: `${R} body{background-image:none}${R} header.site{background:color-mix(in srgb,var(--paper) 85%,transparent)}`,
-  harbor: `${R} :where(h1,h2,h3),${R} .brand,${R} :where(.svc,.price-tier,.team-card) .nm,${R} dl.faq dt,${R} :where(.hp-stats) .num,${R} .checklist li::before{color:var(--accent-dark)}`
+  harbor: `${R} :where(h1,h2,h3),${R} .brand,${R} :where(.svc,.card) .nm,${R} dl.faq dt,${R} :where(.hp-stats) .num,${R} .checklist li::before{color:var(--accent-dark)}`
     + `${R} footer.site,${R} .strip{background:var(--ink)}`,
 };
 

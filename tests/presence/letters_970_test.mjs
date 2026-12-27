@@ -110,7 +110,7 @@ for (const slug of ['caf-menu', 'page', 'a-long-name-cut-in-the-middle-of-the-wo
 { const S = OLD(), e = editor(S), r = await e.rename('caf-menu', 'Café menu', 'Café Menú');
   ok('a new address is folded, the old one is forwarded and the menu follows', r === 'cafe-menu' && S.settings.pages[0].prev_slug === 'caf-menu' && S.settings.nav[0].href === '/cafe-menu/', JSON.stringify([r, S.settings.pages[0], S.settings.nav])); }
 { const S = OLD(), e = editor(S), r = await e.rename('caf-menu', 'Café menu', 'Մենյու');
-  ok('an address with nothing it can use is refused in a sentence, and nothing changes', r === null && e.saved.length === 0 && /^no: .*a to z/.test(e.said[0] || ''), JSON.stringify([r, e.said])); }
+  ok('an address with nothing it can use is refused in a sentence, nothing changes, and the box goes back to the page’s own', r === 'caf-menu' && e.saved.length === 0 && S.settings.pages[0].slug === 'caf-menu' && /^no: .*a to z/.test(e.said[0] || ''), JSON.stringify([r, e.said])); }
 { const S = OLD(), e = editor(S), r = await e.rename('caf-menu', 'Café menu', 'Pagé'); ok('an address another page has is refused, as before', r === null && e.saved.length === 0 && /already used/.test(e.said[0] || ''), JSON.stringify([r, e.said])); }
 { const S = OLD(), e = editor(S), r = await e.rename('caf-menu', 'Café menu', ''); ok('an emptied box leaves the address as it is', r === 'caf-menu' && S.settings.pages[0].slug === 'caf-menu' && !S.settings.pages[0].prev_slug, JSON.stringify(r)); }
 
