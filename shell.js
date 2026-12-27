@@ -445,7 +445,7 @@
     // ── the import sheet Contacts, Customers and Pipeline share: a file of its own (builder item 1048), fetched the first
     // time somebody opens it, so no visit carries it. o is what the page brings; import-sheet.js says what is in it.
     // Its ?v= is its own (scripts/ask-help/stamp.ts) ──
-    var SHEET_AT = '/import-sheet.js?v=07b713ef', sheetLoad = null;
+    var SHEET_AT = '/import-sheet.js?v=5e02adfb', sheetLoad = null;
     function loadSheet() {
       if (!sheetLoad) {
         sheetLoad = new Promise(function (ok, no) {

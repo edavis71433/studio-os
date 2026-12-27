@@ -137,7 +137,9 @@
       var first = function (i) { for (var r = 1; r < rows.length && r < 50; r++) { var v = String(rows[r][i] || '').trim(); if (v) return v; } return ''; };
       var opts = o.targets.concat([['', 'Don’t bring in']]);
       var trs = rows[0].map(function (h, i) {
-        var g = guess[i] || '';
+        // a column this sheet doesn't offer isn't one: your own fields, when they answered after it opened without them. The
+        // box showed its first choice then, “Full name”, and a birthday went into the names
+        var g = opts.some(function (t) { return t[0] === guess[i]; }) ? guess[i] : '';
         var sel = '<select data-col="' + i + '" aria-label="Where ' + esc(h || ('column ' + (i + 1))) + ' goes">' + opts.map(function (t) { return '<option value="' + esc(t[0]) + '"' + (t[0] === g ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select>';
         return '<tr' + (g ? '' : ' class="off"') + '><th scope="row">' + esc(h || ('Column ' + (i + 1))) + '</th><td>' + esc(first(i)) + '</td><td>' + sel + '</td></tr>';
       }).join('');

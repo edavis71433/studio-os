@@ -210,6 +210,33 @@ test.describe('item 1048: Contacts reads your own fields first', () => {
     await works(page, p);
   });
 
+  test('when they answer after all, the open sheet still hasn’t their column: it isn’t brought in, and never goes into the names', async ({ page }) => {
+    // the heading was matched to a column the sheet doesn't offer, so its box showed the first one, “Full name”, and a
+    // birthday was sent as the name of somebody already there
+    await page.clock.install();
+    await visit(page, p);
+    const late = gate(), sent: { rows: unknown[] }[] = [];
+    await page.route(FIELDS, async (r) => { await late.wait; await r.fulfill(answer([{ id: 'f1', key: 'birthday', label: 'Birthday' }])); });
+    await page.route('**/functions/v1/presence/sales/contacts/imports', (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      sent.push(r.request().postDataJSON());
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'i1', counts: { added: 1, updated: 0, existed: 0, failed: 0 } } }) });
+    });
+    await press(page, p.button);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    await page.clock.fastForward(10_500);
+    await expect(zone(page)).toContainText(LEFT_OUT);
+    late.open();
+    await expect.poll(() => page.evaluate('(FIELD_DEFS || []).length')).toBe(1);
+    await box(page).setInputFiles({ name: 'list.csv', mimeType: 'text/csv', buffer: Buffer.from('Birthday,Name,Email\n1990-01-02,Ana Ruiz,ana@harbor.example\n') });
+    const goes = zone(page).locator('.dds-csvmap select');
+    await expect(goes).toHaveCount(3);
+    expect(await goes.evaluateAll((all) => all.map((x) => (x as HTMLSelectElement).selectedOptions[0].textContent))).toEqual(['Don’t bring in', 'Full name', 'Email']);
+    await zone(page).getByRole('button', { name: 'Import 1', exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].rows).toEqual([{ name: 'Ana Ruiz', email: 'ana@harbor.example' }]);
+  });
+
   test('when they can’t be read the sheet says so, and the next press has them', async ({ page }) => {
     await visit(page, p);
     let away = true;
