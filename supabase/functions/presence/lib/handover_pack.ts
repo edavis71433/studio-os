@@ -90,12 +90,13 @@ export function invoicesCsv(rows: any[], numberLabel: (n: unknown) => string, tz
 interface OwnHost { own_host?: string | null }
 const ours = (p: OwnHost): boolean => p.own_host === undefined || p.own_host === null;
 export interface DomainFacts extends OwnHost {
-  domain: string | null; registrar: string; expires_at: string | null; dns_host: string; whose: string; auto_renew: boolean | null; note: string;
+  domain: string | null; registrar: string; expires_at: string | null; dns_host: string; whose: string; auto_renew: boolean | null;
   records: Array<{ name: string; type: string; value: string }>;
 }
 const NO_DOMAIN = 'There is no domain of your own on file here';
-/** their-domain.txt: where the domain lives and what to keep when moving. */
-export function domainText(d: DomainFacts, studio: string): string {
+/** their-domain.txt: where the domain lives and what to keep when moving. Never the studio's own note on it, which is for
+ *  the next person on its team. */
+export function domainText(d: DomainFacts): string {
   if (!d.domain) return ['Your domain', '', `${ours(d) ? 'This website has no domain of its own yet' : NO_DOMAIN}, so there is nothing to move.`, ''].join('\r\n');
   const web = d.records.filter((r) => r.type === 'A' || r.type === 'AAAA' || r.type === 'CNAME');
   const mail = d.records.filter((r) => r.type === 'MX' || (r.type === 'TXT' && /^v=spf1|^v=DMARC1/i.test(r.value)) || r.name.startsWith('_dmarc.'));
@@ -106,7 +107,6 @@ export function domainText(d: DomainFacts, studio: string): string {
     `Registered at: ${d.registrar || 'not known from here'}${d.whose ? ` (in ${d.whose} account)` : ''}`,
     d.expires_at ? `Renews by: ${String(d.expires_at).slice(0, 10)}${d.auto_renew === true ? ', and it renews by itself' : d.auto_renew === false ? ', and it does not renew by itself' : ''}` : 'Renewal date: not known from here',
     d.dns_host ? `Its records are kept at: ${d.dns_host}` : '',
-    d.note ? `${studio}'s note: ${d.note}` : '',
     '',
     ours(d) ? 'These records point the website to where it is hosted today. When you move the website, your new host tells you what to put here instead:' : 'These records point to your website where it is today. Leave them as they are while it stays with its host:',
     ...(web.length ? web.map(line) : ['  (none read just now)']),

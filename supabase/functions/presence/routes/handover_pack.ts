@@ -15,7 +15,7 @@
 import { json } from '../../_shared/http.ts';
 import { mustRows, svc, svcPages } from '../lib/db.ts';
 import { toCsv, zipStore } from '../lib/zip_csv.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { waitingInvoicesOf } from '../lib/customer_invoices.ts';
 import { customerCsvs, invoicesCsv, domainText, ownsText, startHereHtml, planFiles, safeName, uniqueNames, PACK_LINK_DAYS, type DomainFacts } from '../lib/handover_pack.ts';
@@ -108,14 +108,14 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     site.client_id ? Promise.all([svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen`, 'created_at'), waitingInvoicesOf(String(site.client_id), 'id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen')])
       .then(([mine, waiting]) => mine && waiting ? { ...mine, rows: [...mine.rows, ...waiting].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) } : null).catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
     svc(`presence_sites?id=eq.${S}&select=custom_domain,domain_registrar,domain_expires_at,domain_dns_host,domain_registered_name&limit=1`).catch(() => null),
-    readReservedJson(S, RESERVED_NAMES.domainNotes),
+    readReservedJsonOrThrow(S, RESERVED_NAMES.domainNotes).catch(() => undefined),   // whose account their domain is in: unread, the pack told them to look for it in their own
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
     studioOf(site),
     import('../lib/studio_clock.ts').then((m) => m.studioZone(S)).catch(() => ''),   // builder item 735: the days in the pack are the business's own
   ]);
   // sales item 346: the domain row and the connections too, or the pack says "no domain" and
   // "no Google listing" to a client who has both
-  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ || !siteQ?.ok || !connQ?.ok) {
+  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ || !siteQ?.ok || !connQ?.ok || notes === undefined) {
     return json({ error: 'read_failed', message: 'We couldn’t gather everything for the pack just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   }
   const business = ex.business.trim() || 'This business';
@@ -167,7 +167,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   const sr = rows(siteQ)[0] || {};
   const own_host = ('own_host' in ex ? ex.own_host : null) ?? null;
   const domain = own_host !== null ? domainAt(own_host) : sr.custom_domain ? String(sr.custom_domain) : null;
-  const n = (notes && typeof notes === 'object' ? notes : {}) as { account?: string; renews?: string; note?: string };
+  const n = (notes && typeof notes === 'object' ? notes : {}) as { account?: string; renews?: string };
   const records: DomainFacts['records'] = [];
   let mx: string[] = [];
   if (domain) {
@@ -176,8 +176,8 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     await Promise.all([...new Set([bare, `www.${bare}`, domain])].flatMap((nm) => (['A', 'AAAA', 'CNAME'] as const).map((t) => ask(nm, t))).concat([ask(bare, 'MX'), ask(bare, 'TXT'), ask(`_dmarc.${bare}`, 'TXT')]));
     mx = records.filter((r) => r.type === 'MX').map((r) => r.value);
   }
-  const facts: DomainFacts = { domain, registrar: String(sr.domain_registrar || ''), expires_at: sr.domain_expires_at || null, dns_host: String(sr.domain_dns_host || ''), whose: String(n.account || '').trim(), auto_renew: n.renews === 'yes' ? true : n.renews === 'no' ? false : null, note: String(n.note || '').trim(), records, own_host };
-  text('their-domain.txt', domainText(facts, who.name));
+  const facts: DomainFacts = { domain, registrar: String(sr.domain_registrar || ''), expires_at: sr.domain_expires_at || null, dns_host: String(sr.domain_dns_host || ''), whose: String(n.account || '').trim(), auto_renew: n.renews === 'yes' ? true : n.renews === 'no' ? false : null, records, own_host };
+  text('their-domain.txt', domainText(facts));
   const conns = rows(connQ).filter((c: any) => c.status === 'connected').map((c: any) => String(c.provider_key));
   text('who-owns-what.txt', ownsText({ studio: who.name, business, domain, own_host, registrar: facts.registrar, whose: facts.whose, google_listing: conns.includes('google_business_profile'), search_console: conns.includes('google_search_console'), mail_host: mailHostOf(mx) }));
   text('START-HERE.html', startHereHtml({ business, studio: who.name, made_at: madeAt, pages: pages.filter(([p]) => p.endsWith('.html')).length, files_inside: plan.inside.length - (linked.length - plan.linked.length), files_linked: linked.length,

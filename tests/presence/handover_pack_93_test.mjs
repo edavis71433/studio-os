@@ -35,11 +35,11 @@ const inv = L.invoicesCsv([
   { id: 'v', title: 'Voided', amount_cents: 1, status: 'void', number: 14, created_at: '2026-10-11' },
 ], (n) => (n ? '#' + String(n).padStart(4, '0') : ''));
 ok('invoices: a part payment sits under its invoice\'s number, a void is left out', inv.count === 1 && inv.text.includes('#0013,Part payment toward Website build,500.00,Paid') && !inv.text.includes('Voided'), inv.text);
-const dom = L.domainText({ domain: 'juniper.example', registrar: 'Namecheap', expires_at: '2027-03-01T00:00:00Z', dns_host: '', whose: 'the studio’s', auto_renew: true, note: '', records: [
+const dom = L.domainText({ domain: 'juniper.example', registrar: 'Namecheap', expires_at: '2027-03-01T00:00:00Z', dns_host: '', whose: 'the studio’s', auto_renew: true, records: [
   { name: 'juniper.example', type: 'A', value: '75.2.60.5' }, { name: 'juniper.example', type: 'MX', value: '1 aspmx.l.google.com.' }, { name: 'juniper.example', type: 'TXT', value: 'v=spf1 include:_spf.google.com ~all' }, { name: 'juniper.example', type: 'TXT', value: 'google-site-verification=abc' },
-] }, 'Bright Studio');
+] });
 ok('domain: where it is, when it renews, and which records are the website\'s and which keep email working', dom.includes('Registered at: Namecheap (in the studio’s account)') && dom.includes('Renews by: 2027-03-01, and it renews by itself') && /website[\s\S]*A\s+juniper\.example\s+->\s+75\.2\.60\.5[\s\S]*email work[\s\S]*MX\s+juniper\.example/.test(dom) && !dom.includes('google-site-verification'), dom);
-ok('domain: none yet says so', L.domainText({ domain: null, registrar: '', expires_at: null, dns_host: '', whose: '', auto_renew: null, note: '', records: [] }, 'S').includes('no domain of its own'));
+ok('domain: none yet says so', L.domainText({ domain: null, registrar: '', expires_at: null, dns_host: '', whose: '', auto_renew: null, records: [] }).includes('no domain of its own'));
 const owns = L.ownsText({ studio: 'Bright Studio', business: 'Juniper Floral', domain: 'juniper.example', registrar: 'Namecheap', whose: 'the studio’s', google_listing: true, search_console: false, mail_host: 'Google Workspace' });
 ok('who owns what: a step for each account that exists', owns.includes('1. Your domain, juniper.example') && owns.includes('Ask for it to be moved to an account of your own') && owns.includes('Google Business Profile') && !owns.includes('Search Console') && owns.includes('Google Workspace'));
 const start = L.startHereHtml({ business: 'Juniper <Floral>', studio: 'Bright Studio', made_at: '2026-11-12T10:00:00Z', pages: 4, files_inside: 3, files_linked: 1, counts: { enquiries: 2, bookings: 1, reviews: 1 }, invoices: 1, domain: 'juniper.example' });
@@ -98,6 +98,26 @@ ok('sales item 346: the connections unreadable builds nothing (who-owns-what sai
   r = await get(studio);
   globalThis.fetch = was;
   ok('sales item 346: the domain unreadable builds nothing (their-domain.txt said no domain of its own)', r.status === 502, String(r.status));
+}
+// the studio's notes on their domain: whose account it is in and whether it renews are theirs to know. "A note" is the
+// studio's own, for the next person on its team, and the pack printed it word for word
+{
+  const with_notes = () => ({ ...world(), presence_sites: [{ id: SITE, custom_domain: 'juniper.example', domain_registrar: 'Namecheap', domain_expires_at: '2027-03-01', domain_dns_host: '', domain_registered_name: 'juniper.example' }],
+    presence_sales_templates: [{ id: 'dn', site_id: SITE, kind: 'proposal', name: '__domain_notes__', body: JSON.stringify({ account: 'the studio’s', renews: 'yes', note: 'Slow to answer, ring Ivy’s brother' }), deleted_at: null, updated_at: '2026-10-01T00:00:00Z' }] });
+  const at = { ...site, custom_domain: 'juniper.example' }, take = (who) => R.handleHandoverPack(new Request('https://fn.test/functions/v1/presence/handover/pack'), at, who, cors);
+  for (const [name, who] of [['the studio', studio], ['the business’s owner', owner]]) {
+    db.reset(with_notes());
+    const files = unzip(await (await take(who)).arrayBuffer()), read = (n) => new TextDecoder().decode(files[n] || new Uint8Array());
+    ok(`domain notes, taken by ${name}: whose account it is in and that it renews by itself are in the pack`, /Registered at: Namecheap \(in the studio’s account\)/.test(read('their-domain.txt')) && /and it renews by itself/.test(read('their-domain.txt')) && /It sits in the studio’s account at Namecheap\. Ask for it to be moved/.test(read('who-owns-what.txt')), read('their-domain.txt').slice(0, 300));
+    ok(`domain notes, taken by ${name}: the studio’s own note is in none of its files`, Object.keys(files).length > 5 && Object.keys(files).every((n) => !/Slow to answer|’s note:|'s note:/.test(read(n))), Object.keys(files).filter((n) => /Slow to answer|'s note:/.test(read(n))).join(', '));
+  }
+  // whose account it is in couldn't be read: "check the account is yours", said of one the studio holds, loses them the domain
+  const was = globalThis.fetch;
+  globalThis.fetch = (url, init) => decodeURIComponent(String(url)).includes('name=eq.__domain_notes__') ? Promise.resolve(new Response('{"message":"boom"}', { status: 500 })) : was(url, init);
+  db.reset(with_notes());
+  const lost = await take(owner), words = lost.status === 200 ? '' : (await lost.json()).message;
+  globalThis.fetch = was;
+  ok('domain notes unreadable: nothing is built, and it says so', lost.status === 502 && /nothing was downloaded/.test(words), JSON.stringify([lost.status, words]));
 }
 
 // ═══ 3. the email ═══
