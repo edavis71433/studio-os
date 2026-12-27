@@ -7605,7 +7605,12 @@ function capOn(type, boxes, opts = {}) {
     const show = (e) => {
       const [a, b] = capSays(opts.lines ? Math.max(...box.value.split("\n").map((l) => capLen(l))) : capLen(box.value, box.tagName === "TEXTAREA"), cap);
       // on the page, empty, once its box is entered: a screen reader says the words that arrive in it, and only when they change
-      if (!note.isConnected) { if (!box.isConnected || !(a || e)) return; if (opts.under) opts.under.appendChild(note); else (opts.after || box).insertAdjacentElement("afterend", note); }
+      if (!note.isConnected) {
+        if (!box.isConnected || !(a || e)) return;
+        // a box named only by its grey words has no name once somebody has typed over them
+        if (!box.labels.length && !["aria-label", "aria-labelledby", "title"].some((x) => box.getAttribute(x))) box.setAttribute("aria-label", box.placeholder.replace("…", ""));
+        if (opts.under) opts.under.appendChild(note); else (opts.after || box).insertAdjacentElement("afterend", note);
+      }
       const name = opts.after && box.getAttribute("aria-label");
       used.textContent = a && (opts.lines ? "The longest line: " : name ? name + ": " : "") + a;
       if (says.textContent !== b) says.textContent = b;

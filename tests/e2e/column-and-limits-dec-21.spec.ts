@@ -244,6 +244,9 @@ test.describe('builder 667: a box of words says how much of its limit is used', 
     for (const [i, [b, many]] of KINDS.entries()) {
       await edit(page, i);
       await expect.soft(note(page).filter({ hasText: / Full\.$/ }), b.type).toHaveCount(many);
+      // …and a name of its own: a box named only by its grey words has none once they are typed over, and the count isn't a name
+      const unnamed = await card(page).locator('[aria-describedby^="cap-"]').evaluateAll((els) => (els as HTMLInputElement[]).filter((e) => !e.labels?.length && !['aria-label', 'aria-labelledby', 'title'].some((a) => e.getAttribute(a))).map((e) => e.placeholder));
+      expect.soft(unnamed, `${b.type}: named only by its grey words`).toEqual([]);
     }
   });
   test('and in a block of a Blocks section, and a form', async ({ page }) => {
