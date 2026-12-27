@@ -136,6 +136,17 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
     const v = await S.docRow('invoice', INV, SITE), t = text(paper(v, await docContextFor(SITE, 'invoice', v)));
     ok(`…${what} changed in the form since, which showed that line: the same`, !t.includes('haggle') && t.includes(line), t.slice(0, 700));
   }
+  // the deal renamed after that change: the history still has the line as the tick wrote it
+  for (const [what, all] of [
+    ['its amount changed', [{ amount_cents: 65700, tax_pct: 9.5, lines: [{ label: PRIVATE, qty: 1, unit_cents: 60000, amount_cents: 60000, taxed: true }] }]],
+    ['its tax taken off, then its title changed', [{ amount_cents: 50000, lines: [{ label: PRIVATE, qty: 1, unit_cents: 50000, amount_cents: 50000, taxed: false }] }, { title: 'December' }]],
+    ['a line added', [{ amount_cents: 76650, tax_pct: 9.5, lines: [{ label: PRIVATE, qty: 1, unit_cents: 50000, amount_cents: 50000, taxed: true }, { label: 'Prints', qty: 1, unit_cents: 20000, amount_cents: 20000, taxed: true }] }]],
+  ]) {
+    seed([stored({ ...ticked, description: `Invoice — ${WORK}` })]); for (const b of all) await change(b);
+    db.tables.presence_deals.forEach((d) => { d.title = 'Another title'; });
+    const v = await S.docRow('invoice', INV, SITE), t = text(paper(v, await docContextFor(SITE, 'invoice', v)));
+    ok(`…${what}, and the deal renamed since: nor the title it had then`, !t.includes('haggle') && t.includes(`|Amount|${all[1] ? 'December' : 'Invoice'} — ${WORK}|`) && (all.length > 1 || !all[0].lines[1] || t.includes('|Prints|$200.00|')), t.slice(0, 700));
+  }
   // + Create sends its lines without a price each, as that tick did: what is typed there is the client's to read, now and
   // after the title is changed
   const TAX = { presence_settings: [{ site_id: SITE, invoice_tax_rate: 9.5 }] }, prints = { label: 'Prints', qty: 1, amount_cents: 20000, taxed: true };
@@ -151,6 +162,10 @@ ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sa
     ok(`an invoice with tax made in + Create, ${what}: every line as it was typed`, t.includes('|Amount|' + line), t.slice(0, 700));
     ok('…and with its title changed since', t2.includes('|December|') && t2.includes('|Amount|' + then), t2.slice(0, 700));
   }
+  seed([], TAX); await bill({ title: 'Photo day', tax_pct: 9.5, amount_cents: 50000, lines: [{ label: 'Photo day', qty: 1, amount_cents: 30000, taxed: true }, { label: 'Cost: travel', qty: 1, amount_cents: 20000, taxed: true }] });
+  await call(CH.handleInvoiceEdit, only().id, { resend: false, title: 'Invoice' }, 'PATCH');
+  { const v = await S.docRow('invoice', only().id, SITE), t = text(paper(v, await docContextFor(SITE, 'invoice', v)));
+    ok('…also when it is called Invoice only since: the tick’s was made as that', t.includes('|Amount|Photo day|$300.00|Cost: travel|$200.00|'), t.slice(0, 700)); }
   docs = await opened({ title: 'December', description: 'December', amount_cents: 34850, lines: [{ label: 'Photo day', qty: 1, amount_cents: 30000, taxed: true }, { label: 'Cost: Fonts', qty: 1, amount_cents: 2000 }, { label: 'Tax (9.5%)', qty: 1, amount_cents: 2850, tax_pct: 9.5 }] },
     { presence_deal_events: [{ ...renamed.presence_deal_events[0], detail: { invoice_id: INV, changes: [{ field: 'title', from: 'Photo day', to: 'December' }] } }] });
   ok('…a cost that rode along, too', docs[0].includes('|Photo day|$300.00|Cost: Fonts|$20.00|'), docs[0].slice(0, 700));

@@ -28,7 +28,7 @@ export async function asClientReads<T extends { id?: unknown; title?: unknown; d
   const deal = await svc(`presence_deals?id=eq.${inv.deal_id}&site_id=eq.${siteId}&select=title&limit=1`).catch(() => null);
   const known = !!deal?.ok && Array.isArray(deal.json), own = known ? say(deal!.json[0]?.title) : '', tail = ' — ' + own;
   const isOwn = (l: Line) => !!own && other(l) && say(l?.label) === own, maybe = tickOf(lines);
-  const past = asNote || (maybe && title !== 'Invoice') || lines.some((l) => isOwn(l) && l !== maybe) ? await changesBefore(siteId, inv) : [], before = (field: string) => past.filter((c) => c?.field === field);
+  const past = asNote || maybe || mine.some((l) => other(l) && l !== maybe && !/^cost: /i.test(say(l?.label))) ? await changesBefore(siteId, inv) : [], before = (field: string) => past.filter((c) => c?.field === field);
   // until sales item 438 a changed title left the one before it in those words. A note somebody typed is in the history as
   // one, also when it says what the title said until then
   const ours = (known ? !!own && words.endsWith(tail) : words.includes(' — ') && !typedNote(inv))
@@ -36,9 +36,11 @@ export async function asClientReads<T extends { id?: unknown; title?: unknown; d
   // a line is the server's when a late fee wrote it: from the words kept then, or from the title. Its title changed after
   // the fee, it says the one before, and is the only line over that fee
   const its = (l: Line) => !!own && say(l?.label).endsWith(tail) && ([words, title + tail].includes(say(l?.label)) || (mine.length === 1 && mine[0] === l && lines.some(fee)));
-  // …the tick's, also when a form has saved it since with its amount or its tax changed
-  const tick = maybe && (isOwn(maybe) || title === 'Invoice' || before('title').some((c) => say(c.from) === 'Invoice')) ? maybe : null;
-  const bare = (l: Line) => (!!tick && l === tick) || (isOwn(l) && before('lines').some((c) => Array.isArray(c.from) && isOwn(tickOf(c.from))));
+  // …the tick's, also when a form has saved it since with its amount or its tax changed: then the history has it as it was
+  const called = before('title').length ? say(before('title')[0].from) : title;   // its title the day it was made
+  const ticks = (l: Line) => !!l && (isOwn(l) || called === 'Invoice');
+  const was = before('lines').map((c) => (Array.isArray(c.from) ? tickOf(c.from) : null)).filter(ticks).map((l) => say(l!.label));
+  const bare = (l: Line) => (l === maybe && ticks(l)) || (other(l) && was.includes(say(l?.label)));
   if (!ours && !lines.some((l) => its(l) || bare(l))) return inv;
   const work = await clientWorkName(siteId, inv.deal_id);
   const said = (l: Line) => (its(l) ? { ...l, label: withWork(say(l?.label).slice(0, -tail.length), work) } : bare(l) ? { ...l, label: withWork(title, work) } : l);
@@ -46,6 +48,6 @@ export async function asClientReads<T extends { id?: unknown; title?: unknown; d
 }
 /** What was changed on this invoice before that day, from its deal's history. When that can't be read: nothing. */
 async function changesBefore(siteId: string, inv: { id?: unknown; deal_id?: unknown }): Promise<any[]> {
-  const r = await svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&site_id=eq.${siteId}&kind=eq.invoice_changed&created_at=lt.${OLD_WORDS_UNTIL}&detail->>invoice_id=eq.${encodeURIComponent(String(inv.id || ''))}&select=detail&limit=200`).catch(() => null);
+  const r = await svc(`presence_deal_events?deal_id=eq.${inv.deal_id}&site_id=eq.${siteId}&kind=eq.invoice_changed&created_at=lt.${OLD_WORDS_UNTIL}&detail->>invoice_id=eq.${encodeURIComponent(String(inv.id || ''))}&select=detail&order=created_at.asc&limit=200`).catch(() => null);
   return (r?.ok && Array.isArray(r.json) ? r.json : []).flatMap((e: any) => (Array.isArray(e?.detail?.changes) ? e.detail.changes : []));
 }
