@@ -696,6 +696,8 @@ function settingsTurn(fn) {
 // The body, or a function that builds it when the turn comes (nothing back = no write).
 // landed runs before the next turn, for anything the next write builds on. quiet: no Undo step of its own.
 function settingsPut(build, landed, quiet) {
+  const out = settingsPut.out ||= [];   // what is on its way there (cardHolds)
+  out.push(build);
   return settingsTurn(async () => {
     const body = typeof build === "function" ? build() : build;
     if (!body) return null;
@@ -706,7 +708,7 @@ function settingsPut(build, landed, quiet) {
     S.settings = r.data || { ...S.settings, ...body };
     if (landed) landed();
     return r;
-  });
+  }).finally(() => { out.splice(out.indexOf(build), 1); });
 }
 async function apiHtml(route) {
   const { data } = await sb.auth.getSession();
@@ -12066,7 +12068,7 @@ async function undoSync(rec, vals, r) {
     // about goes with the boxes that held it: sent again a while later, it was saved behind a card that said something else.
     // What didn't save of another card stays in its boxes, and is sent again
     ["announcement", "popup", "message_bubble"].forEach((k) => { if (Object.keys(vals).some((v) => v.startsWith(k))) saveLanded("settings:" + k); });
-    if (SAVE_WAITING.has("settings:announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
+    if (cardHolds("announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12662,16 +12664,18 @@ function mountAnnouncementCard() {
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
   mountUnderAnn();
 }
+// A card with something waiting, or a save on its way: until that is in, its boxes are the only place that has what was typed
+const cardHolds = (name) => SAVE_WAITING.has("settings:" + name) || (settingsPut.out || []).some((b) => Object.keys(b).some((k) => k.startsWith(name)));
 // a card an Undo drew again while a save of its was still out: the new one says what that saved
-function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected) remountInPlace("annCard", mountAnnouncementCard); }
+function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected && !cardHolds("announcement")) remountInPlace("annCard", mountAnnouncementCard); }
 function mountUnderAnn() {
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
   // (builder item 514: and the "Message us" button's card under it, the same way, both or neither), nor over what didn't save
   const host = $("view-updates"), oldPop = $("popCard"), oldMu = $("muCard");
   if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
-  if (oldPop && !SAVE_WAITING.has("settings:popup")) oldPop.remove();
-  if (oldMu && !SAVE_WAITING.has("settings:message_bubble")) oldMu.remove();
+  if (oldPop && !cardHolds("popup")) oldPop.remove();
+  if (oldMu && !cardHolds("message_bubble")) oldMu.remove();
   loadPopupCard().then((m) => {
     const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
       save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(pop) });

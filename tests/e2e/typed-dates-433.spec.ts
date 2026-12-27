@@ -608,6 +608,49 @@ test('typed or ticked in those cards while an Undo is on its way: each says what
     await saysWhatIsSaved(page, kept);
   }
 });
+// Each card saves all its boxes together. One drawn again by an Undo while a save of its was on its way showed what was saved
+// before that, and sent it back with the next change
+for (const [what, first, one, two, said] of [
+  ['the bar', '#pop-heading', async (page: Page) => { await page.locator('#ann-until').fill('2027-01-15'); await page.locator('#ann-until').blur(); }, async (page: Page) => { await page.locator('#ann-text').fill('Back soon'); await page.locator('#ann-text').blur(); }, (s: Body) => (s.announcement_expires_at || '').slice(0, 10) === '2027-01-15' && s.announcement_text === 'Back soon'],
+  ['the pop-up', '#ann-text', async (page: Page) => { await page.locator('#pop-text').fill('Join our list'); await page.locator('#pop-text').blur(); }, async (page: Page) => { await page.locator('#pop-phones').click(); await page.locator('#pop-phones').blur(); }, (s: Body) => s.popup.text === 'Join our list' && s.popup.phones === false],
+] as Array<[string, string, (page: Page) => Promise<void>, (page: Page) => Promise<void>, (s: Body) => boolean]>) test(`two changes in a card, the first during an Undo: ${what} keeps both`, async ({ page }) => {
+  await pinClock(page);
+  const { puts, kept, how } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' });
+  await page.locator(first).fill('Another line'); await page.locator(first).blur();
+  await expect.poll(() => puts.length).toBe(1);
+  await settled(page);
+  how.slow = 900;
+  await page.locator('#btnUndoTop').click();
+  await expect.poll(() => puts.length).toBe(2);
+  how.slow = 4000;
+  await one(page);
+  await expect.poll(() => puts.length).toBe(3);   // the Undo has landed: the first change goes out after it
+  await two(page);
+  expect(how.out, 'and its answer is still to come').toBe(1);
+  how.slow = 0;
+  await expect.poll(() => puts.length).toBe(4);
+  await expect.poll(() => how.out).toBe(0);
+  expect(said(kept()), JSON.stringify(kept())).toBe(true);
+  await saysWhatIsSaved(page, kept);
+});
+for (const [what, box, words, first] of [['the bar', '#ann-text', 'Back soon', '#pop-heading'], ['the pop-up', '#pop-text', 'Join our list', '#ann-text']]) test(`a change made during an Undo that then doesn’t save: ${what} keeps its words, and sends them again`, async ({ page }) => {
+  await pinClock(page);
+  await page.addInitScript(() => { (window as unknown as { DDS_AUTO_RETRY_MS: number }).DDS_AUTO_RETRY_MS = 1200; });
+  const { puts, kept, how } = await cards(page);
+  await page.locator(first).fill('Another line'); await page.locator(first).blur();
+  await expect.poll(() => puts.length).toBe(1);
+  await settled(page);
+  how.slow = 900;
+  await page.locator('#btnUndoTop').click();
+  await expect.poll(() => puts.length).toBe(2);
+  how.no = () => true;
+  await page.locator(box).fill(words); await page.locator(box).blur();
+  await expect(page.locator('#topWhisper')).toContainText('Not saved');
+  await expect(page.locator(box), 'what they typed is still there').toHaveValue(words);
+  how.no = () => false; how.slow = 0;
+  await expect.poll(() => JSON.stringify(kept()), { message: 'and it is saved' }).toContain(words);
+  await saysWhatIsSaved(page, kept);
+});
 test.describe('the words fit in those cards', () => {
   for (const c of CARDS) test(c.name, async ({ page }) => {
     await pinClock(page);
