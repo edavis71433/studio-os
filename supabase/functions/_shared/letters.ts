@@ -21,6 +21,10 @@ export function bareLetters(s: unknown): string {
   return plainLetters(String(s ?? '').replace(/[‘’ʼ`´]/g, "'")).toLowerCase().replace(/[\u055b\u055c\u055e]/g, '');
 }
 
+/** A sign typed in a search is that sign, as on the pages: "jo@" is neither Joan nor Jo Smith. An apostrophe is any kind of it
+ *  (O'Brien, O’Brien). The four that would end the brackets or the quotes stand for whatever is no letter and no number. */
+const sign = (c: string): string => c === "'" ? "['‘’ʼ`´]" : /["\\\]^]/.test(c) ? '[^a-z0-9À-ɏḀ-ỿ]' : `[${c}]`;
+
 let signs: Record<string, string> | null = null;
 /** A name asked of the database with or without its accents, on either side ("jose" and José): a pattern for its `imatch`,
  *  between quotes for an or=(…). '' when nothing typed is from a to z: then the letters as typed are all there is. The
@@ -34,7 +38,7 @@ export function letterPattern(typed: unknown): string {
       if (/^[a-z]{1,2}$/.test(b)) signs[b] = s && s.charCodeAt(s.length - 1) === i - 1 ? (s[s.length - 2] === '-' ? s.slice(0, -1) : s + '-') + c : s + c;
     }
   }
-  const at = signs, q = bareLetters(typed).slice(0, 18), one = (c: string) => at[c] ? `[${c}${at[c]}][\u0300-\u036f]*` : /[\p{L}\p{N} ]/u.test(c) ? c : '.';
+  const at = signs, q = bareLetters(typed).slice(0, 18), one = (c: string) => at[c] ? `[${c}${at[c]}][\u0300-\u036f]*` : /[\p{L}\p{N} ]/u.test(c) ? c : sign(c);
   return /[a-z]/.test(q) ? '"' + q.replace(/ss|ae|oe|th|ij|dz|lj|nj|[^]/gu, (c) => c[1] && at[c] ? `(${one(c[0])}${one(c[1])}|[${at[c]}])` : one(c)) + '"' : '';
 }
 

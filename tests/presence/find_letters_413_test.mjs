@@ -135,10 +135,13 @@ if (typeof P === 'function') {
   const finds = (name, typed) => new RegExp(P(typed).slice(1, -1), 'i').test(name);
   eq('it finds the accents, and only the letters asked for', [['José Núñez', 'jose nunez'], ['Jose\u0301 Nu\u0301n\u0303ez', 'jose nunez'], ['jose nunez', 'JOSÉ NÚÑEZ'], ['Nguyễn Thị Hạnh', 'nguyen thi hanh'], ['Łukasz Wójcik', 'lukasz w'], ['Günther Strauß', 'strauss'], ['Bjørn Æsir', 'aesir'], ['Conan O’Brien', "o'brien"], ['Jason Nunley', 'jose'], ['Joe', 'jose']].map(([n, t]) => finds(n, t)),
     [true, true, true, true, true, true, true, true, false, false]);
+  const SIGNS = [['Joan Bell', 'jo@'], ['Joël Martin', 'jo@'], ['Jo\u0308n', 'jo@'], ['Jo Smith', 'jo@'], ['María García', 'maria@'], ['Jo-Ann', 'jo@'], ['Thị Hạnh', 'th.'], ['J R Bell', 'j.r'], ['Smith & Co', 'smith, co'], ['Joan', 'jo]'], ['Joan', 'jo^'],
+    ['Jo@Home', 'jo@'], ['José@Home', 'jose@'], ['J.R. Bell', 'j.r'], ['Ana-María', 'ana-maria'], ['Smith & Co', 'smith & co'], ['Conan O’Brien', 'o`brien'], ["Conan O'Brien", 'o’brien'], ['24/7 Plumbing', '24/7 plumb'], ['Who? [Ex]', 'who? [ex']];
+  eq('a sign typed is that sign, never a letter, a space or another one; an apostrophe is any kind of it', SIGNS.map(([n, t]) => finds(n, t)), SIGNS.map((_, i) => i > 10));
   const missed = []; let letters = 0;
   for (let i = 0xc0; i < 0x1f00; i++) { if (i === 0x250) i = 0x1e00; const c = String.fromCharCode(i), b = L.bareLetters(c); if (/^[a-z]{1,2}$/.test(b)) { letters++; if (!finds(c, b) || !finds(c.normalize('NFD'), b)) missed.push(c + '=' + b); } }
   ok('every accented letter there is a plain one for is found by it, however it was composed', letters > 500 && !missed.length, `${letters} letters, missed ${missed.join(' ')}`);
-  const names = [...WHO, 'Lena Ortiz', 'Café Luna', 'Strauß & Söhne', 'O’Brien’s', 'Þóra Æsisdóttir', 'Đặng Lê Nguyên Vũ', 'Ünal Şahin', 'Ana-María'];
+  const names = [...WHO, 'Lena Ortiz', 'Café Luna', 'Strauß & Söhne', 'O’Brien’s', 'Þóra Æsisdóttir', 'Đặng Lê Nguyên Vũ', 'Ünal Şahin', 'Ana-María', 'J.R. Peña @ Home', 'Jr Pena', 'A+ Café & Co.', 'Café: 24/7!', 'Peña*Luna', 'Peña_Luna (old)', 'Peña/Luna #2', 'Peña Luna'];
   const asked = names.flatMap((n) => [n, L.bareLetters(n), n.slice(0, 4), L.bareLetters(n.slice(2, 7)), n.toUpperCase()]).filter((t) => P(t) && L.bareLetters(t).length <= 18);
   const off = asked.flatMap((t) => names.filter((n) => L.bareLetters(n).includes(L.bareLetters(t)) !== finds(n, t)).map((n) => `${t} / ${n}`));
   ok(`${asked.length} pieces of names: the database would find just what the pages find`, asked.length > 40 && !off.length, off.slice(0, 6).join(' | '));
@@ -203,7 +206,9 @@ db.reset(world());
   eq('Pipeline’s box: a deal by its person', await deals('jose nunez', '&people=1'), ['Logo refresh']);
   eq('…and by its own name', [await deals('cafe luna'), await deals('cafe luna', '&people=1'), await deals('bell'), await deals('zebra')], [['Café Luna, new website'], ['Café Luna, new website'], ['Bell, menus'], []]);
   const held = async (q) => ((await body(await HELD.handleHeldPeople(req('/inbox/held/people?q=' + encodeURIComponent(q)), site, {}))).data || []).map((p) => p.name);
-  eq('an email that didn’t land, whose is it: “jose” and “pena”', [(await held('jose')).sort(), (await held('pena')).sort()], [['Jose Vega', 'José Núñez'], ['Pena Movers', 'Peña Dental']]); }
+  eq('an email that didn’t land, whose is it: “jose” and “pena”', [(await held('jose')).sort(), (await held('pena')).sort()], [['Jose Vega', 'José Núñez'], ['Pena Movers', 'Peña Dental']]);
+  db.reset(world([...Array.from({ length: 130 }, (_, i) => person(500 + i, `${['Joan', 'Jo', 'María', 'Maria'][i % 4]} Person ${i}`)), person(900, 'Zed Last', { email: 'jo@zed.example' }), person(901, 'Zoe Last', { email: 'maria@zed.example' })]));
+  eq('an address typed as far as its @ finds the one person who has it, not every Joan, Jo Smith or María', [await contacts('jo@'), await contacts('maria@'), await held('jo@'), await held('maria@')], [[['Zed Last'], 1], [['Zoe Last'], 1], ['Zed Last'], ['Zoe Last']]); }
 { const files = [{ id: '1', alt_text: 'Café patio at night', tags: ['música'], storage_path: 's/IMG_1.jpg' }, { id: '2', alt_text: 'A plate', tags: [], storage_path: 's/jalapen\u0303o.jpg' }, { id: '3', alt_text: 'Logo', tags: ['musica'], storage_path: 's/logo.png' }];
   eq('Files: a photo by its words, its name or its tag', ['cafe', 'jalapeno', 'jalapeño', 'musica', 'logo', 'zebra'].map((q) => searchAssets(files, { q }).map((a) => a.id).join('')), ['1', '2', '2', '13', '3', '']); }
 ok('the database took every question', !db.refused.length, JSON.stringify(db.refused.slice(0, 2)));
