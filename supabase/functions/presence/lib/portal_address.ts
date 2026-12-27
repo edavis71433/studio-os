@@ -18,7 +18,7 @@ const OURS = /^presence-[0-9a-f]{12}\.netlify\.app$/;
 /** The free addresses website builders and hosts give out. */
 const FREE = Object.entries({ 'wixsite.com': 'Wix', 'wixstudio.com': 'Wix', 'squarespace.com': 'Squarespace', 'godaddysites.com': 'GoDaddy', 'weebly.com': 'Weebly', 'square.site': 'Square', 'wordpress.com': 'WordPress.com',
   'myshopify.com': 'Shopify', 'webflow.io': 'Webflow', 'framer.website': 'Framer', 'jimdosite.com': 'Jimdo', 'sites.google.com': 'Google', 'netlify.app': 'Netlify', 'vercel.app': 'Vercel', 'github.io': 'GitHub', 'pages.dev': 'Cloudflare',
-  'canva.site': 'Canva', 'carrd.co': 'Carrd', 'blogspot.com': 'Blogger', 'web.app': 'Google' });
+  'canva.site': 'Canva', 'carrd.co': 'Carrd', 'blogspot.com': 'Blogger', 'web.app': 'Google', 'firebaseapp.com': 'Google' });
 /** Whose free address a website is at ("harborbakery.wixsite.com": Wix), '' when the domain is its owner's. The website is
  *  watched as any other, but its domain isn't theirs: there is no date to give, nothing to renew and nobody to remind. Pure. */
 export const freeAddressFrom = (host: unknown): string => FREE.find(([d]) => `.${String(host || '').toLowerCase()}`.endsWith(`.${d}`))?.[1] || '';
