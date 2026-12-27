@@ -294,7 +294,7 @@ test.describe('a video’s link and its cover', () => {
       expect(video().url).toBe(VIMEO);
       await box.fill('https://www.youtube.com/playlist?list=PL1234567890');
       await box.blur();
-      await expect(says(page)).toHaveText('This one opens in a new tab: it isn’t a link to one video.');
+      await expect(says(page)).toHaveText('This one opens on its own website: it isn’t a link to one video.');
       await expect.poll(() => [video().url, video().thumb]).toEqual(['https://www.youtube.com/playlist?list=PL1234567890', undefined]);
       await settled(page);
       await undo(page);

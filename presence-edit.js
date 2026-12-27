@@ -3482,7 +3482,7 @@ function webLink(t) { try { const u = new URL(t); return t.length < 2000 && !/\s
 // what a link box keeps: its link, nothing once it's emptied, and what was there before when this isn't a link
 function linkKept(typed, was) { const at = pastedLink(typed); return !typed.trim() || webLink(at) ? at : was || ""; }
 // Which YouTube or Vimeo video a link goes to, as the server names it: that plays on the page. "" for any other link,
-// which opens in a new tab: a playlist, a channel, a file, another site.
+// which leaves the page for its own website, in the same tab: a playlist, a channel, a file, another site.
 function videoKey(raw) {
   const u = webLink(pastedLink(raw)); if (!u) return "";
   const host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, ""), p = u.pathname.split("/").filter(Boolean), q = u.searchParams;
@@ -3499,7 +3499,7 @@ function videoNo(raw) {   // the line under a video's link box, when there is so
   const t = String(raw || "").trim(), u = webLink(pastedLink(t));
   if (!t || videoKey(t)) return "";
   if (!u) return PASTED_CODE.test(t) ? NO_LINK_IN_CODE : "That isn’t a link. Paste a YouTube or Vimeo link.";
-  return "This one opens in a new tab: " + (/(?:^|\.)(?:youtube\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname) ? "it isn’t a link to one video." : "only a YouTube or Vimeo video plays on your page.");
+  return "This one opens on its own website: " + (/(?:^|\.)(?:youtube\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname) ? "it isn’t a link to one video." : "only a YouTube or Vimeo video plays on your page.");
 }
 // A whole link or a company's code, pasted: it takes the place of what was in the box, read down to its address (the
 // text as it was copied, before the box runs its lines together). A piece of a link goes in at the caret, as anywhere.
