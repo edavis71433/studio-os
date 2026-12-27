@@ -274,7 +274,7 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
   if (!live) { out.failures++; return out; }   // builder item 1003: said, so the 15-minute job tries again today
   const zones = new Map<string, string>();
   const trash = await theTrash();
-  if (!trash) return out;   // builder item 750: nothing goes to a client in the Trash, nor to anyone while the Trash can't be read
+  if (!trash) { out.failures++; return out; }   // builder item 750: nothing goes to a client in the Trash, nor to anyone while the Trash can't be read; said, as above
   for (const group of byProject.values()) {
     if (out.reminded >= limit) break;
     const { site_id: siteId, project_id: projectId } = group[0].row;

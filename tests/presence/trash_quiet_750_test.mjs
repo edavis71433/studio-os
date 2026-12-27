@@ -18,6 +18,8 @@ const A = await import(`${P}/lib/owner_alerts.ts`);
 const R = await import(`${P}/lib/client_reminders.ts`);
 const B = await import(`${P}/lib/booking_review_asks.ts`);
 const M = await import(`${P}/ops/monthly_report.ts`);
+// how the 15-minute job judges a chore: one that says nothing went wrong is done for its hour or its day
+const { sweepIssues } = await import(`${P}/routes/system.ts`);
 
 // 10 in the morning in Burbank on Saturday Dec 5: a send day for the monthly report too
 const NOW = '2026-12-05T18:00:00Z', at = Date.parse(NOW);
@@ -45,23 +47,23 @@ const JOBS = [
   { name: 'follow-ups to the client’s own enquiries', due: (c) => { settings(c.ws, { enquiry_followups: true }); enquiry(c, 4); }, run: () => L.runEnquiryFollowups(), to: asker },
   { name: 'nudges about the client’s own deals', due: (c) => { settings(c.ws, { deal_nudges: true, deal_nudge_days: 3 }); add('presence_deals', { id: uid(), site_id: c.ws, title: 'Quiet deal', stage: 'proposal', contact_id: null, converted_client_id: null, deleted_at: null, created_at: ago(20), updated_at: ago(6), last_contacted_at: null, next_step_at: null, assigned_to: null }); }, run: () => L.runDealFollowups() },
   { name: 'the client’s own to-dos due', due: (c) => add('presence_deal_tasks', { id: uid(), site_id: c.ws, deal_id: null, contact_id: null, client_id: null, title: 'Order cups', due_date: day(0), status: 'open', assigned_to: null, deleted_at: null, created_at: ago(3) }), run: () => L.runDealTaskReminders() },
-  { name: 'a support request waiting', due: (c) => add('presence_support_requests', { id: uid(), site_id: c.ws, subject: 'A question', status: 'open', priority: 'normal', updated_at: ago(5), created_at: ago(6), assigned_to: null, deleted_at: null }), run: () => L.runSupportAging() },
+  { name: 'a support request waiting', daily: true, due: (c) => add('presence_support_requests', { id: uid(), site_id: c.ws, subject: 'A question', status: 'open', priority: 'normal', updated_at: ago(5), created_at: ago(6), assigned_to: null, deleted_at: null }), run: () => L.runSupportAging() },
   { name: 'invoice reminders', due: (c) => { settings(STUDIO, { invoice_reminders: true, invoice_remind_after_days: 2 }); invoice(c, deal(c)); }, run: () => L.runInvoiceReminders(), studio: true },
   { name: 'a late fee and its email', due: (c) => { settings(STUDIO, { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 3 }); c.inv = invoice(c, deal(c), { due_date: day(-10) }); }, run: () => L.runInvoiceReminders(), studio: true, marked: (c) => c.inv.late_fee_cents > 0 || c.inv.amount_cents !== 50000 },
   { name: 'a payment plan’s next part', due: (c) => { c.inv = invoice(c, deal(c), { stripe_url: null, stripe_payment_link_id: null, first_sent_at: null, send_on_due: true, due_date: day(1) }); }, run: () => L.runPlanPartsByThemselves(), studio: true, marked: (c) => !!(c.inv.stripe_url || c.inv.first_sent_at) },
-  { name: 'the client’s yearly plan renews', due: (c) => plan(c, { term: 'annual', cancel_at_period_end: false, current_period_end: ahead(29.5) }), run: () => L.runRenewalReminders() },
-  { name: 'the client’s own agreements end', due: (c) => add('presence_contracts', { id: uid(), site_id: c.ws, deal_id: null, title: 'Care agreement', status: 'signed', terms_snapshot: { term_end: day(29) }, deleted_at: null, created_at: ago(300) }), run: () => L.runAgreementRenewalReminders() },
+  { name: 'the client’s yearly plan renews', daily: true, due: (c) => plan(c, { term: 'annual', cancel_at_period_end: false, current_period_end: ahead(29.5) }), run: () => L.runRenewalReminders() },
+  { name: 'the client’s own agreements end', daily: true, due: (c) => add('presence_contracts', { id: uid(), site_id: c.ws, deal_id: null, title: 'Care agreement', status: 'signed', terms_snapshot: { term_end: day(29) }, deleted_at: null, created_at: ago(300) }), run: () => L.runAgreementRenewalReminders() },
   { name: 'an approval due tomorrow', due: (c) => { Object.assign(project(c), { client_visible: true, deleted_at: null }); c.ap = add('presence_approvals', { id: uid(), site_id: STUDIO, project_id: project(c).id, title: 'The new menu', due_date: day(1), last_reminded_at: null, status: 'pending', client_visible: true, deleted_at: null, created_at: ago(4) }); }, run: () => L.runApprovalReminders(), studio: true, marked: (c) => !!c.ap.last_reminded_at },
-  { name: 'an agreement not signed yet', due: (c) => add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: deal(c).id, title: 'Website agreement', status: 'sent', sent_at: ago(5), terms_snapshot: {}, deleted_at: null, created_at: ago(5), updated_at: ago(5) }), run: () => L.runSalesDocReminders(), studio: true },
+  { name: 'an agreement not signed yet', daily: true, due: (c) => add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: deal(c).id, title: 'Website agreement', status: 'sent', sent_at: ago(5), terms_snapshot: {}, deleted_at: null, created_at: ago(5), updated_at: ago(5) }), run: () => L.runSalesDocReminders(), studio: true },
   { name: 'an estimate about to run out', due: (c) => { settings(STUDIO, { quote_expiry_reminders: true }); add('presence_estimates', { id: uid(), site_id: STUDIO, deal_id: deal(c).id, title: 'Spring photos', status: 'sent', sent_at: ago(1), expires_at: ahead(5), line_items: [], deleted_at: null, created_at: ago(1), updated_at: ago(1) }); }, run: () => L.runQuoteExpiryReminders(), studio: true },
   { name: 'reminders of the client’s own bookings', due: (c) => booking(c, { slot_start: ahead(0.8), slot_end: ahead(0.85) }), run: () => L.runBookingReminders(), to: asker },
   { name: '“Did the appointment happen?” (the bell only)', due: (c) => booking(c, { slot_start: ago(1.1), slot_end: ago(1) }), run: () => L.runBookingFollowups(), bell: 'booking_followup' },
   { name: 'a booking waiting for a yes', due: (c) => booking(c, { status: 'pending', slot_start: ahead(4), slot_end: ahead(4.05) }), run: () => A.runBookingWaitingNudges() },
   { name: 'a busy hour’s one summary', due: (c) => add('presence_plan_notices', { id: uid(), site_id: c.ws, client_id: c.cid, kind: 'website_enquiry', period: `flood:${c.ws}:2026-12-05T15:00:00.000Z`, status: 'dismissed', headline: 'A busy hour', body: '', created_at: ago(0.1) }), run: () => A.runOwnerAlertSummaries(), marked: (c) => T().presence_plan_notices.some((n) => n.site_id === c.ws && /:sent$/.test(n.period)) },
-  { name: 'records missing on their email', due: (c) => { for (const d of [12, 2]) add('presence_evidence', { id: uid(), site_id: c.ws, type: 'infrastructure.spf_missing', observed_at: ago(d), data: {} }); }, run: () => L.runEmailAuthNudges() },
+  { name: 'records missing on their email', daily: true, due: (c) => { for (const d of [12, 2]) add('presence_evidence', { id: uid(), site_id: c.ws, type: 'infrastructure.spf_missing', observed_at: ago(d), data: {} }); }, run: () => L.runEmailAuthNudges() },
   { name: 'a domain that points elsewhere', client: (n) => ({ hosted: true, domain: `${n}.example` }), due: () => {}, run: () => L.runApexDriftWatch() },
   { name: 'a review after the project', due: (c) => { settings(STUDIO, { review_requests: true, review_request_after_days: 3 }); const p = Object.assign(project(c), { status: 'complete', client_visible: true, client_id: c.cid, name: c.name, deleted_at: null }); add('presence_project_events', { id: uid(), project_id: p.id, site_id: STUDIO, kind: 'status_change', detail: { to: 'complete' }, created_at: ago(4) }); }, run: () => L.runReviewRequests(), studio: true },
-  { name: 'to-dos the client owes the studio', due: (c) => { Object.assign(project(c), { client_visible: true, deleted_at: null }); c.todo = add('presence_tasks', { id: uid(), site_id: STUDIO, project_id: project(c).id, title: 'Send your logo', status: 'todo', client_visible: true, client_action_required: true, asked_at: ago(4), last_reminded_at: null, deleted_at: null, created_at: ago(4) }); }, run: () => R.runClientReminders(), studio: true, marked: (c) => !!c.todo.last_reminded_at },
+  { name: 'to-dos the client owes the studio', daily: true, due: (c) => { Object.assign(project(c), { client_visible: true, deleted_at: null }); c.todo = add('presence_tasks', { id: uid(), site_id: STUDIO, project_id: project(c).id, title: 'Send your logo', status: 'todo', client_visible: true, client_action_required: true, asked_at: ago(4), last_reminded_at: null, deleted_at: null, created_at: ago(4) }); }, run: () => R.runClientReminders(), studio: true, marked: (c) => !!c.todo.last_reminded_at },
   { name: 'a review after a booking of theirs', due: (c) => { add('presence_sales_templates', { id: uid(), site_id: c.ws, kind: 'proposal', name: '__booking_options__', title: '', body: JSON.stringify({ review_asks: true }), deleted_at: null, updated_at: ago(9) }); booking(c, { status: 'completed', slot_start: ago(1.1), slot_end: ago(1.05) }); }, run: () => B.runBookingReviewAsks(), to: asker },
   { name: 'the monthly report', client: (n) => ({ domain: `${n}.example`, days: monthOf('2026-11'), report: { enabled: true, last_month: '2026-10' } }), due: () => {}, run: () => M.runMonthlyReports(), marked: (c) => stored(c.ws).last_month === '2026-11' },
 ];
@@ -81,7 +83,8 @@ for (const job of JOBS) {
   const theirs = (c) => T().presence_plan_notices.filter((n) => (n.client_id === c.cid || n.site_id === c.ws) && !/^flood:.*000Z$/.test(n.period)).length;
   const heard = (c) => (job.bell ? T().presence_plan_notices.some((n) => n.client_id === c.cid && n.kind === job.bell) : mailsTo(c) > 0);
   const marked = (c) => (job.marked ? job.marked(c) : false) || (!job.studio && theirs(c) > 0);
-  const run = async (seen) => { await quiet(job.run); await settled(seen); };
+  let said = null;
+  const run = async (seen) => { said = await quiet(job.run); await settled(seen); };
 
   const [used, gone] = start();
   const studioLines = () => T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT).length;
@@ -98,6 +101,13 @@ for (const job of JOBS) {
   const lines = studioLines();
   await run();
   ok(`${job.name}: the Trash can’t be read: nobody is written to and nothing is marked`, !out.mails.length && !both.some((c) => heard(c) || marked(c)) && studioLines() === lines, JSON.stringify({ mails: out.mails.map((m) => [m.to, m.subject]), notices: T().presence_plan_notices.map((n) => [n.kind, n.period]) }));
+  // a job that runs once a day and says all is well has had its day: those who wait on it would wait until tomorrow
+  if (job.daily) {
+    ok(`${job.name}: …and the job says so, so it is tried again in 15 minutes, not tomorrow`, sweepIssues({ job: said }).length > 0, JSON.stringify(said));
+    out.refuse.length = 0;
+    await run(() => heard(both[0]));
+    ok(`${job.name}: …and that next run writes to them, and says all is well`, heard(both[0]) && !heard(both[1]) && !sweepIssues({ job: said }).length, JSON.stringify({ said, mails: out.mails.map((m) => [m.to, m.subject]) }));
+  }
 }
 
 // ═══ a yearly retainer: the card is charged in the Trash too, so the word before it goes ═══
@@ -109,6 +119,16 @@ for (const job of JOBS) {
   for (let i = 0; i < 2; i++) { await quiet(() => L.runRetainerRenewalNotes()); await settled(); }
   for (const c of two) ok(`the note before a yearly retainer: ${c.name} gets it once, with the day and the amount`, to(c).length === 1 && /renews on December 10, 2026/.test(to(c)[0].subject) && /\$1,200\.00/.test(to(c)[0].html), JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
   ok('…and the studio has its line for each of the two', lines().length === 2, JSON.stringify(lines().map((n) => n.headline)));
+  // the note goes once, a week before: a day that ends in silence can be the last one before the charge
+  world(NOW);
+  const c = client({ name: 'In Use Bakery' });
+  deal(c, { retainer: { status: 'active', interval: 'year', amount_cents: 120000, current_period_end: ahead(1), stripe_subscription_id: 'sub_y', stripe_customer_id: 'cus_y' } });
+  out.refuse.push({ has: 'presence_agency_clients?status=eq.trashed' });
+  const unread = await quiet(() => L.runRetainerRenewalNotes()); await settled();
+  ok('the note before a yearly retainer: the Trash can’t be read, so none goes, and the job says so', !to(c).length && sweepIssues({ job: unread }).length > 0, JSON.stringify({ unread, mails: out.mails.map((m) => m.subject) }));
+  out.refuse.length = 0;
+  const next = await quiet(() => L.runRetainerRenewalNotes()); await settled();
+  ok('…and the next run, 15 minutes later, sends it', to(c).length === 1 && !sweepIssues({ job: next }).length, JSON.stringify({ next, mails: out.mails.map((m) => m.subject) }));
 }
 
 // ═══ their next piece of work, not won yet: the deal isn't tied to the customer, its person is ═══
@@ -135,6 +155,44 @@ for (const job of JOBS) {
   inTrash(gone, false);
   await round();
   ok('an open deal: restored, they hear of all three', to(gone) === 3 && to(used) === 3, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+}
+
+// ═══ the note a week before an estimate runs out goes with the documents' reminders, once a day ═══
+{
+  world(NOW);
+  const c = client({ name: 'In Use Bakery' });
+  JOBS.find((j) => j.name === 'an estimate about to run out').due(c);
+  out.refuse.push({ has: 'presence_agency_clients?status=eq.trashed', times: 1 });   // its own look at the Trash fails; the one for the reminders, a moment later, doesn't
+  const first = await quiet(() => L.runSalesDocReminders()); await settled();
+  ok('a week-before note whose look at the Trash failed: none goes, and the whole job says so', !out.mails.length && sweepIssues({ job: first }).length > 0, JSON.stringify({ first, mails: out.mails.map((m) => m.subject) }));
+  const second = await quiet(() => L.runSalesDocReminders()); await settled(() => out.mails.length > 0);
+  ok('…and the next run sends it', out.mails.length === 1 && !sweepIssues({ job: second }).length, JSON.stringify({ second, mails: out.mails.map((m) => m.subject) }));
+}
+
+// ═══ one person, two businesses: one is in the Trash, the other is a customer still ═══
+{
+  world(NOW);
+  settings(STUDIO, { quote_expiry_reminders: true, invoice_reminders: true, invoice_remind_after_days: 2 });
+  const gone = client({ name: 'Trashed Bakery', trashed: true }), used = client({ name: 'Second Cafe' });
+  // the deal was made into the second business; its person's card still names the first
+  const d = deal(used);
+  T().presence_contacts.find((p) => p.id === d.contact_id).client_id = gone.cid;
+  add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, title: 'Photo agreement', status: 'sent', sent_at: ago(5), terms_snapshot: {}, deleted_at: null, created_at: ago(5), updated_at: ago(5) });
+  add('presence_estimates', { id: uid(), site_id: STUDIO, deal_id: d.id, title: 'Spring photos', status: 'sent', sent_at: ago(1), expires_at: ahead(5), line_items: [], deleted_at: null, created_at: ago(1), updated_at: ago(1) });
+  invoice(used, d);
+  const to = (c) => out.mails.filter((m) => m.to.includes(c.email));
+  for (const run of [L.runSalesDocReminders, L.runInvoiceReminders]) await quiet(() => run());
+  await settled(() => to(used).length >= 3);
+  ok('a deal made into a customer still in use is theirs, though its person is with one in the Trash: the agreement, the estimate and the invoice are reminded of', to(used).length === 3, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
+  ok('…and nothing goes to the one in the Trash', !to(gone).length);
+  // the other way round: made into the one in the Trash, its person with the one in use
+  world(NOW);
+  settings(STUDIO, { invoice_reminders: true, invoice_remind_after_days: 2 });
+  const g2 = client({ name: 'Trashed Bakery', trashed: true }), u2 = client({ name: 'Second Cafe' }), d2 = deal(g2);
+  T().presence_contacts.find((p) => p.id === d2.contact_id).client_id = u2.cid;
+  invoice(g2, d2);
+  await quiet(() => L.runInvoiceReminders()); await settled();
+  ok('…and one made into the customer in the Trash stays quiet, whoever its person is with', !out.mails.length, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
 }
 
 // ═══ what the studio reads for a payment plan's part that waits ═══

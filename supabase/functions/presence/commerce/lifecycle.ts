@@ -1306,13 +1306,13 @@ export function retainerNoteDue(r: { status?: unknown; interval?: unknown; curre
   const days = (end - nowMs) / 86400_000;
   return days >= 0 && days <= RETAINER_NOTE_DAYS;
 }
-export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): Promise<{ noted: number }> {
+export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): Promise<{ noted: number; failures?: number }> {
   // the deals with a retainer, read the way the daily Stripe check reads them, so the run's shared
   // reads answer the first page from the check's (commerce/retainers.ts retainerDealsPath)
   type Due = { id: string; site_id: string; title?: string; contact_id?: string | null; retainer?: { amount_cents?: number; current_period_end?: string } };
   const due: Due[] = [];
   const trash = await theTrash();
-  if (!trash) return { noted: 0 };   // builder item 750
+  if (!trash) return { noted: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   for (let off = 0; off < RETAINER_DEALS_PAGE * 20; off += RETAINER_DEALS_PAGE) {
     const q = await svc(retainerDealsPath(off)).catch(() => ({ ok: false, json: null }));
     if (!q.ok || !Array.isArray(q.json)) { if (off === 0) return { noted: 0 }; break; }
@@ -1740,12 +1740,12 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
 // ONLY — the customer already got the calm auto-ack on submit; we never auto-
 // message them again here. Best-effort + graceful: pre-0095 the 'support_aging'
 // notice fails the kind check and raiseNotice returns false (no email, no throw).
-export async function runSupportAging(limit = 20): Promise<{ nudged: number }> {
+export async function runSupportAging(limit = 20): Promise<{ nudged: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 30 * 86400_000).toISOString();                 // not ancient (<30d)
   const to = new Date(Date.now() - SUPPORT_AGING_DAYS * 86400_000).toISOString();   // quiet at least N days
   const trash = await theTrash();
-  if (!trash) return { nudged: 0 };   // builder item 750
+  if (!trash) return { nudged: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}${leaveOut('site_id', trash.sites)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const base = appBase();
@@ -2144,11 +2144,11 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
 // cancel, a calm note goes out ~30 days and again ~7 days before the renewal
 // date — the plan, the date, what they built this year, and a link to manage it.
 // Same notices rail + send-once (period = renewal-date:window) + email.
-export async function runRenewalReminders(limit = 50): Promise<{ reminded: number }> {
+export async function runRenewalReminders(limit = 50): Promise<{ reminded: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
   const trash = await theTrash();
-  if (!trash) return { reminded: 0 };   // builder item 750
+  if (!trash) return { reminded: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told.
   // Builder item 926: only a plan that will renew by itself. One canceled at once, or set in Stripe to end on a chosen day,
   // keeps its old end date and was told it renews; so was one paused, unpaid, on trial or waiting to close its account.
@@ -2180,7 +2180,7 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
 // calm owner nudge ~30 and again ~7 days out — never an auto-renew or auto-charge.
 // Same notices rail + send-once (period = term_end:window) + owner email. Pre-0096
 // nothing has a term_end, so the jsonb filter matches nothing → a clean no-op.
-export async function runAgreementRenewalReminders(limit = 50): Promise<{ reminded: number }> {
+export async function runAgreementRenewalReminders(limit = 50): Promise<{ reminded: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const today = nowIso.slice(0, 10);
   const within = new Date(Date.now() + 31 * 86400_000).toISOString().slice(0, 10);
@@ -2196,7 +2196,7 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
   }
   let reminded = 0;
   const trash = await theTrash();
-  if (!trash) return { reminded };   // builder item 750
+  if (!trash) return { reminded, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   for (const c of ending) {
     const termEnd = c.terms_snapshot?.term_end;
     const win = agreementRenewalWindow(termEnd, nowIso);
@@ -2326,9 +2326,9 @@ async function docsReminded(ids: string[]): Promise<Set<string>> {
   return out;
 }
 
-export async function runSalesDocReminders(limit = 20): Promise<{ reminded: number; expiry: number }> {
+export async function runSalesDocReminders(limit = 20): Promise<{ reminded: number; expiry: number; failures?: number }> {
   // Sales item 87 rides this registered step: the week-before-it-runs-out note
-  const expiry = (await runQuoteExpiryReminders(limit).catch(() => ({ reminded: 0 }))).reminded;
+  const { reminded: expiry, failures } = await runQuoteExpiryReminders(limit).catch((): { reminded: number; failures?: number } => ({ reminded: 0 }));
   const { linkSecret, signSalesToken } = await import('../routes/sales.ts');
   const secret = linkSecret();
   if (!secret) return { reminded: 0, expiry };
@@ -2337,7 +2337,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
   const base = appBase();
   let reminded = 0;
   const trash = await theTrash();
-  if (!trash) return { reminded, expiry };   // builder item 750
+  if (!trash) return { reminded, expiry, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   // sales item 390: the studio's own switch (Settings, Automations). Its documents are left out before anything is read
   // for them, so the read is a wide one: a studio with it off never holds the places of the ones that have it on
   const { docRemindersOn } = await import('../lib/doc_reminders.ts');
@@ -2411,7 +2411,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       else if (sendResult.why === 'suppressed') await docReminderMissed(clientId, doc, what, true);
     }
   }
-  return { reminded, expiry };
+  return { reminded, expiry, ...(failures ? { failures } : {}) };
 }
 
 /** Sales item 350 (review L03 #3b): a document's "Still there for you" email that didn't leave. Its once-only
@@ -2441,7 +2441,7 @@ async function docReminderMissed(clientId: string, doc: { id: string; site_id: s
 // document, ever (`expiry:<doc>` in the ledger), never on the day its "still there for
 // you" reminder went, and never for a proposal that was replaced. Not critical (an
 // unsubscribe stops it); the answer lands in the Inbox like the document's own email.
-export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: number }> {
+export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: number; failures?: number }> {
   const { linkSecret, signSalesToken } = await import('../routes/sales.ts');
   const secret = linkSecret();
   if (!secret) return { reminded: 0 };
@@ -2452,7 +2452,7 @@ export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: n
   const cache = new Map<string, AutomationSettings>();
   let reminded = 0;
   const trash = await theTrash();
-  if (!trash) return { reminded };   // builder item 750
+  if (!trash) return { reminded, failures: 1 };   // builder item 750; said: it runs inside a once-a-day job
   for (const kind of ['proposal', 'estimate'] as const) {
     const table = kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
     const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(until)}${leaveOut('deal_id', trash.deals, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,deal_id,title,status,expires_at${kind === 'proposal' ? ',line_items' : ''}&order=expires_at.asc&limit=${limit}`);
@@ -2714,13 +2714,13 @@ export function emailAuthNudgeCopy(gaps: string[], businessName: string): { head
 }
 
 // ── the impure runner (called from /system/run) ──
-export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }> {
+export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   // "still current" window — a gap re-confirmed by an observation run within this
   // span is treated as present now (tolerates a slower run cadence than the sweep).
   const recentFrom = new Date(Date.now() - 10 * 86400_000).toISOString();
   const trash = await theTrash();
-  if (!trash) return { nudged: 0 };   // builder item 750
+  if (!trash) return { nudged: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
 
   // Candidate sites #1: latest observation runs still flag SPF/DMARC missing.
   const evQ = await svc(`presence_evidence?type=in.(infrastructure.spf_missing,infrastructure.dmarc_missing)&observed_at=gte.${encodeURIComponent(recentFrom)}${leaveOut('site_id', trash.sites)}&select=site_id,type&order=observed_at.desc&limit=${limit * 30}`);
