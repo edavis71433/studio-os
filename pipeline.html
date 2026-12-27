@@ -2025,14 +2025,14 @@ function sheetCents(raw){
 // builder item 860: a point with exactly three digits after it reads two ways, 298.375 (dollars and part of a cent)
 // or 1.200 (twelve hundred), and one cell can't say which: its whole column can. rows (the file's, headings first)
 // come back with column i's amounts written so they read one way, 298.3750 or 1200, from a CSV and an Excel file
-// alike. A reading that is a guess, because nothing in the column settles it, puts its sentence in `asks`.
-function plainAmounts(rows, i, asks) {
+// alike. A reading that is a guess, because nothing in the column settles it, puts its sentence in `asks`. `money` is every column of amounts.
+function plainAmounts(rows, i, asks, money) {
   // a cell with more than one number, "$5,000 - $8,000" or "5,000 (3 pages)", is no one amount, and its digits run
-  // together made $50,008,000: it is left blank, and the sheet says so
+  // together made $50,008,000: it is left blank, and the sheet says so, unless another column has that deal's amount
   var more = /\d\D*[^\d\s.,'’]\D*\d/, left = {};
   rows = rows.map(function (r, n) {
     if (!n || (r.own && r.own[i]) || !more.test(r[i] || '')) return r;
-    asks[2] = asks[2] || 'A cell with more than one number, like ' + String(r[i]).trim() + ', is left blank. Write one amount there and choose the file again, or add it on the deal later.';
+    if (!money.some(function (j) { return sheetCents(r[j]) > 0; })) asks[2] = asks[2] || 'A cell with more than one number, like ' + String(r[i]).trim() + ', is left blank. Write one amount there and choose the file again, or add it on the deal later.';
     left[n] = r; var out = r.slice(); out.own = r.own; out[i] = ''; return out;
   });
   var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); }, kilo = function (r) { return /\d\s*k\b/i.test(r[i]); };
@@ -2095,8 +2095,9 @@ function importDeals(){
     // builder item 860: the amounts as they were read, beside the names and in all, and the won and lost deals counted apart,
     // before anything goes in. Here and not in import-sheet.js, so no other page carries it
     own:(rows,keys)=>{const asks=[],usd=window.ddsMoney,money=keys.flatMap((k2,i)=>k2==='value'?[i]:[]);return{
-      // two columns of money, Budget and Amount: a cell that isn't one amount gives way when the other holds one
-      rows:money.reduce((rs,i)=>plainAmounts(rs,i,asks),rows).map(r=>{if(!money.some(i=>sheetCents(r[i])>0))return r;const out=r.slice();out.own=r.own;money.forEach(i=>{if(sheetCents(r[i])===undefined)out[i]='';});return out;}),
+      // two columns of money, Budget and Amount: a cell that holds no amount, "TBD", 0 or a range, gives way when the other
+      // holds one. With none in either, the range is the one that is kept, so the deal is counted as in without its value
+      rows:money.reduce((rs,i)=>plainAmounts(rs,i,asks,money),rows).map(r=>{const c=money.map(i=>sheetCents(r[i])),some=c.some(v=>v>0);if(!some&&!c.includes(undefined))return r;const out=r.slice();out.own=r.own;money.forEach((i,n)=>{if(some?!(c[n]>0):c[n]===0)out[i]='';});return out;}),
       keep:(it)=>it.stage!=='won'&&it.stage!=='lost',
       say:(box,n,items,left)=>{
         const out=n-items.length-left,skipped=out?`, ${out} won or lost skipped`:'',worth=items.reduce((a,it)=>a+(it.value_cents||0),0),sum=worth?`, ${usd(worth)} in all`:'';

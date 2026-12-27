@@ -289,6 +289,21 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
     expect(sent).toEqual({ 'Website rebuild': 120, 'Photo day': 29838, Sign: 350000, Stamp: 550 });
   });
 
+  test('two columns of amounts: “TBD”, “0” or a range in the first gives way to the amount in the second, and the sheet speaks only of a value that stays blank', async ({ page }) => {
+    const sent = await pipeline(page), words = zone(page).locator('.dds-csvprev');
+    const rows = ['Website rebuild,TBD,6000', 'Photo day,0,"2,500"', 'Sign,$0.00,900', 'Mural,"$5,000 - $8,000",7000', 'Menu,-,"1,200"', 'Card,750,n/a'];
+    await pick(page, 'deals.csv', ['Deal,Budget,Amount', ...rows, 'Stamp,n/a,'].join('\r\n'));
+    await expect(words).toContainText('7 deals found, $18,350 in all. First few: Website rebuild $6,000 · Photo day $2,500 · Sign $900…');
+    await expect(words, 'every range here has its amount beside it, so none is left blank').not.toContainText('is left blank');
+    // the same with one deal that has no other amount: that one is named, not the first range in the file
+    await pick(page, 'more.csv', ['Deal,Budget,Amount', ...rows, 'Stamp,TBD,"$100 - $200"'].join('\r\n'));
+    await expect(words).toContainText('7 deals found, $18,350 in all.');
+    await expect(words).toContainText('A cell with more than one number, like $100 - $200, is left blank.');
+    await importAll(page, 7);
+    expect(sent).toEqual({ 'Website rebuild': 600000, 'Photo day': 250000, Sign: 90000, Mural: 700000, Menu: 120000, Card: 75000, Stamp: 0 });
+    await expect(page.locator('.dds-toast, #ddsToast, [role=status]').filter({ hasText: '1 came in without a value' }).first(), 'and it is counted once it is in').toBeVisible();
+  });
+
   test('2.375k is $2,375, never two million', async ({ page }) => {
     const rows: Array<[string, string]> = [['Website rebuild', '2.375k'], ['Photo day', '$1.5k'], ['Sign', '1.250 K']];
     const [excel, saved] = await bothWays(page, rows, rows);
