@@ -189,19 +189,27 @@ test.describe('985: two notes at once', () => {
     expect(await say(page, [['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
     // one with a button keeps the place it has when it is said alone, and the plain one makes room: lifted, it stayed up there for its 20 seconds, over a menu's own buttons on a phone
     expect(await say(page, [['Now editing: About'], ['Page “Contact” deleted', 'ok', 'Undo']])).toEqual({ words: ['Now editing: About', 'Page “Contact” deleted'], ...fine });
-    expect(await say(page, [['One.'], ['Two.'], ['Three.'], ['Four.', 'ok', 'Undo']])).toEqual({ words: ['One.', 'Two.', 'Three.', 'Four.'], ...fine });
+    // two before it stay to be read, not a tower of them (Undo pressed five times over)
+    expect(await say(page, [['One.'], ['Two.'], ['Three.'], ['Four.', 'ok', 'Undo']])).toEqual({ words: ['Two.', 'Three.', 'Four.'], ...fine });
+    expect(await say(page, [['One.'], ['Two.'], ['Three.'], ['Four.'], ['Five.']])).toEqual({ words: ['Three.', 'Four.', 'Five.'], ...fine });
+    // what was under way goes when its answer comes
+    expect(await say(page, [['Replacing hero.jpg…'], ['Photo replaced.']])).toEqual({ words: ['Photo replaced.'], ...fine });
     // said a while apart: the older one goes
     await say(page, [['Cedar Garage archived.']]);
     await page.waitForFunction(() => (document.querySelector('.dds-toast') as Element & { old?: boolean }).old);
     await page.evaluate(() => (window as unknown as { ddsToast: (m: string) => void }).ddsToast('Cedar Garage restored.'));
     await expect(page.locator('.dds-toast .t')).toHaveText(['Cedar Garage restored.']);
     expect(await say(page, [['Cedar Garage archived.'], ['That didn’t save.', 'err']])).toEqual({ words: ['Cedar Garage archived.', 'That didn’t save.'], ...fine });
-    // what went wrong stays to be read where it is, and the next notes sit above it
-    expect(await say(page, [['That didn’t save.', 'err'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.', 'That didn’t save.'], ...fine });
+    // what went wrong stays to be read, above whatever is said after it: the newest note is always the lowest
+    expect(await say(page, [['That didn’t save.', 'err'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['That didn’t save.', 'Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
+    expect(await say(page, [['That didn’t delete.', 'err'], ['Page “Contact” deleted', 'ok', 'Undo']])).toEqual({ words: ['That didn’t delete.', 'Page “Contact” deleted'], ...fine });
+    // many of them climb, and the last thing said stays on the screen, in the usual place
+    const many = await say(page, [...Array.from({ length: 12 }, (_, i): Note => [`photo-${i + 1}-from-the-summer-market.jpg didn’t upload. It’s larger than the 10 MB a photo can be.`, 'err']), ['3 of 15 photos added.']]);
+    expect([many.words.length, many.words[12], many.low, many.touching]).toEqual([13, '3 of 15 photos added.', fine.low, false]);
     // Undo stays to be pressed where it is
     expect(await say(page, [['Archived.', 'ok', 'Undo'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage archived.', 'Cedar Garage restored.', 'Archived.'], ...fine });
-    // three that stay, one above the other
-    expect(await say(page, [['That didn’t save.', 'err'], ['Archived.', 'ok', 'Undo'], ['The list couldn’t be read.', 'err'], ['Cedar Garage restored.']])).toEqual({ words: ['Cedar Garage restored.', 'The list couldn’t be read.', 'Archived.', 'That didn’t save.'], ...fine });
+    // Undo keeps its place among failures too, and the rest sit above it in the order they were said
+    expect(await say(page, [['That didn’t save.', 'err'], ['Archived.', 'ok', 'Undo'], ['The list couldn’t be read.', 'err'], ['Cedar Garage restored.']])).toEqual({ words: ['That didn’t save.', 'The list couldn’t be read.', 'Cedar Garage restored.', 'Archived.'], ...fine });
     // pressed again, the same failure is said once, not in a pile
     expect(await say(page, [['That didn’t save.', 'err'], ['That didn’t save.', 'err'], ['That didn’t save.', 'err']])).toEqual({ words: ['That didn’t save.'], ...fine });
     // and a note still shows, and goes by itself
