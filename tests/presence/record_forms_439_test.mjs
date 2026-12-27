@@ -42,7 +42,7 @@ for (const [kind, what] of [['invoice', 'a new invoice'], ['deposit', 'a deposit
 }
 { const p = record(named('Salt & <b>Co</b>')); await p.from('invoice');
   ok('…the next form opened has it from the start, as plain words', (await p.from('estimate'))[1] === 'Salt & <b>Co</b>' && p.html.includes('From <span id="bf-from">Salt &amp; &lt;b&gt;Co&lt;/b&gt;</span> · '), p.html.slice(0, 400)); }
-for (const [what, answer] of [['no name saved yet', named(null)], ['somebody who may not read it', { ok: false, status: 403, body: {} }], ['a read that fails', new Error('no connection')]]) {
+for (const [what, answer] of [['no name saved yet', named(null)], ['a logo and no name anywhere, whose papers name nobody', { ok: true, body: { data: { name: 'Studio OS', logo_url: 'https://db.test/logo', is_default: false } } }], ['somebody who may not read it', { ok: false, status: 403, body: {} }], ['a read that fails', new Error('no connection')]]) {
   const shown = await record(answer).from('invoice');
   ok(`${what}: “your studio”, as a sentence`, shown.join() === 'your studio,your studio', shown);
 }

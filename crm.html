@@ -620,7 +620,7 @@ const contactsHref=()=>'/contacts.html'+(personOnClient()?'?client='+encodeURICo
 // agreement's words take Business details'; the From line says what the paper will (paperName: the account's, with none there)
 const nameAt=(at)=>apiAg(at).then(r=>(r.ok&&r.body&&r.body.data)||{}).catch(()=>({}));
 const studioName=()=>nameAt('/identity').then(d=>d.business_name||'');
-const paperName=()=>nameAt('/brand/studio').then(d=>d.is_default?'':d.name||'');
+const paperName=()=>nameAt('/brand/studio').then(d=>d.is_default||d.name==='Studio OS'?'':d.name||'');   // the platform's own name with a logo: nobody has said one
 // Same doctrine for the outbound pipeline/projects links: the trailing `client=`
 // is deliberate — it pins these links UNSCOPED so shell.js's scope-carry
 // (carryScopeGlobally) doesn't rewrite them onto the customer's site.
