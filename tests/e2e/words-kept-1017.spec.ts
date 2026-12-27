@@ -151,8 +151,8 @@ test('after a save that failed, Publish doesn’t send the older words', async (
 
 test('a post waiting for its day says that a save failed, and its day again once it is saved', async ({ page }) => {
   const w = await open(page, WAITING), state = page.locator('.bs-state');
-  await expect(state).toContainText('Scheduled · ');
-  const day = await state.innerText();
+  const day = 'Scheduled · Sat Nov 28 at 10:00 am';
+  await expect(state).toHaveText(day);   // the same words in every browser: Safari's said "at at 10:00 am", Chrome's "Nov 28, at"
   w.failSaves = true;
   await paste(page, 'Six courses now.');
   await expect(state).toHaveText('Scheduled · Not saved, try again');
