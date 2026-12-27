@@ -166,10 +166,12 @@ for (const [name, line] of [['Japanese', '東京ラーメン横丁と季節の�
   // beside the color panel a line is 13 figures long: a narrow hand's figures hold less than "TRANSMISSION", which was cut there though it has the room
   const hand = headFace('meadow', { font_display: fontStack(FONT_LIBRARY.find((f) => f.id === 'caveat')) }), one = fitHeadline('TRANSMISSION', 'TRANSMISSION', hand);
   ok('a word wider than the panel’s line says how wide it is, and keeps its size', /^ style="--e:6[\d.]*em"$/.test(one.on) && one.words === 'TRANSMISSION' && fitHeadline('Transmission', '', hand).on === '', JSON.stringify(one));
-  // three parts of the rule that no other check sees taken away
+  // four parts of the rule that no other check sees taken away
   ok('a word in a known font is never cut, not even while that font still loads', /overflow-wrap:normal/.test(fitHeadline('Transportation', '', headFace('harbor')).words));
   ok('…but one in a font the site’s own CSS names may be', !headFace('harbor', {}, '', "h1{font-family:'Somebody Else'}").sure);
   ok('a larger size of text leaves a word less room', !fitHeadline('Refrigeration', '', headFace('harbor')).on && !!fitHeadline('Refrigeration', '', headFace('harbor', { font_scale: '1.08' })).on);
+  const two = headFace('editorial'), [, one1, both] = /calc\(100cqw \/ ([\d.]+)\),calc\(\(100cqw \+ 20px\) \/ ([\d.]+)\)/.exec(fitHeadline('WATERPROOFING', '', two).words) || [];
+  ok('a design that names several fonts: the first sets the size, and the widest fits too', two.rows.length > 1 && +both > +one1, `${two.rows} ${one1} ${both}`);
   // a word no wider than any column is drawn as it always was, in every design and look
   const touched = TEMPLATES.flatMap((t) => STYLE_LOOKS.flatMap((l) => ['Harbor & Pine Studio', 'Smith Dental', 'Green Garden Care'].filter((n) => fitHeadline(n, n, headFace(t, l.tokens)).on).map((n) => `${t} ${l.key} ${n}`)));
   ok('a name of short words is never touched', touched.length === 0, touched.slice(0, 5).join('; '));
