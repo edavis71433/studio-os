@@ -82,7 +82,8 @@
   dialog.dpanel::backdrop{background:rgba(27,21,37,.32)}
   @media (max-width:767px){dialog.dpanel{inset:auto 0 0 0;width:100vw;max-width:100vw;height:auto;max-height:88vh;border-left:none;border-top:1px solid var(--line);border-radius:14px 14px 0 0}}
   .dp-h{position:sticky;top:0;z-index:1;background:var(--card);display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}
-  .dp-h h2{font-size:17px;margin:0;flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+  .dp-h h2{font-size:17px;margin:0;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+  .dp-h .two{display:flex;gap:10px}   /* Check now and Close go to a second line together */
   #dpMsg{padding:0 16px}   /* under the heading, not against the panel's edge */
   .dp-sec{padding:14px 16px;border-bottom:1px solid var(--line)}
   .dp-sec h3{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 8px;font-weight:600}
@@ -198,7 +199,8 @@ const toast=(m,bad,action)=>ddsToast(m,bad?'err':'ok',action);   // the shell's 
 let TOKEN="";
 sb.auth.onAuthStateChange(function(_e,s){if(s&&s.access_token)TOKEN=s.access_token;});
 const api=(path)=>ddsApi(path,{scope:''});   // the studio's own domains: no client goes with them
-const day=(iso)=>{if(!iso)return'';const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});};
+const day=(iso)=>{const d=ddsDate.parse(iso);return d?d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';};   // a plain day is that day here
+const endDay=(d)=>d.expires_on||d.expires_at;   // builder item 860: the day days_left counts to, on the studio's own calendar
 const dayShort=(iso)=>ddsDate.short(iso);   // "Nov 3", with the year when it isn't this one
 // item 222: the key and the tick the access card, the sheet and the row's pill use
 const KEY_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>';
@@ -212,7 +214,7 @@ const FILTERS={
   all:{label:'All',test:()=>true},
   attention:{label:'Needs attention',test:(d)=>d.tone==='bad'||d.tone==='warn'||(d.warnings||[]).length>0},
   expiring:{label:'Expiring',test:(d)=>d.status==='expiring'||d.status==='expired'||d.status==='registry'},
-  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||d.status==='padlock'||d.status==='checking'},
+  waiting:{label:'Waiting on records',test:(d)=>d.status==='partly'||(d.status==='padlock'&&d.hosted)||d.status==='checking'},   // builder item 947: no record brings back the padlock of a website on its own host
   access:{label:'Waiting on access',test:(d)=>!!(d.access&&d.access.status==='asked')},   // item 222: shown only while one waits
   nodomain:{label:'No domain yet',test:()=>false},
 };
@@ -244,7 +246,7 @@ function expiresCell(d){
   if(!d.expires_at)return d.record==='unreadable'?UNREADABLE:'<span class="muted">Not known yet</span>';
   const n=d.days_left;
   const sub=n==null?'':n<0?`${-n} day${n===-1?'':'s'} ago`:n===0?'Today':`In ${n} day${n===1?'':'s'}`;
-  return `${esc(day(d.expires_at))}${sub?`<div class="sub">${esc(sub)}</div>`:''}`;
+  return `${esc(day(endDay(d)))}${sub?`<div class="sub">${esc(sub)}</div>`:''}`;
 }
 // item 134: under the status, what still needs doing (the first two lines that aren't fine)
 function checksSub(d){const bad=(d.checks||[]).filter(c=>!c.ok).slice(0,2);return bad.length?`<div class="sub">${bad.map(c=>esc(c.words)).join('<br>')}</div>`:'';}
@@ -260,7 +262,7 @@ function renewsSwitch(d){
 async function saveRenews(sel){
   const id=sel.getAttribute('data-renews');const v=sel.value;const i=DOMAINS.findIndex(x=>x.site_id===id);const before=i>=0?DOMAINS[i].renews||'unknown':'unknown';
   sel.disabled=true;
-  let r;try{r=await apiSend('PUT','/agency/domains/'+encodeURIComponent(id)+'/notes',{renews:v,renews_confirmed_at:v==='unknown'?null:new Date().toISOString().slice(0,10)});}catch(_){r={ok:false,body:{}};}
+  let r;try{r=await apiSend('PUT','/agency/domains/'+encodeURIComponent(id)+'/notes',{renews:v,renews_confirmed_at:v==='unknown'?null:ddsDate.ymd()});}catch(_){r={ok:false,body:{}};}
   sel.disabled=false;
   if(!r.ok||!r.body||!r.body.data){sel.value=before;toast((r.body&&r.body.message)||'That didn’t save.',true);return;}
   if(i>=0)DOMAINS[i]={...DOMAINS[i],renews:r.body.data.renews,renews_confirmed_at:r.body.data.renews_confirmed_at};
@@ -268,9 +270,9 @@ async function saveRenews(sel){
   toast('Saved.');
 }
 function padlockCell(d){
-  if(!d.hosted)return'<span class="muted">Their host’s</span>';
+  if(!d.hosted&&!d.padlock_until)return'<span class="muted">Their host’s</span>';   // builder item 947: its day, once it could be read off their website
   if(!d.padlock_until)return d.status==='padlock'?'<span class="muted">Not on yet</span>':'<span class="muted">Not known yet</span>';
-  const n=Math.floor((Date.parse(d.padlock_until)-Date.now())/86400000);
+  const n=ddsDate.days(d.padlock_until);
   const sub=n<0?'Ended':n===0?'Ends today':n<=14?`Ends in ${n} day${n===1?'':'s'}`:'';
   return `${esc(day(d.padlock_until))}${sub?`<div class="sub">${esc(sub)}</div>`:''}`;
 }
@@ -300,7 +302,7 @@ function chipsHtml(){
 // item 162: the list as a spreadsheet (what's on screen, in its order)
 function downloadCsv(){
   const q=(v)=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
-  const rows=[['Domain','Site','Status','Provider','DNS at','Expires','Renews by itself','Lock','Padlock until','Last checked']].concat(ordered().map(d=>[d.domain,d.name,d.status_words,d.provider,d.dns_host||'',d.expires_at?String(d.expires_at).slice(0,10):'',d.renews==='yes'?'yes':d.renews==='no'?'no':'',d.lock===true?'on':d.lock===false?'off':'',d.padlock_until?String(d.padlock_until).slice(0,10):'',d.checked_at?String(d.checked_at).slice(0,10):'']));
+  const rows=[['Domain','Site','Status','Provider','DNS at','Expires','Renews by itself','Lock','Padlock until','Last checked']].concat(ordered().map(d=>[d.domain,d.name,d.status_words,d.provider,d.dns_host||'',endDay(d)?String(endDay(d)).slice(0,10):'',d.renews==='yes'?'yes':d.renews==='no'?'no':'',d.lock===true?'on':d.lock===false?'off':'',d.padlock_until?ddsDate.ymd(d.padlock_until):'',d.checked_at?ddsDate.ymd(d.checked_at):'']));
   const blob=new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='domains.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
 }
@@ -335,7 +337,7 @@ function render(){
     if(FILTER!=='nodomain')h+=list.length?tableHtml(list):(DOMAINS.length?(FILTER==='all'?'':`<p class="muted">Nothing under “${esc(FILTERS[FILTER].label)}”.</p>`):`<p class="muted">None of your clients has their own domain connected yet.</p>`);
     if(FILTER==='all'||FILTER==='nodomain')h+=builtinHtml(bl);
   }
-  h+=`<p class="how">Expiry dates and providers come from each domain’s public registration record, checked once a day. Reminders go to the client, with a copy to you, at 30, 15, 7 and 1 days and the day after it expires. A domain expiring within 30 days, or a padlock that ends within 14 days or hasn’t come on after a day, is also on Home’s Needs you list. Renewing happens at the provider; the padlock renews by itself while the domain points here.</p>`;
+  h+=`<p class="how">Expiry dates and providers come from each domain’s public registration record, checked once a day. Reminders go to the client, with a copy to you, at 30, 15, 7 and 1 days and the day after it expires. A domain expiring within 30 days, or a padlock that ends within 14 days or hasn’t come on after a day, is also on Home’s Needs you list. For a website hosted somewhere else, the domain’s details say when only you are reminded. Renewing happens at the provider; the padlock renews by itself while the domain points here.</p>`;
   const act=document.activeElement;const wasQ=!!(act&&act.id==='search');const qp=wasQ?act.selectionStart:0;
   $('main').innerHTML=h;
   wire();
@@ -372,7 +374,7 @@ async function openPanel(siteId,opener){
 // builder item 553: each domain that forwards here, as the daily round last saw it: when it
 // expires and whether the padlock covers it, or the record that keeps the padlock off
 function fwdWords(f){
-  const n=f.expires_at?Math.floor((Date.parse(f.expires_at)-Date.now())/86400000):null;
+  const n=f.expires_at?ddsDate.days(f.expires_at):null;
   const exp=!f.expires_at?(f.lookup==='ok'?'Expiry not known':'Couldn’t read its record'):n<0?`Expired ${day(f.expires_at)}`:n<=30?`Expires in ${n} day${n===1?'':'s'}`:`Expires ${day(f.expires_at)}`;
   const pad=f.padlock==='on'?'Padlock on':f.padlock==='waiting'?(f.blocked_by||'Padlock not on yet'):'Doesn’t point here yet';
   return [exp,pad];
@@ -385,7 +387,7 @@ function fwdHtml(d){
 function paintPanel(){
   const d=PANEL;if(!d)return;
   const checks=(d.padlock_blocked?[`<li class="todo">${esc(d.padlock_blocked)}</li>`]:[]).concat((d.all_checks||[]).map(c=>`<li class="${c.ok?'ok':'todo'}">${esc(c.words)}</li>`)).concat((d.warnings||[]).map(w=>`<li class="${w.severity==='bad'?'todo':'warn'}">${esc(w.words)}</li>`));   // builder item 553: the record that keeps the padlock off comes first
-  const n=d.days_left;const exp=d.expires_at?esc(day(d.expires_at))+(n==null?'':n<0?` (${-n} day${n===-1?'':'s'} ago)`:` (in ${n} day${n===1?'':'s'})`):(d.record==='unreadable'?'Couldn’t read the record':'Not known yet');
+  const n=d.days_left;const exp=d.expires_at?esc(day(endDay(d)))+(n==null?'':n<0?` (${-n} day${n===-1?'':'s'} ago)`:` (in ${n} day${n===1?'':'s'})`):(d.record==='unreadable'?'Couldn’t read the record':'Not known yet');
   // item 162, part two (review domains findings 6 and 7): records are edited at the company that
   // runs the DNS, renewal happens at the seller; each named, with its sign-in page
   const wr=d.where||{};
@@ -400,16 +402,23 @@ function paintPanel(){
     ['Transfer lock',d.lock===true?'On':d.lock===false?'Off':'Not known yet'],
     ['Registry says',(d.statuses||[]).length?(d.statuses||[]).join(', '):'Nothing unusual'],
     ['Registered',d.registered_at?day(d.registered_at):'Not known yet'],
-    ['Padlock until',d.padlock_until?day(d.padlock_until):'Not known yet'],
+    ['Padlock until',d.padlock_until?day(d.padlock_until):d.hosted?'Not known yet':'Their host looks after it'],
     ['Last checked',d.checked_at?ago(d.checked_at):'Not yet'],
   ].map(([k,v,html])=>`<dt>${esc(k)}</dt><dd>${html?v:esc(v)}</dd>`).join('');
+  // builder item 944: about to run out, and it can't be renewed from here: where to do that comes first
+  const ending=!d.hosted&&n!=null&&n<=30?`<section class="dp-sec" id="dpRenewAt"><p style="margin:0">${wr.renew_at?`Renew it at ${esc(wr.renew_at.company)}${wr.renew_at.path?`, under ${esc(wr.renew_at.path)}`:''}.${signIn(wr.renew_at)}`:'Renew it at the company it was bought from.'}</p></section>`:'';
+  // builder item 947: its padlock is about to end, and only the company that hosts the website can renew it
+  const pn=!d.hosted&&d.padlock_until?ddsDate.days(d.padlock_until):null;
+  const pad=pn!=null&&pn<=14?`<section class="dp-sec" id="dpPadlock"><p style="margin:0">Its padlock ${pn<0?'has ended':pn===0?'ends today':`ends in ${pn} day${pn===1?'':'s'}`}. Without one, visitors see a warning in place of the website. The company that hosts the website renews it, usually weeks before, so ask them about it.</p></section>`:'';
+  // builder item 945: an address that was only on the customer's record, from before anybody told them they'd be emailed about it
+  const only=d.studio_only?`<section class="dp-sec" id="dpOnly"><p style="margin:0">Only your studio is reminded before this domain runs out. Its address was saved on the client’s record, so they haven’t been emailed about it.</p>${d.can_manage===false?'':'<div class="dp-acts"><button type="button" class="rowact" id="dpRemind">Remind them too</button></div>'}</section>`:'';
   const hist=(d.history||[]).length?`<ul class="dp-hist">${d.history.map(h=>`<li><span class="when">${esc(day(h.at))}</span>${esc(h.words)}</li>`).join('')}</ul>`:'<p class="muted">Nothing recorded for this domain yet.</p>';
   const recs=(d.records||[]).length?`<table class="dp-rec" aria-label="Records"><tbody>${d.records.map(x=>`<tr><td>${esc(x.name)}</td><td class="t">${esc(x.type)}</td><td>${esc(x.value)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">No records answered just now.</p>';
   const nt=d.notes||{};
   const sel=(v)=>['yes','no','unknown'].map(o=>`<option value="${o}"${(nt.renews||'unknown')===o?' selected':''}>${o==='yes'?'Yes':o==='no'?'No':'Don’t know'}</option>`).join('');
-  $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></div>
+  $('dpBody').innerHTML=`<div class="dp-h"><h2 id="dpTitle">${esc(d.domain)}</h2><span class="pill ${esc(d.tone)}">${esc(d.status_words)}</span><span class="two"><button type="button" class="rowact" id="dpCheck"${d.can_manage===false?' disabled aria-describedby="dpMsg"':''}>Check now</button><button type="button" class="rowact" id="dpClose">Close</button></span></div>
     <p class="muted" id="dpMsg" role="status" style="margin:6px 0 0;font-size:13px">${d.can_manage===false?'Checking a domain can email the client, so it’s for a manager. Your role reads the last check.':''}</p>
-    ${accessHtml(d)}
+    ${ending}${pad}${only}${accessHtml(d)}
     <section class="dp-sec" aria-labelledby="dpChecksH"><h3 id="dpChecksH">What we checked</h3>${checks.length?`<ul class="dp-list">${checks.join('')}</ul>`:'<p class="muted">Checked once a day. Press Check now to look again.</p>'}
       <div class="dp-acts">${d.hosted?`<a class="rowact" href="${esc(where(d,'#domain'))}">Open the client’s domain steps</a>`:''}<a class="rowact" href="${esc(where(d,''))}">Open ${esc(d.name||'the site')}</a><a class="rowact" href="https://${esc(d.domain)}" target="_blank" rel="noopener">Visit ${esc(d.domain)} ↗</a></div></section>
     ${helpHtml(d)}
@@ -426,6 +435,7 @@ function paintPanel(){
   $('dpClose').addEventListener('click',closePanel);
   $('dpCheck').addEventListener('click',checkNow);
   $('dpNotes').addEventListener('submit',saveNotes);
+  const rm=$('dpRemind');if(rm)rm.addEventListener('click',()=>remindThemToo(rm));
   document.querySelectorAll('#dpBody [data-help]').forEach(b=>b.addEventListener('click',()=>helpPreview(b.getAttribute('data-help'),b)));
   document.querySelectorAll('#dpBody [data-acc]').forEach(b=>b.addEventListener('click',()=>accessAct(b.getAttribute('data-acc'),b)));   // item 222
 }
@@ -603,6 +613,16 @@ async function checkNow(){
   const i=DOMAINS.findIndex(x=>x.site_id===PANEL.site_id);if(i>=0){DOMAINS[i]={...DOMAINS[i],...PANEL};render();}
   const nb=$('dpCheck');if(nb)nb.focus();
 }
+// builder item 945: saved on its card on Sites, as Change the address there does; the next check of domains then reminds the client too
+async function remindThemToo(b){
+  const d=PANEL;if(!d)return;b.disabled=true;b.textContent='Saving…';
+  let r;try{r=await apiSend('POST','/agency/sites/'+encodeURIComponent(d.site_id)+'/address',{address:d.domain});}catch(_){r={ok:false,body:{}};}
+  if(!PANEL||PANEL.site_id!==d.site_id)return;
+  if(!r.ok){b.disabled=false;b.textContent='Remind them too';$('dpMsg').textContent=(r.body&&r.body.message)||'That didn’t save just now. Try again.';return;}
+  PANEL={...PANEL,studio_only:false};paintPanel();
+  $('dpMsg').textContent='Saved. They’re reminded too from now on.'+(d.days_left!=null&&d.days_left<=30?' The one that’s due goes to the email on their record in the next 15 minutes or so.':'');
+  const nb=$('dpCheck');if(nb)nb.focus();
+}
 async function saveNotes(e){
   e.preventDefault();const d=PANEL;if(!d)return;
   const confirmed=ddsAmount.read($('dpConf'),{date:true});if(confirmed===undefined)return;   // builder item 1064: a year of three digits is said, not dropped
@@ -620,6 +640,9 @@ function trouble(){
   $('main').innerHTML=`<div class="center"><h2>We couldn’t load your domains just now.</h2><p class="muted" style="margin-bottom:16px">A brief hiccup — it usually passes.</p><button id="retry" class="btn">Try again</button></div>`;
   const rt=$('retry');if(rt)rt.addEventListener('click',()=>boot());
 }
+// builder item 944: Home's Fix names one domain (?domain= and its site): that one's panel opens by itself, once
+let ASKED=new URLSearchParams(location.search).get('domain')||'';
+function openAsked(){const id=ASKED;ASKED='';if(id&&DOMAINS.some(d=>d.site_id===id))openPanel(id,null);}
 async function load(soft){
   const gen=++REQ_SEQ;
   let r;try{r=await api('/agency/domains');}catch(_){r={ok:false,status:0,body:{}};}
@@ -632,7 +655,7 @@ async function load(soft){
   }
   const d=(r.body&&r.body.data)||{};
   DOMAINS=Array.isArray(d.domains)?d.domains:[];BUILTIN=Array.isArray(d.builtin)?d.builtin:[];PARTIAL=!!r.body.partial;
-  LOADED_AT=Date.now();render();
+  LOADED_AT=Date.now();render();openAsked();
 }
 async function boot(){
   try{const{data}=await sb.auth.getSession();TOKEN=(data&&data.session&&data.session.access_token)||"";

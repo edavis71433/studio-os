@@ -31,6 +31,7 @@ import { TRASH_DAYS, letGoEmail, letGoKind, trashOwnerNotice } from '../lib/site
 import { sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
 import { ownerFacts, ownerEmailsOf } from '../lib/site_transfer.ts';
+import { studioZone } from '../lib/studio_clock.ts';   // builder item 735
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';
 import { releaseHostingName } from '../lib/hosting_name.ts';   // builder item 550   // builder item 534: never under a domain that points here
 
@@ -138,9 +139,9 @@ async function tellOwnerLetGo(siteId: string, d: { agency_id: string; trashed_at
   const facts = await ownerFacts(siteId);
   const to = ownerEmailsOf(facts)[0];
   if (!to) return false;
-  const [ag, brand] = await Promise.all([svc(`presence_agencies?id=eq.${d.agency_id}&select=name&limit=1`).catch(() => null), loadEmailBrand(siteId)]);
+  const [ag, brand, tz] = await Promise.all([svc(`presence_agencies?id=eq.${d.agency_id}&select=name&limit=1`).catch(() => null), loadEmailBrand(siteId), studioZone(siteId).catch(() => '')]);
   const studio = String((ag && rowsOf<{ name?: string }>(ag)[0]?.name) || 'Your studio').trim();
-  const mail = letGoEmail({ studio, site: String(facts?.client?.name || '').trim() || 'your website', wasLive: d.trashed_was_live === true, since: d.trashed_at });
+  const mail = letGoEmail({ studio, site: String(facts?.client?.name || '').trim() || 'your website', wasLive: d.trashed_was_live === true, since: d.trashed_at, tz });
   // to the owner, about their own website: it always arrives (critical)
   return await sendEmail(to, mail.subject, mail.html, brand, { critical: true });
 }

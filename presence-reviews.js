@@ -315,7 +315,7 @@ function rvGoogleCard(host, g, wall) {
 let RV_GOOGLE = null;
 function rvGoogleList(host, wall) {
   if (!RV_GOOGLE) RV_GOOGLE = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/google-reviews.js?v=3";
     sc.onload = () => res(); sc.onerror = () => { RV_GOOGLE = null; sc.remove(); rej(new Error("not loaded")); };
     document.head.appendChild(sc);
   });

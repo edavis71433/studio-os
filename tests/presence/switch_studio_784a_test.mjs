@@ -19,6 +19,7 @@ const USERS = {
   'jwt-pine': { id: uid(1), email: 'owner@pine.example' },   // runs Pine (A)
   'jwt-sam': { id: uid(2), email: 'sam@oak.example' },       // runs Oak (B), and is Pine's Account manager
   'jwt-lee': { id: uid(3), email: 'lee@freelance.example' }, // no studio of their own: Pine's Admin, Oak's Designer
+  'jwt-shop': { id: uid(4), email: 'shop@corner.example' },  // a customer, on nobody's team
 };
 const pg = installFakePostgrest({ users: USERS, ownSite: { 'jwt-pine': HOME_A, 'jwt-sam': HOME_B } });
 const db = pg;
@@ -166,6 +167,26 @@ const studioOf = (r) => r.body?.data?.agency;
   const r = await call('jwt-sam', '/agency/me', { studio: AG_A });
   db.failMethod.delete('presence_agency_members');
   ok('18 (M3): a failed membership read answers 502 read_failed, so the tab keeps its studio', r.status === 502 && r.body?.error === 'read_failed', JSON.stringify(r));
+  // one that never answers is no better than a refused one: Sam read "You're not on that studio's team any more", and
+  // the page let go of the studio. An owner with nothing picked read "This isn't an agency account" on Home
+  const was = globalThis.fetch;
+  const lost = async (refused, make) => {
+    reset();
+    globalThis.fetch = (url, init = {}) => String(init.method || 'GET').toUpperCase() !== 'GET' || !new URL(String(url)).pathname.endsWith('/presence_agency_members') ? was(url, init)
+      : refused ? Promise.resolve(new Response('{"message":"boom"}', { status: 503 })) : Promise.reject(new DOMException('Signal timed out.', 'TimeoutError'));
+    const got = await make(); globalThis.fetch = was; return got;
+  };
+  for (const [who, jwt, o] of [['someone in two studios, in the one they picked', 'jwt-sam', { studio: AG_A }], ['a studio’s owner, with none picked', 'jwt-pine', {}], ['someone on two teams, with none picked', 'jwt-lee', {}]]) {
+    for (const [way, refused] of [['refused', true], ['never answered', false]]) {
+      const all = await lost(refused, async () => [await call(jwt, '/agency/me', o), await call(jwt, '/agency/portfolio', o)]);
+      ok(`18: ${who}, their seat ${way}: the studio’s pages say try again, never that it isn’t theirs`, all.every((x) => x.status === 502 && x.body?.error === 'read_failed' && /try again/i.test(x.body?.message || '')), JSON.stringify(all));
+      const after = await call(jwt, '/agency/me', o);
+      ok(`18: ${who}, after a seat ${way}: the next read opens it, nothing is remembered of the lost one`, after.status === 200, JSON.stringify(after));
+    }
+  }
+  reset();
+  const customer = await call('jwt-shop', '/agency/me');
+  ok('18: somebody on no team at all still reads that this isn’t a studio’s account', customer.status === 403 && customer.body?.error === 'forbidden', JSON.stringify(customer));
   const expired = await call('jwt-expired', '/agency/me', { studio: AG_A });
   const site = await call('jwt-expired', '/portal/context', { studio: AG_A });
   ok('19 (M3): an expired sign-in with a studio picked gets 401, never studio_denied', expired.status === 401 && site.status === 401, JSON.stringify([expired, site]));

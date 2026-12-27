@@ -16,7 +16,7 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
-import { tableMissing } from '../lib/table_missing.ts';
+import { tableMissing } from '../lib/table_missing.ts';   // builder item 868
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -144,7 +144,7 @@ export async function handleDealCosts(req: Request, site: SiteRow, principal: Pr
   }
   const ins = await svc('presence_customer_costs', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, deal_id: dealId, customer_client_id: deal.converted_client_id || null, bill: true, note: '', ...v.value, created_by: principal.email || principal.userId || '' }) });
   const row = rows(ins)[0];
-  if (!ins.ok || !row) return (ins as any).status === 404 || /presence_customer_costs/.test(String((ins as any).text || '')) ? unavailable(cors) : json({ error: 'write_failed', message: 'That cost didn’t save. Nothing changed. Try again.' }, 502, cors);
+  if (!ins.ok || !row) return tableMissing(ins) ? unavailable(cors) : json({ error: 'write_failed', message: 'That cost didn’t save. Nothing changed. Try again.' }, 502, cors);
   return json({ data: row }, 201, cors);
 }
 

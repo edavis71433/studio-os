@@ -8,16 +8,19 @@
 // Builder item 534: the website in it is the site as it is LIVE (the newest live version), not
 // the draft, and its start page says the day; a site never published hands over its draft, and
 // says that. Changes made after the live day that weren't published are counted, not included.
+// A website on its own host isn't in it: no page of it was ever kept here, and the sheets say where it is.
 // A read of their customers or invoices that fails builds nothing and says so: a
 // hand-over with holes in it is worse than none. A file that can't be fetched comes
 // as a link instead, said in photos-and-files/LINKS.txt.
 import { json } from '../../_shared/http.ts';
-import { svc, svcPages } from '../lib/db.ts';
+import { mustRows, svc, svcPages } from '../lib/db.ts';
 import { toCsv, zipStore } from '../lib/zip_csv.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { invoiceNo } from '../lib/documents.ts';
 import { waitingInvoicesOf } from '../lib/customer_invoices.ts';
 import { customerCsvs, invoicesCsv, domainText, ownsText, startHereHtml, planFiles, safeName, uniqueNames, PACK_LINK_DAYS, type DomainFacts } from '../lib/handover_pack.ts';
+import { dayIn } from '../lib/day_in.ts';
+import { elsewhereHost, freeAddressFrom, readRecordedAddress } from '../lib/portal_address.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 
@@ -72,6 +75,10 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     return waitsForDomain(site) ? (await import('../lib/built_in_address.ts')).withoutHost(pages, address) : pages;
   };
   const drawSite = async () => {
+    if (site.edition === 'monitor') {
+      const [who, own_host] = await Promise.all([svc(`presence_identity?site_id=eq.${S}&select=business_name&limit=1`).then((r) => mustRows(r, 'their name')[0]), ownHostOf(site)]);
+      return { pages: {}, photos: { files: {} as Record<string, Uint8Array>, failed: [] as string[] }, business: String(who?.business_name || ''), own_host, live_at: null, unpublished: 0 };
+    }
     // builder item 534: the site as it is live, when it has been published
     const live = await liveVersion(S);
     if (live) {
@@ -91,7 +98,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     const photos = await fetchVariants(mediaManifest).catch(() => ({ files: {} as Record<string, Uint8Array>, failed: ['all'] }));
     return { pages, photos, business: String((snapshot.content as any)?.identity?.business_name || ''), from: 'draft' as const, live_at: null, unpublished: 0 };
   };
-  const [ex, mediaQ, subsQ, apptQ, revQ, invQ, siteQ, notes, connQ, who] = await Promise.all([
+  const [ex, mediaQ, subsQ, apptQ, revQ, invQ, siteQ, notes, connQ, who, tz] = await Promise.all([
     drawSite().catch(() => null),
     svcPages(`presence_media?site_id=eq.${S}&deleted_at=is.null&select=id,storage_path,alt_text,mime,bytes`, 'created_at').catch(() => null),
     svcPages(`presence_form_submissions?site_id=eq.${S}&spam=is.false&select=created_at,form_kind,name,email,phone,message,source_page,status`, 'created_at').catch(() => null),
@@ -101,13 +108,14 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     site.client_id ? Promise.all([svcPages(`presence_invoices?customer_client_id=eq.${encodeURIComponent(String(site.client_id))}&deleted_at=is.null&select=id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen`, 'created_at'), waitingInvoicesOf(String(site.client_id), 'id,site_id,title,amount_cents,status,due_date,paid_at,created_at,number,payment_for,paid_method,processing_since,first_sent_at,stripe_url,link_gen')])
       .then(([mine, waiting]) => mine && waiting ? { ...mine, rows: [...mine.rows, ...waiting].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) } : null).catch(() => null) : Promise.resolve({ rows: [], truncated: false }),
     svc(`presence_sites?id=eq.${S}&select=custom_domain,domain_registrar,domain_expires_at,domain_dns_host,domain_registered_name&limit=1`).catch(() => null),
-    readReservedJson(S, RESERVED_NAMES.domainNotes),
+    readReservedJsonOrThrow(S, RESERVED_NAMES.domainNotes).catch(() => undefined),   // whose account their domain is in: unread, the pack told them to look for it in their own
     svc(`presence_connections?site_id=eq.${S}&select=provider_key,status&limit=50`).catch(() => null),
     studioOf(site),
+    import('../lib/studio_clock.ts').then((m) => m.studioZone(S)).catch(() => ''),   // builder item 735: the days in the pack are the business's own
   ]);
   // sales item 346: the domain row and the connections too, or the pack says "no domain" and
   // "no Google listing" to a client who has both
-  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ || !siteQ?.ok || !connQ?.ok) {
+  if (!ex || !mediaQ || !subsQ || !apptQ || !revQ || !invQ || !siteQ?.ok || !connQ?.ok || notes === undefined) {
     return json({ error: 'read_failed', message: 'We couldn’t gather everything for the pack just now, so nothing was downloaded. Try again in a moment.' }, 502, cors);
   }
   const business = ex.business.trim() || 'This business';
@@ -148,7 +156,7 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
   }
 
   // their customers, and their invoices from the studio
-  const csvs = customerCsvs({ submissions: subsQ.rows, appointments: apptQ.rows, reviews: revQ.rows });
+  const csvs = customerCsvs({ submissions: subsQ.rows, appointments: apptQ.rows, reviews: revQ.rows }, tz);
   for (const c of csvs) text(c.name, c.text);
   // sales item 363: the studio's own day for each date on the sheet (the invoices are the studio's, on its site)
   const invTz = invQ.rows.length ? await (await import('../lib/studio_clock.ts')).studioZone(String(invQ.rows[0].site_id || '')).catch(() => '') : '';
@@ -157,8 +165,9 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
 
   // the domain: the registry's facts, the studio's notes, and the records live now
   const sr = rows(siteQ)[0] || {};
-  const domain = sr.custom_domain ? String(sr.custom_domain) : null;
-  const n = (notes && typeof notes === 'object' ? notes : {}) as { account?: string; renews?: string; note?: string };
+  const own_host = ('own_host' in ex ? ex.own_host : null) ?? null;
+  const domain = own_host !== null ? domainAt(own_host) : sr.custom_domain ? String(sr.custom_domain) : null;
+  const n = (notes && typeof notes === 'object' ? notes : {}) as { account?: string; renews?: string };
   const records: DomainFacts['records'] = [];
   let mx: string[] = [];
   if (domain) {
@@ -167,28 +176,38 @@ export async function handleHandoverPack(req: Request, site: SiteRow, principal:
     await Promise.all([...new Set([bare, `www.${bare}`, domain])].flatMap((nm) => (['A', 'AAAA', 'CNAME'] as const).map((t) => ask(nm, t))).concat([ask(bare, 'MX'), ask(bare, 'TXT'), ask(`_dmarc.${bare}`, 'TXT')]));
     mx = records.filter((r) => r.type === 'MX').map((r) => r.value);
   }
-  const facts: DomainFacts = { domain, registrar: String(sr.domain_registrar || ''), expires_at: sr.domain_expires_at || null, dns_host: String(sr.domain_dns_host || ''), whose: String(n.account || '').trim(), auto_renew: n.renews === 'yes' ? true : n.renews === 'no' ? false : null, note: String(n.note || '').trim(), records };
-  text('their-domain.txt', domainText(facts, who.name));
+  const facts: DomainFacts = { domain, registrar: String(sr.domain_registrar || ''), expires_at: sr.domain_expires_at || null, dns_host: String(sr.domain_dns_host || ''), whose: String(n.account || '').trim(), auto_renew: n.renews === 'yes' ? true : n.renews === 'no' ? false : null, records, own_host };
+  text('their-domain.txt', domainText(facts));
   const conns = rows(connQ).filter((c: any) => c.status === 'connected').map((c: any) => String(c.provider_key));
-  text('who-owns-what.txt', ownsText({ studio: who.name, business, domain, registrar: facts.registrar, whose: facts.whose, google_listing: conns.includes('google_business_profile'), search_console: conns.includes('google_search_console'), mail_host: mailHostOf(mx) }));
+  text('who-owns-what.txt', ownsText({ studio: who.name, business, domain, own_host, registrar: facts.registrar, whose: facts.whose, google_listing: conns.includes('google_business_profile'), search_console: conns.includes('google_search_console'), mail_host: mailHostOf(mx) }));
   text('START-HERE.html', startHereHtml({ business, studio: who.name, made_at: madeAt, pages: pages.filter(([p]) => p.endsWith('.html')).length, files_inside: plan.inside.length - (linked.length - plan.linked.length), files_linked: linked.length,
     counts: { enquiries: csvs[0].count, bookings: csvs[1].count, reviews: csvs[2].count }, invoices: inv.count, domain,
-    from: ex.from, live_at: ex.live_at, unpublished: ex.unpublished }));   // builder item 534
+    from: 'from' in ex ? ex.from : undefined, live_at: ex.live_at, unpublished: ex.unpublished, tz, own_host }));   // builder item 534
   const zip = zipStore(files);
   const slug = safeName(business.toLowerCase(), 'business').replace(/[^a-z0-9-]+/g, '').slice(0, 40) || 'business';
-  return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="hand-over-pack-${slug}-${madeAt.slice(0, 10)}.zip"`, 'Cache-Control': 'no-store' } });
+  return new Response(zip.buffer as ArrayBuffer, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="hand-over-pack-${slug}-${dayIn(madeAt, tz)}.zip"`, 'Cache-Control': 'no-store' } });
 }
 
+/** Where a website on its own host is, '' when no address is on file. Throws when that can't be read. */
+async function ownHostOf(site: { id: string; edition?: string | null; custom_domain?: string | null }): Promise<string> {
+  const kept = await readRecordedAddress(site.id);
+  if (kept === 'failed') throw new Error('their address');
+  return elsewhereHost(site, kept);
+}
+/** The domain that is theirs there: none at a website builder's free address. */
+const domainAt = (host: string): string | null => (host && !freeAddressFrom(host) ? host : null);
+
 /** Builder item 534: the newest live version of the site, as it is published, and how many
- *  changes were made after it that weren't published. Null for a site never published. */
+ *  changes were made after it that weren't published. Null for a site never published. A read that
+ *  fails throws: the draft went into the pack in the live website's place, as "never published". */
 async function liveVersion(siteId: string): Promise<{ content: unknown; media_manifest: unknown; content_contract_version: unknown; template_slug: string; template_version: string; dev_customization?: unknown; created_at: string | null; live_at: string; unpublished: number } | null> {
-  const pub = rows(await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`).catch(() => null))[0];
+  const pub = mustRows(await svc(`presence_publishes?site_id=eq.${siteId}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`), 'the live version')[0];
   if (!pub?.snapshot_id) return null;
-  const snap = rows(await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&site_id=eq.${siteId}&select=content,media_manifest,content_contract_version,template_slug,template_version,dev_customization,created_at&limit=1`).catch(() => null))[0];
+  const snap = mustRows(await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&site_id=eq.${siteId}&select=content,media_manifest,content_contract_version,template_slug,template_version,dev_customization,created_at&limit=1`), 'the live version')[0];
   if (!snap?.content) return null;
   const liveAt = String(pub.completed_at || pub.created_at || '');
   const { draftChangesOnly } = await import('../lib/provenance.ts');
-  const after = liveAt ? rows(await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&created_at=gt.${encodeURIComponent(liveAt)}&select=id&limit=100`).catch(() => null)).length : 0;
+  const after = liveAt ? mustRows(await svc(`presence_change_events?site_id=eq.${siteId}&${draftChangesOnly()}&created_at=gt.${encodeURIComponent(liveAt)}&select=id&limit=100`), 'the changes since').length : 0;
   return { ...snap, live_at: liveAt, unpublished: after };
 }
 
@@ -198,6 +217,9 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const owner = rows(await svc(`clients?id=eq.${encodeURIComponent(String(site.client_id || ''))}&select=name,email,contact_email&limit=1`).catch(() => null))[0];
   const to = String(owner?.contact_email || owner?.email || '').trim();
   if (!to) return json({ error: 'no_email', message: 'This business has no email address on file, so there is no one to send it to.' }, 422, cors);
+  // the leaving list asks with an id and a client alone, so what the website is is read here: ours, or on its own host
+  const own_host = await svc(`presence_sites?id=eq.${site.id}&select=id,edition,custom_domain&limit=1`).then((r) => { const s = mustRows(r, 'their website')[0]; return s?.edition === 'monitor' ? ownHostOf(s) : null; }).catch(() => undefined);
+  if (own_host === undefined) return json({ error: 'read_failed', message: 'That didn’t send just now. Try again.' }, 502, cors);
   // once in two minutes at most: a second press is never a second email
   const now = Date.now();
   let refused = false;
@@ -217,8 +239,10 @@ async function notify(site: SiteRow, principal: Principal, studio: boolean, cors
   const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
   const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
   const first = await personToGreet(who.siteId, { clientId: String(site.client_id || ''), clientName: owner?.name, customerSiteId: site.id }, (path) => svc(path).then(rows));
+  const what = own_host === null ? 'Everything you need to run your website on your own is ready in one download: your website as plain files' : 'Everything we keep for you is ready in one download';
+  const domain = own_host === null || domainAt(own_host) ? ' your domain and the records that keep your email working,' : '';
   const sent = await sendEmail(to, 'Your hand-over pack is ready',
-    `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>Everything you need to run your website on your own is ready in one download: your website as plain files, your photos and files, your domain and the records that keep your email working, your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p><p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
+    `<p>${first ? `Hi ${esc(first)},` : 'Hello,'}</p><p>${what}${own_host === null ? ',' : ':'} your photos and files,${domain} your customers' enquiries, bookings and reviews, and your invoices from ${esc(who.name)}.</p>${own_host ? `<p>Your website stays where it is, at <strong>${esc(own_host)}</strong>, with its own host, so its pages aren’t in the download.</p>` : ''}<p>Sign in to your portal, open <strong>Account</strong>, and press <strong>Download your hand-over pack</strong>.</p><p class="cta"><a href="${esc(portal)}" style="display:inline-block;background:${brand?.accent || '#5b3fa0'};color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none">Open your portal</a></p>`,
     brand, { critical: true, siteId: who.siteId || undefined });
   if (!sent) {
     // the email didn't leave: the next press may try again at once

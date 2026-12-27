@@ -11,7 +11,7 @@
   var BTN = 'padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer';
   var MAX_BYTES = 4096;
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = text; return n; }
-  function day(iso) { var t = new Date(String(iso || '')); return isNaN(t) ? '' : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); }
+  function day(iso) { var t = new Date(String(iso || '')); return isNaN(t) ? '' : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
   function stars(n) { var f = Math.max(0, Math.min(5, Math.round(+n || 0))); var s = el('span', 'grv-stars', '★★★★★'.slice(0, f) + '☆☆☆☆☆'.slice(0, 5 - f)); s.setAttribute('aria-label', f ? f + ' out of 5' : 'No stars given'); s.style.cssText = 'color:var(--plum,#5b3fa0);letter-spacing:2px;font-size:15px'; return s; }
   function bytes(s) { try { return new TextEncoder().encode(s).length; } catch (_) { return s.length; } }
 

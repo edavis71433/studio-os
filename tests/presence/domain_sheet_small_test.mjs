@@ -252,7 +252,7 @@ world();
   ok('23: the bare name is "@"', dnsRecHost('bistro.example', 'bistro.example') === '@' && dnsRecHost('Bistro.Example.', 'www.bistro.example') === '@');
   ok('23: _dmarc.x.com is shown as _dmarc, never the full name', dnsRecHost('_dmarc.bistro.example', 'bistro.example') === '_dmarc' && dnsRecHost('google._domainkey.bistro.example', 'www.bistro.example') === 'google._domainkey');
   ok('23: a name on another domain stays whole', dnsRecHost('other.example', 'bistro.example') === 'other.example' && dnsRecHost('x.example', '') === 'x.example');
-  ok('23: plan rows use it', page.includes('card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, dstat && dstat.custom_domain), r.value));') && !page.includes('`${r.type}   ${r.name}   →   ${r.value}`'));
+  ok('23: plan rows use it', page.includes('card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, named), r.value));') && !page.includes('`${r.type}   ${r.name}   →   ${r.value}`'));
   // 18 + 25: one checklist, one read
   const desk = fn('openFoundationsDesk');
   ok('18 + 25: the sheet no longer asks for the launch list', !desk.includes('"/launch"') && !fn('renderFoundations').includes('launch.items') && desk.includes('api("GET", "/foundations/domain")'));

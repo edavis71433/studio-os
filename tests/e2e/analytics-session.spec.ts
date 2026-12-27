@@ -87,7 +87,7 @@ test.describe('Analytics — a Refresh that fails keeps the last good reports (b
     await expect(page.locator('#repPrint .rep-foot')).toContainText('Figures as of');
     // and when they can be read again, the next Refresh reads them
     state.failReports = false;
-    const again = page.waitForRequest((r) => r.url().endsWith('/sales/reports'));
+    const again = page.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/sales/reports'));
     await (await headerAction(page, '#refreshBtn')).click();
     await again;
   });

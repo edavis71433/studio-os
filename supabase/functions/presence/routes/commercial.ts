@@ -15,7 +15,7 @@ import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import { insertSnapshot } from '../lib/draft_settings.ts';
 import { sendEmail, platformSenderName } from '../commerce/account.ts';
-import { loadEmailBrand } from '../lib/email_brand.ts';
+import { loadEmailBrand, visitorBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
@@ -321,7 +321,8 @@ async function joinList(siteId: string, raw: Record<string, unknown>): Promise<{
   const t = await joinLinkToken(siteId, email, page);
   if (!t) return { ok: false, error: 'write_failed', message: 'That didn’t go through. Please try again in a minute.' };
   const { listBrand } = await import('../lib/join_welcome.ts');   // under the name on the live site (builder item 979)
-  const [brand, replyTo] = await Promise.all([listBrand(siteId), ownerReplyTo(siteId)]), business = brand.name;
+  const [brand, replyTo] = await Promise.all([listBrand(siteId), ownerReplyTo(siteId)]);
+  const business = brand.name === EMAIL_BRAND_DEFAULT.name ? '' : brand.name;   // builder item 860: never the platform's
   // to a visitor who typed their address on the business's own site: from the business,
   // and an answer reaches the owner (items 72 and 78)
   const went = await sendEmail(email, joinEmailSubject(business), joinEmailHtml({ business, email, link: `${appBase()}/join.html?t=${encodeURIComponent(t)}`, accent: brand.accent }), brand, { critical: true, asBusiness: true, replyTo });
@@ -363,8 +364,9 @@ export async function handleJoinPost(req: Request, cors: Record<string, string>)
   const now = new Date().toISOString();
   const joined = () => json({ data: { ok: true, joined: true } }, 200, cors);
   const welcomed = async () => { await afterResponseOrNow(import('../lib/join_welcome.ts').then((m) => m.sendJoinWelcome(hit.siteId, normEmail(hit.email), now))); return joined(); };
-  const patch = { subscribed_at: now, subscribed_note: `Joined on ${hit.page}: “${SIGNUP_CONSENT}” Said yes by email on ${now.slice(0, 10)}.` };
-  let row = await onList(hit.siteId, hit.email);
+  const [today, found] = await Promise.all([import('../lib/studio_clock.ts').then((m) => m.studioDay(hit.siteId, now)), onList(hit.siteId, hit.email)]);   // builder item 735: the day they said yes is the business's own
+  const patch = { subscribed_at: now, subscribed_note: `Joined on ${hit.page}: “${SIGNUP_CONSENT}” Said yes by email on ${today}.` };
+  let row = found;
   if (row === false) return failed();
   if (row && row.subscribed_at) return joined();   // pressed twice
   if (!row) {
@@ -737,7 +739,7 @@ async function acknowledgeEnquiry(siteId: string, sub: { name: string; email: st
   // "yes, call me" was followed by "One last note from us".
   const [ident, brand] = await Promise.all([
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
-    loadEmailBrand(siteId),
+    visitorBrand(siteId),
   ]);
   const studio = String(ident.json?.[0]?.business_name || '').trim();
   const copy = enquiryAckCopy({ name: sub.name, studio: studio || brand.name, words: auto.auto_ack_message });

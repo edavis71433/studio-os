@@ -17,12 +17,13 @@ import { todayIn } from './special_dates.ts';   // sales item 363: the studio's 
 import { invoiceNotSent } from './money_state.ts';
 import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
 import { STUDIO_DEFAULT_TZ } from './studio_clock.ts';
+import { dayIn } from './day_in.ts';
 
 export const PACK_MAX_FILE = 12 * 1024 * 1024;     // one file larger than this comes as a link
 export const PACK_MAX_FILES_TOTAL = 30 * 1024 * 1024;   // and so does everything past this, so the pack stays a download (the website's own photo sizes come on top)
 export const PACK_LINK_DAYS = 30;
 
-const day = (iso: unknown) => String(iso || '').slice(0, 10);
+const dayOn = (tz?: string | null) => (iso: unknown) => dayIn(iso, tz) || String(iso || '').slice(0, 10);   // builder item 735: on the business's own clock
 const dollars = (c: unknown) => (Math.round(Number(c) || 0) / 100).toFixed(2);
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch] as string));
 
@@ -54,8 +55,9 @@ export function uniqueNames(names: string[]): string[] {
   });
 }
 
-/** customers/*.csv: what the business's own customers sent through the website. */
-export function customerCsvs(x: { submissions: any[]; appointments: any[]; reviews: any[] }): Array<{ name: string; text: string; count: number }> {
+/** customers/*.csv: what the business's own customers sent through the website, each on its day in `tz`. */
+export function customerCsvs(x: { submissions: any[]; appointments: any[]; reviews: any[] }, tz?: string | null): Array<{ name: string; text: string; count: number }> {
+  const day = dayOn(tz);
   return [
     { name: 'customers/enquiries-and-sign-ups.csv', count: x.submissions.length, text: toCsv(['Date', 'Kind', 'Name', 'Email', 'Phone', 'Message', 'Page', 'Status'],
       x.submissions.map((s) => [day(s.created_at), s.form_kind === 'newsletter' ? 'Sign-up' : 'Enquiry', s.name, s.email, s.phone, s.message, s.source_page, s.status])) },
@@ -83,13 +85,19 @@ export function invoicesCsv(rows: any[], numberLabel: (n: unknown) => string, tz
     })) };
 }
 
-export interface DomainFacts {
-  domain: string | null; registrar: string; expires_at: string | null; dns_host: string; whose: string; auto_renew: boolean | null; note: string;
+/** Where a website on its own host is, '' when no address is on file for it. Absent for one of ours, whose pages are in the
+ *  pack: for the others the pack drew an empty made-up one, called it "your whole site" and said to point the domain at it. */
+interface OwnHost { own_host?: string | null }
+const ours = (p: OwnHost): boolean => p.own_host === undefined || p.own_host === null;
+export interface DomainFacts extends OwnHost {
+  domain: string | null; registrar: string; expires_at: string | null; dns_host: string; whose: string; auto_renew: boolean | null;
   records: Array<{ name: string; type: string; value: string }>;
 }
-/** their-domain.txt: where the domain lives and what to keep when moving. */
-export function domainText(d: DomainFacts, studio: string): string {
-  if (!d.domain) return ['Your domain', '', 'This website has no domain of its own yet, so there is nothing to move.', ''].join('\r\n');
+const NO_DOMAIN = 'There is no domain of your own on file here';
+/** their-domain.txt: where the domain lives and what to keep when moving. Never the studio's own note on it, which is for
+ *  the next person on its team. */
+export function domainText(d: DomainFacts): string {
+  if (!d.domain) return ['Your domain', '', `${ours(d) ? 'This website has no domain of its own yet' : NO_DOMAIN}, so there is nothing to move.`, ''].join('\r\n');
   const web = d.records.filter((r) => r.type === 'A' || r.type === 'AAAA' || r.type === 'CNAME');
   const mail = d.records.filter((r) => r.type === 'MX' || (r.type === 'TXT' && /^v=spf1|^v=DMARC1/i.test(r.value)) || r.name.startsWith('_dmarc.'));
   const line = (r: { name: string; type: string; value: string }) => `  ${r.type.padEnd(6)}${r.name}  ->  ${r.value}`;
@@ -97,14 +105,13 @@ export function domainText(d: DomainFacts, studio: string): string {
     `Your domain: ${d.domain}`,
     '',
     `Registered at: ${d.registrar || 'not known from here'}${d.whose ? ` (in ${d.whose} account)` : ''}`,
-    d.expires_at ? `Renews by: ${day(d.expires_at)}${d.auto_renew === true ? ', and it renews by itself' : d.auto_renew === false ? ', and it does not renew by itself' : ''}` : 'Renewal date: not known from here',
+    d.expires_at ? `Renews by: ${String(d.expires_at).slice(0, 10)}${d.auto_renew === true ? ', and it renews by itself' : d.auto_renew === false ? ', and it does not renew by itself' : ''}` : 'Renewal date: not known from here',
     d.dns_host ? `Its records are kept at: ${d.dns_host}` : '',
-    d.note ? `${studio}'s note: ${d.note}` : '',
     '',
-    'These records point the website to where it is hosted today. When you move the website, your new host tells you what to put here instead:',
+    ours(d) ? 'These records point the website to where it is hosted today. When you move the website, your new host tells you what to put here instead:' : 'These records point to your website where it is today. Leave them as they are while it stays with its host:',
     ...(web.length ? web.map(line) : ['  (none read just now)']),
     '',
-    'These records make your email work. Keep them exactly as they are when you move the website:',
+    `These records make your email work. Keep them exactly as they are${ours(d) ? ' when you move the website' : ''}:`,
     ...(mail.length ? mail.map(line) : ['  (no email records found)']),
     '',
     'Read live from the internet when this pack was made.',
@@ -112,7 +119,7 @@ export function domainText(d: DomainFacts, studio: string): string {
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\r\n');
 }
 
-export interface OwnsFacts { studio: string; business: string; domain: string | null; registrar: string; whose: string; google_listing: boolean; search_console: boolean; mail_host: string }
+export interface OwnsFacts extends OwnHost { studio: string; business: string; domain: string | null; registrar: string; whose: string; google_listing: boolean; search_console: boolean; mail_host: string }
 /** who-owns-what.txt: the accounts to make sure are in the business's own name. */
 export function ownsText(o: OwnsFacts): string {
   const out = [`Who owns what: ${o.business}`, '', `Before you finish with ${o.studio}, make sure each of these is in your own name.`, ''];
@@ -121,10 +128,11 @@ export function ownsText(o: OwnsFacts): string {
   if (o.domain) step(`Your domain, ${o.domain}`, o.whose && !/^(the )?client|your/i.test(o.whose)
     ? `It sits in ${o.whose} account${o.registrar ? ` at ${o.registrar}` : ''}. Ask for it to be moved to an account of your own (a "transfer" or "change of account" at the company it's registered with).`
     : `Sign in where it's registered${o.registrar ? ` (${o.registrar})` : ''} and check the account and the renewal card are yours.`);
-  step('Your website', 'The website/ folder in this pack is your whole site as plain files. Any web host can put it online; give them the folder and point your domain at them (see their-domain.txt).');
+  if (ours(o)) step('Your website', 'The website/ folder in this pack is your whole site as plain files. Any web host can put it online; give them the folder and point your domain at them (see their-domain.txt).');
+  else if (o.own_host) step('Your website', `It is at ${o.own_host}, with its own host, and it stays there. Make sure the account there, and the card it renews with, are yours.`);
   if (o.google_listing) step('Your Google Business Profile', 'Open business.google.com, choose your business, then Settings and Managers. Make yourself the Primary owner and remove anyone who should no longer manage it.');
   if (o.search_console) step('Google Search Console', 'Open search.google.com/search-console, choose your site, then Settings and Users and permissions. Make sure you are an Owner.');
-  if (o.mail_host) step('Your email', `Your email is with ${o.mail_host}. It keeps working when the website moves, as long as the email records in their-domain.txt stay as they are.`);
+  if (o.mail_host) step('Your email', `Your email is with ${o.mail_host}. It keeps working${ours(o) ? ' when the website moves,' : ''} as long as the email records in their-domain.txt stay as they are.`);
   step('Your photos, customers and invoices', 'They are all in this pack: photos-and-files/, customers/ and invoices-from-us.csv. Keep a copy somewhere safe.');
   return out.join('\r\n');
 }
@@ -132,18 +140,20 @@ export function ownsText(o: OwnsFacts): string {
 /** START-HERE.html: one page that says what is in the pack, opened in any browser. */
 /** Builder item 534: which website the pack holds, in a sentence: the live one and its day, and
  *  what wasn't published after it; or the draft, for a site never published. Pure. */
-export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
+export function websiteFrom(p: { from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number; tz?: string | null }): string {
   if (p.from === 'live') {
     const n = Math.max(0, Number(p.unpublished) || 0);
-    const when = p.live_at ? ` on ${day(p.live_at)}` : '';
+    const when = p.live_at ? ` on ${dayOn(p.tz)(p.live_at)}` : '';
     return `This is your website as it was live${when}.${n ? ` ${n >= 100 ? 'Over 100' : n} change${n === 1 ? '' : 's'} made after that ${n === 1 ? 'wasn’t' : 'weren’t'} published, so ${n === 1 ? 'it isn’t' : 'they aren’t'} in this pack.` : ''}`;
   }
   if (p.from === 'draft') return 'It was never published, so this is the website as it was being written.';
   return '';
 }
-export function startHereHtml(p: { business: string; studio: string; made_at: string; pages: number; files_inside: number; files_linked: number; counts: Record<string, number>; invoices: number; domain: string | null;
+export function startHereHtml(p: OwnHost & { business: string; studio: string; made_at: string; pages: number; files_inside: number; files_linked: number; counts: Record<string, number>; invoices: number; domain: string | null;
   /** builder item 534: drawn from the live site (the day it went live) or, never published, the draft; changes after the live day that weren't published */
-  from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number }): string {
+  from?: 'live' | 'draft'; live_at?: string | null; unpublished?: number;
+  /** the business's own zone: the day the pack was made, and the day the site went live, are its days */
+  tz?: string | null }): string {
   const li = (href: string, title: string, sub: string) => `<li><a href="${esc(href)}">${esc(title)}</a><span>${esc(sub)}</span></li>`;
   const files = p.files_inside + p.files_linked;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hand-over pack: ${esc(p.business)}</title>
@@ -151,10 +161,11 @@ export function startHereHtml(p: { business: string; studio: string; made_at: st
 main{max-width:640px;margin:0 auto;background:#fff;border-radius:18px;padding:28px 28px 20px;box-shadow:0 12px 40px rgba(26,13,64,.08)}
 h1{font-size:26px;margin:0 0 4px}p{color:#55526a;margin:0 0 18px}ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:1px solid #e7e6ef}
 li a{display:block;font-weight:600;color:#5b3fa0;text-decoration:none}li span{display:block;color:#55526a;font-size:14px}footer{color:#69667d;font-size:13px;margin-top:16px}</style></head>
-<body><main><h1>${esc(p.business)}: everything to take with you</h1><p>From ${esc(p.studio)}, made ${esc(day(p.made_at))}. Nothing here needs ${esc(p.studio)} to work.</p><ul>
-${li('website/index.html', 'Your website', `${p.pages} page${p.pages === 1 ? '' : 's'} as plain files. Any web host can put them online. ${websiteFrom(p)}`)}
+<body><main><h1>${esc(p.business)}: everything to take with you</h1><p>From ${esc(p.studio)}, made ${esc(dayOn(p.tz)(p.made_at))}. Nothing here needs ${esc(p.studio)} to work.</p><ul>
+${ours(p) ? li('website/index.html', 'Your website', `${p.pages} page${p.pages === 1 ? '' : 's'} as plain files. Any web host can put them online. ${websiteFrom(p)}`)
+    : p.own_host ? li(`https://${p.own_host}`, 'Your website', `It is at ${p.own_host}, with its own host, and it stays there. That host has its pages, so they aren’t in this pack.`) : ''}
 ${li('photos-and-files/', 'Your photos and files', `${files} in all${p.files_linked ? `; ${p.files_linked} very large ${p.files_linked === 1 ? 'one comes' : 'ones come'} as a link in photos-and-files/LINKS.txt, working for ${PACK_LINK_DAYS} days` : ''}.`)}
-${li('their-domain.txt', 'Your domain', p.domain ? `${p.domain}: where it is registered, when it renews, and the records that keep the website and email working.` : 'This website has no domain of its own yet.')}
+${li('their-domain.txt', 'Your domain', p.domain ? `${p.domain}: where it is registered, when it renews, and the records that keep the website and email working.` : ours(p) ? 'This website has no domain of its own yet.' : `${NO_DOMAIN}.`)}
 ${li('customers/', 'Your customers', `${p.counts.enquiries || 0} enquiries and sign-ups, ${p.counts.bookings || 0} bookings and ${p.counts.reviews || 0} reviews, as spreadsheets.`)}
 ${li('invoices-from-us.csv', 'Your invoices from us', `${p.invoices} invoice${p.invoices === 1 ? '' : 's'} and what was paid, as a spreadsheet.`)}
 ${li('who-owns-what.txt', 'Who owns what', 'The accounts to make sure are in your own name, with a step for each.')}

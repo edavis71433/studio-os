@@ -105,6 +105,21 @@ eq('1 netlify default when no domain', pickLiveUrl({ id: '11111111-1111-4111-811
   eq('5 GET result classified up', p.ok, true);
 }
 
+// Some hosts refuse HEAD as if the page weren't there or weren't allowed, while anybody can open it: a
+// website is down only when a GET says so too, and a look asks twice at most.
+{
+  const look = async (head, get) => {
+    const asked = [];
+    const p = await probeSite('https://x.test/', (_url, init) => { asked.push(init.method); const s = init.method === 'HEAD' ? head : get; return s ? Promise.resolve({ status: s, url: 'https://x.test/' }) : Promise.reject(new Error('connection refused')); });
+    return [p.ok, asked.join(' ')];
+  };
+  for (const s of [403, 404, 400, 500]) eq(`5 HEAD refused with ${s}, and a GET that answers: up`, JSON.stringify(await look(s, 200)), JSON.stringify([true, 'HEAD GET']));
+  eq('5 a HEAD that answers is enough', JSON.stringify(await look(200, 503)), JSON.stringify([true, 'HEAD']));
+  eq('5 its visitor password is an answer too', JSON.stringify(await look(401, 503)), JSON.stringify([true, 'HEAD']));
+  eq('5 both refused: down', JSON.stringify(await look(503, 503)), JSON.stringify([false, 'HEAD GET']));
+  eq('5 HEAD refused, and nobody there for the GET: down, asked twice and not three times', JSON.stringify(await look(503, 0)), JSON.stringify([false, 'HEAD GET']));
+}
+
 // ── 6. A THROWN probe is swallowed → ok:false, never re-thrown (sweep-safe) ───
 {
   let threw = false;

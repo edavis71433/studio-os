@@ -18,6 +18,9 @@ import { upcomingEvents } from './calendar.ts';
 import { coachOpportunities, sanitizeCoachIdeas, applyMemory, momentSuppressedAreas } from './rules.ts';
 import type { Opportunity, MemoryRow, EvidenceLite } from './rules.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { studioZone, studioDay } from '../lib/studio_clock.ts';   // builder item 735
+import { dayIn } from '../lib/day_in.ts';
+import { plusDays } from '../lib/special_dates.ts';
 
 export interface CoachRunSummary {
   ok: boolean; opportunities: number; deterministic_only: boolean; model: string; ms: number; error?: string;
@@ -40,7 +43,7 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
   const t0 = Date.now();
   try {
     const nowIso = new Date().toISOString();
-    const [facts, runQ, firstPubQ, memQ, momQ, kindQ] = await Promise.all([
+    const [facts, runQ, firstPubQ, memQ, momQ, kindQ, tz] = await Promise.all([
       buildFactSheet(site),
       svc(`presence_evidence_runs?site_id=eq.${site.id}&finished_at=not.is.null&error_text=is.null&select=id&order=started_at.desc&limit=1`),
       svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&select=created_at&order=created_at.asc&limit=1`),
@@ -50,6 +53,7 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
       svc(`presence_moments?site_id=eq.${site.id}&status=in.(active,dismissed)&select=moment_key,status,dismissed_at&order=created_at.desc&limit=100`),
       // builder item 746: the kind of business the owner picked chooses the pack
       svc(`presence_settings?site_id=eq.${site.id}&select=industry_key&limit=1`).catch(() => ({ ok: false, json: null as unknown })),
+      studioZone(site.id).catch(() => ''),
     ]);
     // a failed read of what the owner decided must not bring dismissed ideas back: stop here
     if (!memQ.ok || !Array.isArray(memQ.json)) return { ok: false, opportunities: 0, deterministic_only: true, model: '', ms: Date.now() - t0, error: 'memory_read_failed' };
@@ -58,13 +62,14 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
       const evQ = await svc(`presence_evidence?run_id=eq.${runQ.json[0].id}&select=type,human,resource&limit=1000`);
       evidence = evQ.json ?? [];
     }
-    const firstPublishedAt = firstPubQ.json?.[0]?.created_at?.slice(0, 10) ?? null;
+    const firstPublishedAt = dayIn(firstPubQ.json?.[0]?.created_at, tz) || null;
     const pack = growthPackFor(site.template_slug, kindQ.ok && Array.isArray(kindQ.json) ? (kindQ.json[0] as { industry_key?: string } | undefined)?.industry_key : null);
-    const events = upcomingEvents(nowIso, firstPublishedAt);
+    const today = dayIn(nowIso, tz);   // builder item 735: on the evening of Dec 31 it said New Year's Day is today
+    const events = upcomingEvents(today, firstPublishedAt);
 
     // moments speak, the coach yields — never two mouths for one concern
     const suppressed = momentSuppressedAreas(momQ.json ?? [], nowIso);
-    const deterministic = coachOpportunities({ facts, pack, events, evidence, nowIso, suppressed });
+    const deterministic = coachOpportunities({ facts, pack, events, evidence, nowIso: today, suppressed });
 
     let ideas: Opportunity[] = [];
     let modelName = '';
@@ -94,7 +99,7 @@ export async function runGrowthCoach(site: SiteRow, allowModel = false): Promise
 
     // customer memory — decided opportunities do not resurface without change
     const memory: MemoryRow[] = memQ.json ?? [];
-    const fresh = applyMemory(merged, memory, nowIso).slice(0, 8);
+    const fresh = applyMemory(merged, memory, today).slice(0, 8);
 
     // reconcile: insert the current set, then supersede the open rows before it. Builder item 675 (review
     // Dec 13, L02 #13): the new set saves first, so an insert that fails leaves the owner's list as it was
@@ -133,7 +138,7 @@ export async function decideOpportunity(siteId: string, oppId: string, decision:
   if (decision === 'defer') {
     patch.status = 'deferred';
     patch.deferred_until = until && /^\d{4}-\d{2}-\d{2}$/.test(until) ? until
-      : new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      : plusDays(await studioDay(siteId), 30);
   }
   const w = await svc(`presence_growth_opportunities?id=eq.${oppId}`, { method: 'PATCH', body: JSON.stringify(patch) });
   if (!w.ok) return { ok: false };

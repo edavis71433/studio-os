@@ -24,7 +24,7 @@ import { notifHref, notifLabel, notifAbout, newsToClient, isRead } from '../lib/
 import { moneyState, moneyBuckets, invoiceNotSent } from '../lib/money_state.ts';
 import { isStudioSide, studioDenied, loadApprovals, clearApprovalOverdue, followPhase } from './projects.ts';
 import { signedFacts } from '../lib/signed_time.ts';
-import { studioZones } from '../lib/studio_clock.ts';
+import { studioDay, studioZones } from '../lib/studio_clock.ts';   // builder item 735: the studio's day, never London's
 import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } from '../lib/documents.ts';
 import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
@@ -133,11 +133,11 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
   const viewUrl = async (i: any) => (secret && i.site_id) ? docViewerUrl(await signDocToken({ t: 'doc', k: 'invoice', id: String(i.id), site_id: String(i.site_id), exp }, secret)) : null;
   // Oct 2026 benchmark (item 2): the four money states — paid · processing ·
   // upcoming · overdue — come from ONE formula (lib/money_state.ts), computed
-  // here against the server's UTC day. The portal re-runs the same mirrored
+  // here on the studio's own day (builder item 735). The portal re-runs the same mirrored
   // formula against the client's LOCAL day (PS2's rule) and adds the
   // just-came-back-from-Stripe case; `state` on the wire is the server's word.
-  const today = nowIso().slice(0, 10);
   const all = [...rows(r), ...waiting].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const [today, retainers] = await Promise.all([studioDay(String(all[0]?.site_id || '')), (await import('./client_retainers.ts')).clientRetainers(me)]);
   // a part payment sits under the invoice it paid toward, never beside it as a second paid invoice
   // sales item 141: an invoice nobody sent is the studio's draft, not something the client owes
   const list = await Promise.all(nestPartPayments(all.filter((i: any) => !invoiceNotSent(i))).map(async (i) => {
@@ -168,9 +168,8 @@ export async function handleClientBilling(_req: Request, site: SiteRow, _princip
     };
   }));
   const b = moneyBuckets(list, today);
-  // Sales item 117: the retainers their studio set up for them, with every charge and a
+  // Sales item 117: `retainers` are the ones their studio set up for them, with every charge and a
   // way to cancel. The email said "you can cancel any time" and the portal showed nothing.
-  const retainers = await (await import('./client_retainers.ts')).clientRetainers(me);
   return json({ data: {
     billing_type: 'service',   // agency project work — SEPARATE from the software subscription
     note: 'These are invoices from your studio for project and service work. Your website subscription is billed separately.',
@@ -403,8 +402,8 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
   if (!me) return json({ error: 'not_found' }, 404, cors);
   const ctx = await clientBundleFor(me, id);
   if (!ctx) return json({ error: 'not_found', message: 'That project isn’t here.' }, 404, cors);
-  const s = ctx.siteId; const now = nowIso();
-  const [ms, ts, ev, dl, ap, sv, mine] = await Promise.all([
+  const s = ctx.siteId;
+  const [ms, ts, ev, dl, ap, sv, mine, today] = await Promise.all([
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=id,title,status,due_date,sort_order,completed_at,created_at&order=sort_order.asc`),
     // `source` rides along so the portal knows which to-dos are ITS OWN to tick
     // and which the studio settles (clientMayTick) — the button is drawn from
@@ -419,8 +418,9 @@ export async function handleClientProject(_req: Request, site: SiteRow, principa
     svc(`presence_surveys?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.active&select=id,title,created_at,questions&order=created_at.desc&limit=50`),   // builder item 810: questions, so a one-question ask reads as a Question
     // item 179: which of those this person already answered, so an answered one stops asking
     svc(`presence_survey_responses?project_id=eq.${id}&site_id=eq.${s}&respondent=eq.${encodeURIComponent(readerKey(principal))}&status=eq.submitted&deleted_at=is.null&select=survey_id&limit=100`).catch(() => ({ ok: false, json: [] })),
+    studioDay(s),   // builder item 735: a to-do is late once its day is over where the studio is, not at 4 PM there
   ]);
-  const tasks = rows(ts).sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, now) }));
+  const tasks = rows(ts).sort(compareOrder).map((t) => ({ ...t, derived: deriveTaskState(t, today + 'T00:00:00.000Z') }));
   const answered = new Set(rows(mine as any).map((r) => String(r.survey_id)));
   const surveys = rows(sv).map((r) => (answered.has(String(r.id)) ? { ...r, answered: true } : r));
   // sales item 179: which round of changes they're on, when their deal counts rounds
@@ -435,15 +435,16 @@ export async function handleClientReport(_req: Request, site: SiteRow, _principa
   const ctx = await clientBundleFor(me, id);
   if (!ctx) return json({ error: 'not_found' }, 404, cors);
   const s = ctx.siteId;
-  const [ts, ms, dl, ap, ev] = await Promise.all([
+  const [ts, ms, dl, ap, ev, today] = await Promise.all([
     svc(`presence_tasks?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status,client_action_required,due_date&limit=1000`),
     svc(`presence_milestones?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status`),
     svc(`presence_deliverables?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&status=eq.shared&select=status`),
     svc(`presence_approvals?project_id=eq.${id}&site_id=eq.${s}&deleted_at=is.null&client_visible=is.true&select=status`),
     svc(`presence_project_events?project_id=eq.${id}&site_id=eq.${s}&client_visible=is.true&select=created_at&order=created_at.desc&limit=1`),
+    studioDay(s),
   ]);
   const csatRatings = await csatRatingsForProject(s, id);   // service edge #1: computed CSAT average
-  const summary = reportSummary({ tasks: rows(ts), milestones: rows(ms), deliverables: rows(dl), approvals: rows(ap), lastActivityAt: rows(ev)[0]?.created_at || null, csatRatings }, nowIso());
+  const summary = reportSummary({ tasks: rows(ts), milestones: rows(ms), deliverables: rows(dl), approvals: rows(ap), lastActivityAt: rows(ev)[0]?.created_at || null, csatRatings }, today + 'T00:00:00.000Z');
   return json({ data: { project: ctx.project, summary, generated_at: nowIso() } }, 200, cors);
 }
 
@@ -942,6 +943,10 @@ export async function handleClientSupportMessage(req: Request, site: SiteRow, pr
  *  shows the same address. Kept here by name for the callers and suites that import it from here. */
 export { elsewhereUrlOf };
 
+/** Builder item 946: a website is only called live while it answers (lib/site_answers.ts); null when that can't be read. */
+const howItStands = async (siteId: string) => (await import('../lib/site_answers.ts')).howItStands(siteId);
+const UNREAD = { error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' };
+
 export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
   // Builder item 258 (Nov 22 review): a site the studio marked "Hosted elsewhere" (edition
   // monitor, agency/sites.ts siteState) is live on its own host, not "on its way". The portal
@@ -968,14 +973,16 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
       const listQ = await svc(`presence_agency_clients?site_id=eq.${site.id}&status=eq.active&select=portal_only&limit=10`).catch(() => null);
       if (!listQ || !listQ.ok || !Array.isArray(listQ.json)) return json({ error: 'unavailable', message: 'We couldn’t read your website just now. Try again in a moment.' }, 502, cors);   // a failed read is never "no website"
       const aWebsite = !!site.netlify_site_id || !!site.last_published_at || (listQ.json as Array<{ portal_only?: boolean | null }>).some((l) => !!l && l.portal_only !== true);
-      if (!aWebsite) return json({ data: { published: false, month: null, search: null } }, 200, cors);
+      // builder item 946: and nothing says one is on its way: a portal for a logo has no website to wait for
+      if (!aWebsite) return json({ data: { published: false, no_website: true, month: null, search: null } }, 200, cors);
       return json({ data: { published: false, elsewhere: true, no_address: true, month: null, search: null, site: { url: null, last_published_at: null } } }, 200, cors);
     }
-    const gscE = await (async () => { try { return await readGsc(site.client_id); } catch { return null; } })();
+    const [gscE, up] = await Promise.all([(async () => { try { return await readGsc(site.client_id); } catch { return null; } })(), howItStands(site.id)]);
+    if (!up) return json(UNREAD, 502, cors);
     let searchE: unknown = null;
     if (!gscE || !gscE.ok) searchE = { unavailable: true };
     else if (gscE.hasData) searchE = { clicks: gscE.clicks, impressions: gscE.impressions, period: gscE.period, top_terms: [] };
-    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null } } }, 200, cors);
+    return json({ data: { published: true, elsewhere: true, month: null, search: searchE, site: { url, last_published_at: null }, ...up } }, 200, cors);
   }
   const statNowIso = nowIso();
   const nowMs = Date.parse(statNowIso);
@@ -984,11 +991,13 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // read handleAnalyticsDashboard uses). Item 207: counted in the database; the row
   // read it replaces stopped at 1,000 rows, so a busier month was understated.
   const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
-  const [stats, gsc, asks] = await Promise.all([
+  const [stats, gsc, asks, up] = await Promise.all([
     safe(readVisitStats(site.id, { startMs, weeks: DASH_WEEKS, nowMs })),
     safe(readGsc(site.client_id)),
     safe(readSiteAsks(site.id, startMs)),   // builder item 570: enquiries sent and bookings asked for, this month
+    howItStands(site.id),   // builder item 946
   ]);
+  if (!up) return json(UNREAD, 502, cors);
   let month: unknown = null;
   if (stats) {
     const agg = stats.agg;
@@ -1023,7 +1032,7 @@ export async function handleClientWebsiteStats(_req: Request, site: SiteRow, _pr
   // still leaves the portal an honest picture-and-link card.
   // builder item 486: `temporary` says the address is the host's own, until the client's domain is connected
   const origin = siteOrigin(site);
-  return json({ data: { published: true, month, search, site: { url: origin || null, temporary: !!origin && !site.custom_domain, last_published_at: site.last_published_at || null } } }, 200, cors);
+  return json({ data: { published: true, month, search, site: { url: origin || null, temporary: !!origin && !site.custom_domain, last_published_at: site.last_published_at || null }, ...up } }, 200, cors);
 }
 
 // ═══ WEBSITE PICTURE (item 179) — the portal Home card's picture of the site ═══
@@ -1045,7 +1054,7 @@ export async function handleClientWebsiteThumb(_req: Request, site: SiteRow, _pr
       const snapshotId = await sharedDraftSnapshot(site);
       if (!snapshotId) return json({ error: 'not_shared_yet', message: 'Your studio hasn’t sent a draft to look at yet.' }, 404, cors);
       const { renderSnapshotPage } = await import('./preview_env.ts');
-      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV);
+      const out = await renderSnapshotPage(site.id, snapshotId, '/', DRAFT_NAV, 'picture');
       if (out.status !== 200) return json({ error: 'render_failed', message: 'We couldn’t draw your draft just now.' }, out.status === 404 ? 404 : 502, cors);
       if (out.html.length > THUMB_MAX_CHARS) return json({ error: 'too_big', message: 'This page is too big to draw small.' }, 422, cors);
       return json({ data: { html: out.html, version: 'draft' } }, 200, { ...cors, 'Cache-Control': 'no-store' });

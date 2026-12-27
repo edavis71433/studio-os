@@ -65,10 +65,12 @@ ok('Customers: the import connects by email, never sets up an account', /api\('\
 ok('Customers: a row\'s checkbox never opens the preview (or the record)', /if\(e\.target\.closest\('button,input,td\.pick,a'\)\)return;openPreview/.test(cust));
 const pipe = read('pipeline.html');
 ok('Pipeline: Mark as not a fit only moves deals the board could move', /if\(!boardCanMove\(d\.stage,'lost'\)\)\{skip\+\+;continue;\}/.test(pipe));
-ok('Pipeline: won and lost rows are skipped on import', /if\(it\.stage==='won'\|\|it\.stage==='lost'\)return'skipped';/.test(pipe));
+// the page's own part of the import, run as the page runs it
+const own = new Function('plainAmounts', 'many', 'window', 'return ' + pipe.slice(pipe.indexOf('own:(rows,keys)=>{') + 4, pipe.indexOf('    label:(it)=>it.title,')).trim().replace(/,$/, ''))((r) => r, () => '', {});
+ok('Pipeline: won and lost rows are skipped on import', ['lead', 'won', 'proposal', 'lost', 'contract'].filter((stage) => own([], []).keep({ stage })).join() === 'lead,proposal,contract');
 ok('Pipeline: the tools stay at studio level', /if\(scope\(\)\)\{\['importDeals','pvBtn','chartsBtn','printBtn'\]/.test(pipe));
 const shell = read('shell.js');
-ok('one shared kit: views, a name prompt, columns, send-to, the CSV importer', /window\.ddsListKit = \(function \(\) \{/.test(shell) && /return \{ use: function \(fn\) \{ REQ = fn; \}, views: views, saveViews: saveViews, ask: ask, columnsMenu: columnsMenu, sendTo: sendTo, parseCsv: parseCsv, importPanel: importPanel, style: style, fit: fit, confirmIn: confirmIn, askIn: askIn, filterChips: filterChips, undoToast: undoToast, announce: announce, tagInput: tagInput, cleanTag: cleanTag, charts: charts, chartTips: chartTips, printList: printList, downloadList: downloadList, downloadTables: downloadTables, csvText: csvText \};/.test(shell));
+ok('one shared kit: views, a name prompt, columns, send-to, the CSV importer', /window\.ddsListKit = \(function \(\) \{/.test(shell) && /return \{ use: function \(fn\) \{ REQ = fn; \}, views: views, saveViews: saveViews, ask: ask, columnsMenu: columnsMenu, sendTo: sendTo, importOpening: importOpening, importPanel: importPanel, style: style, fit: fit, confirmIn: confirmIn, askIn: askIn, filterChips: filterChips, undoToast: undoToast, announce: announce, tagInput: tagInput, cleanTag: cleanTag, charts: charts, chartTips: chartTips, printList: printList, downloadList: downloadList, downloadTables: downloadTables, csvText: csvText \};/.test(shell));
 // sales item 303: inside a client the composer opens inside that client (withScope keeps ?client=)
 ok('send-to opens the composer on the kept list', /location\.href = withScope\('\/broadcasts\.html\?list=' \+ encodeURIComponent\(r\.body\.data\.id\)/.test(shell));
 ok('the composer picks the list it was sent', /here=!!pick&&SEGMENTS\.some\(x=>x\.key==='list:'\+pick\);\n {4}if\(pick&&!DRAFT&&!came&&here\)\{SEL='list:'\+pick;/.test(read('broadcasts.html')));

@@ -21,6 +21,10 @@ export const PINNED_NOW = '2026-11-22T18:00:00Z';
  *  time waits on 37 tablet tests whose fixtures assume UTC (Dec 13; listed in item 736's hand-over). */
 export const PINNED_EVENING = '2026-12-01T03:30:00Z';
 
+/** The moment the walks over every page pin (finger-sized targets, builder item 98; every page fits a phone, item 980), and
+ *  the one their made-up data is dated from (tap-targets-98.fixtures.ts, phone-walk-980.fixtures.ts). */
+export const WALK_NOW = '2026-11-16T18:00:00Z';
+
 export async function pinClock(page: Page, at: string | number | Date = PINNED_NOW, opts: { ticking?: boolean } = {}): Promise<void> {
   const when = new Date(at);
   if (Number.isNaN(when.getTime())) throw new Error(`pinClock: "${String(at)}" isn't a moment`);

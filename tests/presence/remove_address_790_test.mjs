@@ -22,6 +22,7 @@ const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3
 const db = installFakePostgrest({ unique: { presence_monitor_connections: [['site_id']] } });
 const pg = globalThis.fetch;
 const probed = [];
+Deno.resolveDns = async (_name, type) => (type === 'A' ? ['93.184.216.34'] : []);   // a name is answered here too, never by a real name server
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname.endsWith('.example')) { probed.push(u.hostname); return new Response(null, { status: 200 }); }

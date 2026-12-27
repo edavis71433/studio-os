@@ -13,10 +13,10 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=11","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=12","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
-DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
+DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
 // every stand-in, so a call can tell whether the part has replaced it yet
 const DDS_STANDINS = new Set([mountEditCards, mountDesignCard, linkPick, dcDeletePage, dcSavePageName, openSettingsPanel, mountBlocksCard, applyTemplateFromGallery, dcAddPage, openTrayPanel, dcPageMenu, dcDuplicatePage, dcClearPage, stylesTab, dcOpenPage, pcEverySub, dcSaveNav, dcSwitchPage, dcAddAt, ipeCommit, closePagesCard, closeSettingsPanel, dcClipSet, dcSavePendingEdits, dcSyncPageSwitch, pagesBarReveal, dcRefreshTree, renderPagesBar, dcSyncLiveChip, renderBlocksCard, refreshDesignPreview, exitEditMode, dcLiveFromPanel, dcLiveSoon, formsLoad, remountSectionsCard, renderBlockTray, mountTemplateGallery, eeEditCore, pfRefresh, ideRelease, lookPutBack, dcRowWords]);
 function ddsPartIn(name) { return !!(window.__ddsParts && window.__ddsParts[name]); }
@@ -179,7 +179,6 @@ const DOMAIN_WAIT = "Usually within an hour of adding the records, sometimes a d
 // its visitors here, page for page, from the next publish. Its records point here too (the same two).
 function forwardsBlock(dstat) {
   // its own line maker: renderFoundations' stepLine is local to it
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   const box = el("div"); box.dataset.forwards = "domain"; box.style.marginTop = "12px";
   const h = stepLine("Other domains that send visitors here"); h.style.fontWeight = "600"; box.appendChild(h);
   const list = Array.isArray(dstat.forwards) ? dstat.forwards : [];
@@ -223,7 +222,6 @@ function forwardsBlock(dstat) {
 // honest one, said one way everywhere (builder item 194, finding 21).
 function waitSteps(dstat, dom) {
   // its own line maker: renderFoundations' stepLine is local to it
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
   const box = el("div"); box.dataset.wait = "steps"; box.style.marginTop = "10px";
   // date and time built apart: Safari's engine joins them with " at ", Chrome's with ", "
   const when = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); };
@@ -859,7 +857,7 @@ function go(view, early) {
   if (view === "history") { loadHistory(); hbLoadBoardExtras("history"); }
   if (view === "media") { loadMedia(); if (!TAB_ASKED.knowledge) { TAB_ASKED.knowledge = true; renderKnowledgeDocs(); } }
   if (view === "bookings") loadBookings();
-  if (view === "offerings") readSvcBook();   // builder item 740: which services can be booked online
+  if (view === "offerings") { if (S.site && !svcOpen()) renderOfferings(); readSvcBook(); }   // builder item 740: which services can be booked online
   if (view === "reviews") loadReviews();
   if (view === "search") { loadSearch(); hbLoadBoardExtras("search"); mountSearchCard(); }
   if (view === "styles") paintStylesView();
@@ -1184,8 +1182,16 @@ function editorAutosave(ed, read, patch, close, row) {
     catch (err) { saveWaits(name, again); whisper("topWhisper", "failed"); toast(nice(err), true); if (row) dcRowWords(row.col, row.id, body); return false; }
     finally { if (out === go) out = null; }
   };
-  const again = async () => { if ((await flush()) && !ed.isConnected) close(); };
+  const again = async () => { if ((await flush()) && !ed.isConnected && !(ed._bookHeld && ed._bookHeld())) close(); };
   ed._flush = flush; ed._close = close;
+  // The row was read again. A box nobody has typed in since it was saved takes what changed there; one the server keeps a little
+  // differently from what was typed (a space less) is left alone
+  ed._fill = (was, now) => {
+    const kept = JSON.parse(saved);
+    ed.querySelectorAll("[data-k]").forEach((i) => { const k = i.dataset.k, v = String(now[k] ?? ""); if (v !== String(was[k] ?? "") && i.value === kept[k]) i.value = kept[k] = v; });
+    saved = JSON.stringify(kept);
+  };
+  ed._gone = () => { clearTimeout(t); ed.remove(); saveLanded(name); if (!unsavedLeft()) whisper("topWhisper", ""); };   // its row was removed for good: nothing in it waits any more
   ed.addEventListener("change", (e) => { if (e.target.matches("[data-k]")) { clearTimeout(t); t = setTimeout(flush, 250); } });
   ed.querySelector('[data-act="save"]').addEventListener("click", async () => { if (await ed._flush()) close(); });   // the card's own: a service's asks its booking's save too
 }
@@ -1195,8 +1201,8 @@ function editorAutosave(ed, read, patch, close, row) {
 // the card open with its words. A card for adding something new, with words typed, stays open:
 // its own Never mind throws them away.
 async function closeEditorSaved(n) {
-  // drawn again from what saved, unless another card (one with new words in it) is still open
-  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
+  // drawn again from what saved, unless another card (one with new words in it) is still open: only the services list keeps those (_fresh)
+  if (typeof n._flush === "function") { if (await n._flush() && n.isConnected) { if (n._fresh) { n._close(); return; } n.remove(); if (n._close && !document.querySelector(".editor")) n._close(); } return; }
   const typed = Array.prototype.some.call(n.querySelectorAll("input,textarea"), (i) => String(i.value || "").trim());
   if (!typed) n.remove();
 }
@@ -2136,21 +2142,42 @@ function listIsFull(key, n, many) {
   toast(limitFullSentence(key, many), true);
   return true;
 }
+// Puts `nodes` into `wrap`, in this order and with nothing else there. One that stands in its place isn't moved, and the one with the
+// cursor in it never is: off the page, even for a moment, it loses the cursor, and a phone puts its keyboard away
+function placeIn(wrap, nodes) {
+  const hot = nodes.find((n) => n.parentNode === wrap && n.contains(document.activeElement));
+  [...wrap.childNodes].forEach((n) => { if (!nodes.includes(n)) n.remove(); });
+  let at = wrap.firstChild;
+  nodes.forEach((n) => {
+    if (n !== at && n !== hot) { wrap.insertBefore(n, at); return; }
+    while (at !== n) { const x = at; at = x.nextSibling; wrap.appendChild(x); }
+    at = n.nextSibling;
+  });
+}
+let SVC_AWAY = [];   // the open cards of a list that couldn’t be read: that says nothing about their services, so they wait, with what they hold, and are back in their rows once it is read
 function renderOfferings() {
-  const wrap = $("offeringsWrap"); wrap.innerHTML = "";
-  // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
-  if (SVC_BOOK instanceof Map && [...SVC_BOOK.values()].some((t) => t && t.active !== false)) wrap.appendChild(el("p", "hint svc-book-note", "Names, prices and order reach the booking form when you publish."));
+  // Every card that is open stays, with its words, its booking change and the cursor in it, and so does a new one being typed
+  // (builder item 1069). The list is drawn again after each save, a move, an Undo and Load the latest, and it closed them all: Done on
+  // one service, on a slow line, took the next one's card away under somebody's hands, and a price half typed there went to visitors
+  const wrap = $("offeringsWrap"), adding = wrap.querySelector(".editor.adding"), cards = new Map(), nodes = [], put = (n) => nodes.push(n);
+  const open = [...wrap.querySelectorAll(".editor:not(.adding)"), ...SVC_AWAY.filter((n) => n.parentNode)]; SVC_AWAY = [];
+  open.forEach((ed) => {
+    const id = ed.parentNode.dataset.offering, i = S.offerings.findIndex((o) => o.id === id);
+    if (i < 0) { if (S.offeringsLost) SVC_AWAY.push(ed); else ed._gone(); return; }
+    S.offerings[i] = ed._fresh(S.offerings[i]); cards.set(id, ed);
+  });
+  const note = svcOpen() && wrap.querySelector(".svc-book-note"); if (note) put(note);   // with one open it waits (builder item 908)
   const cats = categoriesInOrder();
   const wash = changedIds();
   const room = limitLine("offerings", shownCount(S.offerings), VOCAB.many);   // builder item 527
-  if (room) wrap.appendChild(room);
+  if (room) put(room);
   if (!S.offerings.length) {
     const e = el("div", "estate");
     // Item 93: in the business's own words. A plumber saw burrata, dishes and "Mains".
     e.innerHTML = `<div class="eq">${VOCAB.example}</div><div class="eh">${esc(VOCAB.empty)}</div>`;
     const a = el("div", "ea"); const b = el("button", "pillbtn inked", `Add the first ${VOCAB.one}`);
     b.addEventListener("click", () => addDishLine(wrap, VOCAB.firstCat));
-    a.appendChild(b); e.appendChild(a); wrap.appendChild(e);
+    a.appendChild(b); e.appendChild(a); put(e);
   }
   cats.forEach((cat, ci) => {
     const head = el("div", "menuhead");
@@ -2164,13 +2191,17 @@ function renderOfferings() {
     up.addEventListener("click", () => moveCategory(cat, -1));
     dn.addEventListener("click", () => moveCategory(cat, +1));
     ctl.append(up, dn); head.appendChild(ctl);
-    wrap.appendChild(head);
-    S.offerings.filter((o) => (o.category || VOCAB.label) === cat).forEach((o) => wrap.appendChild(dishLine(o, wash)));
+    put(head);
+    S.offerings.filter((o) => (o.category || VOCAB.label) === cat).forEach((o) => put(dishLine(o, wash, cards.get(o.id))));
     const add = el("button", "addline", `＋ Add a ${VOCAB.one} to ${cat}`);
-    add.dataset.cat = cat;   // builder item 740: the Add form comes back here after a re-draw
     add.addEventListener("click", () => addDishLine(add, cat));
-    wrap.appendChild(add);
+    put(add);
+    if (adding && adding.dataset.cat === cat) put(adding);
   });
+  if (adding && !nodes.includes(adding)) put(adding);
+  placeIn(wrap, nodes);
+  // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
+  if (!svcOpen()) svcBookNote(wrap);
   const ns = $("newSectionWrap"); ns.innerHTML = "";
   if (S.offerings.length) {
     const b = el("button", "addline", VOCAB.addLine);
@@ -2211,6 +2242,7 @@ function boxWhy(inp, why) {
 // the server's own no about an amount goes there too, while the box is on screen: said where nobody can see it, it was said to no one
 const priceRefused = (err, inp, key) => !!inp && !!inp.offsetParent && !!err && err.status === 422 && !!err.body && err.body.field === key && (boxWhy(inp, nice(err)), true);
 const svcBookTag = () => Object.assign(el("span", "smalltag svc-booktag", "Can be booked"), { style: "margin-left:10px;text-decoration:none;display:inline-block" });
+let SVC_TICKS = 0;
 // ── Builder item 859: Book a visit's cards follow the service they were filled in from ──
 // A first draft and Add a page write each card once: from a booking service, its name, then its length and price; with
 // none, from the services list. A change in Bookings left the card as it was, so a visitor read one price on the page
@@ -2312,31 +2344,57 @@ async function svcCardMoves(o, was) {
   if (f.failed || f.other) toast((f.failed ? f.said : f.other).trim(), f.failed);
 }
 async function readSvcBook() {
+  const ticks = SVC_TICKS;
+  let book = null;
   try {
     const r = await api("GET", "/bookings/types");
     const types = (r && r.data && Array.isArray(r.data.types)) ? r.data.types : null;
-    SVC_BOOK = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
-  } catch (_) { SVC_BOOK = null; }
-  if ($("view-offerings") && $("view-offerings").classList.contains("on")) renderOfferings();
+    book = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
+  } catch (_) { /* bookings can't say */ }
+  if (ticks !== SVC_TICKS) return;   // asked before a tick made meanwhile, so it is the older of the two
+  SVC_BOOK = book; svcBookShow();
 }
+const svcBooked = (id) => { const t = SVC_BOOK instanceof Map ? SVC_BOOK.get(id) : null; return !!t && t.active !== false; };
+function svcBookNote(wrap) {
+  const any = SVC_BOOK instanceof Map && [...SVC_BOOK.keys()].some(svcBooked), was = wrap.querySelector(".svc-book-note");
+  if (any && !was) wrap.prepend(el("p", "hint svc-book-note", "Names, prices and order reach the booking form when you publish."));
+  else if (!any && was) was.remove();
+}
+function svcBookMark(id) {
+  const nm = document.querySelector(`[data-offering="${CSS.escape(id)}"] .dish .dn`), tag = nm && nm.querySelector(".svc-booktag"), want = svcBooked(id);
+  if (want && nm && !tag) nm.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
+}
+// Builder item 908: what bookings say goes into the list as it stands. The whole list used to be drawn again when the
+// answer came, which closed a service opened before it and lost what was typed there. With one open the line over the
+// list waits for the next drawing, so nothing is pushed down while someone types.
+const svcOpen = () => document.querySelector("#offeringsWrap .editor,#newSectionWrap .editor");
+function svcBookShow() {
+  if (!svcOpen()) svcBookNote($("offeringsWrap"));
+  S.offerings.forEach((o) => {
+    svcBookMark(o.id);
+    const ed = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .editor`); if (ed) svcBookInto(ed, o);
+  });
+}
+// true: saved; false: it wasn't (no connection, no sign-in, or refused); null: no answer came, so it may have been
 async function svcBook(o, want, ed) {
   const min = +((ed && ed.querySelector("[data-book-min]")) || {}).value || 60;
   const pb = ed && ed.querySelector("[data-book-price]"), was = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
   if (pb) boxWhy(pb, "");
   const cents = want && pb && !svcPlainPrice(o.price_text) ? typedCents(pb) : null;
   if (cents === undefined) return false;
-  // an emptied box takes the price away: left out, the old one stayed, with nothing to say so
-  const body = { bookable: want, duration_min: min, ...(cents != null || (want && pb && was && was.price_cents != null) ? { price_cents: cents } : {}) };
+  // an emptied box takes away the price this card has shown or sent (its defaultValue): left out, the old one stayed, with nothing to say so
+  const body = { bookable: want, duration_min: min, ...(cents != null || (want && pb && pb.defaultValue) ? { price_cents: cents } : {}) };
+  if (cents != null) pb.defaultValue = pb.value;
   try {
+    SVC_TICKS++;
     const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
     const t = r && r.data && r.data.type;
     if (SVC_BOOK instanceof Map) { if (t) SVC_BOOK.set(o.id, t); else SVC_BOOK.delete(o.id); }
+    svcBookMark(o.id);
     if (!want) { const n = r && r.data ? r.data.future : null; toast(n ? `Online booking is off for ${o.name}. The ${n === 1 ? "booking" : n + " bookings"} already made stay${n === 1 ? "s" : ""}.` : `Online booking is off for ${o.name}.`); }
     else { const f = await bkCardsFollow([bkCardMove(was, o, t, o, SVC_BOOK instanceof Map ? [...SVC_BOOK.values()] : [])]); toast(`Online booking for ${o.name} starts now${t ? ", " + t.duration_min + " minutes" : ""}. Bookings has it.` + f.said, f.failed); }
-    const nmEl = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish .dn`), tag = nmEl && nmEl.querySelector(".svc-booktag");
-    if (want && nmEl && !tag) nmEl.appendChild(svcBookTag()); else if (!want && tag) tag.remove();
     return true;
-  } catch (err) { if (!priceRefused(err, pb, "price_cents")) toast(nice(err), true); return false; }
+  } catch (err) { if (!priceRefused(err, pb, "price_cents")) toast(nice(err), true); return err.offline || err.noSession || (err.status >= 400 && err.status < 500) ? false : null; }
 }
 // Builder item 740, live check Dec 20: services added before this were all saved with order 0, and a move swapped
 // two equal numbers, so nothing moved. The whole list is now numbered 0 to n-1 in the order shown, with the one
@@ -2360,7 +2418,8 @@ function svcMove(o, dir) {
   const ids = S.offerings.filter((x) => (x.category || VOCAB.label) === cat).map((x) => x.id);
   const i = ids.indexOf(o.id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j], ids[i]];
-  svcReorder(cat, ids).then(() => { const b = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] [data-move="${dir < 0 ? "up" : "down"}"]`); if (b && !b.disabled) b.focus(); else { const r = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (r) r.focus(); } });
+  svcReorder(cat, ids);   // drawn by now. Once its saves had landed, the keyboard's place was taken from whoever was typing by then
+  const b = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] [data-move="${dir < 0 ? "up" : "down"}"]`); if (b && !b.disabled) b.focus(); else { const r = document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (r) r.focus(); }
 }
 // a drag by the handle: the row follows the finger or the mouse, and lands where it is let go, within its section
 function svcDrag(holder, o, e) {
@@ -2380,8 +2439,8 @@ function svcDrag(holder, o, e) {
   };
   e.target.addEventListener("pointermove", move); e.target.addEventListener("pointerup", up); e.target.addEventListener("pointercancel", up);
 }
-function dishLine(o, wash) {
-  const holder = el("div", "dishwrap");
+function dishLine(o, wash, ed) {   // `ed`: its card, when that is open. It stays where it is, under a new row
+  const holder = ed ? ed.parentNode : el("div", "dishwrap");
   holder.dataset.offering = o.id;   // builder item 439: the publish sheet's Fix opens this one
   holder.dataset.cat = o.category || VOCAB.label;
   const row = el("button", "dish" + (o.is_visible === false ? " offmenu" : "") + (wash.has(o.id) && o.is_visible !== false ? " washed" : ""));
@@ -2390,14 +2449,13 @@ function dishLine(o, wash) {
   const nm = el("span", "dn", o.name);
   if (o.is_visible === false) nm.appendChild(Object.assign(el("span", "smalltag", VOCAB.offTag), { style: "margin-left:10px;text-decoration:none;display:inline-block" }));
   // builder item 740: a service that can be booked online says so. Only then: a hidden mark would sit in the name's own text
-  const bt = SVC_BOOK instanceof Map ? SVC_BOOK.get(o.id) : null;
-  if (bt && bt.active !== false) nm.appendChild(svcBookTag());
+  if (svcBooked(o.id)) nm.appendChild(svcBookTag());
   left.appendChild(nm);
   if (o.description) left.appendChild(el("div", "dd", o.description));
   row.append(left, el("span", "lead"), el("span", "dp", o.price_text || "—"));
   row.addEventListener("click", async () => {
     const open = holder.querySelector(".editor");
-    if (open) { if (await open._flush()) open.remove(); return; }
+    if (open) { if (await open._flush()) open._close(); return; }
     holder.appendChild(dishEditor(o));
   });
   const line = el("div", "dishrow"); line.appendChild(row);
@@ -2411,7 +2469,7 @@ function dishLine(o, wash) {
   up.dataset.move = "up"; dn.dataset.move = "down"; up.disabled = at <= 0; dn.disabled = at < 0 || at >= sib.length - 1;
   up.addEventListener("click", () => svcMove(o, -1)); dn.addEventListener("click", () => svcMove(o, +1));
   ctl.append(grip, up, dn); line.appendChild(ctl);
-  holder.appendChild(line);
+  if (ed) holder.querySelector(".dishrow").replaceWith(line); else holder.appendChild(line);
   return holder;
 }
 function dishEditor(o) {
@@ -2424,60 +2482,110 @@ function dishEditor(o) {
     <div class="field"><label>Description</label><textarea data-k="description" aria-label="Description" maxlength="500" style="min-height:52px">${esc(o.description || "")}</textarea></div>
     <div class="erow">
       <div class="field"><label>Section</label><input type="text" data-k="category" aria-label="Section" value="${esc(o.category)}" maxlength="60"></div>
-      <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none">${o.media_id ? "Change photograph" : "Choose one"}</button></div>
-    </div>${!o.media_id && (S.offerings || []).some((x) => x.id !== o.id && x.media_id && x.is_visible !== false) ? `
-    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>` : ""}${SVC_BOOK instanceof Map ? svcBookHtml(o) : ""}
+      <div class="field" style="max-width:200px"><label>Photograph</label><button class="textact" data-act="photo" style="background:none"></button></div>
+    </div>
+    <p class="hint" data-photo-hint>The others have a photograph. Choose one for this one too, so the page lines up.</p>
     <div class="eacts">
       <button class="pillbtn" data-act="save">Done</button>
-      <button class="textact" data-act="vis" style="background:none">${o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff}</button>
+      <button class="textact" data-act="vis" style="background:none"></button>
       <span class="spacer"></span>
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
-  const bk = ed.querySelector("[data-book]");
-  ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); if (await ed._flush()) renderOfferings(); }
+  const photo = ed.querySelector('[data-act="photo"]'), vis = ed.querySelector('[data-act="vis"]');
+  let told = { ...o };   // what the list said when this card last heard from it: its own save, or the list drawn again
+  photo.addEventListener("click", () => openPicker(async (mediaId) => {
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   }));
-  ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
+  vis.addEventListener("click", async () => {
     if (!(await ed._flush())) return;
     try { const r = await api("PATCH", `/offerings/${o.id}`, { is_visible: o.is_visible === false }), was = { ...o };
-      Object.assign(o, r.data); renderOfferings(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
+      Object.assign(o, r.data); ed._close(); scheduleChangesRefresh(); await svcCardFollows(o, was); }
     catch (err) { toast(nice(err), true); }
   });
   editorAutosave(ed, () => { const body = {}; ed.querySelectorAll("[data-k]").forEach((i) => { body[i.dataset.k] = i.value; }); return body; },
     async (body) => {
-      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; Object.assign(o, r.data);
+      const r = await api("PATCH", `/offerings/${o.id}`, body), was = { ...o }; told = { ...Object.assign(o, r.data) };
       await svcCardFollows(o, was);   // builder item 859
-    }, () => renderOfferings(), { col: "offerings", id: o.id });
+    }, () => {   // closed: the list says what saved, and the keyboard goes to its row, unless somebody is at work elsewhere by now
+      const at = document.activeElement, back = ed.isConnected && (at === document.body || ed.parentNode.contains(at));
+      ed.remove(); renderOfferings();
+      const row = back && document.querySelector(`[data-offering="${CSS.escape(o.id)}"] .dish`); if (row) row.focus({ preventScroll: true });
+    }, { col: "offerings", id: o.id });
+  // What the list holds for this service, as it is drawn again. Read again (Load the latest), it is another copy; an Undo, or words
+  // changed on the page itself, are in the one it had. The card goes on with that, so it never writes its older words over newer ones
+  ed._fresh = (row) => {
+    if (row !== o && !(row.updated_at < o.updated_at)) Object.assign(o, row);
+    if (["name", "price_text", "description", "category", "is_visible"].some((k) => o[k] !== told[k])) { ed._fill(told, o); svcBookInto(ed, o); }
+    told = { ...o };
+    photo.textContent = o.media_id ? "Change photograph" : "Choose one";
+    ed.querySelector("[data-photo-hint]").hidden = !!o.media_id || !S.offerings.some((x) => x.id !== o.id && x.media_id && x.is_visible !== false);
+    vis.textContent = o.is_visible === false ? VOCAB.putBack : VOCAB.takeOff;
+    return o;
+  };
+  ed._fresh(o);
   // Builder item 996: the booking's length and price save by themselves as they change, and closing the card asked neither.
   // Safari sends no "change" for a box taken away with the cursor in it, so a price typed and then Escape was gone without
   // a word; and the server's no to one came after Done had closed the card. Every way to close it waits for that save
   // now, sends what was never sent, and stays while the price is wrong or wasn't taken
-  if (bk) {
-    const more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._flush;
-    const at = () => min.value + "|" + (pb ? pb.value : "");
-    let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes)
-    const bookSave = (want) => { const s = sent = { at: at() }; return s.out = svcBook(o, want, ed).then((ok) => { s.out = null; if (ok) booked = s.at; return ok; }); };
-    const bookDone = () => (!bk.checked || at() === (sent.out ? sent.at : booked) ? sent.out || true : bookSave(true));
-    bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
-    [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
-    ed._flush = async () => {
-      const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
-      if (bad) bad.focus();
-      return ok && kept && !bad;
-    };
-  }
+  svcBookInto(ed, o);
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
-    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
+    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); ed._gone(); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
 }
+// The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
+// wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
+const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor"), ...SVC_AWAY].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
+SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
+// Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
+// answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
+// 60 minutes and no price in its place.
+function svcBookInto(ed, o) {
+  const was = ed.querySelector(".svc-book");
+  if (was && !was.matches(".wait") && (was.contains(document.activeElement) || was.querySelector("[data-book]").disabled || was.querySelector("[aria-invalid]") || ed._bookHeld())) return;
+  if (was) was.remove();
+  if (SVC_BOOK === null) return;
+  ed.querySelector(".eacts").insertAdjacentHTML("beforebegin", svcBookHtml(o));
+  // `words`: what closing the card saved before this was drawn. Drawn again when the read comes late, it is asked once, not twice
+  const bk = ed.querySelector("[data-book]"), more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._words || (ed._words = ed._flush);
+  bk.indeterminate = SVC_BOOK === undefined;
+  const at = () => bk.checked && min.value + "|" + (pb ? pb.value : "");   // false while it can't be booked
+  // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take). One that got no
+  // answer may have taken or not, so then nothing is known, and what the card shows goes again: put back to what it was, the price
+  // visitors had been given by that save stayed, under "Everything saved"
+  let booked = at(), sent = {};
+  const bookSave = (tick) => {
+    const want = bk.checked, s = sent = { at: at(), price: pb ? pb.value : "" };
+    return s.out = svcBook(o, want, ed).then((ok) => {
+      s.out = null;
+      if (ok) { booked = s.at; if (want && pb && s === sent) pb.defaultValue = s.price; whisper("topWhisper", "saved"); return ok; }
+      if (ok === null) booked = null; else if (tick === true) bk.checked = !want;   // a tick that was refused goes back
+      if (svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a price marked wrong says it itself
+      return ok;
+    });
+  };
+  const bookDone = () => {
+    if (at() !== (sent.out ? sent.at : booked)) return bookSave();
+    if (sent.no && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
+    return sent.out || true;
+  };
+  ed._bookHeld = () => !!sent.out || at() !== booked;
+  ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
+  bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
+  [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
+  ed._flush = async () => {
+    const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
+    if (bad) bad.focus();
+    return ok && kept && !bad;
+  };
+}
 function svcBookHtml(o) {
-  const t = SVC_BOOK.get(o.id), on = !!(t && t.active !== false), min = (t && t.duration_min) || 60;
+  const t = SVC_BOOK && SVC_BOOK.get(o.id), on = svcBooked(o.id), min = (t && t.duration_min) || 60;
   const opts = (SVC_MINUTES.includes(min) ? SVC_MINUTES : [...SVC_MINUTES, min].sort((a, b) => a - b)).map((m) => `<option value="${m}"${m === min ? " selected" : ""}>${m} minutes</option>`).join("");
   return `
-    <div class="field svc-book"><label class="chk"><input type="checkbox" data-book${on ? " checked" : ""}> Can be booked online</label>
+    <div class="field svc-book${SVC_BOOK ? "" : " wait"}"><label class="chk"><input type="checkbox" data-book${on ? " checked" : ""}${SVC_BOOK ? "" : " disabled"}> Can be booked online</label>
       <div class="svc-book-more erow"${on ? "" : " hidden"}>
         <div class="field" style="max-width:170px"><label>How long it takes</label><select data-book-min aria-label="How long ${esc(o.name)} takes">${opts}</select></div>
         ${svcPlainPrice(o.price_text) ? "" : `<div class="field" style="max-width:170px"><label>Price to book online</label><input type="text" inputmode="decimal" data-book-price aria-label="Price to book ${esc(o.name)} online" value="${t && t.price_cents != null ? esc(String(t.price_cents / 100)) : ""}" placeholder="95"></div>`}
@@ -2490,7 +2598,7 @@ function svcBookHtml(o) {
 function addDishLine(afterNode, cat) {
   if (listIsFull("offerings", shownCount(S.offerings), VOCAB.many)) return;   // builder item 527: said, never silently cut
   document.querySelectorAll(".editor.adding").forEach((n) => n.remove());
-  const ed = el("div", "editor adding");
+  const ed = el("div", "editor adding"); ed.dataset.cat = cat;
   ed.innerHTML = `
     <div class="erow">
       <div class="field"><label>${vocabCap(VOCAB.one)}</label><input type="text" data-k="name" aria-label="${esc(vocabCap(VOCAB.one))}" maxlength="120"></div>
@@ -2506,8 +2614,7 @@ function addDishLine(afterNode, cat) {
     if (!name || !category) { toast(`A ${VOCAB.one} needs a name and a section.`, true); return; }
     try { const r = await api("POST", "/offerings", { name, category, price_text: price, sort_order: svcNextOrder() });   // builder item 740: after the last, never a second 0
       S.offerings.push(r.data); renderOfferings(); toast(VOCAB.added); scheduleChangesRefresh();
-      // builder item 740: the form empties for the next one, with the name ready to type, in its section's place
-      if (!ed.isConnected) { const at = [...document.querySelectorAll("#offeringsWrap .addline")].find((b) => b.dataset.cat === category); if (at) at.after(ed); }
+      // builder item 740: the form empties for the next one, with the name ready to type
       ed.querySelector('[data-k="name"]').value = ""; ed.querySelector('[data-k="price_text"]').value = "";
       if (ed.isConnected) ed.querySelector('[data-k="name"]').focus(); }
     catch (err) { toast(nice(err), true); }
@@ -2932,7 +3039,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=4";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=5";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3367,7 +3474,7 @@ async function domainShop(panel) {
   if (!p || !p.set_up || !panel.isConnected) return;   // not set up: the panel stays as it was
   panel.replaceChildren();
   panel.dataset.shop = "on";
-  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year, and connected to this site in the same step."));
+  panel.appendChild(shopLine("Find a name, see its price a year, and buy it here. It is registered to the business, kept on your studio’s Name.com account, renewed each year" + (S.site?.edition === "monitor" ? "." : ", and connected to this site in the same step.")));
   if (p.sandbox) panel.appendChild(shopLine("This is Name.com’s sandbox: nothing is really bought or charged."));
   const row = el("form", "recs-add"); row.setAttribute("aria-label", "Find a domain");
   const q = el("input"); q.type = "text"; q.placeholder = "yourbusiness"; q.setAttribute("aria-label", "A name you’d like"); q.autocomplete = "off";
@@ -3601,17 +3708,22 @@ async function openFoundationsDesk(opts) {
     toast(nice(err), true);
   }
 }
+function stepLine(t) { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; }
+/** A way to another company's own page, on the domain card. */
+function goThere(words, href) { const a = el("a", null, words + " ↗"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; return a; }
 function renderFoundations(f, plans, dom) {
   const wrap = $("deskResults"); wrap.innerHTML = "";
   // Nov 12 review, finding 13: plans the server finished on this very open (their records were found)
   const clearedPlans = Array.isArray(f.cleared_plans) ? f.cleared_plans : [];
+  // builder item 944: a website on its own host. Nothing here connects it, so the card says who its domain is with and links there
+  const away = f.elsewhere || null;
 
   const section = (label, sentence) => {
     const card = el("div", "deskopt");
     card.appendChild(el("div", "dol", label));
     const p = el("p", "aihint", sentence); p.style.marginTop = "6px";
     card.appendChild(p);
-    wrap.appendChild(card);
+    if (!away || away.host) wrap.appendChild(card);   // no website address, so nothing to say about its records, padlock or email
     return card;
   };
   // ── Your domain — a plain-language, step-by-step wizard (no AI, just clear steps).
@@ -3619,8 +3731,7 @@ function renderFoundations(f, plans, dom) {
   //    a client gets the same card, so it serves both.
   const domCard = el("div", "deskopt");
   domCard.appendChild(el("div", "dol", "your domain"));
-  const dstat = (dom && dom.custom_domain) ? dom : null;
-  const stepLine = (t) => { const p = el("p", "aihint", t); p.style.marginTop = "5px"; return p; };
+  const dstat = (dom && dom.custom_domain) ? dom : null, named = dstat ? dstat.custom_domain : (away && away.host) || "";
   // item 163 (review domains finding 11): taking the site off its address asks for the name typed
   // back, not one yes (the server checks it too); the owner and the studio are emailed
   const removeBtn = (label) => { const rm = el("button", "textact", label); rm.dataset.needs = "configure"; rm.style.opacity = "0.7"; rm.addEventListener("click", async () => {
@@ -3641,7 +3752,13 @@ function renderFoundations(f, plans, dom) {
     try { await api("POST", "/foundations/domain", { domain: ans.domain, keep_old: ans.keepOld }); toast(ans.keepOld ? "Changed. " + dstat.custom_domain + " sends visitors on to " + ans.domain + " from your next publish." : "Changed to " + ans.domain + "."); domainMoved(); openFoundationsDesk(); }
     catch (err) { toast(nice(err), true); } }); return b; };
 
-  if (dstat && dstat.health === "ok") {
+  if (away) {
+    DESK_DOMAIN_INTENT = false; DESK_DOMAIN_NAME = "";
+    away.lines.forEach((t, i) => { const l = stepLine(t); l.dataset.away = i; if (!i) l.style.fontWeight = "600"; domCard.appendChild(l); });
+    if (away.sign_in) domCard.appendChild(stepLine("")).appendChild(goThere(away.sign_in.words, away.sign_in.href));
+    if (away.host === "") { const shop = el("div"); shop.dataset.needs = "configure"; domCard.appendChild(shop); domainShop(shop); }   // a name can still be bought for them
+    domainKept(domCard);
+  } else if (dstat && dstat.health === "ok") {
     // item 134 (Nov 2026 review, domains findings 3 and 5): "live and secure" only when every
     // check passes (both names point here, nothing old left over, the padlock covers both, and
     // the domain shows THIS site); otherwise say what's left. No checklist, no claim.
@@ -3683,7 +3800,7 @@ function renderFoundations(f, plans, dom) {
       const cname = (dstat.dns && dstat.dns.expected_cname) || "your site’s built-in address";
       if (recAt) {
         const s1 = stepLine("1. Sign in to " + recAt.company + (recAt.path ? ", then open " + recAt.path : "") + ". "); s1.dataset.step = "provider";
-        if (recAt.sign_in) { const a = el("a", null, "Sign in to " + recAt.company + " ↗"); a.href = recAt.sign_in; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; s1.appendChild(a); }
+        if (recAt.sign_in) s1.appendChild(goThere("Sign in to " + recAt.company, recAt.sign_in));
         domCard.appendChild(s1);
       } else domCard.appendChild(stepLine("1. Sign in where your domain’s settings are kept: usually the company you bought it from."));   // item 164 (finding 18): no "DNS", no guessed company
       // builder item 194 (finding 19): the records come from the server. A sub-name (shop.x.com)
@@ -3749,7 +3866,7 @@ function renderFoundations(f, plans, dom) {
         const where = rec && ren && rec.company !== ren.company ? "It’s registered at " + ren.company + ", and its records are kept at " + rec.company + ". That’s where you’ll add two records."
           : rec ? "It’s at " + rec.company + ". That’s where you’ll add two records." : "";
         look.appendChild(document.createTextNode("Found it. " + where + " "));
-        if (rec && rec.sign_in) { const a = el("a", null, "Sign in to " + rec.company + " ↗"); a.href = rec.sign_in; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; look.appendChild(a); }
+        if (rec && rec.sign_in) look.appendChild(goThere("Sign in to " + rec.company, rec.sign_in));
         look.hidden = false;
       }, 600);
     });
@@ -3786,7 +3903,7 @@ function renderFoundations(f, plans, dom) {
       nbtn.disabled = false; nout.textContent = "";
       res.forEach(([n, found]) => {
         const line = stepLine(n + (found === false ? ": free. " : found === true ? ": taken." : ": couldn’t check just now.")); line.dataset.name = n; line.dataset.free = found === false ? "yes" : found === true ? "no" : "unknown";
-        if (found === false) BUY.forEach(([co, url], i) => { if (i) line.appendChild(document.createTextNode(" · ")); const a = el("a", null, "Buy at " + co + " ↗"); a.href = url(n); a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "color:var(--plum,#5b3fa0);font-weight:600;white-space:nowrap;text-decoration:underline"; line.appendChild(a); });
+        if (found === false) BUY.forEach(([co, url], i) => { if (i) line.appendChild(document.createTextNode(" · ")); line.appendChild(goThere("Buy at " + co, url(n))); });
         nout.appendChild(line);
       });
     };
@@ -3800,11 +3917,11 @@ function renderFoundations(f, plans, dom) {
   }
   // item 162, part two (review domains finding 8): the ready-made guides had no button anywhere.
   // Each press prepares the plan; it lands at the bottom, under "Waiting for your OK".
-  if (dstat) {
+  if (named) {
     const mh = el("div"); mh.dataset.needs = "configure"; mh.dataset.help = "more"; mh.style.marginTop = "12px";
     const h = stepLine("More help with this domain"); h.style.fontWeight = "600"; mh.appendChild(h);
     const acts = el("div", "doa"); acts.style.cssText = "gap:8px;flex-wrap:wrap;margin-top:4px";
-    [["registrar_care", "Make sure it renews by itself"], ["connect_domain", "The records my site needs"], ["transfer_out", "Move my domain"]].forEach(([goal, label]) => {
+    [["registrar_care", "Make sure it renews by itself"], ["connect_domain", "The records my site needs"], ["transfer_out", "Move my domain"]].filter(([g]) => dstat || g !== "connect_domain").forEach(([goal, label]) => {
       const b = el("button", "textact", label); b.dataset.goal = goal;
       b.addEventListener("click", async () => {
         b.disabled = true;
@@ -3845,10 +3962,10 @@ function renderFoundations(f, plans, dom) {
   // ── Email — the same step-by-step treatment as the domain wizard. Four states,
   //    each with a plain next step (never a dead end).
   const emailCard = section("email", f.email.sentence);
-  if (!dstat) {
+  if (!named) {
     const p = el("p", "aihint", "Once your domain is connected above, everything email lives here too — a business address and spam protection."); p.style.marginTop = "5px"; emailCard.appendChild(p);
   } else if (!f.email.has_mail) {
-    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + String(dstat.custom_domain).replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
+    const p = el("p", "aihint", "No email runs on this domain yet. Want an address like you@" + named.replace(/^www\./, "") + "? Three easy routes:"); p.style.marginTop = "5px"; emailCard.appendChild(p);
     const s1 = el("p", "aihint", "1. The company you bought your domain from usually sells email for a few dollars a month — or Google Workspace works with any domain."); s1.style.marginTop = "4px"; emailCard.appendChild(s1);
     const s2 = el("p", "aihint", "2. Once it’s set up, come back here — we’ll notice it automatically and help you protect it so your mail never lands in spam."); s2.style.marginTop = "4px"; emailCard.appendChild(s2);
     // item 174 (Squarespace's one pick that fills every record): Gmail's records, all of them, ready to copy
@@ -3940,7 +4057,7 @@ function renderFoundations(f, plans, dom) {
         card.appendChild(st);
         (s.records || []).forEach((r) => {
           // the same row as the domain steps, with the name the way the provider's form wants it
-          card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, dstat && dstat.custom_domain), r.value));
+          card.appendChild(dnsRecordRow(r.type, dnsRecHost(r.name, named), r.value));
         });
       });
       if (p.status === "proposed") {
@@ -4000,64 +4117,10 @@ async function renderMonitorCard() {
   if (unpublishedHosted) {
     const sub = document.querySelector("#monitorCard .docsub");
     if (sub) sub.textContent = "Already live somewhere else? Add that website’s address and its Google search numbers can start arriving while the new site is built here. Nothing on it is ever changed.";
-    $("btnMonitorConnect").textContent = "Add the website’s address";
   }
-  const wrap = $("monitorStatus"); wrap.innerHTML = "";
-  try {
-    const r = await api("GET", "/monitor/connection");
-    const c = r.data;
-    $("btnMonitorConnect").hidden = !!c;
-    if (!c) return;
-    const card = el("div", "deskopt");
-    card.appendChild(el("div", "dol", c.status === "verified" ? "watching over it" : "waiting on verification"));
-    card.appendChild(el("div", "dop", c.url));
-    if (c.status !== "verified") {
-      // What verification does and doesn't gate, in plain words — the address
-      // alone already feeds the search numbers (gsc_sync deliberately doesn't
-      // wait on 'verified'); the tag only unlocks the active watching. Without
-      // this line the card reads as a blocker on everything, which it isn't.
-      const why = el("p", "aihint", "This proves you're authorized to watch this site (it may well be your client's — placing the tag is something you do with their access, or as part of a rebuild). It unlocks the up/down checks only. The search numbers don't wait on it: they come from Google once Search Console is connected. If the site is being replaced soon, it's fine to leave this until the new one goes live with the tag already on it.");
-      why.style.marginTop = "6px";
-      card.appendChild(why);
-      const how = el("p", "aihint", c.instructions);
-      how.style.marginTop = "6px";
-      card.appendChild(how);
-      if (c.last_check_note) card.appendChild(el("p", "aihint", "Last check: " + c.last_check_note));
-    } else {
-      card.appendChild(el("p", "aihint", `Verified ${new Date(c.verified_at).toLocaleDateString()} · looks like ${c.platform === "custom" ? "a custom site" : c.platform}`));
-    }
-    const acts = el("div", "doa");
-    if (c.status !== "verified") {
-      const v = el("button", "textact", "I’ve placed it — check now");
-      v.addEventListener("click", async () => {
-        try {
-          const res = await api("POST", "/monitor/verify");
-          toast(res.data.verified ? "Verified — observation begins." : res.data.note, !res.data.verified);
-          renderMonitorCard();
-        } catch (err) { toast(nice(err), true); }
-      });
-      acts.appendChild(v);
-    }
-    const d = el("button", "quietact", "Disconnect");
-    d.addEventListener("click", async () => {
-      try { await api("DELETE", "/monitor/connection"); toast("Disconnected."); renderMonitorCard(); }
-      catch (err) { toast(nice(err), true); }
-    });
-    acts.appendChild(d);
-    card.appendChild(acts);
-    wrap.appendChild(card);
-  } catch { /* quiet */ }
+  // what it draws is elsewhere-card.js, loaded here the first time; if it doesn't arrive, opening the tab again tries again
+  ddsPart("elsewhere").then(() => elsewhereCard(), () => { TAB_ASKED.monitor = false; $("monitorStatus").textContent = "This couldn’t load just now. Open this tab again in a moment."; });
 }
-$("btnMonitorConnect").addEventListener("click", () => inlineAdd("monitorAddWrap",
-  [["url", "Your website’s address", "text", 200, "https://yourbusiness.com"]],
-  async (b, done) => {
-    if (!b.url) { toast("The website address is needed.", true); return; }
-    try {
-      await api("POST", "/monitor/connect", { url: b.url, method: "meta" });
-      done(); renderMonitorCard();
-      toast("Connected — one small step proves it’s yours.");
-    } catch (err) { toast(nice(err), true); }
-  }, "Connect it"));
 
 // ── M10: Business Knowledge Import — papers in, quiet awareness out ──
 async function renderKnowledgeDocs() {
@@ -6582,7 +6645,7 @@ const TAB_ASKED = {};
 let EDIT_CARDS = false;
 function renderDomainCard() {
   const card = $("domainCard"); if (!card) return;
-  if (HB_DOMAIN === undefined) { card.hidden = true; return; }
+  if (HB_DOMAIN === undefined || S.site?.edition === "monitor") { card.hidden = true; return; }   // builder item 944: on its own host there is no domain to connect here
   const d = HB_DOMAIN && HB_DOMAIN.custom_domain ? HB_DOMAIN : null;
   card.innerHTML = ""; card.hidden = false;
   const head = el("div", "hb-card-h"); head.appendChild(el("h2", null, "Your domain")); card.appendChild(head);
@@ -6658,7 +6721,7 @@ async function hmPdf(btn) {
     if (!r.ok) throw new Error("bad");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(await r.blob());
-    a.download = (/filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "") || [])[1] || ("website-health-" + new Date().toISOString().slice(0, 10) + ".pdf");
+    a.download = (/filename="([^"]+)"/.exec(r.headers.get("content-disposition") || "") || [])[1] || ("website-health-" + ddsDate.ymd() + ".pdf");
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   } catch (_) { toast("The PDF didn’t come through. Try again in a moment.", true); }
@@ -6932,9 +6995,9 @@ function ueRitualRow() {
     mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
-// Site health shows the same list, from the last check
+// Site health shows the same list, from the last check. It reads the draft kept here, so (builder item 947) there is none for a website on its own host
 function ueHealthBlock() {
-  const st = UE.stored; if (!st) return null;
+  const st = UE.stored; if (!st || S.site?.edition === "monitor") return null;
   const box = el("div", "ue-health"); box.id = "ueHealth";
   const h = el("div", "ue-health-h"); h.appendChild(el("h3", null, "Usable by everyone"));
   const last = st.last;
@@ -7127,10 +7190,11 @@ function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.conta
       doc.addEventListener("submit", (e) => e.preventDefault(), true);
       // links walk the site, here in the frame. Anything leading off the site does nothing.
       doc.addEventListener("click", (e) => {
+        if (frameMenu(doc, e)) return;   // builder item 879
         const a = e.target && e.target.closest && e.target.closest("a[href]"); if (!a) return;
         const href = a.getAttribute("href") || "";
-        if (href.charAt(0) === "#") return;   // a jump on the same page works as it would for a visitor
         e.preventDefault();
+        if (href.charAt(0) === "#") { frameJump(frame, href); return; }   // a jump on the same page works as it would for a visitor
         if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(href)) return;
         const path = "/" + href.split(/[?#]/)[0].replace(/^\/+/, "").replace(/index\.html$/, "");
         const name = (a.textContent || "").trim();
@@ -7391,7 +7455,7 @@ $("devSeg").addEventListener("click", (e) => { const b = e.target.closest("butto
 $("pageWords").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; PV.page = b.dataset.page; syncStageChrome(); loadPreview(); });
 window.addEventListener("message", (e) => {
   if (e.source !== $("previewFrame").contentWindow) return;   // item 190: only the Preview page speaks here
-  if (e.data && e.data.presenceNav) { PV.page = e.data.presenceNav; syncStageChrome(); loadPreview(); }
+  if (e.data && e.data.presenceNav) { PV.page = e.data.presenceNav; syncStageChrome(); loadPreview(e.data.part); }
   if (e.data && e.data.presenceRetry && $("stage").classList.contains("on")) loadPreview();   // the proof's own Try again (experience review #13)
 });
 // Item 100: two writes to a frame a few milliseconds apart could leave it on the first. A
@@ -7447,19 +7511,38 @@ function frameWall(html) {
   const d = /^\s*<!doctype[^>]*>/i.exec(s);   // before anything else, but after the doctype, so the page keeps its mode
   return d ? d[0] + FRAME_RULE + s.slice(d[0].length) : FRAME_RULE + s;
 }
+// Builder item 879: behind the wall a page has no script and no address of its own, so two things a
+// visitor's browser does are done from here. A "#…" link (a gallery photo, a jump down the page) is
+// read against the app's address, which refuses to be framed: Chrome showed an error page in the
+// site's place, and Safari nothing. And Menu, with the lists inside it, opened nothing.
+function frameJump(frame, href) {
+  const y = window.scrollY, stay = () => window.scrollTo(0, y);   // the browser brings the app's own page along, Chrome a frame later: it stays put
+  frame.contentWindow.location.replace("about:srcdoc" + href); stay(); requestAnimationFrame(() => requestAnimationFrame(stay));
+}
+function frameMenu(doc, e) {
+  const hit = (s) => e.target && e.target.closest && e.target.closest(s), b = doc.querySelector(".menu-btn"), m = doc.querySelector(".site-menu");
+  if (!b || !m || !b.offsetWidth) return false;   // the menu isn't folded at this width
+  const list = hit(".site-menu li.has-sub>a"), li = list && list.parentNode;
+  if (hit(".menu-btn")) b.setAttribute("aria-expanded", String(m.classList.toggle("open")));
+  else if (li && (list.getAttribute("role") === "button" || !li.classList.contains("open"))) list.setAttribute("aria-expanded", String(li.classList.toggle("open")));
+  else return false;
+  e.preventDefault(); return true;
+}
 // An answer to an older ask (another page or version picked meanwhile, or Preview closed) is
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
 function pvWrite(doc) { PV_FRAME.write(doc); }
-async function loadPreview() {
-  const seq = ++PV_SEQ;
+// Builder item 918: a link to a part of a page ("/our-work/#prices") opened that page at its top. The page is written
+// with the part it was opened at ("#prices"), and goes there by itself; a part of the page it is on is a jump down it.
+async function loadPreview(part) {
+  const seq = ++PV_SEQ, here = JSON.stringify([PV.page, part || ""]).replace(/</g, "\\u003c");
   pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
     const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
     let html = await apiHtml(`/preview?${q}`);
     if (seq !== PV_SEQ) return;
-    html = html.replace("</body>", `<script>document.addEventListener("click",function(e){var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split("#")[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";parent.postMessage({presenceNav:p},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
+    html = html.replace("</body>", () => `<script>var ddsAt=${here};if(ddsAt[1])location.replace("about:srcdoc"+ddsAt[1]);document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split(/[?#]/)[0],t=(/#.+/.exec(h)||[""])[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";if(t&&p===ddsAt[0])location.replace("about:srcdoc"+t);else parent.postMessage({presenceNav:p,part:t},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
   } catch (err) {
     if (seq !== PV_SEQ) return;
@@ -9265,7 +9348,8 @@ function renderRitualUnsaved(toSchedule) {
   const body = $("ritBody"), acts = $("ritActions");
   body.innerHTML = ""; acts.innerHTML = ""; $("ritBlockers").innerHTML = "";
   $("ritTitle").textContent = "One change hasn’t saved yet.";
-  $("ritSub").textContent = "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
+  const card = svcHeld(true)[0];   // a service's booking change isn't on the page: it says whose it is
+  $("ritSub").textContent = card ? `It’s what you changed for booking ${card.querySelector('[data-k="name"]').value} online, and it’s still on its card. Nothing was published. Try again before you publish.` : "Try again before publishing, so it goes live with the rest. Your live site is unchanged, and the words are still on your page.";
   const again = el("button", "pubbtn", "Try again");
   again.addEventListener("click", async () => {
     again.disabled = true;
@@ -9421,7 +9505,7 @@ async function refreshAll() {
   // editor. Only /site is truly required. `tagged` prefixes an error with which
   // call failed so a real failure is diagnosable, not a generic "couldn't load".
   DRAFT_SEED = true;   // everything is read again below, so the next read's version is the page's
-  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [] } : Promise.reject(e)));
+  const soft = (p) => p.catch((e) => (e && (e.status === 403 || e.status >= 500) ? { data: [], lost: true } : Promise.reject(e)));
   const tagged = (name, p) => p.catch((e) => { if (e && typeof e.message === "string") e.message = "[" + name + "] " + e.message; throw e; });
   // Item 84: the Overview's own two reads go out with the first wave, not after it.
   const todayFirst = Promise.all([api("GET", "/health"), readChanges()]);
@@ -9437,7 +9521,7 @@ async function refreshAll() {
   S.locationFields = Array.isArray(siteR.data.location_fields) ? siteR.data.location_fields : [];   // item 334: what the database can save
   S.live = siteR.data.live || null;   // item 261: the one live rule, from the server
   S.limits = siteR.data.limits || null;   // builder item 527: what the site holds of each list
-  S.offerings = off.data || []; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
+  S.offerings = off.data || []; S.offeringsLost = off.lost; S.faqs = faq.data || []; S.testimonials = tes.data || []; S.posts = pos.data || [];
   S.settings = set.data || {}; takePhotos(med.data);
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
@@ -9453,6 +9537,7 @@ async function refreshAll() {
   fillSingles(); await loadToday(todayFirst);
  
   renderOfferings(); renderFaqs(); renderTes(); renderPosts(); renderMediaGrid($("mediaGrid"), true);
+  if (SVC_BOOK !== undefined) readSvcBook();   // what bookings say was read before, so it is read again too: an open card held an older price
   // Item 80: these cards mount once. On a reload (Load the latest, a restore, an accepted
   // draft) the ones already on screen are drawn again from what just loaded, in place,
   // so a restored announcement or section order shows; never while someone types in one.
@@ -9982,8 +10067,11 @@ function renderSvListing() {
     tile(d.direction_requests != null ? svNum(d.direction_requests) : null, "direction requests");
     tile(d.website_clicks != null ? svNum(d.website_clicks) : null, "website clicks");
     host.appendChild(nums);
-    if (d.calls != null || d.direction_requests != null) host.appendChild(el("p", "hint", "Google counts these calls, direction requests and website clicks from your listing, over the last 30 days."));
-    if (d.unreplied_reviews) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${d.unreplied_reviews === 1 ? "has" : "have"} no reply yet.`));
+    // builder item 699: once the connection stops, the last copy stays up to three weeks. It says its own day, not today's (three days: LISTING_FRESH_DAYS)
+    const old = Date.now() - Date.parse(d.as_of || "") > 3 * 86400000;
+    if (old) host.appendChild(el("p", "sv-why", `These are from ${svWhen(d.as_of)}.`));
+    if (d.calls != null || d.direction_requests != null) host.appendChild(el("p", "hint", `Google counts these calls, direction requests and website clicks from your listing, over the ${old ? "30 days before that" : "last 30 days"}.`));
+    if (d.unreplied_reviews && !old) host.appendChild(el("p", "sv-why", `${svNum(d.unreplied_reviews)} of your latest reviews ${d.unreplied_reviews === 1 ? "has" : "have"} no reply yet.`));
     if (d.hours_set === false) host.appendChild(el("p", "sv-why", "Your listing has no opening hours. People often check those first."));
     if (d.listing_maps_uri) { const a = el("a", null, "Open on Google Maps"); a.href = d.listing_maps_uri; a.target = "_blank"; a.rel = "noopener"; a.style.cssText = "font-size:13px;color:var(--plum)"; host.appendChild(a); }
   }
@@ -11253,7 +11341,7 @@ function renderRankGrid() {
   // a bar a month: that month's monthly scan, the same day each month; a month with only Scan now uses its newest
   const months = [];
   mine.forEach((h) => {
-    const m = String(h.scanned_at).slice(0, 7), at = months.find((x) => x.month === m);
+    const m = (h.kind === "monthly" ? String(h.scanned_at) : ddsDate.ymd(h.scanned_at)).slice(0, 7), at = months.find((x) => x.month === m);   // builder item 735
     if (!at) months.push({ month: m, top3: h.top3, kind: h.kind });
     else if (at.kind !== "monthly" && h.kind === "monthly") { at.top3 = h.top3; at.kind = "monthly"; }
   });
@@ -11338,7 +11426,7 @@ function rgOpenHistory() {
     RG_SHOW = latest && latest.id === h.id ? null : { ...h, spacing: h.spacing || g.spacing, read: h.ranks.filter((v) => v != null).length, out: h.ranks.filter((v) => v === 0).length, change: null };
     d.close(); renderRankGrid();
   }));
-  const month = new Date().toISOString().slice(0, 7), mine = rows.filter((h) => String(h.scanned_at).slice(0, 7) === month);
+  const month = ddsDate.ymd().slice(0, 7), mine = rows.filter((h) => ddsDate.ymd(h.scanned_at).slice(0, 7) === month);
   d.body.appendChild(el("p", "hint", `This month: ${mine.length} scan${mine.length === 1 ? "" : "s"}, ${rgCost(mine.reduce((a, h) => a + (h.cost_usd || 0), 0))} at Google’s prices. Pick a date to show that scan on the card.`));
 }
 function rgBizBox(host, g, onChange) {

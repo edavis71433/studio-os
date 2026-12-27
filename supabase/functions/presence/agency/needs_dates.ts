@@ -3,6 +3,8 @@
 // (66 kB) at every wake for three small helpers. Now the list builder loads when Home's list is asked for
 // (agency/routes.ts), and these stay small. needs_you.ts re-exports them, so nothing that imported them
 // from there changes. Pure.
+import { todayIn } from '../lib/special_dates.ts';
+
 export const DOMAIN_SOON_DAYS = 30;
 /** item 134: Home asks when a padlock ends within this, or has been stuck this long (lib/domain_health.ts) */
 export const PADLOCK_SOON_DAYS = 14, PADLOCK_STUCK_HOURS = 24;
@@ -22,6 +24,19 @@ export function daysBetween(a: unknown, b: unknown): number | null {
   const x = ymdOf(a), y = ymdOf(b);
   if (!x || !y) return null;
   return Math.round((utcDay(y) - utcDay(x)) / 86400000);
+}
+/** Builder item 860: the day a domain (or its padlock) ends and the whole days left, both on one calendar: the studio's own,
+ *  Pacific when it has none. The day was read here and the days counted from London's, so from 4 PM in Burbank "Jan 4"
+ *  sat beside "In 13 days" on Dec 21. Null when there's no date. Pure. */
+export function endOn(at: unknown, nowIso: string, zone?: string | null): { on: string; days: number } | null {
+  const on = todayIn(String(at ?? ''), zone), days = daysBetween(todayIn(nowIso, zone), on);
+  return days === null ? null : { on, days };
+}
+/** The same count for a reminder, a card or a line on Health: below zero once its moment has passed, that same day too, for
+ *  it no longer works. Null when there's no date. Pure. */
+export function daysLeft(at: unknown, nowIso: string, zone?: string | null): number | null {
+  const e = endOn(at, nowIso, zone);
+  return !e ? null : Date.parse(String(at)) < Date.parse(nowIso) ? Math.min(e.days, -1) : e.days;
 }
 /** "Nov 3". Builder item 650: a moment, not a plain calendar date, is dated on the studio's clock,
  *  Pacific unless a zone is given, as Domains dates it: example.com's renewal at 4 AM UTC on Aug 13

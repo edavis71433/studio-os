@@ -14,7 +14,7 @@ import { mustRows, svc } from '../lib/db.ts';
 import { lacksColumn } from '../agency/auth.ts';   // builder 783b
 import { estimateUsageCostUsd } from '../commerce/pricing.ts';
 import { findClientByEmail, createAuthUser, createContactAndClient, deleteAuthUser, generateSetPasswordLink, sendEmail } from '../commerce/account.ts';
-import { provisionForSignup } from '../commerce/provision.ts';
+import { oldAddressOff, provisionForSignup } from '../commerce/provision.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { getTemplate } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -36,6 +36,7 @@ import { connectTarget, hostingNameReady, claimHostingName, releaseHostingName }
 import { byWhom, domainChangeEmail, tellOwnerAndStudio, afterResponse, escHtml, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { writeReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { rdapLookupDetailed, lookupPatch, whereToGo } from '../lib/rdap.ts';
+import { notConnectedHere } from '../lib/domain_elsewhere.ts';   // builder item 944
 import { rateAllow } from '../lib/ratelimit.ts';
 import { describeEngine } from '../optimization/engine.ts';
 import { computeHealthCenter, readRecentCrashes } from './system.ts';
@@ -240,6 +241,7 @@ async function saveMailBaseline(siteId: string, domain: string, nowIso: string) 
  *  on the site as an extra name. The site's current list is read first; when it can't be read,
  *  nothing is written, so a hiccup never wipes the forwards already there. */
 export async function handleDomainForward(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
+  if (site.edition === 'monitor') return notConnectedHere(cors);
   if (!site.netlify_site_id) return json({ error: 'not_provisioned', message: 'This site isn’t set up for hosting yet.' }, 409, cors);
   if (!site.custom_domain) return json({ error: 'no_domain', message: 'Connect the main domain first: forwarding sends visitors to it.' }, 409, cors);
   const body = await readBody(req);
@@ -296,7 +298,7 @@ export function clientDomainCard(d: Record<string, unknown>): Record<string, unk
 /** GET /client/domain: the same live check the Domain sheet runs, cut down for the portal.
  *  Opening it IS the check, so the card's Check button just asks again. */
 export async function handleClientDomain(site: SiteRow, cors: Record<string, string>) {
-  if (!site.custom_domain || !site.netlify_site_id) return json({ data: { domain: null } }, 200, cors);
+  if (site.edition === 'monitor' || !site.custom_domain || !site.netlify_site_id) return json({ data: { domain: null } }, 200, cors);   // builder item 944: on its own host there is nothing here to add
   return json({ data: clientDomainCard(await domainSheetRead(site) as Record<string, unknown>) }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
@@ -305,13 +307,15 @@ async function domainSheetRead(site: SiteRow) {
   {
     // Nov 12 review, finding 25: one open asks each thing once. The hosting company used to be
     // asked for the site three times and the padlock twice, and the domain was looked up twice.
-    const hosted = !!(site.custom_domain && site.netlify_site_id);
+    const away = site.edition === 'monitor';   // builder item 944: on its own host, so no records and no hosting of ours to ask
+    const hosted = !away && !!(site.custom_domain && site.netlify_site_id);
     const [facts, changes, nfs, ssl] = await Promise.all([
-      site.custom_domain ? domainFacts(site) : Promise.resolve({ registered: null, provider: null }),
+      site.custom_domain && !away ? domainFacts(site) : Promise.resolve({ registered: null, provider: null }),
       svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.domain&select=summary,actor_kind,created_at&order=created_at.desc&limit=3`).then((r) => domainChanges(Array.isArray(r.json) ? r.json : [])).catch(() => []),
       hosted ? getSite(site.netlify_site_id!).catch(() => null) : Promise.resolve(null),
       hosted ? sslStatus(site.netlify_site_id!).catch(() => null) : Promise.resolve(null),
     ]);
+    if (away) return { custom_domain: null, hosted_elsewhere: true, provider: null, changes, forwards: [] };
     if (!hosted || !site.custom_domain) return { ...(await domainStatus(site)), provider: facts.provider, changes, forwards: [] };
     const target = nfs && nfs.ok && nfs.site ? nfs.site.default_domain.toLowerCase() : null;
     // item 174: the other domains that send visitors here (kept on the site as extra names)
@@ -367,6 +371,7 @@ async function republishSoon(siteId: string, principal: Principal): Promise<void
 }
 
 async function handleDomainWrite(req: Request, method: string, site: SiteRow, principal: Principal, cors: Record<string, string>) {
+  if (site.edition === 'monitor') return notConnectedHere(cors);   // builder item 944
   if (!site.netlify_site_id) return json({ error: 'not_provisioned', message: 'Provision hosting for this site before managing domains.' }, 409, cors);
 
   if (method === 'POST') {
@@ -923,8 +928,11 @@ export async function handleAdmin(req: Request, route: string, method: string, p
     const body = await readBody(req);
     const edition = ['monitor', 'presence'].includes(body?.edition) ? body.edition : null;
     if (!edition) return json({ error: 'bad_request', message: 'edition must be monitor or presence.' }, 400, cors);
+    // builder item 887: a website on its own host takes its old address off the site as it becomes one hosted here
+    const off = edition === 'presence' && site.edition === 'monitor' ? await oldAddressOff(site) : {};
+    if (!off) return json({ error: 'write_failed', message: 'Their address on their own host couldn’t be put on record, so nothing changed. Try again in a moment.' }, 502, cors);
     const w = await svc(`presence_sites?id=eq.${site.id}&select=id,edition`, {
-      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ edition }),
+      method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ edition, ...off }),
     });
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'The edition change didn’t save.' }, 502, cors);
     await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'update', summary: `Edition set to ${edition} (operator)`, principal, provenance: 'human', fields: ['edition'] });

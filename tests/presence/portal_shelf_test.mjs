@@ -82,7 +82,7 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const y=+m[1],mo=+m[2];
     const name=new Date(y,mo-1,1).toLocaleDateString('en-US',y===now.getFullYear()?{month:'long'}:{month:'long',year:'numeric'});
     const out=(mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0'))+'-01';
-    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
+    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:rp.watched?'PDF · the days it answered, its padlock and its domain':'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
     newest=false;
   }
   for(const i of (invoices||[])){
@@ -274,6 +274,7 @@ const row = (rows, title) => rows.find((r) => r.title === title);
   const oct = row(r, 'October report');
   ok('report: named for its month, filed under the month it went out, Open to download', oct && oct.cat === 'reports' && oct.kind === 'Monthly report' && oct.when === '2026-11-01' && oct.act.verb === 'Open' && oct.act.rep === '2026-10' && oct.info === 'PDF · visitors, searches and what changed');
   ok('report: only the newest says New, and only until it’s opened', oct.chip === 'New' && row(r, 'September report').chip === '' && shelfRows([], [], [], [{ month: '2026-10', opened: true }], TODAY, [], NOW)[0].chip === '');
+  ok('report: a website on its own host says what its report holds, not visitors (builder item 943)', shelfRows([], [], [], [{ month: '2026-10', opened: true, watched: true }], TODAY, [], NOW)[0].info === 'PDF · the days it answered, its padlock and its domain');
   const dec = row(r, 'December 2025 report');
   ok('report: another year’s month names its year; December went out in January', !!dec && dec.when === '2026-01-01');
   ok('report: something that isn’t a month adds nothing', r.length === 3);

@@ -11,6 +11,8 @@
 // site no studio looks after, and then only a lock the owner set. A seat never.
 import { svc } from './db.ts';
 import { readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
+import { studioZone } from './studio_clock.ts';
+import { dayWords } from './day_in.ts';
 
 export type LockHand = 'staff' | 'operator' | 'client';
 export interface PublishLock { on: boolean; at: string; by_kind: LockHand; words: string }
@@ -40,13 +42,11 @@ export function mayChangeLock(lock: PublishLock | null, who: LockHand, studioSit
   return !lock || !lock.on || lock.by_kind === 'client';
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-
-/** The sentence a refused go-live answers with, for the hand that asked. Pure. */
-export function lockedSentence(lock: PublishLock, who: LockHand): string {
+/** The sentence a refused go-live answers with, for the hand that asked, its day on the site's own clock (`tz`, builder item 735). Pure. */
+export function lockedSentence(lock: PublishLock, who: LockHand, tz?: string | null): string {
   const note = lock.words ? ` Their note: “${lock.words}”` : '';
-  if (who === 'client' && lock.by_kind !== 'client') return `Your studio locked publishing on ${day(lock.at)}.${note} Nothing was published. Ask them if something needs to go live.`;
-  return `Publishing is locked since ${day(lock.at)}. Nothing was published. Unlock it in Versions to publish.`;
+  if (who === 'client' && lock.by_kind !== 'client') return `Your studio locked publishing on ${dayWords(lock.at, tz)}.${note} Nothing was published. Ask them if something needs to go live.`;
+  return `Publishing is locked since ${dayWords(lock.at, tz)}. Nothing was published. Unlock it in Versions to publish.`;
 }
 
 /** The site's lock as stored: null when it has none. Throws when it can't be read. */
@@ -61,7 +61,7 @@ export async function lockStop(siteId: string, who: LockHand): Promise<{ status:
   try { lock = await readLock(siteId); }
   catch { return { status: 503, body: { error: 'lock_unreadable', message: 'We couldn’t check whether publishing is locked just now. Nothing was published. Try again in a moment.' } }; }
   if (!lock || !lock.on) return null;
-  return { status: 409, body: { error: 'publish_locked', message: lockedSentence(lock, who), lock: { at: lock.at, by_kind: lock.by_kind, words: lock.words } } };
+  return { status: 409, body: { error: 'publish_locked', message: lockedSentence(lock, who, await studioZone(siteId).catch(() => '')), lock: { at: lock.at, by_kind: lock.by_kind, words: lock.words } } };
 }
 
 /** Does a studio look after this site (an active client of some studio)? Null when the read failed. */

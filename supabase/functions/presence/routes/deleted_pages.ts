@@ -13,6 +13,7 @@
 //   POST /pages/deleted/:id/restore    → put one back (its own address, or the first free "-2")
 import { json } from '../../_shared/http.ts';
 import { svc, type SiteDb } from '../lib/db.ts';
+import { tableMissing } from '../lib/table_missing.ts';   // builder item 868
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { putBackUsed } from '../lib/media_trash.ts';
 import { guardStaleDraft } from '../lib/optimistic_lock.ts';
@@ -30,7 +31,7 @@ const since = () => new Date(Date.now() - PAGE_KEEP_DAYS * 86_400_000).toISOStri
 export async function handleDeletedPages(site: SiteRow, cors: Record<string, string>) {
   const r = await svc(`presence_deleted_pages?site_id=eq.${site.id}&deleted_at=gt.${encodeURIComponent(since())}&select=id,slug,title,page,deleted_at&order=deleted_at.desc&limit=40`);
   if (!r.ok) {
-    const missing = r.status === 404 || /presence_deleted_pages/.test(String(r.text || ''));
+    const missing = tableMissing(r);
     return json({ data: [], ready: !missing, message: missing ? 'Deleted pages are kept once one database step is done.' : 'Deleted pages couldn’t load just now.' }, missing ? 200 : 502, cors);
   }
   return json({ data: deletedPagesList(rowsOf<DeletedPageRow>(r), new Date().toISOString()), ready: true, keep_days: PAGE_KEEP_DAYS }, 200, cors);

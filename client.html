@@ -243,9 +243,9 @@
        underline, right = bell + account chip. Same DOM as the bottom bar. */
     .tabnav{position:sticky;top:0;bottom:auto;border-top:0;border-bottom:1px solid var(--line);box-shadow:var(--shadow);padding-bottom:0}
     .tabnav-inner{max-width:none;margin:0;align-items:stretch;position:relative;padding:0 18px;gap:10px}
-    .cb-brand{display:flex;align-items:center;gap:9px;flex:0 0 auto;padding:8px 8px 8px 0}
+    .cb-brand{display:flex;align-items:center;gap:9px;flex:0 99 auto;min-width:120px;padding:8px 8px 8px 0}   /* a long name gives way before the tabs do */
     .cb-mark{width:26px;height:26px;border-radius:8px;background:var(--p);color:var(--on-p);display:grid;place-items:center;font-size:13px;flex:0 0 auto}
-    .cb-name{font-family:var(--serif);font-size:15.5px;font-weight:500;color:var(--ink);white-space:nowrap}
+    .cb-name{min-width:0;font-family:var(--serif);font-size:15.5px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .cb-logo{height:26px;width:auto;max-width:120px;border-radius:6px;flex:0 0 auto;display:block}   /* builder list item 59: the studio's logo */
     .cb-tabs{flex:0 1 auto;justify-content:flex-start;gap:2px;overflow-x:auto;scrollbar-width:none}
     .cb-tabs::-webkit-scrollbar{display:none}
@@ -264,6 +264,7 @@
     section[id^="sec-"],#sec-overview{scroll-margin-top:118px}
     [id^="approval-"]{scroll-margin-top:132px}
   }
+  @media (min-width:720px) and (max-height:480px){.wrap,.tabnav-inner{padding-left:max(18px,env(safe-area-inset-left));padding-right:max(18px,env(safe-area-inset-right))}}   /* builder item 985: a phone held sideways, clear of the notch */
   /* ── slice 12: the share card (dashed, on a project page) + the file rows the
      project page and the papers shelf draw. All class names are f-prefixed (the
      slice-9 .sec lesson: no generic names that could bleed into other views). ── */
@@ -715,7 +716,8 @@
   .wsbar .wsdomain{font-weight:600;font-size:14.5px;color:var(--p);text-decoration:none}
   .wsbar .wsdomain:hover{text-decoration:underline}
   .wsbar .wswhen{color:var(--faint);font-size:12.5px}
-  .pill-live{display:inline-flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--good-soft);color:var(--good);border-radius:999px;padding:3px 9px}
+  .pill-live,.pill-down{display:inline-flex;align-items:center;font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;background:var(--good-soft);color:var(--good);border-radius:999px;padding:3px 9px}
+  .pill-down{background:var(--warn-soft);color:var(--warn)} .wsbar span.wsdomain{color:var(--soft)}   /* builder item 946: not answering, or taken offline: no green tag, and the address leads nowhere */
   a.btn.wssee{background:var(--p);border-color:var(--p);color:var(--on-p)}
   a.btn.wssee:hover{background:var(--p-deep);border-color:var(--p-deep);color:var(--on-p)}
   /* ≥1000px Home sits in two columns: the website + projects left, the queue +
@@ -842,6 +844,14 @@
   .dfullbar button:hover{border-color:var(--chrome-accent);color:var(--on-chrome)}
   .dfullbar button[aria-pressed="true"]{background:rgba(255,255,255,.14);border-color:var(--chrome-accent)}
   .dfullbar .dfname{font-family:var(--serif);font-size:15px;margin-right:auto}
+  .dfpages{display:contents}
+  @media(max-width:640px){   /* the draft's pages in one row that scrolls sideways, however many there are, so the draft keeps the screen */
+    .dfullbar button{min-height:44px;padding:6px 14px}
+    .dfullbar .dfname{flex:1 1 0}
+    .dfpages{order:3;flex:0 0 calc(100% + 28px);margin:0 -14px;padding:0 14px 2px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+    .dfpages::-webkit-scrollbar{display:none}
+    .dfpages button{flex:none}
+  }
   .dfull iframe{flex:1 1 auto;width:100%;border:0;background:#fff}
   /* ── item 179 part three: one door for messages (Figma page "Client portal —
      parts 2 to 4", part 3): Write, Book a call and Ask for a service at the top of
@@ -943,7 +953,7 @@
   .hpage p,.retcharges li,.retsure,.retfail,.path-meta,.tlhost .ti-title,.tlhost .ti-body,.kit a.kb,.kit .kfacts p,.wslist .wsrow,#main .askans .qaasked,#main .asksent,.asklink,#main .asknever p,.asknever ul,.svcprice,.mlsub,.aprnd,.fsend .fld{font-size:14.5px}
   .srow .sdate,.wsbar .wswhen,.qwhen,.tlhost .ti-when,.mrow .rwhen,.wspriv,.wsmini .l,.dstrip,.mlmeta,.notelist .nwhere,.helps .hck,.csys,.bk-wd,.bk-cal-key,.track .tw{font-size:13px}
   .ngroup,.morepanel .mhead,.statuschip,.hsec,.mlcount,.tag,.launchcard .lk,.shelfmonth,.tlhost .tl-month,.cday,.shelfnav .sc,.path .pstep,.rolebadge{font-size:12px}
-  .fyou,.fok,.pill-live,.pill-build,.pill-draft,.schip,.mrow .rprev .schip,.kchip,.fst,.tl-here,.hl-k,.path.mini .pstep,.finote.fconf .fchk,.aimark{font-size:11.5px}
+  .fyou,.fok,.pill-live,.pill-down,.pill-build,.pill-draft,.schip,.mrow .rprev .schip,.kchip,.fst,.tl-here,.hl-k,.path.mini .pstep,.finote.fconf .fchk,.aimark{font-size:11.5px}
 </style>
 <script>
 // Self-contained client portal: the operator shell (shell.css/shell.js) is
@@ -1586,7 +1596,7 @@ function trackerHtml(ms,p,aps,acts,tiles){
   const cur=steps.find(s=>s.state==='current');
   let h=`<section id="sec-overview"><h2>Where things stand</h2>`;
   if(cur)h+=`<div class="tracknow"><span>Now:</span><b>${esc(cur.m.title)}</b><span>· ${yours?`your move (${yours===1?'one thing':yours+' things'} below)`:`${esc(studio)}’s move`}</span>${cur.m.due_date?`<span>· by ${esc(niceDay(cur.m.due_date))}</span>`:''}</div>`;
-  else if(steps.length)h+=`<div class="tracknow"><b>Every step is done.</b>${p&&p.target_date?`<span>· launch ${esc(niceDay(p.target_date))}</span>`:''}</div>`;
+  else if(steps.length)h+=`<div class="tracknow"><b>Every step is done.</b>${p&&p.target_date?`<span>· target date ${esc(niceDay(p.target_date))}</span>`:''}</div>`;
   if(steps.length){
     h+=`<div class="card"><ol class="track" aria-label="The project’s steps">${steps.map(s=>{const st=s.state==='done'?'done':s.state==='current'?'now':'next';const t=s.state==='done'?Date.parse(s.m.completed_at||''):NaN;
       const when=s.state==='done'?(isFinite(t)?'Done '+new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'Done'):s.m.due_date?(s.state==='current'?'Due ':'Planned for ')+niceDay(s.m.due_date):s.state==='current'?'In progress':'Up next';
@@ -1627,7 +1637,7 @@ function projectCardsHtml(projects){
 // Builder item 646: a site the studio doesn't host isn't one "we're still finishing": its project
 // says "Hosted elsewhere", the one live rule's word (lib/site_live.ts), as Home and Customers say it.
 function markLiveProjects(d){
-  if(!d||d.published!==true)return;
+  if(!d||d.published!==true||((d.down||d.offline)&&d.elsewhere!==true))return;   // builder item 946: never “Live” while it isn’t
   const word=d.elsewhere===true?'Hosted elsewhere':'Live, and we’re still finishing a few things';
   const open=(PORTAL.projects||[]).filter(p=>p&&p.id&&String(p.status||'')==='active');
   const named=open.filter(p=>projectTitle(p)==='Your new website');
@@ -1719,6 +1729,7 @@ function renderHome(){
   html+=welcomeCardHtml();   // the first-visit tour comes after the website and what needs them, never before
   $('main').innerHTML=html;
   placeHeroSite();   // builder item 803: on a phone the website's line follows Needs you
+  noSiteWords();
   wireHomeDo();
   wireWelcome();
   document.querySelectorAll('[data-proj]').forEach(c=>{const open=()=>openProject(c.getAttribute('data-proj'));c.addEventListener('click',open);c.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}});});
@@ -1731,6 +1742,13 @@ function renderHome(){
   wireStudioCard();
   loadDomainCard();
   loadHomePage();
+}
+// builder item 946: a customer with no website planned (a portal for a logo, say) is told nothing of one: not in the
+// greeting, and the day their work is due isn't a launch day (launchCardHtml). Run as Home is drawn, and again when the read lands.
+function noSiteWords(){
+  const d=PORTAL.wstats||PORTAL.wsRead,n=$('subnote');if(n)n.hidden=!d||d.no_website===true;   // with their invoices: a subscription for a website is spoken of only to somebody with one
+  if(!d||d.no_website!==true)return;
+  const s=document.querySelector('#home-hero .sub');if(s)s.textContent='Here’s where your projects stand.';
 }
 // ── Builder item 803 (Figma 2:519): on a phone, what needs them comes first ──
 // The website's line (where it stands, and its button) sat in the band with the site's picture in two
@@ -1831,6 +1849,13 @@ async function loadHeroSite(){
     words=`<p class="hkick">Your website · hosted elsewhere</p><h2 class="hline">No address yet.</h2><p class="hsub">${esc(studio)} hasn’t added your website’s address here, so it isn’t shown in your portal.</p>`+
       `<div class="hbtns"><button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
     dim=true;
+  }else if(d&&d.published===true&&(d.down||d.offline)){
+    // builder item 946: it isn't answering (two checks in a row, the rule Sites and Home use), or was taken offline:
+    // never "live", no way to a page that doesn't open, and the studio "has been told" only when it has
+    const addr=wsAddrHtml(wsSiteInfo(d));
+    words=`<p class="hkick">Your website${addr?' · '+addr:''}</p><h2 class="hline">Your website ${d.down?'isn’t answering':'is offline'} right now.</h2><p class="hsub">${d.down?`${d.told===true?`${esc(studio)} has been told. `:''}${d.elsewhere?'It’s hosted elsewhere, so the company that hosts it is the one to ask. ':''}We look again every 15 minutes, so open this page later to see if it’s back.`:`Visitors can’t see it. If that’s a surprise, write to ${esc(studio)}.`}</p>`+
+      `<div class="hbtns"><button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
+    dim=true;markLiveProjects(d);
   }else if(d&&d.published===true){
     const site=wsSiteInfo(d);
     const when=site.published_at?new Date(site.published_at):null;
@@ -1844,6 +1869,7 @@ async function loadHeroSite(){
     try{const key='dds-live-seen:'+(site.host||'site');if(when&&!isNaN(when)&&Date.now()-when.getTime()<2*86400000&&!localStorage.getItem(key)){localStorage.setItem(key,'1');celebrate('Your website is live.');}}catch(_){}
   }else if(d&&d.published===false){
     const snaps=await ensureSnaps();const draft=wsDraftOf(snaps);const state=wsBuildState(d,draft);
+    if(d.no_website===true&&!draft){host.hidden=true;return;}   // builder item 946: none is on its way
     const p=heroProject();const snap=p?snaps.find(x=>x&&x.id===p.id):null;ms=(snap&&snap.milestones)||[];
     const days=p?daysUntilYmd(p.target_date):null;
     const line=state==='ready'?'Your draft is ready to look at.':state==='approved'?'You approved your website.':days==null||days<0?'Your website is on its way.':days>1?`Launching in ${days} days.`:days===1?'Launching tomorrow.':'Launching today.';
@@ -1853,7 +1879,7 @@ async function loadHeroSite(){
     words=`<p class="hkick">Your website${p&&p.target_date&&days!=null&&days>=0?' · launch '+esc(niceDay(p.target_date)):''}</p><h2 class="hline">${esc(line)}</h2><p class="hsub">${sub}</p>${heroStepsHtml(ms)}`+
       `<div class="hbtns">${draft&&(state==='ready'||state==='approved')?`<button type="button" class="approve" data-ws-apr="${esc(a.id)}" data-ws-proj="${esc(draft.pid)}">${state==='ready'?'See the design':'See the draft again'}</button>`:''}<button type="button" class="ghost" id="hero-messages">${si('message')}Write to ${esc(studio)}</button></div>`;
   }else{host.hidden=true;return;}
-  host.innerHTML=`<div class="hwords">${words}</div>${heroArtHtml(dim)}`;host.hidden=false;
+  host.innerHTML=`<div class="hwords">${words}</div>${d.elsewhere?'':heroArtHtml(dim)}`;host.hidden=false;   // builder item 947: no picture of a website on its own host can be made here, so no empty frames either
   const rv=host.querySelector('[data-ws-apr]');if(rv)rv.addEventListener('click',()=>openApproval(rv.getAttribute('data-ws-proj'),rv.getAttribute('data-ws-apr'),'home'));
   const hm=$('hero-messages');if(hm)hm.addEventListener('click',openMessagesCompose);
   // builder item 576: while it is being built and no draft has been sent, there is no picture of it
@@ -1888,7 +1914,7 @@ function launchCardHtml(){
   const p=heroProject();if(!p||!p.target_date)return'';
   const days=daysUntilYmd(p.target_date);if(days==null||days<0)return'';
   const d=new Date(p.target_date.slice(0,4),+p.target_date.slice(5,7)-1,+p.target_date.slice(8,10));
-  return `<div class="card launchcard"><p class="lk">Launch day</p><p class="lv">${esc(d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}))}</p><p class="ls">${days===0?'Today.':days===1?'Tomorrow.':days+' days to go.'}</p></div>`;
+  return `<div class="card launchcard"><p class="lk">${st.no_website===true?'Due':'Launch day'}</p><p class="lv">${esc(d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}))}</p><p class="ls">${days===0?'Today.':days===1?'Tomorrow.':days+' days to go.'}</p></div>`;
 }
 async function loadLaunchCard(){
   const p=heroProject();if(!$('home-launch')||!p||!p.target_date)return;   // no day to say: nothing to read for
@@ -2029,31 +2055,34 @@ function wsCardHtml(d){
   const priv='<span class="wspriv">Counted privately — no cookies, no tracking of individual people.</span>';
   const site=wsSiteInfo(d);
   const pic='<div class="wspic" id="wspic"><div class="wsini" aria-hidden="true">✦</div></div>';
-  const bar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+(site.temporary?'temporary address':esc(site.host))+' ↗</a>':'')+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
-  const see=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
+  // builder item 946: while it isn't answering, or is offline, the numbers stay and nothing calls it live or leads to it
+  const off=d.down===true?'Not answering':d.offline===true?'Offline':'',pill=off?'<span class="pill-down">'+off+'</span>':'<span class="pill-live">Live</span>';
+  const at=n=>!site.url?'':off?'<span class="wsdomain">'+n+'</span>':'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+n+' ↗</a>';
+  const bar='<div class="wsbar">'+pill+at(site.temporary?'temporary address':esc(site.host))+(site.published_at?'<span class="wswhen">Published '+esc(rel(site.published_at))+'</span>':'')+'</div>';
+  const see=site.url&&!off?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">See your site</a>':'';
   if(state==='elsewhere'){   // item 258: live on its own host; the address and Visit, Google's numbers when connected
     const search=d.search,clicks=search&&search.clicks!=null?Math.max(0,search.clicks|0):null;
-    const ebar='<div class="wsbar"><span class="pill-live">Live</span>'+(site.url?'<a class="wsdomain" href="'+esc(site.url)+'" target="_blank" rel="noopener">'+esc(site.host)+' ↗</a>':'')+'</div>';
-    const visit=site.url?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
+    const ebar='<div class="wsbar">'+pill+at(esc(site.host))+'</div>';
+    const visit=site.url&&!off?'<a class="btn wssee" href="'+esc(site.url)+'" target="_blank" rel="noopener">Visit your site</a>':'';
     return '<div class="card wscard wselse">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+ebar
-      +'<h3>Your website is live'+(site.host?' at '+esc(site.host):'')+'.</h3>'
+      +'<h3>'+(off?'Your website, at a glance.':'Your website is live'+(site.host?' at '+esc(site.host):'')+'.')+'</h3>'
       +'<p class="wslead">'+(clicks!=null?'<b>'+esc(String(clicks))+(clicks===1?' click':' clicks')+'</b> from Google search'+esc(wsGscQualifier(search.period))+'.':'It’s hosted elsewhere; '+esc(studioBrand())+' keeps an eye on it. Its visits aren’t counted in your portal.')+'</p>'   // item 489: never "its own host"; builder item 657: the studio watches it, it doesn't host it
       +(clicks!=null?'<div class="wsmini"><div class="m"><p class="n">'+esc(String(clicks))+'</p><p class="l">clicks from Google search'+esc(wsGscQualifier(search.period))+'</p></div>'+(search.impressions!=null?'<div class="m"><p class="n">'+esc(String(Math.max(0,search.impressions|0)))+'</p><p class="l">times seen in Google results</p></div>':'')+'</div>':'')
-      +'<div class="wsfoot">'+visit+'</div></div></div>';
+      +(visit?'<div class="wsfoot">'+visit+'</div>':'')+'</div></div>';
   }
   // 'bare' = the stats read inside the route failed (month:null) — the picture
   // and the live link still work, and the card says the numbers couldn't be
   // checked rather than pretending there are none (the A4 honesty rule).
   if(state!=='stats')return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>'+(state==='empty'?'Your website is ready to be found.':'Your website, at a glance.')+'</h3>'
-    +'<p class="wslead">'+(state==='empty'?'Stats will appear here as people visit — check back soon.':'We couldn’t check your visitor numbers just now — your site itself is fine.')+'</p>'
+    +'<h3>'+(state==='empty'&&!off?'Your website is ready to be found.':'Your website, at a glance.')+'</h3>'
+    +'<p class="wslead">'+(off?(state==='empty'?'No visits counted this month yet.':'We couldn’t check your visitor numbers just now.'):state==='empty'?'Stats will appear here as people visit — check back soon.':'We couldn’t check your visitor numbers just now — your site itself is fine.')+'</p>'
     +'<div class="wsfoot">'+see+priv+'</div></div></div>';
   const m=d.month,search=d.search;
   const wk=(m.weekly||[]).map(n=>Math.max(0,n|0));
   const pts=wsSparkPoints(wk,520,54,6);
   const full=wsFullHtml(m,search);
   return '<div class="card wscard">'+pic+'<div class="wsin"><span class="tag">Your website</span>'+bar
-    +'<h3>People are finding you.</h3>'
+    +'<h3>'+(off?'Your website, at a glance.':'People are finding you.')+'</h3>'
     +'<p class="wslead">'+wsLeadHtml(m)+(m.truncated?' <span class="muted" style="font-size:12px">· based on recent activity</span>':'')+'</p>'
     +(pts?'<svg class="wsspark" viewBox="0 0 520 54" preserveAspectRatio="none" aria-hidden="true" focusable="false"><polyline fill="none" stroke="var(--p)" stroke-width="2.5" opacity=".85" points="'+pts+'"/></svg><span class="sr-only">'+esc('Visitors per week, oldest to newest: '+wk.join(', ')+'.')+'</span>':'')
     +'<div class="wsmini">'+wsTiles(m,search).map(t=>'<div class="m"><p class="n">'+esc(t[0])+'</p><p class="l">'+esc(t[1])+'</p></div>').join('')+'</div>'
@@ -2065,7 +2094,7 @@ function wsCardHtml(d){
 // full load (like billing); a reviewer never fetches (no website of their own).
 // The in-flight promise is cached too, so Home→away→Home never refires a
 // request that's already running (at most one fetch per load).
-function wsStatsStart(){if(PORTAL.wstats===undefined&&!PORTAL.wstatsFetch)PORTAL.wstatsFetch=api('/client/website-stats').then(r=>r.ok?((r.body&&r.body.data)||null):false).catch(()=>false);}
+function wsStatsStart(){if(PORTAL.wstats===undefined&&!PORTAL.wstatsFetch)PORTAL.wstatsFetch=api('/client/website-stats').then(r=>r.ok?((r.body&&r.body.data)||null):false).catch(()=>false).then(d=>{PORTAL.wsRead=d;noSiteWords();return d;});}
 function wsThumbStart(){if(PORTAL.wsthumb===undefined&&!PORTAL.wsthumbFetch)PORTAL.wsthumbFetch=api('/client/website-thumb').then(r=>(r.ok&&r.body&&r.body.data&&typeof r.body.data.html==='string')?r.body.data.html:null).catch(()=>null);}
 function wsSlotOff(){const host=document.getElementById('home-website');if(host){host.hidden=true;host.innerHTML='';}}
 // Builder item 194 (Nov 12 review, finding 22): the client is often the only person who can sign in
@@ -2685,6 +2714,9 @@ function approvalForFile(approvals,fid){return (approvals||[]).find(a=>a&&a.subj
 // the studio's reminder sweep (lib/approvals.ts approvalReminderDue: whole days
 // to the due date < 0), in the client's LOCAL calendar like the invoice chips.
 function approvalOverdue(a){if(!a||a.status!=='pending')return false;const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(a.due_date||''));return !!m&&m[0]<portalTodayYmd();}
+// A to-do of theirs goes by the same calendar (builder item 735): the server's word for it is the studio's day, and it was
+// London's before that, so a to-do due today read "Overdue" from late afternoon.
+function todoLate(t){const d=invYmd(t&&t.due_date);return !!d&&t.status!=='done'&&d<portalTodayYmd();}
 // "answer by Oct 24, 2026" while there is time; "was due Oct 24, 2026" once it has passed
 function approvalDueText(a){if(!a||a.status!=='pending'||!a.due_date)return'';return (approvalOverdue(a)?'was due ':'answer by ')+niceDay(a.due_date);}
 function fileRowHtml(f,ap){
@@ -2943,7 +2975,7 @@ function shelfRows(invoices,docs,snaps,reports,todayYmd,pending,now){
     const y=+m[1],mo=+m[2];
     const name=new Date(y,mo-1,1).toLocaleDateString('en-US',y===now.getFullYear()?{month:'long'}:{month:'long',year:'numeric'});
     const out=(mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0'))+'-01';
-    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
+    rows.push({cat:'reports',kind:'Monthly report',title:name+' report',info:rp.watched?'PDF · the days it answered, its padlock and its domain':'PDF · visitors, searches and what changed',when:out,chip:newest&&!rp.opened?'New':'',tone:'',act:{verb:'Open',rep:m[0]}});
     newest=false;
   }
   for(const i of (invoices||[])){
@@ -3122,7 +3154,7 @@ function paintShelf(){
   const billFailed=!!(d.b&&d.b.failed);
   // a 404 is a server without the reports read yet (a deploy in flight): no reports, said nowhere
   const repFailed=!(d.repRes&&(d.repRes.ok||d.repRes.status===404));
-  const reports=((d.repRes&&d.repRes.ok&&d.repRes.body&&d.repRes.body.data&&d.repRes.body.data.reports)||[]).map(r=>({...r,opened:reportOpened(r&&r.month)}));
+  const reports=((d.repRes&&d.repRes.ok&&d.repRes.body&&d.repRes.body.data&&d.repRes.body.data.reports)||[]).map(r=>({...r,opened:reportOpened(r&&r.month),watched:!!d.repRes.body.data.watched}));
   const rows=shelfRows((d.b&&d.b.invoices)||[],docs,d.snaps,reports,today,PAID_PENDING,now).filter(r=>partOn(r.cat));   // item 229
   const counts=shelfCounts(rows);
   const cat=SHELF_CAT==='all'||SHELF_CATS.some(c=>c[0]===SHELF_CAT&&partOn(c[0]))?SHELF_CAT:'all';
@@ -3146,14 +3178,18 @@ function paintShelf(){
   }
   const list=rows.filter(r=>shows(r.cat));
   for(const g of shelfGroups(list,now))html+=`<section class="shelfgroup"><h2 class="shelfmonth">${esc(g.month)}</h2><div class="flv" role="list">${g.rows.map(r=>shelfRowHtml(r,now)).join('')}</div></section>`;
-  if(cat==='invoices'&&!billFailed&&list.length)html+=`<p class="muted shelfnote">Your website subscription is billed separately.</p>`;
   const failed=billFailed||retFailed||docsFailed||repFailed||PORTAL.projectsFailed||(d.snaps||[]).some(x=>x&&x.failed);
   if(!list.length&&!failed&&!rets.length)html+=emptyCard(({
-    invoices:'No invoices yet. When your studio bills you for project or service work, it’ll show up here. (Your website subscription is billed separately.)',
+    invoices:'No invoices yet. When your studio bills you for project or service work, it’ll show up here.',
     proposals:'No proposals or estimates yet.',agreements:'No agreements yet.',reports:'No monthly reports yet.',
     files:'No files yet. When your studio shares a document, design, or download, it’ll appear here.',
   })[cat]||'Nothing here yet. When your studio sends you an invoice, a proposal or a file, you’ll find it here.','📁');
+  if(cat==='invoices'&&(list.length?!billFailed:!failed&&!rets.length))html+=`<p class="muted shelfnote" id="subnote" hidden>Your website subscription is billed separately.</p>`;
   host.innerHTML=html+`</div>`;
+  if($('subnote')){   // Home's read of their website, made here when it isn't in yet; one that fails isn't kept, so Home asks again
+    wsStatsStart();noSiteWords();
+    const f=PORTAL.wstatsFetch;if(f)f.then(d=>{if(d===false&&PORTAL.wstatsFetch===f)PORTAL.wstatsFetch=null;});
+  }
   wireRetainers();
   wireDownloads(host);
   host.querySelectorAll('[data-shelf]').forEach(b=>b.addEventListener('click',()=>{SHELF_CAT=b.getAttribute('data-shelf');paintShelf();const nb=$('shelf')&&$('shelf').querySelector(`[data-shelf="${SHELF_CAT}"]`);if(nb)nb.focus();}));
@@ -4009,13 +4045,13 @@ function renderAccount(){
   wirePackCard();   // sales item 93
 }
 // ── Sales item 93: the hand-over pack. The business's owner can take everything with
-// them whenever they like: the website as plain files, photos and files, the domain and
+// them whenever they like: the website as plain files (when it is hosted here), photos and files, the domain and
 // its records, their customers' enquiries, bookings and reviews, and their invoices. The
 // studio's email when a client leaves points here. Owner only (the server checks too).
 function packCardHtml(){
   const role=PORTAL.ctx&&PORTAL.ctx.site_role;
   if(PORTAL.persona!=='client'||(role&&role!=='business_owner'))return'';
-  return `<div class="card" id="packCard"><h3>Take everything with you</h3><p class="muted">One download with your website as plain files, your photos and files, your domain and its records, your customers’ enquiries, bookings and reviews, and your invoices. Yours to keep, whenever you like.</p><p class="muted" id="packErr" role="alert" hidden></p><div class="row"><button class="approve" id="packGet">Download your hand-over pack</button></div></div>`;
+  return `<div class="card" id="packCard"><h3>Take everything with you</h3><p class="muted">One download with ${PORTAL.ctx&&PORTAL.ctx.edition==='monitor'?'your photos and files, what’s on file about your domain,':'your website as plain files, your photos and files, your domain and its records,'} your customers’ enquiries, bookings and reviews, and your invoices. Yours to keep, whenever you like.</p><p class="muted" id="packErr" role="alert" hidden></p><div class="row"><button class="approve" id="packGet">Download your hand-over pack</button></div></div>`;
 }
 function wirePackCard(){
   const b=$('packGet');if(!b)return;
@@ -4240,14 +4276,14 @@ async function sheetBundle(pid,view,back){
 function draftHost(){const s=wsSiteInfo(PORTAL.wstats);return s.host||'Your website';}
 // which deliverables draw inline — fileIcon's own image rule
 function apIsImage(title){return /\.(png|jpe?g|webp)$/i.test(String(title||''));}
-// A drawn page sits in a srcdoc frame, whose links resolve against the PORTAL's
-// address: a tap on the draft's own "#dds-draft-page=…" link would load the portal
-// inside the frame. A base of about:srcdoc keeps those links inside the drawn page
-// (its photos and fonts are full addresses, its styles inlined), and every other
-// link opens a new window, which the frame's sandbox refuses: it does nothing.
-function draftDoc(html){const b='<base href="about:srcdoc" target="_blank">';html=String(html).replace(/href="#dds-draft-page=/g,'target="_self" href="#dds-draft-page=');return /<head[^>]*>/i.test(html)?html.replace(/<head([^>]*)>/i,(m,a)=>'<head'+a+'>'+b):b+html;}
-// the slug a "#dds-draft-page=%2Fmenu%2F" link names ('' = Home)
-function draftSlugOf(h){return decodeURIComponent(String(h||'').slice(16)).replace(/^\/+|\/+$/g,'');}
+// Builder item 879: a drawn page arrives with a rule at the top of it that lets two scripts run and nothing
+// else (lib/page_in_one.ts): the site's own, so Menu, the gallery and the slideshow work as they will once it's
+// live, and a few lines that keep its links inside it. Full size it sits in a frame with no way to the portal
+// (no allow-same-origin), so a press on another of the draft's pages asks for that page in a message. Builder
+// item 918: Send, a file and a link that leaves the draft say "This works once your site is live." beside them;
+// nothing is sent, and no visit is counted.
+// the page a link in the draft names, and the part of it: "%2Fmenu%2F" is menu, "%2F" is Home (''), "%2Fmenu%2F%23wine" is wine on menu
+function draftPlace(p){const [path,part='']=decodeURIComponent(p).split('#');return [path.replace(/^\/+|\/+$/g,''),part];}
 
 // ── the website draft, drawn page by page (GET /client/approvals/:id/draft) ──
 const DRAFT={aid:'',page:'',pages:[],sections:{},notes:[],notesRead:false,cache:new Map(),seq:0};
@@ -4256,7 +4292,7 @@ async function draftPage(aid,slug){
   if(DRAFT.aid===aid&&DRAFT.cache.has(key))return DRAFT.cache.get(key);
   const r=await api('/client/approvals/'+aid+'/draft?page='+encodeURIComponent(key));
   const d=r.ok&&r.body&&r.body.data;
-  if(!d||typeof d.html!=='string')return null;
+  if(!d||typeof d.html!=='string')return r.status===404?{gone:true}:null;
   if(DRAFT.aid===aid)DRAFT.cache.set(key,d);
   return d;
 }
@@ -4266,13 +4302,13 @@ async function showDraftPage(view,a,slug){
   box.innerHTML='<span class="dwait">Drawing the draft…</span>';
   const d=await draftPage(a.id,slug);
   if(view!==VIEW_SEQ||seq!==DRAFT.seq)return;
-  if(!d){box.innerHTML='<span class="dwait">The draft couldn’t be drawn just now. Please try again in a moment.</span>';return;}
+  if(!d||d.gone){box.innerHTML='<span class="dwait">The draft couldn’t be drawn just now. Please try again in a moment.</span>';return;}
   DRAFT.page=d.page||'';DRAFT.pages=Array.isArray(d.pages)?d.pages:[];DRAFT.sections[DRAFT.page]=Array.isArray(d.sections)?d.sections:[];
   if(!DRAFT.notesRead){DRAFT.notes=Array.isArray(d.notes)?d.notes:[];DRAFT.notesRead=true;}
-  // scripts stay off (no allow-scripts): the draft can't run code, count a visit or send a form
+  // the small picture runs nothing at all (no allow-scripts) and takes no presses; Full screen is the page to use
   const f=document.createElement('iframe');
   f.setAttribute('sandbox','allow-same-origin');f.setAttribute('tabindex','-1');f.setAttribute('aria-hidden','true');f.setAttribute('referrerpolicy','no-referrer');
-  f.title='Picture of the draft';f.srcdoc=draftDoc(d.html);
+  f.title='Picture of the draft';f.srcdoc=d.html;
   box.innerHTML='';box.appendChild(f);
   box.style.setProperty('--dk',String((box.clientWidth||345)/1280));
   pages.innerHTML=(DRAFT.pages.length>1?DRAFT.pages.map(p=>`<button type="button" data-dpage="${esc(p.slug)}" aria-pressed="${p.slug===DRAFT.page?'true':'false'}">${esc(p.title)}</button>`).join(''):'')+
@@ -4281,45 +4317,33 @@ async function showDraftPage(view,a,slug){
   $('dfullopen').addEventListener('click',(e)=>openDraftFull(a,e.currentTarget));
   paintNotePicker();paintDraftNotes();
 }
-// Full screen: the page at its own size in an overlay. Links between the draft's
-// pages come back as #dds-draft-page=<path> (routes/client_drafts.ts DRAFT_NAV);
-// a click on one turns the page here, and any other link goes nowhere.
+// Full screen: the page at its own size in an overlay. A press on a link to another of
+// the draft's pages turns the page here; the frame asks for it in a message. An update, or
+// the privacy page at the foot, has no button up here and opens from its link all the same.
 function openDraftFull(a,from){
   const opener=from||document.activeElement;   // Safari doesn't focus a button on a tap: the button is handed in
   let ov=$('dfull');
   if(!ov){ov=document.createElement('div');ov.id='dfull';ov.className='dfull';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');document.body.appendChild(ov);}
   ov.setAttribute('aria-label',(a.title||'Your website draft')+', full screen');
   ov.hidden=false;document.documentElement.style.overflow='hidden';
-  let watch=0;   // WebKit runs no outside click handler in a scripts-off frame: a page link shows up as the frame's own address instead
-  const close=()=>{clearInterval(watch);ov.hidden=true;ov.innerHTML='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(opener&&opener.focus&&document.contains(opener))opener.focus();};
+  const onTurn=(e)=>{const f=ov.querySelector('iframe'),p=e.data&&e.data.ddsDraftPage;if(f&&e.source===f.contentWindow&&typeof p==='string')paint(...draftPlace(p));};
+  window.addEventListener('message',onTurn);
+  const close=()=>{window.removeEventListener('message',onTurn);ov.hidden=true;ov.innerHTML='';document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(opener&&opener.focus&&document.contains(opener))opener.focus();};
   const onKey=(e)=>{if(e.key==='Escape'){e.preventDefault();close();}};
   document.addEventListener('keydown',onKey);
   let seq=0;   // a slow page read must never draw over a page picked after it
-  const go=(slug)=>{if(DRAFT.pages.some(x=>x.slug===slug))paint(slug);};
-  const paint=async(slug)=>{
-    const my=++seq;clearInterval(watch);
+  const paint=async(slug,part)=>{
+    const my=++seq,named=DRAFT.pages.find(p=>p.slug===slug)||(slug&&DRAFT.pages.find(p=>p.slug&&slug.startsWith(p.slug+'/')));
     ov.innerHTML=`<div class="dfullbar"><span class="dfname">${esc(a.title||'Your website draft')}</span>`+
-      (DRAFT.pages.length>1?DRAFT.pages.map(p=>`<button type="button" data-fpage="${esc(p.slug)}" aria-pressed="${p.slug===slug?'true':'false'}">${esc(p.title)}</button>`).join(''):'')+
-      `<button type="button" id="dfullclose">Close</button></div><iframe title="The draft, ${esc((DRAFT.pages.find(p=>p.slug===slug)||{}).title||'Home')}" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
+      (DRAFT.pages.length>1?`<span class="dfpages">${DRAFT.pages.map(p=>`<button type="button" data-fpage="${esc(p.slug)}" aria-pressed="${p.slug===slug?'true':'false'}">${esc(p.title)}</button>`).join('')}</span>`:'')+
+      `<button type="button" id="dfullclose">Close</button></div><iframe name="${esc(part||'')}" title="The draft, ${esc(named?named.title:slug?'another page':'Home')}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>`;
+    const on=ov.querySelector('.dfpages [aria-pressed="true"]');if(on)on.parentNode.scrollLeft=on.offsetLeft-on.parentNode.offsetLeft-16;   // a phone's row of pages scrolls sideways
     $('dfullclose').addEventListener('click',close);
     ov.querySelectorAll('[data-fpage]').forEach(b=>b.addEventListener('click',()=>paint(b.getAttribute('data-fpage'))));
     $('dfullclose').focus();
     const d=await draftPage(a.id,slug);
     const f=ov.querySelector('iframe');if(!f||ov.hidden||my!==seq)return;
-    if(!d){f.srcdoc='<p style="font:15px system-ui;padding:24px;color:#6b6478">This page couldn’t be drawn just now.</p>';return;}
-    // the frame first loads about:blank, then the drawn page: hook the drawn page's own document, once
-    const hook=()=>{try{
-      const doc=f.contentDocument;if(!doc||doc.URL!=='about:srcdoc'||doc.ddsHooked)return;doc.ddsHooked=true;
-      doc.addEventListener('click',(e)=>{
-        const l=e.target&&e.target.closest?e.target.closest('a'):null;if(!l)return;
-        e.preventDefault();
-        const h=l.getAttribute('href')||'';
-        if(h.indexOf('#dds-draft-page=')===0)go(draftSlugOf(h));
-      });
-    }catch(_){}};
-    f.addEventListener('load',hook);
-    f.srcdoc=draftDoc(d.html);
-    watch=setInterval(()=>{try{const h=(f.contentWindow&&f.contentWindow.location.hash)||'';if(h.indexOf('#dds-draft-page=')===0){clearInterval(watch);go(draftSlugOf(h));}}catch(_){}},200);
+    f.srcdoc=d&&d.html||`<p style="font:15px system-ui;padding:24px;color:#6b6478">${d?'That page isn’t in this draft.':'This page couldn’t be drawn just now.'}</p>`;
   };
   paint(DRAFT.page);
 }
@@ -4485,7 +4509,7 @@ async function openTodo(pid,tid,from){
     return;
   }
   // the draft's to-do before there's a draft, and every other to-do: its own words, and Mark done when it's yours to tick
-  const due=t.due_date?`<p class="apdue${t.derived&&t.derived.overdue?' late':''}" style="margin-top:14px">${t.derived&&t.derived.overdue?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
+  const due=t.due_date?`<p class="apdue${todoLate(t)?' late':''}" style="margin-top:14px">${todoLate(t)?'Overdue — this was due ':'Due '}${esc(niceDay(t.due_date))}.</p>`:'';
   let body='';
   if(k==='review'){
     body=`<div class="card" style="margin-top:16px"><p>${draftNote(data.approvals)}</p></div>`;
@@ -4598,7 +4622,7 @@ async function openProject(id,focusSection){
   // your tasks
   // A to-do the studio settles gets NO Mark done button — and says so, so the
   // card reads as "we're watching for it", never as a broken/inert control.
-  if(acts.length){html+=`<section id="sec-todos"><h2>Your to-dos</h2>`;for(const t of acts){const done=t.status==='done';const mine=clientMayTick(t);html+=`<div class="card"><h3>${esc(t.title)}</h3><p>${done?'✓ Done':(t.derived&&t.derived.overdue?'Overdue · ':'')+esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>${done?'':(mine?`<div class="row"><button class="approve" data-taskdone="${esc(t.id)}">Mark done</button></div>`:todoAskHtml(t,data,aps))}</div>`;}html+=`</section>`;}
+  if(acts.length){html+=`<section id="sec-todos"><h2>Your to-dos</h2>`;for(const t of acts){const done=t.status==='done';const mine=clientMayTick(t);html+=`<div class="card"><h3>${esc(t.title)}</h3><p>${done?'✓ Done':(todoLate(t)?'Overdue · ':'')+esc(TASK_WORD[t.status]||String(t.status||'').replace(/_/g,' '))}</p>${done?'':(mine?`<div class="row"><button class="approve" data-taskdone="${esc(t.id)}">Mark done</button></div>`:todoAskHtml(t,data,aps))}</div>`;}html+=`</section>`;}
   // files — the Files tab's exact list anatomy (fileRowHtml .frow rows with
   // You-shared chips and honest meta — never the raw server note as body copy),
   // then the slice-12 share card preselected to THIS project (preflight,

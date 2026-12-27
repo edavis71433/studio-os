@@ -749,6 +749,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   const threadIds = g.threads.map((t) => String(t.id)).filter((x) => UUID_RE.test(x));
   const sendIds = [...new Set(g.newsletters.map((x) => String(x.broadcast_id || '')).filter((x) => UUID_RE.test(x)))];
   const dealIds = g.deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
+  const zone = import('../lib/studio_clock.ts').then((m) => m.studioZone(site.id)).catch(() => '');   // builder item 735: read beside the rest
   // builder item 685: a hundred ids to one ask. A longer address is refused, and the copy would stop there every time
   const byHundreds = async (ids: string[], path: (some: string) => string): Promise<Rows[]> => {
     const got: Rows[] = [];
@@ -779,7 +780,7 @@ export async function handlePeopleCopy(req: Request, method: string, site: SiteR
   const agreements = g.agreements.map((k) => (own(k) ? k : { ...k, signer_name: '', signer_email: '' }));
   const signing = signs.flatMap((r) => rows(r)).filter((x) => ownDocs.has(String(x.doc_id)) || (!!nm && String(x.signer_name || '').trim().toLowerCase() === nm));
   const copy: PersonCopy = {
-    business: String(rows(ident)[0]?.business_name || ''), made: new Date().toISOString(),
+    business: String(rows(ident)[0]?.business_name || ''), made: new Date().toISOString(), zone: await zone,
     name: g.who.name, email: g.who.email, emails: g.emails, phone: g.who.phone, contact: g.who.contact, merged: [...g.who.merged, ...g.otherRecords],
     enquiries: g.enquiries, deletedEnquiries: g.deletedEnquiries, bookings: g.bookings, reviews: g.reviews, sentEmails: g.sentEmails, heldEmails: g.heldEmails,
     newsletters: g.newsletters.map((x) => ({ ...x, subject: subj.get(String(x.broadcast_id)) || '' })),

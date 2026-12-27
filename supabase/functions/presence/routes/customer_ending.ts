@@ -26,11 +26,12 @@
 // Before migration 0395 there's nowhere to keep it, and it says so.
 import { json } from '../../_shared/http.ts';
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';
-import { mustRows, svc } from '../lib/db.ts';
+import { mustRows, ReadFailed, svc } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { tableMissing as missingTable } from '../lib/table_missing.ts';   // builder item 868
 import { can, studioMember } from '../agency/auth.ts';
-import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
-import { readPortalSettings, normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
+import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
+import { normalizePortal, applyClientChange, forgetPortalOff } from '../lib/portal_settings.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { shortDay, longDay } from '../lib/client_leaving.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
@@ -38,6 +39,10 @@ import { stripeConfigured, cancelSubscriptionAtPeriodEnd, deactivatePaymentLink 
 import { mergeRetainerState, retainerSubscriptionIds, cancelRetainerSubscriptions, updateRetainer, type RetainerState } from '../commerce/retainers.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { studioZone } from '../lib/studio_clock.ts';
+import { dayWords } from '../lib/day_in.ts';   // builder item 735
+import { remindWordsAll, type InTrash, type RemindersHeld } from '../lib/next_step.ts';
+import { customerInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 
 export const ENDING_STEPS = ['invoice', 'retainer', 'recurring', 'report', 'pack', 'site', 'portal'] as const;
 export type EndingStepKey = typeof ENDING_STEPS[number];
@@ -63,6 +68,8 @@ export interface EndingRow {
   started_at: string; started_by?: string | null; done_at?: string | null;
 }
 export interface EndingFacts {
+  /** the studio's zone (builder item 735): a moment on the list is said as its day there */
+  tz?: string;
   /** their invoices: on their deals, or naming them */
   invoices: Array<{ id: string; number?: number | null; title?: string | null; amount_cents?: number | null; status?: string | null; first_sent_at?: string | null; stripe_url?: string | null; link_gen?: number | null; processing_since?: string | null; deal_id?: string | null }>;
   /** the deal a final invoice goes on (their newest that made them a customer, else their newest), null: they have none */
@@ -73,11 +80,16 @@ export interface EndingFacts {
   workspace: { id: string; hosted: boolean } | null;
   /** their workspace on the studio's Sites list, and its last day there (builder item 534); null: not on it */
   on_list: { status: string; leaving_until: string | null } | null;
+  /** the studio's switch for invoice reminders, and whether they are in the Trash, where none goes: null when not read */
+  invoice_reminders?: boolean | null;
+  in_trash?: InTrash;
+  /** what else keeps an open invoice's reminders back, by its id (lib/reminders_go.ts heldReminders) */
+  reminders_held?: Record<string, RemindersHeld | null>;
   report_on: boolean | null;
   reminders_on: boolean | null;
   pack: { sent_at: string | null; can_email: boolean } | null;
-  /** the money steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
-  unread?: Partial<Record<'invoice' | 'retainer' | 'recurring', true>>;
+  /** the steps whose read failed: they are never ticked, or pressed, on a guess (sales item 388) */
+  unread?: Partial<Record<EndingStepKey, true>>;
 }
 export interface StepButton { how: string; label: string; href?: string; confirm?: string }
 export interface StepView { key: EndingStepKey; title: string; done: boolean; none: boolean; words: string; buttons: StepButton[] }
@@ -119,8 +131,8 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     const open = f.invoices.filter((i) => String(i.status || 'open') === 'open' && sentInvoice(i) && !i.processing_since);
     const way = f.invoices.filter((i) => String(i.status || 'open') === 'open' && i.processing_since).reduce((n, i) => n + (Number(i.amount_cents) || 0), 0);
     const draft = f.invoices.find((i) => String(i.status || 'open') === 'open' && !sentInvoice(i));
-    const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0))}; its reminders keep going until it’s paid.`.replace(/its reminders keep going until it’s paid/, open.length === 1 ? 'its reminders keep going until it’s paid' : 'their reminders keep going until they’re paid') : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
-    if (since) out.push(view('invoice', true, false, `${invName(since)} went ${shortDay(String(since.first_sent_at).slice(0, 10))}.${owed}`));
+    const owed = (open.length ? ` ${plural(open.length, 'invoice is', 'invoices are')} still waiting to be paid, ${[money(open.reduce((n, i) => n + (Number(i.amount_cents) || 0), 0)) + '.', remindWordsAll(f.invoice_reminders, f.in_trash, open.map((i) => (f.reminders_held ? f.reminders_held[i.id] ?? null : '')))].filter(Boolean).join(' ')}` : '') + (way > 0 ? ` A payment of ${money(way)} is on its way.` : '');
+    if (since) out.push(view('invoice', true, false, `${invName(since)} went ${dayWords(since.first_sent_at, f.tz)}.${owed}`));
     else if (marks.invoice?.how === 'nothing') out.push(view('invoice', true, false, `You said there’s nothing more to bill.${owed}`));
     else {
       const buttons: StepButton[] = [];
@@ -142,7 +154,7 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     const per = (r: { interval: string }) => (r.interval === 'year' ? 'a year' : 'a month');
     if (!live.length) out.push(view('retainer', true, true, f.retainers.length ? 'Every retainer is cancelled.' : 'No retainer.'));
     else {
-      const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${shortDay(String(r.ends_at).slice(0, 10))}, then nothing more is charged.`).join(' ');
+      const endWords = ending.map((r) => `${r.title || 'Their retainer'} ends ${dayWords(r.ends_at, f.tz)}, then nothing more is charged.`).join(' ');
       if (!running.length) out.push(view('retainer', true, false, endWords));
       else {
         const runWords = running.map((r) => `${r.title || 'Their retainer'}, ${money(r.amount_cents)} ${per(r)}${r.status === 'pending' ? ', waiting for their approval' : r.status === 'past_due' ? ', its last charge failed' : ''}${r.extras > 0 ? (r.status === 'canceled' || r.ends_at ? ', a second approval of it still charging' : ', and a second approval of it') : ''}`).join('; ');
@@ -165,8 +177,10 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
     }]));
   }
 
-  // ── the monthly report and the reminders ──
-  if (!f.workspace) out.push(view('report', true, true, 'They have no website or portal here, so there’s no report and no reminders.'));
+  // ── the monthly report and the reminders ── (the portal's step is unread only when their workspace is)
+  const nothingHere = !f.workspace && !unread.portal;
+  if (nothingHere) out.push(view('report', true, true, 'They have no website or portal here, so there’s no report and no reminders.'));
+  else if (unread.report) out.push(view('report', false, false, UNREAD));
   else {
     const off = f.report_on === false && f.reminders_on === false;
     const words = `Their monthly report is ${f.report_on ? 'on' : 'off'}, and reminders about what waits for them are ${f.reminders_on ? 'on' : 'off'}.`;
@@ -174,28 +188,31 @@ export function endingSteps(e: EndingRow, f: EndingFacts): StepView[] {
   }
 
   // ── the hand-over pack ──
-  if (!f.workspace || !f.pack) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
+  if (nothingHere) out.push(view('pack', true, true, 'No website or portal here, so there’s no pack.'));
+  else if (unread.pack || !f.workspace || !f.pack) out.push(view('pack', false, false, UNREAD));
   else {
     const sent = f.pack.sent_at && String(f.pack.sent_at) >= String(e.started_at) ? String(f.pack.sent_at) : '';
-    if (sent) out.push(view('pack', true, false, `Emailed ${shortDay(sent.slice(0, 10))}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
+    if (sent) out.push(view('pack', true, false, `Emailed ${dayWords(sent, f.tz)}. They download it from Account in their portal.`));   // builder 803: the pack moved to the portal's Account page
     else if (marks.pack?.how === 'by_hand') out.push(view('pack', true, false, 'You handed it over yourself.'));
     else {
       const buttons: StepButton[] = [];
       if (f.pack.can_email) buttons.push({ how: 'email', label: 'Email them the pack' });
       buttons.push({ how: 'by_hand', label: 'I handed it over myself' });
-      out.push(view('pack', false, false, f.pack.can_email ? 'Not sent yet. It’s drawn from their live website, with their files, domain, customers and invoices.' : 'There’s no email on their record, so download it with Hand-over pack and give it to them.', buttons));
+      out.push(view('pack', false, false, f.pack.can_email ? `Not sent yet. ${f.workspace.hosted ? 'It’s drawn from their live website, with their' : 'It has their'} files, domain, customers and invoices.` : 'There’s no email on their record, so download it with Hand-over pack and give it to them.', buttons));
     }
   }
 
   // ── the website stays up until the day (builder item 534) ──
-  if (!f.workspace || !f.workspace.hosted) out.push(view('site', true, true, 'No website of yours to keep up.'));
+  if (nothingHere || f.workspace?.hosted === false) out.push(view('site', true, true, 'No website of yours to keep up.'));
+  else if (unread.site) out.push(view('site', false, false, UNREAD));
   else if (!f.on_list) out.push(view('site', true, true, 'Their website isn’t on your Sites list, so there’s nothing to keep up from here.'));
   else if (f.on_list.status === 'trashed') out.push(view('site', true, true, 'Their website is already in the Trash.'));
   else if (f.on_list.leaving_until === e.last_day) out.push(view('site', true, false, `It stays up until ${when}. Sites says so, and tells you when their domain moves to its new host.`));
   else out.push(view('site', false, false, f.on_list.leaving_until ? `Sites has ${shortDay(f.on_list.leaving_until)} as its last day.` : 'Sites doesn’t know their last day yet, so nothing keeps it up for them.', [{ how: 'keep', label: `Keep it up until ${when}` }]));
 
   // ── their portal, open for the pack ──
-  if (!f.workspace) out.push(view('portal', true, true, 'They have no portal.'));
+  if (nothingHere) out.push(view('portal', true, true, 'They have no portal.'));
+  else if (unread.portal) out.push(view('portal', false, false, UNREAD));
   else {
     const want = addDays(e.last_day, PORTAL_MORE_DAYS);
     if (e.portal_until && e.portal_until >= want) out.push(view('portal', true, false, `Open until ${shortDay(e.portal_until)} for their pack. Delete customer waits until then.`));
@@ -217,7 +234,6 @@ export function endingStatus(e: EndingRow | null | undefined, left: number | nul
 // ═══ the reads ═══════════════════════════════════════════════════════════════════════════
 const rows = (r: { ok?: boolean; json?: unknown } | null | undefined): any[] => (r && r.ok !== false && Array.isArray(r.json) ? r.json as any[] : []);
 const one = (r: { ok?: boolean; json?: unknown } | null | undefined): any => rows(r)[0] || null;
-const missingTable = (r: { ok?: boolean; status?: number; text?: string } | null) => !!r && !r.ok && (r.status === 404 || /42P01|PGRST205|presence_customer_endings/.test(String(r.text || '')));
 const nowIso = () => new Date().toISOString();
 const notYours = (cors: Record<string, string>) => json({ error: 'not_found', message: 'That customer isn’t one of yours.' }, 404, cors);
 const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Ending your work together needs one database step first.' }, 503, cors);
@@ -234,30 +250,40 @@ export async function openEnding(studioSiteId: string, clientId: string): Promis
   return { row: one(q) as EndingRow | null, missing: false, failed: false };
 }
 
-/** Everything the list asks about one customer, read side by side. Best-effort: a failed read
- *  leaves that step showing what it can. The money steps say they couldn't be read: "none" would tell the
- *  studio there is nothing to stop while a monthly invoice keeps going out (sales item 388). */
+/** Everything the list asks about one customer, read side by side. A step whose read failed says so: "none" would tell
+ *  the studio there is nothing to stop while a monthly invoice keeps going out (sales item 388), and four chores ticked
+ *  themselves on one lost read of their workspace, "Past client", with the pack not sent and their reminders on. */
 export async function endingFacts(studioSiteId: string, clientId: string, principal: Principal): Promise<EndingFacts> {
-  const [theirDeals, ws, client, am] = await Promise.all([
+  const first = (path: string) => svc(path).then((r) => mustRows(r, 'their list')[0] || null).catch(() => undefined);   // undefined: not read
+  const [theirDeals, wsRead, client, am] = await Promise.all([
     dealsOfCustomer(clientId, { siteId: studioSiteId, select: 'title,retainer,updated_at' }),
-    svc(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`).then(one).catch(() => null),
-    svc(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`).then(one).catch(() => null),
-    principal.jwt ? studioMember(principal).catch(() => null) : Promise.resolve(null),
+    first(`presence_sites?client_id=eq.${clientId}&select=id,client_id,edition&limit=1`),
+    first(`clients?id=eq.${clientId}&select=id,email,contact_email&limit=1`),
+    principal.jwt ? studioMember(principal, { stopOnFail: true }).catch(() => undefined) : Promise.resolve(null),
   ]);
-  const deals = theirDeals || [], unread: EndingFacts['unread'] = theirDeals ? {} : { invoice: true, retainer: true, recurring: true };
+  const deals = theirDeals || [], ws = wsRead || null, unread: NonNullable<EndingFacts['unread']> = {};
+  const lose = (...steps: EndingStepKey[]): null => { for (const s of steps) unread[s] = true; return null; };
+  if (!theirDeals) lose('invoice', 'retainer', 'recurring');
+  if (wsRead === undefined) lose('report', 'pack', 'site', 'portal');
+  if (ws && client === undefined) lose('pack');
+  if (ws && am === undefined) lose('site');
   const read = (step: 'invoice' | 'recurring') => (r: { ok?: boolean; json?: unknown } | null) => { if (!r || !r.ok || !Array.isArray(r.json)) unread[step] = true; return rows(r); };
   const dealIds = deals.map((d) => String(d.id)).filter((x) => UUID_RE.test(x));
+  const zone = studioZone(studioSiteId).catch(() => '');   // read beside the rest
   const invPath = dealIds.length ? `or=(deal_id.in.(${dealIds.join(',')}),customer_client_id.eq.${clientId})` : `customer_client_id=eq.${clientId}`;
-  const [invoices, recurring, onList, report, portal, pack] = await Promise.all([
-    svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice')),
+  const theirInvoices = svc(`presence_invoices?site_id=eq.${studioSiteId}&deleted_at=is.null&${invPath}&select=id,number,title,amount_cents,status,first_sent_at,stripe_url,link_gen,processing_since,deal_id,client_says_paid&order=created_at.desc&limit=200`).catch(() => null).then(read('invoice'));
+  const [invoices, recurring, onList, report, portal, pack, invoice_reminders, in_trash, reminders_held] = await Promise.all([
+    theirInvoices,
     dealIds.length ? svc(`presence_recurring_invoices?site_id=eq.${studioSiteId}&deal_id=in.(${dealIds.join(',')})&deleted_at=is.null&select=id,deal_id,title,status&limit=1000`).catch(() => null).then(read('recurring')) : Promise.resolve([] as any[]),
-    ws && am ? svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then(one).catch(() => null) : Promise.resolve(null),
-    ws ? import('../ops/monthly_report.ts').then((m) => m.readReportSetting(String(ws.id))).then((s) => s.enabled === true).catch(() => null) : Promise.resolve(null),
-    ws ? readPortalSettings(studioSiteId).then((p) => !p.reminders_off.includes(String(ws.id).toLowerCase())).catch(() => null) : Promise.resolve(null),
-    ws ? readReservedJson(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => null) : Promise.resolve(null),
+    ws && am ? first(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status,leaving_until&limit=1`).then((r) => (r === undefined ? lose('site') : r)) : Promise.resolve(null),
+    ws ? Promise.all([import('../ops/monthly_report.ts'), readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.monthlyReport)]).then(([m, kept]) => m.normalizeReportSetting(kept).enabled).catch(() => lose('report')) : Promise.resolve(null),
+    ws ? readReservedJsonOrThrow(studioSiteId, RESERVED_NAMES.portalSettings).then((kept) => !normalizePortal(kept).reminders_off.includes(String(ws.id).toLowerCase())).catch(() => lose('report')) : Promise.resolve(null),
+    ws ? readReservedJsonOrThrow(String(ws.id), RESERVED_NAMES.handoverPack).then((p: any) => (p && p.sent_at ? String(p.sent_at) : null)).catch(() => lose('pack')) : Promise.resolve(null),
+    remindersOn(studioSiteId), customerInTrash(clientId),
+    theirInvoices.then((all) => heldReminders(studioSiteId, all.filter((i) => String(i.status || 'open') === 'open' && !i.processing_since))),
   ]);
   return {
-    invoices, unread,
+    invoices, unread, invoice_reminders, in_trash, reminders_held,
     bill_deal: String((deals.find((d) => d.converted_client_id) || deals[0])?.id || '') || null,
     retainers: deals.filter((d) => d.retainer && typeof d.retainer === 'object' && d.retainer.status).map((d) => ({
       deal_id: String(d.id), title: String(d.title || ''), status: String(d.retainer.status), amount_cents: Number(d.retainer.amount_cents) || 0,
@@ -270,6 +296,7 @@ export async function endingFacts(studioSiteId: string, clientId: string, princi
     on_list: onList ? { status: String(onList.status || ''), leaving_until: onList.leaving_until ? String(onList.leaving_until).slice(0, 10) : null } : null,
     report_on: report, reminders_on: portal,
     pack: ws ? { sent_at: pack, can_email: !!String(client?.contact_email || client?.email || '').trim() } : null,
+    tz: await zone,
   };
 }
 
@@ -345,9 +372,12 @@ async function begin(site: SiteRow, principal: Principal, clientId: string, row:
     return answer(next, { moved: true });
   }
   const ins = await svc('presence_customer_endings', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ studio_site_id: site.id, client_id: clientId, last_day: day, started_at: nowIso(), started_by: by, steps: {} }) });
+  if (!ins.ok && ins.status === 409) {   // two presses at once: the one already begun, written in the history by the press that began it
+    const begun = (await openEnding(site.id, clientId)).row;
+    if (begun) return answer(begun, { begun: true });
+  }
   if (missingTable(ins)) return unavailable(cors);
-  let made = one(ins) as EndingRow | null;
-  if (!ins.ok && ins.status === 409) made = (await openEnding(site.id, clientId)).row;   // two presses at once: the one already begun
+  const made = one(ins) as EndingRow | null;
   if (!made) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   await history(site, clientId, `Began ending our work with ${await nameOf(clientId)}: their last day is ${shortDay(day)}`, principal);
   return answer(made, { begun: true }, 201);
@@ -361,6 +391,7 @@ async function stop(site: SiteRow, principal: Principal, clientId: string, row: 
   if (!up.ok || !rows(up).length) return json({ error: 'write_failed', message: 'That didn’t save. Try again.' }, 502, cors);
   const notes: string[] = [];
   const facts = await endingFacts(site.id, clientId, principal).catch(() => null);
+  if (!facts || facts.unread?.site) notes.push('We couldn’t read their website’s last day on Sites just now. If it still stands there, clear it with They’re staying.');
   if (facts?.workspace && facts.on_list && facts.on_list.leaving_until === row.last_day) {
     const am = principal.jwt ? await studioMember(principal).catch(() => null) : null;
     if (am && can(am.role, 'manage_clients')) {
@@ -391,7 +422,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
   const kept = async (next: EndingRow | null, said: string) => next ? answer(next, { said }) : refused(cors, 502, 'write_failed', 'It was done, but the list didn’t save that. Refresh to see it.');
 
   // a step whose read failed is never marked done: it would say "none was still running"
-  if (facts.unread?.[key as 'invoice' | 'retainer' | 'recurring']) return refused(cors, 502, 'read_failed', 'We couldn’t read what’s still running just now, so nothing changed. Try again in a moment.');
+  if (facts.unread?.[key]) return refused(cors, 502, 'read_failed', `We couldn’t read ${['invoice', 'retainer', 'recurring'].includes(key) ? 'what’s still running' : 'this'} just now, so nothing changed. Try again in a moment.`);
 
   if (key === 'invoice') {
     if (how !== 'nothing') return refused(cors, 400, 'bad_request', 'Make the final invoice on their deal; this button says there’s nothing more to bill.');
@@ -445,7 +476,7 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
       if (!failed.length) done.push(r.title || 'their retainer');
       if (prior.status !== 'canceled' && !prior.ends_at) {
         const { dealEvent } = await import('./sales.ts');
-        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? shortDay(String(next.ends_at).slice(0, 10)) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
+        await dealEvent(site.id, r.deal_id, 'note', principal, { detail: { kind: 'note', text: next.status === 'canceled' ? 'Retainer link switched off: we’re ending our work together' : `Retainer set to end ${next.ends_at ? dayWords(next.ends_at, facts.tz) : 'at the period’s end'}: we’re ending our work together`, via: 'app' } }).catch(() => {});
       }
     }
     // the step is done only when nothing is left charging: a press again stops what Stripe refused
@@ -507,19 +538,21 @@ async function press(key: EndingStepKey, site: SiteRow, principal: Principal, cl
 }
 
 /** Builder item 241's Delete customer waits while a customer's portal is promised open for their
- *  pack. The words to refuse with, or null when Delete may go ahead. */
+ *  pack. The words to refuse with, or null when Delete may go ahead. A list that couldn't be read throws: on
+ *  one lost read the customer was deleted, and their website sent to the Trash, before the day they were promised. */
 export async function deleteWaitsFor(studioSiteId: string, clientId: string, today: string): Promise<string | null> {
-  const { row } = await openEnding(studioSiteId, clientId).catch(() => ({ row: null }));
+  const { row, failed } = await openEnding(studioSiteId, clientId);
+  if (failed) throw new ReadFailed('their leaving list', 0, 'We couldn’t check whether their portal is promised open just now, so nothing was deleted. Try again in a moment.');
   if (!row || !row.portal_until || row.portal_until < today) return null;
   return `Their portal stays open for their hand-over pack until ${shortDay(row.portal_until)}, as their list promises. Delete them after that, or press They’re staying first.`;
 }
 
 /** Customers and the record read each customer's status from their row alone. */
-export async function endingStatuses(studioSiteId: string, clientIds: string[], today: string): Promise<Record<string, { key: string; words: string; last_day: string }>> {
+export async function endingStatuses(studioSiteId: string, clientIds: string[], today: string | Promise<string>): Promise<Record<string, { key: string; words: string; last_day: string }>> {
   const ids = clientIds.filter((x) => UUID_RE.test(String(x)));
   if (!ids.length || !UUID_RE.test(String(studioSiteId))) return {};
-  const q = await svc(`presence_customer_endings?studio_site_id=eq.${studioSiteId}&client_id=in.(${ids.join(',')})&stopped_at=is.null&select=client_id,last_day,done_at,started_at,id&limit=1000`).catch(() => null);
+  const [q, day] = await Promise.all([svc(`presence_customer_endings?studio_site_id=eq.${studioSiteId}&client_id=in.(${ids.join(',')})&stopped_at=is.null&select=client_id,last_day,done_at,started_at,id&limit=1000`).catch(() => null), today]);
   const out: Record<string, { key: string; words: string; last_day: string }> = {};
-  for (const r of rows(q)) out[String(r.client_id)] = { ...endingStatus(r as EndingRow, null, today), last_day: String(r.last_day) };
+  for (const r of rows(q)) out[String(r.client_id)] = { ...endingStatus(r as EndingRow, null, day), last_day: String(r.last_day) };
   return out;
 }

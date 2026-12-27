@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp } from './helpers/app';
+import { renderPostBody } from '../../supabase/functions/presence/lib/blog';
 
 // ── The deeper blog in the website builder (builder list item 40, Nov 2026) ──
 // Blog lists every post as a card that says where it stands; a card opens the writing
@@ -29,7 +30,7 @@ const SITE = { data: {
 } };
 
 interface World { posts: Array<Record<string, unknown>>; calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }>; settings: Record<string, unknown>; failSaves?: boolean }
-async function open(page: Page, hash = '#updates'): Promise<World> {
+async function open(page: Page, hash = '#updates', change: (w: World) => void = () => {}): Promise<World> {
   const w: World = {
     posts: [
       { id: id(11), title: 'Summer patio is open', slug: 'summer-patio', body_md: 'Our patio opens Friday.', excerpt: '', hero_media_id: COVER, status: 'published', published_at: '2026-06-01T17:00:00Z', tags: [], noindex: false, category: 'news', author: 'maria-lopez', updated_at: '2026-06-01T17:00:00Z' },
@@ -39,6 +40,7 @@ async function open(page: Page, hash = '#updates'): Promise<World> {
     calls: [],
     settings: { blocks: [], section_meta: {}, pages: [], ...LISTS },
   };
+  change(w);
   await installApp(page, { api: { ...PAGE_API, '/site': SITE } as never });
   await page.route(/\/__e2e_photo__\//, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
   await page.route('**/functions/v1/presence/**', async (route) => {
@@ -355,5 +357,80 @@ test.describe('Blog: writing a post', () => {
     await expect(page.locator('.bs-body')).toHaveAttribute('contenteditable', 'false');
     await page.getByRole('button', { name: 'Back to writing' }).click();
     await expect(page.locator('.bs-body')).toHaveAttribute('contenteditable', 'true');
+  });
+});
+
+// ── Builder item 850: a post keeps every link the site draws ──
+// The writing screen had a link rule of its own: only https, email and phone. The AI writer's "You can book a visit"
+// goes to a page of the site's own, so opening that post and typing one word saved it without its link.
+test.describe('Blog: a post keeps the links the site draws', () => {
+  // one of each kind the site draws as a link, then two it refuses, whose words it shows alone (lib/markdown.ts)
+  const POST = ['You can [book a visit](/book/) any day, or [write to us](/contact/#map).', '',
+    '- [Monday’s menu](/menu/?day=mon&x=1)', '- [The old hall](https://hall.example/wiki/Hall_(Burbank))', '- [Ask for a price](#form-quote)',
+    '- [Call](tel:+18185550100) or [write](mailto:hi@marlows.example)', '- [Our first site](http://old.marlows.example/a)', '',
+    'Not [this one](//elsewhere.example/) or [that](/\\elsewhere.example).'].join('\n');
+  const withLinks = (w: World) => { w.posts.find((p) => p.id === id(13))!.body_md = POST; };
+  type Link = [string, string];
+  const onTheSite = (page: Page, md: string): Promise<Link[]> => page.evaluate((html) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')] as Link), renderPostBody(md, {}, () => ''));
+  const inTheEditor = (page: Page): Promise<Link[]> => page.locator('.bs-body a').evaluateAll((as) => as.map((a) => [a.textContent, a.getAttribute('href')] as Link));
+  const write = async (page: Page) => { await page.locator('.bl-card').nth(2).locator('.bl-title button').click(); await expect(page.locator('.bs-body')).toBeVisible(); };
+  /** The caret, or a pick of `words`, in the post's last paragraph. */
+  const pick = (page: Page, words = '') => page.locator('.bs-body').evaluate((b: HTMLElement, w) => {
+    const last = b.lastElementChild!, r = document.createRange(), t = w ? [...last.childNodes].find((n) => (n.nodeValue || '').includes(w))! : null;
+    b.focus();
+    if (t) { r.setStart(t, t.nodeValue!.indexOf(w)); r.setEnd(t, t.nodeValue!.indexOf(w) + w.length); } else { r.selectNodeContents(last); r.collapse(false); }
+    const s = getSelection()!; s.removeAllRanges(); s.addRange(r);
+  }, words);
+
+  test('opening a post and typing one word saves it with all of them', async ({ page }) => {
+    const w = await open(page, '#updates', withLinks);
+    const links = await onTheSite(page, POST);
+    expect(links.map((l) => l[1])).toEqual(['/book/', '/contact/#map', '/menu/?day=mon&x=1', 'https://hall.example/wiki/Hall_(Burbank)', '#form-quote', 'tel:+18185550100', 'mailto:hi@marlows.example', 'https://old.marlows.example/a']);
+    await write(page);
+    expect(await inTheEditor(page)).toEqual(links);
+    await pick(page);
+    await page.keyboard.type(' Thanks.');
+    await expect.poll(() => String(lastPatch(w, id(13))?.body?.body_md)).toContain('Thanks.');
+    const saved = String(lastPatch(w, id(13))!.body!.body_md);
+    expect(saved).toBe(POST.replace('http://', 'https://').replace(/Not .*$/, 'Not this one or that. Thanks.'));
+    expect(await onTheSite(page, saved)).toEqual(links);
+    await page.keyboard.press('Escape');
+    await expect(studio(page)).toHaveCount(0);
+    await write(page);   // and they're there the next time it's opened
+    expect(await inTheEditor(page)).toEqual(links);
+  });
+
+  test('Link takes a page of the site’s own, and refuses an address that leaves by a trick', async ({ page }) => {
+    const w = await open(page);
+    await write(page);
+    const link = page.locator(isPhone(page) ? '.bs-tools button[aria-label="Link"]' : '.bs-bar button[aria-label="Link"]'), ask = page.locator('dialog[open]');
+    const add = async (words: string, to: string) => { await pick(page, words); await link.click(); await ask.locator('input').fill(to); await ask.getByRole('button', { name: 'Add the link' }).click(); await expect(ask).toHaveCount(0); };
+    await add('the squash', '/menu/');
+    await expect.poll(() => lastPatch(w, id(13))?.body?.body_md).toBe('Roast [the squash](/menu/) first.');
+    const saves = w.calls.length;
+    for (const to of ['//elsewhere.example', '/\\elsewhere.example', 'javascript:alert(1)']) await add('first', to);
+    expect(await inTheEditor(page)).toEqual([['the squash', '/menu/']]);
+    expect(w.calls.length).toBe(saves);
+    const said = await page.evaluate(() => (window as unknown as { __errToasts: string[] }).__errToasts.splice(0));
+    expect(said).toHaveLength(3);
+    for (const words of said) expect(words).toContain('a page of your own like /book/');
+  });
+
+  test('in Preview a press on a link never takes the app away', async ({ page }) => {
+    await open(page, '#updates', withLinks);
+    test.skip(isPhone(page), 'a phone hides Preview in the bar; the post already fills the screen');
+    await page.context().route('https://hall.example/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<h1>The old hall</h1>' }));
+    await write(page);
+    await page.locator('.bs-preview').click();
+    const body = page.locator('.bs-body'), here = page.url();
+    await expect(body).toHaveAttribute('contenteditable', 'false');
+    await body.getByRole('link', { name: 'book a visit' }).click();
+    await expect(page.locator('#toast, .toast, .dds-toast').filter({ hasText: '/book/' }).first()).toBeVisible();
+    await body.getByRole('link', { name: 'Ask for a price' }).click();
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), body.getByRole('link', { name: 'The old hall' }).click()]);
+    await expect(tab.locator('h1')).toHaveText('The old hall');
+    expect(page.url()).toBe(here);
+    await page.getByRole('button', { name: 'Back to writing' }).click();
+    await expect(body).toHaveAttribute('contenteditable', 'true');
   });
 });

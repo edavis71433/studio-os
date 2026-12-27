@@ -217,6 +217,33 @@ export const HELP_TOPICS: HelpTopic[] = [
     go: { all: { href: '/inbox.html#enquiries', label: 'Open your enquiries' } },
   },
   {
+    // builder item 860: Contacts, Customers and Pipeline each bring in a list, and Help had no word about it
+    id: 'import_list',
+    q: 'How do I bring in a list of people or customers?',
+    a: 'Contacts brings in a whole list from an Excel file or a CSV, like the one Google Contacts, Outlook or another tool gives you. Press Import and choose the file, and you see what it found before anything is saved. Nobody is emailed, up to 500 go in at a time, and an import can be undone for a day. Customers and Pipeline have an Import too, for customers and for deals.',
+    links: [{ href: '/contacts.html', label: 'Open Contacts' }, { href: '/pipeline.html', label: 'Open Pipeline' }],
+    // a spreadsheet alone could be for Files, so by itself it is only offered
+    signals: [
+      ...['sheet', 'peoplelist', 'people', 'customer', 'enquiry', 'deal', 'everyone'].map((c) => ({ all: ['import', c], w: 5 })),
+      ...['people', 'customer', 'enquiry'].map((c) => ({ all: ['add', 'sheet', c], w: 4 })),
+      { all: ['import', 'undo'], w: 4 }, { all: ['add', 'peoplelist'] }, { all: ['add', 'everyone', 'customer'] }, { all: ['import'], w: 2 }, { all: ['sheet'], w: 2 },
+    ],
+    not: ['export', 'outward', 'download', 'restore', 'someone', 'teammate', 'portal', 'project', 'site', 'page', 'blog', 'photo', 'invoice', 'proposal', 'estimate', 'agreement', 'documents', 'booking', 'review'],
+    steps: {
+      all: [
+        { text: 'Press Customers in the menu, then People, then Add or edit people', marks: [
+          { page: '*', target: MENU('/customers.html'), title: 'Press Customers' },
+          { page: '/customers.html', target: '#tabPeople', title: 'Press People' },
+          { page: '/customers.html', target: '.dds-ph-acts a[href^="/contacts.html"]', title: 'Press Add or edit people', tip: 'It opens Contacts.' },
+        ] },
+        { text: 'Press Import', marks: [{ page: '/contacts.html', target: 'header.dds-ph .dds-ph-dots, #importCsv', title: 'Press Import', tip: 'On a phone it is behind the ⋯ at the top.' }] },
+        { text: 'Choose the file, and check where each of its columns goes' },
+        { text: 'Press the Import button under it' },
+      ],
+    },
+    go: { all: { href: '/contacts.html', label: 'Open Contacts' } },
+  },
+  {
     // builder item 597: Help had no answer for bringing a deleted customer back
     id: 'deleted',
     q: 'How do I bring back a customer I deleted?',

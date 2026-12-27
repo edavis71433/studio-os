@@ -20,7 +20,8 @@ import { editionFor } from './catalog.ts';
 import type { PlanKey } from './catalog.ts';
 import type { EntitlementPatch } from './subscriptions.ts';
 import { hostedName, SITE_COLS } from '../lib/site.ts';
-
+import { keepRecordedAddress, moveRecordedAddress, OLD_ADDRESS_FACTS, readRecordedAddress, recordedHost } from '../lib/portal_address.ts';
+import { sameSiteName } from '../lib/old_addresses.ts';
 
 export interface ProvisionResult {
   ok: boolean;
@@ -55,7 +56,7 @@ export function provisionWords(r: Pick<ProvisionResult, 'error'>): string {
   const step = String(r.error || '');
   if (step === 'hosting_unconfigured') return 'The account was created but hosting isn’t available in this environment.';
   if (step.startsWith('hosting_')) return 'We couldn’t set up its hosting at Netlify just now, so nothing was made. Try again in a few minutes. If it keeps happening, the Netlify connection needs a look.';
-  if (step === 'entitlement_failed' || step === 'site_create_failed' || step === 'site_deleting') return 'We couldn’t save the new site just now, so nothing was made. Try again in a moment.';
+  if (step === 'entitlement_failed' || step === 'site_create_failed' || step === 'site_update_failed' || step === 'site_deleting') return 'We couldn’t save the new site just now, so nothing was made. Try again in a moment.';
   return 'We created the account but hit a snag provisioning the workspace.';
 }
 
@@ -85,6 +86,29 @@ async function upsertEntitlement(clientId: string, plan: PlanKey, patch: Entitle
   let r = await send(body);
   if (!r.ok && 'lapsed_at' in body) { const { lapsed_at: _gone, ...before0550 } = body; r = await send(before0550); }
   return r.ok;
+}
+
+// ── Builder item 887: a website on its own host becomes a site hosted here ────────────────────
+/** What changes on the site's row beside its kind when that happens (Move this website here, a plan that
+ *  brings hosting, the operator's switch), or null when it couldn't be made sure of: then nothing may change.
+ *  The address typed on its card on Sites is where the website lives now, but it sits in the column that means
+ *  "connected here". Left there, the launch steps said the domain had switched, and the daily check of where
+ *  domains point wrote to the client that theirs was wrong. So it goes to the watched-site record, where the
+ *  moving steps and Search Console look for the old website, and the site starts with no domain until one is
+ *  connected in the editor. A domain its own hosting here still answers to, from an earlier time as a hosted
+ *  site, really is connected, and stays. */
+export async function oldAddressOff(site: { id: string; custom_domain?: string | null; netlify_site_id?: string | null }): Promise<Record<string, unknown> | null> {
+  if (!String(site.custom_domain || '').trim()) return OLD_ADDRESS_FACTS;   // builder item 945: an address on record alone is looked up each day too
+  if (site.netlify_site_id) {
+    const here = netlifyConfigured() ? await getSite(String(site.netlify_site_id)).catch(() => null) : null;
+    if (here?.ok && here.site) { if ([here.site.custom_domain, ...(here.site.domain_aliases || [])].some((d) => sameSiteName(d, site.custom_domain))) return {}; }
+    else if (here?.status !== 404) return null;   // the host didn't say
+  }
+  const host = recordedHost({ domain: site.custom_domain });
+  const kept = await readRecordedAddress(site.id);
+  if (kept === 'failed') return null;
+  if (host && !recordedHost(kept) && !(await (kept ? moveRecordedAddress : keepRecordedAddress)(site.id, host))) return null;
+  return { custom_domain: null, ...OLD_ADDRESS_FACTS };
 }
 
 export async function provisionForSignup(opts: {
@@ -122,8 +146,11 @@ export async function provisionForSignup(opts: {
   if (!site) return failed('site_create_failed', undefined, undefined, clientId);
 
   // keep edition in sync with the plan (an upgrade Monitor→Presence flips it)
+  // builder item 887: a website on its own host leaves its old address behind in the same write
   if (site.edition !== edition) {
-    await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ edition }) });
+    const off = edition === 'presence' ? await oldAddressOff(site) : {};
+    const turned = off && await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ edition, ...off }) });
+    if (!turned || !turned.ok) return failed('site_update_failed', undefined, off ? `database ${turned && turned.status}` : 'its address on its own host wasn’t put on record', clientId);
     site.edition = edition;
   }
 

@@ -39,6 +39,7 @@ import { loadEmailBrand, EMAIL_BRAND_DEFAULT, emailPreheader } from './email_bra
 import { normalizePortal } from './portal_settings.ts';
 import { readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { localClock, studioZone } from './studio_clock.ts';
+import { theTrash } from './trash_quiet.ts';   // builder item 750
 
 export type ClientAskKind = 'todo' | 'questionnaire' | 'approval';
 export type ClientReminderKind = 'day3' | 'day7';
@@ -272,10 +273,12 @@ export async function runClientReminders(limit = 50, nowIso = new Date().toISOSt
   const live = await remindableProjects(due.map((d) => d.row.project_id));
   if (!live) { out.failures++; return out; }   // builder item 1003: said, so the 15-minute job tries again today
   const zones = new Map<string, string>();
+  const trash = await theTrash();
+  if (!trash) { out.failures++; return out; }   // builder item 750: nothing goes to a client in the Trash, nor to anyone while the Trash can't be read; said, as above
   for (const group of byProject.values()) {
     if (out.reminded >= limit) break;
     const { site_id: siteId, project_id: projectId } = group[0].row;
-    if (!projectId) continue;
+    if (!projectId || trash.projects.has(String(projectId)) || trash.sites.has(String(siteId))) continue;
     if (!live.has(String(projectId))) continue;
     const off = await remindersOff(siteId, projectId);
     if (off === null) { out.failures++; continue; }

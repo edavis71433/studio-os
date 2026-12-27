@@ -107,6 +107,7 @@ test.describe('One key press opens a card once', () => {
   // Contacts hands a card off to the record page (crm.html), so there is no
   // focus to hand back here: the check is that one press asks for it once. The
   // count lives in sessionStorage because the page is gone by the time we look.
+  // The way in is the name's button since sales item 366, and the card round it opens on a click too.
   test('Contacts: Enter and Space open a contact card’s record once', async ({ page }) => {
     await pinDisplay(page, 'dds-display:contacts', 'cards');
     await installApp(page, { api: {
@@ -127,7 +128,7 @@ test.describe('One key press opens a card once', () => {
         sessionStorage.setItem('e2e-opens', '0');
         w.openDetail = (id) => { sessionStorage.setItem('e2e-opens', String(Number(sessionStorage.getItem('e2e-opens')) + 1)); real(id); };
       });
-      await card.focus();
+      await card.getByRole('button', { name: 'Open Jane Doe' }).focus();
       await page.keyboard.press(key);
       await page.waitForURL(/\/crm\.html\?contact=ct-jane&tab=details/);
       expect(await page.evaluate(() => sessionStorage.getItem('e2e-opens'))).toBe('1');

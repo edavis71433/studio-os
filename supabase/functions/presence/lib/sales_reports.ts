@@ -174,10 +174,12 @@ export function enquiriesBySource(subs: Array<{ id?: unknown; source_page?: unkn
   return { rows, last_30: rows.reduce((a, r) => a + r.last_30, 0), last_365: rows.reduce((a, r) => a + r.last_365, 0), became_deals: rows.reduce((a, r) => a + r.became_deals, 0) };
 }
 
-// ── 5. overdue invoices (the receivables read's own overdue state) ──
-export function overdueInvoices(items: Array<{ id?: unknown; title?: unknown; deal?: unknown; amount_cents?: unknown; due_date?: unknown; state?: unknown }>, nowIso: string) {
-  const today = Date.parse(ymd(nowIso) + 'T00:00:00Z');
-  const rows = (items || []).filter((i) => i && i.state === 'overdue').map((i) => {
+// ── 5. overdue invoices ──
+// Sales item 345: as of the day given, the reader's own. The state on each row was worked out on the server's
+// (London's) day, so from 4 PM in Burbank an invoice due that day was on this list, and every one a day too late.
+export function overdueInvoices(items: Array<{ id?: unknown; title?: unknown; deal?: unknown; amount_cents?: unknown; due_date?: unknown; state?: unknown }>, todayYmd: string) {
+  const day = ymd(todayYmd), today = Date.parse(day + 'T00:00:00Z');
+  const rows = (items || []).filter((i) => i && (i.state === 'overdue' || i.state === 'upcoming') && !!ymd(i.due_date) && ymd(i.due_date) < day).map((i) => {
     const due = Date.parse(ymd(i.due_date) + 'T00:00:00Z');
     return { id: String(i.id || ''), title: String(i.title || 'Invoice'), deal: String(i.deal || ''), amount_cents: n(i.amount_cents), due_date: ymd(i.due_date), days_overdue: Number.isFinite(due) ? Math.max(0, Math.round((today - due) / DAY)) : null };
   }).sort((a, b) => (b.days_overdue ?? 0) - (a.days_overdue ?? 0) || b.amount_cents - a.amount_cents);

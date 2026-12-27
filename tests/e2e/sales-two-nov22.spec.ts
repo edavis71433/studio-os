@@ -72,6 +72,22 @@ test.describe('item 188 — Pipeline reaches past the newest 100', () => {
   });
 });
 
+test.describe('Show more deals puts the keyboard on the first new deal', () => {
+  for (const [view, first] of [['list', '#list .card'], ['table', '#table tbody tr .dds-rowgo']] as const) test(`in the ${view}`, async ({ page }) => {
+    await pinClock(page);
+    await installApp(page, { api: { '/sales/summary': { data: {} } } });
+    await page.route((u) => /\/functions\/v1\/presence\/sales\/deals$/.test(u.pathname), (route: Route) => route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ data: new URL(route.request().url()).searchParams.get('offset') === '100' ? [deal(100), deal(101)] : Array.from({ length: 100 }, (_, i) => deal(i)) }) }));
+    await page.addInitScript((v) => { try { localStorage.setItem('dds-display:pipeline', v); } catch { /* storage may be denied */ } }, view);
+    await page.goto('/pipeline.html');
+    const rows = page.locator(first);
+    await expect(rows).toHaveCount(100);
+    await page.getByRole('button', { name: 'Show more deals' }).press('Enter');
+    await expect(rows).toHaveCount(102);
+    await expect(rows.nth(100)).toBeFocused();
+  });
+});
+
 test.describe('items 186 + 191 — the deal’s history', () => {
   const D = did(900), L = 'eeeeeeee-0000-4000-8000-000000000001';
   const item = (over: Record<string, unknown>) => ({ id: 'evt:x', at: daysFrom(PINNED_NOW, -2), logged_at: daysFrom(PINNED_NOW, -2), source: 'system', kind: 'stage_change', icon: '', who: '', text: '', backdated: false, ...over });

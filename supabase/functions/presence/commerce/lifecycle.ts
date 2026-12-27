@@ -30,7 +30,6 @@ import { deleteSite } from '../lib/netlify.ts';
 import { getSite, sslStatus, type NetlifySiteInfo } from '../lib/netlify.ts';
 import { rdapLookupDetailed, daysUntil, expiryRung, expiryWords, lookupPatch, type RdapInfo, type RdapResult } from '../lib/rdap.ts';
 import { domainHealth, padlockAfterCheck, domainTruth, healthReached, pageSeenAt, dnsRecordsSure, dnsRecords, lookupName, nameCheckFrom, netlifyAddresses, twinName, certIsOn, type DomainRead } from '../lib/domain_health.ts';
-import { mailWatch, domainChangeEmail, tellOwnerAndStudio, announceLiveOnce, forwardsOf } from '../lib/domain_notify.ts';
 import { forwardGroups, forwardPadlock, forwardExpiryWords, forwardChecksOf, FORWARDS_PER_ROUND, type ForwardCheck } from '../lib/forward_watch.ts';   // builder item 553
 import { caaMemo, caaBlock, caaWords, type CaaLookup } from '../lib/caa.ts';   // builder item 553
 import { studioWantsEmail } from '../lib/site_notify.ts';
@@ -46,7 +45,9 @@ import { planWords } from './catalog.ts';   // builder item 426: plans in the wo
 import { sendEmail } from './account.ts';
 import { emailOperator, emailBridgedCustomer, ownerReplyTo } from '../lib/service_bridge.ts';
 import { ensureLeadContact } from '../lib/lead_contact.ts';   // sales item 142
-import { studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { studioZone, studioZones, localClock, morningYet } from '../lib/studio_clock.ts';   // sales item 152
+import { daysLeft } from '../agency/needs_dates.ts';   // builder item 860: the one count of days left
+import { dayIn } from '../lib/day_in.ts';   // builder item 735
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // sales item 141; builder item 818
 import { approvalReminderDue, approvalReminderCopy, approvalOverduePeriod, approvalOverdueCopy } from '../lib/approvals.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -58,7 +59,9 @@ import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } 
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
+import { theTrash, leaveOut } from '../lib/trash_quiet.ts';   // builder item 750: nothing scheduled writes to a client in the Trash
 import { isTrashPause, TRASH_PAUSE_NOTE } from '../lib/plan_pause.ts';   // builder item 534: a plan paused by the Trash isn't payment trouble
+const domainEmails = () => import('../lib/domain_notify.ts');   // the domain emails, once a domain is really looked at: the job runs every 15 minutes, mostly with none due
 
 export type LifecycleKind = 'trial_ending' | 'trial_ended' | 'payment_trouble' | 'account_lapsed' | 'search_setup' | 'winddown_reminder' | 'win_back' | 'welcome_back';
 
@@ -224,6 +227,8 @@ export async function windDownHosting(site: { id: string; netlify_site_id?: stri
 export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: number; notices: number; emails: number; wound_down: number; grace_lapsed: number; failures: number; held?: number }> {
   const nowIso = new Date().toISOString();
   let expired = 0, notices = 0, emails = 0, wound_down = 0, grace_lapsed = 0, failures = 0, held = 0;
+  const trash = await theTrash();
+  if (!trash) return { expired_trials: 0, notices, emails, wound_down, grace_lapsed, failures };   // builder item 750: a trial's end is said once, so its clock waits too
 
   // FAIRNESS (0091): ordered by the last_swept_at rotation cursor + stamped on
   // consideration, so trial-expiry/grace/wind-down reach EVERY entitlement at
@@ -314,6 +319,7 @@ export async function runLifecycleSweep(limit = 50): Promise<{ expired_trials: n
       }
     }
 
+    if (trash.clients.has(String(e.client_id))) continue;   // builder item 750: the clocks above run on in the Trash; nothing goes to them
     // Phase SD: the search-setup nudge — published site, no verification code, once ever
     if (e.status === 'active') {
       const sQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id,last_published_at,edition,custom_domain&limit=1`);
@@ -541,7 +547,7 @@ export const domainExpiryPeriod = (domain: string, expiresAt: string, rung: stri
 //     off, read from the domain (lib/caa.ts), so Home can say who to ask.
 /** The site fields one domain check reads. `forward_checks` is yesterday's look at the forwards
  *  (migration 0355), so a forward's padlock clock keeps running from one day to the next. */
-export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null; forward_checks?: unknown }
+export interface DomainCheckSite { id: string; client_id: string; custom_domain: string; netlify_site_id?: string | null; edition?: string | null; cert_pending_since?: string | null; forward_checks?: unknown; studio_only?: boolean }   // studio_only: builder item 945 (lib/watched_address.ts)
 
 /** One domain's whole daily check, also run on demand by the Domains page's
  *  "Check now" (item 162): the registration record, the padlock, what the domain
@@ -552,7 +558,10 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   const look = await rdapLookupDetailed(site.custom_domain);
   out.lookup = look.status;
   const info = look.status === 'ok' ? look.info : null;
-  // the padlock, for a site we host (a watched site's padlock is its own host's business)
+  // builder item 947: the company that hosts a watched website renews its padlock. When it ends is read off the website itself
+  // for Home, Domains and Health; a day it can't be read nothing is said, and nobody is emailed about it
+  const theirs = site.edition === 'monitor' ? await import('../lib/padlock_end.ts').then((m) => m.padlockEnd(site.custom_domain)).catch(() => null) : undefined;
+  // the padlock, for a site we host
   let padlock: ReturnType<typeof padlockAfterCheck> | null = null;
   let truth: Awaited<ReturnType<typeof domainTruth>> | null = null;
   // builder item 553: null when the host's list of names couldn't be read, so yesterday's look stays
@@ -577,7 +586,7 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
       if (padlock.reask) { await provisionSsl(site.netlify_site_id).catch(() => null); out.reasked = true; }
     }
     // item 164 (review domains finding 13): the first day every check passes, "your website is live"
-    if (truth && truth.all_ok) await announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso);
+    if (truth && truth.all_ok) await domainEmails().then((m) => m.announceLiveOnce({ id: site.id, client_id: site.client_id }, site.custom_domain, nowIso)).catch(() => {});   // the rest of the look goes on without it; tomorrow's says it
     const caa = caaMemo();   // one check asks each name's record once
     if (nfs && nfs.ok && nfs.site) {
       // round eight, review 06 #3: a site connected while its hosting name couldn't be held asks again, once a day
@@ -593,7 +602,7 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   await svc(`presence_sites?id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({
     domain_checked_at: nowIso,
     ...lookupPatch(look),   // the lookup's status, and on success the registrar, expiry, registered name, lock, DNS company, status words, registration date
-    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : {}),
+    ...(padlock ? { cert_state: padlock.cert_state, cert_expires_at: padlock.cert_expires_at, cert_pending_since: padlock.cert_pending_since, cert_checked_at: nowIso, cert_blocked_by: blockedBy } : theirs !== undefined ? { cert_expires_at: theirs, cert_checked_at: nowIso } : {}),
     // the list is what this look found, also when a name couldn't be looked up (its line is `unsure`): one kept from the last
     // look read "points here" on the day a domain broke, under "Checked just now." (builder item 677, F260)
     ...(truth ? { domain_serving: truth.serving, domain_checks: truth.checklist, domain_serving_checked_at: nowIso } : {}),
@@ -617,17 +626,28 @@ export async function checkOneDomain(site: DomainCheckSite, nowIso = new Date().
   return out;
 }
 
+/** Builder item 945: the studio's copy, for an address that is on the customer's record alone: nobody told them they'd be emailed about it. */
+const onlyYou = (siteId: string) => `Your client hasn’t been emailed: their website’s address is only on their record. To have them reminded too, open <a href="${appBase()}/domains.html?domain=${siteId}">the domain on Domains</a> and press Remind them too.`;
 /** One domain's place on the renewal ladder (item 133): the bell, the client, the studio's copy and,
  *  near the end, the platform. Builder item 553: a domain that forwards to the site (`forwardsTo`
  *  names the site's own domain) is said as one that sends visitors on, and the platform isn't told,
  *  since its lapse stops old links, not the website. Says whether a reminder went out. */
 async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: string, forwardsTo: string | null = null): Promise<boolean> {
-  const days = daysUntil(info.expires_at, nowIso);
+  const near = daysUntil(info.expires_at, nowIso);
+  if (!info.expires_at || near === null || near > 30) return false;
+  // builder item 860: days left as Domains counts them, on the studio's own calendar. Whole 24 hours were counted, so at 4:30 PM
+  // on Dec 19 a domain that ends on Dec 21 "expires tomorrow". Once its moment has passed it has expired, that same day too
+  const studioSite = await studioSiteFor(site.id);
+  const days = daysLeft(info.expires_at, nowIso, studioSite ? await studioZone(studioSite).catch(() => '') : '') ?? near;
   const rung = expiryRung(days);
-  if (!rung || !info.expires_at || days === null) return false;
+  if (!rung) return false;
+  if (site.studio_only && !studioSite) return false;   // builder item 945: nobody to tell, or it couldn't be read who: the rung isn't marked as said
   const words = forwardsTo ? forwardExpiryWords(site.custom_domain, forwardsTo, days, info.registrar) : expiryWords(site.custom_domain, days, info.registrar);
-  const period = domainExpiryPeriod(site.custom_domain, info.expires_at, rung);
-  const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, rung), headline: words.headline, body: words.body });
+  // builder item 945: one only the studio is told of is kept under its own key, so once the owner asks for the client to be
+  // reminded too they get the one that is due, and the Domains page's history says who had which
+  const said = site.studio_only ? `studio:${rung}` : rung;
+  const period = domainExpiryPeriod(site.custom_domain, info.expires_at, said);
+  const fresh = await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: domainExpiryPeriod(site.custom_domain, info.expires_at, said), headline: words.headline, body: words.body });
   if (!fresh) return false;
   // the rung before is answered by this one: one current reminder per domain on the bell
   await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(site.client_id)}&kind=eq.domain_expiry&status=eq.active&period=like.${encodeURIComponent(`exp:${site.custom_domain}:%`)}&period=neq.${encodeURIComponent(period)}`, { method: 'PATCH', body: JSON.stringify({ status: 'dismissed' }) }).catch(() => null);
@@ -637,7 +657,7 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   const sendsOn = forwardsTo ? `, which sends visitors on to <strong>${esc(forwardsTo)}</strong>,` : '';
   const html = `<p><strong>${esc(site.custom_domain)}</strong>${sendsOn} ${esc(words.when)}${info.registrar ? ` at <strong>${esc(info.registrar)}</strong>` : ''}.</p><p>${esc(words.after)}</p>`;
   // item 268: the client's address from wherever their record keeps it
-  const clientEmail = (await clientReach(site.client_id).catch(() => ({ email: null }))).email || '';
+  const clientEmail = site.studio_only ? '' : (await clientReach(site.client_id).catch(() => ({ email: null }))).email || '';
   if (clientEmail) {
     const brand = await loadEmailBrand(site.id);   // BR-1: the customer's domain notice, on their brand
     // Sales item 74: a lapsing domain takes the website down, so the warning always arrives (critical)
@@ -645,9 +665,8 @@ async function remindExpiry(site: DomainCheckSite, info: RdapInfo, nowIso: strin
   }
   // the studio that looks after this client gets a copy of every rung (it used to be told only inside 7 days, and only the platform)
   // item 267: the studio through its service link, else its list of sites (a site made with "+ New site" has no link yet)
-  const studioSite = await studioSiteFor(site.id);
-  if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
-  if (!forwardsTo && (rung === '7' || rung === '1' || rung === 'expired')) {
+  if (studioSite && await studioWantsEmail(String(studioSite), site.id)) await emailOperator(String(studioSite), `${site.custom_domain} ${words.when}`, `${html}<p>${clientEmail ? 'Your client has been sent the same reminder.' : site.studio_only ? onlyYou(site.id) : 'Your client has no email on their record, so they haven’t been told.'}</p>`, 'domain-expiry');
+  if (!forwardsTo && !site.studio_only && (rung === '7' || rung === '1' || rung === 'expired')) {
     // OPERATIONAL, to the platform operator (critical:true — an opt-out must not silence it; a bounce/complaint still does).
     const ops = Deno.env.get('OPS_ALERT_EMAIL') || '';
     if (ops) sendEmail(ops, `[Studio OS ops] Domain ${words.when}: ${site.custom_domain}`, `<p>Customer domain ${esc(site.custom_domain)} ${esc(words.when)}. They have been notified.</p>`, undefined, { critical: true }).catch(() => {});
@@ -662,7 +681,7 @@ type SslNow = Awaited<ReturnType<typeof sslStatus>>;
  *  lookup that fails keeps yesterday's dates, as the main domain's does (lookupPatch). */
 async function watchForwards(site: DomainCheckSite, nfSite: NetlifySiteInfo, ssl: SslNow | null, nowIso: string, caa: CaaLookup): Promise<{ checks: ForwardCheck[]; registered: Map<string, string> }> {
   // builder item 747: past FORWARDS_PER_ROUND, the window moves along a day at a time
-  const names = forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
+  const names = (await domainEmails()).forwardsOf(nfSite.domain_aliases || [], site.custom_domain);
   const groups = forwardGroups(names, FORWARDS_PER_ROUND, Math.floor(Date.parse(nowIso) / 86_400_000) * FORWARDS_PER_ROUND);
   const registered = new Map<string, string>();
   if (!groups.length) return { checks: [], registered };
@@ -714,6 +733,7 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   if (mx === null) return;   // couldn't ask today: never alarm on a blip
   const { readReservedJson, writeReservedJson, RESERVED_NAMES } = await import('../lib/reserved_store.ts');
   const saved = await readReservedJson(site.id, RESERVED_NAMES.domainMail) as DomainMail | null;
+  const { mailWatch, tellOwnerAndStudio, domainChangeEmail } = await domainEmails();
   const w = mailWatch(saved && Array.isArray(saved.mx) ? saved : null, bare, mx, nowIso);
   // builder item 363: which email records answer, in one line for the Domains page, kept with them
   const [txt, dm] = await Promise.all([dnsRecords(bare, 'TXT').catch(() => [] as string[]), dnsRecords(`_dmarc.${bare}`, 'TXT').catch(() => [] as string[])]);
@@ -721,7 +741,7 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
   const words = mailWords(mx, txt, dm).words;
   const keep = w.next || (saved && saved.words !== words ? { ...saved } : null);
   if (keep) await writeReservedJson(site.id, RESERVED_NAMES.domainMail, { ...keep, words }, 'system');
-  if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone');
+  if (w.alert && saved) await tellOwnerAndStudio({ id: site.id, client_id: site.client_id }, domainChangeEmail('mail_gone', { domain: bare, mx: saved.mx, recordsAt }), 'domain-mail-gone', site.studio_only ? { studioOnly: true, studioNote: 'Your client hasn’t been emailed about this: their website’s address is only on their record.' } : {});
 }
 
 // Builder list item 365 (Nov 22 review): the round took ten domains in no set order and stopped
@@ -733,9 +753,11 @@ async function watchDomainMail(site: DomainCheckSite, registered: string | null,
 export async function runDomainWatch(limit = 10): Promise<{ checked: number; warned: number; reasked: number; failed: number }> {
   const nowIso = new Date().toISOString();
   const staleBefore = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&or=(domain_checked_at.is.null,domain_checked_at.lt.${encodeURIComponent(staleBefore)})&select=id,client_id,custom_domain,netlify_site_id,edition,cert_pending_since,forward_checks&order=domain_checked_at.asc.nullsfirst,id.asc&limit=${limit}`);
+  const trash = await theTrash();   // builder item 750: a website in the Trash isn't looked up and nobody is told about it; when the Trash can't be read, none is this round
+  // builder item 945: and one on its own host where the one rule says it is, on its card on Sites or on the customer's record alone
+  const due: DomainCheckSite[] = trash ? await (await import('../lib/watched_address.ts')).domainsDue(trash.sites, staleBefore, limit) : [];
   let checked = 0, warned = 0, reasked = 0, failed = 0;
-  for (const site of (Array.isArray(q.json) ? q.json : []) as DomainCheckSite[]) {
+  for (const site of due) {
     try {
       const r = await checkOneDomain(site, nowIso);
       checked++; if (r.warned) warned++; if (r.reasked) reasked++;
@@ -762,6 +784,8 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
   const followups = (await runEnquiryFollowups(limit).catch(() => ({ sent: 0 }))).sent;
   // builder item 449 rides it too: a site whose hour of alerts went past 20 gets its one summary
   await import('../lib/owner_alerts.ts').then((m) => m.runOwnerAlertSummaries()).catch(() => null);
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, followups };   // builder item 750
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 7 * 86400_000).toISOString();   // still fresh (<1 week)
   const to = new Date(Date.now() - 24 * 3600_000).toISOString();     // aged at least a day
@@ -791,6 +815,7 @@ export async function runLeadFollowups(limit = 20): Promise<{ nudged: number; fo
       if (nudged >= limit) break;
       if (done.has(leadFollowupPeriod(lead.id, Date.now()))) continue;   // nudged this week already
       if (!leadFollowupDue(lead, nowIso)) continue;                    // pure guard (defends the SQL window)
+      if (trash.sites.has(String(lead.site_id))) continue;             // builder item 750
       const siteQ = await svc(`presence_sites?id=eq.${lead.site_id}&select=client_id&limit=1`);
       const clientId = siteQ.json?.[0]?.client_id;
       if (!clientId) continue;
@@ -877,7 +902,9 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number }>
   // never read, and the second follow-up (day 30) was the first to be missed. A failed read sends nothing.
   const on = await svc(`presence_settings?enquiry_followups=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { sent: 0 };
-  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const trash = await theTrash();
+  if (!trash) return { sent: 0 };   // builder item 750
+  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !trash.sites.has(id)))];
   if (!siteIds.length) return { sent: 0 };
   const cache = new Map<string, AutomationSettings>();
   type Sub = { id: string; site_id: string; form_kind?: string; name?: string; email?: string; phone?: string; message?: string; status?: string; spam?: boolean; created_at: string; fields?: any };
@@ -1035,9 +1062,9 @@ export const UNDATED_INVOICE_DUE_DAYS = 7;
 export const INVOICE_AGAIN_DAYS = 7;
 const ymdOf = (x: unknown): string | null => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(x || '')); return m ? m[1] : null; };
 const daysFromTo = (a: string, b: string): number => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400_000);
-export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; status?: unknown; processing_since?: unknown; stripe_url?: unknown }, todayYmd: string, afterDays: number, again = false): InvoiceReminderSlot | null {
+export function invoiceReminderSlot(inv: { due_date?: unknown; created_at?: unknown; first_sent_at?: unknown; status?: unknown; processing_since?: unknown; stripe_url?: unknown }, todayYmd: string, afterDays: number, again = false, tz?: string | null): InvoiceReminderSlot | null {
   if (String(inv.status || 'open') !== 'open' || inv.processing_since || !inv.stripe_url) return null;   // nothing to pay, or already settling
-  const sent = ymdOf(inv.first_sent_at) || ymdOf(inv.created_at);
+  const sent = dayIn(inv.first_sent_at, tz) || dayIn(inv.created_at, tz);   // the day it went out where the studio is (builder item 735)
   if (!sent || sent >= todayYmd) return null;                       // never on the day it went out
   const n = Math.max(1, Math.trunc(Number(afterDays)) || AUTOMATION_DEFAULTS.invoice_remind_after_days);
   const explicitDue = ymdOf(inv.due_date);
@@ -1279,11 +1306,13 @@ export function retainerNoteDue(r: { status?: unknown; interval?: unknown; curre
   const days = (end - nowMs) / 86400_000;
   return days >= 0 && days <= RETAINER_NOTE_DAYS;
 }
-export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): Promise<{ noted: number }> {
+export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): Promise<{ noted: number; failures?: number }> {
   // the deals with a retainer, read the way the daily Stripe check reads them, so the run's shared
   // reads answer the first page from the check's (commerce/retainers.ts retainerDealsPath)
   type Due = { id: string; site_id: string; title?: string; contact_id?: string | null; retainer?: { amount_cents?: number; current_period_end?: string } };
   const due: Due[] = [];
+  const trash = await theTrash();
+  if (!trash) return { noted: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   for (let off = 0; off < RETAINER_DEALS_PAGE * 20; off += RETAINER_DEALS_PAGE) {
     const q = await svc(retainerDealsPath(off)).catch(() => ({ ok: false, json: null }));
     if (!q.ok || !Array.isArray(q.json)) { if (off === 0) return { noted: 0 }; break; }
@@ -1294,6 +1323,7 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
   const { clientWorkName } = await import('../lib/client_words.ts');
   for (const d of due) {
     if (noted >= limit) break;
+    if (trash.sites.has(String(d.site_id))) continue;   // builder item 750. A client in the Trash does get it: their card is charged there too, and nobody is charged without a word before it
     const siteQ = await svc(`presence_sites?id=eq.${d.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -1321,8 +1351,9 @@ export async function runRetainerRenewalNotes(limit = 20, nowMs = Date.now()): P
 // ── Deal nudge: "no next step for N days" (benchmark item 6, third switch) ───
 /** An OPEN deal is due a nudge when it has been quiet (no edit, no logged
  *  contact) for N days AND nothing is scheduled ahead — a next step dated in the
- *  future is a plan, not silence. Pure. */
-export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown; updated_at?: unknown; last_contacted_at?: unknown; next_step_at?: unknown }, nowMs: number, days: number): boolean {
+ *  future is a plan, not silence. `today` is the studio's own day (builder item 735; Pacific when not given): a step
+ *  planned for today is still a plan until that day is over there. Pure. */
+export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown; updated_at?: unknown; last_contacted_at?: unknown; next_step_at?: unknown }, nowMs: number, days: number, today: string = localClock(undefined, nowMs).ymd): boolean {
   if (d.converted_client_id) return false;
   if (!['qualified', 'proposal', 'contract'].includes(String(d.stage || ''))) return false;
   const n = Math.max(1, Math.trunc(Number(days)) || AUTOMATION_DEFAULTS.deal_nudge_days);
@@ -1330,7 +1361,7 @@ export function dealNudgeDue(d: { stage?: unknown; converted_client_id?: unknown
   if (!ts.length) return false;
   if ((nowMs - Math.max(...ts)) / 86400_000 < n) return false;
   const next = ymdOf(d.next_step_at);
-  if (next && next >= new Date(nowMs).toISOString().slice(0, 10)) return false;   // a next step is scheduled — not silence
+  if (next && next >= today) return false;   // a next step is scheduled — not silence
   return true;
 }
 
@@ -1373,7 +1404,9 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const on = await svc(`presence_settings?deal_nudges=is.true&select=site_id&limit=1000`).catch(() => null);
   if (!on || !on.ok || !Array.isArray(on.json)) return { nudged, task_nudges };
   if (on.json.length >= 1000) console.error('[deal-nudges] 1,000 sites have the nudge on: the read is cut, the rest wait');   // PR 712 review S4
-  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id)))];
+  const trash = await theTrash();
+  if (!trash) return { nudged, task_nudges };   // builder item 750
+  const siteIds = [...new Set((on.json as Array<{ site_id?: string }>).map((r) => String(r.site_id || '')).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !trash.sites.has(id)))];
   type QuietDeal = { id: string; site_id: string; title?: string; stage: string; updated_at?: string; next_step_at?: string | null; assigned_to?: string | null };
   const quiet: QuietDeal[] = [];
   for (let i = 0; i < siteIds.length; i += 100) {
@@ -1387,10 +1420,11 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
     }
   }
   const settingsCache = new Map<string, AutomationSettings>();
+  const zones = await studioZones([...new Set(quiet.map((d) => d.site_id))]).catch(() => new Map<string, string>());   // builder item 735: a next step's day ends where the studio is
   const due: QuietDeal[] = [];
   for (const deal of quiet) {
     const auto = await automationSettingsFor(deal.site_id, settingsCache);
-    if (auto.deal_nudges && dealNudgeDue(deal, now, auto.deal_nudge_days)) due.push(deal);
+    if (auto.deal_nudges && dealNudgeDue(deal, now, auto.deal_nudge_days, localClock(zones.get(deal.site_id), now).ymd)) due.push(deal);
   }
   // this week's nudges, read at once (a read that fails nudges nothing: raiseNotice still keys each one)
   const nudgedThisWeek = new Set<string>();
@@ -1403,7 +1437,6 @@ export async function runDealFollowups(limit = 20): Promise<{ nudged: number; ta
   const todo = due.filter((d) => !nudgedThisWeek.has(dealFollowupPeriod(d.id, now))).slice(0, limit);
   if (!todo.length) return { nudged, task_nudges };
   const sites = [...new Set(todo.map((d) => d.site_id))];
-  const zones = await studioZones(sites);
   const { readNextJobs } = await import('../agency/routes.ts');
   for (const siteId of sites) {
     const mine = todo.filter((d) => d.site_id === siteId);
@@ -1569,7 +1602,9 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
   // ── passed next-step dates in the window (presence_deals.next_step_at, 0089) ──
   const dq = await svc(`presence_deals?deleted_at=is.null&converted_client_id=is.null&${OPEN_DEAL_STAGES_FILTER}&next_step_at=not.is.null&next_step_at=gte.${from}&next_step_at=lte.${to}&select=id,site_id,title,stage,next_step_at,next_step,assigned_to&order=next_step_at.desc&limit=${READ}`).catch(swallow);   // assigned_to: sales item 214
   const steps = rowsOf<StepRow>(dq);
-  const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter(Boolean))];
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, emails: 0 };   // builder item 750
+  const siteIds = [...new Set([...tasks.map((t) => t.site_id), ...steps.map((d) => d.site_id)].filter((id) => id && !trash.sites.has(String(id))))];
   if (!siteIds.length) return { nudged: 0, emails: 0 };
 
   // what was already reminded (one read for every studio), the studios' clocks and owners, the deals, people and customers named
@@ -1707,16 +1742,18 @@ export async function runDealTaskReminders(limit = 20, nowMs = Date.now()): Prom
 // ONLY — the customer already got the calm auto-ack on submit; we never auto-
 // message them again here. Best-effort + graceful: pre-0095 the 'support_aging'
 // notice fails the kind check and raiseNotice returns false (no email, no throw).
-export async function runSupportAging(limit = 20): Promise<{ nudged: number }> {
+export async function runSupportAging(limit = 20): Promise<{ nudged: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const from = new Date(Date.now() - 30 * 86400_000).toISOString();                 // not ancient (<30d)
   const to = new Date(Date.now() - SUPPORT_AGING_DAYS * 86400_000).toISOString();   // quiet at least N days
-  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
+  const q = await svc(`presence_support_requests?deleted_at=is.null&status=in.(open,in_progress)&updated_at=gte.${encodeURIComponent(from)}&updated_at=lte.${encodeURIComponent(to)}${leaveOut('site_id', trash.sites)}&select=id,site_id,subject,status,priority,updated_at,assigned_to&order=updated_at.asc&limit=${limit}`);   // assigned_to: sales item 214
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
   const base = appBase();
   let nudged = 0;
   for (const r of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; subject?: string; status: string; priority?: string; updated_at: string; assigned_to?: string | null }>) {
-    if (!supportAgingDue(r, nowIso)) continue;                    // pure guard (defends the SQL window)
+    if (!supportAgingDue(r, nowIso) || trash.sites.has(String(r.site_id))) continue;   // pure guard (defends the SQL window); builder item 750
     const siteQ = await svc(`presence_sites?id=eq.${r.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -1759,8 +1796,8 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   // notice ledger is the send-once gate per leg.
   // Sales item 152 (Nov 22 2026 review): each leg is judged on the STUDIO's own day and goes
   // out in its morning (lib/studio_clock.ts), the way recurring invoices do. The UTC day took
-  // "Due today" out at about 4 pm the day before in Burbank. `today` (UTC) only bounds the read.
-  const today = new Date(nowMs).toISOString().slice(0, 10);
+  // "Due today" out at about 4 pm the day before in Burbank. The read takes all made before now; the
+  // sweep keeps those made before the studio's own today (builder item 735: London's left out one from 6 pm).
   // A payment that is PROCESSING (ACH settling — processing_since, migration
   // 0132) is not unpaid: nudging that client would be wrong. Tolerant: before
   // the migration the filter 400s, so fall back to the pre-0132 query.
@@ -1769,7 +1806,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   // first, until `limit` reminders were tried or every one was looked at. One read of
   // 200 used to be all of it, so an old invoice that had had all its reminders kept its
   // place at the front for good, and a newer one past the 200th was never reminded.
-  const TAIL = (page: number) => `&created_at=lt.${encodeURIComponent(today)}&order=created_at.asc,id.asc&limit=${INVOICE_PAGE}&offset=${page * INVOICE_PAGE}`;
+  const TAIL = (page: number) => `&created_at=lt.${encodeURIComponent(new Date(nowMs).toISOString())}&order=created_at.asc,id.asc&limit=${INVOICE_PAGE}&offset=${page * INVOICE_PAGE}`;
   // Sales items 116 and 118 (migration 0188): first_sent_at is the day reminders count
   // from, and an invoice whose link was cleared (link_gen > 0: a bounced bank payment,
   // a part payment, an Undo) is still owed, so it stays in the sweep and gets its fresh
@@ -1785,10 +1822,15 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
   ];
   type Candidate = { id: string; site_id: string; deal_id: string | null; title?: string; description?: string; currency?: string; amount_cents: number; purpose: string; stripe_url: string | null; due_date?: string | null; created_at: string; first_sent_at?: string | null; link_gen?: number; status?: string; processing_since?: string | null; late_fee_cents?: number; lines?: unknown; client_says_paid?: unknown; stripe_payment_link_id?: string | null; late_fee_waived_at?: string | null; number?: number | null };
   let read = 0, minted = 0, tried = 0, reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded };   // builder item 750
   const feeToldToday = new Set<string>();   // sales item 224: the client just had the late fee's email; that day's reminder waits a day
   const settingsCache = new Map<string, AutomationSettings>();
   // one page: a link made where one is missing, then the legs due today, sent
-  const sweep = async (candidates: Candidate[]) => {
+  const sweep = async (page: Candidate[]) => {
+    const zones = await studioZones(page.map((c) => String(c.site_id)));
+    // builder item 750: a client in the Trash gets no reminder and no late fee (its email tells them), so nothing is spent and it goes on once they're restored
+    const candidates = page.filter((c) => { const z = zones.get(String(c.site_id)); return dayIn(c.created_at, z) < localClock(z, nowMs).ymd && !trash.sites.has(String(c.site_id)) && !trash.deals.has(String(c.deal_id)); });
     // An owed invoice with no link gets one first, whatever the reminder switch says:
     // the client's Pay button needs it too. (Normally the route that cleared the link
     // made the new one there and then; this is the net under it.)
@@ -1801,7 +1843,6 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
     }
     // Which leg (if any) each invoice is on today — only for sites with the switch on.
     const due: Array<{ inv: typeof candidates[number]; slot: InvoiceReminderSlot }> = [];
-    const zones = await studioZones(candidates.map((c) => String(c.site_id)));
     for (const inv of candidates) {
       if (!inv.stripe_url) continue;
       if (saidPaidPauses(inv.client_says_paid)) continue;   // sales items 172, 226: the client says they paid; reminders pause until the studio confirms or says not received (not after two Not received)
@@ -1816,7 +1857,7 @@ export async function runInvoiceReminders(limit = 20, nowMs = Date.now()): Promi
       else if (feeAddedOn((inv as { lines?: unknown }).lines) === local.ymd) feeToldToday.add(String(inv.id));
       const auto = await automationSettingsFor(inv.site_id, settingsCache);
       if (!auto.invoice_reminders) continue;
-      const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat);
+      const slot = invoiceReminderSlot(inv, local.ymd, auto.invoice_remind_after_days, auto.invoice_overdue_repeat, zones.get(String(inv.site_id)));
       if (slot) due.push({ inv, slot });
     }
     // Drop already-sent legs up front (the wide window + filter avoids the
@@ -2020,11 +2061,12 @@ export function planPartDue(inv: { send_on_due?: unknown; due_date?: unknown; st
 /** The studio's line for a part that couldn't go by itself, under the invoice's reminder prefix
  *  (sending or voiding it takes the line down). */
 export const planPartStuckPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself`;
-export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed';
+export type PlanPartStuck = 'no_email' | 'no_stripe' | 'not_your_stripe' | 'email_failed' | 'in_trash';
 /** What that line says. Pure. */
 export function planPartStuckCopy(title: string, why: PlanPartStuck, who = ''): { headline: string; body: string } {
   const name = (title || '').trim() || 'A payment plan part';
   if (why === 'email_failed') return { headline: `${name} didn’t reach ${who || 'the client'}`, body: `It was set to go by itself and its pay link is made, but the email didn’t go out. Press Resend on it on the deal.` };
+  if (why === 'in_trash') return { headline: `${name} didn’t go by itself`, body: 'They’re in the Trash or you deleted them, so nothing we schedule is emailed to them. It goes by itself once they’re back, or press Send on it on the deal.' };   // builder item 750
   const reason = why === 'no_email' ? 'there’s no email on the deal’s contact' : why === 'no_stripe' ? 'Stripe isn’t connected' : 'invoices can only be paid into the studio’s own Stripe from its own workspace';
   return { headline: `${name} couldn’t go by itself`, body: `It was set to go by itself a few days before its date, but ${reason}. It goes by itself once that’s fixed, or press Send on it on the deal.` };
 }
@@ -2045,20 +2087,22 @@ export async function runPlanPartsByThemselves(nowMs = Date.now(), limit = 20): 
     if (page === 4) console.error('[plan-parts] 1,000 parts in one read: the rest wait for a later run');   // PR 712 review S4
   }
   if (!parts.length) return out;
+  const trash = await theTrash();
+  if (!trash) return out;   // builder item 750
   const zones = await studioZones(parts.map((x) => String(x.site_id)));
   const siteClient = new Map<string, string>();
   for (const inv of parts) {
     if (out.sent >= limit) break;
     const local = localClock(zones.get(String(inv.site_id)), nowMs);
-    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd)) continue;
+    if (!morningYet(local) || !planPartDue({ ...inv, send_on_due: true }, local.ymd) || trash.sites.has(String(inv.site_id))) continue;
     if (!siteClient.has(inv.site_id)) siteClient.set(inv.site_id, String((await svc(`presence_sites?id=eq.${inv.site_id}&select=client_id&limit=1`)).json?.[0]?.client_id || ''));
-    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '').catch(() => 'failed' as const);
+    const r = await sendPlanPart(inv, siteClient.get(inv.site_id) || '', trash.deals.has(String(inv.deal_id))).catch(() => 'failed' as const);
     if (r === 'sent') out.sent++;
     else if (r === 'waiting') out.waiting++;
   }
   return out;
 }
-async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
+async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string | null; title?: string; description?: string; amount_cents?: unknown; purpose?: string; due_date: string; link_gen?: unknown }, clientId: string, inTrash = false): Promise<'sent' | 'waiting' | 'skipped' | 'raced' | 'failed'> {
   const S = await import('../routes/sales.ts');
   const deal = inv.deal_id ? await S.loadDeal(inv.site_id, String(inv.deal_id)) : null;   // a deleted deal reads as none
   if (!deal || deal.stage === 'lost') return 'skipped';
@@ -2067,7 +2111,7 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
   const { ownStripeRefused } = await import('./own_stripe.ts');
   const contact = deal.contact_id ? (await svc(`presence_contacts?id=eq.${deal.contact_id}&site_id=eq.${inv.site_id}&select=name,email&limit=1`)).json?.[0] : null;
   const email = String(contact?.email || '').trim();
-  const stuck: PlanPartStuck | null = !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
+  const stuck: PlanPartStuck | null = inTrash ? 'in_trash' : !stripeConfigured() ? 'no_stripe' : ownStripeRefused(inv.site_id, null) ? 'not_your_stripe' : !email ? 'no_email' : null;
   if (stuck) {
     if (clientId) { const copy = planPartStuckCopy(title, stuck); await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: planPartStuckPeriod(inv.id), headline: copy.headline, body: copy.body }).catch(() => false); }
     return 'waiting';
@@ -2102,24 +2146,26 @@ async function sendPlanPart(inv: { id: string; site_id: string; deal_id?: string
 // cancel, a calm note goes out ~30 days and again ~7 days before the renewal
 // date — the plan, the date, what they built this year, and a link to manage it.
 // Same notices rail + send-once (period = renewal-date:window) + email.
-export async function runRenewalReminders(limit = 50): Promise<{ reminded: number }> {
+export async function runRenewalReminders(limit = 50): Promise<{ reminded: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const within = new Date(Date.now() + 31 * 86400_000).toISOString();
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   // builder item 905: renewalReminderWindow goes by the term, which this read never asked for, so none was ever told.
   // Builder item 926: only a plan that will renew by itself. One canceled at once, or set in Stripe to end on a chosen day,
   // keeps its old end date and was told it renews; so was one paused, unpaid, on trial or waiting to close its account.
-  const q = await svc(`presence_entitlements?product=eq.presence&status=eq.active&term=eq.annual&cancel_at_period_end=eq.false&canceled_at=is.null&grace_until=is.null&trial_ends_at=is.null&deletion_requested_at=is.null&current_period_end=gte.${encodeURIComponent(nowIso)}&current_period_end=lte.${encodeURIComponent(within)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&order=current_period_end.asc&limit=${limit}`);
+  const q = await svc(`presence_entitlements?product=eq.presence&status=eq.active&term=eq.annual&cancel_at_period_end=eq.false&canceled_at=is.null&grace_until=is.null&trial_ends_at=is.null&deletion_requested_at=is.null&current_period_end=gte.${encodeURIComponent(nowIso)}&current_period_end=lte.${encodeURIComponent(within)}${leaveOut('client_id', trash.clients)}&select=client_id,plan,term,cancel_at_period_end,current_period_end&order=current_period_end.asc&limit=${limit}`);
   let reminded = 0;
   for (const e of (Array.isArray(q.json) ? q.json : []) as Array<{ client_id: string; plan: string; term: string; cancel_at_period_end: boolean; current_period_end: string }>) {
     const win = renewalReminderWindow(e, nowIso);
-    if (!win) continue;
+    if (!win || trash.clients.has(String(e.client_id))) continue;
     const siteQ = await svc(`presence_sites?client_id=eq.${encodeURIComponent(e.client_id)}&select=id&order=created_at.asc&limit=1`);
     const siteId = siteQ.json?.[0]?.id;
     if (!siteId) continue;
     // builder item 929: the past year's updates, as the note says; every one ever published was counted
     const published = (await svcCount(`presence_publishes?site_id=eq.${siteId}&status=eq.live&created_at=gte.${encodeURIComponent(new Date(Date.now() - 365 * 86400_000).toISOString())}`)) ?? 0;
     const planName = planWords(e.plan) || 'your';   // item 426: "Your Website + tools plan renews", the words Sites uses
-    const copy = renewalReminderCopy(planName, e.current_period_end, win, published);
+    const copy = renewalReminderCopy(planName, e.current_period_end, win, published, (await studioZones([siteId])).get(siteId));   // builder item 735
     const fresh = await raiseNotice({ siteId, clientId: e.client_id, kind: 'renewal_reminder', period: renewalNoticePeriod(e.current_period_end, win), headline: copy.headline, body: copy.body });
     if (fresh) {
       reminded++;
@@ -2136,7 +2182,7 @@ export async function runRenewalReminders(limit = 50): Promise<{ reminded: numbe
 // calm owner nudge ~30 and again ~7 days out — never an auto-renew or auto-charge.
 // Same notices rail + send-once (period = term_end:window) + owner email. Pre-0096
 // nothing has a term_end, so the jsonb filter matches nothing → a clean no-op.
-export async function runAgreementRenewalReminders(limit = 50): Promise<{ reminded: number }> {
+export async function runAgreementRenewalReminders(limit = 50): Promise<{ reminded: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   const today = nowIso.slice(0, 10);
   const within = new Date(Date.now() + 31 * 86400_000).toISOString().slice(0, 10);
@@ -2151,10 +2197,12 @@ export async function runAgreementRenewalReminders(limit = 50): Promise<{ remind
     if (q.json.length < limit) break;
   }
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   for (const c of ending) {
     const termEnd = c.terms_snapshot?.term_end;
     const win = agreementRenewalWindow(termEnd, nowIso);
-    if (!win) continue;
+    if (!win || trash.sites.has(String(c.site_id))) continue;
     const siteQ = await svc(`presence_sites?id=eq.${c.site_id}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -2205,7 +2253,9 @@ export async function runApprovalReminders(most = 50): Promise<{ reminded: numbe
   // stamped again; without a lower bound 50 of them, oldest first, filled the read for good and no approval
   // was ever reminded again. Nothing older than 8 days before today (a day of room for the studio's zone).
   const oldest = new Date(Date.parse(nowIso) - 8 * 86_400_000).toISOString().slice(0, 10);
-  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // builder item 750
+  const q = await svc(`presence_approvals?status=eq.pending&client_visible=is.true&deleted_at=is.null&due_date=not.is.null&due_date=lte.${tomorrow}&due_date=gte.${oldest}&or=(last_reminded_at.is.null,last_reminded_at.lt.${encodeURIComponent(todayStart)})${leaveOut('project_id', trash.projects, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,project_id,title,due_date,last_reminded_at,status,client_visible&order=due_date.asc&limit=${limit}`);
   if (!q.ok) return { reminded: 0, overdue_notices: 0, skipped_no_email: 0 };   // pre-0135 → clean no-op
   let reminded = 0, overdue_notices = 0, skipped_no_email = 0, skipped_off = 0, failures = 0, tried = 0;
   const { holdStamp, readMarks, settle, swapMark } = await import('../lib/reminder_once.ts');   // item 697
@@ -2226,7 +2276,7 @@ export async function runApprovalReminders(most = 50): Promise<{ reminded: numbe
   const zones = await studioZones(due.map((a) => String(a.site_id)));
   for (const a of due) {
     const kind = approvalReminderDue(a, nowIso, zones.get(String(a.site_id)) || '');
-    if (!kind || !a.project_id) continue;
+    if (!kind || !a.project_id || trash.projects.has(String(a.project_id)) || trash.sites.has(String(a.site_id))) continue;
     // claim today's reminder FIRST — the previous stamp in the WHERE is the race guard
     // (item 697: with a hold, not the stamp; one an earlier run never finished is tried again as it was)
     const path = `presence_approvals?id=eq.${a.id}&site_id=eq.${a.site_id}`;
@@ -2278,9 +2328,9 @@ async function docsReminded(ids: string[]): Promise<Set<string>> {
   return out;
 }
 
-export async function runSalesDocReminders(limit = 20): Promise<{ reminded: number; expiry: number }> {
+export async function runSalesDocReminders(limit = 20): Promise<{ reminded: number; expiry: number; failures?: number }> {
   // Sales item 87 rides this registered step: the week-before-it-runs-out note
-  const expiry = (await runQuoteExpiryReminders(limit).catch(() => ({ reminded: 0 }))).reminded;
+  const { reminded: expiry, failures } = await runQuoteExpiryReminders(limit).catch((): { reminded: number; failures?: number } => ({ reminded: 0 }));
   const { linkSecret, signSalesToken } = await import('../routes/sales.ts');
   const secret = linkSecret();
   if (!secret) return { reminded: 0, expiry };
@@ -2288,6 +2338,8 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
   const to = new Date(Date.now() - 3 * 86400_000).toISOString();
   const base = appBase();
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded, expiry, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
   // sales item 390: the studio's own switch (Settings, Automations). Its documents are left out before anything is read
   // for them, so the read is a wide one: a studio with it off never holds the places of the ones that have it on
   const { docRemindersOn } = await import('../lib/doc_reminders.ts');
@@ -2295,13 +2347,14 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
   for (const kind of ['contract', 'proposal', 'estimate'] as const) {
     const table = kind === 'contract' ? 'presence_contracts' : kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
     // before APPLY-0145 the estimates read fails and that kind simply has nothing to remind
-    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc,id.asc&limit=${Math.max(limit, 500)}`);
+    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&sent_at=gte.${encodeURIComponent(from)}&sent_at=lte.${encodeURIComponent(to)}${leaveOut('deal_id', trash.deals, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,deal_id,title${kind === 'estimate' ? ',expires_at' : ''}&order=sent_at.asc,id.asc&limit=${Math.max(limit, 500)}`);
     const docs = (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; expires_at?: string | null }>;
     const alreadyReminded = new Set<string>();   // builder item 503: one read for the batch (100 at a time)
     for (let i = 0; i < docs.length; i += 100) for (const id of await docsReminded(docs.slice(i, i + 100).map((d) => String(d.id || '')))) alreadyReminded.add(id);
     let tried = 0;
     for (const doc of docs) {
       if (alreadyReminded.has(String(doc.id).toLowerCase())) continue;   // reminded already: nothing left to read for it
+      if (trash.deals.has(String(doc.deal_id)) || trash.sites.has(String(doc.site_id))) continue;   // builder item 750
       if (kind === 'estimate' && doc.expires_at && String(doc.expires_at) < new Date().toISOString()) continue;   // it can't be approved any more
       if ((await docRemindersOn(doc.site_id, wanted)) !== true) continue;   // sales item 390: turned off, or couldn't be read (the next run asks again)
       // sales item 218: not one the studio reminded by hand, nor one a newer or a signed one replaced
@@ -2360,7 +2413,7 @@ export async function runSalesDocReminders(limit = 20): Promise<{ reminded: numb
       else if (sendResult.why === 'suppressed') await docReminderMissed(clientId, doc, what, true);
     }
   }
-  return { reminded, expiry };
+  return { reminded, expiry, ...(failures ? { failures } : {}) };
 }
 
 /** Sales item 350 (review L03 #3b): a document's "Still there for you" email that didn't leave. Its once-only
@@ -2390,7 +2443,7 @@ async function docReminderMissed(clientId: string, doc: { id: string; site_id: s
 // document, ever (`expiry:<doc>` in the ledger), never on the day its "still there for
 // you" reminder went, and never for a proposal that was replaced. Not critical (an
 // unsubscribe stops it); the answer lands in the Inbox like the document's own email.
-export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: number }> {
+export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: number; failures?: number }> {
   const { linkSecret, signSalesToken } = await import('../routes/sales.ts');
   const secret = linkSecret();
   if (!secret) return { reminded: 0 };
@@ -2400,12 +2453,15 @@ export async function runQuoteExpiryReminders(limit = 20): Promise<{ reminded: n
   const base = appBase();
   const cache = new Map<string, AutomationSettings>();
   let reminded = 0;
+  const trash = await theTrash();
+  if (!trash) return { reminded, failures: 1 };   // builder item 750; said: it runs inside a once-a-day job
   for (const kind of ['proposal', 'estimate'] as const) {
     const table = kind === 'estimate' ? 'presence_estimates' : 'presence_proposals';
-    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(until)}&select=id,site_id,deal_id,title,status,expires_at${kind === 'proposal' ? ',line_items' : ''}&order=expires_at.asc&limit=${limit}`);
+    const q = await svc(`${table}?status=eq.sent&deleted_at=is.null&expires_at=gt.${encodeURIComponent(nowIso)}&expires_at=lte.${encodeURIComponent(until)}${leaveOut('deal_id', trash.deals, 50)}${leaveOut('site_id', trash.sites, 50)}&select=id,site_id,deal_id,title,status,expires_at${kind === 'proposal' ? ',line_items' : ''}&order=expires_at.asc&limit=${limit}`);
     if (!q.ok) continue;   // before 0107 / 0145 there is nothing to remind
     for (const doc of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; deal_id: string; title?: string; status: string; expires_at: string; line_items?: unknown }>) {
       if (reminded >= limit) break;
+      if (trash.deals.has(String(doc.deal_id)) || trash.sites.has(String(doc.site_id))) continue;   // builder item 750
       if (!(await automationSettingsFor(doc.site_id, cache)).quote_expiry_reminders) continue;
       const superseded = kind === 'proposal' && !!splitLineItems(doc.line_items).meta.superseded_by;
       if (!quoteExpiryDue({ status: doc.status, expires_at: doc.expires_at, superseded }, now)) continue;
@@ -2477,6 +2533,8 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
     if (page === 4) console.error('[booking-reminders] 1,000 bookings in the window: the rest wait for the next run');   // PR 712 review S4
   }
   if (!appts.length) return { reminded: 0 };
+  const trash = await theTrash();
+  if (!trash) return { reminded: 0 };   // builder item 750
   // Pre-fetch which bands are already sent (the notice ledger), like invoiceReminders. Sales item 351 (review
   // L03 #13): 50 bookings a read, and a read that fails stops the run (it threw on `.map` of the error)
   const done = new Set<string>();
@@ -2493,6 +2551,7 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
   let reminded = 0;
   for (const a of appts) {
     if (reminded >= limit) break;
+    if (trash.sites.has(String(a.site_id))) continue;   // builder item 750: a business in the Trash writes to nobody
     const sent = new Set<string>();
     if (done.has(`remind:${a.id}:day_before`)) sent.add('day_before');
     if (done.has(`remind:${a.id}:same_day`)) sent.add('same_day');
@@ -2572,11 +2631,12 @@ export async function runBookingFollowups(limit = 50): Promise<{ nudged: number;
   const nowIso = new Date(now).toISOString();
   const from = new Date(now - 14 * 86400_000).toISOString();  // not ancient (a fresh backlog only)
   const q = await svc(`presence_appointments?status=eq.confirmed&slot_end=lt.${encodeURIComponent(nowIso)}&slot_end=gte.${encodeURIComponent(from)}&select=id,site_id,type_name,slot_start_local,slot_end,customer_name&order=slot_end.desc&limit=${limit}`);
-  if (!q.ok) return { nudged: 0, waiting };                   // pre-0099 → clean no-op
+  const trash = await theTrash();
+  if (!q.ok || !trash) return { nudged: 0, waiting };         // pre-0099 → clean no-op; builder item 750
   const clientCache = new Map<string, string>();
   let nudged = 0;
   for (const a of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; site_id: string; type_name?: string; slot_start_local?: string; slot_end: string; customer_name?: string }>) {
-    if (!noShowNudgeDue({ status: 'confirmed', slotEndMs: Date.parse(a.slot_end) }, now)) continue;  // pure guard
+    if (!noShowNudgeDue({ status: 'confirmed', slotEndMs: Date.parse(a.slot_end) }, now) || trash.sites.has(String(a.site_id))) continue;  // pure guard; builder item 750
     let clientId = clientCache.get(a.site_id);
     if (clientId === undefined) {
       const site = (await svc(`presence_sites?id=eq.${a.site_id}&select=client_id&limit=1`)).json?.[0];
@@ -2656,14 +2716,16 @@ export function emailAuthNudgeCopy(gaps: string[], businessName: string): { head
 }
 
 // ── the impure runner (called from /system/run) ──
-export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }> {
+export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number; failures?: number }> {
   const nowIso = new Date().toISOString();
   // "still current" window — a gap re-confirmed by an observation run within this
   // span is treated as present now (tolerates a slower run cadence than the sweep).
   const recentFrom = new Date(Date.now() - 10 * 86400_000).toISOString();
+  const trash = await theTrash();
+  if (!trash) return { nudged: 0, failures: 1 };   // builder item 750; said, so this once-a-day job is tried again in 15 minutes
 
   // Candidate sites #1: latest observation runs still flag SPF/DMARC missing.
-  const evQ = await svc(`presence_evidence?type=in.(infrastructure.spf_missing,infrastructure.dmarc_missing)&observed_at=gte.${encodeURIComponent(recentFrom)}&select=site_id,type&order=observed_at.desc&limit=${limit * 30}`);
+  const evQ = await svc(`presence_evidence?type=in.(infrastructure.spf_missing,infrastructure.dmarc_missing)&observed_at=gte.${encodeURIComponent(recentFrom)}${leaveOut('site_id', trash.sites)}&select=site_id,type&order=observed_at.desc&limit=${limit * 30}`);
   const cand = new Map<string, { spf: boolean; dmarc: boolean }>();
   for (const r of (Array.isArray(evQ.json) ? evQ.json : []) as Array<{ site_id: string; type: string }>) {
     const c = cand.get(r.site_id) || { spf: false, dmarc: false };
@@ -2674,13 +2736,13 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
   // Candidate sites #2 (DKIM-only): a guided email_setup plan means the owner
   // INTENDED full authentication — so a DKIM record still absent is a real gap even
   // when SPF/DMARC are fine. The selector host is named inside the plan's steps.
-  const planQ = await svc(`presence_infra_plans?kind=eq.email_setup&status=in.(approved,applied)&select=site_id&order=created_at.desc&limit=${limit * 5}`);
+  const planQ = await svc(`presence_infra_plans?kind=eq.email_setup&status=in.(approved,applied)${leaveOut('site_id', trash.sites)}&select=site_id&order=created_at.desc&limit=${limit * 5}`);
   for (const p of (Array.isArray(planQ.json) ? planQ.json : []) as Array<{ site_id: string }>) {
     if (!cand.has(p.site_id)) cand.set(p.site_id, { spf: false, dmarc: false });
   }
 
   let nudged = 0;
-  for (const [siteId, cur] of [...cand].slice(0, limit)) {
+  for (const [siteId, cur] of [...cand].filter(([s]) => !trash.sites.has(s)).slice(0, limit)) {
     const siteQ = await svc(`presence_sites?id=eq.${encodeURIComponent(siteId)}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
     if (!clientId) continue;
@@ -2749,9 +2811,16 @@ export async function runEmailAuthNudges(limit = 20): Promise<{ nudged: number }
 // and raiseNotice returns false (no throw).
 export async function runApexDriftWatch(limit = 10): Promise<{ checked: number; drifted: number; recovered: number }> {
   const nowIso = new Date().toISOString();
-  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)&select=id,client_id,custom_domain,netlify_site_id&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
+  // builder item 750: this round takes the longest since the daily domain check first, and one in the Trash isn't checked: left in, it would hold a place for good
+  const trash = await theTrash();
+  if (!trash) return { checked: 0, drifted: 0, recovered: 0 };
+  const q = await svc(`presence_sites?custom_domain=not.is.null&netlify_site_id=not.is.null&status=in.(live,ready,paused)${leaveOut('id', trash.sites)}&select=id,client_id,custom_domain,netlify_site_id,edition&order=domain_checked_at.asc.nullsfirst&limit=${limit}`);
   let checked = 0, drifted = 0, recovered = 0;
-  for (const site of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; client_id: string; custom_domain: string; netlify_site_id: string }>) {
+  for (const site of (Array.isArray(q.json) ? q.json : []) as Array<{ id: string; client_id: string; custom_domain: string; netlify_site_id: string; edition: string }>) {
+    // builder item 887: a website on its own host points there, as it should, even with an old hosting id left on
+    // its row. Its client was emailed "Action needed" about it once a month; a notice raised then comes down now
+    if (trash.sites.has(String(site.id))) continue;
+    if (site.edition === 'monitor') { await clearNotice(site.client_id, 'apex_drift'); continue; }
     const nf = await getSite(site.netlify_site_id).catch(() => ({ ok: false as const, site: undefined }));
     const target = nf.ok && nf.site ? nf.site.default_domain : null;
     const res = await verifyApex(site.custom_domain, { target, ip: NETLIFY_APEX_IP }, nowIso).catch(() => null);
@@ -2819,7 +2888,8 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
   if (!on.ok) return { asked: 0 };   // pre-0137: no switch to read
   const sites = new Map<string, number>(((on.json as Array<{ site_id: string; review_request_after_days?: number }>) || [])
     .map((r) => [r.site_id, automationSettings({ review_request_after_days: r.review_request_after_days }).review_request_after_days]));
-  if (!sites.size) return { asked: 0 };
+  const trash = await theTrash();
+  if (!sites.size || !trash) return { asked: 0 };   // builder item 750
   const nowMs = Date.now();
   const since = new Date(nowMs - (90 + REVIEW_ASK_GRACE_DAYS) * 86400_000).toISOString();
   const ev = await svc(`presence_project_events?site_id=in.(${[...sites.keys()].join(',')})&kind=eq.status_change&created_at=gte.${encodeURIComponent(since)}&select=project_id,site_id,detail,created_at&order=created_at.desc&limit=2000`);
@@ -2863,6 +2933,7 @@ export async function runReviewRequests(limit = 20): Promise<{ asked: number }> 
     if (asked >= limit) break;
     const p = projects.get(projectId);
     if (!p || p.site_id !== c.siteId || p.status !== 'complete' || !p.client_id) continue;   // reopened, removed, or nobody to ask
+    if (trash.sites.has(String(c.siteId)) || trash.clients.has(String(p.client_id)) || trash.projects.has(projectId)) continue;   // builder item 750
     const cl = clientsById.get(String(p.client_id));
     const email = String(cl?.email || '').trim();
     if (!email) continue;
