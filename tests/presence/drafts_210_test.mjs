@@ -813,10 +813,12 @@ const json = async (fn) => { const r = await quiet(fn); return { status: r.statu
 const writesIn = async () => {
   const r = await quiet(() => COM.handleFormSubmit(new Request('https://x.test/public/form', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({ form_kind: 'contact', name: 'Lena Ortiz', email: 'lena@ortiz.example', phone: '', message: 'Could we add online booking to the site too?', _hp: '', _tk: '' }) }), STUDIO, {}));
-  for (let i = 0; i < 400 && !mail.out.some((m) => m.to === 'lena@ortiz.example'); i++) await new Promise((x) => setTimeout(x, 5));   // the thank-you goes on after the answer does
+  // the thank-you and the studio's own notice go on after the answer does. Both are waited for: the second landed in a later check's mail when the signing was slow
+  const wentTo = () => mail.out.some((m) => m.to === 'lena@ortiz.example') && mail.out.some((m) => /^New contact from /.test(m.subject));
+  for (let i = 0; i < 400 && !wentTo(); i++) await new Promise((x) => setTimeout(x, 5));
   const live = db.tables.presence_contacts.filter((c) => c.email === 'lena@ortiz.example' && !c.deleted_at);
-  Object.assign(db.tables.presence_form_submissions[0], { status: 'read' }); const thanked = mail.out.splice(0).some((m) => m.to === 'lena@ortiz.example');
-  return r.status === 200 && thanked && live.length === 1;
+  Object.assign(db.tables.presence_form_submissions[0], { status: 'read' }); const both = wentTo(); mail.out.length = 0;
+  return r.status === 200 && both && live.length === 1;
 };
 const known = (at, stage) => { start({ presence_form_submissions: [] }, at); settings({ auto_ack_enquiries: true }); db.tables.presence_contacts.push(contact(CL, 'Lena Ortiz', 'lena@ortiz.example')); db.tables.presence_deals.push(deal(LENA_DEAL, CL, { stage })); };
 {
@@ -1033,7 +1035,8 @@ for (const k of ['designer', 'writer', 'developer', 'helper', 'reader', 'strange
   ok(`D10 a ${k} is refused, with no names in the answer`, r.status === 403 && s.status === 403 && mail.out.length === 0 && !/Ana|juniper|650/.test(JSON.stringify([r, s])), JSON.stringify([r.status, s.status]));
 }
 start();
-ok('D11 an account manager, who already sees the book, sees the drafts and can send one', (await list(who('manager'))).data?.drafts.length === 3 && (await press('invoice', who('manager'))).status === 200 && (await press('proposal', who('manager'))).status === 200 && (await press('enquiry', who('manager'))).status === 200 && mail.out.length === 3);
+{ const l = await list(who('manager')), went = []; for (const k of ['invoice', 'proposal', 'enquiry']) went.push(await press(k, who('manager')));
+  ok('D11 an account manager, who already sees the book, sees the drafts and can send one', l.data?.drafts.length === 3 && went.every((x) => x.status === 200) && mail.out.length === 3, JSON.stringify([l.status, l.data?.drafts.length, l.data?.failed, went.map((x) => [x.status, x.error, x.message]), mail.out.map((m) => m.subject)])); }
 start();
 {
   const inside = { ...owner, scope: { site_id: SITE_A, name: 'Ana Ruiz' } };
