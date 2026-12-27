@@ -127,7 +127,7 @@ const D = { month: '2026-10', monthLabel: 'October 2026', visitors: 812, pagevie
   const read = (p) => Deno.readTextFileSync(new URL('../../' + p, import.meta.url));
   const job = read('supabase/functions/presence/ops/monthly_report.ts');
   const run = job.slice(job.indexOf('export async function runMonthlyReports'), job.indexOf('// ── the site-scoped routes'));
-  ok('job: the quiet check comes after the claim and before the send', run.indexOf('const claimed = await SAVE(') < run.indexOf('quietMonth(setting.quiet_min, data.visitors)') && run.indexOf('quietMonth(') < run.indexOf('await sendReport(site, win, setting, reach.email'));
+  ok('job: the quiet check comes after the claim and before the send', run.indexOf('const claimed = await SAVE(') < run.indexOf('quietMonth(setting.quiet_min, data.visitors)') && run.indexOf('quietMonth(') < run.indexOf('await give(reach.email'));
   ok('job: the extra people and the copy only after the client’s report went', run.indexOf('if (ok) {') < run.indexOf('for (const to of setting.cc)') && run.indexOf('for (const to of setting.cc)') < run.indexOf('if (setting.copy_to)'));
   ok('job: the suggestion that went out is logged with the month', /propose: afterProposal\(s\.propose, win\.month, proposal\)/.test(run));
   const routes = read('supabase/functions/presence/agency/routes.ts');

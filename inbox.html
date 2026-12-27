@@ -213,7 +213,7 @@
   dialog{margin:auto;border:none;border-radius:var(--dds-r-lg,10px);padding:0;max-width:460px;width:calc(100% - 32px);background:var(--card);color:var(--ink);box-shadow:var(--dds-shadow-pop,0 20px 60px rgba(0,0,0,.25))}
   dialog::backdrop{background:rgba(21,20,26,.4)}
   /* builder item 808: Make customer is the one box (customer-add.js); this page gives it its fields and buttons */
-  #custDlg{width:min(520px,calc(100% - 32px))}
+  dialog#custDlg{width:min(520px,calc(100% - 32px));margin:auto}   /* in the middle, like this page's others, so its Save always fits (sales item 407) */
   #custDlg .dbody{padding:var(--dds-s5,20px)}
   #custDlg h3{margin:0 0 var(--dds-s1,4px);font-size:16px;font-weight:600}
   #custDlg label[for]{display:block;font-size:12.5px;color:var(--soft);margin:var(--dds-s3,12px) 0 var(--dds-s1,4px)}

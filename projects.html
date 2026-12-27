@@ -1126,12 +1126,13 @@ $('newForm').onsubmit=async(e)=>{
   const row=$('np-invite-row'),invite=!!(cust&&row&&!row.hidden&&row.dataset.cid===cust&&$('np-invite').checked);   // builder item 810
   try{ const r=await api('/projects','POST',body); $('newDlg').close();
     const made=r.templated?(tmpl==='website'?'Project created with a starter checklist':'Project created from your template'):'Project created';
+    const back=r.restored?` ${r.restored} was in Recently deleted, and is back on Customers.${r.people_note?' '+r.people_note:''}`:'';   // builder item 868: they came back with it, by name
     // builder item 810: the invitation goes only once the project is made, so they find it when they sign in
     if(invite){
       try{ const iv=await api('/sales/customers/'+encodeURIComponent(cust)+'/invite','POST',{}); const d=(iv&&iv.data)||{};
-        toast(d.invited?made+', and the invitation went to '+(d.email||row.dataset.email||'them')+'.':made+'. Their portal is ready, but the invitation email didn’t go out. Send it again from their record.',!d.invited); }
-      catch(e){ toast(made+'. The invitation didn’t go out: '+nice(e)+' Invite them from their record.',true); }
-    } else toast(made);
+        toast((d.invited?made+', and the invitation went to '+(d.email||row.dataset.email||'them')+'.':made+'. Their portal is ready, but the invitation email didn’t go out. Send it again from their record.')+back,!d.invited); }
+      catch(e){ toast(made+'. The invitation didn’t go out: '+nice(e)+' Invite them from their record.'+back,true); }
+    } else toast(back?made+'.'+back:made);
     await load(); openProject(r.data.id); }
   catch(err){ toast(nice(err),true); } finally{ if(btn)btn.disabled=false; }
 };

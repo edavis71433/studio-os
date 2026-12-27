@@ -37,7 +37,9 @@ import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
-import { studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
+import { remindWords } from '../lib/next_step.ts';
 import { todayIn } from '../lib/special_dates.ts';
 import { clearNotice, clearNoticePrefix } from '../lib/notice.ts';
 import { dayLabel } from '../lib/documents.ts';
@@ -157,7 +159,8 @@ export async function clearSaidPaid(site: { id: string; client_id?: string | nul
   if (site.client_id) await clearNoticePrefix(String(site.client_id), 'client_said_paid', SAID_PREFIX(id)).catch(() => {});
 }
 /** POST /sales/invoices/:id/not-paid: the money never came; the reminders carry on. Each answer is
- *  counted (said_paid_refused, APPLY-0297): after two, a claim no longer pauses anything. */
+ *  counted (said_paid_refused, APPLY-0297): after two, a claim no longer pauses anything. `words` is what the page
+ *  says: it promised reminders also with the switch off, or for a customer in the Trash, where none goes. */
 export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const got = await loadInvoice(site.id, id);
@@ -170,8 +173,11 @@ export async function handleInvoiceNotPaid(_req: Request, site: SiteRow, _princi
     const up = await svc(`presence_invoices?id=eq.${id}&site_id=eq.${site.id}&client_says_paid=not.is.null&said_paid_refused=eq.${was}&select=id,said_paid_refused`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ said_paid_refused: Math.min(1000, was + 1), client_says_paid: null }) }).catch(() => null);
     if (up && up.ok && rows(up)[0]) refused = Number(rows(up)[0].said_paid_refused) || was + 1;
   }
-  await clearSaidPaid(site, id);
-  return json({ data: { ok: true, cleared: true, refused, pauses_next: refused === null ? null : refused < SAID_PAID_REFUSALS } }, 200, cors);
+  const its = UUID_RE.test(String(got.row.deal_id || '')) ? svc(`presence_deals?id=eq.${got.row.deal_id}&site_id=eq.${site.id}&select=converted_client_id,contact_id&limit=1`).then((r) => (r.ok ? dealInTrash(rows(r)[0]) : null)).catch(() => null) : Promise.resolve(false);
+  const [on, away, held] = await Promise.all([remindersOn(site.id), its, heldReminders(site.id, [{ ...got.row, client_says_paid: null }]).then((x) => x[id]), clearSaidPaid(site, id)]);
+  const pauses_next = refused === null ? null : refused < SAID_PAID_REFUSALS;
+  const words = ['Noted: not received.', remindWords(on, away, held), on && away === false && held === '' && pauses_next === false ? 'If they say they paid again, the reminders keep going until you find it.' : ''].filter(Boolean).join(' ');
+  return json({ data: { ok: true, cleared: true, refused, pauses_next, words } }, 200, cors);
 }
 
 // ═══ 162. Change an unpaid invoice ═══
@@ -261,7 +267,7 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   if (!site.client_id) return json({ error: 'bad_state', message: 'This workspace can’t send reminders.' }, 409, cors);
   const who = await dealContact(site.id, inv.deal_id);
   if (!who.email) return json({ error: 'no_email', message: 'There’s no email on this deal’s contact, so nothing can be sent. Add their email on the contact first.' }, 409, cors);
-  const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
+  const today = await studioDay(site.id);   // sales item 396: the studio's own day, whatever the page sends (it sent London's)
   // the ledger row is the once-a-day gate: the same key as the automatic reminders, so paying
   // or voiding the invoice takes it down with them
   const created = await raiseNotice({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: `invremind:${id}:now:${today}`, headline: `Reminder sent — ${inv.title || 'invoice'}`, body: 'You sent a reminder by hand.', status: 'dismissed' });

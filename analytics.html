@@ -656,7 +656,7 @@ function salesBand(d){
       money(iv.outstanding_cents),'outstanding',
       [{c:'var(--good)',text:`Paid · ${money(iv.paid_cents)}`},{c:'var(--c2)',text:`Sent · ${money(iv.sent_cents)}`},{c:'var(--bad)',text:`Overdue · ${money(iv.overdue_cents)}`}]
     )+`<p class="chartnote">Outstanding · ${money(iv.outstanding_cents)}</p>`:emptyState('No invoices yet','Invoices you send from a deal will total up here.');
-    h+=card('','Invoices',based(periodLabel(),s.truncated_invoices),body,['/pipeline.html','View invoices']);
+    h+=card('','Invoices',based(periodLabel(),s.truncated_invoices),body,[inClient()?'/crm.html?tab=billing':'/invoices.html','View invoices']);   // sales item 366: it opened Pipeline; a client's own are on their record
   }
   h+=`</div>`;
   return h;
@@ -908,7 +908,7 @@ document.addEventListener('dds:attention',e=>quietStudio(e.detail));
 const reportsShell=()=>inClient()?'':`<section class="reports" id="reports" aria-labelledby="reportsH"><h2 class="band" id="reportsH">Reports</h2><div id="reportsBody"><p class="muted">Reading your reports…</p></div></section>`;
 async function loadReports(force){
   if(!$('reportsBody'))return;
-  if(!REP||force||REP_STALE){let r;try{r=await api('/sales/reports');}catch(_){r={ok:false};}
+  if(!REP||force||REP_STALE){let r;try{r=await api('/sales/reports?today='+ddsDate.ymd());}catch(_){r={ok:false};}
     const host=$('reportsBody');if(!host)return;
     if(!r.ok&&REP){paintReports();paintGlance(REP);return;}   // C13: the last good numbers stay (their "as of" says when)
     if(!r.ok){host.innerHTML='<p class="muted">Your reports couldn’t load just now — Refresh tries again. The numbers above are unaffected.</p>';paintGlance(null);return;}

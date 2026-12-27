@@ -27,18 +27,22 @@
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
-import { svc, mustRows } from '../lib/db.ts';
-import { sameName } from '../crm/dedupe.ts';
-import { validEmail, attachOwnerLogin } from '../commerce/account.ts';
+import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
+import { isPossibleDuplicate, sameName } from '../crm/dedupe.ts';
+import { validEmail, attachOwnerLogin, findClientByEmail } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
 import { linkCustomerSite } from '../lib/service_bridge.ts';
+import { bringBack, deletedInPart, openDeletion, peopleNote, putBack, worksElsewhere } from '../lib/deleted_customer.ts';   // builder item 868
+import { tableMissing } from '../lib/table_missing.ts';
 import { can, isActiveClient, studioMember } from '../agency/auth.ts';
 import type { AgencyMember } from '../agency/auth.ts';
 import { roomOf, roomFullMessage, studioList, addsToRoom } from '../lib/site_room.ts';
 import { claimPortfolioSite } from '../lib/connect_requests.ts';
 import { portalPeople } from '../lib/portal_people.ts';
 import { siteOrigin } from '../lib/site.ts';
+import { OLD_ADDRESS_FACTS, elsewhereHost, readRecordedAddress } from '../lib/portal_address.ts';   // builder item 887
+import type { RecordedAddress } from '../lib/portal_address.ts';
 import { emailMatch, normEmail, isUniqueViolation } from '../lib/contact_email.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -63,14 +67,40 @@ async function studioLinks(studioSiteId: string, clientId: string): Promise<Link
   // yours", and Save then made a second customer for someone who already was one
   return mustRows<Link>(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=eq.${clientId}&status=eq.active&select=id,project_id,customer_site_id,status&order=created_at.desc&limit=50`), 'their links');
 }
+/** Sales item 407: people in this studio's contacts, each with whether they are its customer yet: true, false, or null
+ *  when that couldn't be read (never taken for "no"). The same rule Save goes by: a live link to the record their
+ *  contact belongs to. The check behind "is this someone you already have?" never said, so Add a customer stopped
+ *  for a contact as it does for another customer, and answering an enquiry makes its sender a contact. */
+export async function withCustomer<P extends { id?: string }>(studioSiteId: string, people: P[]): Promise<Array<P & { customer: boolean | null }>> {
+  const ids = people.map((p) => String(p.id || '')).filter((id) => UUID_RE.test(id));
+  try {
+    const kept = ids.length ? mustRows<{ id: string; client_id: string | null }>(await svc(`presence_contacts?site_id=eq.${studioSiteId}&id=in.(${ids.join(',')})&select=id,client_id`), 'your contacts') : [];
+    const recordOf = new Map(kept.filter((c) => UUID_RE.test(String(c.client_id || ''))).map((c) => [String(c.id), String(c.client_id)]));
+    const records = [...new Set(recordOf.values())];
+    const links = records.length ? mustRows<{ customer_client_id: string }>(await svc(`presence_service_links?agency_site_id=eq.${studioSiteId}&customer_client_id=in.(${records.join(',')})&status=eq.active&select=customer_client_id`), 'your customers') : [];
+    const live = new Set(links.map((l) => String(l.customer_client_id)));
+    return people.map((p) => ({ ...p, customer: live.has(recordOf.get(String(p.id || '')) || '') }));
+  } catch (e) {
+    if (!isReadFailed(e)) throw e;
+    return people.map((p) => ({ ...p, customer: null }));
+  }
+}
 /** Their workspace (one per client record), when they have one. */
 async function siteOfClient(clientId: string): Promise<{ id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null; offline_at?: string | null; uptime_fail_streak?: number | null } | null> {
   return one(await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`));   // offline_at, uptime_fail_streak: item 458's one live rule
 }
-/** A workspace we don't host keeps the address of their own website here (0031). */
-async function elsewhereAddress(siteId: string): Promise<string> {
-  const c = one(await svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain,url&limit=1`).catch(() => null));
-  return c ? String(c.domain || c.url || '') : '';
+type Watched = { id: string; edition: string; custom_domain?: string | null };
+/** Pure: where their website lives on its own host, from the two places an address is kept (lib/portal_address.ts):
+ *  the watched-site record first (0031), then, for a site we don't host, its own domain, which is where its card on
+ *  Sites puts it. Builder item 887: the record was read alone, so a site whose address was typed on its card said
+ *  "No website yet" here, with Create website beside it. A hosted site's own domain is its address here. */
+const addressElsewhere = (ws: Watched, kept: RecordedAddress | null): string => (ws.edition === 'monitor' ? elsewhereHost(ws, kept) : String(kept?.domain || kept?.url || ''));   // builder item 945: the one rule
+/** The same, read. A read that failed, with nothing else to go by, stops the step (502, try again): never "none". */
+async function elsewhereAddress(ws: Watched): Promise<string> {
+  const kept = await readRecordedAddress(ws.id);
+  const at = addressElsewhere(ws, kept === 'failed' ? null : kept);
+  if (kept === 'failed' && !at && ws.edition === 'monitor') throw new ReadFailed('their website’s address');
+  return at;
 }
 
 /** Builder item 615: mark a workspace on the studio's list as made only for the customer's portal
@@ -160,7 +190,7 @@ export async function websiteFactsFor(clientId: string, principal: Principal): P
   const q = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,offline_at,uptime_fail_streak&limit=1`);
   if (!q.ok || !Array.isArray(q.json)) throw new Error('read failed');
   const ws = (q.json[0] || null) as { id: string; edition: string; status: string; last_published_at: string | null; custom_domain: string | null; netlify_site_id: string | null } | null;
-  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws.id) : '';
+  const elsewhere = ws && ws.edition === 'monitor' ? await elsewhereAddress(ws) : '';
   const am = ws ? await studioMember(principal).catch(() => null) : null;   // builder 784a (PR 711): the studio the person chose, never the token alone
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
   return { state: websiteState(ws, elsewhere), live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' };
@@ -187,7 +217,7 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const openDeals = await svc(`presence_deals?site_id=eq.${site.id}&or=(converted_client_id.eq.${clientId}${theirs.length ? `,contact_id.in.(${theirs.join(',')})` : ''})&stage=not.in.(won,lost)&deleted_at=is.null&select=id,title&order=created_at.asc&limit=20`)
     .then((r) => (r.ok ? rows(r).map((d: any) => ({ id: String(d.id), title: String(d.title || 'Deal') })) : null)).catch(() => null);
   // builder item 522: a site moving here keeps its old address on file; the profile says where it moves from
-  const elsewhere = ws ? await elsewhereAddress(ws.id) : '';
+  const elsewhere = ws ? await elsewhereAddress(ws) : '';
   const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
   const pp = ws ? (await portalPeople([{ site_id: ws.id, name: String(client.name || '') }]).catch(() => []))[0] : null;
   const portalState = pp ? pp.state : 'none';
@@ -262,20 +292,18 @@ export async function websiteForCustomer(clientId: string, businessName: string,
   // undo deleted it (its log, versions and files with it, now that 0546 lets a site's delete
   // through) and their plan.
   const notRead: CustomerSite = { ok: false, status: 502, error: 'read_failed', message: 'We couldn’t check their workspace just now, so nothing was made. Please try again.' };
-  const hadQ = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id&limit=1`).catch(() => null);
+  const watched = Object.keys(OLD_ADDRESS_FACTS);   // builder item 887: what a move takes off the row, so the undo can put it back
+  const hadQ = await svc(`presence_sites?client_id=eq.${clientId}&select=id,edition,status,last_published_at,custom_domain,netlify_site_id,${watched.join(',')}&limit=1`).catch(() => null);
   if (!hadQ || !hadQ.ok || !Array.isArray(hadQ.json)) return notRead;
-  const had = (hadQ.json[0] || null) as { id: string; edition: string } | null;
+  const had = (hadQ.json[0] || null) as (Watched & Record<string, unknown>) | null;
   if (had && had.edition !== 'monitor') return { ok: false, status: 409, error: 'has_website', message: 'They already have a website. Open it from their profile.' };
   // builder item 522: a website on its own host is moved here only when asked to (Move this
   // website here). Its workspace becomes the hosted site, the same row, so the address on file,
   // its search numbers and everything else keyed to it stay; the old site stays up untouched.
   // Round eight: a read of that address that failed is not "none" either.
-  let elsewhere = '';
-  if (had) {
-    const c = await svc(`presence_monitor_connections?site_id=eq.${had.id}&select=domain,url&limit=1`).catch(() => null);
-    if (!c || !c.ok || !Array.isArray(c.json)) return notRead;
-    elsewhere = c.json[0] ? String(c.json[0].domain || c.json[0].url || '') : '';
-  }
+  const kept = had ? await readRecordedAddress(had.id) : null;
+  if (kept === 'failed') return notRead;
+  const elsewhere = had ? addressElsewhere(had, kept) : '';
   if (had && !opts.move && elsewhere) return { ok: false, status: 409, error: 'hosted_elsewhere', message: 'Their website lives on its own host. To build its new one here, use Move this website here on their profile.' };
   if (opts.move && !(had && elsewhere)) return { ok: false, status: 409, error: 'not_elsewhere', message: 'There’s no website on their own host on file to move. Use Create website instead.' };
   const list = await studioList(member.agency_id);
@@ -296,8 +324,11 @@ export async function websiteForCustomer(clientId: string, businessName: string,
     let cleared = true;
     if (!had) cleared = await undoDelete(`presence_sites?client_id=eq.${clientId}`, 'a new website made for a customer') && cleared;
     else if (had.edition && had.edition !== 'presence') {
-      const kind = await svc(`presence_sites?id=eq.${had.id}`, { method: 'PATCH', body: JSON.stringify({ edition: had.edition }) }).catch(() => null);
+      // builder item 887: with its address on its own host, which the move took off (commerce/provision.ts oldAddressOff)
+      const was = Object.fromEntries(Object.entries(OLD_ADDRESS_FACTS).map(([k, none]) => [k, had[k] ?? none]));
+      const kind = await svc(`presence_sites?id=eq.${had.id}`, { method: 'PATCH', body: JSON.stringify({ edition: had.edition, custom_domain: had.custom_domain ?? null, ...was }) }).catch(() => null);
       if (!kind?.ok) { cleared = false; await noteLeftBehind('a customer’s workspace, made a hosted site and not put back', String(kind?.status ?? 'no answer')); }
+      else if (!kept && had.custom_domain) cleared = await undoDelete(`presence_monitor_connections?site_id=eq.${had.id}`, 'the old address of a website that wasn’t moved') && cleared;
     }
     if (!hadPlan) cleared = await undoDelete(`presence_entitlements?client_id=eq.${clientId}&product=eq.presence`, 'a customer’s new website plan') && cleared;
     else {
@@ -322,8 +353,9 @@ export async function websiteForCustomer(clientId: string, businessName: string,
 /** POST /sales/customers/:id/website {address}: a customer whose website is on another
  *  platform (Eric's external-client case, the old "they host it elsewhere"). Their
  *  workspace without a website of ours, the address recorded where Search Console and the
- *  checks read it (presence_monitor_connections, via recordExistingWebsite). Nothing is
- *  published and nobody is emailed. */
+ *  checks read it (presence_monitor_connections, via recordExistingWebsite), and, builder item 945,
+ *  on its card on Sites, so its domain is watched and they are reminded as the form says. Nothing is
+ *  published, and saving it emails nobody. */
 export async function handleCustomerElsewhere(req: Request, site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId)) return notYours(cors);
   let b: { address?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
@@ -336,7 +368,10 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   if (!client) return notYours(cors);
   let ws = await siteOfClient(clientId);
   if (ws && ws.edition !== 'monitor') return json({ error: 'has_website', message: 'They already have a website here. Open it from their profile.' }, 409, cors);
-  if (ws && await elsewhereAddress(ws.id)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
+  const { typedAddress, keepOnItsCard } = await import('../lib/watched_address.ts');
+  const typed = await typedAddress(raw, ws?.id || null, cors);   // builder item 945: the checks its card on Sites makes, before anything is made
+  if (typed.no) return typed.no;
+  if (ws && await elsewhereAddress(ws)) return json({ error: 'has_address', message: 'Their website’s address is already on file. Change it on their website page.' }, 409, cors);
   const am = await studioMember(principal).catch(() => null);
   // builder item 615: their website, watched here, is a site on Sites, so it counts: a workspace made
   // only for their portal is checked against the plan the same as a new one
@@ -353,8 +388,10 @@ export async function handleCustomerElsewhere(req: Request, site: SiteRow, princ
   const { recordExistingWebsite } = await import('./sales.ts');
   const kept = await recordExistingWebsite(ws.id, 'business_os_only', raw, principal, String(client.name || host));
   if (!kept) return json({ error: 'write_failed', message: 'We couldn’t record the address just now — please try again.' }, 502, cors);
+  // builder item 945: and on its card on Sites, so Domains has it, its renewal date is watched and they are reminded, as this form says
+  if (!(await keepOnItsCard(ws.id, kept, typed.host))) return json({ error: 'write_failed', message: 'We couldn’t record the address just now. Please try again.' }, 502, cors);
   if (am) await markPortalOnly(am.agency_id, ws.id, false);   // builder item 615: a website on another host now, on Sites as Hosted elsewhere
-  return json({ data: { site_id: ws.id, address: kept } }, 200, cors);
+  return json({ data: { site_id: ws.id, address: typed.host } }, 200, cors);
 }
 
 // ═══ Invite to their portal ═════════════════════════════════════════════════════════
@@ -404,8 +441,6 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
 }
 
 // ═══ Delete and Restore ═════════════════════════════════════════════════════════════
-const unavailable = (cors: Record<string, string>) => json({ error: 'unavailable', message: 'Deleting customers needs one database step first.' }, 503, cors);
-const tableMissing = (r: { ok?: boolean; status?: number; text?: string }) => !r.ok && (r.status === 404 || /42P01|PGRST205|presence_deleted_customers/.test(String(r.text || '')));
 
 /** POST /sales/customers/:id/delete {site: 'trash'|'keep'}: a customer added by mistake leaves
  *  Customers and Contacts with their project; their website goes to the Trash with them or
@@ -416,21 +451,16 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   let b: { site?: unknown } = {}; try { b = await req.json(); } catch { /* answered below */ }
   const choice = b.site === 'trash' ? 'trash' : b.site === 'keep' ? 'keep' : '';
   if (clientId === String(site.client_id || '')) return json({ error: 'bad_request', message: 'That’s your own studio, not a customer.' }, 400, cors);
-  const links = await studioLinks(site.id, clientId);
+  let links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
   // sales item 262: a customer whose portal is promised open for their hand-over pack waits until then
-  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, nowIso().slice(0, 10)).catch(() => null);
+  const waits = await (await import('./customer_ending.ts')).deleteWaitsFor(site.id, clientId, await (await import('../lib/studio_clock.ts')).studioDay(site.id));
   if (waits) return json({ error: 'portal_open', message: waits }, 409, cors);
-  // sales item 346: the people and projects it sets aside are read for real; a read that failed
-  // answered "deleted" and left them on Contacts while Recently deleted said they'd gone
-  const [client, ws, people] = await Promise.all([
-    svc(`clients?id=eq.${clientId}&select=id,name&limit=1`).then(one),
+  const [ws, before] = await Promise.all([
     siteOfClient(clientId),
-    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&limit=50`).then((r) => mustRows(r, 'their people')),
+    openDeletion(site.id, clientId).catch(() => null),   // unread: the clash below still says where they are
   ]);
   if (ws && !choice) return json({ error: 'bad_request', message: 'Say what happens to their website: trash or keep.' }, 400, cors);
-  const projectIds = [...new Set(links.map((l) => String(l.project_id)))];
-  const liveProjects = projectIds.length ? mustRows(await svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id`), 'their projects').map((p) => String(p.id)) : [];
   // the website to the Trash: only one this studio looks after, and only by someone who manages clients
   let am: AgencyMember | null = null;
   if (ws && choice === 'trash') {
@@ -438,6 +468,20 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
     if (!am || !(await isActiveClient(am.agency_id, ws.id))) return json({ error: 'not_on_sites', message: 'Their website isn’t on your Sites list, so it can’t go to your Trash. Choose to keep it.' }, 409, cors);
     if (!can(am.role, 'manage_clients')) return json({ error: 'forbidden', message: 'Only someone who looks after your clients’ sites can move one to the Trash. Choose to keep it.' }, 403, cors);
   }
+  // builder item 868: on Customers and in Recently deleted at once (tied to the studio again before that brought them back
+  // whole). What was deleted before comes back first, so this one press deletes all of them and one Restore brings all back
+  if (before && deletedInPart(before, links.map((l) => String(l.id)))) {
+    if ((await bringBack(before, site.id)).state === 'failed') return json({ error: 'write_failed', message: 'We couldn’t delete them just now. Nothing changed. Please try again.' }, 502, cors);
+    links = await studioLinks(site.id, clientId);
+  }
+  // sales item 346: the people and projects it sets aside are read for real; a read that failed
+  // answered "deleted" and left them on Contacts while Recently deleted said they'd gone
+  const [client, people] = await Promise.all([
+    svc(`clients?id=eq.${clientId}&select=id,name&limit=1`).then(one),
+    svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&limit=50`).then((r) => mustRows(r, 'their people')),
+  ]);
+  const projectIds = [...new Set(links.map((l) => String(l.project_id)))];
+  const liveProjects = projectIds.length ? mustRows(await svc(`presence_projects?id=in.(${projectIds.join(',')})&site_id=eq.${site.id}&deleted_at=is.null&select=id`), 'their projects').map((p) => String(p.id)) : [];
   const at = nowIso();
   // the record first: it claims the deletion (one open per customer) and it is what Restore reads
   const name = clean(client?.name, 200) || clean(people[0]?.name, 200) || 'Customer';
@@ -447,13 +491,14 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
     ended_links: links.map((l) => l.id), deleted_projects: liveProjects, deleted_contacts: people.map((p) => String(p.id)),
     deleted_by: clean(principal.email, 200), deleted_at: at,
   }) });
-  if (tableMissing(rec)) return unavailable(cors);
+  // builder item 868: the clash first, by its own code: the error for "already there" names the table's index, and that read as "that table isn't there"
   if (!rec.ok && (rec.status === 409 || isUniqueViolation(rec))) return json({ error: 'already_deleted', message: 'They’re already in Recently deleted.' }, 409, cors);
+  if (tableMissing(rec)) return json({ error: 'unavailable', message: 'Deleting customers needs one database step first.' }, 503, cors);
   const recId = one(rec)?.id ? String(one(rec).id) : '';
   if (!recId) return json({ error: 'write_failed', message: 'We couldn’t delete them just now. Please try again.' }, 502, cors);
   const giveUp = async (status: number, error: string, message: string) => {
-    await putBack({ links: links.map((l) => l.id), projects: liveProjects, contacts: people.map((p) => String(p.id)) }, site.id).catch(() => null);
-    await svc(`presence_deleted_customers?id=eq.${recId}`, { method: 'DELETE' }).catch(() => null);
+    // builder item 868: the record goes only when everything is back, so nobody is on neither list
+    if ((await putBack({ links: links.map((l) => l.id), projects: liveProjects, contacts: people.map((p) => String(p.id)) }, site.id)).ok) await svc(`presence_deleted_customers?id=eq.${recId}`, { method: 'DELETE' }).catch(() => null);
     return json({ error, message }, status, cors);
   };
   let siteOut: Record<string, unknown> | null = ws ? { site_id: ws.id, kept: choice !== 'trash' } : null;
@@ -481,39 +526,18 @@ export async function handleCustomerDelete(req: Request, site: SiteRow, principa
   return json({ data: { deleted: true, client_id: clientId, name, site: siteOut, days: CUSTOMER_KEEP_DAYS, restore_until: new Date(Date.parse(at) + CUSTOMER_KEEP_DAYS * DAY_MS).toISOString() } }, 200, cors);
 }
 
-/** Put back links, projects and contacts (Restore, or a Delete that couldn't finish). A person
- *  someone added again since stays as the new one; the answer counts who couldn't come back. */
-async function putBack(w: { links: string[]; projects: string[]; contacts: string[] }, studioSiteId: string): Promise<{ links: boolean; people_left: number }> {
-  const ids = (a: string[]) => a.filter((x) => UUID_RE.test(String(x)));
-  const L = ids(w.links), P = ids(w.projects), C = ids(w.contacts);
-  const lr = L.length ? await svc(`presence_service_links?id=in.(${L.join(',')})&agency_site_id=eq.${studioSiteId}`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) }) : { ok: true };
-  if (P.length) await svc(`presence_projects?id=in.(${P.join(',')})&site_id=eq.${studioSiteId}`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => null);
-  let left = 0;
-  for (const c of C) {
-    const r = await svc(`presence_contacts?id=eq.${c}&site_id=eq.${studioSiteId}&deleted_at=not.is.null`, { method: 'PATCH', body: JSON.stringify({ deleted_at: null }) }).catch(() => null);
-    if (r && !r.ok) left++;
-  }
-  return { links: !!lr.ok, people_left: left };
-}
-
 /** POST /sales/customers/:id/restore: Recently deleted's Restore and the Undo right after.
  *  Their website comes back too when it went to the Trash with them and is still there (a full
  *  plan keeps it in the Trash and says so). */
 export async function handleCustomerRestore(site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId)) return notYours(cors);
-  const since = new Date(Date.now() - CUSTOMER_KEEP_DAYS * DAY_MS).toISOString();
-  const q = await svc(`presence_deleted_customers?studio_site_id=eq.${site.id}&client_id=eq.${clientId}&restored_at=is.null&closed_at=is.null&deleted_at=gte.${encodeURIComponent(since)}&select=*&limit=1`);
-  if (tableMissing(q)) return unavailable(cors);
-  const rec = one(q);
-  if (!rec) return json({ error: 'not_found', message: 'That customer isn’t in Recently deleted. Refresh to see what’s there.' }, 404, cors);
-  // claim the restore, so two presses can't both run it
-  const claim = await svc(`presence_deleted_customers?id=eq.${rec.id}&restored_at=is.null&closed_at=is.null&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ restored_at: nowIso() }) });
-  if (!claim.ok || !rows(claim).length) return json({ error: 'not_found', message: 'That customer isn’t in Recently deleted. Refresh to see what’s there.' }, 404, cors);
-  const back = await putBack({ links: rec.ended_links || [], projects: rec.deleted_projects || [], contacts: rec.deleted_contacts || [] }, site.id);
-  if (!back.links) {
-    await svc(`presence_deleted_customers?id=eq.${rec.id}`, { method: 'PATCH', body: JSON.stringify({ restored_at: null }) }).catch(() => null);
-    return json({ error: 'write_failed', message: 'We couldn’t bring them back just now. Please try again.' }, 502, cors);
-  }
+  const notThere = () => json({ error: 'not_found', message: 'That customer isn’t in Recently deleted. Refresh to see what’s there.' }, 404, cors);
+  const rec = await openDeletion(site.id, clientId);
+  if (!rec || !(Date.parse(rec.deleted_at) >= Date.now() - CUSTOMER_KEEP_DAYS * DAY_MS)) return notThere();
+  const back = await bringBack(rec, site.id);   // builder item 868: the same steps as tying them to the studio again (lib/deleted_customer.ts)
+  if (back.state === 'gone') return notThere();
+  if (back.state === 'elsewhere') return json({ error: 'owned_elsewhere', message: 'They work with another studio on Studio OS now, so they can’t come back here.' }, 409, cors);
+  if (back.state === 'failed') return json({ error: 'write_failed', message: 'We couldn’t bring them back just now. Please try again.' }, 502, cors);
   let siteOut: Record<string, unknown> | null = null;
   if (rec.site_to_trash && UUID_RE.test(String(rec.site_id || ''))) {
     const am = await studioMember(principal).catch(() => null);
@@ -523,7 +547,7 @@ export async function handleCustomerRestore(site: SiteRow, principal: Principal,
       siteOut = moved.ok ? { site_id: rec.site_id, restored: true } : { site_id: rec.site_id, restored: false, message: moved.error === 'not_found' ? 'Their website isn’t in your Trash any more.' : moved.message };
     } else siteOut = { site_id: rec.site_id, restored: false, message: 'Their website is still in the Trash on Sites; someone who looks after your clients’ sites can restore it there.' };
   }
-  return json({ data: { restored: true, client_id: clientId, name: String(rec.name || 'Customer'), site: siteOut, people_left: back.people_left } }, 200, cors);
+  return json({ data: { restored: true, client_id: clientId, name: String(rec.name || 'Customer'), site: siteOut, people_left: back.people_left, people_note: peopleNote(back.people_left) } }, 200, cors);
 }
 
 /** Recently deleted's Customers: the last 30 days, newest first. Null when it can't be read. */
@@ -534,6 +558,33 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
   // sales item 286: the people deleted with them, so Recently deleted shows one row for the one delete
   return rows(q).map((r) => ({ id: String(r.client_id), name: String(r.name || 'Customer'), email: String(r.email || ''), site_went: !!(r.site_to_trash && r.site_id), site_kept: !!(r.site_id && !r.site_to_trash), deleted_at: r.deleted_at,
     person_ids: (Array.isArray(r.deleted_contacts) ? r.deleted_contacts : []).map((x: unknown) => String(x)).filter((x: string) => UUID_RE.test(x)) }));
+}
+
+/** Builder item 868: does this email, or this phone when there is no email, belong to a customer in Recently
+ *  deleted? Then POST /sales/customers makes and changes nothing, and answers 409 with who they are: a row of
+ *  the Customers list import is left out and counted, and Add a customer asks, where Restore brings them back
+ *  whole. A sign-in of theirs is one customer for good; somebody never invited can be saved as new (`anyway`).
+ *  Null when they aren't there, or when a contact with that email or phone is live, since it's that one's now.
+ *  A phone alone is shared by a couple or an office (sales item 383), so the name decides: the person by it, or else whoever
+ *  may well be them, as the contacts ask of two alike (a letter apart, another alphabet, the business's name). */
+export async function inRecentlyDeleted(studioSiteId: string, o: { email: string; phone: string; name: string; business: string; anyway: boolean }, cors: Record<string, string>): Promise<Response | null> {
+  const list = await deletedCustomers(studioSiteId);
+  if (!list) throw new ReadFailed('Recently deleted');   // never read as "not there"
+  if (!list.length) return null;
+  const email = normEmail(o.email);
+  const account = email ? await findClientByEmail(email) : null;
+  let who = account ? list.find((d) => d.id === account.id) : undefined;
+  if (who && await worksElsewhere(studioSiteId, who.id)) return null;   // asked, as anybody else's customer is
+  if (!who && !account && !o.anyway) {
+    const people = mustRows(await svc(`presence_contacts?site_id=eq.${studioSiteId}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(o.phone)}`}&select=id,name,deleted_at&limit=100`), 'their contact');
+    const deletedOf = (ps: any[]) => list.find((d) => ps.some((p) => d.person_ids.includes(String(p.id))));
+    const them = people.filter((p) => email || !String(p.name || '').trim() || sameName(p.name, o.name)), phone = '1';   // the phone is the same already: it was asked for
+    if (them.every((p) => p.deleted_at)) who = deletedOf(them) || deletedOf(people.filter((p) => p.deleted_at
+      && (isPossibleDuplicate({ name: p.name, phone }, { name: o.name, phone }).match || [o.name, o.business].some((n) => n && sameName(deletedOf([p])?.name, n)))));
+  }
+  if (!who) return null;
+  return json({ error: 'recently_deleted', message: `${who.name} is in Recently deleted. Restore them there, or use another ${email ? 'email' : 'phone number'}.`,
+    customer: { client_id: who.id, name: who.name, deleted_at: who.deleted_at, website: who.site_went, can_add: !account } }, 409, cors);
 }
 
 /** The /sales/customers/:id routes. */

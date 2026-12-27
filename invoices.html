@@ -585,7 +585,7 @@ function openMenu(btn){
     else if(act==='pdf'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/document');const u=r.ok&&r.body&&r.body.pdf_url;if(u)window.open(u,'_blank','noopener');else toast((r.body&&r.body.message)||'The PDF couldn’t be made just now. Try again in a moment.',true);btn.focus();}
     else if(act==='pay')openPay(i,btn);
     else if(act==='confirm'){openPay(i,btn);const sp=i.client_says_paid||{};if(sp.method&&METHOD[sp.method])$('payHow').value=sp.method;if(sp.on)$('payOn').value=String(sp.on).slice(0,10);}
-    else if(act==='notpaid'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/not-paid','POST',{});if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);return;}const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));await load();}   // sales item 226
+    else if(act==='notpaid'){const r=await api('/sales/invoices/'+encodeURIComponent(i.id)+'/not-paid','POST',{});if(!r.ok){toast((r.body&&r.body.message)||'That didn’t go through.',true);return;}toast((r.body&&r.body.data&&r.body.data.words)||'Noted: not received.');await load();}   // sales item 226
     else if(act==='waive')await waiveLateFee(i,btn);   // sales item 224
     else if(act==='byitself')await setByItself(i,btn);   // sales item 238
     else if(act.startsWith('unback:'))await undoMoneyBack(i,act.slice(7),btn);   // sales item 225

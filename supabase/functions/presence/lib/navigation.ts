@@ -104,7 +104,7 @@ function designerNav(c: NavContext): NavSection[] {
     if (canPublish(c)) site.push(hid('publish', 'Publish', '/presence.html#publish', 'Publish now, or schedule it to go live on its own — and see or cancel what’s scheduled.'));
     site.push(hid('history', 'Versions', '/presence.html#history', VERSIONS_DESC));
     sections.push({ key: 'website', label: 'Website', items: site });
-    sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html' }] });   // no Visual Studio: keeping an AI image is an approval
+    sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html' }] });   // no Make an image: keeping an AI image is an approval
   }
   if (flagsOf(c).hasDeveloper && has(c, 'use_developer_mode')) sections.push({ key: 'code', label: 'Code', items: [{ key: 'developer', label: 'Developer tools', href: '/developer.html', desc: 'Your site’s colors and type, your own styles (CSS) and a block of your own HTML.' }] });   // builder item 495
   sections.push({ key: 'help', label: 'Help', items: [hid('help', 'Help', '/help.html'), passwordItem()], utility: true });
@@ -203,8 +203,8 @@ export function buildNav(c: NavContext): NavSection[] {
     if (f.hasRelationship) single('project', 'Project', '/projects.html', 'The work you’re doing for this client — tasks, milestones, approvals.');
     // Messages — their conversations (item 166: "Inbox" here read like the studio-wide Inbox, so mail seemed missing)
     single('messages', 'Messages', '/inbox.html', 'Everything this client has sent or is waiting on — messages, approvals, requests.');
-    // Files — theirs, including their private files (Visual Studio stays a ⌘K entry + a button on Files)
-    if (f.hasWebsite) sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html', desc: 'This client’s photos, brand and documents — including the files private to them.' }, ...(canDraft(c) ? [hid('files_visual', 'Visual Studio', '/visual-studio.html', 'Make an image for their site.')] : [])] });
+    // Files — theirs, including their private files (Make an image stays a ⌘K entry + a button on Files)
+    if (f.hasWebsite) sections.push({ key: 'files', label: 'Files', items: [{ key: 'files_all', label: 'Files', href: '/files.html', desc: 'This client’s photos, brand and documents — including the files private to them.' }, ...(canDraft(c) ? [hid('files_visual', 'Make an image', '/visual-studio.html', 'A banner, a social post or a link preview for their site.')] : [])] });
     // the studio-wide places are one search away while scoped (never drawn)
     if (f.hasRelationship) sections.push({ key: 'studio', label: 'Studio', items: [
       hid('home', 'Studio home', '/agency.html', 'Back to your studio — every client, what needs you today, and your money.'),
@@ -297,10 +297,10 @@ export function buildNav(c: NavContext): NavSection[] {
   // Projects — the service-delivery area (P2-D): the work you do FOR customers.
   const projectsSec = (): NavSection => ({ key: 'projects', label: 'Projects', ...grp('clients'), items: [{ key: 'projects', label: 'Projects', href: '/projects.html' }] });
   // Files — the business library (internally: the DAM). Photos, brand, documents,
-  // downloads. Visual Studio ("Make an image") is a button on Files + a ⌘K entry.
+  // downloads. Make an image (called Visual Studio, Microsoft's product name, until sales item 366) is a button on Files + a ⌘K entry.
   const filesSec = (): NavSection => ({ key: 'files', label: 'Files', ...grp('more'), items: [
     { key: 'files_all', label: 'Files', href: '/files.html' },
-    ...(canDraft(c) ? [hid('files_visual', 'Visual Studio', '/visual-studio.html', 'Make an image for your site or a post.')] : []),
+    ...(canDraft(c) ? [hid('files_visual', 'Make an image', '/visual-studio.html', 'A banner, a social post or a link preview, shaped by your brand.')] : []),
   ] });
   // Analytics — a first-class place for everyone: it was one of the things you could
   // only find by searching at studio level.

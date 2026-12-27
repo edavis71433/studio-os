@@ -126,7 +126,7 @@ test.describe('Analytics — the studio’s numbers lead (bold redesign)', () =>
     await expect(page.locator('#glance .gl-rev')).toContainText('This chart couldn’t load just now');
     await expect(page.locator('#glance')).toContainText('No wins yet');
     // the whole read failing: the studio's numbers say so, and no number is drawn
-    await page.route('**/functions/v1/presence/sales/reports', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
+    await page.route('**/functions/v1/presence/sales/reports**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' }));
     await page.reload();
     await expect(page.locator('#glance')).toContainText('Your studio’s numbers couldn’t load just now');
     await expect(nums(page)).toHaveCount(0);

@@ -114,7 +114,7 @@ function calmDate(iso: string | null | undefined): string | null {
   const d = new Date(t);
   return `${d.getUTCDate()} ${MONTHS_LONG[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
-const check = (title: string, why: string, state: CheckState, action?: { label: string; href: string }): HealthCheck =>
+export const check = (title: string, why: string, state: CheckState, action?: { label: string; href: string }): HealthCheck =>
   ({ title, why, state, status_label: STATUS_WORD[state], ...(action ? { action_label: action.label, action_href: action.href } : {}) });
 
 /** Build the calm Website Health projection from existing signals. Pure. */

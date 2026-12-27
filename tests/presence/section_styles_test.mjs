@@ -21,6 +21,10 @@ const pages = (files) => Object.entries(files).filter(([k]) => k.endsWith('.html
 const classesOf = (files) => { const c = new Set(); for (const [, v] of pages(files)) pageClasses(v, c); return c; };
 const GALLERY = { type: 'gallery', title: 'Recent work', image_ids: ['00000000-0000-4000-8000-0000000000a1'] };
 const photoRef = () => ({ alt: 'A photo', variants: { w400: '/img/a-400.webp', w800: '/img/a-800.webp' }, width: 800, height: 600 });
+// the names a script of the site gives to what it makes on the page, and the rule for one of them
+const GIVES = /(?:\.className\s*\+?=\s*|\bmk\(|\bel\('\w+',|\.classList\.(?:add|toggle)\(|\.setAttribute\(["']class["'],\s*|\bclass=)\\?["']([\w -]+)/g;
+const madeBy = (files) => Object.entries(files).filter(([k]) => k.endsWith('.js')).flatMap(([, v]) => [...String(v).matchAll(GIVES)].flatMap((m) => m[1].trim().split(/\s+/)));
+const ruleFor = (c) => new RegExp(`\\.${c}(?![\\w-])`);
 const withGallery = (fx, extra = {}) => { const s = structuredClone(fx); const d = composeBlocks([{ ...GALLERY, ...extra }], () => null, photoRef); s.content.settings = { ...s.content.settings, blocks: d.blocks, blocks_src: d.src }; return s; };
 
 // ═══ 1. what a site keeps ═══
@@ -28,7 +32,7 @@ for (const slug of TEMPLATES) {
   const own = fixture(slug);
   const shipped = await renderSnapshot(own, SITE), builder = await renderSnapshot(own, SITE, { allSectionStyles: true });
   const s = cssOf(shipped), b = cssOf(builder);
-  ok(`[${slug}] a site with no sections ships none of the section styles`, !s.css.includes('.gallery{') && !s.css.includes('.bk-slot{') && !s.css.includes('.lb{') && !s.css.includes('.ff-canvas{') && !s.css.includes('block--bg-tint') && !s.css.includes(':where(.block-'));   // the section styles' own :where() (the shell's :where(.wrap) is every page's: item 462)
+  ok(`[${slug}] a site with no sections ships none of the section styles`, !s.css.includes('.gallery{') && !s.css.includes('.bk-slot{') && !s.css.includes('.lb{') && !s.css.includes('.cr-') && !s.css.includes('.ff-canvas{') && !s.css.includes('block--bg-tint') && !s.css.includes(':where(.block-'));   // the section styles' own :where() (the shell's :where(.wrap) is every page's: item 462)
   ok(`[${slug}] …which is over 30 KB lighter than the whole set`, b.css.length - s.css.length > 30_000, `${b.css.length} → ${s.css.length}`);
   ok(`[${slug}] the builder's drawing keeps the section styles whole`, b.css.includes(BLOCK_CSS) && cssOf(await renderForBuilder(own)).css.includes(BLOCK_CSS));
   // (a redirect stub isn't a page)
@@ -40,6 +44,10 @@ for (const slug of TEMPLATES) {
   const full = await renderSnapshot(fullFixture(slug), SITE), fc = cssOf(full);
   ok(`[${slug}] the full sample carries exactly the section styles its pages use`, fc.css.includes(sectionStyles(classesOf(full))) && !fc.css.includes(BLOCK_CSS));
   ok(`[${slug}] …the booking widget's steps too, though its script builds them`, fc.css.includes('.bk-slot{') && fc.css.includes('.bk-services{'));
+  // builder item 958: the slideshow's arrows and dots are made by the site's script file, so nothing on a page named them and
+  // their rules were left out: two bare marks under the photos, and no dots
+  const made = [...new Set(madeBy(full))], bare = made.filter((c) => ruleFor(c).test(BLOCK_CSS) && !ruleFor(c).test(fc.css));
+  ok(`[${slug}] …and everything else the site's scripts make: a slideshow's arrows and dots`, ['cr-nav', 'cr-prev', 'cr-dot', 'bk-slot'].every((c) => made.includes(c)) && bare.length === 0, bare.join(' '));
 }
 {
   // a site that adds a gallery gets a stylesheet of a new name, so a visitor's year-long copy can't miss its rules
@@ -69,6 +77,9 @@ for (const slug of TEMPLATES) {
   ok('no classes, only the tag-level button and field rules', bare.startsWith('button,input,select,textarea{font:inherit') && !bare.includes('.'), bare.slice(0, 80));
   const g = sectionStyles(new Set(['gallery', 'ga']));
   ok('a rule stays when the page carries every class it needs', g.includes('.gallery{display:grid') && g.includes('.gallery .ga img{'));
+  // builder item 958: a dot in the site's line or accent colour can't be seen on a section that wears that colour
+  const dots = sectionStyles(new Set(['block-carousel', 'cr-dot'])).match(/\.cr-dot[^{}]*::before\{[^}]*\}/g) || [];
+  ok('a slideshow’s dots are drawn in the colour of the section’s words, so they show on every band', dots.length === 2 && dots.every((r) => r.includes('currentColor') && !r.includes('var(')), dots.join(' '));
   ok('…and goes when one is missing', !g.includes('.block-gallery.v-masonry') && !g.includes('.bk-'));
   const al = sectionStyles(new Set(['block', 'ov-align-center', 'prose']));
   ok('a rule keeps only the selectors that can match', al.includes('.block.ov-align-center .prose') && !al.includes('ov-align-right'));

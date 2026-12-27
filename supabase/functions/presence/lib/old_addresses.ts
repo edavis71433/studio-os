@@ -13,6 +13,7 @@
 // the steps of a move in the order they happen. routes/old_addresses.ts does the reading and
 // writing. Nothing here fetches, writes or reads the clock.
 import { normalizeOldPath, forwardShape, folderHolds, OWN_FOLDERS } from './redirect_import.ts';
+import { dayWords } from './day_in.ts';
 
 /** The most old page addresses one site keeps (an old blog can be long; forwards stay at 500). */
 export const OLD_PAGES_MAX = 2000;
@@ -182,14 +183,15 @@ export interface MoveFacts {
   checkMissing: number;                   // addresses that check found landing nowhere
   checkedAfterSwitch: boolean;
   missedWeek: number;                     // addresses people tried last week that aren't here
+  tz?: string | null;                     // the site's zone, for the days in the words
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const day = (iso: string | null) => { const t = iso ? Date.parse(iso) : NaN; return isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : ''; };
+const dayOn = (tz?: string | null) => (iso: string | null | undefined) => dayWords(iso, tz);   // builder item 735: on the site's own clock
 /** The steps of moving a website here, in the order they happen, each from facts: keep the old
  *  page list, forward every old address, publish and look it over at the built-in address,
  *  switch the domain, check every old address, and watch the addresses people try. Pure. */
 export function moveSteps(f: MoveFacts): { steps: MoveStep[]; done: number; total: number } {
-  const steps: MoveStep[] = [];
+  const steps: MoveStep[] = [], day = dayOn(f.tz);
   steps.push(f.kept
     ? { key: 'list', state: 'done', title: 'Keep the old site’s page list', words: `${plural(f.kept, 'page address', 'page addresses')} kept${f.keptAt ? ' on ' + day(f.keptAt) : ''}.` }
     : f.switched
@@ -250,6 +252,7 @@ export interface OutsideFacts {
   marks: { sitemap?: string | null; cancel?: string | null };
   mail: { has: boolean; provider: string | null; mx: string[] } | null;   // null: couldn't be read
   recordsAt: string;                         // the company that keeps the domain's records
+  tz?: string | null;                        // the site's zone, for the days in the words
 }
 const hostOf = (u: string | null | undefined) => { try { return u ? new URL(/^https?:\/\//i.test(u) ? u : 'https://' + u).hostname.toLowerCase() : ''; } catch { return ''; } };
 const bareOf = (d: string) => String(d || '').toLowerCase().replace(/^www\./, '');
@@ -277,7 +280,7 @@ export function mailCompany(mx: ReadonlyArray<string>): string | null {
 }
 
 export function outsideSteps(f: OutsideFacts): MoveStep[] {
-  const target = f.domain || f.host, bare = bareOf(target);
+  const target = f.domain || f.host, bare = bareOf(target), day = dayOn(f.tz);
   const out: MoveStep[] = [];
   // 1. the Google listing's website link
   const lw = hostOf(f.listing.website);

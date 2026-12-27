@@ -123,6 +123,12 @@ jobs:
               supabase/functions/presence/lib/phone_bar.ts) run=true ;;
               # dev-html-clean.spec.ts hands this cleaner's result to a real browser (builder item 190).
               supabase/functions/presence/lib/dev_html.ts) run=true ;;
+              # draft-looks-879.spec.ts and draft-presses-918.spec.ts (both through helpers/draft.ts) and portal-in-place-179.spec.ts put a draft's own files into its page with the first of these; the second draws the draft's badge, and reaches the third (builder items 879 and 918).
+              supabase/functions/presence/lib/page_in_one.ts) run=true ;;
+              supabase/functions/presence/lib/preview_env.ts) run=true ;;
+              supabase/functions/presence/lib/diff.ts) run=true ;;
+              # blog-40.spec.ts draws a post's words with this, as the site does (builder item 850).
+              supabase/functions/presence/lib/blog.ts) run=true ;;
               # notes-159.spec.ts draws the shared draft's feedback panel with this (builder item 159).
               supabase/functions/presence/lib/feedback_panel.ts) run=true ;;
               # editor-comforts-158.spec.ts scrolls a page drawn with this (builder item 158).

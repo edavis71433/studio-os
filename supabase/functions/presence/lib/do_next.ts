@@ -77,7 +77,7 @@ const qkey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 
 /** The list, in order, with what was decided this month. `needs` is how many of its rows are Home's own (builder item
  *  818): the line at the top of a client's Home says that number, so it never counts one over two of them. Pure. */
-export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string, today?: string): { items: DoNextItem[]; more: number; needs: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
+export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<string, Decision> }, nowIso: string, today?: string, tzo?: number): { items: DoNextItem[]; more: number; needs: number; decided: Array<{ key: string; title: string; state: Decision['state']; at: string }> } {
   const ws = `/presence.html?client=${f.siteId}`;
   const all: DoNextItem[] = [];
   const add = (it: DoNextItem) => { if (!all.some((x) => x.key === it.key)) all.push(it); };
@@ -113,7 +113,10 @@ export function composeDoNext(f: DoNextFacts, decisions: { decided: Record<strin
   if (missed) add({ key: `ai:${qkey(missed.q)}`, source: 'ai', title: `Claude doesn’t suggest them for “${missed.q}”`, sub: 'A page that answers it, in their words, helps.', verb: 'Plan', href: `${ws}#search` });
   for (const i of f.ideas.slice(0, 3)) add({ key: `idea:${i.id}`, source: 'idea', title: i.opportunity, sub: i.timing_phrase || i.suggested_next_step, verb: 'Open', href: `${ws}#plan` });
   const open = all.filter((it) => it.home || !stillDecided(decisions.decided[it.key], nowIso));   // builder 806: Home's rows go only when Home's list lets them go
-  const month = nowIso.slice(0, 7);
-  const decided = Object.entries(decisions.decided).filter(([key, d]) => d.at.slice(0, 7) === month && DO_NEXT_OWN_KEY_RE.test(key)).map(([key, d]) => ({ key, title: d.title, state: d.state, at: d.at }));   // builder 806: an old mark on a Home row isn't this list's
+  // builder item 735: this month on the reader's own clock, the marks' days with it. London is on the next month from
+  // 4 PM of its last day in Burbank, and what was just put away left the list.
+  const dayOf = (iso: string) => { const t = Date.parse(iso); return !Number.isFinite(t) ? '' : typeof tzo === 'number' ? new Date(t - tzo * 60_000).toISOString().slice(0, 10) : localDay(iso); };
+  const month = (today || localDay(nowIso)).slice(0, 7);
+  const decided = Object.entries(decisions.decided).filter(([key, d]) => dayOf(d.at).slice(0, 7) === month && DO_NEXT_OWN_KEY_RE.test(key)).map(([key, d]) => ({ key, title: d.title, state: d.state, at: d.at }));   // builder 806: an old mark on a Home row isn't this list's
   return { items: open.slice(0, DO_NEXT_SHOWN), more: Math.max(0, open.length - DO_NEXT_SHOWN), needs: open.filter((it) => it.home).length, decided };
 }

@@ -71,7 +71,6 @@
   .tscroll thead th .arrow{font-size:10px;color:var(--p)}
   .tscroll tbody tr{cursor:pointer}
   .tscroll tbody tr:hover{background:var(--p-soft)}
-  .tscroll tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   .tscroll tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   .tscroll tbody tr:last-child td{border-bottom:none}
   .tscroll td .n{font-weight:600}
@@ -419,11 +418,12 @@
   .facts{display:flex;flex-wrap:wrap;gap:10px}
   .facts a,.facts button{font:inherit;font-size:14.5px;font-weight:600;min-height:46px;padding:0 22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer}
   .facts .fgo{background:var(--dds-grad-btn,var(--p));color:var(--dds-on-p,#fff);border:0;box-shadow:0 10px 22px -12px color-mix(in srgb,var(--p) 90%,transparent)}
-  .facts .fdone{background:var(--card);color:var(--ink);border:1px solid var(--line-strong,var(--line))}
+  .facts .fdone,.facts .nout{background:var(--card);color:var(--ink);border:1px solid var(--line-strong,var(--line))}
   .ffoot{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:22px;font-size:13.5px}
   .ffoot button{font:inherit;font-size:13.5px;color:var(--soft);background:none;border:0;padding:6px 0;cursor:pointer}
   .ffoot button:hover{color:var(--ink)}
   .ffoot .fnext{margin-left:auto;color:var(--p);font-weight:600;text-align:right}
+  @media (pointer:coarse){.fx{width:44px;height:44px} .ffoot button{min-height:44px;min-width:44px}}   /* a finger's size: Close, Snooze, Skip for now, Next */
   .fpeek{width:min(640px,92%);box-sizing:border-box;background:rgba(255,255,255,.12);border-radius:18px;padding:18px 26px;font-size:14px;font-weight:500;color:rgba(255,255,255,.9);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .fswipe{display:none;text-align:center;font-size:13px;color:rgba(255,255,255,.75);margin:0}
   .fdone-all{text-align:center}
@@ -493,6 +493,8 @@
   .need .went .rowact{min-height:44px}   /* builder 893: They came, No-show */
   .need .went .rowact[aria-disabled]{opacity:.6}
   .need .t a.tlink:hover b{color:var(--p)}
+  .need .t a.nout{display:inline-block;margin-top:2px;font-size:13px;font-weight:600;color:var(--p)}   /* builder 944 */
+  @media (pointer:coarse){.need .t a.nout{padding:14px 0;margin:0}}
   @media (max-width:1099px){.hgrid{grid-template-columns:1fr}}
   @media (max-width:760px){
     /* a phone (Figma 2:310): the greeting and the box, then Needs you; the suggestions wait for a bigger screen */
@@ -781,8 +783,8 @@ function tableHtml(list){
   }).join('')+'<th scope="col" class="acts"><span class="sr-only">Actions</span></th>';
   const trs=list.map(c=>{
     const n=nextFor(c);
-    return `<tr data-open="${esc(c.site_id)}" tabindex="0" aria-label="Open ${esc(c.name||'(unnamed)')}">
-      <td><span class="n">${esc(c.name||'(unnamed)')}</span>${c.has_notes||c.notes?'<span class="notedot" title="Has an internal note" aria-label="Has an internal note">✎</span>':''}${c.email?`<div class="sub">${esc(c.email)}</div>`:''}${(c.tags||[]).length?`<div class="tags">${c.tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')}</div>`:''}</td>
+    return `<tr data-open="${esc(c.site_id)}">
+      <td><button type="button" class="dds-rowgo" tabindex="0" aria-label="Open ${esc(c.name||'(unnamed)')}"><span class="n">${esc(c.name||'(unnamed)')}</span></button>${c.has_notes||c.notes?'<span class="notedot" title="Has an internal note" aria-label="Has an internal note">✎</span>':''}${c.email?`<div class="sub">${esc(c.email)}</div>`:''}${(c.tags||[]).length?`<div class="tags">${c.tags.map(t=>`<span class="tagchip">${esc(t)}</span>`).join('')}</div>`:''}</td>
       <td>${statusPill(c)}</td>
       <td class="next">${n?`<span class="nx">${esc(n.what)}</span>`:'<span class="muted">Nothing — all quiet</span>'}</td>
       <td class="money">${owedCell(c)}</td>
@@ -864,13 +866,9 @@ function wire(){
     render();
     const nb=document.querySelector('[data-sort="'+k+'"]');if(nb)nb.focus();
   }));
-  // cards: the whole card opens; table: the row opens on click/Enter/Space
+  // cards: the whole card opens; table: a press anywhere on the row, or its name's button (builder item 886)
   document.querySelectorAll('button[data-open]').forEach(b=>b.addEventListener('click',()=>openClient(b.getAttribute('data-open'))));
-  document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    const open=(e)=>{if(e.target.closest('button,a'))return;openClient(tr.getAttribute('data-open'));};
-    tr.addEventListener('click',open);
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('button,a')){e.preventDefault();openClient(tr.getAttribute('data-open'));}});
-  });
+  document.querySelectorAll('tr[data-open]').forEach(tr=>tr.addEventListener('click',(e)=>{if(!e.target.closest('button:not(.dds-rowgo),a'))openClient(tr.getAttribute('data-open'));}));
   // "Open record" → the customer hub. The ⋯ menu holds "Their website" (the
   // client's website editor in their scope), "Save as a starter kit" and the
   // housekeeping form. One menu open at a time; Escape or a click elsewhere closes it.
@@ -1552,7 +1550,7 @@ let NSEQ=0,NEEDS=null,NEEDS_EXPANDED=false,NEEDS_FAILED=false;
 let QTAB='needs',QKIND='',DEALS=null,DEALS_CUT=false,AR_ITEMS=null,STUDIO_DONE=false;   // DEALS_CUT: the read stopped at its 100 (bug hunt A12)
 let WAITP=null,WAITP_FAILED=false;   // builder item 594: the projects that wait on their client (GET /sales/waiting)
 const initials=(n)=>String(n||'?').trim().split(/\s+/).filter(w=>/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w)).slice(0,2).map(w=>{const ch=w.match(/[\p{L}\p{N}\p{Extended_Pictographic}]/u)[0];const up=ch.toUpperCase();return up.length===1?up:ch;}).join('')||'?';   // batch C: an emoji or "ß" stays whole; item 70: "&" or "—" is not a word; builder item 905: nor is the mark a quoted name opens with its first letter
-const cap1=(t)=>{t=String(t||'');return t?t.charAt(0).toUpperCase()+t.slice(1):t;};
+const cap1=(t)=>{t=String(t||'');return /^\S+\.\w/.test(t)?t:t.charAt(0).toUpperCase()+t.slice(1);};   // a sentence that starts with a website's address keeps its small letter (builder item 944)
 const KIND_CHIP={money:['Money','bad'],unsent:['Not sent yet','warn'],enquiry:['Enquiry','violet'],booking:['Booking','violet'],support:['Support','info'],message:['Message','violet'],deal:['Deal','warn'],task:['To-do','info'],broken:['Website','bad'],plan:['Plan','info'],publish:['Website','warn'],account:['Account',''],notice:['Notice','']};   // round ten: unsent (builder 812: "Not sent yet", the one word for it), task (806)
 const needAll=()=>NEEDS?(NEEDS.rows||[]).concat(NEEDS.rest||[]):[];
 const SNOOZE_DAYS=2;
@@ -1590,6 +1588,8 @@ async function sayWent(r,btn){
   return x;
 }
 function needLine(r){return cap1(r.what)+(r.when?' · '+r.when:'');}
+// builder item 944: a way straight to the company that can put it right, like the one a domain is with
+const outLink=(r)=>r.out&&/^https:\/\//.test(String(r.out.href||''))?`<a class="nout" href="${esc(r.out.href)}" target="_blank" rel="noopener" data-noscope="1">${esc(r.out.words)} ↗</a>`:'';
 function needRowHtml(r,i){
   const chip=KIND_CHIP[r.kind]||['',''],done=r.booking?null:doneOf(r);
   // round ten (builder 806): a to-do's one button is its Done, as in the drawing ("Call … · Due today · Done");
@@ -1597,7 +1597,7 @@ function needRowHtml(r,i){
   const doneMain=!!(done&&r.task&&r.verb==='Done');
   const who=`<b>${esc(r.name)}</b>`;
   return `<div class="row${r.booking?' went':''}" data-need="${esc(r.key)}"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span>
-    <div class="t"><span class="nm">${doneMain||r.booking?`<a class="tlink" href="${esc(r.href)}" data-noscope="1">${who}</a>`:who}${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span></div>
+    <div class="t"><span class="nm">${doneMain||r.booking?`<a class="tlink" href="${esc(r.href)}" data-noscope="1">${who}</a>`:who}${chip[0]?` <span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</span><span class="what">${esc(needLine(r))}</span>${outLink(r)}</div>
     <div class="ra">${snoozeOk()?`<button type="button" class="qlink" data-snooze="${esc(r.key)}" aria-label="${esc('Snooze for '+SNOOZE_DAYS+' days: '+r.name)}">Snooze</button>`:''}${done&&!doneMain?`<button type="button" class="qlink" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.name)}">Done</button>`:''}${r.booking?WENT.map(([how,w],k)=>`<button type="button" class="rowact${i+k===0?' primary':''}" data-ndone="${esc(r.key)}" data-went="${how}" aria-label="${esc(w+': '+r.name)}">${w}</button>`).join(''):doneMain?`<button type="button" class="rowact${i===0?' primary':''}" data-ndone="${esc(r.key)}" title="${esc(done.title)}" aria-label="${esc('Done: '+r.what)}">Done</button>`:`<a class="rowact${i===0?' primary':''}" href="${esc(r.href)}" data-noscope="1">${esc(r.verb)}</a>`}</div></div>`;
 }
 // Waiting on them: proposals and agreements out, invoices sent but not yet late (a late one is under
@@ -1824,7 +1824,7 @@ function paintFocus(){
     <div class="fmid"><article class="fcard" aria-live="polite">
       <div class="fwho"><span class="av" aria-hidden="true">${esc(initials(r.name))}</span><div><b>${esc(r.name)}</b>${r.when?`<small>${esc(r.when)}</small>`:''}</div>${chip[0]?`<span class="kchip ${chip[1]}">${esc(chip[0])}</span>`:''}</div>
       <h2 class="fwhat">${esc(cap1(r.what))}.</h2>
-      <div class="facts">${r.booking?WENT.map(([how,w],k)=>`<button type="button" class="${k?'fdone':'fgo'}" data-went="${how}">${w}</button>`).join(''):`<a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.task?'Open':r.verb)}</a>`}${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
+      <div class="facts">${r.booking?WENT.map(([how,w],k)=>`<button type="button" class="${k?'fdone':'fgo'}" data-went="${how}">${w}</button>`).join(''):`<a class="fgo" href="${esc(r.href)}" data-noscope="1">${esc(r.task?'Open':r.verb)}</a>`}${outLink(r)}${done?`<button type="button" class="fdone" title="${esc(done.title)}">Mark done</button>`:''}</div>
       <div class="ffoot">${snoozeOk()?`<button type="button" class="fsnooze">Snooze ${SNOOZE_DAYS} days</button>`:''}<button type="button" class="fskip">Skip for now</button>${next?`<button type="button" class="fnext">Next: ${esc(next.name)} — ${esc(next.what)} →</button>`:''}</div>
     </article>${next?`<div class="fpeek" aria-hidden="true">${esc(next.name)} — ${esc(next.what)}</div>`:''}</div>
     <p class="fswipe">Swipe left to skip${done?', right when it’s done':''}</p></div>`;

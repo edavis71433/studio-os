@@ -45,7 +45,7 @@ for (const p of PAGES) {
   ok(`${p}: no transition with a raw duration${hit ? ` (found: ${hit.slice(0, 60)})` : ''}`, !hit);
 }
 ok('shell.css: no transition with a raw duration', !rawIn(css));
-ok('shell.js: the styles it injects carry no raw transition', !rawIn(shell));
+for (const [f, src] of [['shell.js', shell], ['import-sheet.js', read('import-sheet.js')]]) ok(`${f}: the styles it injects carry no raw transition`, !rawIn(src));
 // …and the ladder is actually in use
 ok('shell.css transitions ride the ladder with the one curve', /transition:opacity var\(--dds-t-base\) var\(--dds-ease\),transform var\(--dds-t-base\) var\(--dds-ease\)/.test(css));
 ok('the pages ride the ladder (fast · base · slow all appear)', PAGES.some((p) => /var\(--dds-t-fast/.test(read(p))) && PAGES.some((p) => /var\(--dds-t-base/.test(read(p))) && PAGES.some((p) => /var\(--dds-t-slow/.test(read(p))));

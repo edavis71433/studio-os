@@ -15,6 +15,7 @@ import type { SiteRow } from '../lib/site.ts';
 import { CONNECTED_PROVIDERS } from '../connected/providers.ts';
 import { linksForCustomer, shownProjects } from '../lib/service_bridge.ts';
 import { buildWebsiteTimeline } from '../lib/website_timeline.ts';
+import { studioZone } from '../lib/studio_clock.ts';   // builder item 735
 
 const PROVIDER_LABEL: Record<string, string> = Object.fromEntries(CONNECTED_PROVIDERS.map((p: any) => [p.key, p.name]));
 const arr = (r: { json: unknown }): any[] => (Array.isArray(r.json) ? r.json : []);
@@ -33,7 +34,7 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
   // ── the customer's OWN site: one bounded parallel gather ───────────────────
   // The last three probes (asc, limit 1) find the EARLIEST live publish / enquiry
   // / testimonial — the real evidence behind the "first …" milestones (CMS-UX-2.1).
-  const [pubs, changes, conns, moments, enquiries, scheduled, launches, domain, firstPub, firstEnq, firstTest] = await Promise.all([
+  const [pubs, changes, conns, moments, enquiries, scheduled, launches, domain, firstPub, firstEnq, firstTest, tz] = await Promise.all([
     svc(`presence_publishes?site_id=eq.${site.id}&select=id,kind,status,change_summary,actor_kind,created_at,completed_at&order=created_at.desc&limit=25`),
     svc(`presence_change_events?site_id=eq.${site.id}${changeTypes}&select=id,entity_type,action,summary,actor_kind,created_at&order=created_at.desc&limit=40`),
     svc(`presence_connection_events?site_id=eq.${site.id}&select=id,provider_key,action,actor_kind,created_at&order=created_at.desc&limit=15`),
@@ -45,6 +46,7 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
     svc(`presence_publishes?site_id=eq.${site.id}&status=eq.live&kind=eq.publish&select=id,created_at,completed_at&order=created_at.asc&limit=1`),
     websiteOnly ? skip : svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,created_at&order=created_at.asc&limit=1`),
     svc(`presence_change_events?site_id=eq.${site.id}&entity_type=eq.testimonial&action=eq.create&select=id,created_at&order=created_at.asc&limit=1`),
+    studioZone(site.id).catch(() => ''),
   ]);
 
   // builder item 677 (F487): a part of the story that couldn't be read is never left out as if it hadn't happened. The
@@ -84,7 +86,7 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
   } catch { /* best-effort — the timeline still stands on the site's own events */ }
 
   const timeline = buildWebsiteTimeline({
-    now,
+    now, tz,
     publishes: arr(pubs),
     changes: arr(changes),
     connections,

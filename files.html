@@ -91,7 +91,7 @@
         its one filled action; Table/Grid, Make an image, ↻ and Select are its others ── */
   .lbtn{flex:0 0 auto;font:inherit;border:none;background:none;color:var(--soft);font-size:15px;border-radius:var(--dds-r,8px);padding:var(--dds-s1,4px) var(--dds-s2,8px);cursor:pointer}
   .lbtn:hover{color:var(--p);background:var(--p-soft)}
-  /* Oct 2026 nav cut: Visual Studio left the menu — "Make an image" lives here, on Files */
+  /* Oct 2026 nav cut: it left the menu — "Make an image" lives here, on Files */
   a.lmake{flex:0 0 auto;display:inline-flex;align-items:center;font-size:12.5px;font-weight:600;color:var(--p);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:var(--dds-s1,4px) var(--dds-s3,12px);white-space:nowrap}
   a.lmake:hover{background:var(--p-soft);border-color:var(--p)}
   /* the storage meter sits under the header */
@@ -122,13 +122,13 @@
   .tscroll thead th .arrow{font-size:10px;color:var(--p)}
   .tscroll tbody tr{cursor:pointer}
   .tscroll tbody tr:hover{background:var(--p-soft)}
-  .tscroll tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   .tscroll tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   .tscroll tbody tr:last-child td{border-bottom:none}
   .tscroll td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
   .tscroll th.ck,.tscroll td.ck{width:34px;padding:var(--dds-s3,12px) 6px var(--dds-s3,12px) var(--dds-s3,12px)}
   .ncell{display:flex;align-items:center;gap:10px;min-width:0}
   .ncell .nm2{font-weight:600}
+  .ncell .dds-rowgo{min-width:44px} .ncell .dds-rowgo .nm2{display:block}   /* builder item 886: the name is a button, cut short as before */
   .mthumb{width:34px;height:26px;border-radius:var(--dds-r-sm,6px);background:var(--p-soft) center/cover no-repeat;display:inline-flex;align-items:center;justify-content:center;color:var(--faint);flex:0 0 auto}
   .mthumb svg{width:15px;height:15px;opacity:.7}
   .tscroll .use{font-size:12.5px;color:var(--faint);display:flex;align-items:center;gap:var(--dds-s1,4px);white-space:nowrap}
@@ -948,7 +948,7 @@ function lheadHtml(shown){
   const priv=(S.full||[]).filter(r=>r.client_private).length;
   return filesHead(`${shown} file${shown===1?'':'s'}${priv?` · ${priv} private to a client`:''} · ${updatedLabel()}${DISPLAY==='table'?` · Sorted by ${sortCol[1]} — ${SORT.dir>0?'ascending':'descending'}`:''}`,
     `<div class="seg" role="group" aria-label="Display as"><button id="dispTable" aria-pressed="${DISPLAY==='table'?'true':'false'}">Table</button><button id="dispGrid" aria-pressed="${DISPLAY==='grid'?'true':'false'}">Grid</button></div>
-      <a class="lmake" id="makeImage" href="/visual-studio.html" data-needs="approve" title="Make an image with Visual Studio">Make an image</a>
+      <a class="lmake" id="makeImage" href="/visual-studio.html" data-needs="approve" title="A banner, a social post or a link preview, shaped by your brand">Make an image</a>
       ${S.canEdit&&DISPLAY==='grid'&&S.assets.length?`<button class="btn" id="selbtn">${S.selectMode?'Done':'Select'}</button>`:''}`,
     S.canEdit?`<button class="btn primary dds-ph-fill" id="add">+ Add files</button>`:'')
     +storageHtml();
@@ -1039,9 +1039,11 @@ function tableHtml(rows){
     const stateLbl={live:'Live',pending:'Pending',approved:'Approved',draft:'Draft',archived:'Archived'}[st]||st;
     const ckTd=S.canEdit?`<td class="ck"><input type="checkbox" data-pick="${esc(a.id)}" aria-label="Select ${esc(a.name)}"${S.selected.has(a.id)?' checked':''}></td>`:'';
     const cur=S.current&&S.current.asset&&S.current.asset.id===a.id;
-    return `<tr data-open="${esc(a.id)}" tabindex="0" aria-label="Open ${esc(a.name)}"${cur?' class="cur" aria-current="true"':''}>
+    // builder item 886: the name in the row is the button that opens it, so the rest of the row is read too
+    const nm=`<button type="button" class="dds-rowgo" tabindex="0" aria-label="Open ${esc(a.name)}"><span class="nm2" title="${esc(a.name)}">${esc(a.name)}</span></button>`;
+    return `<tr data-open="${esc(a.id)}"${cur?' class="cur" aria-current="true"':''}>
       ${ckTd}
-      <td><span class="ncell"><span class="mthumb"${t}>${inner}</span>${S.col==='attn'?`<span class="nmw"><span class="nm2" title="${esc(a.name)}">${esc(a.name)}</span><span class="why">${esc(attnWhy(a.id))}</span></span>`:`<span class="nm2" title="${esc(a.name)}">${esc(a.name)}</span>`}${a.client_private?`<span class="lock" title="Private to this client — not in the shared library or the site picker">🔒 Private${a.client_name?' to '+esc(a.client_name):''}</span>`:''}</span></td>
+      <td><span class="ncell"><span class="mthumb"${t}>${inner}</span>${S.col==='attn'?`<span class="nmw">${nm}<span class="why">${esc(attnWhy(a.id))}</span></span>`:nm}${a.client_private?`<span class="lock" title="Private to this client — not in the shared library or the site picker">🔒 Private${a.client_name?' to '+esc(a.client_name):''}</span>`:''}</span></td>
       ${RAILC.length?(()=>{const cl=clientLabel(a);return `<td class="cli" title="${esc(cl)}">${esc(cl)}</td>`;})():''}
       <td>${a.kind==='document'?'PDF':'Photo'}</td>
       <td class="num">${bytes(a.bytes)||'—'}</td>
@@ -1138,8 +1140,8 @@ function wire(){
   // time: the file opened twice and lost its way back, and a pick undid itself)
   document.querySelectorAll('.tile[data-open]').forEach(b=>{b.onclick=()=>openDetail(b.dataset.open);b.onkeydown=(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();openDetail(b.dataset.open);}};});
   document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    tr.onclick=(e)=>{if(e.target.closest('input,button,a'))return;openDetail(tr.dataset.open);};
-    tr.onkeydown=(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('input,button,a')){e.preventDefault();openDetail(tr.dataset.open);}};
+    // a press anywhere on the row, or its name; closing the file goes back to the name
+    tr.onclick=(e)=>{if(e.target.closest('input,button:not(.dds-rowgo),a'))return;tr.querySelector('.dds-rowgo').focus({preventScroll:true});openDetail(tr.dataset.open);};
   });
   document.querySelectorAll('.tile[data-pick]').forEach(b=>{const pick=()=>togglePick(b.dataset.pick);b.onclick=pick;b.onkeydown=(e)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();pick();}};});
   document.querySelectorAll('input[data-pick]').forEach(b=>{b.onchange=()=>togglePick(b.dataset.pick);});

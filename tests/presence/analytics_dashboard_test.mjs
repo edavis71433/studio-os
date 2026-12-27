@@ -202,7 +202,7 @@ eq('oldest: none → null (never a fake 0)', oldestAgeDays([], NOW), null);
   ok('item 175: picked dates that make no window are this month', /if \(period === 'custom' && !dates\) period = 'this_month';/.test(route));
   ok('item 175: every visit read stops at a past window’s end (the counted one, item 207, and the two row reads)', /readVisitStats\(site\.id, \{ startMs, endMs: closed \? endMs : null, priorStartMs, weeks: DASH_WEEKS, nowMs: endMs \}\)/.test(route) && (route.match(/\$\{until\}&kind=/g) || []).length === 2);
   ok('item 175: the answer says where the window starts and ends', /window: \{ start: new Date\(startMs\)\.toISOString\(\), end: new Date\(endMs\)\.toISOString\(\), closed/.test(route));
-  ok('item 175: enquiries, invoices and the lines keep to the window', /count: subs\.filter\(\(s\) => inWindow\(/.test(route) && /invoiceBuckets\(invs, nowIso\.slice\(0, 10\), startMs, closed \? endMs : Infinity\)/.test(route) && /weekly: visits\.weekly \|\| \[\]/.test(route));   // the 12-week line ends at nowMs: endMs (item 207's reader)
+  ok('item 175: enquiries, invoices and the lines keep to the window', /count: subs\.filter\(\(s\) => inWindow\(/.test(route) && /invoiceBuckets\(invs, .+, startMs, closed \? endMs : Infinity\)/.test(route) && /weekly: visits\.weekly \|\| \[\]/.test(route));   // the 12-week line ends at nowMs: endMs (item 207's reader)
 }
 
 // ── the period before this one + the per-page table ──

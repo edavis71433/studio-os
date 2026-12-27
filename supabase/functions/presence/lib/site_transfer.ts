@@ -17,6 +17,8 @@
 // either one, in no set order). They are added as a Co-owner instead and reach both
 // through the business switch (item 83).
 import { svc } from './db.ts';
+import { isUniqueViolation } from './contact_email.ts';
+import { tableMissing } from './table_missing.ts';   // builder item 868
 import { TENANT_ID } from '../../_shared/auth.ts';
 import { validEmail, findClientByEmail, pgrstQuoted, sendEmail } from '../commerce/account.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from './email_brand.ts';
@@ -205,9 +207,8 @@ export async function createTransfer(t: { siteId: string; clientId: string; from
     }),
   });
   if (r.ok) return { row: rowsOf<TransferRow>(r)[0] || null };
-  const text = String((r as { text?: string }).text || '');
-  if (r.status === 409 || /presence_site_transfers_one_open|duplicate key/.test(text)) return { row: null, error: 'already_open' };
-  if (r.status === 404 || /presence_site_transfers/.test(text)) return { row: null, error: 'unavailable' };
+  if (r.status === 409 || isUniqueViolation(r)) return { row: null, error: 'already_open' };
+  if (tableMissing(r)) return { row: null, error: 'unavailable' };
   return { row: null, error: 'write_failed' };
 }
 

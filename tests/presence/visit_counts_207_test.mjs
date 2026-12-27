@@ -81,6 +81,7 @@ globalThis.fetch = async (input, init = {}) => {
     return reply(out.slice(off, off + Math.min(1000, Number(q.get('limit') || 1000))));   // the cap: 1,000 rows a read, whatever was asked
   }
   if (method === 'POST') return reply([{ id: crypto.randomUUID() }], 201);
+  if (table === 'presence_sites' && q.get('id') === `eq.${SITE}`) return reply([site]);   // builder item 946: whether it answers is on its own row
   return reply([]);
 };
 

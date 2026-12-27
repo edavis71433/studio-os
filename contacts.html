@@ -70,7 +70,6 @@
   thead th .arrow{font-size:10px;color:var(--p)}
   tbody tr{cursor:pointer}
   tbody tr:hover{background:var(--p-soft)}
-  tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   tbody tr:last-child td{border-bottom:none}
   tbody td .nm{font-weight:600}
@@ -124,7 +123,7 @@
   .c .co{font-size:13px;color:var(--faint)}
   .c .contact{font-size:13.5px;color:var(--soft);margin-top:var(--dds-s1,4px)}
   .c .contact a{color:var(--p);text-decoration:none}
-  @media (pointer:coarse){.c .contact a{display:inline-flex;align-items:center;min-height:44px}.c .acts button,.c .acts a{min-height:44px}}   /* builder item 98 */
+  @media (pointer:coarse){.c .contact{margin-top:11px}.c .contact a{display:inline-flex;align-items:center;min-height:44px}.c .acts button,.c .acts a{min-height:44px}}   /* builder item 98 */
   .c .acts{display:flex;gap:var(--dds-s2,8px);margin-top:var(--dds-s3,12px);flex-wrap:wrap}
   .c .acts button,.c .acts a{font-family:inherit;font-size:12.5px;font-weight:500;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:var(--dds-r,8px);padding:var(--dds-s3,12px) var(--dds-s4,16px);cursor:pointer;text-decoration:none}
   .c .acts a.reply{color:var(--p);border-color:var(--p)}   /* outlined — the toolbar's + Add a contact is the page's one filled button (experience review #25) */
@@ -204,8 +203,8 @@
   @keyframes sp{to{transform:rotate(360deg)}}
   @media (prefers-reduced-motion:reduce){.spin{animation:none}}
   /* ── contact open + custom fields ── */
-  .c[role=button]{cursor:pointer}
-  .c[role=button]:hover{border-color:var(--p)}
+  .c[data-open]{cursor:pointer}
+  .c[data-open]:hover{border-color:var(--p)}
   .dbody textarea{width:100%;font-family:inherit;font-size:16px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) var(--dds-s3,12px);outline:none;resize:vertical;min-height:60px}
   .dbody textarea:focus{border-color:var(--p)}
   .field-row{display:flex;gap:6px;align-items:center;margin-bottom:var(--dds-s2,8px)}
@@ -660,13 +659,13 @@ function tableHtml(list){
   const trs=list.map(c=>{
     const who=esc(c.name||c.email||c.phone||'Contact');
     const tel=c.phone?c.phone.replace(/[^0-9+]/g,''):'';
-    const CELL={name:()=>`<td><span class="nm">${who}</span>${dupFlag(c)}${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}</td>`,
+    const CELL={name:()=>`<td><button type="button" class="dds-rowgo" tabindex="0" data-see="${esc(c.id)}" aria-label="Open ${who}"><span class="nm">${who}</span></button>${dupFlag(c)}${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}</td>`,
       tags:()=>`<td>${tagsHtml(c)}</td>`,
       company:()=>`<td>${c.client_id?`<a href="/crm.html?client_id=${esc(c.client_id)}" data-noscope="1" title="This person belongs to a customer — open their record">${esc(c.company||'Customer')} ↗</a>`:esc(c.company||'—')}</td>`,
       email:()=>`<td class="c-email">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:'—'}</td>`,
       phone:()=>`<td>${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:'—'}</td>`,
       updated_at:()=>`<td>${esc(relWhen(c.updated_at)||'—')}</td>`};
-    return `<tr data-open="${esc(c.id)}" tabindex="0" aria-label="Open ${who}">
+    return `<tr data-open="${esc(c.id)}">
       <td class="pick"><input type="checkbox" data-pick="${esc(c.id)}" aria-label="Select ${who}"${PICKED.has(String(c.id))?' checked':''}></td>
       ${shownCols().map(([k])=>CELL[k]()).join('')}
       <td class="acts"><div class="rowacts">
@@ -689,8 +688,8 @@ function cardsHtml(list){
   for(const c of list){
     const who=esc(c.name||c.email||c.phone||'Contact');
     const tel=c.phone?c.phone.replace(/[^0-9+]/g,''):'';
-    h+=`<div class="c" role="button" tabindex="0" data-open="${esc(c.id)}" aria-label="Open ${who}">
-      <div class="top"><span class="who">${who}${dupFlag(c)}</span>${c.company?`<span class="co">${esc(c.company)}</span>`:''}</div>
+    h+=`<div class="c" data-open="${esc(c.id)}">
+      <div class="top"><span class="who"><button type="button" class="dds-rowgo" tabindex="0" data-see="${esc(c.id)}" aria-label="Open ${who}">${who}</button>${dupFlag(c)}</span>${c.company?`<span class="co">${esc(c.company)}</span>`:''}</div>
       ${c.job_title?`<span class="ttl">${esc(c.job_title)}</span>`:''}
       <div class="contact">${c.email?`<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>`:''}${c.email&&c.phone?' · ':''}${c.phone?`<a href="tel:${esc(tel)}">${esc(phoneWords(c.phone))}</a>`:''}</div>
       ${Array.isArray(c.tags)&&c.tags.length?`<div class="tagrow">${tagsHtml(c)}</div>`:''}
@@ -762,7 +761,7 @@ async function showMore(){
   if(!r.ok){renderListZone();toast('We couldn’t load more contacts just now.','err');return;}
   if(!takePage(r,s)){renderListZone();return;}
   renderListZone();
-  const nb=$('moreBtn');if(nb)nb.focus();else{const z=$('listZone');const last=z&&z.querySelectorAll('[data-open]');if(last&&last.length)last[last.length-1].focus();}
+  const nb=$('moreBtn');if(nb)nb.focus();else{const z=$('listZone');const last=z&&z.querySelectorAll('[data-see]');if(last&&last.length)last[last.length-1].focus();}
 }
 // a search typed while some people are not loaded asks the server (debounced by the input)
 async function searchServer(){
@@ -853,7 +852,7 @@ function wire(){
   // custom-field definitions editor — reachable from the toolbar (the old path
   // lived only inside a never-shown detail dialog; a fetch failure just keeps
   // the current defs and the dialog still opens for editing from scratch)
-  const mfb=$('manageFields');if(mfb)mfb.addEventListener('click',()=>{openFields().catch(()=>toast('We couldn’t load your fields just now.','err'));});
+  const mfb=$('manageFields');if(mfb)mfb.addEventListener('click',()=>{openFields().catch(()=>toast('We couldn’t load your fields just now. Try again in a moment.','err'));});
 }
 // handlers whose targets live INSIDE #listZone — re-wired on every list re-render
 function wireList(){
@@ -870,16 +869,10 @@ function wireList(){
   document.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();askDelete(b.getAttribute('data-del'));}));
   document.querySelectorAll('[data-merge]').forEach(b=>b.addEventListener('click',(e)=>{e.stopPropagation();openMerge(b.getAttribute('data-merge'),b.getAttribute('data-merge-with'),b);}));
   // Tap a contact card / table row → the unified Client Record (Details tab).
-  // Links and buttons inside do their own thing and don't open it — the card's
-  // email and phone links too, by click or by Enter (the rows' rule).
-  document.querySelectorAll('.c[data-open]').forEach(card=>{
-    card.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,.acts'))return;openDetail(card.getAttribute('data-open'));});
-    card.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('a,button,input')){e.preventDefault();openDetail(card.getAttribute('data-open'));}});
-  });
-  document.querySelectorAll('tr[data-open]').forEach(tr=>{
-    tr.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,td.pick'))return;openDetail(tr.getAttribute('data-open'));});
-    tr.addEventListener('keydown',(e)=>{if((e.key==='Enter'||e.key===' ')&&!e.target.closest('a,button,input')){e.preventDefault();openDetail(tr.getAttribute('data-open'));}});
-  });
+  // Links and buttons inside do their own thing and don't open it. The name is a button of
+  // its own, for a keyboard and a screen reader (sales item 366).
+  document.querySelectorAll('.c[data-open],tr[data-open]').forEach(el=>el.addEventListener('click',(e)=>{if(e.target.closest('a,button,input,div.acts,td.pick'))return;openDetail(el.getAttribute('data-open'));}));
+  document.querySelectorAll('[data-see]').forEach(b=>b.addEventListener('click',()=>openDetail(b.getAttribute('data-see'))));
   // item 31: pick people, then send them an update together
   const refocus=(sel)=>{const n=document.querySelector(sel);if(n)n.focus();};
   document.querySelectorAll('[data-pick]').forEach(cb=>cb.addEventListener('change',()=>{const id=cb.getAttribute('data-pick');if(cb.checked)PICKED.add(id);else PICKED.delete(id);renderListZone();refocus('[data-pick="'+id+'"]');}));
@@ -1000,7 +993,7 @@ const ADD=window.ddsAddCustomer.mount({request:(m,p,b)=>api(p,m,b),toast,
 function openAddCustomer(){ADD.open();}
 // ── CSV IMPORT: bring an existing contact list in one go. Pure frontend — the
 // server already dedupes per email and validates every row, so this maps the
-// columns and hands the rows to the shared importer (shell.js importPanel), the
+// columns and hands the rows to the shared importer (shell.js importPanel, import-sheet.js), the
 // one Customers and Pipeline use. Contacts kept its own copy until item 97; the
 // copy had every import bug twice (Google and Outlook columns, the silent stop
 // at 500, a Cancel that didn't stop, a stray quote swallowing rows). ──
@@ -1032,16 +1025,24 @@ function importTargets(){
 }
 // one row on its own, carrying its import's id (an older server, or a shell.js from before item 122)
 async function sendOne(it,ctx){const body=Object.assign({},it,ctx&&ctx.importId?{import_id:ctx.importId}:{});const r=await api('/sales/contacts','POST',body);if(!r.ok)return'failed';return r.body&&r.body.updated?'updated':(r.body&&r.body.deduped?'existed':'added');}
+let IMPORT_PRESS=0;
 async function openImport(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
-  await loadFieldDefs().catch(()=>{});   // your own fields are columns an import can fill
+  const mine=++IMPORT_PRESS;
+  // a press on a sheet that stands open shows at once: it showed nothing, and a file chosen meanwhile was wiped when your
+  // fields came. Rows that are going in are left alone
+  if(!(z.__ddsImport&&z.__ddsImport.running))z.innerHTML='';
+  k.importOpening(z);   // builder item 1048: a list drawn again while your fields are read threw the empty place away, and the sheet with it
+  // your own fields are columns an import can fill. A line that never answers isn't waited for: the sheet opens without them, and says so
+  await Promise.race([loadFieldDefs(),new Promise(r=>setTimeout(r,10000))]);
+  if(mine!==IMPORT_PRESS||!z.innerHTML.trim())return;   // pressed again meanwhile, or closed: a file chosen since was wiped, and a closed sheet came back
   // builder item 165: on a phone Import sits in the header's ⋯ sheet, which closes once it is picked,
   // so closing the panel gives focus back to the ⋯ that opened it
   let cutNotes=0;   // people whose note from the file didn't all fit
   const inSheet=(()=>{try{return matchMedia('(max-width:760.98px)').matches&&CSS.supports('selector(:popover-open)');}catch(_){return false;}})();
   k.importPanel(z,{back:inSheet?'header.dds-ph .dds-ph-dots':'#importCsv',
     title:'Import contacts from a spreadsheet',
-    help:'Bring a list from anywhere (Google Contacts, Outlook, Excel, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.',
+    help:'Bring a list from anywhere (Google Contacts, Outlook, Excel, another tool). You pick where each column goes, and whether people already here (matched by email) are updated. An import can be undone for a day.'+(FIELDS_READ?'':' Your own fields didn’t load, so they aren’t among the columns: press Import again to try once more.'),
     noun:'contact',
     mapHeader,
     targets:importTargets(),
@@ -1129,11 +1130,12 @@ async function newDealOnce(cid){
 }
 // ── CONTACT open + custom fields (a contact opens the unified Client Record;
 //    the field-definitions editor lives here, off the toolbar's Manage fields) ──
-let FIELD_DEFS=[];       // owner-defined custom fields (loaded lazily)
+let FIELD_DEFS=[],FIELDS_READ=false;       // owner-defined custom fields (loaded lazily), and whether they have been read
 // calendar days on the local clock (the shell's ddsDate.ago): 24-hour blocks called last night's edit "today".
 // An edit stamped a little ahead of this device's clock is still "today" here, never "soon".
 function relWhen(iso){const n=ddsDate.days(iso);return n===null?'':n>0?'today':ddsDate.ago(iso);}
-async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return FIELD_DEFS;try{const r=await api('/sales/contacts/fields');if(r.ok)FIELD_DEFS=(r.body&&r.body.data)||[];}catch(_){}return FIELD_DEFS;}
+// says whether they are read: a read that failed isn't "none yet"
+async function loadFieldDefs(force){if(FIELD_DEFS.length&&!force)return true;try{const r=await api('/sales/contacts/fields');if(!r.ok)return false;FIELD_DEFS=(r.body&&r.body.data)||[];FIELDS_READ=true;return true;}catch(_){return false;}}
 // Opening a contact goes to their unified CLIENT RECORD (Details tab) — the whole
 // relationship in one place — rather than a here-only modal with no shareable URL.
 // JS navigation, so it carries any agency drill-in scope itself (shell.js only
@@ -1399,11 +1401,16 @@ async function askDelete(id){
   };
 }
 // ── CUSTOM FIELD DEFINITIONS editor (≤5 labeled fields, site-wide) ──
-function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type">'+o+'</select>';}
-function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove field">✕</button></div>';}
+function fieldTypeSel(t){const opts=[['text','Text'],['number','Number'],['date','Date'],['select','Choice']];let o='';for(const p of opts)o+='<option value="'+p[0]+'"'+(p[0]===t?' selected':'')+'>'+p[1]+'</option>';return '<select class="fr-type" aria-label="Field type">'+o+'</select>';}
+function fieldRow(f){f=f||{label:'',type:'text',choices:[]};const showCh=f.type==='select';return '<div class="field-row" role="group" data-key="'+esc(f.key||'')+'"><input class="fr-label" placeholder="Field name" aria-label="Field name" maxlength="60" value="'+esc(f.label||'')+'">'+fieldTypeSel(f.type)+'<input class="fr-choices" placeholder="Options, comma-separated" aria-label="Choices, separated by commas" value="'+esc((f.choices||[]).join(', '))+'"'+(showCh?'':' style="display:none"')+'><button type="button" class="fr-del" aria-label="Remove '+esc(f.label||'this field')+'">✕</button></div>';}
 function wireFieldRows(){document.querySelectorAll('#fieldsRows .field-row').forEach(row=>{const type=row.querySelector('.fr-type'),ch=row.querySelector('.fr-choices'),del=row.querySelector('.fr-del');type.onchange=()=>{ch.style.display=type.value==='select'?'':'none';};del.onclick=()=>{row.remove();syncFieldsAdd();};});syncFieldsAdd();}
-function syncFieldsAdd(){const n=document.querySelectorAll('#fieldsRows .field-row').length;const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
-async function openFields(){await loadFieldDefs(true);const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();}
+// sales item 366: each row says which field it is, and the count follows a row that goes
+function syncFieldsAdd(){const rows=document.querySelectorAll('#fieldsRows .field-row'),n=rows.length;rows.forEach((r,i)=>r.setAttribute('aria-label','Field '+(i+1)));const add=$('fieldsAdd');if(add)add.style.display=n>=5?'none':'';}
+async function openFields(){
+  if(!await loadFieldDefs(true))throw new Error('unread');   // opened empty, a save there took every field away, and what each person had in them
+  if($('fieldsDlg').open)return;                              // pressed twice on a slow line: what is typed by now stays
+  const src=FIELD_DEFS.length?FIELD_DEFS:[{label:'',type:'text'}];$('fieldsRows').innerHTML=src.map(fieldRow).join('');wireFieldRows();$('fieldsDlg').showModal();
+}
 $('fieldsAdd').onclick=()=>{if(document.querySelectorAll('#fieldsRows .field-row').length>=5)return;$('fieldsRows').insertAdjacentHTML('beforeend',fieldRow());wireFieldRows();};
 $('fields-cancel').onclick=()=>$('fieldsDlg').close();
 $('fieldsForm').onsubmit=async(e)=>{

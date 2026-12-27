@@ -8,6 +8,7 @@
 // detection — sanitized against the real corpus. Internal measures are
 // numbers; customer-facing output is always sentences (Law 13).
 import type { FactSheet } from '../writer/facts.ts';
+import { numbersIn, WRITTEN } from '../lib/own_numbers.ts';
 
 export type GuardianCategory =
   | 'tone_drift' | 'vocabulary' | 'terminology' | 'formatting' | 'capitalization'
@@ -103,8 +104,9 @@ export interface VisualInput { media: Array<{ id: string; width: number | null; 
 
 export interface GuardianResult { findings: GuardianFinding[]; metrics: Record<string, number> }
 
+/** `own`: every number of the business's own (lib/own_numbers.ts), or null when they couldn't be read. */
 export function guardianFindings(facts: FactSheet, profile: BrandProfile, visual: VisualInput,
-  scope: { kind: 'site' | 'section'; section?: string }): GuardianResult {
+  scope: { kind: 'site' | 'section'; section?: string }, own: string[] | null = numbersIn(facts.phone)): GuardianResult {
   const out: GuardianFinding[] = [];
   const metrics: Record<string, number> = {};
   const want = (name: string) => scope.kind === 'site' || scope.section === name;
@@ -216,12 +218,10 @@ export function guardianFindings(facts: FactSheet, profile: BrandProfile, visual
       [snip(facts.description)]));
   }
 
-  // ── business consistency: phone digits in copy vs the real phone ──
-  {
-    const real = digitsOnly(facts.phone);
-    const inCopy = allText.match(/\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4}/g) || [];
-    for (const p of inCopy) {
-      if (real && digitsOnly(p) !== real) {
+  // ── business consistency: a phone number in the copy vs the business's own (builder item 911) ──
+  if (own && numbersIn(facts.phone).length) {
+    for (const p of allText.match(WRITTEN) || []) {
+      if (!own.includes(digitsOnly(p).slice(-10))) {
         const hit = corpus.find((c) => c.text.includes(p));
         out.push(gFinding('business_consistency', 'attention', 1, hit?.loc || { kind: 'site' },
           `A phone number in the copy (${p}) doesn’t match your business number.`,

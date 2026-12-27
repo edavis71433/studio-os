@@ -128,7 +128,7 @@ function rowsOf(d){
   // builder item 241: a customer, and what happened to their website when they went
   for(const x of d.customers||[]){const n=peopleOf(d,x);out.push({kind:'customer',id:x.id,title:x.name+(n?` and their ${n} ${n===1?'person':'people'}`:''),name:x.name,sub:['Customer',x.email,x.site_went?'their website went to the Trash':x.site_kept?'their website stayed on Sites':''].filter(Boolean).join(' · '),at:x.deleted_at,home:'Customers',open:'/crm.html?client_id='+encodeURIComponent(x.id),site_went:!!x.site_went});}
   // builder item 546: an enquiry deleted from the Inbox, with the files that came with it
-  for(const x of d.enquiries||[])out.push({kind:'enquiry',id:x.id,title:x.name||x.email||'An enquiry',sub:['Enquiry',x.email&&x.name?x.email:'',x.created_at?'sent '+niceDay(String(x.created_at).slice(0,10)):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'the Inbox',open:'/inbox.html#enquiries'});
+  for(const x of d.enquiries||[])out.push({kind:'enquiry',id:x.id,title:x.name||x.email||'An enquiry',sub:['Enquiry',x.email&&x.name?x.email:'',x.created_at?'sent '+ddsDate.short(x.created_at):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'the Inbox',open:'/inbox.html#enquiries'});
   for(const x of d.deals||[])out.push({kind:'deal',id:x.id,title:x.title,sub:['Deal',x.stage_label,money(x.value_cents),x.person].filter(Boolean).join(' · '),at:x.deleted_at,home:'Pipeline',open:'/pipeline.html?deal='+encodeURIComponent(x.id)});
   // builder item 954: a project, with everything on it; its files, messages and invoices never went anywhere
   for(const x of d.projects||[])out.push({kind:'project',id:x.id,title:x.name,sub:x.customer?'Project · for '+x.customer:'Project',at:x.deleted_at,home:'Projects',open:'/projects.html?project='+encodeURIComponent(x.id)});
@@ -142,7 +142,7 @@ function rowsOf(d){
   // sales item 186: a call, email, meeting or note you removed goes back on its timeline
   for(const x of d.logs||[]){
     const what=LOG_WORD[x.kind]||'Note',body=String(x.body||'').trim();
-    out.push({kind:'log',id:x.id,title:body?(body.length>80?body.slice(0,80)+'…':body):what,sub:[what,x.for_name?'with '+x.for_name:'',x.at?'from '+niceDay(String(x.at).slice(0,10)):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'its timeline',open:x.href||'/recently-deleted.html'});
+    out.push({kind:'log',id:x.id,title:body?(body.length>80?body.slice(0,80)+'…':body):what,sub:[what,x.for_name?'with '+x.for_name:'',x.at?'from '+ddsDate.short(x.at):''].filter(Boolean).join(' · '),at:x.deleted_at,home:'its timeline',open:x.href||'/recently-deleted.html'});
   }
   return out.sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
 }
@@ -194,12 +194,15 @@ async function restore(btn){
   if(nx)nx.focus();
   // a customer whose website went with them: it comes back too, unless it couldn't (a full plan, gone from the Trash)
   const st=kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.site;
+  const note=(kind==='customer'&&r.ok&&r.body&&r.body.data&&r.body.data.people_note)||'';   // builder item 868: a person of theirs who couldn't come back, and keeps a row of their own here
   // sales item 221: a deal's proposal, estimate or agreement that went with it goes back out with it
   const out=kind==='deal'&&r.ok&&r.body&&r.body.data&&r.body.data.put_back;
-  if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  if(st&&st.restored===false)toast(`${row.name||row.title} is back in Customers. ${st.message||'Their website is still in the Trash on Sites.'}${note?' '+note:''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
+  else if(note)toast(`${row.name||row.title} is back in Customers${st&&st.restored?', with their website':''}. ${note}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else if(r.ok&&row.via==='merge')toast(`${row.title} is back in Contacts, on their own again${row.into?`, with what moved to ${row.into}`:''}.`,false,{label:'Open',onClick:()=>{location.href=row.open;}});   // sales item 271
   else if(r.ok)toast(`${row.name||row.title} is back in ${row.home}${kind==='customer'&&/ and their /.test(row.title)?', with their people':''}${st&&st.restored?', with their website':''}${out?', and what was out with the client is out again':''}`,false,{label:'Open',onClick:()=>{location.href=row.open;}});
   else toast(`${row.title} was already back.`);
+  if(note){await load();const h=$('main').querySelector('h1');if(h)h.focus();}
 }
 async function load(){
   if(await inClientNow()){$('main').innerHTML=`<div class="center"><h2>Recently deleted lives at the studio level.</h2><p class="muted">You’re looking at one client. What you delete belongs to your studio.</p><p style="margin-top:16px"><a class="link" data-noscope href="/recently-deleted.html">Leave this client and open Recently deleted →</a></p></div>`;return;}

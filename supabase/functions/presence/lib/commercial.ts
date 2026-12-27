@@ -6,6 +6,7 @@
 // the CRM timeline; one-tap approve calls the existing decide logic via a signed
 // stateless token.
 import { signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: links signed before still open
+import { dayWords, LONG_DAY } from './day_in.ts';   // builder item 735
 
 // ── FD-1: scheduling ─────────────────────────────────────────────────────────
 // G5 adds 'offline' — the "unpublish at" leg of a publish window: at the
@@ -157,9 +158,10 @@ export function renewalNoticePeriod(currentPeriodEndIso: string, window: 7 | 30)
 }
 
 /** Calm, informational renewal copy — renewal date, plan, what they've built,
- *  and a link to manage the plan. No urgency, no upsell. Pure. */
-export function renewalReminderCopy(planName: string, renewalDateIso: string, window: 7 | 30, publishedUpdates: number): { headline: string; body: string; subject: string } {
-  const when = new Date(renewalDateIso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+ *  and a link to manage the plan. No urgency, no upsell. The day is theirs, on the
+ *  clock in `tz` (Pacific without one). Pure. */
+export function renewalReminderCopy(planName: string, renewalDateIso: string, window: 7 | 30, publishedUpdates: number, tz?: string | null): { headline: string; body: string; subject: string } {
+  const when = dayWords(renewalDateIso, tz, LONG_DAY);
   const lead = window === 7 ? `Your ${planName} plan renews on ${when}` : `A heads-up: your ${planName} plan renews ${when}`;
   const built = publishedUpdates > 0
     ? ` Over the past year your website published ${publishedUpdates} update${publishedUpdates === 1 ? '' : 's'} and stayed correct and cared-for the whole way.`

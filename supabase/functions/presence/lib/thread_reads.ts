@@ -15,6 +15,7 @@
 // without 0113 yet degrades to null/false and the caller falls back to the old
 // needs-reply heuristic. Never a second store: the marks are read cursors only.
 import { svc } from './db.ts';
+import { tableMissing } from './table_missing.ts';   // builder item 868
 
 // ═══ PURE ═════════════════════════════════════════════════════════════════════
 
@@ -136,10 +137,8 @@ export async function markThreadRead(siteId: string, reader: string, threadKey: 
       body: JSON.stringify({ site_id: siteId, reader, thread_key: threadKey, last_seen_at: new Date().toISOString() }),
     });
     if (!up.ok) {
-      const code = String((up.json as any)?.code || '');
       const msg = String((up.json as any)?.message || up.text || '');
-      const preMigration = code === '42P01' || msg.includes('presence_thread_reads');
-      if (!preMigration) console.error(`[thread_reads] mark upsert failed (${up.status}) for ${threadKey}: ${msg.slice(0, 200)}`);
+      if (!tableMissing(up)) console.error(`[thread_reads] mark upsert failed (${up.status}) for ${threadKey}: ${msg.slice(0, 200)}`);
     }
     return up.ok;
   } catch (e) {

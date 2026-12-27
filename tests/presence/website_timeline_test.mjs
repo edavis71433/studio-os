@@ -13,7 +13,8 @@ const ok = (name, cond) => { if (cond) { pass++; } else { fail++; console.log('F
 const eq = (name, a, b) => ok(name + ` (got ${JSON.stringify(a)})`, a === b);
 
 const NOW = '2026-07-08T12:00:00Z';
-const empty = { now: NOW, publishes: [], changes: [], connections: [], moments: [], enquiries: [], scheduled: [], launches: [], domainActions: [], projectEvents: [] };
+// this suite's days are read on UTC's clock; a site's own days are in london_days_735_test.mjs (builder item 735)
+const empty = { now: NOW, tz: 'UTC', publishes: [], changes: [], connections: [], moments: [], enquiries: [], scheduled: [], launches: [], domainActions: [], projectEvents: [] };
 const build = (over) => buildWebsiteTimeline({ ...empty, ...over });
 const allEvents = (t) => t.groups.flatMap((g) => g.events);
 const group = (t, key) => t.groups.find((g) => g.key === key);

@@ -152,7 +152,8 @@ export async function resolveAgencyMember(jwt: string, want: string = '', opts: 
   const now = Date.now();
   const epoch = authEpoch();
   const key = `${jwt}|${want}`;
-  const failed = (e: unknown) => { if (opts.stopOnFail && e instanceof ReadFailed) throw e; return null; };
+  // a read that never answered is no better than a refused one: only that one was a failure here (builder item 888)
+  const failed = (e: unknown) => { if (opts.stopOnFail) throw e instanceof ReadFailed ? e : new ReadFailed('your studio memberships'); return null; };
   const hit = memberMemo.get(key);
   if (hit && hit.epoch === epoch && now - hit.at < WHO_ASKS_TTL_MS) return hit.p.then((x) => (x ? { ...x } : null), failed);   // each caller its own copy
   const p = lookupAgencyMember(jwt, want);

@@ -12,6 +12,7 @@
 import { getTemplate, latestTemplateVersion, renderSnapshot } from './render.ts';
 import { startedSnapshot } from './template_openings.ts';
 import { kindOpening } from './kind_openings.ts';
+import { pageInOne } from './page_in_one.ts';
 import { SAMPLE_WORDS } from './sample_words.ts';
 import { standInFor, standInPath } from './stand_in.ts';
 import { siteVocab, tradeWords } from './industry_vocab.ts';
@@ -72,11 +73,9 @@ export function previewContent(ask: PreviewAsk): SnapshotContent {
 /** One rendered page made safe for a frame: its style sheet inside it, no scripts, photos and fonts from the app.
  *  The same cleaning "See it full size" uses (lib/kind_samples.ts). Pure. */
 export function framePage(files: Record<string, string>, file: string): string | null {
-  let html = files[file];
+  const html = files[file];
   if (typeof html !== 'string') return null;
-  const css = Object.keys(files).find((k) => k.startsWith('assets/') && k.endsWith('.css'));
-  if (css) html = html.replace(/<link rel="stylesheet" href="[^"]*">/, () => `<style>${files[css]}</style>`);
-  return html
+  return pageInOne(html, files, 'picture')
     .replace(/<script\b[\s\S]*?<\/script\s*>/gi, '')
     .replace(/<noscript\b[\s\S]*?<\/noscript\s*>/gi, '')
     .replace(/<link\b[^>]*\brel="(?:preload|prefetch|modulepreload|preconnect|dns-prefetch|manifest|icon|apple-touch-icon|alternate|canonical)"[^>]*>/gi, '')

@@ -1,14 +1,17 @@
 // ── When an agreement was signed, in words: the one place that says it ──────────
-// Pure, imports nothing. The page after signing said the reader's own time with no zone, the certificate and the
+// Pure. The page after signing said the reader's own time with no zone, the certificate and the
 // emails said UTC, and the signatures a day alone, so one signature read as two times. Now every place prints these
 // words: the studio's own time with its zone named, the same for everyone who opens it. Only how a time is shown: the
 // stored moment and the agreement's text never change, and a copy already saved or sent is never drawn again.
-//   "Dec 21, 2026, 4:12 PM Pacific time"; a studio with no zone set: "Dec 22, 2026, 12:12 AM UTC"
+//   "Dec 21, 2026, 4:12 PM Pacific time"
+// No zone on file, or one nobody knows, is Pacific, as for every other day the studio is told (lib/day_in.ts): the
+// parts an agreement is paid in are dated by that clock, and "signed on" must be the day they are counted from.
+import { RECURRING_DEFAULT_TZ } from './recurring_invoices.ts';
 
 const zoneOf = (tz: unknown): string => {
   const z = String(tz ?? '').trim();
-  if (!z) return 'UTC';
-  try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return z; } catch { return 'UTC'; }
+  if (!z) return RECURRING_DEFAULT_TZ;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return z; } catch { return RECURRING_DEFAULT_TZ; }
 };
 const NAMELESS = /^(?:Etc\/)?(?:UTC|UCT|GMT|Universal|Zulu)$/i;
 const at = (t: number, zone: string) => new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(t)).replace(/\s/g, ' ');

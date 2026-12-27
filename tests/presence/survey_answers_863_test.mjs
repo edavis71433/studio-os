@@ -270,7 +270,7 @@ const { readSurveyLink, surveyLinkUrl } = await import(`${P}/lib/survey_link.ts`
   ok('someone only ever asked for a review is found by it, not told "nothing is kept"', only.data?.nothing === false && only.data.goes.some((x) => /note of asking them for a review/.test(x)), JSON.stringify(only));
   const cp = await E.handlePeopleCopy(post({ email: 'ana@elsewhere.example' }), 'POST', site(STUDIO_A), A, {});
   const cz = unzip(new Uint8Array(await cp.arrayBuffer()));
-  ok('…and their copy says when they were asked', /2026-12-01 00:00,"?asked for a review/i.test(cz['history.csv'] || ''), cz['history.csv']);
+  ok('…and their copy says when they were asked, on the business’s own clock (builder item 735)', /2026-11-30 16:00,"?asked for a review/i.test(cz['history.csv'] || ''), cz['history.csv']);
   const line = T('presence_project_events').find((e) => e.id === uuid('6', 30));
   const back = structuredClone(line);
   await E.handlePeopleErase(post({ email: 'ana@elsewhere.example', confirm: 'ana@elsewhere.example' }), 'POST', site(STUDIO_A), A, {});

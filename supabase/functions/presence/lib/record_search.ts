@@ -7,6 +7,8 @@
 // matched by its digits whatever its format, and a short piece of the text
 // around a match so a note or a message says why it was found.
 
+import { dayWords } from './day_in.ts';
+
 /** The groups results come in, in the order the palette shows them. */
 export const SEARCH_GROUPS = ['people', 'websites', 'enquiries', 'deals', 'money', 'projects', 'todos', 'messages', 'notes', 'actions'] as const;
 export type SearchGroup = typeof SEARCH_GROUPS[number];
@@ -105,11 +107,10 @@ export function arrangeResults(results: SearchResult[]): SearchResult[] {
   return out;
 }
 
-/** A short date for a result's second line ("Nov 3"), on the UTC day. '' for nothing usable. */
-export function shortDate(iso: unknown): string {
-  const t = Date.parse(String(iso ?? ''));
-  if (!Number.isFinite(t)) return '';
-  return new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** A short date for a result's second line ("Nov 3"), on the studio's day (builder item 735; Pacific when no zone is
+ *  given, never London's). '' for nothing usable. */
+export function shortDate(iso: unknown, tz?: string | null): string {
+  return dayWords(iso, tz);
 }
 
 /** What a logged line is called in the results (a deal's log, or one on a person or a customer). */

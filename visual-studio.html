@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Visual Studio — Studio OS</title>
+<title>Make an image — Studio OS</title>
 <meta name="description" content="Make brand-aware images for your website — you approve every one before it's saved. Your own photos always work too.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <style>
@@ -121,8 +121,8 @@
        options (in the form below) stays the screen's one filled button; Upload your own is the other action. -->
   <header class="dds-ph"><nav class="dds-ph-trail" aria-label="Where this page is"><a href="/files.html">Files</a><span aria-hidden="true">›</span></nav>
     <div class="dds-ph-row"><span class="dds-ph-ic" data-ic="spark" aria-hidden="true"></span>
-      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Visual Studio</h1></div>
-        <p class="dds-ph-line">Make images for your website — a page banner, a social post, a link preview — shaped by your brand. You approve the one you want; nothing is saved until you do.</p></div>
+      <div class="dds-ph-tt"><div class="dds-ph-tl"><h1 id="pagehead" tabindex="-1">Make an image</h1></div>
+        <p class="dds-ph-line">A page banner, a social post or a link preview for your website, shaped by your brand. You approve the one you want; nothing is saved until you do.</p></div>
       <div class="dds-ph-acts"><button type="button" class="dds-ph-dots" popovertarget="phMore" aria-label="More actions" title="More actions">⋯</button>
         <div class="dds-ph-more" id="phMore" popover><a class="btn" href="/files.html" id="uploadOwn">Upload your own</a></div></div></div>
   </header>
@@ -374,8 +374,8 @@ async function discard(){
   $('planhost').innerHTML=''; CURRENT=null; toast('Discarded.'); loadHistory();
 }
 
-function signedOut(){ $('main').innerHTML = `<div class="center"><h2>Sign in to use the Visual Studio.</h2><p class="muted">Your images live in Files.</p><p style="margin-top:22px"><a class="link" href="/studio.html">Sign in →</a></p></div>`; }
-function trouble(){ $('main').innerHTML = `<div class="center"><h2>We couldn’t open the Visual Studio just now.</h2><p class="muted" style="margin-bottom:16px">Nothing’s wrong — try again in a moment.</p><button id="retry" class="btn">Try again</button></div>`; const rt = $('retry'); if(rt) rt.addEventListener('click', () => { init(); }); }   // Try again reloads in place (experience review #42)
+function signedOut(){ $('main').innerHTML = `<div class="center"><h2>Sign in to make an image.</h2><p class="muted">Your images live in Files.</p><p style="margin-top:22px"><a class="link" href="/studio.html">Sign in →</a></p></div>`; }
+function trouble(){ $('main').innerHTML = `<div class="center"><h2>We couldn’t open this page just now.</h2><p class="muted" style="margin-bottom:16px">Nothing’s wrong — try again in a moment.</p><button id="retry" class="btn">Try again</button></div>`; const rt = $('retry'); if(rt) rt.addEventListener('click', () => { init(); }); }   // Try again reloads in place (experience review #42)
 
 async function init(){
   try{

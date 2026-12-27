@@ -42,6 +42,7 @@ const outside = { mails: [], stripe: [] };
 const PERIOD_END = Math.floor(Date.parse('2027-01-05T00:00:00Z') / 1000);
 let stripeDown = false;
 let dealUnread = '';   // sales item 410: one read of this deal fails in the middle of the press
+let unreadable = '', dropped = false;   // one read whose address holds this is refused, or never answered
 const refuseSub = new Set();   // subscriptions Stripe won't change just now (Dec 13 2026 review, L12 #4)
 const inner = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -58,6 +59,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (u.pathname.startsWith('/v1/payment_links/')) return ok({ id: u.pathname.split('/').pop(), active: false });
     return ok({});
   }
+  if (unreadable && method === 'GET' && decodeURIComponent(u.pathname + u.search).includes(unreadable)) { if (dropped) throw new DOMException('Signal timed out.', 'TimeoutError'); return ok({ message: 'boom' }, 503); }
   if (dealUnread && method === 'GET' && u.pathname.endsWith('/presence_deals') && u.searchParams.get('id') === `eq.${dealUnread}`) return ok({ message: 'boom' }, 500);
   return inner(url, init);
 };
@@ -81,6 +83,7 @@ const stepOf = (r, k) => (r.body?.data?.steps || []).find((s) => s.key === k);
 const report = (siteId) => { const row = (T().presence_sales_templates || []).find((t) => t.site_id === siteId && t.name === '__monthly_report__' && !t.deleted_at); try { return row ? JSON.parse(row.body) : null; } catch { return null; } };
 const portalSettings = () => { const row = (T().presence_sales_templates || []).find((t) => t.site_id === STUDIO && t.name === '__portal_settings__' && !t.deleted_at); try { return row ? JSON.parse(row.body) : {}; } catch { return {}; } };
 const reserved = (siteId, name, value) => ({ id: crypto.randomUUID(), site_id: siteId, kind: 'proposal', name, body: JSON.stringify(value), deleted_at: null, updated_at: '2026-11-01T00:00:00Z', created_at: '2026-11-01T00:00:00Z' });
+const ROSA = '99999999-9999-4999-8999-999999999991';
 const base = () => ({
   presence_sites: [
     { id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live' },
@@ -104,7 +107,7 @@ const base = () => ({
   ],
   presence_projects: [{ id: P1, site_id: STUDIO, name: 'Oak Street Bakery', status: 'active', client_id: C1 }, { id: P2, site_id: STUDIO, name: 'Lone Tutor', status: 'active', client_id: C2 }, { id: P3, site_id: STUDIO, name: 'Pine Florist', status: 'active', client_id: C3 }],
   presence_deals: [
-    { id: D1, site_id: STUDIO, title: 'Oak care plan', stage: 'won', converted_client_id: C1, converted_site_id: WS1, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
+    { id: D1, site_id: STUDIO, title: 'Oak care plan', stage: 'won', contact_id: ROSA, converted_client_id: C1, converted_site_id: WS1, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
       retainer: { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_oak', stripe_customer_id: 'cus_oak', stripe_payment_link_id: 'plink_oak', current_period_end: '2027-01-05T00:00:00.000Z', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', canceled_at: null, change: { amount_cents: 35000, starts_on: '2027-02-01' } } },
     { id: D3, site_id: STUDIO, title: 'Pine retainer', stage: 'won', converted_client_id: C3, converted_site_id: null, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
       retainer: { status: 'pending', amount_cents: 9900, interval: 'month', stripe_subscription_id: null, stripe_payment_link_id: 'plink_pine', checkout_url: 'https://buy.stripe.test/pine', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', canceled_at: null } },
@@ -115,7 +118,8 @@ const base = () => ({
   ],
   presence_recurring_invoices: [{ id: REC1, site_id: STUDIO, deal_id: D1, title: 'Hosting', amount_cents: 2500, currency: 'usd', every: 'month', anchor_day: 1, next_on: day(25), due_days: 14, times: null, sent_count: 3, status: 'active', paused_reason: '', created_by: 'owner@studio.test', deleted_at: null }],
   presence_sales_templates: [reserved(WS1, '__monthly_report__', { enabled: true })],
-  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_contacts: [], presence_settings: [],
+  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_settings: [{ site_id: STUDIO, invoice_reminders: true }],
+  presence_contacts: [{ id: ROSA, site_id: STUDIO, client_id: C1, name: 'Rosa Oak', email: 'rosa@oak.example', deleted_at: null }],   // whom the open invoice's reminders go to
   contacts: [],
 });
 db.reset(base());
@@ -161,14 +165,14 @@ let r0;
   const inv = (o) => ({ id: crypto.randomUUID(), title: 'Care', status: 'open', amount_cents: 6000, first_sent_at: '2026-11-25T00:00:00Z', processing_since: null, ...o });
   const words = (invoices) => E.endingSteps({ id: 'x', last_day: LAST, started_at: new Date().toISOString(), steps: { invoice: { at: 'x', how: 'nothing' } } }, { invoices, bill_deal: null, retainers: [], recurring: [], workspace: null, on_list: null, report_on: null, reminders_on: null, pack: null })[0].words;
   const way = inv({ processing_since: '2026-12-01T00:00:00Z' });
-  ok('393: a payment on its way is said as that, and isn’t in what still waits', /1 invoice is still waiting to be paid, \$975;/.test(words([way, inv({ amount_cents: 97500 })])) && /A payment of \$60 is on its way\./.test(words([way, inv({ amount_cents: 97500 })])), words([way, inv({ amount_cents: 97500 })]));
+  ok('393: a payment on its way is said as that, and isn’t in what still waits', /1 invoice is still waiting to be paid, \$975\./.test(words([way, inv({ amount_cents: 97500 })])) && /A payment of \$60 is on its way\./.test(words([way, inv({ amount_cents: 97500 })])), words([way, inv({ amount_cents: 97500 })]));
   ok('393: with only that one, nothing is waiting', !/waiting to be paid/.test(words([way])) && /on its way/.test(words([way])), words([way]));
 }
 
 // ═══ 3. Each step, pressed ═══
 {
   const a = await route('POST', `/sales/customers/${C1}/ending/invoice`, { how: 'nothing' });
-  ok('invoice: Nothing more to bill ticks it; the open invoice keeps its reminders', a.status === 200 && stepOf(a, 'invoice').done && /nothing more to bill/.test(stepOf(a, 'invoice').words) && /reminders keep going/.test(stepOf(a, 'invoice').words), JSON.stringify(stepOf(a, 'invoice')));
+  ok('invoice: Nothing more to bill ticks it; the open invoice keeps its reminders', a.status === 200 && stepOf(a, 'invoice').done && /nothing more to bill/.test(stepOf(a, 'invoice').words) && /Reminders go to them on their own/.test(stepOf(a, 'invoice').words), JSON.stringify(stepOf(a, 'invoice')));
 
   const before = outside.stripe.length;
   const b = await route('POST', `/sales/customers/${C1}/ending/retainer`, { today: TODAY });
@@ -177,7 +181,8 @@ let r0;
   ok('retainer: Stripe is asked to stop it at the period’s end, once, with a key that makes a second press the same', b.status === 200 && calls.length === 1 && calls[0].method === 'POST' && calls[0].path === '/v1/subscriptions/sub_oak' && calls[0].params.cancel_at_period_end === 'true' && calls[0].idem === `end-sub_oak-${TODAY}`, JSON.stringify(calls));
   ok('retainer: never cancelled at once (no DELETE), so the period already paid for runs out', !calls.some((c) => c.method === 'DELETE'));
   ok('retainer: the deal keeps when it ends; it is still active until then, and its planned price rise is dropped', deal.retainer.status === 'active' && deal.retainer.ends_at === '2027-01-05T00:00:00.000Z' && deal.retainer.change === null && deal.retainer.ending_by === 'owner@studio.test', JSON.stringify(deal.retainer));
-  ok('retainer: the step is done and says when it ends', stepOf(b, 'retainer').done && /ends Jan 5, then nothing more is charged/.test(stepOf(b, 'retainer').words), JSON.stringify(stepOf(b, 'retainer')));
+  // midnight in London on the 5th is 4 PM on the 4th for a studio in Burbank (builder item 735)
+  ok('retainer: the step is done and says when it ends', stepOf(b, 'retainer').done && /ends Jan 4, then nothing more is charged/.test(stepOf(b, 'retainer').words), JSON.stringify(stepOf(b, 'retainer')));
   ok('retainer: the deal’s history says so', T().presence_deal_events.some((e) => e.deal_id === D1 && /Retainer set to end/.test(JSON.stringify(e.detail || {}))), JSON.stringify(T().presence_deal_events.slice(-2)));
 
   const c = await route('POST', `/sales/customers/${C1}/ending/recurring`, {});
@@ -318,6 +323,8 @@ let r0;
   const facts = { invoices: [], bill_deal: null, retainers: [], recurring: [], workspace: { id: 'w', hosted: false }, on_list: { status: 'active', leaving_until: null }, report_on: false, reminders_on: false, pack: { sent_at: null, can_email: false } };
   const v = E.endingSteps(row, facts);
   ok('pure: a website on another host has nothing to keep up; with no email the pack is handed over another way', v.find((s) => s.key === 'site').none && v.find((s) => s.key === 'pack').buttons.map((b) => b.how).join() === 'by_hand' && /no email on their record/.test(v.find((s) => s.key === 'pack').words));
+  const byEmail = (hosted) => E.endingSteps(row, { ...facts, workspace: { id: 'w', hosted }, pack: { sent_at: null, can_email: true } }).find((s) => s.key === 'pack').words;
+  ok('pure: the pack is drawn from their live website only when it is one of ours', byEmail(true) === 'Not sent yet. It’s drawn from their live website, with their files, domain, customers and invoices.' && byEmail(false) === 'Not sent yet. It has their files, domain, customers and invoices.', byEmail(false));
   ok('pure: report and reminders already off is done', v.find((s) => s.key === 'report').done);
   const trashed = E.endingSteps(row, { ...facts, workspace: { id: 'w', hosted: true }, on_list: { status: 'trashed', leaving_until: null } });
   ok('pure: a website already in the Trash has nothing to keep up', trashed.find((s) => s.key === 'site').none && /already in the Trash/.test(trashed.find((s) => s.key === 'site').words));
@@ -457,6 +464,95 @@ let r0;
   const listed = await res(await handleStudioCustomers(req('GET', '/studio/customers'), 'jwt-owner', site, owner, cors));
   ok('909: on the evening of their last day they still read Leaving on Customers', (listed.body?.data || []).find((c) => c.client_id === C1)?.ending?.key === 'leaving', JSON.stringify((listed.body?.data || []).find((c) => c.client_id === C1)?.ending));
   back();
+}
+
+// ═══ 14. One read that fails ticks nothing, saves nothing and sends nothing ═══
+// The list of a customer who has gone, opened while one read of their workspace failed: the report, the pack, the
+// website and the portal ticked themselves, the status said Past client, and Customers went on saying so.
+{
+  const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');
+  const { dealNextJob } = await import('../../supabase/functions/presence/routes/sales.ts');
+  const UNREAD = 'We couldn’t read this just now, so we can’t say if it’s done. Refresh to check again.';
+  const start = async () => {
+    unreadable = ''; dropped = false; forgetAgencyMembers(); db.reset(base()); outside.mails.length = 0;
+    await route('POST', `/sales/customers/${C1}/ending`, { last_day: LAST, today: TODAY });
+    const row = T().presence_customer_endings[0];
+    row.last_day = day(-2); row.steps = { invoice: { at: row.started_at, how: 'nothing' } };
+    T().presence_deals[0].retainer = null; T().presence_recurring_invoices[0].status = 'stopped';   // nothing is charged any more
+    return row;
+  };
+  const list = async () => { forgetAgencyMembers(); return route('GET', `/sales/customers/${C1}/ending`); };
+  const card = async () => { forgetAgencyMembers(); const j = await dealNextJob(site, owner, T().presence_deals.find((d) => d.id === D1), { proposals: [], contracts: [], invoices: [], recurring: [], last_contacted_at: null }); return j ? `${j.title} ${j.words}` : ''; };
+  const four = ['report', 'pack', 'site', 'portal'];
+  await start();
+  const open = await list();
+  ok('one lost read: at first four chores are left', open.body?.data?.left === 4 && four.every((k) => !stepOf(open, k).done && stepOf(open, k).words !== UNREAD), JSON.stringify((open.body?.data?.steps || []).map((x) => [x.key, x.done])));
+  for (const way of ['refused', 'never answered']) for (const [what, address, chores] of [
+    ['their workspace', `/presence_sites?client_id=eq.${C1}&select=id,client_id,edition`, four],
+    ['their place on Sites', `/presence_agency_clients?site_id=eq.${WS1}&agency_id=eq.${AG}&select=status,leaving_until`, ['site']],
+    ['who is asking', '/presence_agency_members?', ['site']],
+    ['the report’s switch', 'name=eq.__monthly_report__', ['report']],
+    ['the reminders’ switch', 'name=eq.__portal_settings__', ['report']],
+    ['whether the pack went', 'name=eq.__handover_pack__', ['pack']],
+    ['their email', `/clients?id=eq.${C1}&select=id,email,contact_email`, ['pack']],
+  ]) {
+    const name = `${what}, ${way}:`, row = await start(); unreadable = address; dropped = way !== 'refused';
+    const got = await list(), d = got.body?.data;
+    ok(`${name} ${chores.join(', ')} can’t be told, and the rest reads as before`, got.status === 200 && four.every((k) => !stepOf(got, k).done && (stepOf(got, k).words === UNREAD) === chores.includes(k)) && chores.every((k) => !stepOf(got, k).buttons.length), JSON.stringify((d?.steps || []).filter((x) => four.includes(x.key)).map((x) => [x.key, x.done, x.words])));
+    ok(`${name} nobody is a past client, on the list or on their row`, d?.status?.key === 'ended' && d?.left === 4 && !row.done_at, JSON.stringify([d?.status, row.done_at]));
+    const said = await card();
+    ok(`${name} their deal doesn’t say everything is done`, !!said && !/Everything on their leaving list is done/.test(said), said);
+    for (const k of chores) {
+      forgetAgencyMembers();
+      const press = await route('POST', `/sales/customers/${C1}/ending/${k}`, { how: 'email' });
+      ok(`${name} pressing ${k} does nothing and says so`, press.status === 502 && /nothing changed\. Try again in a moment\./.test(press.body?.message || '') && !row.steps[k] && outside.mails.length === 0, JSON.stringify(press.body));
+    }
+  }
+  // the money steps: "nothing to stop" said of a list nobody could read let a monthly invoice go on (sales item 388)
+  const money = ['invoice', 'retainer', 'recurring'];
+  for (const way of ['refused', 'never answered']) for (const [what, address, chores] of [
+    ['their deals', '/presence_deals?', money],
+    ['their invoices', '/presence_invoices?', ['invoice']],
+    ['their recurring invoices', '/presence_recurring_invoices?', ['recurring']],
+  ]) {
+    const name = `${what}, ${way}:`, row = await start(), marks = JSON.stringify(row.steps); unreadable = address; dropped = way !== 'refused';
+    const got = await list(), d = got.body?.data;
+    ok(`${name} ${chores.join(', ')} can’t be told, and the rest reads as before`, got.status === 200 && money.every((k) => stepOf(got, k).done === !chores.includes(k) && (stepOf(got, k).words === UNREAD) === chores.includes(k)) && chores.every((k) => !stepOf(got, k).buttons.length) && four.every((k) => !stepOf(got, k).done && stepOf(got, k).words !== UNREAD), JSON.stringify((d?.steps || []).map((x) => [x.key, x.done, x.words])));
+    ok(`${name} nobody is a past client, on the list or on their row`, d?.status?.key === 'ended' && d?.left === 4 + chores.length && !row.done_at, JSON.stringify([d?.status, d?.left, row.done_at]));
+    const said = await card();
+    ok(`${name} their deal doesn’t say everything is done`, !!said && !/Everything on their leaving list is done/.test(said), said);
+    for (const k of chores) {
+      forgetAgencyMembers();
+      const was = outside.stripe.length, press = await route('POST', `/sales/customers/${C1}/ending/${k}`, k === 'invoice' ? { how: 'nothing' } : { today: TODAY });
+      ok(`${name} pressing ${k} does nothing and says so`, press.status === 502 && /nothing changed\. Try again in a moment\./.test(press.body?.message || '') && JSON.stringify(row.steps) === marks && outside.stripe.length === was && outside.mails.length === 0, JSON.stringify([press.status, press.body, row.steps]));
+    }
+  }
+  // a list that was all done keeps its mark while one read fails
+  {
+    const row = await start();
+    await route('POST', `/sales/customers/${C1}/ending/report`, {});
+    await route('POST', `/sales/customers/${C1}/ending/pack`, { how: 'by_hand' });
+    T().presence_agency_clients[0].leaving_until = row.last_day; row.portal_until = E.addDays(row.last_day, 30);
+    await list();
+    const was = row.done_at; unreadable = `/presence_sites?client_id=eq.${C1}&select=id,client_id,edition`;
+    await list();
+    ok('all done, then one lost read: Customers still says Past client', !!was && row.done_at === was, JSON.stringify([was, row.done_at]));
+  }
+  // They're staying, while the website's row can't be read: the last day may still stand on Sites, so it says so
+  {
+    const row = await start();
+    T().presence_agency_clients[0].leaving_until = row.last_day; unreadable = `/presence_agency_clients?site_id=eq.${WS1}&agency_id=eq.${AG}&select=status,leaving_until`;
+    forgetAgencyMembers();
+    const stay = await route('DELETE', `/sales/customers/${C1}/ending`);
+    ok('They’re staying, with Sites unreadable: it says the last day may still stand there', stay.status === 200 && (stay.body?.data?.notes || []).some((n) => /last day on Sites/.test(n)), JSON.stringify(stay.body?.data?.notes));
+  }
+  // Delete customer, while the promise about their portal can't be read
+  {
+    const row = await start(); row.portal_until = day(20); unreadable = '/presence_customer_endings?';
+    let ans; try { ans = await route('POST', `/sales/customers/${C1}/delete`, { site: 'keep' }); } catch (e) { ans = { status: e?.name === 'ReadFailed' ? 502 : 500, body: null }; }
+    ok('delete: when we can’t read whether their portal is promised open, nothing is deleted and it asks again', ans.status === 502 && T().presence_service_links.find((l) => l.customer_client_id === C1).status === 'active' && !(T().presence_deleted_customers || []).length, JSON.stringify(ans));
+  }
+  unreadable = '';
 }
 
 restoreClock();

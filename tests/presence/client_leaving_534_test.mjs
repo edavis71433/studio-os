@@ -264,6 +264,13 @@ const leavingWorld = () => ({
   const zip = new TextDecoder('utf-8').decode(new Uint8Array(await res.arrayBuffer()));
   ok('6: the pack’s website is the live one, not the draft', res.status === 200 && zip.includes('LIVE WORDS: baked every morning since 1998.') && !zip.includes('DRAFT WORDS: half-finished new story.'), String(res.status));
   ok('6: its start page says the live day, and that 2 later changes weren’t published', zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren&#39;t published') || zip.includes('This is your website as it was live on 2026-11-20. 2 changes made after that weren’t published'));
+  // one lost read put the draft in the pack in the live website's place, and said it was never published
+  for (const table of ['presence_publishes', 'presence_snapshots', 'presence_change_events']) {
+    db.failMethod.set(table, 'GET');
+    const lost = await quiet(() => handleHandoverPack(new Request('https://fn.test/handover/pack'), site, { kind: 'staff', userId: uuid('7'), email: 'studio@studio.test', jwt: 'x', requestId: 't', scope: { site_id: SITE, name: 'Sample Bakery' } }, {}));
+    db.failMethod.delete(table);
+    ok(`6: ${table} unreadable: nothing is built and it says so, never the draft in its place`, lost.status === 502 && /nothing was downloaded/.test((await lost.json()).message), String(lost.status));
+  }
 }
 
 // ═══ 7. a site in the Trash pauses its plan; Restore brings it back (the parent's live check, Nov 30) ═══
