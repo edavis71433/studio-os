@@ -1,5 +1,5 @@
 -- ── Deal-event kinds for removing an unsent draft ───────────────────────────
--- Eric had two duplicate $3,200 proposal drafts on one deal and no way to take
+-- Eric had two duplicate proposal drafts on one deal and no way to take
 -- either off. DELETE /sales/proposals/:id and DELETE /sales/contracts/:id now
 -- soft-delete a NEVER-SENT draft (`deleted_at`; both tables have carried that
 -- column since 0074, so the removal itself needs no migration).

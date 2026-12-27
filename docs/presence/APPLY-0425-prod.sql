@@ -10,7 +10,7 @@
 --  so run that pack by hand before its release.
 --
 --  Why: the upload check read the newest 40 unchecked files of the last two days, so forty upload
---  links asked for and never used could hide an older file, and the 12 files uploaded before the
+--  links asked for and never used could hide an older file, and the files uploaded before the
 --  check shipped were never looked at. It now reads oldest first and looks at an unused link less
 --  often, which needs two columns. The Files Trash clean-up kept the files a live site still shows
 --  first in line, so 100 of them could stop it for good. It now stamps each file it keeps and reads
@@ -18,7 +18,7 @@
 --  password, login or credentials, or an older file that didn't pass the check.
 --  Lock: adding columns with a constant default rewrites nothing (a catalog change, held a moment);
 --  the notice kinds' check is dropped and added again on presence_plan_notices, which reads every
---  row once to check it (a few hundred rows today). No grants change.
+--  row once to check it. No grants change.
 --
 --  Covers: supabase/migrations/0425_upload_check_trash_queue.sql
 -- ===========================================================================

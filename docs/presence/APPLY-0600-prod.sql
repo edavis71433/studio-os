@@ -9,7 +9,7 @@
 --  once; if that step threw, nobody was ever told. The told mark lets the deposit sweep try again.
 --
 --  What it changes: one new empty column on presence_appointments. A deposit already settled is
---  marked told (Stripe Connect is off, so none has been paid on production). Nothing else.
+--  marked told. Nothing else.
 --
 --  If the deploy went first: a paid deposit's confirmation goes out once, as before (the code
 --  sees the column is missing). The release gate stops that order.

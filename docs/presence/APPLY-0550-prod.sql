@@ -10,7 +10,7 @@
 --  month for good, and the hosting never came down. The lapse now has its own date.
 --
 --  What it changes: one new empty column on presence_entitlements. A plan already lapsed gets
---  today as its date (none was lapsed on Dec 13). Nothing else.
+--  today as its date. Nothing else.
 --
 --  If the deploy went first: the sweep and the billing check try without the column and behave as
 --  before (the old fault stays until this runs). The release gate stops that order.

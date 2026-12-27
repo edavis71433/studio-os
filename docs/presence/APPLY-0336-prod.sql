@@ -15,8 +15,8 @@
 --  stays service-role only.
 --  It also writes data once: a site already in the Trash pauses its client's plan (status 'paused',
 --  note 'site-in-trash'), as Move to trash does from this release on, so nobody pays for a site in the
---  Trash. Only plans with no Stripe subscription. On Nov 30 2026 that is the two test sites moved to the
---  Trash at 07:43 UTC. Health then counts them apart, never as payment trouble; Restore resumes them.
+--  Trash. Only plans with no Stripe subscription. Health then
+--  counts them apart, never as payment trouble; Restore resumes them.
 --
 --  Covers: supabase/migrations/0336_client_leaving.sql
 -- ===========================================================================
@@ -33,8 +33,7 @@ comment on column public.presence_agency_clients.leaving_told is
 
 -- A site already in the Trash pauses its plan, as Move to trash now does (lib/plan_pause.ts): the
 -- client's plan when no other site of theirs is still in a studio's list. Only a plan with no Stripe
--- subscription: the app pauses a subscription's collection at Stripe, which SQL can't. On production
--- on Nov 30 2026 this is the two test sites moved to the Trash at 07:43 UTC, neither with a subscription.
+-- subscription: the app pauses a subscription's collection at Stripe, which SQL can't.
 update public.presence_entitlements e
    set status = 'paused', note = 'site-in-trash'
  where e.product = 'presence' and e.status = 'active' and e.stripe_subscription_id is null

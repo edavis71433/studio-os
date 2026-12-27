@@ -5,7 +5,7 @@
 --  WITH the deploy.yml run that ships item 208. ADDITIVE and IDEMPOTENT
 --  ("add column if not exists"), so it is safe to re-run. Two new, empty
 --  columns on presence_publishes: no row changes, no table is rewritten, and it
---  takes well under a second (17 rows on Nov 12).
+--  takes well under a second.
 --
 --  Why: builder list item 208. Every publish made every photo again and asked
 --  the host about all of them, and a publish or a restore that changed nothing

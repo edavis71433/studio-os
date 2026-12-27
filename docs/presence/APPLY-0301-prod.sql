@@ -9,7 +9,6 @@
 --  Why: Remind on the Documents page sends a reminder, then one more a week later at the
 --  soonest. remind_count says how many went, and the guard rides it. Each check here is
 --  new, on a new column; no existing check list is touched.
---  Production on Nov 29 2026: no document had been reminded, so the updates change 0 rows.
 --
 --  Covers: supabase/migrations/0301_documents_remind_twice.sql
 -- ===========================================================================

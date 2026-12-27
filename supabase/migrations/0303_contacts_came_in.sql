@@ -9,7 +9,7 @@
 --             contacts" until they reply, write in, book or buy, and says how many it left out.
 -- The two updates mark the people already here the same way: those an import added (its rows,
 -- presence_contact_import_rows, action 'added') and those Prospects made (their notes begin
--- "Found on Prospects"). Production on Nov 29 2026: 9 contacts, none of either, so they change 0.
+-- "Found on Prospects").
 -- No status list, deal-event kind or notice kind changes.
 
 alter table public.presence_contacts add column if not exists came_in text not null default '';

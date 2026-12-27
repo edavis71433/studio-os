@@ -8,7 +8,7 @@
 --   Item 496 (the Nov 29 review, file 07 finding 14): every 15 minutes the upload check read the newest
 --   40 unchecked files of the last 48 hours. A file not uploaded yet stays unchecked and was read again
 --   every time, so forty upload links asked for and never used could hide an older file until its two
---   days were up. And the 12 files uploaded before the check shipped were never looked at.
+--   days were up. And the files uploaded before the check shipped were never looked at.
 --   Item 491 (file 06 finding 9): the Trash clean-up read the 100 oldest files past their 30 days and
 --   kept any a live site still shows. Kept files stay first in line, so once 100 of them sit there,
 --   nothing behind them is ever deleted, on any site.

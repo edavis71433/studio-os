@@ -13,8 +13,7 @@
 -- presence_customer_costs
 --   sales item 220: a cost still tied to an invoice that was voided is let go, so it waits for
 --   the next invoice and can be changed or removed. The void route does this from now on; this
---   puts right any that were voided before. Production had no costs on Nov 29 2026, so there it
---   finds nothing. Safe to run twice.
+--   puts right any that were voided before. Safe to run twice.
 -- No status list, deal-event kind or notice kind changes: an undone give-back is a 'money_back'
 -- deal event with detail.undone, a waived fee an 'invoice_changed' one with
 -- detail.late_fee_waived, and the late fee's line for the studio rides deal_followup

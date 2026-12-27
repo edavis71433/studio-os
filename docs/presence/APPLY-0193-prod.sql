@@ -17,7 +17,7 @@
 --  If step 3 is never run, nothing breaks either: every 15-minute tick clears
 --  500 old runs, so the rows past 30 days are gone in about 16 hours and the
 --  rest as they age. But deleting rows does not hand disk space back, so the
---  tables would stay near their 2.4 GB on disk. Step 3 hands it back at once.
+--  tables would stay near their size on disk. Step 3 hands it back at once.
 --
 --  THE SCHEDULE
 --    No scheduled job is added, changed or removed. production's presence-cycle
@@ -105,13 +105,9 @@ grant execute on function public.presence_prune_health(int, int) to service_role
 
 
 -- ── STEP 3: the one-time clear-out (run once, after the deploy is live) ─────
---  Measured on production on Nov 11 2026 (8 sites):
---    presence_evidence          2,285,000 rows   1,444 MB
---    presence_judgments           603,000 rows     556 MB
---    presence_recommendations     422,000 rows     386 MB
---    presence_evidence_runs        45,500 rows      48 MB
---  Expected afterwards: about 170 runs, 9,000 findings, 2,300 judgments and
---  1,600 recommendations, about 15 MB in all.
+--  The four tables it clears: presence_evidence, presence_judgments,
+--  presence_recommendations and presence_evidence_runs.
+--  Expected afterwards: a small part of the rows, a few MB in all.
 --
 --  WHAT IS KEPT, for every site:
 --    * its newest check, and its newest check that finished without an error
@@ -197,7 +193,7 @@ analyze public.presence_evidence;
 analyze public.presence_judgments;
 analyze public.presence_recommendations;
 
--- Verify step 3 (expect about 170 runs and every table under 10 MB; "sites" the same as before):
+-- Verify step 3 (expect every table under 10 MB; "sites" the same as before):
 -- select 'runs' as t, count(*) as n, count(distinct site_id) as sites, pg_size_pretty(pg_total_relation_size('public.presence_evidence_runs')) as size from public.presence_evidence_runs
 -- union all select 'findings', count(*), count(distinct site_id), pg_size_pretty(pg_total_relation_size('public.presence_evidence')) from public.presence_evidence
 -- union all select 'judgments', count(*), count(distinct site_id), pg_size_pretty(pg_total_relation_size('public.presence_judgments')) from public.presence_judgments

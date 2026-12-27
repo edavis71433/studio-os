@@ -6,10 +6,9 @@
 --
 -- WHY
 --   Every 15-minute tick ran a full health check for every site and appended a new
---   run, its findings, a judgment batch and a recommendation batch. On production
---   (Nov 11 2026): 45,500 runs for 8 sites, 2.3 million findings (1,444 MB),
---   600,000 judgments (556 MB) and 420,000 recommendations (386 MB) that nothing
---   ever cleared. Readers only use a site's latest run and batch. From this
+--   run, its findings, a judgment batch and a recommendation batch. These
+--   tables were most of the database, and nothing
+--   ever cleared them. Readers only use a site's latest run and batch. From this
 --   release a site is checked once a day and after each publish
 --   (functions/presence/lib/check_soon.ts); this function keeps what is left small.
 --

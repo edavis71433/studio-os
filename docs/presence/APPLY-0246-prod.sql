@@ -7,12 +7,11 @@
 --  by itself: the retention sweep calls the new function every 15 minutes and
 --  works the backlog off in bites of 2,000 rows a table a tick.
 --
---  Why: builder list item 408. The database was 225 MB; presence_moments (93 MB,
---  137,090 rows for 9 sites) and audit_log (51 MB, 166,629 rows, written only by
+--  Why: builder list item 408. presence_moments and audit_log (written only by
 --  the old server) were history nobody reads. Every reader of moments takes a site's
 --  newest 300 at most. The function keeps each site's newest 500 moments and every
 --  dismissed one (the coach reads dismissals back), and 90 days of audit_log, and
---  drops the audit log's request_id index (12 MB, never used, nothing reads by it).
+--  drops the audit log's request_id index (never used, nothing reads by it).
 --
 --  If the deploy goes first, nothing breaks: the sweep records skipped_history:true
 --  until the function exists.
@@ -89,8 +88,8 @@ drop index if exists public.audit_log_request_id_idx;
 -- A dry run of one bite, to see the function answer (it deletes 2,000 rows of each):
 -- select public.presence_prune_history(500, 90, 2000);
 --
--- Then, a day later (the sweep runs it every 15 minutes, about 130,000 moments to
--- clear at 2,000 a tick): the moments count is near 9 x 500 plus the dismissed ones,
+-- Then, a day later (the sweep runs it every 15 minutes, 2,000 moments a
+-- tick): the moments count is near 500 a site plus the dismissed ones,
 -- and the audit log holds 90 days. Row counts fall at once; the space on disk is given
 -- back only by a vacuum. Autovacuum marks it reusable (the tables stop growing); to
 -- shrink the files themselves, once, in a quiet moment (each takes seconds at this

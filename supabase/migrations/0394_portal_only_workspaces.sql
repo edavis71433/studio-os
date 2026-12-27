@@ -7,7 +7,7 @@
 --   Eric, Nov 30 2026: Sites should list only the websites he made. A customer with no website who is
 --   invited to their portal needs a workspace (the portal lives in one), and that workspace joins the
 --   studio's list so the studio can open it. Sites drew it as a "Hosted elsewhere" card, though there
---   is no website anywhere, and it counted against the plan's sites ("8 of 25 sites").
+--   is no website anywhere, and it counted against the plan's sites.
 --
 -- WHAT CHANGES
 --   presence_agency_clients (the studio's client list):
@@ -16,8 +16,7 @@
 --                   or keeping the address of their website on another host, makes it an ordinary
 --                   site again (false).
 --   The rows already there: an active workspace with no website here (edition monitor), no domain of
---   its own and no address of a website elsewhere on file is one Invite made, and is marked. On
---   production on Dec 6 2026 there are none: the four such workspaces are in the Trash, and rows in
+--   its own and no address of a website elsewhere on file is one Invite made, and is marked. Rows in
 --   the Trash are left exactly as they are.
 --   The table keeps its row-level security with no policy and no grant to signed-in users, so only the
 --   service role reads or writes it, as before. No function is added.

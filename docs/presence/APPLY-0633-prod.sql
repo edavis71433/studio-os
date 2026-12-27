@@ -7,8 +7,7 @@
 --  services not yet linked are linked, so it is safe to re-run.
 --  Adds one column (presence_appointment_types.offering_id) and one index; links each booking
 --  service to the site's service of the same name, or makes it a hidden service of its own.
---  Production on Dec 13: 9 booking services on 5 sites; 5 link, 4 become hidden services. Test data
---  was deleted on Dec 15: run the select-only count again before applying (the coordinator does).
+--  Run the select-only count before applying (the coordinator does).
 --
 --  Why: builder item 740. Services were typed three times and a rename followed none of them.
 --  A booking service is now a service of the site's own list, ticked "Can be booked online".
@@ -31,7 +30,6 @@ create unique index if not exists presence_appointment_types_offering_uidx
 -- service of its own (never published, never flagged), so nothing a client's site shows appears or disappears. A hidden
 -- one is filed under the site's own word for its services, the section most of its shown services are in (a restaurant's
 -- "Menu"), else "Services", and says why it is there (review of PR 720, S3).
--- Production on Dec 13: 9 booking services on 5 sites; 5 would link, 4 would become hidden services, none match twice.
 do $$
 declare t record; o uuid;
 begin

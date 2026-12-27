@@ -8,8 +8,8 @@
 --  Why: a late fee that was waived is never added again (late_fee_waived_at); after the studio
 --  twice answers "Not received", the client's "Paid another way" pauses nothing
 --  (said_paid_refused); and a cost tied to a voided invoice waits for the next one.
---  Expect on Nov 29 2026: two new columns, one check, costs_freed 0 (production has no costs).
---  Until this runs, the reminder sweep adds no late fee (late fees are off on every site anyway),
+--  Expect: two new columns, one check, and how many costs were let go (costs_freed).
+--  Until this runs, the reminder sweep adds no late fee,
 --  Waive answers "needs a quick database update", and Not received is not counted.
 --
 --  Covers: supabase/migrations/0297_money_truths.sql

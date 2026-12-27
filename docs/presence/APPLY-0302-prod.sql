@@ -11,7 +11,6 @@
 --  clients links that no longer open. This does once what the delete does, marked
 --  'deal_deleted' so restoring one of those deals puts them back too. A signed agreement
 --  is never touched. No table, column or check changes.
---  Production on Nov 29 2026: 1 sent proposal and 1 sent agreement on 1 deleted deal.
 --
 --  Covers: supabase/migrations/0302_withdraw_deleted_deals_docs.sql
 -- ===========================================================================
