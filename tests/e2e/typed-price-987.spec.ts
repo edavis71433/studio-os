@@ -509,6 +509,41 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     expect(await said).toEqual(['Saving…', 'Saved just now', 'Not saved · Try again']);
   });
 
+  // “Not saved · Try again” is pressed to send what failed, and pressing it leaves the box: $6 went to visitors that way too
+  test('words that failed go again by themselves while a price is typed: the bar says unsaved then, not that something failed', async ({ page }) => {
+    const { sent, types, list } = await opened(page);
+    let stumble = true;
+    await page.route(/\/offerings\/o2$/, (route) => (stumble ? route.fulfill(json({ error: 'unavailable', message: 'We stumbled just now.' }, 503)) : route.fallback()));
+    await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.');
+    await card(page, 'o2').getByLabel('Description').press('Tab');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    await halfTyped(page);
+    stumble = false;
+    await page.evaluate('retryFailedSaves({ quiet: true })');   // what the page does by itself 15 seconds later
+    await expect.poll(() => list[0].description).toBe('Fitted the same day.');
+    await expect(bar(page)).toHaveText('Saved just now');
+    await expect(bar(page)).not.toHaveText('Saved just now');
+    await expect(bar(page)).toHaveText('Unsaved changes');
+    await expect(bar(page)).not.toHaveAttribute('role', 'button');
+    await goesOn(page, sent, types);
+    await expect(bar(page)).toHaveText('Everything saved');
+  });
+
+  test('a price begun after words were saved, and put back: the bar says that everything is saved again', async ({ page }) => {
+    const { sent } = await opened(page);
+    await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.');
+    await card(page, 'o2').getByLabel('Description').press('Tab');
+    await expect(bar(page)).toHaveText('Saved just now');
+    await halfTyped(page);
+    await expect(bar(page)).toHaveText('Unsaved changes');
+    await price(page).press('ControlOrMeta+a');
+    await page.keyboard.type('400');
+    await price(page).press('Tab');
+    await expect(bar(page)).toHaveText('Everything saved');
+    expect(sent).toEqual([]);
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
   test('a price half typed stays put when its photograph’s save comes back', async ({ page }) => {
     const { sent, types } = await opened(page);
     let saved = () => {}; const slow = new Promise<void>((ok) => { saved = ok; });
@@ -608,6 +643,29 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     expect(list.map((o) => o.id)).toEqual(['o3']);
     await expect(bar(page)).toHaveText('Everything saved');
     expect(await leavingAsks(page)).toBe(false);
+  });
+
+  test('Load the latest while bookings can’t be read keeps what they said last: the marks, and the card’s booking part', async ({ page }) => {
+    // what bookings say is read again there too, and one failed read took every “Can be booked” away until the tab was opened again
+    const { line, types } = await opened(page);
+    await done(page, 'o2');
+    await expect(row(page, 'o2')).toContainText('Can be booked');
+    line.blind = true;
+    const read = page.waitForEvent('requestfailed', (r) => /\/bookings\/types$/.test(r.url()));
+    await page.evaluate('loadLatest()');
+    await read;
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Loaded the latest version.' })).toBeVisible();
+    await settled(page);
+    await expect(row(page, 'o2')).toContainText('Can be booked');
+    await row(page, 'o2').click();
+    await expect(price(page)).toHaveValue('400');
+    await done(page, 'o2');
+    line.blind = false; types[0].price_cents = 70000;
+    await page.evaluate('loadLatest()');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Loaded the latest version.' }).last()).toBeVisible();
+    await settled(page);
+    await row(page, 'o2').click();
+    await expect(price(page), 'the next read that comes is taken').toHaveValue('700');
   });
 
   test('Publish says which one waits', async ({ page }) => {

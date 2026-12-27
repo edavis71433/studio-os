@@ -83,7 +83,8 @@ function dcClipSet(...a) { return ddsStub("edit", "dcClipSet", a, false); }
 // Edit part) tells the core here: pending() says whether something is still waiting or failed
 // (the close-tab warning asks), retry() sends it again (`online`, the sign-in, Try again).
 const SAVE_PARTS = [];
-function partsPending() { return SAVE_PARTS.some((h) => { try { return !!h.pending(); } catch (_) { return false; } }); }
+// `no`: only what failed. A part that can tell the two apart says it itself; the others have nothing waiting but what failed
+function partsPending(no) { return SAVE_PARTS.some((h) => { try { return !!((no && h.failed) || h.pending)(); } catch (_) { return false; } }); }
 // Builder item 442: every other kind of save that can fail (a service, question or review typed
 // on the page or in its card, the hours, special dates, the switches, the announcement) waits
 // here under a name of its own, with what sends it again. Try again, the connection and the
@@ -335,9 +336,9 @@ function saidPublish() {
 // loads that change, whichever save it was. So every such refusal offers the one way
 // out, once while it's up, from apiSend; a caller's own copy of the sentence is dropped.
 let STALE_TOAST = null;
-function offerLoadLatest(msg) {
+function offerLoadLatest(msg, bad) {
   if (STALE_TOAST && STALE_TOAST.parentNode) return;
-  STALE_TOAST = toastAction(msg, "Load the latest", loadLatest, 30000);
+  STALE_TOAST = toastAction(msg, "Load the latest", loadLatest, 30000, bad);
 }
 async function loadLatest() {
   STALE_TOAST = null;
@@ -346,6 +347,7 @@ async function loadLatest() {
   const kept = dcUnsavedBlock();
   try {
     await refreshAll();
+    const gone = dcPageMissing(); if (gone) dcOpenPage("");   // typed there from here on, words went nowhere, under "Saved"
     BLOCKS_WORK = currentBlocks(); BLOCK_FOCUS = null; dcResetHistory();
     // Builder item 443: the steps to undo were taken over the copy this page had before. Undone
     // now, one could save an older copy of a page over someone else's newer change, and the
@@ -354,7 +356,7 @@ async function loadLatest() {
     DC_UNDO = []; DC_REDO = []; updateUndoButtons();
     renderBlocksCard(); renderPagesBar(); refreshDesignPreview();
     if (!unsavedLeft()) whisper("topWhisper", "");   // builder item 854: the words it couldn't save were set aside, and the bar went on saying "Not saved"
-    const fresh = hadSteps ? " Undo starts again from here." : "";
+    const fresh = (gone ? " The page you had open was deleted, so this is Home." : "") + (hadSteps ? " Undo starts again from here." : "");
     if (kept) { dcClipSet(kept); toast("Loaded the latest version. Your unsaved section is on the clipboard — paste it back from the Add button." + fresh); }
     else toast("Loaded the latest version." + fresh);
   } catch (e2) { toast(nice(e2), true); }
@@ -370,8 +372,8 @@ function dcUnsavedBlock() {
     return copy;
   } catch (_) { return null; }
 }
-function toastAction(msg, label, fn, ms) {
-  return window.ddsToast(msg, "ok", { label, onClick: fn, ms: ms || 20000 });
+function toastAction(msg, label, fn, ms, bad) {
+  return window.ddsToast(msg, bad ? "err" : "ok", { label, onClick: fn, ms: ms || 20000 });
 }
 /* ══ Rich-text writing toolbar ═══════════════════════════════════════════════
    Owner need: "normal website writing tools" on the long-form fields — Heading,
@@ -790,8 +792,8 @@ function retryFailedSaves(o) {
   return out.length;
 }
 // Builder item 445: anything typed for the website that isn't on the server yet
-function unsavedLeft() {
-  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending() || waitingPending();
+function unsavedLeft(no) {
+  return (typeof blocksDirty === "function" && blocksDirty()) || detailsPending() || partsPending(no) || waitingPending();
 }
 window.addEventListener("online", () => setTimeout(retryFailedSaves, 400));
 
@@ -1234,7 +1236,7 @@ function whisper(id, state) {
   if (state === "saved") setTimeout(() => {
     if (w.textContent !== "Saved just now") return;
     // that one is saved; one that failed before it, or is still being typed, isn't, so the bar doesn't say that everything is
-    if (idle && unsavedLeft()) { whisper("topWhisper", whisper.no ? "failed" : "unsaved"); return; }
+    if (idle && unsavedLeft()) { whisper("topWhisper", whisper.no && unsavedLeft(true) ? "failed" : "unsaved"); return; }
     if (idle) whisper.no = false;
     w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle");
   }, 2600);
@@ -2356,7 +2358,7 @@ async function readSvcBook() {
     const r = await api("GET", "/bookings/types");
     const types = (r && r.data && Array.isArray(r.data.types)) ? r.data.types : null;
     book = types && types.some((t) => "offering_id" in t) ? new Map(types.filter((t) => t.offering_id).map((t) => [t.offering_id, t])) : (types && !types.length ? new Map() : null);
-  } catch (_) { /* bookings can't say */ }
+  } catch (_) { if (SVC_BOOK instanceof Map) return; }   // bookings can't say: what they said last stands
   if (ticks !== SVC_TICKS) return;   // asked before a tick made meanwhile, so it is the older of the two
   SVC_BOOK = book; svcBookShow();
 }
@@ -2544,7 +2546,7 @@ function dishEditor(o) {
 // The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
 // wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
 const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor")].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
-SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
+SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, failed: () => svcHeld(true).some((n) => n._bookNo()), retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
 // answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
 // 60 minutes and no price in its place.
@@ -2575,10 +2577,11 @@ function svcBookInto(ed, o) {
   const moved = () => at() !== (sent.out ? sent.at : booked);
   const bookDone = () => {
     if (moved()) return bookSave();
-    if ((sent.no || away) && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
+    if ((sent.no || $("topWhisper").dataset.state === "unsaved") && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
     return sent.out || true;
   };
   ed._bookHeld = () => !!sent.out || at() !== booked;
+  ed._bookNo = () => !!sent.no;
   ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
   bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
   if (min) min.addEventListener("change", bookDone);
@@ -2586,7 +2589,7 @@ function svcBookInto(ed, o) {
   // to $600, went to visitors. Only a box that was really left counts, and until then the bar says there is something unsaved
   if (pb) ["change", "blur"].forEach((e) => pb.addEventListener(e, () => {
     if (!document.hasFocus()) { if (moved()) { away = true; whisper("topWhisper", "unsaved"); } }
-    else if (away || e === "change") { bookDone(); away = false; }
+    else if (away || e === "change" || !moved()) { bookDone(); away = false; }
   }));
   ed._flush = async () => {
     const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
@@ -9518,7 +9521,7 @@ async function openReads(soft, tagged) {
   const parts = one && one.parts;
   const part = (name, path) => {
     const p = parts && parts[name];
-    if (!p || p.status >= 500) return soft(api("GET", path));   // one it couldn't bring is asked for once more, by itself
+    if (!p || p.status >= 500) return soft(api("GET", path).catch((e) => { if (p && !e.status) e.status = p.status; throw e; }));   // one it couldn't bring is asked for once more, by itself
     if ("data" in p) return Promise.resolve({ data: p.data });
     const err = new Error(p.error || "read_failed"); err.status = p.status;
     return soft(Promise.reject(err));
@@ -9532,7 +9535,10 @@ async function openReads(soft, tagged) {
 }
 const UNREAD = "unread";
 const SHELL_LOADED = document.readyState === "loading" ? new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true })) : Promise.resolve();
-async function refreshAll() {
+// Two readings can be on their way at once, Load the latest and a restore: only the one asked for last is the page's, whichever lands last
+let READ_TURN = 0, READ_LAST;
+function refreshAll() { return READ_LAST = readAll(++READ_TURN); }
+async function readAll(turn) {
   // The website-content reads are TOLERANT: a plan without the website feature
   // (e.g. a Customers-only plan opening #settings) must still get this page —
   // a locked area renders empty, it never takes Settings down with it.
@@ -9557,11 +9563,13 @@ async function refreshAll() {
   // didn't exist yet and the page read the context a second time. The shell has run by
   // DOMContentLoaded; its handoff waits for its own read, or gives up after 2.5 s.
   const ctxP = SHELL_LOADED.then(() => (window.ddsContext ? window.ddsContext().then((d) => ({ data: d })) : Promise.reject())).catch(() => api("GET", "/portal/context").catch(() => null));
-  const [[siteR, ...parts], ctxR] = await Promise.all([openReads(soft, tagged), ctxP]).then((all) => {
+  const got = await Promise.all([openReads(soft, tagged), ctxP]).then((all) => {
     const no = all[0].slice(1).find((r, i) => r.unread && (OPEN_PARTS[i] === "settings" || (again && !S.unread[OPEN_PARTS[i]])));
     if (no) throw again ? new Error("Some of your site couldn’t load just now, so this page still shows what it had. Try again in a moment.") : no.unread;
     return all;
-  }).catch((e) => { if (again) offerLoadLatest(nice(e)); throw e; });
+  }).catch((e) => { if (turn !== READ_TURN) return; if (again) offerLoadLatest(nice(e), true); throw e; });
+  if (turn !== READ_TURN) return READ_LAST;
+  const [[siteR, ...parts], ctxR] = got;
   const [off, faq, tes, pos, med, set] = parts;
   S.site = siteR.data.site; S.identity = siteR.data.identity; S.location = siteR.data.location;
   S.identityFields = Array.isArray(siteR.data.identity_fields) ? siteR.data.identity_fields : null;   // builder item 559
@@ -9572,7 +9580,8 @@ async function refreshAll() {
   S.settings = set.data || {}; takePhotos(med.data);
   S.unread = Object.fromEntries(OPEN_PARTS.map((n, i) => [n, !!(parts[i] && parts[i].unread)]));
   // what was read is the page's from here on, and so is the version it had
-  if (S.draftHash === UNREAD) S.draftHash = held;
+  if (S.draftHash === UNREAD) S.draftHash = held === UNREAD ? null : held;
+  if (STALE_TOAST) { STALE_TOAST.remove(); STALE_TOAST = null; }
   DRAFT_SEED = true; landed();
   // Phase SKU: the FEATURE edition — so the standalone CMS workspace shows only
   // website + drafting surfaces, never the Business-OS "brains" it doesn't include.
@@ -9643,6 +9652,7 @@ function seoFieldsBox(key, label, showLabel) {
   sim.setAttribute("aria-label", "Share picture for " + label);
   const noneOpt = el("option", null, "Your site’s usual picture"); noneOpt.value = ""; sim.appendChild(noneOpt);
   (S.media || []).filter((m) => m.thumb || m.thumb_later).forEach((m) => { const o = el("option", null, (m.alt_text || "photo").slice(0, 60)); o.value = m.id; sim.appendChild(o); });
+  if (cur.share_image && S.unread.media) { const o = el("option", null, "The picture you chose"); o.value = cur.share_image; sim.appendChild(o); }   // no photo could be read: it isn't gone
   sim.value = cur.share_image || "";
   if (sim.value !== (cur.share_image || "")) sim.value = "";   // the stored photo is gone → fall back
   ti.setAttribute("aria-label", "Search headline for " + label); di.setAttribute("aria-label", "Search description for " + label);

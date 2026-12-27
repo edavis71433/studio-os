@@ -405,7 +405,7 @@
   .btable td.racts{text-align:right;white-space:normal}
   .btable .racts{justify-content:flex-end;flex-wrap:wrap;gap:2px}   /* item 77: five verbs wrap rather than widen the table past the screen */
   .btable .racts .rbtn{font-size:12px;padding:var(--dds-s1,4px) var(--dds-s2,8px)}
-  .btable td .rt{white-space:nowrap}
+  .btable td .rt{white-space:nowrap} .btable td .rt .s{white-space:normal}
   .card.tcard{overflow-x:auto;position:relative}   /* item 77: its hidden "Actions" header label stays inside the scroll (it widened the page on a tablet) */
   .btable{min-width:540px}
   .rbtn{border-color:transparent;color:var(--soft);padding:var(--dds-s1,4px) var(--dds-s2,8px)}
@@ -1526,7 +1526,7 @@ function seeRow(sel){
   if(TAB!=='billing')showTab('billing');
   const tb=$('tabbody');
   const find=()=>tb&&tb.querySelector(sel);
-  const show=(row)=>{row.scrollIntoView({block:'center'});row.classList.add('lit');setTimeout(()=>row.classList.remove('lit'),2400);const f=row.querySelector('button,a');if(f)f.focus({preventScroll:true});};
+  const show=(row)=>{row.scrollIntoView({block:'center'});row.classList.add('lit');setTimeout(()=>row.classList.remove('lit'),2400);const f=row.querySelector('button,a');if(f){f.focus({preventScroll:true});f.scrollIntoView({block:'nearest',inline:'nearest'});}};
   const row=find(); if(row){show(row);return;}
   if(tb)tb.scrollIntoView({block:'start'});
 }

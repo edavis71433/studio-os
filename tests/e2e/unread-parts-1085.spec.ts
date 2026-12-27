@@ -24,9 +24,10 @@ const LISTS: Record<Exclude<Part, 'settings'>, { rows: Row[]; at: string; host: 
 const PLURAL = { offerings: 'services', faqs: 'questions', testimonials: 'testimonials', posts: 'posts', media: 'photos', settings: 'pages' };
 
 /** The editor on a pretend server. `line.lost`: the parts that can't be read; `line.gone`: those whose answer never comes;
- *  `line.slow`: what a read of the pages waits for. `inOne`: the start-up answer brings the parts, but for these, which it couldn't
+ *  `line.slow`: what a read of the pages waits for, bringing them as they stood when it was asked; `line.unnamed`: the draft's version
+ *  can't be read. `inOne`: the start-up answer brings the parts, but for these, which it couldn't
  *  read. `version`: the draft's, moved by each save, a restore and `elsewhere()`. */
-async function open(page: Page, at: string, line: { lost?: Part[]; gone?: Part[]; slow?: Promise<void> } = {}, inOne?: Part[]) {
+async function open(page: Page, at: string, line: { lost?: Part[]; gone?: Part[]; slow?: Promise<void>; unnamed?: boolean } = {}, inOne?: Part[]) {
   const has = { offerings: LISTS.offerings.rows.map((r) => ({ ...r })) }, world = { version: 'v1', reads: [] as string[], saves: [] as Array<{ how: string; body: Record<string, unknown>; named: string | null; took: boolean }> };
   const settings = { blocks: [{ type: 'title', title: 'Welcome in' }, { type: 'cta', text: 'Ready to begin?', button: 'Book now', url: 'https://x.example' }], section_meta: { blocks: [], pages: {} }, pages: [] as unknown[] };
   const rowsOf = (p: Part) => (p === 'settings' ? settings : p === 'offerings' ? has.offerings : LISTS[p].rows);
@@ -34,15 +35,16 @@ async function open(page: Page, at: string, line: { lost?: Part[]; gone?: Part[]
   const site = (API['/site'] as { data: Record<string, unknown> }).data;
   await installApp(page, { api: { ...API, ...(inOne ? { '/site': { data: site, parts: Object.fromEntries((Object.keys(PLURAL) as Part[]).map((p) => [p, inOne.includes(p) ? { status: 502, error: 'read_failed' } : { data: rowsOf(p) }])) } } : {}) } as never });
   const say = (route: Route, status: number, body: unknown, left?: string) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'X-Draft-Version', ...(left ? { 'X-Draft-Version': left } : {}) }, body: JSON.stringify(body) });
-  await page.route(/\/functions\/v1\/presence\/changes(\?|$)/, (route) => say(route, 200, { data: { count: 1, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: world.version } }));
+  await page.route(/\/functions\/v1\/presence\/changes(\?|$)/, (route) => line.unnamed ? say(route, 502, { error: 'read_failed' }) : say(route, 200, { data: { count: 1, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: world.version } }));
   await page.route(/\/functions\/v1\/presence\/(offerings|faqs|testimonials|posts|media|settings)(\/[^/?]+)?(\?|$)/, async (route) => {
     const [, col, id] = /\/presence\/([a-z]+)(?:\/([^/?]+))?/.exec(route.request().url())! as unknown as [string, Part, string | undefined], how = route.request().method();
     if (how === 'OPTIONS') return route.fallback();
     if (how === 'GET') {
       world.reads.push(col);
+      const now = JSON.parse(JSON.stringify(rowsOf(col)));
       if (col === 'settings') await line.slow;
       if (line.gone?.includes(col)) return route.abort();
-      return line.lost?.includes(col) ? say(route, 502, said(col)) : say(route, 200, { data: rowsOf(col) });
+      return line.lost?.includes(col) ? say(route, 502, said(col)) : say(route, 200, { data: now });
     }
     // a save names the version it was built on; one built on an older version is refused, as the real server does
     const named = route.request().headers()['if-match'] || null, body = route.request().postDataJSON() as Record<string, unknown>, took = !named || named === world.version;
@@ -75,7 +77,7 @@ const sections = (page: Page) => page.evaluate(() => (0, eval)('currentBlocks().
 const add = (page: Page, title: string) => page.evaluate((t) => { (0, eval)(`settingsPut({ blocks: [...currentBlocks(), { type: 'title', title: ${JSON.stringify(t)} }] }).catch(() => {})`); }, title);
 
 for (const p of Object.keys(LISTS) as Array<keyof typeof LISTS>) test(`opened while the ${PLURAL[p]} can’t be read: it says so, and Try again brings them`, async ({ page }) => {
-  const { line } = await open(page, LISTS[p].at, { lost: [p] });
+  const { line, world } = await open(page, LISTS[p].at, { lost: [p] }), reads = () => world.reads.filter((r) => r === p).length;
   await expect(list(page, p)).toContainText(LISTS[p].words);
   await expect(list(page, p)).not.toContainText(LISTS[p].empty);
   await expect(page.locator('#app')).toBeVisible();   // the rest of the editor is there
@@ -83,7 +85,11 @@ for (const p of Object.keys(LISTS) as Array<keyof typeof LISTS>) test(`opened wh
   await settled(page);   // the Files page draws once more when its own list has answered
   // still not there: it goes on saying so, and says it again to somebody who only listens; the keyboard stays where it was
   await again(page, p).focus();
+  const before = reads();
   await page.keyboard.press('Enter');
+  await expect.poll(reads).toBeGreaterThan(before);
+  await settled(page);   // that answer is in: the Files page says the same words for its own list
+  await expect(again(page, p)).toBeEnabled();
   await expect(said(page, `We couldn’t load your ${PLURAL[p]} just now.`)).toBeVisible();
   await expect(list(page, p)).toContainText(LISTS[p].words);
   await expect(again(page, p)).toBeFocused();
@@ -101,6 +107,30 @@ test('a part the one answer couldn’t bring is asked for once more by itself, a
   await settled(page);
   expect(world.reads.filter((r) => r === 'offerings' || r === 'settings').sort()).toEqual(['offerings', 'settings']);
   await expect(page.locator('#gate')).toBeHidden();
+});
+
+test('…and when asking again gets no answer at all, the editor opens too, and that list says so', async ({ page }) => {
+  const { line } = await open(page, '#faqs', { gone: ['faqs'] }, ['faqs']);
+  await expect(page.locator('#app')).toBeVisible();
+  await expect(page.locator('#gate')).toBeHidden();
+  await expect(list(page, 'faqs')).toContainText(LISTS.faqs.words);
+  line.gone = [];
+  await again(page, 'faqs').click();
+  await expect(list(page, 'faqs')).toContainText('Is there parking?');
+});
+
+test('a page’s search words changed while the photos can’t be read: the picture it is shared with stays', async ({ page }) => {
+  const w = await open(page, '#pages', { lost: ['media'] });
+  await settled(page);
+  Object.assign(w.settings, { page_seo: { about: { title: 'About us', share_image: 'm1' } } });
+  await page.reload();
+  await page.getByRole('button', { name: 'Settings for About' }).click();
+  await expect(page.locator('#pageSettings').locator('input, select').first()).toBeFocused();
+  await expect(page.getByLabel('Share picture for About').locator('option:checked')).toHaveText('The picture you chose');
+  await page.getByLabel('Search headline for About').fill('Our garden, since 1998');
+  await page.getByLabel('Search headline for About').press('Tab');
+  await expect.poll(() => w.world.saves.length).toBe(1);
+  expect(w.world.saves[0].body.page_seo).toEqual({ about: { title: 'Our garden, since 1998', share_image: 'm1' } });
 });
 
 test('opened while the pages can’t be read, there is nothing to add a section to, only Try again', async ({ page }) => {
@@ -164,6 +194,7 @@ for (const how of ['refused', 'dropped'] as const) test(`Load the latest while t
   expect(w.world.saves.every((s) => !s.took), JSON.stringify(w.world.saves)).toBe(true);
   w.line.lost = []; w.line.gone = [];
   await expect(latest(page), 'offered once').toHaveCount(1);
+  await expect(said(page, how === 'refused' ? STILL : DROPPED), 'said as what went wrong, not with a tick').toHaveClass(/\berr\b/);
   await latest(page).click();
   await expect(page.locator('[data-offering="o1"]')).toContainText('$55');
   await expect(card(page, 'o2').getByLabel('Description')).toHaveValue('Mown and edged.');
@@ -211,4 +242,61 @@ for (const how of ['couldn’t be read', 'is still being read'] as const) test(`
   await expect.poll(() => w.world.saves.length).toBe(2);
   expect(w.world.saves[1].took, 'and from there on it saves as always').toBe(true);
   expect(w.settings.blocks.map((b) => (b as { title: string }).title)).toEqual(['As it was in May', 'Mine']);
+});
+
+test('Load the latest brings all of it, but for the draft’s version: the page saves again', async ({ page }) => {
+  // the press before it failed, so the page named a version no draft has, and went on doing so: every save from it was refused
+  const w = await refused(page);
+  w.line.lost = ['offerings'];
+  await latest(page).click();
+  await expect(said(page, STILL)).toBeVisible();
+  await settled(page);
+  w.line.lost = []; w.line.unnamed = true;
+  await latest(page).click();
+  await expect(page.locator('[data-offering="o1"]')).toContainText('$55');
+  await settled(page);
+  await bar(page).click();
+  await expect.poll(() => w.has.offerings[1].description).toBe('Mown and edged.');
+  expect(w.has.offerings[0].price_text, 'the studio’s price stands').toBe('$55');
+});
+
+// Load the latest pressed on a slow line, and an earlier draft brought back meanwhile: the older answer, landing last, put the old
+// sections back on the page under the newest version, and the next save went over what had just been brought back
+for (const how of ['brings the pages', 'fails'] as const) test(`an older reading that ${how} after a newer one changes nothing here`, async ({ page }) => {
+  const w = await open(page, '');
+  await expect(page.locator('#ssStatus')).not.toBeEmpty();
+  await settled(page);
+  let read = () => {}; const before = w.world.reads.filter((r) => r === 'settings').length;
+  w.line.slow = new Promise<void>((ok) => { read = ok; });
+  await page.evaluate(() => { (0, eval)('loadLatest()'); });
+  await expect.poll(() => w.world.reads.filter((r) => r === 'settings').length).toBeGreaterThan(before);
+  w.line.slow = undefined;
+  await page.evaluate(() => { (0, eval)('putDraftBack("kept-1")'); });
+  await expect.poll(() => page.evaluate(() => (0, eval)('S.draftHash') as string), 'read whole').toBe('restored');
+  expect(await sections(page)).toEqual(['As it was in May']);
+  if (how === 'fails') w.line.lost = ['settings'];
+  read();
+  await expect(said(page, 'Loaded the latest version.')).toBeVisible();
+  await settled(page);
+  expect(await sections(page)).toEqual(['As it was in May']);
+  await expect(latest(page), 'and there is nothing to load').toHaveCount(0);
+  await add(page, 'Mine');
+  await expect.poll(() => w.world.saves.length).toBe(1);
+  expect(w.world.saves[0].took).toBe(true);
+  expect(w.settings.blocks.map((b) => (b as { title: string }).title)).toEqual(['As it was in May', 'Mine']);
+});
+
+test('Load the latest when the page open here was deleted by somebody else: it goes to Home, and says so', async ({ page }) => {
+  const w = await open(page, '');
+  Object.assign(w.settings, { pages: [{ slug: 'visit', title: 'Visit us', blocks: [{ type: 'title', title: 'Find the garden' }] }] });
+  await page.reload();
+  await expect(page.locator('#ssStatus')).not.toBeEmpty();
+  await settled(page);
+  await page.evaluate(() => { (0, eval)('dcOpenPage("visit")'); });
+  await expect.poll(() => sections(page)).toEqual(['Find the garden']);
+  w.elsewhere(() => { w.settings.pages = []; });
+  await page.evaluate(() => { (0, eval)('loadLatest()'); });
+  await expect(said(page, 'The page you had open was deleted')).toBeVisible();
+  await expect.poll(() => sections(page), 'Home’s own').toEqual(['Welcome in', 'cta']);
+  expect(await page.evaluate(() => (0, eval)('BLOCKS_WORK.map((b) => b.title || b.type)') as string[])).toEqual(['Welcome in', 'cta']);
 });
