@@ -200,16 +200,18 @@
       cards.forEach((c, i) => { c.el = box.querySelector(`[data-card="${i}"]`); c.i = i; paint(c); });
       count(false); wire(); tell();
     }
+    // One brought back. Closed while it saves, Home counts it all the same; `then` is for its own card, else the list is read again
+    async function wake(b, key, then) {
+      b.disabled = true;
+      const r = await ask('POST', '/agency/needs-you/wake', { key });
+      if (!(r.ok && r.body.data)) { b.disabled = false; b.textContent = 'That didn’t save. Try again'; return; }
+      changed = true;
+      if (closed) o.done(true); else if (then && b.isConnected) then(); else read();
+    }
     function wire() {
       box.querySelectorAll('[data-dr="again"]').forEach((b) => { b.onclick = read; });
       box.querySelectorAll('[data-dr="close"]').forEach((b) => { b.onclick = shut; });
-      box.querySelectorAll('[data-back]').forEach((b) => { b.onclick = async () => {
-        b.disabled = true;
-        const r = await ask('POST', '/agency/needs-you/wake', { key: b.getAttribute('data-back') });
-        if (closed) return;
-        if (!(r.ok && r.body.data)) { b.disabled = false; b.textContent = 'That didn’t save. Try again'; return; }
-        changed = true; read();
-      }; });
+      box.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => wake(b, b.getAttribute('data-back')); });
     }
     const top = () => { const h = d.querySelector('#drH'); h.focus({ preventScroll: true }); box.scrollTop = 0; };
 
@@ -317,13 +319,6 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
     }
     async function skip(c) {
       if (c.busy || c.over) return;
-      const wake = async (b) => {
-        b.disabled = true;
-        const r = await ask('POST', '/agency/needs-you/wake', { key: c.d.key });
-        if (closed || !c.el.isConnected) return;
-        if (!(r.ok && r.body.data)) { b.disabled = false; b.textContent = 'That didn’t save. Try again'; return; }
-        c.over = false; paint(c); count(true); c.$('h3').focus({ preventScroll: true });
-      };
       busy(c, true); err(c, '');
       const r = await ask('POST', '/agency/needs-you/snooze', { key: c.d.key, days: limits.days });
       const until = r.ok && r.body.data && r.body.data.until;
@@ -332,7 +327,7 @@ ${q ? (v.quote.length > 500 ? `<details><summary>What they wrote goes under it</
       if (!c.el.isConnected) { if (!until) told.push(['warn', `${c.who}: that didn’t save, so it’s still here.`]); return; }
       busy(c, false);
       if (!until) { err(c, said(r, 'That didn’t save, so it’s still here. Try again in a moment.')); return; }
-      over(c, '', `Skipped. It comes back ${dayWords(until)}, or sooner if something changes.`, wake);
+      over(c, '', `Skipped. It comes back ${dayWords(until)}, or sooner if something changes.`, (b) => wake(b, c.d.key, () => { c.over = false; paint(c); count(true); c.$('h3').focus({ preventScroll: true }); }));
     }
 
     d.showModal(); read();

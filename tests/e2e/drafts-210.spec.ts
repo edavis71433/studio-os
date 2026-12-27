@@ -23,23 +23,23 @@ const HOME_API = {
   '/studio/customers': { data: [] }, '/sales/deals': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } },
   '/sales/summary': { data: { total: 1, open: { count: 0, value_cents: 0 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: 0, won: 0, lost: 0 }, by_stage: [], ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
 };
-const [PRO, INV, ENQ] = FX.list.body.data.drafts;
+const [PRO, INV, ENQ] = FX.list.body.data.drafts, WOKEN: Answer = { status: 200, body: { data: { key: 'x', until: null } } };
 const presence = (path: string) => (u: URL) => u.pathname.endsWith('/functions/v1/presence' + path);
 
-/** Home with the row on it. `lists` answers each read of the list in turn, `sends` each press of Send; the last repeats. */
-async function home(page: Page, o: { lists?: Answer[]; sends?: Answer[]; skips?: Answer[] } = {}) {
+/** Home with the row on it. `lists` answers each read of the list in turn, `sends` each press of Send, `wakes` each one brought back; the last repeats. */
+async function home(page: Page, o: { lists?: Answer[]; sends?: Answer[]; skips?: Answer[]; wakes?: Answer[] } = {}) {
   const posts: Asked[] = [], reads: string[] = [];
   await pinClock(page, FX.now);
   await installApp(page, { api: HOME_API });
   const say = async (route: Route, a: Answer) => { if (a.wait) await a.wait; return a.drop ? route.abort() : route.fulfill({ status: a.status, contentType: 'application/json', body: JSON.stringify(a.body) }).catch(() => {}); };
   const turn = (list: Answer[]) => { let n = 0; return () => list[Math.min(n++, list.length - 1)]; };
-  const [nextList, nextSend, nextSkip] = [turn(o.lists || [FX.list]), turn(o.sends || [FX.sent.proposal]), turn(o.skips || [FX.skip])];
+  const [nextList, nextSend, nextSkip, nextWake] = [turn(o.lists || [FX.list]), turn(o.sends || [FX.sent.proposal]), turn(o.skips || [FX.skip]), turn(o.wakes || [WOKEN])];
   await page.route(presence('/agency/needs-you'), (r) => { reads.push(new URL(r.request().url()).search); return say(r, { status: 200, body: needs([FX.home, TASK]) }); });
   await page.route(presence('/sales/drafts'), (r) => { reads.push('list'); return say(r, nextList()); });
   const post = (path: string, next: () => Answer) => page.route(presence(path), (r) => { posts.push({ path, body: r.request().postDataJSON() }); return say(r, next()); });
   await post('/sales/drafts/send', nextSend);
   await post('/agency/needs-you/snooze', nextSkip);
-  await post('/agency/needs-you/wake', () => ({ status: 200, body: { data: { key: 'x', until: null } } }));
+  await post('/agency/needs-you/wake', nextWake);
   await page.goto('/agency.html');
   const row = page.locator('[data-need="drafts:own"]');
   await expect(row).toContainText('Drafts for your OK');
@@ -349,6 +349,7 @@ test.describe('sales item 210: Drafts for your OK', () => {
     await btn(card(email), 'Send').click();
     await dlg.getByText('2 left out today, and why').click();
     await dlg.getByRole('button', { name: 'Bring it back: Dee Fox' }).click();
+    await expect(dlg).toContainText('A message is still going out.');   // the list is being read again, so how it went is told above it
     go();
     await expect(dlg.getByRole('status')).toHaveText(`${email}: Sent to ${email}. It’s on their record.`);
     await noOverflow(page);
@@ -413,6 +414,20 @@ test.describe('sales item 210: Drafts for your OK', () => {
     go();
     await expect(page.locator('.dds-toast')).toContainText('Ana Ruiz: We didn’t hear back, so we can’t tell if it went. If it’s still in the list, press Send again: it won’t go twice.');
     await expect.poll(() => reads.filter((r) => r.includes('fresh=1')).length).toBe(before + 1);
+  });
+
+  for (const where of ['from the foot', 'right after Skip']) test(`one brought back ${where} as the list is closed: Home counts again once that has saved`, async ({ page }) => {
+    let go = () => {}; const wait = new Promise<void>((r) => { go = r; });
+    const { dlg, card, reads, posts } = await open(page, { wakes: [{ ...WOKEN, wait }] }), fresh = () => reads.filter((r) => r.includes('fresh=1')).length;
+    if (where === 'from the foot') { await dlg.getByText('2 left out today, and why').click(); await dlg.getByRole('button', { name: 'Bring it back: Dee Fox' }).click(); }
+    else { await btn(card('Ben Cole'), 'Skip').click(); await btn(card('Ben Cole'), 'Undo').click(); }
+    await expect.poll(() => posts.filter((p) => p.path.endsWith('/wake')).length).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect(dlg).toHaveCount(0);
+    if (where !== 'from the foot') await expect.poll(fresh).toBe(1);   // for the Skip, which had saved
+    const before = fresh();
+    go();
+    await expect.poll(fresh).toBe(before + 1);
   });
 
   test('the bell’s link opens it from another page, and “Go through them” steps aside for it', async ({ page }) => {
