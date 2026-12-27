@@ -21,7 +21,7 @@ const MONTH = { visitors: 14, has_data: true, enquiries: 1, bookings: 0, taps: 3
 const SITE = { url: 'https://greenway.example', temporary: false, last_published_at: '2026-12-05T18:00:00Z' };   // went live yesterday: the day the portal would celebrate
 const HERE = (over: Record<string, unknown>) => ({ data: { published: true, month: MONTH, search: null, site: SITE, ...over } });
 const ELSEWHERE = (over: Record<string, unknown>) => ({ data: { published: true, elsewhere: true, month: null, search: { clicks: 41, impressions: 900, period: '2026-11', top_terms: [] }, site: { url: 'https://harborbakery.example', last_published_at: null }, ...over } });
-async function home(page: Page, stats: unknown, project: Record<string, unknown> = {}) {
+async function home(page: Page, stats: unknown, project: Record<string, unknown> = {}, more: Record<string, unknown> = {}, at = '', first: () => Promise<unknown> = async () => {}) {
   const PROJECT = { id: PID, name: 'greenway.example', status: 'active', target_date: null, ...project };
   await pinClock(page, '2026-12-06T18:00:00Z');
   await installApp(page, { api: {
@@ -38,9 +38,11 @@ async function home(page: Page, stats: unknown, project: Record<string, unknown>
     '/client/website-thumb': { data: { html: '<html><body><h1>Greenway Plumbing</h1></body></html>', version: 'live' } },
     '/client/book': { data: { site_id: STUDIO_SITE } }, '/portal/members': { data: [] },
     '/auth/backup-codes': { data: { remaining: 0, total: 0, created_at: null } },
+    ...more,
   } });
-  await page.goto('/client.html');
-  await expect(page.locator('#needs-body')).toContainText('You’re all caught up.');
+  await first();
+  await page.goto('/client.html' + at);
+  if (!at) await expect(page.locator('#needs-body')).toContainText('You’re all caught up.');
 }
 const hero = (page: Page) => page.locator('#hero-site');
 const card = (page: Page) => page.locator('#home-website');
@@ -120,6 +122,54 @@ test.describe('946: no website planned', () => {
     await expect(card(page)).toBeHidden();
     await expect(page.locator('#main')).not.toContainText(/website|launch/i);
     await expect(page.locator('#home-projects')).toContainText('A logo for Pat');
+  });
+
+  const NONE = { data: { published: false, no_website: true, month: null, search: null } }, BUILDING = { data: { published: false, month: null, search: null } };
+  const BILL = { id: 'i1', name: 'The logo', amount: 300, status: 'paid', paid_at: '2026-12-01T18:00:00Z', due_date: '2026-12-01', created_at: '2026-11-20T18:00:00Z', view_url: 'https://docs.example/i1' };
+  const PAPER = { kind: 'contract', id: 'c1', title: 'Logo agreement', status: 'signed', signed_at: '2026-11-20T18:00:00Z', signed_words: 'Nov 20, 2026, 10:00 AM Pacific time', signed_on: '2026-11-20', created_at: '2026-11-19T16:00:00Z', view_url: 'https://docs.example/c1' };
+  const subscription = (page: Page) => page.getByText('Your website subscription is billed separately.');
+  for (const [what, invoices, says] of [['one there', [BILL], 'The logo'], ['none yet', [], 'No invoices yet.']] as const) {
+    const bills = { '/client/billing': { data: { invoices } }, '/client/documents': { data: { documents: [PAPER] } } };
+    test(`their invoices, ${what}: nothing about a subscription for a website they don’t have`, async ({ page }) => {
+      await home(page, NONE, { name: 'A logo for Pat' }, bills, '#invoices');   // straight there, as from an email
+      const list = page.locator('#shelf .shelfbody');
+      await expect(list).toContainText(says);
+      await page.waitForFunction(() => !!(0, eval)('PORTAL.wsRead'));            // the read of their website is in
+      await expect(subscription(page)).toBeHidden();
+      await expect(list).not.toContainText(/website/i, { useInnerText: true });
+    });
+    test(`their invoices, ${what}: somebody with a website reads that its subscription is billed separately`, async ({ page }) => {
+      await home(page, BUILDING, {}, bills, '#invoices');
+      await expect(page.locator('#shelf .shelfbody')).toContainText(says);
+      await expect(subscription(page)).toBeVisible();
+    });
+  }
+  test('the same by way of Home, which has read of their website already', async ({ page }) => {
+    await home(page, NONE, { name: 'A logo for Pat' }, { '/client/billing': { data: { invoices: [BILL] } } });
+    await expect(page.locator('#home-hero .sub')).toHaveText('Here’s where your projects stand.');
+    await page.locator('#tabnav [data-tab="documents"]').click();
+    await page.locator('#shelf [data-shelf="invoices"]').click();
+    await expect(page.locator('#shelf .shelfbody')).toContainText('The logo');
+    await expect(page.locator('#shelf .shelfbody')).not.toContainText(/website/i, { useInnerText: true });
+  });
+
+  test('a read of the website that fails says nothing of one on the invoices, and Home asks again', async ({ page }) => {
+    let fails = true, asked = 0;
+    await home(page, BUILDING, { target_date: '2026-12-18' }, { '/client/billing': { data: { invoices: [BILL] } } }, '#invoices', () =>
+      page.route('**/functions/v1/presence/client/website-stats*', (r) => { if (r.request().method() !== 'GET') return r.fallback(); asked++; return fails ? r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"unavailable"}' }) : r.fallback(); }));
+    await expect(page.locator('#shelf .shelfbody')).toContainText('The logo');
+    await expect.poll(() => asked).toBeGreaterThan(0);
+    await expect(subscription(page)).toBeHidden();
+    fails = false;
+    await page.locator('#tabnav [data-tab="home"]').click();
+    await expect(hero(page).locator('.hline')).toHaveText('Launching in 12 days.');
+  });
+
+  test('the page of a finished project names its day as its own box does, whatever the work was', async ({ page }) => {
+    const PROJECT = { id: PID, name: 'A logo for Pat', status: 'active', target_date: '2026-12-18' }, done = { id: 'm1', title: 'Final files', status: 'complete', completed_at: '2026-12-05T18:00:00Z' };
+    await home(page, NONE, PROJECT, { [`/client/projects/${PID}`]: { data: { project: PROJECT, milestones: [done], tasks: [], events: [], surveys: [], progress: { total: 1, done: 1, pct: 100 }, deliverables: [], approvals: [] } } }, `?project=${PID}`);
+    await expect(page.locator('#sec-overview .tracknow')).toHaveText('Every step is done.· target date Dec 18, 2026');
+    await expect(page.locator('#main')).not.toContainText(/launch|website/i);
   });
 
   test('one being built is on its way, as before', async ({ page }) => {
