@@ -40,10 +40,6 @@
       default: return /^\d{4}-\d{2}-\d{2}$/.test(String(choice)) ? String(choice) : '';
     }
   }
-  function crMoney(c) {
-    var n = (Number(c) || 0) / 100;
-    return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
-  }
   // How the call went → the note's first words (a call needs no note of its own)
   function crCallBody(outcome, notes) {
     var n = String(notes || '').trim();
@@ -657,7 +653,7 @@
   }
   function wireDeal(f) {
     var v = f.querySelector('#cr-value');
-    v.addEventListener('blur', function () { var c = ddsAmount.cents(v.value); if (c) v.value = crMoney(c); });
+    v.addEventListener('blur', function () { var c = ddsAmount.cents(v.value); if (c) v.value = ddsMoney(c); });
   }
   // sales item 170: an invoice can have more than one line. "What for" is the first line; each
   // extra line has its own words and amount, and the amount box becomes the lines added up.
@@ -692,7 +688,7 @@
     var extra = crLines(); if (!extra.length) { var h0 = dlg.querySelector('#cr-amt-h'); if (h0) h0.hidden = true; var a0 = dlg.querySelector('#cr-amt'); if (a0) a0.readOnly = false; return; }
     var first = ddsAmount.soFar(dlg.querySelector('#cr-first')) || 0;
     var sum = first + extra.reduce(function (n, l) { return n + (l.amount_cents || 0); }, 0);
-    var a = dlg.querySelector('#cr-amt'); a.value = sum ? crMoney(sum) : ''; a.readOnly = true; ddsAmount.beside(a, '');
+    var a = dlg.querySelector('#cr-amt'); a.value = sum ? ddsMoney(sum) : ''; a.readOnly = true; ddsAmount.beside(a, '');
     var h = dlg.querySelector('#cr-amt-h'); if (h) h.hidden = false;
   }
   function wireInvoice(f) {
@@ -715,10 +711,10 @@
       row.querySelector('.cr-rm').addEventListener('click', function () { row.remove(); if (host.querySelectorAll('.cr-line').length === 1) { var first = host.querySelector('.cr-line-first'); if (first) { a.value = first.querySelector('#cr-first').value; first.remove(); } } crSumLines(); preview(); });
       crSumLines(); preview();
     });
-    a.addEventListener('blur', function () { var c = ddsAmount.cents(a.value); if (c) a.value = crMoney(c); preview(); });
+    a.addEventListener('blur', function () { var c = ddsAmount.cents(a.value); if (c) a.value = ddsMoney(c); preview(); });
     f.querySelector('#cr-fill').addEventListener('click', function (e) {
       var b = e.target.closest ? e.target.closest('[data-amt]') : null; if (!b) return;
-      a.value = crMoney(Number(b.getAttribute('data-amt'))); ddsAmount.beside(a, ''); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
+      a.value = ddsMoney(Number(b.getAttribute('data-amt'))); ddsAmount.beside(a, ''); if (!w.value && b.getAttribute('data-what')) w.value = b.getAttribute('data-what'); preview();
     });
     preview();
     crLateFee(f);
@@ -734,7 +730,7 @@
       if (!st) { lateTick(box, 'the one in Settings'); crTaxUnread(); return; }
       crTaxBox(Number(st.invoice_tax_rate) || 0);
       var mode = st.late_fee_mode, val = Math.trunc(Number(st.late_fee_value)) || 0, days = Math.max(1, Math.min(90, Math.trunc(Number(st.late_fee_days)) || 7));
-      if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : crMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
+      if ((mode === 'flat' || mode === 'percent') && val > 0) lateTick(box, (mode === 'percent' ? val + '%' : ddsMoney(val)) + ' after ' + days + ' day' + (days === 1 ? '' : 's') + ', from Settings');
       else box.innerHTML = '<p class="cr-sub" id="cr-late-off">Late fees are off. You can turn them on in <a href="/settings.html#invoiceCard" data-noscope="1" style="color:inherit;text-decoration:underline">Settings</a>.</p>';
     }, function () { if (box.isConnected) { lateTick(box, 'the one in Settings'); crTaxUnread(); } });
   }
@@ -849,8 +845,8 @@
     var half = Math.round(v / 2);
     box.hidden = false;
     box.innerHTML = '<span class="cr-fl">Quick fill:</span>' +
-      '<button type="button" class="cr-chip" data-amt="' + half + '" data-what="50% deposit">50% of the deal · ' + esc(crMoney(half)) + '</button>' +
-      '<button type="button" class="cr-chip" data-amt="' + v + '" data-what="Full payment">Full · ' + esc(crMoney(v)) + '</button>';
+      '<button type="button" class="cr-chip" data-amt="' + half + '" data-what="50% deposit">50% of the deal · ' + esc(ddsMoney(half)) + '</button>' +
+      '<button type="button" class="cr-chip" data-amt="' + v + '" data-what="Full payment">Full · ' + esc(ddsMoney(v)) + '</button>';
   }
   // Sales item 386: costs waiting on the deal ride on its next invoice, so they are in the number shown before the press,
   // and that number is what is billed, or nothing. S.wait: null when they couldn't be read (said), 0 until they are.
@@ -866,15 +862,15 @@
     var box = dlg && dlg.querySelector('#cr-preview'); if (!box) return;
     lookCosts();
     var amt = ddsAmount.soFar(dlg.querySelector('#cr-amt')) || 0, tax = amt && S.kind === 'invoice' ? crTaxNow() : 0, cs = dlg.querySelector('#cr-costs');
-    cs.textContent = S.wait === null ? 'We couldn’t read the costs waiting on this deal, so they aren’t in this total.' : S.wait ? 'With the ' + crMoney(S.wait) + ' in costs waiting on this deal, as its own lines.' : '';
+    cs.textContent = S.wait === null ? 'We couldn’t read the costs waiting on this deal, so they aren’t in this total.' : S.wait ? 'With the ' + ddsMoney(S.wait) + ' in costs waiting on this deal, as its own lines.' : '';
     cs.hidden = !cs.textContent;
     if (amt) amt += tax + (S.wait || 0);
     var who = S.pick && S.pick.name ? S.pick.name : 'they';   // the email names the project; this names the person
     var due = crDue(S.due);
     var when = due ? new Date(due + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
     box.innerHTML = '<span class="cr-pl">What ' + esc(who === 'they' ? 'they get' : who + ' gets') + '</span>' +
-      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(crMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' + (tax ? '<span class="cr-pl">With ' + esc(crMoney(tax)) + ' tax (' + TAX + '%)</span>' : '') +
-      '<span class="cr-paybtn" aria-hidden="true">Pay ' + (amt ? esc(crMoney(amt)) : '') + '</span>';
+      '<b>' + esc((dlg.querySelector('#cr-what') || {}).value || 'Invoice') + ' — ' + (amt ? esc(ddsMoney(amt)) : '$—') + (when ? ' due ' + esc(S.due === 'receipt' ? 'on receipt' : when) : '') + '</b>' + (tax ? '<span class="cr-pl">With ' + esc(ddsMoney(tax)) + ' tax (' + TAX + '%)</span>' : '') +
+      '<span class="cr-paybtn" aria-hidden="true">Pay ' + (amt ? esc(ddsMoney(amt)) : '') + '</span>';
   }
   function note() {
     var n = dlg && dlg.querySelector('#cr-note'); if (!n || !S) return;
@@ -1000,6 +996,9 @@
     }
     if (k === 'invoice' && crLines().some(function (l) { return !l.label; })) return need('Every line needs a few words saying what it is for.', '#cr-lines .cr-ll');
     if (k === 'todo' && !val('cr-what')) return need('Say what needs doing.', '#cr-what');
+    // sales item 442: half a date is said beside its box. The call was logged as now, and the project had no date
+    var day = f.querySelector('.cr-date');
+    if (day && ddsAmount.read(day, { date: true }) === undefined) return;
     var openProposal = function (id) { close(); location.assign('/pipeline.html?deal=' + encodeURIComponent(id) + '&dtab=billing&compose=proposal'); };
     if (k === 'proposal' && c.kind === 'deal') { openProposal(c.deal_id); return; }
     S.busy = true; if (go) go.disabled = true;
@@ -1083,7 +1082,7 @@
           var why = r.status === 409 && r.body && r.body.error;
           // the server's number is today's: the form shows it, and the next press is about it
           if ((why === 'amount_mismatch' || why === 'amount_changed' || why === 'already_open') && r.body.amount_cents >= plain) { mine.waitOf = id; mine.wait = r.body.amount_cents - plain; if (stillMine()) preview(); }
-          if (why === 'amount_changed') return Promise.reject('It comes to ' + crMoney(r.body.amount_cents) + ' now, not ' + crMoney(b.expect_cents) + ', so nothing was sent. Press Send invoice again if that’s right.');
+          if (why === 'amount_changed') return Promise.reject('It comes to ' + ddsMoney(r.body.amount_cents) + ' now, not ' + ddsMoney(b.expect_cents) + ', so nothing was sent. Press Send invoice again if that’s right.');
           if (why === 'amount_mismatch' || (why === 'already_open' && b.force)) {
             mine.offerSecond = true; mine.newest = r.body.newest_id || '';
             return Promise.reject(msg(r, 'There’s already an open invoice for a different amount on this deal.'));

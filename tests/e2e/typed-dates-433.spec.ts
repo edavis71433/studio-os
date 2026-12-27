@@ -1,11 +1,12 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { installApp } from './helpers/app';
+import { installApp, settled, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
-// Sales item 433, Dec 22 2026: a new invoice with Due typed as 01/15 went out with no due date, and the form said nothing.
+// Sales items 433 and 442, Dec 2026: a new invoice with Due typed as 01/15 went out with no due date, and the form said nothing.
 // A date box answers "no date" until its year is whole, so every form that takes one now asks before it saves: the words
 // come beside the box, the keyboard goes back there and nothing is sent. Every date is typed with real keys, on every form
-// of the three pages; tests/presence/typed_dates_433_test.mjs fails when a date box has no test here. Every name is made up.
+// of Customers, Pipeline, Invoices, Projects and To-dos, and in + Create; tests/presence/typed_dates_433_test.mjs fails
+// when a date box has no test here. Every name is made up.
 
 type Body = Record<string, any>;
 const WHOLE = 'Type the whole date, with the year.';
@@ -17,25 +18,36 @@ const DEAL_ROW = { id: DEAL, title: 'Corner Café site', stage: 'qualified', con
 const inv = (id: string, number: number, over: Body = {}): Body => ({ id, number, number_label: '#' + String(number).padStart(4, '0'), title: 'Balance at launch', description: '', note: '', amount_cents: 200000, purpose: 'service', status: 'open', state: 'upcoming', stripe_url: 'https://pay.example/b', has_link: true, went_out: true, due_date: '2027-01-15', issued_at: at, sent_at: at, created_at: at, paid_at: null, paid_method: '', paid_note: '', payment_for: null, deal_id: DEAL, business: 'Corner Café', person: 'Sam Lee', first: 'Sam', has_email: true, ...over });
 const INVOICES = [inv(OPEN, 13), inv(PAID, 12, { status: 'paid', state: 'paid', paid_at: at, paid_method: 'check' })];
 const deal = (over: Body = {}) => ({ data: { deal: DEAL_ROW, contact: PERSON, proposals: [], contracts: [], events: [], timeline: [], invoices: [], estimates: [], recurring: [], last_contacted_at: null, retainer_paid: { cents: 0, count: 0, last_at: null }, ...over } });
+const PROJECT = { id: 'p1', name: 'Corner Café website', status: 'active', client_visible: true, client_id: 'cl-1', deal_id: null, start_date: null, target_date: null, updated_at: at };
 const READS = (over: Body = {}) => ({
   '/sales/deals': { data: [DEAL_ROW] }, [`/sales/deals/${DEAL}`]: deal(over), [`/sales/deals/${DEAL}/tasks`]: { data: [] }, [`/sales/deals/${DEAL}/costs`]: { data: { items: [], unbilled_cents: 0 } },
   '/sales/contacts': { data: [PERSON] }, [`/sales/contacts/${CT}`]: { data: { contact: { ...PERSON, custom: { care: '2027-03-01' } }, custom_fields: [{ key: 'care', label: 'Care plan ends', type: 'date' }], deals: [] } },
   '/sales/summary': { data: { total: 1, open: { count: 1, value_cents: 600000 }, won_month: { count: 0, value_cents: 0 }, win_rate: { pct: null, won: 0, lost: 0 }, by_stage: [], expected: { value_cents: 0 }, ar: { outstanding_cents: 0, count: 0, overdue_count: 0 } } },
   '/sales/stages': { data: { labels: {}, custom: {}, defaults: {}, chances: { lead: 10, qualified: 25, proposal: 50, contract: 75 } } },
   '/sales/services': { data: [{ name: 'Logo refresh', price_cents: 45000 }] }, '/sales/templates': { data: [] }, '/sales/receivables': { data: { items: [], total_cents: 0 } }, '/sales/invoices': { data: { today: '2026-11-22', partial: false, items: INVOICES } },
+  '/projects': { data: [PROJECT], is_studio_view: true }, '/projects/progress': { data: {} }, '/projects/templates': { data: { builtin: [], saved: [] } }, '/projects/p1': { data: { project: PROJECT, milestones: [], tasks: [], steps: [], step_count: { done: 0, total: 0, pct: 0 }, checklist: [], deliverables: [], approvals: [], events: [], progress: { pct: 0, done: 0, total: 0 }, is_studio_view: true } },
+  '/projects/p1/asks': { data: [] }, '/projects/p1/messages': { data: [] }, '/projects/p1/client-messages': { data: [], customer: { name: 'Corner Café' } }, '/support': { data: [] }, '/studio/customers': { data: [] },
+  '/sales/tasks': { data: { items: [{ kind: 'deal_task', id: 't1', title: 'Order the sign', due: null, for: 'me', context: 'Your own to-do', href: '/todos.html', parent_id: null }], done: [], now: 0 } },
   '/identity': { data: { business_name: 'Example Studio' } }, '/crm/activity': { data: { items: [], upcoming: [], reply_to: null, reply_support_to: null } },
   '/crm/record': { data: { identity: { contact_id: CT, deal_id: DEAL, client_id: 'cl-1', customer_site_id: CLIENT, project_id: null }, header: { name: 'Corner Café', person: 'Sam Lee', company: 'Corner Café', email: 'sam@example.com', phone: '', status: 'customer' }, highlights: {}, sections: { overview: true, messages: true, deal: true, delivery: false, details: true }, default_tab: 'deal', canonical: { key: 'client', value: CLIENT } } },
 });
-/** A page of the studio's sales. What it saves under /sales, and the two downloads made for chosen days, is kept in `sent`. */
-async function sales(page: Page, where: string, over: Body = {}) {
+// the studio itself, signed in: To-dos and + Create are its own
+const STUDIO = { '/portal/context': { data: {
+  site_role: 'business_owner', edition: 'presence', edition_key: 'studio_os', edition_name: 'Studio OS', edition_features: ALL_FEATURES,
+  is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'],
+  landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
+} } };
+/** A page of the studio's. What it saves under /sales and /projects, and the two downloads made for chosen days, is kept in `sent`. */
+async function studio(page: Page, where: string, over: Body = {}, api: Body = {}) {
   const sent: Array<{ how: string; body: Body }> = [];
-  await installApp(page, { api: READS(over) as never });
+  await installApp(page, { api: { ...READS(over), ...api } as never });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
-  await page.route(/\/functions\/v1\/presence\/sales\//, (route) => {
+  await page.route('https://storage.example/**', (route) => route.fulfill({ status: 200, body: '' }));   // a shared file goes up here
+  await page.route(/\/functions\/v1\/presence\/(sales\/|projects)/, (route) => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname.split('/presence')[1].replace(/[0-9a-f-]{36}/g, ':id'), download = ['/sales/export/accounting', '/sales/statement'].includes(path);
     if (r.method() === 'GET' && !download) return route.fallback();
     sent.push({ how: `${r.method()} ${path}`, body: download ? Object.fromEntries(u.searchParams) : (r.postDataJSON() || {}) });
-    return route.fulfill(json({ data: { ...DEAL_ROW, id: '43300000-0000-4000-8000-000000000099' }, url: 'https://pay.example/n', emailed: false }));
+    return route.fulfill(json({ data: { ...DEAL_ROW, id: '43300000-0000-4000-8000-000000000099', media_id: 'm1', upload_url: 'https://storage.example/up/1' }, url: 'https://pay.example/n', emailed: false }));
   });
   await page.goto(where);
   return sent;
@@ -57,12 +69,17 @@ async function saidBeside(box: Locator) {
 const BILLING = `/pipeline.html?deal=${DEAL}&dtab=billing`, RECORD = `/crm.html?client=${CLIENT}`;
 type Form = { box: Locator; go: Locator };
 type Case = {
-  name: string; where: string; over?: Body; open: (page: Page) => Promise<Form>;
+  name: string; where: string; over?: Body; api?: Body; open: (page: Page) => Promise<Form>;
   date: string;   // the whole date, in the order it is typed: 01152027
   how: string; want: Body;
   own?: true;     // a <form> with a submit button: the browser stops a date without its year, with its own words
 };
 const more = async (page: Page, what: string) => { await page.locator('#sendMore').click(); await page.locator(`#sendMoreMenu [data-bform="${what}"]`).click(); };
+const LOGGED = { id: `act:${SIGNED}`, log_id: SIGNED, at, logged_at: at, source: 'activity', kind: 'call', icon: '', who: 'owner@example.com', text: 'Left a voicemail', body: 'Left a voicemail', via: '', backdated: false, edited_at: null, mine: true };
+// + Create puts the keyboard in its first box a moment after it is drawn, so nothing is typed before that
+const inCreate = async (page: Page, first: string) => { const d = page.locator('dialog#dds-cr'); await expect(d.locator(first)).toBeFocused(); return d; };
+const FILE = { name: 'Menu draft.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') };
+const shareAFile = async (page: Page) => { await page.locator('#addFile').click(); const f = page.locator('#dlForm'); await f.locator('#mf-file').setInputFiles(FILE); await f.locator('#mf-ask').check(); return { box: f.locator('#mf-due_date'), go: f.locator('button[type=submit]') }; };
 const onRecord = (page: Page, id: string) => page.locator(`#tabbody tr[data-inv-row="${id}"]`);
 const invoiceMenu = async (page: Page, n: string, item: string) => { await page.getByRole('button', { name: `More for invoice ${n}` }).locator('visible=true').click(); await page.getByRole('menuitem', { name: item }).click(); };
 
@@ -131,6 +148,32 @@ const CASES: Case[] = [
   { name: 'Pipeline: the day a payment came', where: BILLING, over: { invoices: [INVOICES[0]] }, date: '11202026', how: 'POST /sales/invoices/:id/payment', want: { amount_cents: 200000, paid_on: '2026-11-20' }, own: true,
     open: async (page) => { await page.locator('#detailInner').getByRole('button', { name: 'Record payment' }).click(); const f = page.locator('form.payform'); return { box: f.getByLabel('Paid on'), go: f.locator('button[type=submit]') }; } },
 
+  { name: 'Pipeline: the day of a logged call', where: `/pipeline.html?deal=${DEAL}&dtab=activity`, over: { timeline: [LOGGED] }, date: '11202026', how: 'PATCH /sales/logs/:id', want: { kind: 'call', body: 'Left a voicemail', occurred_at: '2026-11-20' }, own: true,
+    open: async (page) => { await page.locator('#dealTl').getByRole('button', { name: 'Change or remove this call' }).click(); const f = page.locator('form.dds-le'); return { box: f.locator('input[type=date]'), go: f.locator('.le-save') }; } },
+
+  // ── a project ──
+  { name: 'Projects: a new project’s Target date', where: '/projects.html', date: '01152027', how: 'POST /projects', want: { name: 'Sunrise Yoga website', target_date: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#newProject').click(); await page.locator('#np-name').fill('Sunrise Yoga website'); return { box: page.locator('#np-target'), go: page.locator('#newForm button[type=submit]') }; } },
+  { name: 'Projects: a project’s Target date', where: '/projects.html?project=p1', date: '01152027', how: 'PATCH /projects/p1', want: { target_date: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#dateBtn').click(); return { box: page.locator('#mf-target_date'), go: page.locator('#tplForm button[type=submit]') }; } },
+  { name: 'Projects: a step’s Due', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/tasks', want: { title: 'Order the sign', due_date: '2027-01-15' }, own: true,
+    open: async (page) => { await page.locator('#addStepBtn').click(); await page.locator('#sf-title').fill('Order the sign'); return { box: page.locator('#sf-due'), go: page.locator('#sfAdd') }; } },
+  { name: 'Projects: the day to answer by', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/asks', want: { kind: 'ok', title: 'The price for the extra page', due_date: '2027-01-15' },
+    open: async (page) => { await page.locator('#askClient').click(); await page.locator('#askDlg [data-kind="ok"]').click(); await page.locator('#ask-title').fill('The price for the extra page'); return { box: page.locator('#ask-due'), go: page.locator('#askSend') }; } },
+  { name: 'Projects: the day to answer by, as a file is shared', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/asks', want: { kind: 'file', due_date: '2027-01-15' }, own: true, open: shareAFile },
+
+  // ── To-dos ──
+  { name: 'To-dos: a new to-do’s Due', where: '/todos.html', api: STUDIO, date: '12012026', how: 'POST /sales/tasks', want: { title: 'Call Sam', due_date: '2026-12-01' },
+    open: async (page) => { await page.locator('#addTitle').fill('Call Sam'); return { box: page.locator('#addDue'), go: page.locator('#addGo') }; } },
+  { name: 'To-dos: a to-do’s Due', where: '/todos.html', api: STUDIO, date: '12012026', how: 'PATCH /sales/deal-tasks/t1', want: { due_date: '2026-12-01' }, own: true,
+    open: async (page) => { await page.getByRole('button', { name: 'Change: Order the sign' }).click(); return { box: page.locator('#te-d'), go: page.locator('.te-save') }; } },
+
+  // ── + Create, on any page ──
+  { name: '+ Create: the day of a call', where: '/pipeline.html#create:call', api: STUDIO, date: '11202026', how: 'POST /sales/deals/:id/activity', want: { kind: 'call', occurred_at: '2026-11-20' },
+    open: async (page) => { const d = await inCreate(page, '#cr-who'); await d.locator('#cr-who-list [role=option]').first().click(); await expect(d.locator('#cr-picked')).toContainText('Corner Café site'); return { box: d.locator('#cr-when'), go: d.locator('.cr-go') }; } },
+  { name: '+ Create: a new project’s Target date', where: '/pipeline.html#create:project', api: STUDIO, date: '01152027', how: 'POST /projects', want: { name: 'Sunrise Yoga website', target_date: '2027-01-15' },
+    open: async (page) => { const d = await inCreate(page, '#cr-pjname'); await d.locator('#cr-pjname').fill('Sunrise Yoga website'); return { box: d.locator('#cr-target'), go: d.locator('.cr-go') }; } },
+
   // ── the Invoices page: each of its forms is a <form> ──
   { name: 'Invoices: a sent invoice’s Due', where: '/invoices.html', date: '02012027', how: 'PATCH /sales/invoices/:id', want: { due_date: '2027-02-01' }, own: true,
     open: async (page) => { await invoiceMenu(page, '#0013', 'Change it'); return { box: page.locator('#editDue'), go: page.locator('#editGo') }; } },
@@ -142,13 +185,16 @@ const CASES: Case[] = [
     open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="pick"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
 ];
 
-test.describe('a date without its whole year is said, and nothing is saved (sales item 433)', () => {
+// many of these end on the save they look for, while the page reads its record again
+test.afterEach(async ({ page }) => { await settled(page).catch(() => { /* a page that never quiets is the test's own failure */ }); });
+
+test.describe('a date without its whole year is said, and nothing is saved (sales items 433 and 442)', () => {
   test.beforeEach(async ({ page, browserName }, info) => {
     test.skip(browserName !== 'chromium' || info.project.name !== 'desktop-chromium', 'digits typed into a date box, on a computer');
     await pinClock(page);
   });
   for (const c of CASES) test(c.name, async ({ page }) => {
-    const sent = await sales(page, c.where, c.over), { box, go } = await c.open(page);
+    const sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
     // no year at all: the box answers "no date"
     await expect(box).toBeVisible();
     await box.focus();
@@ -174,7 +220,7 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
   });
 
   test('a Due left empty is no date on purpose: the invoice goes as before', async ({ page }) => {
-    const sent = await sales(page, `${RECORD}&tab=billing`);
+    const sent = await studio(page, `${RECORD}&tab=billing`);
     await page.locator('#act-invoice').click();
     await page.locator('#bf-amt').fill('1,200');
     const box = page.locator('#bf-due'), go = page.locator('#bf-go');
@@ -188,14 +234,26 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
     expect(sent[0].body).toMatchObject({ purpose: 'service', amount_cents: 120000 });
     expect(sent[0].body.due_date).toBeUndefined();
   });
+
+  test('Projects: half a date put away with its tick doesn’t hold the file back', async ({ page }) => {
+    const sent = await studio(page, '/projects.html?project=p1'), { box, go } = await shareAFile(page);
+    await box.focus();
+    await typed(page, '0115');
+    await page.locator('#mf-ask').uncheck();
+    await expect(box).toBeHidden();
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.how)).toContain('POST /projects/p1/deliverables');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Shared' }).first()).toBeVisible();
+    expect(sent.map((s) => s.how), 'and asks for nothing').not.toContain('POST /projects/p1/asks');
+  });
 });
 
 // On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as
 // the date rule leaves the box (shell-kit.js), to see that they fit on every device.
 test.describe('the words fit', () => {
-  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Invoices: a sent invoice’s Due']) test(name, async ({ page }) => {
+  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call']) test(name, async ({ page }) => {
     await pinClock(page);
-    const c = CASES.find((x) => x.name === name)!, sent = await sales(page, c.where, c.over), { box, go } = await c.open(page);
+    const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
     await expect(box).toBeVisible();
     await box.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.ddsHalf = e.value; });
     await press(page, go);

@@ -1,5 +1,6 @@
 // ── A booking price of $1,000 or more has its comma (builder item 1045) ──
 //   deno run --allow-read --allow-env --allow-net tests/presence/price_commas_1045_test.mjs
+// (and sales item 442: the portal's services, a deal's history, the week plan and the facts the writing help reads)
 // A $5,000 service read “60 min · $5000” in Bookings, on the booking form and in its emails. Four places wrote that price,
 // each by itself: the server's words (lib/booking.ts priceText), the cards of Book a visit as the first draft writes them
 // and as the editor does, and the review of a studio's template. This asks the real routes on the pretend database, and
@@ -65,7 +66,37 @@ for (const [cents, words] of WORDS) {
 ok('the first draft’s card, the editor’s card and the review of a template write every price as the booking form does', !apart.length, apart.join('; '));
 ok('a service with no price has none on its card', cardText({ duration_min: 90, price_cents: null }) === '1 hour 30 minutes' && cardText({ duration_min: 15 }) === '15 minutes');
 
+// ═══ 4. sales item 442: four more places wrote an amount by themselves ═══
+// The portal's “Ask for a service” said $5000; a deal's history, the week plan and the facts the writing help reads said $1,234.5.
+const C = await import(ROOT + 'routes/client_delivery.ts'), W = await import(ROOT + 'lib/week_plan.ts');
+const { describeSystemEvent } = await import(ROOT + 'crm/deal_activity.ts'), { factsText } = await import(ROOT + 'lib/sales_ai.ts');
+const STUDIO = '10450000-0000-4000-8000-000000000002', THEM = '10450000-0000-4000-8000-0000000000c2', DEAL = '10450000-0000-4000-8000-0000000000f1';
+const PRICES = [...WORDS.filter(([c]) => c > 0), [123450, '$1,234.50']];
+db.reset({
+  presence_service_links: [{ project_id: '10450000-0000-4000-8000-0000000000f2', agency_site_id: STUDIO, customer_client_id: THEM, status: 'active', created_at: '2026-12-01T00:00:00Z' }],
+  presence_sales_templates: [{ id: '10450000-0000-4000-8000-0000000000f3', site_id: STUDIO, kind: 'proposal', name: '__services_catalog__', deleted_at: null, line_items: [...PRICES, [0, '']].map(([c]) => ({ label: `Service ${c}`, qty: 1, unit_cents: c })) }],
+  presence_offerings: [], presence_deals: [], presence_proposals: [], presence_estimates: [],
+});
+const asks = await said(await C.handleClientServices(new Request('http://stub.local/client/services'), { id: '10450000-0000-4000-8000-0000000000f4', client_id: THEM, status: 'live', edition: 'presence' }, P, {}));
+const asked = Object.fromEntries((asks || []).map((x) => [x.name, x.price]));
+const wrong = PRICES.filter(([c, w]) => asked[`Service ${c}`] !== w).map(([c, w]) => `${asked[`Service ${c}`]}, not ${w}`);
+ok('the portal, Ask for a service: every price as the rest of the app writes it', !wrong.length, wrong.join('; '));
+ok('…and a service with no price says none', asked['Service 0'] === '' && asked['Custom request'] === '', asks);
+const one = (list) => (list[0] || {}).what, theirs = { [DEAL]: { site_id: SITE, client_id: null } }, facts = { business: 'Example Studio', services: [], person: null, upcoming: [], thread: [], timeline: [] };
+const PLACES = {
+  'a deal’s history, an estimate sent': [(c) => describeSystemEvent({ kind: 'estimate_sent', detail: { total_cents: c } }), (w) => `Estimate sent — ${w}`],
+  'a deal’s history, an estimate approved': [(c) => describeSystemEvent({ kind: 'estimate_decided', detail: { decision: 'approved', total_cents: c } }), (w) => `Estimate approved — ${w}`],
+  'the week plan, an estimate that runs out': [(c) => one(W.thingsFromEstimates([{ id: 'e1', deal_id: DEAL, subtotal_cents: c, expires_at: '2026-12-24T20:00:00Z', status: 'sent' }], theirs)), (w) => `Estimate ${w} runs out`],
+  'the week plan, a recurring invoice': [(c) => one(W.thingsFromRecurring([{ id: 'r1', deal_id: DEAL, title: 'Website care', amount_cents: c, next_on: '2026-12-24', status: 'active', taxed: true }], theirs)), (w) => `Website care goes out (${w} plus tax)`],
+  'the facts the writing help reads, what a deal is worth': [(c) => factsText({ ...facts, deal: { title: 'New website', value_cents: c } }).split('\n').find((l) => l.startsWith('The deal:')), (w) => `The deal: New website, worth ${w}.`],
+};
+for (const [where, [says, want]] of Object.entries(PLACES)) {
+  const off = PRICES.filter(([c, w]) => says(c) !== want(w)).map(([c, w]) => `“${says(c)}”, not “${want(w)}”`);
+  ok(`${where}: every amount with its comma and both its cents`, !off.length, off.join('; '));
+}
+ok('no amount: the history leaves it out, the week plan says $0', describeSystemEvent({ kind: 'estimate_sent', detail: {} }) === 'Estimate sent' && W.money(null) === '$0');
+
 restore();
 const bad = results.filter((x) => !x).length;
-console.log(`\n════ A BOOKING PRICE HAS ITS COMMA (builder 1045): ${results.length - bad}/${results.length} PASSED ════`);
+console.log(`\n════ A PRICE HAS ITS COMMA (builder 1045, sales 442): ${results.length - bad}/${results.length} PASSED ════`);
 if (bad) Deno.exit(1);

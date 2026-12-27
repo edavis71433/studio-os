@@ -973,9 +973,11 @@
       var busy = function (on) { f.querySelectorAll('button,textarea,input').forEach(function (x) { x.disabled = on; }); };
       f.addEventListener('submit', function (e) {
         e.preventDefault();
-        var words = ta.value.trim(), d = f.querySelector('input[type=date]').value;
+        var words = ta.value.trim();
         if (kind === 'note' && !words) { say('A note needs a few words.', true); ta.focus(); return; }
-        var body = { kind: kind, body: words };
+        // sales item 442: half a date is said beside its box. The two pages that open this name amount.js
+        var d = ddsAmount.read(f.querySelector('input[type=date]'), { date: true }), body = { kind: kind, body: words };
+        if (d === undefined) return;
         if (d && d !== was) body.occurred_at = d;   // an unchanged day keeps the time it was logged at
         busy(true);
         Promise.resolve(o.send('/sales/logs/' + encodeURIComponent(log.id), 'PATCH', body)).then(function (r) {
@@ -1338,13 +1340,7 @@
   }
   var WN_LOAD = null;
   function loadWhatsNew() {
-    if (window.DDSWhatsNew) return Promise.resolve(window.DDSWhatsNew);
-    if (!WN_LOAD) WN_LOAD = new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = '/whats-new.js?v=1';
-      s.onload = function () { res(window.DDSWhatsNew); };
-      s.onerror = function () { WN_LOAD = null; rej(new Error('whats-new')); };
-      document.head.appendChild(s);
-    });
+    if (!WN_LOAD) (WN_LOAD = addScript('/whats-new.js?v=1', 'DDSWhatsNew'))['catch'](function () { WN_LOAD = null; });
     return WN_LOAD;
   }
   function setWhatsNewDot(on) {

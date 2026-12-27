@@ -25,7 +25,7 @@ const names = { [A]: 'Maple & Main Realty', [B]: 'Juniper Floral Co.', [C]: 'Har
 // ═══ 1. the small rules ═══
 ok('days: add, between, weekday', W.addDays(TODAY, 6) === '2026-11-22' && W.daysBetween('2026-11-10', TODAY) === 6 && W.dow(TODAY) === 'Mon' && W.dow('2026-11-20') === 'Fri');
 ok('today: the page’s own day within a day of ours, else ours', W.todayFrom('2026-11-15', '2026-11-16T03:00:00Z') === '2026-11-15' && W.todayFrom('2026-11-20', '2026-11-16T03:00:00Z') === '2026-11-16' && W.todayFrom('junk', '2026-11-16T03:00:00Z') === '2026-11-16');
-ok('money words', W.money(160000) === '$1,600' && W.money(4550) === '$45.5' && W.money(null) === '$0');
+ok('money words', W.money(160000) === '$1,600' && W.money(4550) === '$45.50' && W.money(null) === '$0');
 
 // ═══ 2. the sources ═══
 const needs = [

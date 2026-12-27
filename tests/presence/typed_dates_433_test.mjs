@@ -1,40 +1,55 @@
-// ── A date without its whole year is said, and nothing is saved (sales item 433) ──
+// ── A date without its whole year is said, and nothing is saved (sales items 433 and 442) ──
 //   deno run --allow-read --allow-env --allow-net tests/presence/typed_dates_433_test.mjs
 // A new invoice with Due typed as 01/15 went out with no due date and the form said nothing: a date box answers "no date"
-// until its year is whole. Now every form on the Customers, Pipeline and Invoices pages asks wholeDates(form) before it
-// saves. This holds:
+// until its year is whole. Now a form reads its date boxes as it reads its amounts (amount.js, ddsAmount.read with
+// { date: true }) before it saves: on Customers, Pipeline, Invoices, Projects and To-dos, in + Create, and where a logged
+// line is changed. This holds:
 //   A  the question itself: which boxes it stops at, what it says, and where the keyboard goes
 //   B  the date rule every page has (shell-kit.js): a year left half typed is remembered on its box, a whole one isn't
-//   C  every date box of the three pages has a browser test that types half a date into its form and sees nothing saved
+//   C  every date box of those places has a browser test that types half a date into its form and sees nothing saved
 // What a person sees, typed with real keys on every one of these forms: tests/e2e/typed-dates-433.spec.ts.
 const results = [];
 const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' : 'FAIL'}  ${n}${note && !p ? ' — ' + String(note).slice(0, 700) : ''}`); };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = new URL('../../', import.meta.url);
 const read = (f) => Deno.readTextFile(new URL(f, ROOT));
-const PAGES = { 'crm.html': await read('crm.html'), 'pipeline.html': await read('pipeline.html'), 'invoices.html': await read('invoices.html') };
+const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js'].map(async (f) => [f, await read(f)])));
 
 // ═══ A. the question ═══
-const askLine = (s) => (s.match(/^const wholeDates=.*$/m) || [''])[0];
-const ask = askLine(PAGES['crm.html']);
-ok('A: the three pages ask it in the same words', !!ask && Object.values(PAGES).every((s) => askLine(s) === ask), Object.entries(PAGES).map(([f, s]) => `${f}: ${askLine(s).slice(0, 60) || 'not there'}`).join('; '));
+// The real amount.js on a page of stand-in boxes, each on a line of its own.
+let said = {}, focused = '';
 {
-  const said = []; let focused = '';
-  const asks = ask ? new Function('ddsAmount', ask + '\nreturn wholeDates;')({ beside: (box, why) => said.push([box.name, why]) }) : () => null;
-  const box = (name, o = {}) => ({ name, value: '', offsetWidth: 120, validity: { badInput: false }, focus() { focused = name; }, ...o });
-  const run = (...boxes) => { said.length = 0; focused = ''; const yes = asks({ querySelectorAll: (q) => (q === '[type=date]' ? boxes : []) }); return { yes, wrong: said.filter((x) => x[1]).map((x) => x[0]), words: [...new Set(said.map((x) => x[1]).filter(Boolean))], focused }; };
-  const none = { yes: true, wrong: [], words: [], focused: '' }, WORDS = ['Type the whole date, with the year.'];
-  ok('A: a whole date passes', same(run(box('due', { value: '2027-01-15' })), none));
-  ok('A: an empty box passes: no date, on purpose', same(run(box('due')), none));
-  ok('A: a form with no date box passes', same(run(), none));
-  ok('A: 01/15 with no year stops it, is said beside its box, and the keyboard goes there', same(run(box('due', { validity: { badInput: true } })), { yes: false, wrong: ['due'], words: WORDS, focused: 'due' }), JSON.stringify(run(box('due', { validity: { badInput: true } }))));
-  const half = box('due', { ddsHalf: '' });
-  ok('A: a year of three digits, which its box took back as it was left, stops it once', same(run(half), { yes: false, wrong: ['due'], words: WORDS, focused: 'due' }), JSON.stringify(half));
-  ok('A: …said, a second press goes on with what the box shows', same(run(half), none));
-  ok('A: …and so with the day the box had before', same(run(box('due', { value: '2027-01-15', ddsHalf: '2027-01-15' })), { yes: false, wrong: ['due'], words: WORDS, focused: 'due' }));
-  ok('A: a whole date typed since then passes', same(run(box('due', { value: '2027-02-01', ddsHalf: '2027-01-15' })), none));
-  ok('A: every box is said, and the keyboard goes to the first', same(run(box('from', { validity: { badInput: true } }), box('due', { value: '2027-01-15' }), box('to', { ddsHalf: '' })), { yes: false, wrong: ['from', 'to'], words: WORDS, focused: 'from' }));
-  ok('A: a box that isn’t shown is not asked', same(run(box('from', { offsetWidth: 0, validity: { badInput: true } })), none));
+  const byId = {}, node = (o) => ({ attr: {}, setAttribute(k, v) { this.attr[k] = String(v); }, getAttribute(k) { return this.attr[k] ?? null; }, removeAttribute(k) { delete this.attr[k]; }, addEventListener() {}, scrollIntoView() {}, ...o });
+  globalThis.window = globalThis;
+  globalThis.document = { addEventListener() {}, createElement: () => node({}), getElementById: (id) => byId[id] || null };
+  await import('../../shell-kit.js'); await import('../../amount.js');
+  globalThis.dateBox = (name, o = {}) => node({ name, value: '', offsetWidth: 120, validity: { badInput: false }, closest: () => null, after(n) { byId[n.id] = n; this.words = n; }, focus() { focused = name; }, ...o });
+}
+const M = globalThis.ddsAmount, box = globalThis.dateBox, WORDS = 'Type the whole date, with the year.', HALF = { validity: { badInput: true } };
+const beside = (b) => (b.words && !b.words.hidden ? b.words.textContent : ''), marked = (b) => b.getAttribute('aria-invalid') === 'true';
+{
+  const day = (b) => { focused = ''; const v = M.read(b, { date: true }); return { v, says: beside(b), marked: marked(b), focused }; };
+  const STOP = { v: undefined, says: WORDS, marked: true, focused: 'due' }, goes = (v) => ({ v, says: '', marked: false, focused: '' });
+  const holds = (n, b, ...want) => { const got = want.map(() => day(b)); ok(`A: ${n}`, got.every((g, i) => g.v === want[i].v && same(g, want[i])), JSON.stringify(got)); };
+  holds('a whole date is read as its day', box('due', { value: '2027-01-15' }), goes('2027-01-15'));
+  holds('an empty box is no date, on purpose', box('due'), goes(null));
+  holds('01/15 with no year is said beside its box, and the keyboard goes there, each time it is asked', box('due', HALF), STOP, STOP);
+  holds('a year of three digits, which its box took back as it was left, is said once; asked again, the form goes on with what the box shows', box('due', { ddsHalf: '' }), STOP, goes(null));
+  holds('…and so with the day the box had before', box('due', { value: '2027-01-15', ddsHalf: '2027-01-15' }), STOP, goes('2027-01-15'));
+  holds('a whole date typed since then is read', box('due', { value: '2027-02-01', ddsHalf: '2027-01-15' }), goes('2027-02-01'));
+  holds('a box that isn’t shown is not asked', box('due', { offsetWidth: 0, ...HALF }), goes(null));
+  const b = box('due', HALF); day(b); b.validity = { badInput: false }; b.value = '2027-01-15';
+  ok('A: the date made whole, the words go', same(day(b), goes('2027-01-15')), beside(b));
+  ok('A: an amount is still read as an amount', M.read(box('amt', { value: '1,200' }), { need: 'Enter the amount.' }) === 120000 && M.read(box('amt', { value: 'free' }), { quiet: true }) === undefined);
+}
+{ // the forms with several boxes ask for all of them in one go
+  const forms = Object.entries(PAGES).filter(([f]) => ['crm.html', 'pipeline.html', 'invoices.html'].includes(f)).map(([f, s]) => [f, (s.match(/^const wholeDates=.*$/m) || [''])[0]]);
+  ok('A: Customers, Pipeline and Invoices ask a whole form in the same words', forms.every(([, line]) => line && line === forms[0][1]), forms.map(([f, line]) => `${f}: ${line.slice(0, 60) || 'not there'}`).join('; '));
+  const asks = new Function('ddsAmount', forms[0][1] + '\nreturn wholeDates;')(M);
+  const run = (...boxes) => { focused = ''; const yes = asks({ querySelectorAll: (q) => (q === '[type=date]' ? boxes : []) }); return [yes, boxes.filter((b) => beside(b) === WORDS && marked(b)).map((b) => b.name), focused]; };
+  ok('A: a form with no date box, or with whole and empty ones, goes on', same(run(), [true, [], '']) && same(run(box('from', { value: '2027-01-15' }), box('to')), [true, [], '']));
+  const got = run(box('from', HALF), box('due', { value: '2027-01-15' }), box('to', { ddsHalf: '' }));
+  ok('A: every box left half typed is said, and the keyboard goes to the first', same(got, [false, ['from', 'to'], 'from']), JSON.stringify(got));
 }
 
 // ═══ B. the date rule ═══
@@ -58,7 +73,9 @@ ok('A: the three pages ask it in the same words', !!ask && Object.values(PAGES).
 
 // ═══ C. every date box ═══
 // Each one by its id, name or class, with the browser test that types into that very form. A new box fails here: its form
-// asks wholeDates(form) before it saves, a browser test types a date without its year into it, and then it is listed.
+// reads it with ddsAmount.read(box, { date: true }), or asks wholeDates(form), before it saves; a browser test types a date
+// without its year into it, and then it is listed. The shell's box for several rows at once has a test of its own, in
+// tests/e2e/typed-dates-992.spec.ts.
 const BOXES = {
   'crm.html': {
     'bf-due': 'the record: a new invoice’s Due', 'co-on': 'the record: the day of a cost', 'ec-*': 'the record: a date field of the studio’s own', 'ef-due': 'the record: the year taken out of a sent invoice’s Due',
@@ -70,6 +87,12 @@ const BOXES = {
     'f-close': 'Pipeline: a new deal’s Expected close', 'mf-due': 'Pipeline: a sent invoice’s Due', on: 'Pipeline: the day a payment came', 'pl-baldue': 'Pipeline: a payment plan’s first payment', 'pl-firstdue': 'Pipeline: a payment plan’s first payment',
     'pp-date': 'Pipeline: a proposal’s dated part', qlDate: 'Pipeline: the day to follow up', qlFollow: 'Pipeline: the day to follow up', 'rec-on-*': 'Pipeline: the next day of a recurring invoice', 'ret-new-day': 'Pipeline: the day a retainer’s new amount starts',
   },
+  'projects.html': {
+    'ask-due': 'Projects: the day to answer by', 'mf-due_date': 'Projects: the day to answer by, as a file is shared', 'mf-target_date': 'Projects: a project’s Target date', 'np-target': 'Projects: a new project’s Target date', 'sf-due': 'Projects: a step’s Due',
+  },
+  'todos.html': { addDue: 'To-dos: a new to-do’s Due', 'te-d': 'To-dos: a to-do’s Due' },
+  'create.js': { 'cr-target': '+ Create: a new project’s Target date', 'cr-when': '+ Create: the day of a call' },
+  'shell.js': { 'le-day-*': 'Pipeline: the day of a logged call' },
   'invoices.html': {
     backOn: 'Invoices: the day money was given back', editDue: 'Invoices: a sent invoice’s Due', expFrom: 'Invoices: the bookkeeper’s own days', expTo: 'Invoices: the bookkeeper’s own days', payOn: 'Invoices: the day a payment came',
   },
@@ -79,7 +102,7 @@ const boxesOf = (s) => {
   const out = [];
   for (const m of s.matchAll(/(?<!\[)\btype(?:=(["']?)date\b\1|:'date'|==='date'\?'date')/g)) {   // [type=date] in a style or a query is no box
     if (!m[0].startsWith('type=') || m[0].startsWith('type===')) { out.push(m[0].startsWith('type:') ? 'mf-' + (/name:'([\w-]+)'[^{]*$/.exec(s.slice(m.index - 200, m.index)) || [])[1] : 'ec-*'); continue; }
-    const from = s.lastIndexOf('<input', m.index), tag = s.slice(from, s.indexOf('>', m.index)), named = /\bid="([^"$]+)(\$\{)?/.exec(tag) || /\bname="([^"$]+)/.exec(tag) || /\bclass="([^"$ ]+)/.exec(tag);
+    const from = s.lastIndexOf('<input', m.index), tag = s.slice(from, s.indexOf('>', m.index)), named = /\bid="([^"$']+)(\$\{|')?/.exec(tag) || /\bname="([^"$]+)/.exec(tag) || /\bclass="([^"$ ]+)/.exec(tag);
     out.push(named ? named[1] + (named[2] ? '*' : '') : 'ced');
   }
   return [...new Set(out)].sort();

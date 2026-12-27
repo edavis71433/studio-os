@@ -1,5 +1,5 @@
-/* ── Studio OS — an amount typed by hand (builder item 996, Dec 2026) ─────────
-   The one reading of a box for money or a percent. The six pages that have such boxes load it right after
+/* ── Studio OS — an amount or a date typed by hand (builder item 996, sales item 442, Dec 2026) ─────────
+   The one reading of a box for money, a percent or a date. The eight pages that have such boxes load it right after
    shell-kit.js, whose ddsMoney writes the amounts; shell.js loads it before + Create on every other page. */
 (function () {
   'use strict';
@@ -17,6 +17,8 @@
   //     how.need: what an empty box says · how.least, how.most: the least and the most it takes, in cents (without none, an
   //     empty box is under the least) · how.minus: a minus is an amount too · how.percent, how.either: the kind ·
   //     how.within: the row its words go in, under the line the box stands on · how.still: said, the keyboard stays · how.quiet: read, nothing said
+  //   ddsAmount.read(box, { date: true }) → the day, '2027-01-15', or null when it is empty. The browser says "no date" until
+  //     the year is whole, so a date left half typed is said too; a box that isn't shown is not asked
   //   ddsAmount.all([[box, how], …]) → what each says, or null when one is wrong: each is said, the keyboard goes to the first
   //   ddsAmount.soFar(box, how) → for a total that follows the typing: a half-typed "1,2" keeps the last amount it read; no box, null
   //   ddsAmount.lines(boxes, how, more) → the prices of an invoice's lines, read as all() does. With more than one line (`more`: one
@@ -39,27 +41,29 @@
   function typedEither(text, set) { return readAmount({ value: text }, { either: set, none: true, quiet: true }); }
   function readAmount(box, how) {
     how = how || {};
-    var none = how.none, pct = how.percent || (how.either && isPercent(box.value, how.either)), v = pct ? typedPercent(box.value) : typedCents(box.value, how.minus), size = Math.abs(v || 0);
+    var none = how.none, pct = how.percent || (how.either && isPercent(box.value, how.either)), v = how.date ? box.value || null : pct ? typedPercent(box.value) : typedCents(box.value, how.minus), size = Math.abs(v || 0);
     var over = !pct && size > how.most, under = !pct && size < how.least && v !== undefined && !(v === null && none);
-    var why = v === null && (how.need || !under) ? how.need || '' : v !== undefined && !over && !under ? ''
+    // ddsHalf: a year of three digits, which its box took back as it was left (shell-kit.js). It is said once
+    var why = how.date && box.offsetWidth && (box.validity.badInput || box.ddsHalf === box.value) ? 'Type the whole date, with the year.' : v === null && (how.need || !under) ? how.need || '' : v !== undefined && !over && !under ? ''
       : (pct ? 'Write one percent from 0 to 100, like 10 or 7.25' : 'Write one amount' + (over ? ' up to ' + money(how.most) : under ? ' of at least ' + money(how.least) : '') + ', like 60 or ' + (how.most < 120000 ? '12.50' : '1,200')) + (none ? ', or leave it empty ' + (none === true ? 'for none' : none) : '') + '.';
     if (!how.quiet) { sayBeside(box, why, how.within); if (why && !how.still) backTo(box); }
+    box.ddsHalf = null;
     return why ? undefined : how.either && v !== null ? { mode: pct ? 'percent' : 'fixed', value: v } : v;
   }
   function readAll(list) {
-    var out = list.map(function (x) { return readAmount(x[0], Object.assign({}, x[1], { still: true })); }), i = out.indexOf(undefined);
+    var out = list.map((x) => readAmount(x[0], { ...x[1], still: true })), i = out.indexOf(undefined);
     if (i < 0) return out;
     backTo(list[i][0]); return null;
   }
   function lines(boxes, how, more) {
-    if (boxes.length > 1 || more) how = Object.assign({ need: 'Write this line’s price, or 0 if it has none.' }, how);
-    return readAll([].map.call(boxes, function (x) { return [x, how]; }));
+    if (boxes.length > 1 || more) how = { need: 'Write this line’s price, or 0 if it has none.', ...how };
+    return readAll([...boxes].map((x) => [x, how]));
   }
   // the keyboard on the box, and its words on the screen: on a phone the bar at the foot may be over them
   function backTo(box) { box.focus(); document.getElementById(box.getAttribute('data-why')).scrollIntoView({ block: 'nearest' }); }
   function soFar(box, how) {
     if (!box) return null;
-    how = Object.assign({}, how, { quiet: true });
+    how = { ...how, quiet: true };
     var v = readAmount(box, how);
     if (v === undefined) v = box.ddsLast;
     if (v === undefined) v = readAmount({ value: box.defaultValue }, how);   // never read yet: the amount the box was drawn with

@@ -742,7 +742,7 @@ const callName=(n)=>(window.ddsCallName?window.ddsCallName(n):String(n||'').trim
 function dayAtNoon(ymd){if(ymd===ddsDate.ymd())return undefined;const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd||''));return m?new Date(+m[1],+m[2]-1,+m[3],12).toISOString():undefined;}
 // sales item 433: is every date box in `form` whole, or empty? One typed without its whole year reads as no date, and an invoice
 // went out "due on receipt". Now that is said beside the box, the keyboard goes back there, and whoever asked saves nothing.
-const wholeDates=(form)=>{const half=[...form.querySelectorAll('[type=date]')].filter(x=>{const h=x.offsetWidth&&(x.validity.badInput||x.ddsHalf===x.value);x.ddsHalf=null;ddsAmount.beside(x,h?'Type the whole date, with the year.':'','.composer-row,.pp-row,.row2,.qrow,.ced');return h;});if(half[0])half[0].focus();return !half[0];};
+const wholeDates=(form)=>!!ddsAmount.all([...form.querySelectorAll('[type=date]')].map(x=>[x,{date:1,within:'.composer-row,.pp-row,.row2,.qrow,.ced'}]));
 const invState=(v)=>moneyState(v,localYmd());
 // upcoming / overdue = still waiting on the client; paid, processing and void are not
 const invWaits=(v)=>{const st=invState(v);return st==='upcoming'||st==='overdue'||st==='draft';};   // sales item 141: a draft still takes Send, Void and a payment by hand

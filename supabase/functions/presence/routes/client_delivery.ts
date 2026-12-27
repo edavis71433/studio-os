@@ -29,6 +29,7 @@ import { signDocToken, invoiceNo, payMethodWords, saidPaidWords, type DocKind } 
 import { dealsOfCustomer, waitingInvoicesOf } from '../lib/customer_invoices.ts';   // sales item 383
 import { nestPartPayments, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { proposalTotals, acceptedValueCents } from '../lib/sales_lifecycle.ts';
+import { formatMoney } from '../lib/doc_placeholders.ts';
 import { normalizeAppointmentType } from '../lib/booking.ts';   // builder item 450
 import { linkSecret, docViewerUrl } from './sales.ts';
 import { readGsc, readSearchTerms } from './analytics.ts';
@@ -711,7 +712,7 @@ export async function handleClientServices(_req: Request, site: SiteRow, _princi
       seen.add(name.toLowerCase());
       if (!offeredTo(name, quoted, mine)) return;   // written for another client (the id keeps its catalog index)
       const cents = Math.max(0, Math.trunc(Number(it?.unit_cents)) || 0);
-      const price = cents > 0 ? '$' + (cents / 100).toFixed(2).replace(/\.00$/, '') : '';
+      const price = cents > 0 ? formatMoney(cents) : '';
       list.push({ id: `svc:${i}`, name, category: '', description: '', price });
     });
   }
