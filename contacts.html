@@ -1029,6 +1029,9 @@ let IMPORT_PRESS=0;
 async function openImport(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   const mine=++IMPORT_PRESS;
+  // a press on a sheet that stands open shows at once: it showed nothing, and a file chosen meanwhile was wiped when your
+  // fields came. Rows that are going in are left alone
+  if(!(z.__ddsImport&&z.__ddsImport.running))z.innerHTML='';
   k.importOpening(z);   // builder item 1048: a list drawn again while your fields are read threw the empty place away, and the sheet with it
   // your own fields are columns an import can fill. A line that never answers isn't waited for: the sheet opens without them, and says so
   await Promise.race([loadFieldDefs(),new Promise(r=>setTimeout(r,10000))]);

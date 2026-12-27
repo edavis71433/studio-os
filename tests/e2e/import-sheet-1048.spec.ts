@@ -266,14 +266,38 @@ test.describe('item 1048: Contacts reads your own fields first', () => {
     await expect(zone(page)).toContainText(p.says);
   });
 
-  test('a sheet closed while a second press waits stays closed', async ({ page }) => {
+  test('a second press shows at once that it opens again: no file is chosen in a sheet about to be thrown away', async ({ page }) => {
+    // the sheet itself says “press Import again”. That press showed nothing while the fields were read, and a file chosen
+    // meanwhile was wiped when they came
     await visit(page, p);
+    let n = 0; const second = gate();
+    await page.route(FIELDS, async (r) => { if (++n === 1) return r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"read_failed"}' }); await second.wait; return r.fulfill(answer([{ id: 'f1', key: 'birthday', label: 'Birthday' }])); });
+    await press(page, p.button);
+    await expect(zone(page)).toContainText(LEFT_OUT);
+    await press(page, p.button);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    second.open();
+    await works(page, p);
+    await expect(zone(page).locator('.dds-csvmap select').first().locator('option', { hasText: 'Birthday' })).toHaveCount(1);
+  });
+
+  test('a second press leaves rows that are going in alone, and doesn’t open the sheet again once they are in', async ({ page }) => {
+    await visit(page, p);
+    const rows = gate(), later = gate();
+    await page.route('**/functions/v1/presence/sales/contacts/imports', async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      await rows.wait;
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { id: 'i1', counts: { added: 1, updated: 0, existed: 0, failed: 0 } } }) });
+    });
     await press(page, p.button);
     await works(page, p);
-    const later = gate();
+    await zone(page).getByRole('button', { name: 'Import 1', exact: true }).click();
+    await expect(zone(page).getByRole('button', { name: 'Importing 1…' })).toBeVisible();
     await page.route(FIELDS, async (r) => { await later.wait; await r.fulfill(answer([])); });
     await press(page, p.button);
-    await zone(page).getByRole('button', { name: 'Close' }).click();
+    await expect(zone(page).getByRole('button', { name: 'Importing 1…' })).toBeVisible();
+    rows.open();
+    await expect(zone(page)).toBeEmpty();
     const read = page.waitForResponse((r) => r.url().includes('/sales/contacts/fields'));
     later.open();
     await read;
