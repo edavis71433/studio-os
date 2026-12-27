@@ -242,7 +242,9 @@ export async function runHeldAsks(limit = 25, nowMs = Date.now()): Promise<numbe
   if (held.some((r) => !r.ok)) return 1;
   const studio = new Map(held.flatMap((r) => rows(r)).map((r) => [String(r.project_id), String(r.site_id)]));
   if (!studio.size) return 0;
-  const open = await remindableProjects([...studio.keys()].slice(0, 100));
+  const trash = await theTrash();
+  if (!trash) return 1;   // builder item 750: a client in the Trash gets nothing. Left out before the hundred, so they hold nobody else's place; what they're owed waits for their return
+  const open = await remindableProjects([...studio].filter(([id, by]) => !trash.projects.has(id) && !trash.sites.has(by)).map(([id]) => id).slice(0, 100));
   if (!open) return 1;
   let failures = 0;
   for (const id of [...open].slice(0, limit)) {

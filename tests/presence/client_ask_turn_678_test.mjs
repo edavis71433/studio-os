@@ -17,6 +17,7 @@
 //   J  nothing here is a reminder: no "Reminder sent", and the 3-day one still goes, in one email
 //   K  the project was put on hold or hidden since; a client with no address: nothing, and no alarm
 //   L  put to them again later is a new ask; another project has its own ten minutes
+//   M  a client in the Trash (item 750): nothing goes while they're there, and it goes once they're restored
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 
@@ -271,6 +272,28 @@ const switchOff = { id: id('6'), site_id: STUDIO, kind: 'proposal', name: '__por
   world();
   await todo('Send your logo'); await todo('Pick a color', PROJ2);
   ok('L: two projects each have their own ten minutes', mail.sent.length === 2, `${mail.sent.length} went`);
+}
+// ═══ M. a client in the Trash (builder item 750) ═══
+{
+  const inTrash = { site_id: CSITE, agency_id: id('4'), status: 'trashed' };
+  world(); await todo('Send your logo'); later(1); await todo('Pick a color');
+  db.tables.presence_agency_clients = [inTrash];
+  const out = await hourOn();
+  ok('M: moved to the Trash since: nothing goes, and no alarm', mail.sent.length === 1 && !fails(out), subjects());
+  inTrash.status = 'active';
+  await hourOn();
+  ok('M: …restored within three days: it goes within the hour, once', mail.sent.length === 2 && count('Pick a color') === 1, subjects());
+  // a hundred of theirs never hold the places of the clients still there
+  world(); db.tables.presence_agency_clients = [{ ...inTrash, status: 'trashed' }];
+  const other = { client: id('5'), site: id('5', 1) }, many = Array.from({ length: 100 }, (_, i) => id('6', 1000 + i));
+  db.tables.presence_projects.push(...many.map((p) => ({ id: p, site_id: STUDIO, name: 'x', status: 'active', client_visible: true, deleted_at: null })));
+  db.tables.presence_service_links[1].customer_client_id = other.client; db.tables.presence_service_links[1].customer_site_id = other.site;
+  db.tables.presence_service_links.push(...many.map((p, i) => ({ id: id('8', 1000 + i), project_id: p, agency_site_id: STUDIO, customer_client_id: CUST, customer_site_id: CSITE, status: 'active' })));
+  db.tables.presence_sites.push({ id: other.site, client_id: other.client, status: 'live', edition: 'presence' }); db.tables.clients.push({ id: other.client, name: 'Fern & Oak', email: 'hello@fern.example' });
+  const owed = (p, title, n) => ({ id: id('3', n), site_id: STUDIO, project_id: p, title, status: 'todo', client_visible: true, client_action_required: true, deleted_at: null, asked_at: new Date(Date.now() - (n < 2000 ? 40 : 20) * MIN).toISOString(), last_reminded_at: '1970-01-01T00:00:00+00:00' });
+  db.tables.presence_tasks.push(...many.map((p, i) => owed(p, 'Not now', 1000 + i)), owed(PROJ2, 'Share your photos', 3000));
+  const still = await hourOn(1);
+  ok('M: a hundred that wait on clients in the Trash don’t hold back the one still there', mail.sent.length === 1 && mail.sent[0].to.includes('hello@fern.example') && !fails(still), `${mail.sent.map((m) => m.to).join(', ')}`);
 }
 
 restore();
