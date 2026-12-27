@@ -59,11 +59,11 @@ export function historyText(sections: Array<{ heading: string; items: Array<{ at
 }
 
 /** One project event in words: what happened, and what it was about when the event names it. Pure. */
-export function projectEventText(kind: string, detail: Record<string, unknown> | null, label: (k: string) => string): string {
+export function projectEventText(kind: string, detail: Record<string, unknown> | null, label: (k: string, d?: Record<string, unknown>) => string): string {
   const d = detail || {};
   const about = String(d.title || d.name || d.label || d.file_name || d.subject || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const decision = typeof d.decision === 'string' ? d.decision : typeof d.status === 'string' && kind === 'approval_decided' ? d.status : '';
-  return label(kind) + (about ? `: ${about}` : '') + (decision ? ` (${decision})` : '');
+  return label(kind, d) + (about ? `: ${about}` : '') + (decision ? ` (${decision})` : '');
 }
 
 export async function handleDisputeProof(_req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {

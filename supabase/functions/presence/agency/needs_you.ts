@@ -34,6 +34,8 @@ import { bookingWaitsForYes, waitingBookingWords, enquiryWaitsForReply, type Wai
 import { agreementWithThem } from '../lib/inbox_feed.ts';   // sales item 399
 import { forwardChecksOf } from '../lib/forward_watch.ts';   // builder item 553
 import { whereToGo } from '../lib/rdap.ts';   // builder item 944: who a domain is with, and its sign-in page
+import { cutAtWord } from '../lib/cut_words.ts';   // sales item 482
+import { dealOfPeriod } from '../lib/notice_deal.ts';   // sales item 482
 import { invoiceNotSent, notSentWords } from '../lib/money_state.ts';   // builder 812: the one rule for an invoice nobody sent yet; 818: and its one sentence
 import { reminderLine } from '../lib/reminder_once.ts';   // sales item 422
 import { DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS, daysBetween, shortDate, ymdOf, dayFor } from './needs_dates.ts';
@@ -164,7 +166,8 @@ export interface NeedsInput {
       /** builder 805 + 812: what the client sent since the studio's last word (lib/inbox_feed.ts), when this reader last
        *  opened the conversation, and the customer's own site */
       asks?: { messages?: number; files?: number; decisions?: Array<{ approval_id?: string; decision?: string; at?: string }>; waiting?: number; newest?: string; sent_files?: Array<{ title?: string; media_id?: string | null }> } | null; seen_at?: string | null; customer_site_id?: string | null }>;
-    notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null }>;
+    /** `deal_id`: the deal the line is about, when that can be told (lib/notice_deal.ts, sales item 482) */
+    notices?: Array<{ id?: string | null; kind?: string | null; period?: string | null; headline?: string | null; body?: string | null; href?: string | null; tier?: string | null; deal_id?: string | null }>;
     /** the deals those notices name (id → the deal now), so a notice about a deal
      *  since converted, lost or deleted is not a row (dealNoticeIds / staleDealNotices) */
     deals?: Record<string, { stage?: string | null; converted_client_id?: string | null; converted_at?: string | null; deleted_at?: string | null; contact_name?: string | null }>;   // sales item 298: who each deal is with
@@ -726,12 +729,16 @@ export function buildNeedsYou(i: NeedsInput): NeedsRow[] {
     if (kind === 'deal_signed' || (kind === 'deal_followup' && p.startsWith('deal:'))) continue;   // rows in d2
     const head = String(n.headline || '').trim() || 'Something needs a look';
     const body = String(n.body || '').trim();
-    const firstSentence = (body.match(/^[^.!?]*[.!?]?/) || [''])[0].trim().replace(/[.!?]$/, '').slice(0, 90);
+    // sales item 482: it was cut at 90 letters, mid-word, just before the reason; whole now, or cut at a word with "…"
+    const why = cutAtWord(firstSentence(body), NOTICE_LINE_MAX);
     const account = ACCOUNT_KINDS.has(kind);
+    // sales item 482: a line about a deal is named by who the deal is with, as every other row is, with its own words
+    // beside the name; the name can't be read, or there is none: headed by its words, as before
+    const who = account ? '' : String(i.own?.deals?.[String(n.deal_id || dealOfPeriod(p)).toLowerCase()]?.contact_name || '').trim();
     push({ key: `${account ? 'account' : 'notice'}:${n.id || kind + ':' + p}`, kind: account ? 'account' : 'notice', site_id: null, client_id: null,
-      name: account ? 'Your Studio OS account' : head,
-      what: account ? head.replace(/^\w/, (c) => c.toLowerCase()) : (firstSentence ? firstSentence.replace(/^\w/, (c) => c.toLowerCase()) : 'needs a look'),
-      when: '', verb: 'Open', href: String(n.href || '/inbox.html'), ...(kind === 'booking_followup' && p.startsWith('noshow:') ? { booking: p.slice(7) } : {}) });
+      name: account ? 'Your Studio OS account' : who || head,
+      what: account ? head.replace(/^\w/, (c) => c.toLowerCase()) : who ? head.replace(/^(?:An?|The|They|Their) /, (w) => w.toLowerCase()) : (why ? why.replace(/^\w/, (c) => c.toLowerCase()) : 'needs a look'),
+      when: who ? why : '', verb: 'Open', href: String(n.href || '/inbox.html'), ...(kind === 'booking_followup' && p.startsWith('noshow:') ? { booking: p.slice(7) } : {}) });
   }
   if (hostRow) push(hostRow);   // the amber row (a paused or red one is already first; push keeps one)
   // builder items 754 and 1210: for the platform's own staff, a daily outside copy has stopped, the database's, the uploaded
@@ -762,6 +769,19 @@ export const NEEDS_WEBSITE_KINDS: ReadonlySet<string> = new Set([
 // next step is row d, so its reminder counted as well made the same thing show twice.
 // Sales item 261: care_month too, from the 20th: the retainer clients with nothing done yet this month.
 export const NEEDS_NUDGE_KINDS: ReadonlySet<string> = new Set(['support_aging', 'lead_followup', 'website_enquiry', 'client_updates', 'deal_task_due', 'care_month']);
+/** The first sentence of `text`, without its full stop. A dot inside "$1,250.00" or "booking.com", or after "Co." or
+ *  "St.", doesn't end one. Pure. */
+export function firstSentence(text: unknown): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  for (const m of t.matchAll(/[.!?]+([”"’)]*)(?= |$)/g)) {
+    const said = t.slice(0, m.index);
+    if (m[0] === '.' && m.index + 1 < t.length && /(?:^|[ (“"])(?:[A-Z][a-z]{0,2}|Inc|Ltd|Corp|Bros|vs|no|e\.g|i\.e)$/.test(said)) continue;
+    return said + m[1];
+  }
+  return t;
+}
+/** The longest reason a notice's row carries (sales item 482): a payment plan's longest one fits. */
+const NOTICE_LINE_MAX = 240;
 const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['capacity', 'trial_ending', 'trial_ended', 'payment_trouble', 'account_lapsed', 'renewal_reminder', 'winddown_reminder', 'deletion_requested']);
 // ── deal notices that outlived their deal (found live on Nov 8 2026) ─────────
 // Reading 30 notices instead of 10 surfaced two old rows: "make them a
@@ -770,14 +790,10 @@ const ACCOUNT_KINDS: ReadonlySet<string> = new Set(['capacity', 'trial_ending', 
 // waits on that step; the caller clears the rest (computeStudioNeeds).
 const DEAL_NOTICE_RE = /^(signed|accepted|deal|estimate):([0-9a-f-]{36})(?::.*)?$/i;
 /** The deal ids the studio's deal notices name. Pure. */
-export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: string | null }>): string[] {
-  const out = new Set<string>();
-  for (const n of notices || []) {
-    const kind = String(n?.kind || ''); const m = DEAL_NOTICE_RE.exec(String(n?.period || ''));
-    if (!m) continue;
-    if ((kind === 'deal_signed' && m[1] !== 'deal') || (kind === 'deal_followup' && m[1] === 'deal')) out.add(m[2].toLowerCase());
-  }
-  return [...out];
+export function dealNoticeIds(notices: Array<{ kind?: string | null; period?: string | null; deal_id?: string | null }>): string[] {
+  // sales item 482: every line about a deal, so its row can carry the customer's name; staleDealNotices alone says
+  // which lines go with their deal, and only the ones DEAL_NOTICE_RE knows do
+  return [...new Set((notices || []).map((n) => String(n?.deal_id || dealOfPeriod(n?.period)).toLowerCase()).filter(Boolean))];
 }
 /** Deal notices whose deal no longer waits on that step. Pure. `deals` holds
  *  every deal that could be read; null = the read failed (keep everything). */

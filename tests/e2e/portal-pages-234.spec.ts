@@ -98,12 +98,13 @@ const STORE = (over: Record<string, unknown> = {}) => ({ data: {
     { id: P2, title: 'Brand files', words: 'Your logo', items: [], who: [S1, S2], updated_at: '2026-11-12T12:00:00Z' },
   ],
   links: [{ id: L1, label: 'Your website', to: 'https://davisdigitalstudio.com/' }, { id: L2, label: 'Book a call', to: 'book' }],
-  clients: [{ site_id: S1, name: 'Bacchus Kitchen' }, { site_id: S2, name: 'Harbor Dental' }],
+  clients: [{ site_id: S1, name: 'Harbor Dental' }, { site_id: S2, name: 'Juniper Kitchen' }],
   limits: { pages: 20, links: 6, items: 12, title: 80, words: 5000 }, can_edit: true, ...over,
 } });
 async function studio(page: Page, over: Record<string, unknown> = {}) {
-  await installApp(page, { api: { ...SETTINGS_API, '/portal/context': AGENCY_CTX, '/agency/portal/pages': STORE(over),
-    '/assets': { data: { assets: [{ id: M1, name: 'Logo pack.zip', kind: 'file' }, { id: '77777777-0000-4000-8000-777777777777', name: 'Private to one client.pdf', client_private: true }], total: 2, shown: 2 } } } });
+  await installApp(page, { api: { ...SETTINGS_API, '/portal/context': AGENCY_CTX, '/agency/portal/pages': STORE(over) } });
+  // the files to pick from: the server says whose each is and leaves private ones out (sales item 448: page-files-448.spec.ts)
+  await page.route(/\/presence\/agency\/portal\/pages\?files=1/, (r) => r.fulfill(json(200, { data: { more: false, files: [{ id: M1, name: 'Logo pack.zip', bytes: 2048, whose: 'studio' }] } })));
   const sent: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
   await page.route(/\/functions\/v1\/presence\/agency\/portal\/(pages|links)\/[^/?]+$/, (r) => {
     const req = r.request(); const body = req.method() === 'PUT' ? req.postDataJSON() : null;
@@ -121,7 +122,7 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     await studio(page);
     const rows = page.locator('#portalPageRows');
     await expect(rows.locator(`[data-page-row="${P1}"]`)).toContainText('All clients · changed Nov 10');
-    await expect(rows.locator(`[data-page-row="${P2}"]`)).toContainText('Bacchus Kitchen and Harbor Dental');
+    await expect(rows.locator(`[data-page-row="${P2}"]`)).toContainText('Harbor Dental and Juniper Kitchen');
     await expect(page.locator('#portalLinkRows')).toContainText('davisdigitalstudio.com');
     await expect(page.locator('#portalLinkRows')).toContainText('Your booking page');
   });
@@ -141,11 +142,11 @@ test.describe('item 234 — Settings › Pages for your clients', () => {
     await dlg.getByLabel('Address').fill('https://example.com/process');
     await dlg.getByRole('button', { name: 'Add', exact: true }).click();
     await dlg.getByRole('button', { name: 'Add a file' }).click();
-    await expect(dlg.locator('#pgFileList').getByRole('button')).toHaveCount(1);   // the client-private file isn't offered
+    await expect(dlg.locator('#pgFileList').getByRole('button')).toHaveCount(1);
     await dlg.locator('#pgFileList').getByRole('button', { name: 'Logo pack.zip' }).click();
     await expect(dlg.locator('#pgItems li')).toHaveCount(2);
     await dlg.getByLabel('Chosen clients').check();
-    await dlg.getByLabel('Harbor Dental').check();
+    await dlg.getByLabel('Juniper Kitchen').check();
     await expect(dlg.getByRole('button', { name: 'Save and see it as a client' })).toBeVisible();   // builder 708: it saves first, and says so
     await dlg.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);

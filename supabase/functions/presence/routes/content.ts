@@ -38,7 +38,7 @@ import { siteHosts } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
-import { PAGES_MAX, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
+import { PAGES_MAX, SECTIONS_MAX, tooManySections, fullSentence, limitFor, type ListKey } from '../lib/site_limits.ts';   // builder item 527: the limits, said in a sentence
 import { pageAddresses, REDIRECT_CAP } from '../lib/forwards.ts';   // builder item 963
 import { siteVocab } from '../lib/industry_vocab.ts';
 
@@ -218,7 +218,7 @@ const SETTINGS_FIELDS: Record<string, FieldRule> = {
   // Phase SD: search visibility as human questions
   pages_noindex: { kind: 'json', json: { bytes: 16 * KB, shape: 'list', items: 200 } }, page_seo: { kind: 'json', json: { bytes: 256 * KB, shape: 'object' } },
   // Phase T-BLOCKS: structured content blocks (validated + capped at serialize time)
-  blocks: { kind: 'json', json: { bytes: 1024 * KB, shape: 'blocks', items: 64 } },
+  blocks: { kind: 'json', json: { bytes: 1024 * KB, shape: 'blocks', items: SECTIONS_MAX, full: tooManySections('Home') } },
   // Multi-page: owner-created pages [{slug,title,blocks}] (validated at serialize time)
   // builder item 527: the save refuses page 41 with a sentence (the publish drew only 20 of the 40 the save took)
   pages: { kind: 'json', json: { bytes: 2048 * KB, shape: 'pages', items: PAGES_MAX, full: fullSentence(PAGES_MAX, 'pages of its own') } },
@@ -240,8 +240,10 @@ export function jsonFieldProblem(v: unknown, limit: JsonShape): string | null {
   if (!Array.isArray(v)) return 'That couldn’t be read. Nothing was changed.';
   if (limit.items && v.length > limit.items) return limit.full || `That’s more than ${limit.items} at once. Remove a few, then save again.`;
   if (limit.shape === 'blocks' && !v.every((b) => isObj(b) && typeof (b as { type?: unknown }).type === 'string')) return 'A section couldn’t be read. Nothing was changed.';
-  const pageOk = (p: unknown) => { if (!isObj(p)) return false; const b = (p as { blocks?: unknown }).blocks; return b === undefined || (Array.isArray(b) && b.length <= 64); };
+  const pageOk = (p: unknown) => { if (!isObj(p)) return false; const b = (p as { blocks?: unknown }).blocks; return b === undefined || Array.isArray(b); };
   if (limit.shape === 'pages' && !v.every(pageOk)) return 'A page couldn’t be read. Nothing was changed.';
+  const long = limit.shape === 'pages' && (v as Array<{ title?: unknown; slug?: unknown; blocks?: unknown[] }>).find((p) => (p.blocks?.length || 0) > SECTIONS_MAX);
+  if (long) return tooManySections(String(long.title || long.slug || 'A page').slice(0, 60));   // builder item 1193: which page, and what to do
   return null;
 }
 
@@ -759,11 +761,12 @@ function settingsSectionMeta(row: Record<string, unknown>): { blocks: SectionMap
   }
   return { blocks: validateBlocksWithMap(row.blocks).map, pages };
 }
-async function withSectionMeta(resp: Response | null, cors: Record<string, string>): Promise<Response | null> {
+async function withSectionMeta(resp: Response | null, cors: Record<string, string>, more?: Record<string, unknown>): Promise<Response | null> {
   if (!resp || resp.status !== 200) return resp;
   try {
     const body = await resp.clone().json();
     if (!body || typeof body !== 'object' || !body.data || typeof body.data !== 'object') return resp;
+    Object.assign(body.data, more);
     body.data.section_meta = settingsSectionMeta(body.data as Record<string, unknown>);
     // builder item 555: the editor adds a health practice's contact form as the call back form
     if (isHealthPractice((body.data as Record<string, unknown>).industry_key)) body.data.health_practice = true;
@@ -772,7 +775,8 @@ async function withSectionMeta(resp: Response | null, cors: Record<string, strin
 }
 
 export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, principal: Principal, cors: Record<string, string>) {
-  if (req.method.toUpperCase() !== 'PUT') return withSectionMeta(await singleton(req, db, site, principal, cors, SETTINGS_CFG), cors);
+  // builder item 1192: a read brings the kinds of business too, for the picker in Business details and in Settings
+  if (req.method.toUpperCase() !== 'PUT') return withSectionMeta(await singleton(req, db, site, principal, cors, SETTINGS_CFG), cors, { kinds: (await import('../lib/design_gallery.ts')).kindGroups() });
   let payload: Record<string, unknown> = {};
   try { payload = await req.json(); } catch { return json({ error: 'bad_json', message: 'The request body wasn’t valid JSON.' }, 400, cors); }
   // G7: pull rename markers out of a pages payload (the stored draft never carries them)

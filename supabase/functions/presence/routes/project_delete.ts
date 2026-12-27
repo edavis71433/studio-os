@@ -10,6 +10,8 @@ import { svc, mustRows, mustCount, isReadFailed } from '../lib/db.ts';
 import { UUID_RE } from '../lib/uuid.ts';
 import { tableMissing } from '../lib/table_missing.ts';
 import { shownProjects } from '../lib/service_bridge.ts';
+import { shapeClientConversations } from '../lib/inbox_feed.ts';
+import { openDeletion } from '../lib/deleted_customer.ts';
 import { isStudioSide, studioDenied } from './projects.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -46,12 +48,15 @@ export async function handleProjectContents(jwt: string, site: SiteRow, principa
     // an invoice hangs on a deal, never on a project: the deal it came from, or one that points at it
     const deals = (await read(`presence_deals?site_id=eq.${site.id}&or=(created_project_id.eq.${id}${p.deal_id ? `,id.eq.${p.deal_id}` : ''})&select=id&limit=50`, 'its deal')).map((d) => String(d.id));
     const count = (table: string, more = '') => mustCount(`${table}?project_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null${more}`);
-    const [files, oks, questions, messages, steps, invoices] = await Promise.all([
+    const [files, oks, questions, messages, steps, invoices, said] = await Promise.all([
       count('presence_deliverables'), count('presence_approvals', '&status=neq.superseded'), count('presence_surveys'),
       count('presence_project_messages'), count('presence_tasks'),
       deals.length ? mustCount(`presence_invoices?site_id=eq.${site.id}&deal_id=in.(${deals.join(',')})&status=neq.void&payment_for=is.null&deleted_at=is.null`) : 0,
+      read(`presence_project_events?project_id=eq.${id}&site_id=eq.${site.id}&kind=in.(message,approval_decided,client_upload,task_done)&select=project_id,kind,detail,created_at,client_visible&order=created_at.desc&limit=100`, 'what they last said'),
     ]);
-    return json({ data: { files, asks: oks + questions, messages, steps, invoices } }, 200, cors);
+    // builder item 1039: what they sent and nobody has answered leaves Needs reply with the project, by the Inbox's own rule
+    const talk = shapeClientConversations(said).get(id), waiting = talk?.needsReply ? { messages: talk.asks.messages, newest: talk.asks.newest } : null;
+    return json({ data: { files, asks: oks + questions, messages, steps, invoices, waiting } }, 200, cors);
   });
 }
 
@@ -91,39 +96,46 @@ export async function handleProjectRestore(jwt: string, site: SiteRow, principal
     if (!p) return notListed();
     const { link, others } = await linksOf(site.id, id);
     const ended = !!link && link.status !== 'active';
-    // a customer with no running link was deleted too (routes/customers.ts): theirs come back with them
-    if (ended && !others.length) {
+    // A customer with no running link was deleted too (routes/customers.ts): theirs come back with them. Unless they are
+    // gone for good: their account closed, or their 30 days ended. Nobody is there to restore then, and the project is the
+    // studio's own, so it comes back by itself (sales item 501): hidden from them, with their link left as it is, since a
+    // running one is what makes somebody a customer who is written to.
+    const alone = ended && !others.length;
+    if (alone && (await openDeletion(site.id, String(link.customer_client_id)))) {
       const c = (await read(`clients?id=eq.${link.customer_client_id}&select=name,email&limit=1`, 'their name'))[0];
       const who = String(c?.name || c?.email || '').trim() || 'Its customer';
       return json({ error: 'customer_deleted', message: `${who} is in Recently deleted too. Restore them first, then this project.` }, 409, cors);
     }
     // the link first: a project back on Projects but missing from their portal would look restored and not be
-    if (ended && !wrote(await setLink([link.id], 'active'))) return json({ error: 'write_failed', message: failed }, 502, cors);
-    const back = await write(`presence_projects?id=eq.${id}&site_id=eq.${site.id}&deleted_at=not.is.null&select=id`, { deleted_at: null });
-    if (!back?.ok) { if (ended) await setLink([link.id], 'ended'); return json({ error: 'write_failed', message: failed }, 502, cors); }
+    const joins = ended && !alone;
+    if (joins && !wrote(await setLink([link.id], 'active'))) return json({ error: 'write_failed', message: failed }, 502, cors);
+    const back = await write(`presence_projects?id=eq.${id}&site_id=eq.${site.id}&deleted_at=not.is.null&select=id`, { deleted_at: null, ...(alone ? { client_visible: false } : {}) });
+    if (!back?.ok) { if (joins) await setLink([link.id], 'ended'); return json({ error: 'write_failed', message: failed }, 502, cors); }
     if (!wrote(back)) return notListed();
     if (p.deal_id) await write(`presence_deals?id=eq.${p.deal_id}&site_id=eq.${site.id}&created_project_id=is.null&select=id`, { created_project_id: id });   // unless it started another since
     // a link kept only because it was their last one (its project is deleted) isn't needed now
     const running = others.length ? await shownProjects(others.map((l) => l.project_id), site.id, true).catch(() => null) : null;
     const spare = running ? others.filter((l) => !running.includes(String(l.project_id))).map((l) => String(l.id)) : [];
     if (spare.length) await setLink(spare, 'ended');
-    return json({ data: { restored: true, id, name: String(p.name || '') } }, 200, cors);
+    return json({ data: { restored: true, id, name: String(p.name || ''), ...(alone ? { note: 'Its customer is gone for good, so only your studio sees it.' } : {}) } }, 200, cors);
   });
 }
 
 /** Recently deleted's projects, newest first, and what couldn't be read. A project that went with a deleted
- *  customer comes back with them, so it isn't listed again; one with no name is a copy the app dropped itself. */
+ *  customer comes back with them, so it isn't listed again while they are listed. Once they are gone for good it
+ *  stands here by itself, with no name for whoever it was for (sales item 501): what is left on file for a closed
+ *  account is a label, not a person. One with no name of its own is a copy the app dropped itself. */
 export async function deletedProjects(siteId: string, sinceIso: string): Promise<{ projects: { id: string; name: string; customer: string; deleted_at: unknown }[]; partial: string[] }> {
   try {
     const [gone, wentQ] = await Promise.all([
       read(`presence_projects?site_id=eq.${siteId}&deleted_at=gte.${encodeURIComponent(sinceIso)}&select=id,name,client_id,deleted_at&order=deleted_at.desc&limit=200`, 'deleted projects'),
-      svc(`presence_deleted_customers?studio_site_id=eq.${siteId}&restored_at=is.null&select=deleted_projects&order=deleted_at.desc&limit=200`).catch(() => null),
+      svc(`presence_deleted_customers?studio_site_id=eq.${siteId}&restored_at=is.null&closed_at=is.null&select=deleted_projects&order=deleted_at.desc&limit=200`).catch(() => null),
     ]);
     const went = new Set((tableMissing(wentQ) ? [] : mustRows(wentQ, 'deleted customers')).flatMap((r: any) => (Array.isArray(r.deleted_projects) ? r.deleted_projects : []).map(String)));
     const mine = gone.filter((p) => String(p.name || '').trim() && !went.has(String(p.id)));
     const ids = [...new Set(mine.map((p) => String(p.client_id || '')).filter((x) => UUID_RE.test(x)))];
-    const people = ids.length ? await svc(`clients?id=in.(${ids.join(',')})&select=id,name,email&limit=200`).catch(() => null) : null;
-    const who = new Map((people?.ok && Array.isArray(people.json) ? people.json : []).map((c: any) => [String(c.id), String(c.name || c.email || '')]));
+    const people = ids.length ? await svc(`clients?id=in.(${ids.join(',')})&select=id,name,email,status&limit=200`).catch(() => null) : null;
+    const who = new Map((people?.ok && Array.isArray(people.json) ? people.json : []).map((c: any) => [String(c.id), c.status === 'deleted' ? '' : String(c.name || c.email || '')]));
     return {
       projects: mine.map((p) => ({ id: String(p.id), name: String(p.name), customer: who.get(String(p.client_id || '')) || '', deleted_at: p.deleted_at })),
       partial: ids.length && !people?.ok ? ['names'] : [],

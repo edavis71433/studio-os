@@ -605,7 +605,7 @@ function stepScript(dom: string, multi: boolean): string {
     `var next=document.createElement('button');next.type='button';next.className='btn';next.textContent='Next';` +
     `nav.appendChild(back);nav.appendChild(next);` +
     `W.parentNode.insertBefore(prog,W);W.parentNode.insertBefore(bar,W);W.parentNode.insertBefore(nav,W.nextSibling);` +
-    `function valid(i){var el=steps[i].querySelectorAll('input,select,textarea');for(var j=0;j<el.length;j++){var e=el[j];var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;if(e.disabled)continue;if(e.checkValidity&&!e.checkValidity()){if(e.reportValidity)e.reportValidity();return false;}}return true;}` +
+    `function valid(i){var b=null,el=steps[i].querySelectorAll('input,select,textarea');for(var j=0;j<el.length;j++){var e=el[j];var w=e.closest?e.closest('[data-field]'):null;if(w&&w.hidden)continue;if(e.disabled)continue;if(!e.checkValidity())b=b||e;}if(b)b.reportValidity();return !b;}` +
     `function show(i,f){cur=Math.max(0,Math.min(total-1,i));for(var k=0;k<total;k++)steps[k].hidden=(k!==cur);` +
     `back.style.display=cur===0?'none':'';var last=cur===total-1;next.style.display=last?'none':'';if(submit)submit.style.display=last?'':'none';` +
     `prog.textContent='Step '+(cur+1)+' of '+total;barIn.style.width=Math.round(((cur+1)/total)*100)+'%';` +

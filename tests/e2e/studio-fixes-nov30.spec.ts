@@ -154,7 +154,7 @@ test.describe('a project says when its customer can’t see what it shares (item
   test('no portal and no email: one note with Invite them, the tile, and a tag beside each shared thing', async ({ page }) => {
     await project(page, { state: 'none', email: '' });
     const note = page.locator('#unseenNote');
-    await expect(note).toContainText('Walk Test Customer hasn’t been invited to their portal and has no email on file, so they can’t see the steps, files or anything you ask them here yet.');   // builder item 810: steps and asks
+    await expect(note).toContainText('Walk Test Customer hasn’t been invited to their portal, so they can’t see the steps, files or anything you ask them here yet.');   // builder item 810: steps and asks
     await expect(note.getByRole('link', { name: 'Invite them' })).toHaveAttribute('href', `/crm.html?client_id=${CUST}&invite=1`);
     await expect(page.locator('.hl', { hasText: 'Waiting on them' })).toContainText('They can’t see it yet');
     await expect(page.locator('#stepList .step', { hasText: 'Send us your logo' }).locator('.tag.unseen')).toHaveText('They can’t see it yet');

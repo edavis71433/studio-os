@@ -56,8 +56,8 @@ export async function loadProfile(site: SiteRow, nowIso: string): Promise<Client
 
 /** Aggregate the unified activity timeline from every existing event source
  *  plus relationship notes. Returns ALL items (internal + shared); the caller
- *  filters by audience. */
-export async function loadTimeline(site: SiteRow, opts: { includeInternalNotes: boolean; limit?: number }): Promise<TimelineItem[]> {
+ *  filters by audience. `tell` is called when one of them couldn't be read (a table this database doesn't have yet has nothing in it). */
+export async function loadTimeline(site: SiteRow, opts: { includeInternalNotes: boolean; limit?: number; tell?: () => void }): Promise<TimelineItem[]> {
   const [pubs, changes, connEvents, moments, infra, writes, notes, leads] = await Promise.all([
     svc(`presence_publishes?site_id=eq.${site.id}&select=id,kind,status,change_summary,created_at,completed_at&order=created_at.desc&limit=25`),
     svc(`presence_change_events?site_id=eq.${site.id}&select=id,entity_type,action,summary,created_at,provenance&order=created_at.desc&limit=40`),
@@ -68,6 +68,7 @@ export async function loadTimeline(site: SiteRow, opts: { includeInternalNotes: 
     svc(`presence_relationship_notes?site_id=eq.${site.id}&deleted_at=is.null&select=id,audience,body,author,pinned,created_at&order=created_at.desc&limit=30`),
     svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.false&select=id,form_kind,name,email,message,created_at&order=created_at.desc&limit=15`),
   ]);
+  if ([pubs, changes, connEvents, moments, infra, writes, notes, leads].some((r) => !r.ok && r.status !== 400 && r.status !== 404)) opts.tell?.();
   const noteRows = arr(notes).filter((n) => opts.includeInternalNotes || n.audience === 'shared');
   const groups: TimelineItem[][] = [
     arr(pubs).map(mapPublish),

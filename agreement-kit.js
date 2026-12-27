@@ -76,7 +76,7 @@ function docPlaceholderValues(d,c,biz,now,tz){
   return {
     client_name:name||'the client',
     client_company:company||name||'the client',
-    deal_title:String((d&&d.title)||'').trim()||'the project',
+    deal_title:String((d&&d.work)||'').trim()||'the project',   // sales item 488: the client's name for the work (workOf), never the deal's title
     deal_value:has?docMoney(cents,wc):'[project fee]',
     deposit_amount:has?docMoney(dep,wc):'[50% deposit]',
     balance_amount:has?docMoney(bal,wc):'[50% balance]',
@@ -106,7 +106,7 @@ function proposalPriceCents(proposals,agree){
   return t>0?t:null;
 }
 // the deal as the filler should see it: its value replaced by the proposal's total when there is one
-function dealForDocs(d,proposals,agree){const c=proposalPriceCents(proposals,agree);if(c)return Object.assign({},d,{expected_value_cents:c});return agree||planYearCents(proposalOf(proposals))?Object.assign({},d,{expected_value_cents:0}):d;}   // sales item 331: a plan alone is no project fee
+function dealForDocs(d,proposals,agree){d=Object.assign({},d,{work:workOf(proposals,agree)});const c=proposalPriceCents(proposals,agree);if(c)return Object.assign({},d,{expected_value_cents:c});return agree||planYearCents(proposalOf(proposals))?Object.assign({},d,{expected_value_cents:0}):d;}   // sales item 331: a plan alone is no project fee
 // Before Send: the deal's typed value differs from the proposal the agreement is priced from
 async function confirmPriceMismatch(d,proposals,agree){
   const c=proposalPriceCents(proposals,agree);const typed=Math.trunc(Number(d&&d.expected_value_cents))||0;
@@ -859,7 +859,12 @@ function coveredProposals(proposals,agree){
 }
 // The newest accepted proposal that no newer version replaced (the deal read lists newest first).
 function acceptedProposal(proposals){return (proposals||[]).find(p=>p&&p.status==='accepted'&&!splitPropLI(p.line_items).meta.superseded_by)||null;}
-function proposalHeadOf(p){const h=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';if(h)return h;const t=String((p&&p.title)||'').trim();return t&&!/^proposal$/i.test(t)?t:'';}
+function proposalHeadOf(p){const h=p&&p.page&&p.page.cover?String(p.page.cover.title||'').trim():'';if(h)return h;const t=String((p&&p.title)||'').trim();return t&&!/^(proposal|estimate|agreement|service agreement|invoice)$/i.test(t)?t:'';}
+const andList=(l)=>l.length<3?l.join(' and '):l.slice(0,-1).join(', ')+' and '+l[l.length-1];
+// Sales item 488: what an agreement calls the work, by the same rule as the server's clientWorkName: the name their proposal gives
+// it, or the names of all it covers, oldest first; one without a name and it says "the project". The deal's title is the studio's own.
+function workOf(proposals,agree){const l=(agree?coveredProposals(proposals,agree).slice().reverse():[proposalOf(proposals)]).map(p=>proposalHeadOf(p).slice(0,200));return l.every(Boolean)?andList(l):'';}
+const agreementTitle=(c)=>{const w=String((c&&(c.name||c.company))||'').trim();return w?'Service agreement — '+w:'Service agreement';};
 // Sales item 373: `ps` is one accepted proposal, or every one the agreement covers (coveredProposals), newest first.
 function agreementFromProposal(ps,tz){
   const all=(Array.isArray(ps)?ps.slice().reverse():[ps]), many=all.length>1;
@@ -886,7 +891,7 @@ function agreementFromProposal(ps,tz){
   const weeks=many?0:one.steps.length, liveBy=many?'':one.liveBy;
   const cents=each.flatMap(({T,items,plan})=>[...items.map(i=>lineC(i.qty,i.unit_cents)),T.discount,T.tax,T.total,many&&plan?plan.cents:0]).concat(total).some(c=>c%100!==0);
   const row=(label,c)=>{const l=said(label);return (l.length>46?l.slice(0,45)+'…':l).padEnd(48,' ')+(c<0?'-':'')+docMoney(Math.abs(c),cents);};
-  const and=(list)=>list.length<3?list.join(' and '):list.slice(0,-1).join(', ')+' and '+list[list.length-1];
+  const and=andList;
   const days=[...new Set(all.filter(p=>p.decided_at).map(p=>niceDay(p.decided_at,tz)))];
   const out=[];
   out.push(`{{studio_name_upper}}
@@ -1004,6 +1009,22 @@ function agreementTicks(o){
   say.textContent=total(o.agree);box.appendChild(say);
   if(o.note)box.appendChild(el('p','margin:4px 0 0;font-size:13px;color:var(--soft)',o.note));
   return box;
+}
+
+// Sales item 488: an agreement saved before its Project line took the client's name for the work still has the deal's own title
+// there, and may have it in its heading. Before it goes out the page shows both, with the words they would have now. k: {title,
+// body}; work: workOf's. write({title, body}) changes them, on that press only, and answers whether it did. True: go on.
+const PROJECT_LINE=/^([ \t]*Project:[ \t]*)(\S.*?)(?=[ \t]*$)/m;
+async function askWorkName(k,d,c,work,write){
+  const flat=(x)=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase(),own=flat(d&&d.title),to=work||'the project',body=String(k.body||''),put=[];
+  if(!own||[to,c&&c.name,c&&c.company].some(x=>flat(x).includes(own)))return true;   // words they know anyway
+  const line=(PROJECT_LINE.exec(body)||[])[2],inBody=flat(line)===own,inTitle=flat(k.title)==='service agreement — '+own;
+  if(inBody)put.push(['Project: '+line,'Project: '+to]);
+  if(inTitle)put.push([String(k.title).trim(),agreementTitle(c)]);
+  if(!put.length)return true;
+  const said=(i)=>andList(put.map(p=>'“'+p[i]+'”'));
+  if(!(await ddsConfirm({title:'Your own title for this deal is in the agreement',text:'It says '+said(0)+', and they would read that and sign it.\n\nChange it to '+said(1)+', or leave it as it is? Nothing is sent yet.',yes:'Change it',no:'Leave it as it is'})))return true;
+  return write({title:inTitle?agreementTitle(c):k.title,body:inBody?body.replace(PROJECT_LINE,(m,label)=>label+to):body});
 }
 
 // Sales item 106: the third guard. The proposal the agreement goes with is paid in parts,

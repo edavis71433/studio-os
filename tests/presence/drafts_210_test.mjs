@@ -437,6 +437,15 @@ start({ presence_settings: [{ site_id: STUDIO, invoice_reminders: false, invoice
 {
   const r = await list();
   ok('B12 the day before a late fee’s own email, the invoice isn’t drafted, and the list says so', !of(r, 'invoice') && /late fee/i.test(left(r, 'invoice')?.why || ''), JSON.stringify(left(r, 'invoice')));
+  // sales item 468: it went out eight days after its due date, so its fee is nine days off, not tomorrow
+  db.tables.presence_invoices = [invoice(IA, DA, { first_sent_at: day(-4), updated_at: day(-4) })];
+  const q = await list();
+  ok('B12a …but one that went out after its due date is: its fee counts from the day it went', !!of(q, 'invoice'), JSON.stringify(left(q, 'invoice')));
+  // …and one whose due date was moved, four days ago, to a day that had passed: its days count from the change
+  db.tables.presence_invoices = [invoice(IA, DA)];
+  db.tables.presence_deal_events = [{ id: crypto.randomUUID(), site_id: STUDIO, deal_id: DA, kind: 'invoice_changed', from_stage: '', to_stage: '', actor: '', actor_kind: '', created_at: day(-4), detail: { invoice_id: IA, changes: [{ field: 'due_date', from: null, to: 'x' }] } }];
+  const m = await list();
+  ok('B12b …and one whose due date was moved to a passed day four days ago is: its fee counts from the change', !!of(m, 'invoice'), JSON.stringify(left(m, 'invoice')));
 }
 start({ presence_plan_notices: [notice(`remind:${PB}`, day(-22)), notice(`invremind:${IA}:latefee`, day(-3), { status: 'active' })] });
 ok('B13 three days after a late fee’s email, the invoice isn’t drafted', !of(await list(), 'invoice'));

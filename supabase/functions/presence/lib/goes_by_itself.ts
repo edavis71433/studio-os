@@ -8,7 +8,8 @@
 //    comes off and the next run tries again; when it never will, or nobody can say, the claim stays and says that.
 // Called by commerce/lifecycle.ts, and loaded only when one of these is due.
 import { svc, mustRows } from './db.ts';
-import { raiseNotice, clearNotice } from './notice.ts';
+import { raiseNotice, raiseNoticeDetailed, clearNotice } from './notice.ts';
+import { HOLD_MS, SAME_KEY_MS, reminderLine } from './reminder_once.ts';
 import { DELETED_KEEP_DAYS } from './deleted_rows.ts';
 import { studioZone, localClock } from './studio_clock.ts';
 import { byEmails, byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
@@ -80,9 +81,41 @@ async function tellRemoved(list: Stopped[]): Promise<void> {
   } catch { /* the next run says it */ }
 }
 /** Say once that a payment part didn't go by itself. */
-export async function tellHeldPart(inv: { id: string; site_id: string }, title: string, clientId: string, who: Who): Promise<void> {
+export async function tellHeldPart(inv: { id: string; site_id: string; stripe_url?: string | null }, title: string, clientId: string, who: Who): Promise<void> {
   if (clientId) await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: heldPartPeriod(inv.id), headline: `${title} didn’t go by itself`, push: false,
-    body: `It was set to go a few days before its date, but ${called(who)} is off your contact list. Press Send on it on the deal, or ${await comesBack(inv.site_id, who, 'it goes by itself')}` });
+    body: `It was set to go a few days before its date, but ${called(who)} is off your contact list. ${inv.stripe_url ? 'Press Resend on it on the deal.' : `Press Send on it on the deal, or ${await comesBack(inv.site_id, who, 'it goes by itself')}`}` });   // with its link made it goes by itself within the day only, so that isn't promised
+}
+
+// ── a payment part whose link is made and that has no sent date (sales item 460) ──
+/** The job's own mark, written before it saves the link: this part is on its way by itself. */
+const goingPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself:going`;
+export const markGoing = async (inv: { id: string; site_id: string; title?: string }, clientId: string): Promise<boolean> =>
+  (await raiseNoticeDetailed({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: goingPeriod(inv.id), status: 'dismissed', push: false, headline: `${inv.title || 'A payment part'} is on its way by itself`, body: 'Its pay link is being made, and its email comes next.' })) !== 'failed';
+const going = (invoiceId: string, clientId: string): string => `presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(goingPeriod(invoiceId))}`;
+/** Its email was refused, so it is with the studio now and never goes by itself again. */
+export const unmarkGoing = async (invoiceId: string, clientId: string): Promise<void> => { await svc(going(invoiceId, clientId), { method: 'DELETE' }).catch(() => null); };
+/** What the last run left of a part that has its link and no sent date. Its first email goes one time only and is kept under the
+ *  invoice's own number (lib/email_outbox.ts), so that is asked first.
+ *    { went }   it went then, or it waits there and will go: only the date was never written. Before sales item 460 such a part
+ *               was reminded about: with a reminder they have its link too, so it is out since the first one ('reminder')
+ *    'refused'  it was written, and the email service or the do-not-send list turned it down
+ *    'ours'     the job made this link within the day and never got to the email: it goes now. The same email twice in that day is
+ *               one to the sending service, whatever became of the first
+ *    'asks'     the link was made some other way (somebody pressed Send), or the day has passed: nobody can say whether they have it
+ *    'wait'     somebody is at it this minute, or that couldn't be read */
+export async function leftPart(inv: { id: string; updated_at?: string | null }, clientId: string, nowMs: number): Promise<{ went: string; ours: boolean; how: 'email' | 'reminder' } | 'ours' | 'refused' | 'asks' | 'wait'> {
+  if (nowMs - Date.parse(String(inv.updated_at || '')) < HOLD_MS) return 'wait';
+  try {
+    const [mail, lines] = await Promise.all([
+      svc(`email_outbox?id=eq.${inv.id}&select=status,created_at&limit=1`).then((r) => mustRows<Row>(r, 'its email')[0]),
+      clientId ? svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=like.${encodeURIComponent(`invremind:${inv.id}`)}*&select=period,body,created_at&order=created_at.asc&limit=100`).then((r) => mustRows<Row>(r, 'its lines')) : [],
+    ]);
+    const mark = lines.find((l) => l.period === goingPeriod(inv.id)), reminded = lines.find((l) => reminderLine(l.period, l.body));
+    if (mail && nowMs - ms(mail.created_at) < HOLD_MS) return 'wait';
+    if (mail) return mail.status === 'sent' || mail.status === 'queued' ? { went: String(mail.created_at), ours: !!mark, how: 'email' } : 'refused';
+    if (reminded) return { went: String(reminded.created_at), ours: false, how: 'reminder' };
+    return mark && nowMs - ms(mark.created_at) < SAME_KEY_MS ? 'ours' : 'asks';
+  } catch { return 'wait'; }
 }
 
 // ── who a reminder goes to ──
@@ -114,7 +147,7 @@ export async function documentTo(doc: { site_id: string; deal_id: string }, abou
  *  any more, or the part went. A read that fails leaves them all. */
 export async function tidyRemoved(): Promise<void> {
   try {
-    const lines = mustRows<Row>(await svc(`presence_plan_notices?kind=eq.deal_followup&status=eq.active&or=(period.like.${encodeURIComponent('"removed:*"')},period.like.${encodeURIComponent('"invremind:*:byitself:off"')})&select=id,site_id,client_id,period&order=created_at.asc&limit=500`), 'the lines about people taken off');
+    const lines = mustRows<Row>(await svc(`presence_plan_notices?kind=eq.deal_followup&status=eq.active&or=(period.like.${encodeURIComponent('"removed:*"')},period.like.${encodeURIComponent('"invremind:*:byitself*"')})&select=id,site_id,client_id,period&order=created_at.asc&limit=500`), 'the lines about people taken off');
     if (!lines.length) return;
     const of = (n: Row): string => String(n.period).split(':')[1];
     const people = lines.filter((n) => String(n.period).startsWith('removed:')), parts = lines.filter((n) => !people.includes(n));
@@ -127,7 +160,9 @@ export async function tidyRemoved(): Promise<void> {
     const on = await peopleOn([...people.map((n) => ({ site_id: n.site_id, deal_id: of(n) })), ...invoices.map((v) => ({ site_id: v.site_id, deal_id: v.deal_id }))]);
     for (const n of lines) {
       const inv = part.get(of(n)), who = people.includes(n) ? on({ site_id: n.site_id, deal_id: of(n) }) : inv ? on({ site_id: inv.site_id, deal_id: inv.deal_id }) : nobody('none');
-      const so = people.includes(n) ? waiting.has(of(n)) && String(n.period) === removedPeriod(of(n), who) : !!inv && inv.status === 'open' && !inv.deleted_at && !inv.first_sent_at && !inv.stripe_url;
+      const so = people.includes(n) ? waiting.has(of(n)) && String(n.period) === removedPeriod(of(n), who) : !!inv && inv.status === 'open' && !inv.deleted_at && !inv.first_sent_at;
+      // sales item 460: why a part couldn't go stays until it went, by itself or by hand, or is no longer asked for
+      if (/:byitself$/.test(String(n.period))) { if (!so) await clearNotice(String(n.client_id), 'deal_followup', String(n.period)); continue; }
       if (who.kind !== 'unread' && !(who.kind === 'removed' && so)) await clearNotice(String(n.client_id), 'deal_followup', String(n.period));
     }
   } catch { /* a line too many for an hour, never one too few */ }

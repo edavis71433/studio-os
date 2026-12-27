@@ -94,6 +94,7 @@ const more = async (page: Page, what: string) => { await page.locator('#sendMore
 const LOGGED = { id: `act:${SIGNED}`, log_id: SIGNED, at, logged_at: at, source: 'activity', kind: 'call', icon: '', who: 'owner@example.com', text: 'Left a voicemail', body: 'Left a voicemail', via: '', backdated: false, edited_at: null, mine: true };
 // + Create puts the keyboard in its first box a moment after it is drawn, so nothing is typed before that
 const inCreate = async (page: Page, first: string) => { const d = page.locator('dialog#dds-cr'); await expect(d.locator(first)).toBeFocused(); return d; };
+const WITH_A_STEP = { '/projects/p1': { data: { ...READS()['/projects/p1'].data, steps: [{ id: 's1', kind: 'task', title: 'Order the sign', owner: 'studio', state: 'todo', status: 'todo', due_date: null, client_visible: false, phase: null }], step_count: { done: 0, total: 1, pct: 0 } } } };
 const FILE = { name: 'Menu draft.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') };
 const shareAFile = async (page: Page) => { await page.locator('#addFile').click(); const f = page.locator('#dlForm'); await f.locator('#mf-file').setInputFiles(FILE); await f.locator('#mf-ask').check(); return { box: f.locator('#mf-due_date'), go: f.locator('button[type=submit]') }; };
 const onRecord = (page: Page, id: string) => page.locator(`#tabbody tr[data-inv-row="${id}"]`);
@@ -132,6 +133,10 @@ const CASES: Case[] = [
     open: async (page) => { await page.locator('#composer [data-ct="task"]').click(); await page.locator('#taskTitle').fill('Call Sam'); return { box: page.locator('#taskDue'), go: page.locator('#taskGo') }; } },
   { name: 'the record: a date field of the studio’s own', where: `${RECORD}&tab=details`, date: '04012027', how: 'PATCH /sales/contacts/:id', want: { custom: { care: '2027-04-01' } },
     open: async (page) => { await page.locator('#editContact').click(); return { box: page.locator('[data-cf="care"]'), go: page.locator('#ec-save') }; } },
+  { name: 'the record: the day a website stays up until', where: RECORD, date: '01152027', how: 'POST /sales/customers/cl-1/ending/site', want: { how: 'keep', until: '2027-01-15' },
+    api: { '/sales/customers/cl-1': { data: { client_id: 'cl-1', business_name: 'Corner Café' } }, '/sales/customers/cl-1/ending': { data: { ending: { last_day: '2026-11-19', last_day_words: 'Thursday, November 19' }, status: { key: 'ended', words: 'Ended Nov 19' }, left: 1,
+      steps: [{ key: 'site', title: 'Website up until their last day', done: false, none: false, words: 'Their website is still up.', buttons: [{ how: 'keep', label: 'Keep it up until then', day: true }] }] } } },
+    open: async (page) => ({ box: page.locator('#endUntil'), go: page.locator('#ending [data-how="keep"]') }) },
   { name: 'the record: the day of logged time', where: RECORD, api: { '/sales/time': { data: { month: '2026-11', today: '2026-11-22', total_minutes: 0, total_words: '', note_max: 500, entries: [], has_report: false } } }, date: '11202026', how: 'POST /sales/time', want: { minutes: 45, day: '2026-11-20' },
     open: async (page) => { const c = page.getByRole('region', { name: 'Time', exact: true }); await c.getByRole('button', { name: 'Log time' }).click(); await page.locator('#ct-min').fill('45'); return { box: page.locator('#ct-day'), go: c.locator('[data-save]') }; } },
 
@@ -183,6 +188,8 @@ const CASES: Case[] = [
     open: async (page) => { await page.locator('#dateBtn').click(); return { box: page.locator('#mf-target_date'), go: page.locator('#tplForm button[type=submit]') }; } },
   { name: 'Projects: a step’s Due', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/tasks', want: { title: 'Order the sign', due_date: '2027-01-15' }, own: true,
     open: async (page) => { await page.locator('#addStepBtn').click(); await page.locator('#sf-title').fill('Order the sign'); return { box: page.locator('#sf-due'), go: page.locator('#sfAdd') }; } },
+  { name: 'Projects: the day of a step that is changed', where: '/projects.html?project=p1', date: '01152027', how: 'PATCH /projects/p1/tasks/s1', want: { due_date: '2027-01-15' }, own: true, api: WITH_A_STEP,
+    open: async (page) => { await page.locator('#sm-s1').click(); await page.locator('#stepList').getByRole('button', { name: 'Change', exact: true }).click(); return { box: page.locator('#mf-due-s1'), go: page.locator('.stepchg button[type=submit]') }; } },
   { name: 'Projects: the day to answer by', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/asks', want: { kind: 'ok', title: 'The price for the extra page', due_date: '2027-01-15' },
     open: async (page) => { await page.locator('#askClient').click(); await page.locator('#askDlg [data-kind="ok"]').click(); await page.locator('#ask-title').fill('The price for the extra page'); return { box: page.locator('#ask-due'), go: page.locator('#askSend') }; } },
   { name: 'Projects: the day to answer by, as a file is shared', where: '/projects.html?project=p1', date: '01152027', how: 'POST /projects/p1/asks', want: { kind: 'file', due_date: '2027-01-15' }, own: true, open: shareAFile },
@@ -412,7 +419,7 @@ test.describe('a day left over from the time before holds nothing back', () => {
 // On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as
 // the date rule leaves the box (shell-kit.js), to see that they fit on every device.
 test.describe('the words fit', () => {
-  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'the record: the day of logged time', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call', 'Domains: the day its renewal was confirmed']) test(name, async ({ page }) => {
+  for (const name of ['the record: a new invoice’s Due', 'the record: the day a website stays up until', 'Projects: the day of a step that is changed', 'the record: the day to follow up', 'the record: the day of logged time', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call', 'Domains: the day its renewal was confirmed']) test(name, async ({ page }) => {
     await pinClock(page);
     const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
     await expect(box).toBeVisible();

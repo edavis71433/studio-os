@@ -73,6 +73,17 @@ kit2.setup.followups.words.auto_ack_message = '';                               
   ok('a new proposal template: add', ch[partKey('proposal', 'Boiler quote')]?.kind === 'add' && ch[partKey('proposal', 'Boiler quote')].sendable);
   ok('words the template went back to the standard on: gone, kept here, never sent', ch['followups:auto_ack_message']?.kind === 'gone' && !ch['followups:auto_ack_message'].sendable);
   ok('a part neither changed is no change', !ch['booking:window'] && !ch['form:jobs#apply']);
+  // builder item 1205: nothing is sent unseen. A form's thank-you words are shown, a change these lines can't show is said,
+  // and a part with a phone number, an email or an address in it is marked before it is sent
+  const seen = (patch) => {
+    const k = structuredClone(kit2); Object.assign(k.layout.settings.blocks[1], patch.form || {}); Object.assign(k.setup.booking.types[0], patch.type || {}); Object.assign(k.setup.followups.words, patch.words || {});
+    return Object.fromEntries(diffParts(templateParts(k, TO), s, base).map((c) => [c.key, c]));
+  };
+  const thanks = seen({ form: { confirmation_text: 'Thanks from Copper Line Plumbing. In a hurry? Ring (555) 201-0143.' }, words: { enquiry_followup_1_message: 'Ring us on (555) 201-0144.' } });
+  ok('the words after sending a form are shown, in this site’s name', thanks['form:#quote'].template.includes('After sending: “Thanks from Ridge Plumbing Co. In a hurry? Ring (555) 201-0143.”'), JSON.stringify(thanks['form:#quote'].template));
+  ok('a part with a phone number in it is marked, and only that', ['form:#quote', 'followups:enquiry_followup_1_message'].every((x) => thanks[x].reach === true) && !('reach' in thanks['booking:types']) && !Object.values(ch).some((c) => 'reach' in c));
+  const unseen = seen({ type: { duration_min: 30, description: 'A visit from Copper Line Plumbing, tools and all' } })['booking:types'];
+  ok('a change these lines can’t show is said, not shown as two that are the same', unseen?.kind === 'update' && unseen.template.join() === [...unseen.site, 'and a change that isn’t shown here'].join() && !Object.values(ch).some((c) => (c.template || []).includes('and a change that isn’t shown here')), JSON.stringify(unseen));
   ok('each change carries the site’s print it was shown', Object.values(ch).every((c) => typeof c.seen === 'string') && ch['form:#quote'].seen === s.get('form:#quote').print);
 
   // the site changed some of them itself

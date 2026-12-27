@@ -73,6 +73,9 @@ ok('7. deal converted once', conv.ok && conv.body?.data?.converted, why(conv));
 const clientId = conv.body?.data?.client_id;
 const prof = clientId ? await call(`/sales/customers/${clientId}`) : { ok: false, status: 0, body: {} };
 ok('8. the customer is saved with the deal\'s person and project, and no site, sign-in or email', !!clientId && conv.body?.data?.site_id === null && conv.body?.data?.invited === false && !!conv.body?.data?.project_id && prof.ok && prof.body?.data?.website?.state === 'none' && prof.body?.data?.portal?.state === 'none' && prof.body?.data?.person?.email === c.body?.data?.email, why(prof));
+// sales item 476: what their client reads is their own name, never the deal's title ("E2E deal"); the accepted proposal here is only called "Proposal"
+const work = conv.body?.data?.project_id ? await call(`/projects/${conv.body.data.project_id}`) : { ok: false, status: 0, body: {} };
+ok('8b. the customer and their project carry the customer\'s own name, not the deal\'s title', conv.body?.data?.name === 'E2E Buyer' && work.ok && work.body?.data?.project?.name === 'E2E Buyer', `${why(conv)} ${why(work)}`);
 const inv = clientId ? await call(`/sales/customers/${clientId}/invite`, 'POST', {}) : { ok: false, status: 0, body: {} };
 ok('9. Invite to their portal gives the customer access (their sign-in and the email)', inv.ok && inv.body?.data?.invited === true && !!inv.body?.data?.site_id, why(inv));
 ok('10. and lands them in their portal', String(inv.body?.data?.portal_url || '').includes('/portal.html?studio='), why(inv));

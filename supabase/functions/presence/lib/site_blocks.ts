@@ -33,6 +33,7 @@ import type {
   BlockLook,
 } from './render_types.ts';
 import { renderMarkdown } from './markdown.ts';
+import { SECTIONS_MAX } from './site_limits.ts';
 import { normalizeFormDefinition, renderForm, type FormDefinition, withServiceChoices } from './forms.ts';
 import { brandTint } from './palettes.ts';
 import { hasSampleWords } from './sample_words_check.ts';
@@ -68,9 +69,9 @@ export const REALIZED_BLOCK_TYPES: readonly SiteBlockType[] = [
 // Per-block item caps — bounded content, never unbounded. Total blocks capped too.
 // Most types are one-instance-per-site; the MULTI set (form/columns/cards) may repeat,
 // so the total cap is generous headroom rather than the realized-type count.
-// Review Dec 13, 25 #5: the same 64 a page's save takes (routes/content.ts, `blocks` items 64). At 32,
+// Review Dec 13, 25 #5: the same number a page's save takes (lib/site_limits.ts). At 32,
 // sections 33 to 64 were saved, shown in the editor as "empty so far" and left off the live page.
-export const MAX_BLOCKS = 64;
+export const MAX_BLOCKS = SECTIONS_MAX;
 /** Review Dec 13, 25 #3: the Text section's words, in characters. At 4,000 (about 650 words) a pasted
  *  privacy policy or terms page was cut; 20,000 holds about 3,300 words. */
 export const TEXT_MAX = 20000;
@@ -1538,9 +1539,10 @@ const SOCIAL_ICONS: Record<string, string> = {
   google: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.5" y2="16.5"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
 };
-const SOCIAL_LABELS: Record<string, string> = {
+/** Each network by its own name, here and in the footer (template_kit.ts). */
+export const SOCIAL_LABELS: Record<string, string> = {
   instagram: 'Instagram', facebook: 'Facebook', x: 'X', twitter: 'X', tiktok: 'TikTok',
-  youtube: 'YouTube', linkedin: 'LinkedIn', yelp: 'Yelp', google: 'Google',
+  youtube: 'YouTube', linkedin: 'LinkedIn', yelp: 'Yelp', google: 'Google', google_maps: 'Google Maps',
 };
 const socialIcon = (network: string): string => {
   const key = network === 'twitter' ? 'x' : network;
@@ -2861,6 +2863,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-summary{background:var(--wash,#f5f5f5);border-radius:10px;padding:10px 14px;font-weight:600;margin:0}
 .bk-submit{justify-self:start}
 .bk-err{color:#b42318;margin:0;min-height:1em}
+.bk-why{border-left:3px solid #b42318;padding-left:10px;font-weight:400}
 .bk-done{text-align:center;padding:14px 0}
 .bk-done-ic{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:var(--accent);color:#fff;font-size:1.5rem;margin:0 auto 8px}
 .bk-done-msg{font-weight:600;margin:0 0 12px}

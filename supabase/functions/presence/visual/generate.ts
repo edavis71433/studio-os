@@ -8,6 +8,7 @@ import { buildBrief } from './brief.ts';
 import { specFor } from './contract.ts';
 import type { VisualKind, VisualPlan, BrandSnapshot, AssetSpec } from './contract.ts';
 import type { ImageModelFn } from './model.ts';
+import type { Refusal } from './refusal.ts';
 
 /** Build the BrandSnapshot from a site's brand profile + industry + palette. Pure. */
 export function brandSnapshotFrom(profile: any, industry: string, palette: string[]): BrandSnapshot {
@@ -52,6 +53,7 @@ export interface RunResult {
   model: string;
   reason?: 'not_available' | 'failed';
   error?: string;
+  refusal?: Refusal;   // builder item 1091
 }
 
 /** Ask the model for `count` images for this plan. The model is injected; when it
@@ -60,6 +62,6 @@ export async function runVariations(plan: VisualPlan, modelFn: ImageModelFn | nu
   if (!modelFn) return { ok: false, images: [], model: '', reason: 'not_available' };
   const brief = buildBrief(plan.brief, specFor(plan.kind), plan.brand_snapshot);
   const r = await modelFn({ prompt: brief.prompt, negative: brief.negative, width: plan.width, height: plan.height, count: Math.max(1, Math.min(4, count)) });
-  if (!r.ok) return { ok: false, images: [], model: r.model, reason: 'failed', error: r.error };
+  if (!r.ok) return { ok: false, images: [], model: r.model, reason: 'failed', error: r.error, refusal: r.refusal };
   return { ok: true, images: r.images, model: r.model };
 }

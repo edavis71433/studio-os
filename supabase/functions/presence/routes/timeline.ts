@@ -74,13 +74,15 @@ export async function handleWebsiteTimeline(site: SiteRow, cors: Record<string, 
       const all = await linksForCustomer(site.client_id), shown = await shownProjects(all.map((l) => l.project_id), '');   // builder 954: never one hidden from them
       const links = all.filter((l) => shown.includes(String(l.project_id)));
       if (links.length) {
+        const { newsNow } = await import('../lib/news_now.ts');   // builder item 1039: nothing hidden or taken off is still named
         // group linked project ids by the agency site their data lives on
         const bySite = new Map<string, string[]>();
         for (const l of links) { const a = bySite.get(l.agency_site_id) || []; a.push(l.project_id); bySite.set(l.agency_site_id, a); }
         const batches = await Promise.all([...bySite.entries()].map(([agencySite, ids]) =>
           svc(`presence_project_events?site_id=eq.${agencySite}&project_id=in.(${ids.join(',')})&client_visible=is.true&select=id,kind,actor_kind,detail,created_at&order=created_at.desc&limit=40`)
+            .then((r) => newsNow(agencySite, arr(r)))
         ));
-        projectEvents = batches.flatMap(arr);
+        projectEvents = batches.flat();
       }
     }
   } catch { /* best-effort — the timeline still stands on the site's own events */ }

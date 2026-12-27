@@ -53,7 +53,7 @@ for (const r of ['/forms/inbox', `/forms/inbox/${SID}/reply`, '/bookings/appoint
 // ═══ B · what a published page carries ═══
 const FN = 'https://db.test/functions/v1/presence';
 const SITE = { baseUrl: 'https://shop.example', formEndpoint: `${FN}/forms/${SID}/submit`, bookEndpoint: `${FN}/book/${SID}` };
-const TAG = senderTag(SITE.formEndpoint);
+const TAG = senderTag(SITE.formEndpoint, false);   // a page whose forms ask for no photos (builder item 1183: only a page that asks for some carries the lines that send them)
 const scriptsOf = (html) => [...String(html).matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 const parses = (code) => { try { new Function(code); return true; } catch { return false; } };
 {
@@ -76,6 +76,11 @@ const parses = (code) => { try { new Function(code); return true; } catch { retu
   }
   ok('all eight templates: the contact page and the owner’s page with a form carry one sender; the phone and email ride on <body>; pages without a form are untouched', bad.length === 0, bad.join(' | '));
   ok('all eight templates: every inline script on every page is valid code', badJs.length === 0, badJs.slice(0, 4).join(' | '));
+}
+{
+  const pageOf = (box) => String(injectSender({ 'a.html': `<html><body><form action="${attr(SITE.formEndpoint)}">${box}</form></body></html>` }, null, { formEndpoint: SITE.formEndpoint })['a.html']);
+  const photos = senderTag(SITE.formEndpoint);
+  ok('a form that asks for photos carries the lines that send them; one that doesn’t is lighter by them', pageOf('<input type="file" name="photos">').includes(photos) && pageOf('<input name="name">').includes(TAG) && photos.length - TAG.length > 1000 && scriptsOf(photos).every(parses), String(photos.length - TAG.length));
 }
 {
   const ep = SITE.bookEndpoint;
@@ -138,7 +143,11 @@ const CONTACT = { form_kind: 'contact', source_page: '/contact/', name: 'Sam Riv
   ok('a plain post (scripts off) still goes on to the site’s thank-you page', plain.status === 303 && plain.headers.get('location') === 'https://shop.example/thanks/' && stored().length === 3);
   const noWay = await post({ ...CONTACT, contact: '' });
   const nj = await body(noWay);
-  ok('the page’s sender, nothing to reply to: a 400 with the sentence to show', noWay.status === 400 && nj?.message === 'Leave an email or phone so they can reply.', JSON.stringify(nj));
+  ok('the page’s sender, nothing to reply to: a 400 with the sentence to show', noWay.status === 400 && nj?.message === 'Leave an email or a phone number, so we can reply.', JSON.stringify(nj));
+  // builder item 1183: the page writes the reason under the box it is about, so the answer names the box
+  const boxOf = async (sent) => (await body(await post({ form_kind: 'contact', name: 'Sam', message: 'Hello', ...sent })))?.field;
+  const named = [nj?.field, await boxOf({ email: '', phone: '' }), await boxOf({ email: 'sam@' }), await boxOf({ email: 'sam@customer.example', message: ' ' })];
+  ok('…and it names the box: the one the form has for an email, or the message', named.join() === 'contact,email,email,message', named.join());
   const noWayPlain = await post({ ...CONTACT, contact: '' }, 'plain');
   ok('…a plain post goes to the site’s “didn’t send” page with the reason', noWayPlain.status === 303 && noWayPlain.headers.get('location') === 'https://shop.example/not-sent/#ns-need_contact');
 }

@@ -14,7 +14,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
 
 const AT = new Date(Date.UTC(2026, 7, 7, 12, 0, 0));   // 7 Aug 2026 — a fixed "today"
 const FULL = buildPlaceholderValues({
-  deal: { title: 'Marlow’s Kitchen website', expected_value_cents: 380000 },
+  deal: { title: 'Marlow, wants it cheap', work: 'Marlow’s Kitchen website', expected_value_cents: 380000 },
   contact: { name: 'Sam Rivera', company: 'Marlow’s Kitchen' },
   studioName: 'Davis Digital Studio',
   now: AT,
@@ -33,7 +33,8 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
 // ═══ 2. Full data → the real values, formatted like the app's money() ═══
 {
   ok('client_company prefers the company', FULL.client_company === 'Marlow’s Kitchen');
-  ok('deal_title is the deal title', FULL.deal_title === 'Marlow’s Kitchen website');
+  // sales item 488: a client signs this, so it is their name for the work; the deal's title is the studio's own
+  ok('deal_title is the client’s name for the work, never the deal’s title', FULL.deal_title === 'Marlow’s Kitchen website' && buildPlaceholderValues({ deal: { title: 'Marlow, wants it cheap' }, contact: null, studioName: '', now: AT }).deal_title === 'the project');
   ok('studio_name is the studio’s own name', FULL.studio_name === 'Davis Digital Studio');
   // The letterhead is set in caps in Eric's own document, so the SAME identity
   // gets a second, uppercased token rather than a hardcoded company name.
@@ -57,7 +58,7 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
   ok('no client at all → client_name reads "the client"', BARE.client_name === 'the client');
   ok('no company → client_company reads "the client"', BARE.client_company === 'the client');
   ok('a contact with a name but no company → the NAME stands in for the company', buildPlaceholderValues({ deal: {}, contact: { name: 'Sam Rivera' }, studioName: '', now: AT }).client_company === 'Sam Rivera');
-  ok('no title → deal_title reads "the project"', BARE.deal_title === 'the project');
+  ok('no name for the work → deal_title reads "the project"', BARE.deal_title === 'the project');
   ok('no studio name → the studio’s legal name, never blank', BARE.studio_name === 'Davis Digital Studio');
   ok('no studio name → the letterhead token degrades the same way', BARE.studio_name_upper === 'DAVIS DIGITAL STUDIO');
   // A missing amount must NOT become "$0" — that is a misleading number in a
@@ -195,19 +196,19 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
 
   // Each row is a case the two implementations could plausibly disagree on.
   const CASES = [
-    ['whole thousands', { title: 'Acme website', expected_value_cents: 380000 }, { name: 'Sam Rivera', company: 'Marlow’s Kitchen' }, 'Davis Digital Studio'],
-    ['odd cents — $3,333.33 (round-half up on the split)', { title: 'Rebuild', expected_value_cents: 333333 }, { name: 'Sam' }, 'Northwind Web Co.'],
+    ['whole thousands', { title: 'Private', work: 'Acme website', expected_value_cents: 380000 }, { name: 'Sam Rivera', company: 'Marlow’s Kitchen' }, 'Davis Digital Studio'],
+    ['odd cents — $3,333.33 (round-half up on the split)', { title: 'Private', work: 'Rebuild', expected_value_cents: 333333 }, { name: 'Sam' }, 'Northwind Web Co.'],
     ['odd cents — $1,000.01', { title: 'Refresh', expected_value_cents: 100001 }, { name: 'Sam', company: 'Acme' }, ''],
     ['odd cents — $0.99 (round vs floor differ by a penny)', { title: 'Tiny', expected_value_cents: 99 }, { name: 'Sam' }, 'Studio B'],
     ['no contact at all', { title: 'Anon', expected_value_cents: 250000 }, null, 'Studio B'],
-    ['company absent, name present (the fallback rung)', { title: 'Solo', expected_value_cents: 120000 }, { name: 'Dana Fox', company: '' }, 'Studio B'],
+    ['company absent, name present (the fallback rung)', { title: 'Private', work: 'Solo', expected_value_cents: 120000 }, { name: 'Dana Fox', company: '' }, 'Studio B'],
     ['company present, name absent', { title: 'Corp', expected_value_cents: 120000 }, { name: '', company: 'Ironwood LLC' }, 'Studio B'],
     ['zero value', { title: 'TBD', expected_value_cents: 0 }, { name: 'Sam' }, 'Studio B'],
     ['null value', { title: 'TBD', expected_value_cents: null }, { name: 'Sam' }, 'Studio B'],
     ['no deal fields at all', {}, null, ''],
     ['huge value — $1,234,567.89', { title: 'Enterprise', expected_value_cents: 123456789 }, { name: 'Sam', company: 'Big Co' }, 'Studio B'],
     ['huge whole value — $10,000,000', { title: 'Enterprise', expected_value_cents: 1000000000 }, { name: 'Sam' }, 'Studio B'],
-    ['whitespace-only names degrade like absent ones', { title: '   ', expected_value_cents: 5000 }, { name: '  ', company: '  ' }, '   '],
+    ['whitespace-only names degrade like absent ones', { title: '   ', work: '   ', expected_value_cents: 5000 }, { name: '  ', company: '  ' }, '   '],
   ];
   let drift = '';
   for (const [label, deal, contact, biz] of CASES) {
@@ -239,7 +240,7 @@ const BARE = buildPlaceholderValues({ deal: {}, contact: null, studioName: '', n
 
   // Substitution itself must agree too — same body, same values, same output.
   {
-    const vals = buildPlaceholderValues({ deal: { title: 'Acme', expected_value_cents: 100001 }, contact: { name: 'Sam' }, studioName: 'Northwind Web Co.', now: AT });
+    const vals = buildPlaceholderValues({ deal: { title: 'Private', work: 'Acme', expected_value_cents: 100001 }, contact: { name: 'Sam' }, studioName: 'Northwind Web Co.', now: AT });
     const bodies = [
       '{{studio_name_upper}}\n{{studio_name}} / {{ client_company }} / {{deal_title}} / {{deal_value}} = {{deposit_amount}} + {{balance_amount}} on {{today}}. Hi {{client_name}}.',
       '{{not_a_token}} stays put; {{deal_value}} does not.',

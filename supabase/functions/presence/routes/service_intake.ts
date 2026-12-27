@@ -33,6 +33,7 @@ async function ackSupportRequester(siteId: string, toEmail: string, subject: str
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+import { replySide } from '../lib/message_side.ts';
 import { teamOf, mineFilter, ownerToSet, studioOwnerOfSite } from '../lib/team_owner.ts';   // sales item 37: owners and Mine
 
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -60,7 +61,7 @@ export async function handleProjectSurveys(req: Request, jwt: string, site: Site
     // a second email; one taken away (deleted) can be sent again.
     if (b.ready === 'new_website') {
       const { NEW_WEBSITE_TITLE, newWebsiteQuestions, isQuestionnaireTitle } = await import('../lib/starter_questionnaire.ts');
-      const have = rows(await svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=title&limit=100`));
+      const have = rows(await svc(`presence_surveys?project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&status=neq.closed&select=title&limit=100`));   // builder item 1062: one taken back can be sent again
       if (have.some((r) => isQuestionnaireTitle(r.title))) return json({ error: 'already_asked', message: 'This project already has its questionnaire, so nothing was sent twice.' }, 409, cors);
       b = { ...b, title: NEW_WEBSITE_TITLE, questions: newWebsiteQuestions() };
     }
@@ -187,7 +188,7 @@ export async function handleSupportOne(req: Request, jwt: string, site: SiteRow,
   if (!reqRow) return json({ error: 'not_found', message: 'That request isn’t here.' }, 404, cors);
   if (req.method === 'GET') {
     const msgs = rows(await svc(`presence_support_messages?request_id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,body,author,author_kind,attachment_media_id,created_at&order=created_at.asc&limit=200`));
-    return json({ data: { request: reqRow, messages: msgs, is_studio_view: studio } }, 200, cors);
+    return json({ data: { request: reqRow, messages: msgs.map((m: any) => ({ ...m, from: replySide(m, reqRow.requester) })), is_studio_view: studio } }, 200, cors);   // builder item 1041
   }
   if (req.method === 'PATCH') { // triage/resolve — studio only
     if (!studio) return studioDenied(cors);

@@ -274,6 +274,18 @@ test.describe('Analytics (Business dashboard)', () => {
     await expect(page.getByText('0', { exact: true })).toHaveCount(0);
   });
 
+  // sales item 450: a payment on its way is neither owed nor overdue; it has its own line, only while there is one
+  test('the invoice box: a payment on its way has a line of its own, and none of its money is “outstanding”', async ({ page }) => {
+    const box = page.locator('section.card', { has: page.getByRole('heading', { name: 'Invoices', exact: true }) }), D = JSON.parse(JSON.stringify(DASH));
+    await installApp(page, { api: { '/analytics/dashboard': D } });
+    await page.goto('/analytics.html');
+    await expect(box.locator('.leg li')).toHaveText(['Paid · $2,700', 'Sent · $900', 'Overdue · $250']);
+    Object.assign(D.data.sales.invoices, { paid_cents: 0, paid_count: 0, sent_cents: 40000, overdue_cents: 60000, outstanding_cents: 100000, processing_cents: 2000, processing_count: 1 });
+    await page.reload();
+    await expect(box.locator('.leg li')).toHaveText(['Paid · $0', 'Sent · $400', 'Overdue · $600', 'On its way · $20']);
+    await expect(box.locator('.chartnote')).toHaveText('Outstanding · $1,000');
+  });
+
   test('invoices:null → Recent wins spans the row, so the grid has no hole', async ({ page }) => {
     const D = JSON.parse(JSON.stringify(DASH));
     D.data.sales.invoices = null;
@@ -306,7 +318,7 @@ test.describe('Analytics (Business dashboard)', () => {
   const DASH_SCOPED = (() => {
     const D = JSON.parse(JSON.stringify(DASH));
     D.data.sales.scope = 'client';
-    // one converted deal — Bacchus-shaped: won, so nothing is open
+    // one converted deal — Juniper-shaped: won, so nothing is open
     D.data.sales.pipeline = { open: { count: 0, value_cents: 0 }, stages: [
       { stage: 'lead', label: 'New lead', count: 0, value_cents: 0 },
       { stage: 'qualified', label: 'Qualified', count: 0, value_cents: 0 },
@@ -314,7 +326,7 @@ test.describe('Analytics (Business dashboard)', () => {
       { stage: 'contract', label: 'Agreement out', count: 0, value_cents: 0 },
     ] };
     D.data.sales.won = { this_month: { count: 0, value_cents: 0 }, last_month: { count: 1, value_cents: 480000 } };
-    D.data.sales.recent_wins = [{ title: 'Bacchus Kitchen + Wine Bar', value_cents: 480000, closed_at: '2026-07-22T00:00:00Z' }];
+    D.data.sales.recent_wins = [{ title: 'Juniper Kitchen + Wine Bar', value_cents: 480000, closed_at: '2026-07-22T00:00:00Z' }];
     D.data.sales.invoices = { paid_cents: 240000, sent_cents: 240000, overdue_cents: 0, outstanding_cents: 240000, paid_count: 1, sent_count: 1, overdue_count: 0 };
     return D;
   })();
@@ -556,9 +568,9 @@ test.describe('Analytics (Business dashboard)', () => {
     D.data.website.search = { clicks: 38, impressions: 4100, period: '2026-07', top_terms: [] };
     D.data.website.ga = { connected: true, has_data: true, visitors: 512, sessions: 683, pageviews: 2100, period: '2026-07', source: 'google_analytics' };
     D.data.website.hosting = {
-      hosted: false, external: true, domain: 'bacchuskitchen.com', domain_verified: true,
-      visitors_measurable: false, visitors_reason: 'Visitor counts can’t come from here — bacchuskitchen.com isn’t hosted by the studio, so there’s no counter on its pages. Their own analytics (or a connected Google Analytics) is where those numbers live.',
-      search_measurable: true, search_reason: 'Search numbers work fine: Google reports on the domain bacchuskitchen.com, whoever hosts it.',
+      hosted: false, external: true, domain: 'juniperkitchen.example', domain_verified: true,
+      visitors_measurable: false, visitors_reason: 'Visitor counts can’t come from here — juniperkitchen.example isn’t hosted by the studio, so there’s no counter on its pages. Their own analytics (or a connected Google Analytics) is where those numbers live.',
+      search_measurable: true, search_reason: 'Search numbers work fine: Google reports on the domain juniperkitchen.example, whoever hosts it.',
     };
     await installApp(page, { api: { '/analytics/dashboard': D } });
     await page.goto('/analytics.html');
@@ -580,9 +592,9 @@ test.describe('Analytics (Business dashboard)', () => {
     D.data.website.search = null;
     D.data.website.ga = { connected: true, has_data: false };   // connected; first month hasn't landed
     D.data.website.hosting = {
-      hosted: false, external: true, domain: 'bacchuskitchen.com', domain_verified: true,
-      visitors_measurable: false, visitors_reason: 'Visitor counts can’t come from here — bacchuskitchen.com isn’t hosted by the studio, so there’s no counter on its pages. Their own analytics (or a connected Google Analytics) is where those numbers live.',
-      search_measurable: true, search_reason: 'Search numbers work fine: Google reports on the domain bacchuskitchen.com, whoever hosts it.',
+      hosted: false, external: true, domain: 'juniperkitchen.example', domain_verified: true,
+      visitors_measurable: false, visitors_reason: 'Visitor counts can’t come from here — juniperkitchen.example isn’t hosted by the studio, so there’s no counter on its pages. Their own analytics (or a connected Google Analytics) is where those numbers live.',
+      search_measurable: true, search_reason: 'Search numbers work fine: Google reports on the domain juniperkitchen.example, whoever hosts it.',
     };
     await installApp(page, { api: { '/analytics/dashboard': D } });
     await page.goto('/analytics.html');

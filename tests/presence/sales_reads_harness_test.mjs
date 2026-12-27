@@ -11,7 +11,7 @@
 //   4  the calendar link's address is only for someone who can manage it
 import { installFakePostgrest } from './fake_pgrst.mjs';
 const SITE = '11111111-1111-4111-8111-111111111111', CLIENT = '22222222-2222-4222-8222-222222222222', U = '33333333-3333-4333-8333-333333333333';
-const DEAL = '44444444-4444-4444-8444-444444444444', PROJ = '55555555-5555-4555-8555-555555555555', CUST = '66666666-6666-4666-8666-666666666666';
+const DEAL = '44444444-4444-4444-8444-444444444444', PROJ = '55555555-5555-4555-8555-555555555555', CUST = '66666666-6666-4666-8666-666666666666', THEIRS = '66666666-6666-4666-8666-000000000001';
 const db = installFakePostgrest({ unique: { presence_sales_templates: [{ cols: ['site_id', 'kind', 'name'], where: (r) => r.deleted_at == null && /^__.*__$/.test(String(r.name)) }] } });
 const S = await import('../../supabase/functions/presence/routes/sales.ts');
 const B = await import('../../supabase/functions/presence/routes/broadcasts.ts');
@@ -42,6 +42,8 @@ const world = () => ({
   presence_contacts: [{ id: 'eeeeeeee-0000-4000-8000-000000000001', site_id: SITE, name: 'Ana Ruiz', email: 'ana@example.com', deleted_at: null }],
   presence_service_links: [{ project_id: PROJ, agency_site_id: SITE, customer_client_id: CUST, status: 'active' }],
   clients: [{ id: CUST, name: 'Jordan Ellis', email: 'jordan@example.com', contact_email: null }],
+  presence_sites: [{ id: THEIRS, client_id: CUST, status: 'live', edition: 'presence' }],
+  presence_agency_clients: [{ agency_id: '12121212-0000-4000-8000-000000000001', site_id: THEIRS, status: 'active' }],
   presence_sales_templates: [
     { id: 'tpl-views', site_id: SITE, kind: 'proposal', name: '__saved_views__', body: JSON.stringify({ pipeline: [{ id: 'view-0001', name: 'Hot deals', base: 'proposal', q: '', cols: [], sort: null }] }), deleted_at: null, updated_at: day(-1) },
     { id: 'tpl-lists', site_id: SITE, kind: 'proposal', name: '__broadcast_lists__', body: JSON.stringify([{ id: LIST, name: 'Spring offer', people: [{ email: 'ana@example.com', name: 'Ana' }], created_at: day(-3) }]), deleted_at: null, updated_at: day(-3) },
@@ -64,7 +66,11 @@ const world = () => ({
   // `clients` has no site: it is read only by the ids this studio's own links name. Sales item 37:
   // My tasks asks who the caller is (/auth/v1/user, their own sign-in) and their team
   // (presence_agency_members by the agency that sign-in belongs to), so it can show only theirs
-  const stray = reads.filter((c) => !c.url.startsWith('/rest/v1/clients?') && !c.url.startsWith('/auth/v1/user') && !c.url.startsWith('/rest/v1/presence_agency_members?agency_id=eq.') && !c.url.includes(`site_id=eq.${SITE}`));
+  // Sales items 440 and 451: nor have those customers' own websites, asked after by their ids to leave out the ones in the
+  // Trash, nor the do-not-email list, asked after by those customers' own addresses (each row says whose word it is)
+  // Sales item 453: nor whether those customers' websites changed hands, asked by the customers' ids too
+  const OWN = [`/rest/v1/presence_site_transfers?client_id=in.(${CUST})&status=eq.done`, `/rest/v1/presence_sites?client_id=in.(${CUST})`, `/rest/v1/presence_agency_clients?site_id=in.(${THEIRS})`, '/rest/v1/suppressed_emails?email=in.("jordan@example.com")&'];
+  const stray = reads.filter((c) => !OWN.some((o) => c.url.startsWith(o)) && !c.url.startsWith('/rest/v1/clients?') && !c.url.startsWith('/auth/v1/user') && !c.url.startsWith('/rest/v1/presence_agency_members?agency_id=eq.') && !c.url.includes(`site_id=eq.${SITE}`));
   ok('1: every read of a studio table names this studio\'s site', reads.length > 10 && stray.length === 0, stray.map((c) => c.url.slice(0, 90)).join(' | '));
   const cl = reads.filter((c) => c.url.startsWith('/rest/v1/clients?'));
   ok('1: the client names are read only for this studio\'s own customers', cl.every((c) => c.url.includes(`id=in.(${CUST})`)), cl.map((c) => c.url).join(' | '));

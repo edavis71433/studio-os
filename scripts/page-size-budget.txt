@@ -31,6 +31,8 @@ editor-elsewhere    1051  elsewhere-card.js
 # in part, fetched with the first such picture.
 editor-picture      2433  presence-picture.js
 editor-pages        6202  presence-pages.js
+# editor-social: what the Social links boxes in Business details do (builder 1191), fetched the first time it opens.
+editor-social         1639  social-links.js
 editor-tools        3023  presence-tools.js
 editor-old-site     3464  presence-import.js
 # Versions' list of deleted pages and posts, which the core loads when the tab is opened (builder 921).
@@ -55,6 +57,8 @@ sales-record       76172  crm.html sales-ai.js
 sales-record-time   3300  customer-time.js
 # sales-record-owner: who gets the invoices after a site changed hands (sales 421), fetched only when there's something to ask.
 sales-record-owner  1600  new-owner.js
+# sales-record-handover: the hand-over pack's box (sales 93), moved out of the record, fetched as its More menu opens.
+sales-record-handover  2392  handover-pack.js
 # sales-lists, Dec 22 2026: why each prospect's website needs work and the day it was checked, and the note about a draft
 # (sales 253, 255); sales tax on Invoices (builder 839).
 sales-lists        101594  customers.html contacts.html prospects.html todos.html invoices.html documents.html

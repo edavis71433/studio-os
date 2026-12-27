@@ -764,6 +764,15 @@ function recentsCardHtml(){
   if(!rec.length)return'';
   return `<div class="rcard" id="rail-recents"><h2 class="rh">Recent records</h2><div class="rrows">${rec.map(r=>`<a data-noscope="1" href="${esc(r.href)}">${esc(r.label)}</a>`).join('')}</div></div>`;
 }
+// builder item 1063: the names whose record is gone come off it, and the card goes with the last of them
+async function recentsLeft(){
+  const card=document.getElementById('rail-recents');
+  if(!card||!window.ddsRecentsGone)return;
+  if(!(await window.ddsRecentsGone()).length||card.querySelector('a'))return;
+  card.remove();
+  const aside=document.getElementById('col-rail'),cols=document.getElementById('home-cols');
+  if(aside&&!aside.querySelector('.rcard')){aside.hidden=true;if(cols)cols.classList.add('norail');}
+}
 // "Today's schedule" — real bookings or an honest line. 'dormant' means the
 // route answered 404/403 (bookings aren't in play on this site — no card at
 // all, a dormant feature is not a hiccup); null means a transient failure
@@ -1313,6 +1322,7 @@ const SHELL_READY = document.readyState === 'loading' ? new Promise((r)=>documen
     healthLine();
     journeyStrip();
     waitingCard();
+    recentsLeft();
   }catch(_){ trouble(); }
 })();
 

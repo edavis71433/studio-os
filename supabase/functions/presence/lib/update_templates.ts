@@ -5,8 +5,7 @@
 // {{business_name}} and {{booking_link}} fill in for whichever client uses it. A photo
 // line is left out: the photo is one of the client's own files, and on another client's
 // site it would draw nothing. Pure.
-import { cleanBody, cleanSubject } from './update_words.ts';
-import { IMAGE_LINE_RE } from './update_media.ts';
+import { cleanBody, cleanSubject, IMAGE_LINE_RE } from './update_words.ts';
 
 export const MAX_UPDATE_TEMPLATES = 50;
 export const TEMPLATE_NAME_MAX = 80;

@@ -60,7 +60,7 @@ export async function leavingRoute(req: Request, method: string, siteId: string,
   if (b.pack !== false && to && own) {
     const { personToGreet } = await import('../lib/customer_names.ts');   // builder item 972: a person, never the business's first word
     const [first, brand, studioName] = await Promise.all([
-      personToGreet(own.id, { clientId: String(site.client_id || ''), clientName: client?.name, customerSiteId: siteId }, (path) => svc(path).then(rowsOf)),
+      personToGreet(own.id, { clientId: String(site.client_id || ''), clientName: client?.name, customerSiteId: siteId, to }),
       loadEmailBrand(own.id).catch(() => undefined),
       svc(`presence_agencies?id=eq.${member.agency_id}&select=name&limit=1`).then((r) => String(rowsOf<{ name?: string }>(r)[0]?.name || '').trim()).catch(() => ''),
     ]);

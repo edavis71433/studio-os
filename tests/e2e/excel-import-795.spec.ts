@@ -371,6 +371,7 @@ test.describe('item 860: an amount reads the same from a CSV as from an Excel fi
   });
 
   test('a column whose cents come after a comma: 298,375 there is $298.38, and 1,200 is still $1,200', async ({ page }) => {
+    test.slow();   // the page is opened eight times
     for (const [want, ask, rows] of [
       [{ 'Website rebuild': 120050, 'Photo day': 29838, Sign: 95000 }, 'Amounts like 298,375 are read as $298.38. If yours means $298,375, write it as 298375 in the file and choose it again.', [['Website rebuild', '1.200,50'], ['Photo day', '298,375'], ['Sign', '950,00']]],
       [{ 'Website rebuild': 95050, Mural: 120000 }, 'Amounts like 1,200 are read as $1,200. If yours means $1.20, write it as 1.20 in the file and choose it again.', [['Website rebuild', '950,50'], ['Mural', '1,200']]],

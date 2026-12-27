@@ -526,14 +526,11 @@ async function main() {
     ok('another studio can’t send this studio’s deal: 404, both stay drafts, no email, no deposit', r.status === 404 && snap('presence_proposals', PROP) === pBefore && snap('presence_contracts', CON) === cBefore && !mail.length && !T('presence_invoices').length, short(r));
   }
 
-  // ═══ 2c. Sales item 331: the deal page's own price rules (pipeline.html, run here) ═══
+  // ═══ 2c. Sales item 331: the deal page's own price rules (agreement-kit.js, run here) ═══
   // A value that counts a plan's first year is no mismatch before Send, and a plan alone fills no project fee.
   {
-    const pipe = read('pipeline.html') + '\n' + read('agreement-kit.js');   // round ten: the agreements and their helpers moved to agreement-kit.js, loaded before the page's script
-    const a = pipe.indexOf("const PROP_META='__meta__';"), b = pipe.indexOf('\n', pipe.indexOf('const propTotals=(raw)=>'));
-    const c = pipe.indexOf('function proposalOf(proposals){'), d = pipe.indexOf('\n}\n', pipe.indexOf('async function confirmPriceMismatch(')) + 3;
     let asked = null;
-    const M = new Function('ddsConfirm', 'money', `${pipe.slice(a, b)}\n${pipe.slice(c, d)}\nreturn { dealForDocs, confirmPriceMismatch };`)((o) => { asked = o; return Promise.resolve(true); }, (v) => '$' + (v / 100).toLocaleString('en-US'));
+    const M = new Function('ddsConfirm', 'ddsMoney', `${read('agreement-kit.js')}\nreturn { dealForDocs, confirmPriceMismatch };`)((o) => { asked = o; return Promise.resolve(true); }, (v) => '$' + (v / 100).toLocaleString('en-US'));
     const both = [{ id: 'p1', status: 'accepted', created_at: '2026-12-01', line_items: [{ label: 'Set-up', qty: 1, unit_cents: 50000 }, { __meta__: { recurring: { label: 'Care', cents: 15000, every: 'month' } } }] }];
     await M.confirmPriceMismatch({ expected_value_cents: 230000 }, both);
     ok('331: the page’s before-Send check takes the one-time price plus the plan’s first year as matching', asked === null, JSON.stringify(asked));

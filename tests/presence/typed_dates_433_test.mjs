@@ -83,7 +83,7 @@ const beside = (b) => (b.words && !b.words.hidden ? b.words.textContent : ''), m
 // tests/e2e/typed-dates-992.spec.ts.
 const BOXES = {
   'crm.html': {
-    'bf-due': 'the record: a new invoice’s Due', 'co-on': 'the record: the day of a cost', 'ec-*': 'the record: a date field of the studio’s own', 'ef-due': 'the record: the year taken out of a sent invoice’s Due',
+    'bf-due': 'the record: a new invoice’s Due', 'co-on': 'the record: the day of a cost', 'ec-*': 'the record: a date field of the studio’s own', 'ef-due': 'the record: the year taken out of a sent invoice’s Due', endUntil: 'the record: the day a website stays up until',
     endDate: 'a new last day typed with a short year is said beside its box, and nothing is saved', 'gb-on': 'the record: the day money was given back', logDate: 'the record: the day of a call', logFollow: 'the record: the day to follow up',
     'pf-on': 'the record: the day a payment came', 'st-from': 'the record: a statement’s first day', 'st-to': 'the record: a statement’s last day', taskDue: 'the record: a to-do’s Due',
   },
@@ -94,7 +94,7 @@ const BOXES = {
     'pp-date': 'Pipeline: a proposal’s dated part', qlDate: 'Pipeline: the day to follow up', qlFollow: 'Pipeline: the day to follow up', 'rec-on-*': 'Pipeline: the next day of a recurring invoice', 'ret-new-day': 'Pipeline: the day a retainer’s new amount starts',
   },
   'projects.html': {
-    'ask-due': 'Projects: the day to answer by', 'mf-due_date': 'Projects: the day to answer by, as a file is shared', 'mf-target_date': 'Projects: a project’s Target date', 'np-target': 'Projects: a new project’s Target date', 'sf-due': 'Projects: a step’s Due',
+    'ask-due': 'Projects: the day to answer by', 'mf-due-': 'Projects: the day of a step that is changed', 'mf-due_date': 'Projects: the day to answer by, as a file is shared', 'mf-target_date': 'Projects: a project’s Target date', 'np-target': 'Projects: a new project’s Target date', 'sf-due': 'Projects: a step’s Due',
   },
   'todos.html': { addDue: 'To-dos: a new to-do’s Due', 'te-d': 'To-dos: a to-do’s Due' },
   'create.js': { 'cr-target': '+ Create: a new project’s Target date', 'cr-when': '+ Create: the day of a call' },

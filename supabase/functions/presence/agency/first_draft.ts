@@ -134,19 +134,21 @@ export function draftEdits(payload: Record<string, unknown> | null | undefined, 
    when it has none (so the writer's facts hold them, and the site shows them), and the tone picked
    becomes the site's voice when none is chosen, the one every later draft and rewrite reads. */
 
-/** The customer record's phone and email: the studio's contact for this customer (its own site's
- *  contacts linked to the customer), then the record's own address. '' for what isn't there. */
+/** The customer record's phone and email: their main contact's in the studio's contacts (sales item 453: never
+ *  a helper's), then the record's own address. '' for what isn't there. */
 export async function recordContact(clientId: string, ownSiteId: string | null): Promise<{ phone: string; email: string }> {
   const out = { phone: '', email: '' };
   if (!/^[0-9a-f-]{36}$/i.test(String(clientId || ''))) return out;
-  const [people, client] = await Promise.all([
-    svc(`presence_contacts?client_id=eq.${clientId}${ownSiteId ? `&site_id=eq.${ownSiteId}` : ''}&deleted_at=is.null&select=phone,email&order=created_at.asc&limit=5`).catch(() => null),
+  const theirs = async () => {   // no studio's site to ask: the one their first person is on
+    const at = ownSiteId || (await svc(`presence_contacts?client_id=eq.${clientId}&deleted_at=is.null&select=site_id&order=created_at.asc&limit=1`)).json?.[0]?.site_id;
+    return at ? (await import('../lib/own_person.ts')).ownPersonOf(String(at), clientId) : null;
+  };
+  const [own, client] = await Promise.all([
+    theirs().catch(() => null),
     svc(`clients?id=eq.${clientId}&select=email,contact_email&limit=1`).catch(() => null),
   ]);
-  for (const p of (Array.isArray(people?.json) ? people!.json : []) as Array<{ phone?: string; email?: string }>) {
-    if (!out.phone && String(p.phone || '').trim()) out.phone = String(p.phone).trim().slice(0, 32);
-    if (!out.email && String(p.email || '').trim()) out.email = String(p.email).trim().slice(0, 254);
-  }
+  out.phone = String(own?.phone || '').trim().slice(0, 32);
+  out.email = String(own?.email || '').trim().slice(0, 254);
   const c = ((Array.isArray(client?.json) && client!.json[0]) || {}) as { email?: string; contact_email?: string };
   if (!out.email) out.email = String(c.contact_email || c.email || '').trim().slice(0, 254);
   return out;

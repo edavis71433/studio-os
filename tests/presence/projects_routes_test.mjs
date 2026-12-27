@@ -308,7 +308,7 @@ globalThis.fetch = (url, init = {}) => {
   const first = await asA(H.create(A, { deal_id: DA }));
   const p = first.body?.data;
   const deal = row('presence_deals', DA);
-  ok('handing off a won deal makes one project on the studio\'s site, for that customer', first.status === 201 && first.body?.idempotent === false && p?.site_id === SITE_A && p?.deal_id === DA && p?.client_id === CUST && p?.client_visible === true && p?.name === 'Harbor Bakery website', JSON.stringify(first.body));
+  ok('handing off a won deal makes one project on the studio\'s site, for that customer', first.status === 201 && first.body?.idempotent === false && p?.site_id === SITE_A && p?.deal_id === DA && p?.client_id === CUST && p?.client_visible === true && p?.name === 'Harbor Bakery' /* sales item 476: the customer's own name, for no proposal names the work; never the deal's title */, JSON.stringify(first.body));
   ok('…the deal is stamped with it', deal.created_project_id === p?.id);
   const links = () => db.tables.presence_service_links.filter((l) => l.project_id === p?.id);
   ok('…and the customer is bridged to it (one active link, from this studio\'s site)', links().length === 1 && links()[0].agency_site_id === SITE_A && links()[0].customer_client_id === CUST && links()[0].customer_site_id === SITE_C && links()[0].status === 'active', JSON.stringify(links()));

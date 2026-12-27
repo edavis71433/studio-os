@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import { MAX_LAYOUT_MEDIA } from '../../supabase/functions/presence/lib/site_limits.ts';
 
 // Builder list items 43, 45 and 52 (Nov 2026): the studio's Sites page (every client
 // site as a card with a live picture, or a table), Pin and Duplicate on each site's
@@ -52,7 +53,7 @@ const json = (body: unknown, status = 200) => ({ status, contentType: 'applicati
 /** The app plus the Sites routes. The harness matches by prefix, so the routes under
  *  /agency/sites/:id/… get their own handlers (registered after it, so they win). */
 type ToolsOpts = { path?: string; kits?: unknown; made?: unknown; madeStatus?: number; invite?: unknown; inviteStatus?: number; apply?: unknown };
-async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], opts: { body?: Record<string, unknown>; thumbDelay?: number; needs?: Record<string, unknown>; needsRows?: unknown[]; dupPages?: unknown; savedSetup?: unknown } & ToolsOpts = {}) {
+async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], opts: { body?: Record<string, unknown>; thumbDelay?: number; needs?: Record<string, unknown>; needsRows?: unknown[]; dupPages?: unknown; dupSkipped?: string[]; savedLeft?: Record<string, unknown>; savedSkipped?: string[]; savedSetup?: unknown } & ToolsOpts = {}) {
   const thumbs: string[] = []; let inFlight = 0, maxInFlight = 0;
   const writes: Array<{ method: string; path: string; body: any }> = [];
   await installApp(page, { api: {
@@ -78,10 +79,10 @@ async function openSites(page: Page, rows: unknown[] = [BISTRO, GARAGE, CAFE], o
     if (path.endsWith('/restore')) return route.fulfill(json({ data: { site_id: path.split('/')[3], restored: true } }));
     if (path === '/sales/customers') return route.fulfill(json({ data: { created: true, client_id: 'c-new', site_id: 'snew', invited: true } }, 201));
     if (path.endsWith('/copied')) return route.fulfill(json({ data: { site_id: path.split('/')[3], copied: { from: 'Bistro Nine', kept: true } } }));
-    if (path === '/agency/kits') return route.fulfill(json({ data: { id: 'k-new', name: body.name, offerings: 4, faqs: 2, kind: 'template', summary: { pages: 1, sections: 5, photos: 2 }, ...(opts.savedSetup ? { setup: opts.savedSetup } : {}) } }));
+    if (path === '/agency/kits') return route.fulfill(json({ data: { id: 'k-new', name: body.name, offerings: 4, faqs: 2, kind: 'template', summary: { pages: 1, sections: 5, photos: 2, ...(opts.savedLeft ?? {}) }, ...(opts.savedSkipped ? { skipped: opts.savedSkipped } : {}), ...(opts.savedSetup ? { setup: opts.savedSetup } : {}) } }));
     if (path.endsWith('/invite')) return route.fulfill(json(opts.invite ?? { data: { site_id: path.split('/')[3], email: String(body.email).trim().toLowerCase(), invited: true } }, opts.inviteStatus ?? 200));
     if (path.endsWith('/apply')) return route.fulfill(json(opts.apply ?? { data: { applied: { offerings: 6, faqs: 4, voice: true, colors: true, industry: 'florist' }, skipped: [] } }));
-    return route.fulfill(json({ data: { site_id: 'snew', from_site_id: path.split('/')[3], look: 'Business Classic', applied: { offerings: 4, faqs: 2, voice: true, colors: true, industry: 'restaurant' }, pages: opts.dupPages ?? null, skipped: [] } }));
+    return route.fulfill(json({ data: { site_id: 'snew', from_site_id: path.split('/')[3], look: 'Business Classic', applied: { offerings: 4, faqs: 2, voice: true, colors: true, industry: 'restaurant' }, pages: opts.dupPages ?? null, skipped: opts.dupSkipped ?? [] } }));
   });
   // item 135: + New site (POST to the list's own address; its GET stays the list) and the studio's kits
   await page.route(/\/functions\/v1\/presence\/agency\/sites$/, async (route: Route) => {
@@ -700,7 +701,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await page.locator('.scard[data-site="s1"] [data-menu]').click();
     await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Duplicate site' }).click();
     const dlg = page.locator('#dupDlg');
-    await expect(dlg).toContainText('this one’s pages and sections, with their words and photos, the menu and the look');
+    await expect(dlg).toContainText(`this one’s pages and sections, with their words and photos (the first ${MAX_LAYOUT_MEDIA} photos and files), the menu and the look`);
     await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));   // as below: let the dialog's own 20ms move to its first box land first
     await expect(dlg.locator('#dup-biz')).toBeFocused();
     await dlg.locator('#dup-biz').fill('Bistro Twelve');
@@ -715,7 +716,7 @@ test.describe('Sites: the pages travel (item 145)', () => {
   test('a site started from another one says so until it is kept — two presses, then the box goes', async ({ page }) => {
     const t = await openSites(page, [BISTRO, COPIED]);
     const card = page.locator('.scard[data-site="s5"]');
-    await expect(card.locator('.copied')).toContainText('Started from Bistro Nine’s pages');
+    await expect(card.locator('.copied b')).toHaveText('Started from Bistro Nine');   // item 1205: its services and set-up are on the list too, so not only the pages
     await expect(card.locator('.copied')).toContainText('Publishing lists what’s still as copied.');
     await expect(page.locator('.scard[data-site="s1"] .copied')).toHaveCount(0);
     const keep = card.getByRole('button', { name: 'Keep them as they are' });
@@ -748,13 +749,72 @@ test.describe('Sites: the pages travel (item 145)', () => {
     await expect(dlg).toContainText('Never its business details, hours, reviews, contacts or bookings, and never a form’s own alert addresses.');   // item 512
     await dlg.locator('#tpl-save').click();                        // no name yet → nothing sent
     expect(t.writes).toHaveLength(0);
+    const err = dlg.locator('#tpl-err');   // in the window: the page's own message lies behind it
+    await expect(err).toHaveText('Name the template.');
+    await err.click({ trial: true });
     await dlg.locator('#tpl-name').fill('Bistro — three pages');
+    await expect(err).toBeHidden();
+    // no answer, or one from a server that stopped on the way: it may have saved all the same
+    const say = (status: number, error: string, message: string) => (r: Route) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error, message }) });
+    const stopped = [(r: Route) => r.abort(), (r: Route) => r.fulfill({ status: 504, contentType: 'text/html', body: '<h1>Gateway time-out</h1>' }), say(500, 'server_error', 'Something went wrong on our side — please try again in a moment.')];
+    const kits = /\/agency\/kits$/;
+    for (const answer of stopped) {
+      await page.route(kits, answer);
+      await dlg.locator('#tpl-save').click();
+      await expect(err).toHaveText('We lost the connection, so we can’t tell whether it saved. Look on Templates before saving it again.');
+      await err.click({ trial: true });
+      await page.unroute(kits, answer);
+    }
+    // the server's own word that it didn't save stands
+    const refused = say(502, 'write_failed', 'That didn’t save.');
+    await page.route(kits, refused);
+    await dlg.locator('#tpl-save').click();
+    await expect(err).toHaveText('That didn’t save.');
+    await page.unroute(kits, refused);
     await dlg.locator('#tpl-save').click();
     const done = dlg.locator('#tpl-done');
     await expect(done).toContainText('Saved “Bistro — three pages”');
     await expect(done).toContainText('1 page, 5 sections, 2 photos. Pick it under Start from when you make a new site.');
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/kits']);
     expect(t.writes[0].body).toEqual({ site_id: 's1', name: 'Bistro — three pages', with_pages: true });
+  });
+
+  // builder item 1190: a copy that isn't whole says so, where it says what came across
+  test('what stayed behind is said: photos past the first 80, ones that wouldn’t copy, and a line of the voice, and a part the new site has of its own (item 1190)', async ({ page }) => {
+    const t = await openSites(page, [BISTRO, GARAGE], { savedLeft: { photos_over: 12, photos_failed: 1 }, savedSkipped: ['a line of the voice (it has a phone number, an email or an address in it)'], dupPages: { pages: 1, sections: 5, menu: 2, photos: 78, photos_failed: 2, photos_over: 3 }, dupSkipped: ['the voice (this site has its own)', 'the “<b>Weekly</b>” to-do list (this site has one by that name)'] });
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Save as a template' }).click();
+    const tpl = page.locator('#tplDlg');
+    await expect(tpl).toContainText(`every section with its words and photos (the first ${MAX_LAYOUT_MEDIA} photos and files)`);
+    await expect(tpl).toContainText('the services and FAQs it shows (without the services’ own photos)');
+    await tpl.locator('#tpl-name').fill('Bistros');
+    await tpl.locator('#tpl-save').click();
+    await expect(tpl.locator('#tpl-done p')).toHaveText(`1 page, 5 sections, 2 photos. A copy takes the first ${MAX_LAYOUT_MEDIA} photos and files, so 12 stayed behind. 1 photo couldn’t be copied. Not brought over: a line of the voice (it has a phone number, an email or an address in it). Pick it under Start from when you make a new site.`);
+    await tpl.locator('#tpl-close').click();
+    await page.locator('.scard[data-site="s1"] [data-menu]').click();
+    await page.locator('#rowMenuHost').getByRole('menuitem', { name: 'Duplicate site' }).click();
+    const dup = page.locator('#dupDlg');
+    await expect(dup).toContainText(`with their words and photos (the first ${MAX_LAYOUT_MEDIA} photos and files)`);
+    await dup.locator('#dup-biz').fill('Bistro Twelve');
+    await dup.locator('#dup-name').fill('Sam Lee');
+    await dup.locator('#dup-email').fill('sam@bistrotwelve.example');
+    await dup.locator('#dup-submit').click();
+    await expect(dup.locator('#dup-done p')).toContainText(`A copy takes the first ${MAX_LAYOUT_MEDIA} photos and files, so 3 stayed behind. 2 photos couldn’t be copied. Not brought over: the voice (this site has its own); the “<b>Weekly</b>” to-do list (this site has one by that name). Before you publish`);
+    expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['POST /agency/kits', 'POST /sales/customers', 'POST /agency/sites/s1/duplicate']);
+  });
+
+  test('a new site from a template says what the template left behind, and one with everything says nothing of it (item 1190)', async ({ page }) => {
+    const kit = (over: Record<string, unknown>) => ({ id: 't2', name: 'Plumbers', applied: { offerings: 0, faqs: 0, voice: true, colors: true }, skipped: [], layout: { applied: true, pages: 2, sections: 9, menu: 2, photos: 4, photos_failed: 0, ...over } });
+    await openSites(page, [BISTRO], {
+      kits: { data: [{ id: 't2', name: 'Plumbers', kind: 'template', summary: { pages: 2, sections: 9, photos: 4 } }] },
+      made: { data: { site_id: 's-made', client_id: 'c-made', name: 'Ridge Plumbing Co', kit: kit({ photos_failed: 1, photos_over: 5 }) } },
+    });
+    await page.getByRole('button', { name: '+ New site' }).click();
+    const dlg = page.locator('#newDlg');
+    await dlg.locator('#new-biz').fill('Ridge Plumbing Co');
+    await dlg.locator('#new-tpls .tcard', { hasText: 'Plumbers' }).click();
+    await dlg.locator('#new-submit').click();
+    await expect(dlg.locator('#new-kit-line')).toHaveText(`It starts from “Plumbers”: 2 pages and 9 sections, 4 photos, the voice, the colors. A copy takes the first ${MAX_LAYOUT_MEDIA} photos and files, so 5 stayed behind. 1 photo couldn’t be copied.`);
   });
 
   test('Save as a template says what its set-up holds (item 512)', async ({ page }) => {

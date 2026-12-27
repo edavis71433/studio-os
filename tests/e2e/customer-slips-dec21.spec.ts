@@ -90,7 +90,7 @@ test.describe('377: small slips with customers', () => {
     await expect(page.locator('#dtitle')).toHaveText('Harbor Bakery website');
   };
   for (const [name, portal, words] of [
-    ['no email and never invited', { state: 'none', email: '' }, 'They can’t see it until they’re invited to their portal or have an email.'],
+    ['no email and never invited', { state: 'none', email: '' }, 'They can’t see it until they’re invited to their portal.'],
     ['an email, never invited', { state: 'none', email: 'ivy@harbor.example' }, 'It goes to their email. They haven’t been invited to their portal yet.'],
     ['on their portal', { state: 'joined', email: 'ivy@harbor.example' }, 'They’ll see it on their Home and get an email.'],
   ] as Array<[string, Body, string]>) test('a to-do for a client says what will really happen: ' + name, async ({ page }) => {

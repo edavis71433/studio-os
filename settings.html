@@ -412,15 +412,20 @@
   .pgdlg::backdrop{background:rgba(27,21,37,.35)}
   .pgdlg h2{font-size:18px;margin:0 0 4px}
   .pgdlg .fl{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
-  .pgdlg input[type=text],.pgdlg input:not([type]),.pgdlg input[type=url],.pgdlg textarea,.pgdlg select{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:8px 12px}
+  .pgdlg input[type=text],.pgdlg input:not([type]),.pgdlg input[type=url],.pgdlg input[type=search],.pgdlg textarea,.pgdlg select{width:100%;font:inherit;font-size:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:var(--dds-r,8px);padding:8px 12px}
   .pgdlg textarea{resize:vertical}
   .pgitems{list-style:none;padding:0;margin:10px 0 0}
   .pgitems li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
   .pgitems li:first-child{border-top:none}
   .pgitems .pgl{flex:1;min-width:0;overflow-wrap:anywhere}
   .pgadd,.pgfiles{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:var(--dds-r,8px);background:var(--bg)}
-  #pgFileList{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
-  #pgFileList button{text-align:left;justify-content:flex-start}
+  #pgFileList{display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto;margin-top:8px}
+  #pgFileList button[data-file]{width:100%;font:inherit;font-size:14px;text-align:left;color:var(--ink);background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;overflow-wrap:anywhere}
+  #pgFileList button[data-file]:hover{background:var(--dds-p-soft)}
+  #pgFileList>*{flex:none}   /* a long list scrolls: with a finger's 44px as their least height, lines of two rows gave way and were drawn over the next */
+  #pgFileList .btn{align-self:flex-start;margin:6px 0 4px;height:auto;max-width:100%;padding:5px 10px;white-space:normal;text-align:left}
+  .pgph{margin:6px 0 0;padding:0 10px;font-size:12.5px;font-weight:600;color:var(--faint)}
+  .pgwhose{display:block;font-size:12.5px;color:var(--faint)}   /* sales item 448: whose file it is */
   .pgwho{border:none;padding:0;margin:14px 0 0}
   .pgwho legend{font-size:13px;font-weight:600;margin-bottom:4px}
   .pgwho .chan{display:flex;align-items:center;gap:8px;min-height:32px}
@@ -428,6 +433,7 @@
   .pgerr{color:var(--dds-danger,#b3261e);min-height:1em}
   .pgfoot{justify-content:flex-start;margin-top:14px}
   @media (max-width:767px){.pgdlg .btn.sm{height:40px}}
+  @media (pointer:coarse){#pgFileList button{min-height:44px}}
   /* builder list item 191: two-step sign-in, drawn in Figma (B1 off, B3 on) */
   .tsrow{margin-top:var(--dds-s3,12px)}
   .tshead{display:flex;align-items:center;gap:var(--dds-s2,8px);flex-wrap:wrap} .tshead b{font-size:14px;font-weight:600}
@@ -461,13 +467,7 @@
     <div class="card-h"><h2 id="profileHead">Studio profile</h2><span class="hint" id="profileHint">Changes save as you go.</span></div>
     <form class="form2" id="profileForm">
       <div><div class="flab"><label for="f-name">Studio name</label><span class="fs" id="fs-f-name" role="status"></span></div><input id="f-name" maxlength="120" autocomplete="organization" aria-describedby="fs-f-name"></div>
-      <div data-needs="configure"><div class="flab"><label for="f-industry">Kind of business</label><span class="fs" id="fs-f-industry" role="status"></span></div><select id="f-industry" aria-describedby="fs-f-industry"><option value="generic">General / other</option>
-          <option value="restaurant">Restaurant</option><option value="coffee_shop">Coffee shop / café</option><option value="bar">Bar</option>
-          <option value="salon">Salon</option><option value="barber">Barber</option><option value="spa">Spa</option><option value="fitness">Fitness / gym</option>
-          <option value="home_services">Home services</option><option value="plumber">Plumber</option><option value="hvac">HVAC</option><option value="electrician">Electrician</option><option value="contractor">Contractor</option><option value="landscaping">Landscaping</option><option value="cleaning">Cleaning</option><option value="roofing">Roofing</option>
-          <option value="medical">Medical</option><option value="dental">Dental</option><option value="veterinary">Veterinary</option>
-          <option value="law">Law</option><option value="accounting">Accounting</option><option value="insurance">Insurance</option><option value="consulting">Consulting</option><option value="marketing">Marketing</option><option value="real_estate">Real estate</option><option value="photography">Photography</option>
-          <option value="retail">Retail / shop</option><option value="nonprofit">Nonprofit</option><option value="church">Church</option><option value="professional">Professional services</option></select></div>
+      <div data-needs="configure"><div class="flab"><label for="f-industry">Kind of business</label><span class="fs" id="fs-f-industry" role="status"></span></div><select id="f-industry" aria-describedby="fs-f-industry"><option value="generic">Any other business</option></select></div>
       <div id="email"><div class="flab"><label for="f-email">Email</label><span class="fs" id="fs-f-email" role="status"></span></div><input id="f-email" type="email" maxlength="160" autocomplete="email" aria-describedby="fs-f-email"></div>
       <div><div class="flab"><label for="f-phone">Phone</label><span class="fs" id="fs-f-phone" role="status"></span></div><input id="f-phone" type="tel" maxlength="40" placeholder="Optional" autocomplete="tel" aria-describedby="fs-f-phone"></div>
       <div class="full"><div class="flab"><label for="f-area">Where you work from</label><span class="fs" id="fs-f-area" role="status"></span></div><input id="f-area" maxlength="160" placeholder="e.g. Burbank, CA" aria-describedby="fs-f-area"></div>
@@ -793,7 +793,7 @@
         <label class="fl" for="pgAddUrl" id="pgAddUrlL">Address</label><input id="pgAddUrl" type="url" placeholder="https://" autocomplete="off">
         <div class="row pgacts"><button type="button" class="btn sm primary" id="pgAddOk">Add</button><button type="button" class="btn sm" id="pgAddNo">Cancel</button></div>
       </div>
-      <div class="pgfiles" id="pgFiles" hidden><p class="how">Pick a file from your Files.</p><div id="pgFileList"></div></div>
+      <div class="pgfiles" id="pgFiles" hidden><p class="how">Pick a file from your Files.</p><input type="search" id="pgFind" placeholder="Find a file" aria-label="Find a file in your Files" autocomplete="off" hidden><div id="pgFileList"></div></div>
       <fieldset class="pgwho"><legend>Who sees it</legend>
         <label class="chan"><input type="radio" name="pgWho" value="all" checked> All clients</label>
         <label class="chan"><input type="radio" name="pgWho" value="some"> Chosen clients</label>
@@ -1757,6 +1757,14 @@ async function loadStudioLook() {
     : 'Your name goes on your clients’ sign-in page, their portal and every email. Add a logo in <a href="/presence.html#media">Files</a>: upload it, press it, then choose Set as logo.';
   $('studioLook').hidden = false;
 }
+// builder item 1192: every kind + New site offers, from the server's one list, as in Business details (presence-core.js
+// fillKinds), and the saved kind by its own name when it isn't on it; it used to read General for a bakery
+function fillKinds(sel, groups, saved) {
+  const opt = ([k, label]) => new Option(label, k);
+  if (Array.isArray(groups) && groups.length) sel.replaceChildren(...groups.map((g) => { const o = document.createElement('optgroup'); o.label = g.label; o.append(...g.kinds.map(opt)); return o; }));
+  if (![...sel.options].some((o) => o.value === saved)) { const w = saved.replace(/_/g, ' '); sel.prepend(opt([saved, w.charAt(0).toUpperCase() + w.slice(1)])); }
+  sel.value = saved;
+}
 async function loadProfile() {
   loadStudioLook().catch(() => {});
   const [i, s] = await Promise.all([api('/identity'), api('/settings')]);
@@ -1775,7 +1783,7 @@ async function loadProfile() {
   $('mailHow').textContent = inClient()
     ? 'Goes at the foot of this business’s updates, as the law asks of every one: a street address or a P.O. box. Left empty, its Business details address is used, else yours.'
     : 'Goes at the foot of your updates, as the law asks of every one: a street address or a P.O. box. Your clients’ updates use it too when they have no address of their own. An update can’t go out without one.';
-  const ind = $('f-industry'); ind.value = (SETTINGS && SETTINGS.industry_key) || 'generic'; if (ind.selectedIndex < 0) ind.value = 'generic';
+  fillKinds($('f-industry'), SETTINGS && SETTINGS.kinds, (SETTINGS && SETTINGS.industry_key) || 'generic');
   $('f-signer').value = (SETTINGS && SETTINGS.signs_as_name) || ''; $('f-signer-title').value = (SETTINGS && SETTINGS.signs_as_title) || '';   // sales item 88
   const signer = () => document.querySelectorAll('[data-signer]').forEach((el) => { el.hidden = inClient(); });   // the studio signs, never a client's settings
   signer(); if (SCOPE) CTX_IN.then(signer);   // the profile can land before the context, which decides it again (your own second business signs for itself)
@@ -1919,7 +1927,7 @@ const daysN = (v, d) => { const n = dayN(v, d); return n === 1 ? 'a day' : n + '
 function paintInvWhen() {
   const el = $('inv-when'); if (!el) return;
   const n = Math.max(1, Math.trunc(Number($('n-inv').value)) || 2), again = $('sw-inv2').getAttribute('aria-checked') === 'true';
-  el.innerHTML = `A week before the due date, on the due date, ${again ? '' : 'and '}<span id="n-inv-echo">${n}</span> day${n === 1 ? '' : 's'} after${again ? ', and once more a week later' : ''}: ${again ? 'four' : 'three'} reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent.`;
+  el.innerHTML = `A week before the due date, on the due date, ${again ? '' : 'and '}<span id="n-inv-echo">${n}</span> day${n === 1 ? '' : 's'} after${again ? ', and once more a week later' : ''}: ${again ? 'four' : 'three'} reminders at most, each with the same secure payment link, to the deal’s contact. An invoice with no due date counts as due a week after it was sent. One you send after its due date starts with the overdue one, counted from the day you sent it.`;
 }
 function paintRecipes() {
   const st = SETTINGS || {};
@@ -2991,7 +2999,8 @@ async function saveSignIn(key, on) {
 //    PUT and DELETE /agency/portal/pages/:id and /agency/portal/links/:id). A page has a title,
 //    words, links, videos and files, and who sees it; a quick link goes to a web address or a
 //    place in the portal. Each saves on its own. Studio level only. ──
-let PAGESET = null, PAGES_ASKED = null, PG_EDIT = null, LK_EDIT = null, PG_FILES = null, PG_FILES_FULL = false, PG_ADD_KIND = '';
+let PAGESET = null, PAGES_ASKED = null, PG_EDIT = null, LK_EDIT = null, PG_FILES = null, PG_FILES_FOR = '', PG_OTHERS = false, PG_ADD_KIND = '';
+const PG_WHOSE = new Map();   // sales item 448: whose each file is, in words, by its id
 const newId = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => (Math.random() * 16 | 0).toString(16)));
 const openDlg = (d) => { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); };
 const closeDlg = (d) => { if (d.close) d.close(); else d.removeAttribute('open'); };
@@ -3033,7 +3042,12 @@ function wirePagesCard() {
   $('pgCancel').addEventListener('click', () => closeDlg($('pageDlg')));
   $('pgDelete').addEventListener('click', () => removeThing('pages'));
   $('pgSee').addEventListener('click', seePage);
-  document.querySelectorAll('input[name="pgWho"]').forEach((r) => r.addEventListener('change', () => { $('pgWhoList').hidden = !document.querySelector('input[name="pgWho"][value="some"]').checked; }));
+  // sales item 448: whose file it is, to the people who see the page, goes with who they are
+  const whoChanged = () => { if (!$('pgFiles').hidden) paintFilePick(); };
+  document.querySelectorAll('input[name="pgWho"]').forEach((r) => r.addEventListener('change', () => { $('pgWhoList').hidden = !document.querySelector('input[name="pgWho"][value="some"]').checked; whoChanged(); }));
+  $('pgWhoList').addEventListener('change', whoChanged);
+  $('pgFind').addEventListener('input', drawFilePick);
+  $('pgFind').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });   // looking for a file never saves the page
   $('pageForm').querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => startAdd(b.getAttribute('data-add'))));
   $('pgAddOk').addEventListener('click', finishAdd);
   $('pgAddNo').addEventListener('click', () => { $('pgAdd').hidden = true; });
@@ -3059,12 +3073,14 @@ function openPageEditor(id) {
   $('pageForm').querySelectorAll('input, textarea, [data-add]').forEach((el) => { el.disabled = locked; });
   $('pgSave').hidden = locked;
   $('pgSee').textContent = locked ? 'See it as a client' : 'Save and see it as a client';   // builder 708: it saves first, so it says so; a role that can't change pages only looks
+  PG_FILES = null;
+  if (!locked && PG_EDIT.items.some((i) => i.kind === 'file')) nameItems();
   openDlg($('pageDlg'));
   $('pgTitle').focus();
 }
 function paintPgItems() {
   const mark = { link: '↗', video: '▶', file: '⬇' }, locked = pagesLocked();
-  $('pgItems').innerHTML = PG_EDIT.items.map((i, k) => `<li><span aria-hidden="true">${mark[i.kind] || '•'}</span><span class="pgl">${esc(i.label)}</span>${locked ? '' : `<button type="button" class="btn sm" data-rm="${k}" aria-label="Remove ${esc(i.label)}">Remove</button>`}</li>`).join('');
+  $('pgItems').innerHTML = PG_EDIT.items.map((i, k) => `<li><span aria-hidden="true">${mark[i.kind] || '•'}</span><span class="pgl">${esc(i.label)}${i.kind === 'file' ? `<span class="pgwhose" data-whose="${esc(i.media_id)}">${esc(PG_WHOSE.get(i.media_id) || '')}</span>` : ''}</span>${locked ? '' : `<button type="button" class="btn sm" data-rm="${k}" aria-label="Remove ${esc(i.label)}">Remove</button>`}</li>`).join('');
   $('pgItems').querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { PG_EDIT.items.splice(+b.getAttribute('data-rm'), 1); paintPgItems(); }));
 }
 async function startAdd(kind) {
@@ -3077,22 +3093,76 @@ async function startAdd(kind) {
     $('pgAddLabel').focus();
     return;
   }
-  $('pgAdd').hidden = true; $('pgFiles').hidden = false;
-  const list = $('pgFileList');
-  if (!PG_FILES) {
-    list.innerHTML = '<p class="how">Loading your Files…</p>';
-    const r = await api('/assets?limit=60', 'GET');
-    const all = (r.ok && r.body && r.body.data && r.body.data.assets) || null;
-    if (!all) { list.innerHTML = '<p class="how">Your Files couldn’t load just now.</p>'; return; }
-    PG_FILES = all.filter((a) => a && a.id && a.client_private !== true);   // a file private to one client never goes on a page
-    PG_FILES_FULL = all.length >= 60;   // builder item 745: the newest 60 only, and the list says so
-  }
-  list.innerHTML = PG_FILES.length ? PG_FILES.map((a) => `<button type="button" class="btn sm" data-file="${esc(a.id)}">${esc(a.name || 'A file')}</button>`).join('') + (PG_FILES_FULL ? '<p class="how">These are your newest 60 files. Older ones aren’t shown here.</p>' : '') : '<p class="how">No files yet. Upload them in Files first.</p>';
+  $('pgAdd').hidden = true; $('pgFiles').hidden = false; $('pgFind').value = ''; PG_OTHERS = false;
+  paintFilePick();
+}
+// ── Sales item 448: whose each file is, to the people who see this page. The list of names put every client's files
+//    beside the studio's own, one press away from a page the others open. The server says whose each one is, by the
+//    Email box's rule: the studio's own first (after a chosen client's, on a page only they see), the others' behind a
+//    press, each naming its client; and the save asks before a client's file goes where somebody else sees it. ──
+const pageWho = () => document.querySelector('input[name="pgWho"][value="some"]').checked ? [...$('pgWhoList').querySelectorAll('input:checked')].map((c) => c.value) : 'all';
+const lostFile = (f) => f.unknown || f.whose === 'unknown';   // sales item 518: a copy whose original is gone
+const theirFileWords = (f) => lostFile(f) ? 'We can’t tell whose this is' : f.customer + '’s' + (f.others ? ' and ' + f.others + ' other ' + (f.others === 1 ? 'client’s' : 'clients’') : '') + ' file';
+const filesFor = () => { const ids = pageWho(); return ids === 'all' || !ids.length || ids.length > 60 ? 'all' : ids.join(','); };
+async function readPageFiles() {
+  const ed = PG_EDIT, who = filesFor();
+  if (PG_FILES && PG_FILES_FOR === who) return PG_FILES;
+  const r = await api('/agency/portal/pages?files=1&who=' + who, 'GET');
+  const got = r.ok && r.body && r.body.data;
+  if (ed !== PG_EDIT || !got || !Array.isArray(got.files)) return null;
+  for (const f of got.files) PG_WHOSE.set(f.id, f.customer || lostFile(f) ? theirFileWords(f) : '');
+  if (who === filesFor()) { PG_FILES = got; PG_FILES_FOR = who; }   // an answer for people who no longer see the page isn't kept
+  return got;
+}
+// the files already on the page say whose they are too, once the answer is in
+async function nameItems() {
+  const ed = PG_EDIT, got = await readPageFiles();
+  if (ed !== PG_EDIT) return;
+  if (!got) { $('pgErr').textContent = 'We couldn’t check whose files these are just now. Saving checks again.'; return; }
+  $('pgItems').querySelectorAll('[data-whose]').forEach((el) => { el.textContent = PG_WHOSE.get(el.getAttribute('data-whose')) || ''; });
+}
+let PG_PICKS = 0;
+async function paintFilePick() {
+  const n = ++PG_PICKS, list = $('pgFileList');
+  if (!PG_FILES) { $('pgFind').hidden = true; list.innerHTML = '<p class="how" role="status">Loading your Files…</p>'; }
+  const got = await readPageFiles();
+  if (n !== PG_PICKS || $('pgFiles').hidden) return;
+  $('pgFind').hidden = !got || !got.files.length;
+  if (!got) { list.innerHTML = '<p class="how">Your Files couldn’t load just now. Press Add a file to try again.</p>'; return; }
+  drawFilePick();
+}
+function drawFilePick() {
+  const list = $('pgFileList'), MOST = 40, t = $('pgFind').value.trim().toLowerCase(), who = pageWho();
+  if (!PG_FILES) return;
+  if (!PG_FILES.files.length) { list.innerHTML = '<p class="how">No files yet. Upload them in Files first.</p>'; return; }
+  const hit = PG_FILES.files.filter((a) => !t || String(a.name || '').toLowerCase().includes(t)), of = (w) => hit.filter((a) => a.whose === w);
+  const part = (title, rows, say) => rows.length ? `<p class="pgph">${esc(title)}</p>` + rows.slice(0, MOST).map((a) => `<button type="button" data-file="${esc(a.id)}">${esc(a.name || 'A file')}${say(a) ? `<span class="pgwhose">${esc(theirFileWords(a))}</span>` : ''}</button>`).join('')
+    + (rows.length > MOST ? `<p class="how">${MOST} of ${rows.length} shown. Type part of a name to find the rest.</p>` : '') : '';
+  const theirs = of('theirs'), own = of('studio'), others = hit.filter((a) => a.whose !== 'theirs' && a.whose !== 'studio'), chosen = who !== 'all' && who.length > 0, lost = others.filter(lostFile);
+  const one = chosen && who.length === 1 ? ((PAGESET.clients || []).find((c) => c.site_id === who[0]) || {}).name : '', title = (chosen ? 'Other' : 'Your') + ' clients’ files';
+  list.innerHTML = (part(one ? one + '’s files' : 'Files all of them have', theirs, (a) => a.others) + part('Your own files', own, () => false) || `<p class="how">${t ? 'None of your own files has that name.' : 'No files of your own yet.'}</p>`)
+    + (others.length ? `<button type="button" class="btn sm" id="pgOthers" aria-expanded="${PG_OTHERS}">${(PG_OTHERS ? 'Hide ' : 'Show ') + (lost.length ? 'files that may be ' : '') + (chosen ? 'other' : 'your')} clients’${lost.length ? '' : ' files'} (${others.length})</button>` + (PG_OTHERS ? part(title, others.filter((a) => !lostFile(a)), () => true) + part('We can’t tell whose these are', lost, () => false) : '') : '')
+    + (PG_FILES.more ? '<p class="how">These are your newest files. Older ones aren’t shown here.</p>' : '');   // builder item 745
+  const press = $('pgOthers');
+  if (press) press.addEventListener('click', () => {
+    PG_OTHERS = !PG_OTHERS; drawFilePick();
+    const now = $('pgOthers'); now.focus({ preventScroll: true });
+    if (PG_OTHERS) list.scrollTop += now.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;   // the files just shown, in view
+  });
   list.querySelectorAll('[data-file]').forEach((b) => b.addEventListener('click', () => {
-    const a = PG_FILES.find((x) => x.id === b.getAttribute('data-file')); if (!a) return;
+    const a = PG_FILES.files.find((x) => x.id === b.getAttribute('data-file')); if (!a) return;
     PG_EDIT.items.push({ kind: 'file', label: String(a.name || 'A file').slice(0, 80), media_id: a.id });
     $('pgFiles').hidden = true; paintPgItems();
+    $('pageForm').querySelector('[data-add="file"]').focus();
   }));
+}
+// the server names the files that are some client's and not everyone's who sees the page: only a yes to them saves it
+function askTheirFiles(list, who) {
+  const one = list.length === 1, n = (f) => '“' + (f.name || 'A file') + '”', lost = list.some(lostFile);
+  return ddsConfirm({ title: !one ? 'These ' + (lost ? 'may be' : 'are') + ' your clients’ files' : lost ? 'We can’t tell whose file this is' : 'This is ' + theirFileWords(list[0]),
+    text: (!one ? list.map((f) => lostFile(f) ? 'We can’t tell whose ' + n(f) + ' is.' : n(f) + ' is ' + theirFileWords(f) + '.').join(' ') + ' ' : lost ? 'It may be a client’s. ' : '')
+      + (who === 'all' ? 'All your clients see' : whoWords({ who }) + (who.length === 1 ? ' sees' : ' see')) + ' this page and could open ' + (one ? n(list[0]) : 'them') + '. Save it anyway?',
+    yes: 'Save it anyway', no: 'Don’t save' });
 }
 function finishAdd() {
   const url = $('pgAddUrl').value.trim(), label = $('pgAddLabel').value.trim();
@@ -3100,16 +3170,22 @@ function finishAdd() {
   PG_EDIT.items.push({ kind: PG_ADD_KIND === 'video' ? 'video' : 'link', label: label || (PG_ADD_KIND === 'video' ? 'Watch the video' : url.replace(/^https:\/\//, '').replace(/\/$/, '')), url });
   $('pgAdd').hidden = true; $('pgErr').textContent = ''; paintPgItems();
 }
-async function savePage() {
+async function savePage(okFiles) {
   if (pagesLocked() || !PG_EDIT) return false;
   const title = $('pgTitle').value.trim();
   if (!title) { $('pgErr').textContent = 'Give the page a title.'; $('pgTitle').focus(); return false; }
   const some = document.querySelector('input[name="pgWho"][value="some"]').checked;
-  const who = some ? [...$('pgWhoList').querySelectorAll('input:checked')].map((c) => c.value) : 'all';
+  const who = pageWho();
   if (some && !who.length) { $('pgErr').textContent = 'Choose at least one client, or show it to all clients.'; return false; }
   const btn = $('pgSave'); btn.disabled = true;
-  const r = await api('/agency/portal/pages/' + encodeURIComponent(PG_EDIT.id), 'PUT', { title, words: $('pgWords').value, items: PG_EDIT.items, who, home: $('pgHome').checked });   // item 280
+  const r = await api('/agency/portal/pages/' + encodeURIComponent(PG_EDIT.id), 'PUT', { title, words: $('pgWords').value, items: PG_EDIT.items, who, home: $('pgHome').checked, ...(okFiles ? { other_files_ok: okFiles } : {}) });   // home: item 280; other_files_ok: sales item 448, the files just said yes to
   btn.disabled = false;
+  const ask = r.status === 409 && r.body && r.body.error === 'other_customer_file' && Array.isArray(r.body.files) && r.body.files.length ? r.body.files : null;
+  if (ask) {
+    if (await askTheirFiles(ask, who)) return savePage([...(okFiles || []), ...ask.map((f) => f.id)]);
+    $('pgErr').textContent = `Not saved. Take ${ask.length === 1 ? 'that file' : 'those files'} off the page, or change who sees it.`; btn.focus();
+    return false;
+  }
   if (!r.ok || !r.body || !r.body.data) { $('pgErr').textContent = nice(r.body, 'That didn’t save. Try again in a moment.'); return false; }
   PAGESET.pages = r.body.data.pages; PAGESET.links = r.body.data.links; PG_EDIT.saved = true;
   paintPortalPages(); closeDlg($('pageDlg')); toast('Saved. It’s at the top of their Ask page.');
@@ -3382,7 +3458,7 @@ function paintInvoiceCard() {
   set('f-latedays', String(Number(st.late_fee_days) >= 1 ? Math.trunc(Number(st.late_fee_days)) : 7), 'late_fee_days');
   $('f-latevalue').placeholder = mode === 'percent' ? '5' : '25.00';
   $('f-latevalue').disabled = mode === 'off'; $('f-latedays').disabled = mode === 'off';
-  $('lateHow').textContent = LATE_WORDS[mode] + (mode === 'off' ? '' : ' Only fair if your agreement says so.');
+  $('lateHow').textContent = LATE_WORDS[mode] + (mode === 'off' ? '' : ' If an invoice goes out after its due date, the days count from the day it went. Only fair if your agreement says so.');
   $('invoiceCard').hidden = false;
 }
 function wireInvoiceCard() {

@@ -175,11 +175,7 @@ export function accessibilityBody(c: SnapshotContent): string {
  *  It points the visitor at the browser's Back button, which returns to the form with
  *  what they typed still in it; a link to a fresh contact page would lose it. No click
  *  handler either: published pages carry none (render_test's hostile check). */
-export const NOT_SENT_REASONS = ['need_contact', 'empty', 'bad_email', 'try_again'] as const;
-/** The page's line for a failed submission's error code; anything else gets the general line. */
-export function notSentReason(error: string): string {
-  return (NOT_SENT_REASONS as readonly string[]).includes(error) ? error : 'check';
-}
+export { NOT_SENT_REASONS, notSentReason } from './not_sent.ts';
 export function notSentInner(): string {
   return `<h1>Your message didn’t send.</h1>
 <style>.ns-why{display:none}.ns-why:target{display:block}.ns-lines:has(.ns-why:target) .ns-general{display:none}</style>

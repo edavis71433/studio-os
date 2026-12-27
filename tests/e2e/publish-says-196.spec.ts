@@ -28,12 +28,14 @@ const ctx = (studio: boolean) => ({ data: {
 } });
 const COPIED = 'Still exactly as copied from another site: 1 section (Home: Our story). Change them for this business before publishing.';
 const changes = (over: Record<string, unknown> = {}) => ({ data: { count: 1, first_publish: false, changes: [{ section: 'site', sentence: 'Your opening hours changed.' }], blockers: 0, warnings: 0, draft_hash: 'h', ...over } });
-type Opts = { studio?: boolean; changesData?: unknown; locks?: string[]; publish?: { status: number; body: unknown } };
+// a copied service: item 1205 names it, and its phone number first
+const OFFERING = { id: '0ff00000-0000-4000-8000-000000001205', name: 'Oil change', description: 'Call (555) 201-0142 to book.', price_text: '$60', category: 'Care', sort_order: 0, is_visible: true };
+type Opts = { studio?: boolean; offerings?: unknown[]; changesData?: unknown; locks?: string[]; publish?: { status: number; body: unknown } };
 async function mount(page: Page, hash: string, o: Opts = {}) {
   const settings = { blocks: BLOCKS, pages: PAGES, section_meta: META };
   await installApp(page, { api: {
     '/site': { data: { site: SITE, identity: { business_name: 'Marlow’s Kitchen' }, location: {} } },
-    '/offerings': { data: [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/notes': { data: [] }, '/moments': { data: [] },
+    '/offerings': { data: o.offerings || [] }, '/faqs': { data: [] }, '/testimonials': { data: [] }, '/posts': { data: [] }, '/media': { data: [] }, '/notes': { data: [] }, '/moments': { data: [] },
     '/health': LIVE_HEALTH, '/changes': o.changesData || changes(), '/settings': { data: settings },
     '/dev/customization': { data: { theme_tokens: {}, custom_css: '', custom_html: '', allowed_tokens: [], can_edit_css: false } },
     '/schedule': { data: { scheduled: [] } }, '/content-library': { data: [] }, '/redirects': { data: [] }, '/publishes': { data: [] },
@@ -58,6 +60,11 @@ async function mount(page: Page, hash: string, o: Opts = {}) {
   return { posts };
 }
 const ritualRow = (page: Page) => page.locator('#ritBlockers .blocklist li');
+/** The two answers of a copied-words row stand under its words, inside the row (builder item 1205). */
+async function answersUnder(page: Page) {
+  const at = ritualRow(page), [row, words, ...answers] = (await Promise.all([at, at.locator('.rit-msg'), at.getByRole('button', { name: /^Change them/ }), at.getByRole('button', { name: 'Keep them as they are' })].map((l) => l.boundingBox()))).map((b) => b!);
+  for (const b of answers) expect(b.y >= words.y + words.height - 1 && b.x >= row.x - 1 && b.x + b.width <= row.x + row.width + 1, 'the answers are under the words and inside the row').toBe(true);
+}
 
 test.describe('the copied-words item (finding 32)', () => {
   test('Fix opens the first copied section, not Business details; a client is told who can keep them', async ({ page }) => {
@@ -80,6 +87,41 @@ test.describe('the copied-words item (finding 32)', () => {
     await page.getByRole('button', { name: 'Keep them', exact: true }).click();   // it asks first (item 216)
     await expect.poll(() => posts.find((p) => p.path === '/agency/sites/s1/copied')?.body).toEqual({ keep: true });
     await expect(page.getByText('Kept as they are. They can publish now.')).toBeVisible();
+  });
+
+  // builder item 1205: services, questions and set-up words are on the list too, first the ones that hold a way to reach the other business
+  test('a copied service is opened by its name, with its words ready to change', async ({ page }) => {
+    const message = 'Still exactly as copied from another site: a phone number, an email or an address in 1 place (the service “Oil change”) and 1 service (Oil change). Change them for this business before publishing.';
+    await mount(page, '#publish', { studio: true, offerings: [OFFERING], changesData: changes({ blockers: 1, blocker_list: [{ field: 'copied', message, go: `offerings.${OFFERING.id}` }] }) });
+    await expect(ritualRow(page).locator('.rit-msg')).toHaveText(message);
+    const [row, words] = await Promise.all([ritualRow(page), ritualRow(page).locator('.rit-msg')].map((l) => l.boundingBox()));
+    expect(words!.width / row!.width, 'the words have the row’s width, not a strip beside the two buttons').toBeGreaterThan(0.85);
+    await answersUnder(page);
+    await ritualRow(page).getByRole('button', { name: /^Change them/ }).click();
+    await expect(page.locator('#ritualWrap')).not.toHaveClass(/\bon\b/);
+    const open = page.locator(`[data-offering="${OFFERING.id}"] .editor`);
+    await expect(open).toBeInViewport();
+    await expect(open.locator('textarea, input').first()).toBeFocused();
+    await expect(open.locator('textarea').first()).toHaveValue(OFFERING.description);
+  });
+
+  test('in the card beside the page, the row’s mark stands beside its words and the two answers under them', async ({ page }) => {
+    const message = 'Still exactly as copied from another site: a phone number, an email or an address in 1 place (the service “Oil change”) and 1 service (Oil change). Change them for this business before publishing.';
+    await mount(page, '#design', { studio: true, offerings: [OFFERING], changesData: changes({ blockers: 1, blocker_list: [{ field: 'copied', message, go: `offerings.${OFFERING.id}` }] }) });
+    await page.locator('#dcBtnPublish').click();
+    await expect(page.locator('#ritualWrap.as-card')).toBeVisible();
+    await expect(ritualRow(page).locator('.rit-msg')).toHaveText(message);
+    const [mark, words] = await Promise.all([ritualRow(page).locator('.rit-ck'), ritualRow(page).locator('.rit-msg')].map((l) => l.boundingBox()));
+    expect(words!.x >= mark!.x + mark!.width && mark!.y < words!.y + words!.height, 'the mark is beside the words, not on a line of its own').toBe(true);
+    await answersUnder(page);
+  });
+
+  test('copied set-up words open the page they are on, still inside the client', async ({ page }) => {
+    const message = 'Still exactly as copied from another site: set-up words (the reply to a new enquiry, the “New customer” to-do list). Change them for this business before publishing.';
+    await mount(page, '#publish', { studio: true, changesData: changes({ blockers: 1, blocker_list: [{ field: 'copied', message, go: '/settings.html#automations' }] }) });
+    await expect(ritualRow(page).getByRole('button', { name: 'Keep them as they are' })).toBeVisible();
+    await ritualRow(page).getByRole('button', { name: /^Change them/ }).click();
+    await expect(page).toHaveURL(/\/settings\.html\?client=s1#automations$/);
   });
 });
 

@@ -24,7 +24,7 @@
 //     with them (90 days there) or stays on Sites, the studio's choice. Restore
 //     (POST /sales/customers/:id/restore, also from Recently deleted) puts back exactly
 //     that for 30 days; then ops/customer_trash.ts lets the row go.
-import { dealsOfCustomer } from '../lib/customer_invoices.ts';
+import { dealsOfCustomerForStudio } from '../lib/customer_invoices.ts';
 import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every link starts at the app's address
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
@@ -45,6 +45,8 @@ import { siteOrigin } from '../lib/site.ts';
 import { OLD_ADDRESS_FACTS, elsewhereHost, readRecordedAddress } from '../lib/portal_address.ts';   // builder item 887
 import type { RecordedAddress } from '../lib/portal_address.ts';
 import { emailMatch, normEmail, isUniqueViolation } from '../lib/contact_email.ts';
+import { ownPeople, ownPersonOf, whoseAddress, noteIsMain, noteBeside } from '../lib/own_person.ts';
+import { readLeadProject } from '../lib/lead_project.ts';   // sales items 375, 452
 import { UUID_RE } from '../lib/uuid.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -192,9 +194,10 @@ export function websiteState(site: { edition: string } | null, elsewhere: string
  *  website and no address counts); Move this website here for one whose website lives on its
  *  own host (builder item 522: it was refused, so a Hosted elsewhere client with an address on
  *  file could never get a site here); Invite for a customer never invited; the sign-in link
- *  again for one waiting or whose invite ran out. */
-export function customerOffers(w: WebsiteState, portal: string): { create_website: boolean; move_here: boolean; invite: boolean; invite_again: boolean } {
-  return { create_website: w === 'none' || w === 'workspace', move_here: w === 'elsewhere', invite: portal === 'none', invite_again: portal === 'waiting' || portal === 'expired' };
+ *  again for one waiting or whose invite ran out. Sales item 465: once their last day is set, nothing new is asked for;
+ *  someone already invited can still be sent their link, for their files and last invoice, until their portal closes. */
+export function customerOffers(w: WebsiteState, portal: string, leaving: '' | 'leaving' | 'closed' = ''): { create_website: boolean; move_here: boolean; invite: boolean; invite_again: boolean } {
+  return { create_website: !leaving && (w === 'none' || w === 'workspace'), move_here: !leaving && w === 'elsewhere', invite: !leaving && portal === 'none', invite_again: leaving !== 'closed' && (portal === 'waiting' || portal === 'expired') };
 }
 
 /** Round ten (builder item 807): a customer's website as lib/next_step.ts reads it: what it is,
@@ -211,14 +214,26 @@ export async function websiteFactsFor(clientId: string, principal: Principal): P
   return { state: websiteState(ws, elsewhere), live: publishedOnce(ws), site_id: ws?.id || null, in_trash: pf?.status === 'trashed' };
 }
 
+/** Sales item 465: is their last day set, and has their portal closed? A list that can't be read says nothing about it. */
+async function leavingState(siteId: string, clientId: string): Promise<'' | 'leaving' | 'closed'> {
+  try {
+    const { row } = await (await import('./customer_ending.ts')).openEnding(siteId, clientId);
+    if (!row) return '';
+    const { portalPhase } = await import('../lib/portal_closing.ts'), { studioDay } = await import('../lib/studio_clock.ts');
+    return portalPhase({ ending: row, deleted: false, today: await studioDay(siteId) }).state === 'closed' ? 'closed' : 'leaving';
+  } catch { return ''; }
+}
+
 /** GET /sales/customers/:id: what the profile's two steps show. */
 export async function handleCustomerRead(site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId)) return notYours(cors);
   const links = await studioLinks(site.id, clientId);
   if (!links.length) return notYours(cors);
-  const [client, ws, people] = await Promise.all([
+  const [client, ws, leaving, own, people] = await Promise.all([
     svc(`clients?id=eq.${clientId}&select=id,name,email,contact_email,contact_id&limit=1`).then(one),
     siteOfClient(clientId),
+    leavingState(site.id, clientId),
+    ownPersonOf(site.id, clientId).catch(() => undefined),   // sales item 453: their main contact; undefined when that couldn't be read
     // sales item 377: everyone there, oldest first, each with their Good to know (0287): a draft reads them all
     (async () => {
       const read = (cols: string) => svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=${cols}&order=created_at.asc&limit=25`);
@@ -236,7 +251,7 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
   const website = websiteState(ws, ws && ws.edition === 'monitor' ? elsewhere : '');
   const pp = ws ? (await portalPeople([{ site_id: ws.id, name: String(client.name || '') }]).catch(() => []))[0] : null;
   const portalState = pp ? pp.state : 'none';
-  const person = people[0] || null;
+  const person = own || null;   // never a helper's name or address: nobody when they have no main contact, or it couldn't be read
   // the Trash: a website that went there (Delete customer, or Sites) says so on the profile
   const am = await studioMember(principal).catch(() => null);
   const pf = ws && am ? one(await svc(`presence_agency_clients?site_id=eq.${ws.id}&agency_id=eq.${am.agency_id}&select=status&limit=1`).catch(() => null)) : null;
@@ -250,24 +265,22 @@ export async function handleCustomerRead(site: SiteRow, principal: Principal, cl
     ...(new_owner ? { new_owner } : {}),
     business_name: String(client.name || ''),
     person: person ? { name: String(person.name || ''), email: String(person.email || ''), company: String(person.company || '') } : null,
+    ...(own === undefined ? {} : { main_contact: own && { id: String(own.id), name: String(own.name || own.email || '') } }),
     people: (people as any[]).map((p) => ({ id: String(p.id), name: String(p.name || ''), email: String(p.email || ''), ...(p.good_to_know === undefined ? {} : { good_to_know: String(p.good_to_know ?? '') }) })),
     open_deals: openDeals,
     // item 458: state_words is the one live rule's (Live, Offline, Not answering, Not live yet), as on Sites and Home
     website: { state: website, site_id: ws?.id || null, address: website === 'ours' ? siteOrigin(ws) || null : (elsewhere || null), live: publishedOnce(ws), state_words: ws ? siteState(ws, ws).words : null, last_published_at: ws?.last_published_at || null, in_trash: pf?.status === 'trashed',
       moving_from: website === 'ours' && elsewhere && !sameSiteName(ws?.custom_domain, elsewhere) ? elsewhere : null },
-    portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null },
-    offers: { ...customerOffers(website, portalState), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
+    portal: { state: portalState, email: pp?.email || String(client.email || client.contact_email || '') || (person ? String(person.email || '') : ''), invited_at: pp?.invited_at || null, seen_at: pp?.seen_at || null,
+      gets_email: !!String(client.email || '').trim() },   // sales item 466: what a project sends goes to this address alone (lib/service_bridge.ts), never to a contact's
+    offers: { ...customerOffers(website, portalState, leaving), delete: true, can_manage_sites: !!(am && can(am.role, 'manage_clients')) },
   } }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
-/** Sales item 375: the project a customer's path goes by: one still going before a finished one, and one put away
- *  (archived) last. It was the newest link's, so archiving that one said Build and Go live were done. */
+/** Sales item 375: the project a customer's path goes by, the one that stands for them (lib/lead_project.ts). It was the
+ *  newest link's, so archiving that one said Build and Go live were done. A read that fails throws. */
 export async function customerProject(siteId: string, clientId: string, known?: Link[]): Promise<{ id: string; status: string } | null> {
-  const pids = [...new Set((known || await studioLinks(siteId, clientId)).map((l) => String(l.project_id || '')).filter((x) => UUID_RE.test(x)))];
-  if (!pids.length) return null;
-  const list = rows(await svc(`presence_projects?id=in.(${pids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,status&limit=50`)) as Array<{ id: string; status: string }>;
-  const rank = (p: { status: string }) => (p.status === 'archived' ? 2 : p.status === 'complete' ? 1 : 0);
-  return list.sort((a, b) => rank(a) - rank(b) || pids.indexOf(String(a.id)) - pids.indexOf(String(b.id)))[0] || null;
+  return await readLeadProject(siteId, known || await studioLinks(siteId, clientId));
 }
 
 /** Round ten: a customer's next job from lib/next_step.ts, with their project and any monthly
@@ -279,7 +292,7 @@ async function customerNextJob(site: SiteRow, principal: Principal, clientId: st
   const [project, deals, tz] = await Promise.all([
     customerProject(site.id, clientId, links).catch(() => null),
     // review M4: a deals read that fails is not "no monthly care": null, and the rule says nothing about care
-    dealsOfCustomer(clientId, { siteId: site.id, select: 'retainer' }),
+    dealsOfCustomerForStudio(site.id, clientId, { select: 'retainer' }),
     studioZone(site.id).catch(() => ''),
   ]);
   const care = deals === null ? null : deals.some((d: any) => ['active', 'past_due', 'trialing'].includes(String(d?.retainer?.status || '')));
@@ -433,9 +446,11 @@ export async function handleCustomerInvite(req: Request, site: SiteRow, principa
     const again = await sendCustomerInvite(site.id, ownerEmail, false, { firstName: String(client.name || '') }).catch(() => false);
     return json({ data: { invited: again, again: true, email: ownerEmail, portal_url: portalUrlFor(site.id) } }, 200, cors);
   }
-  const person = one(await svc(`presence_contacts?site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name,email&order=created_at.asc&limit=1`).catch(() => null));
-  const email = normEmail(clean(b.email, 160) || person?.email || '');
+  // sales item 453: the address typed, else their main contact's; the sign-in is named after whose address it is, else the main contact
+  const theirs = (await ownPeople(site.id, [clientId]).catch(() => null))?.of.get(clientId);
+  const email = normEmail(clean(b.email, 160) || theirs?.own?.email || '');
   if (!validEmail(email)) return json({ error: 'validation', message: 'Enter their email — that’s where the sign-in link goes.' }, 422, cors);
+  const person = theirs ? (await whoseAddress(site.id, theirs.people, email).catch(() => null)) || theirs.own : null;
   // the portal needs their workspace: a customer with no website gets one without a website.
   // Builder item 615's follow-up: it is no website, so it is marked portal-only (0394): Sites leaves it
   // out, and it doesn't count against the plan's sites, so a full plan doesn't stop an invite.
@@ -604,36 +619,68 @@ export async function inRecentlyDeleted(studioSiteId: string, o: { email: string
 
 /** The /sales/customers/:id routes. */
 /** Sales item 375: POST /sales/customers/:id/people adds someone to a customer: a new contact tied to them, or
- *  someone already in the contacts who is no other customer's. Nobody is emailed, and it opens no portal. */
-export async function handleCustomerPerson(req: Request, site: SiteRow, clientId: string, cors: Record<string, string>): Promise<Response> {
+ *  someone already in the contacts who is no other customer's. Nobody is emailed, and it opens no portal.
+ *  Sales item 453: `main` says whether they are the customer's main contact, whose name and phone stand on the record and
+ *  who "Hi …," means (lib/own_person.ts); { contact_id, main: true } makes it somebody who is on them already. A page that
+ *  doesn't ask yet gets the form's own answer: yes while they have nobody. */
+export async function handleCustomerPerson(req: Request, site: SiteRow, principal: Principal, clientId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(clientId) || !(await studioLinks(site.id, clientId)).length) return notYours(cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
-  const p = await addCustomerPerson(site.id, clientId, b);
+  const by = principal.email || 'studio', unsaved = () => json({ error: 'write_failed', message: 'That didn’t save just now. Please try again.' }, 502, cors);
+  if (b?.contact_id !== undefined) {
+    const c = UUID_RE.test(String(b.contact_id)) && b.main === true
+      ? mustRows<any>(await svc(`presence_contacts?id=eq.${b.contact_id}&site_id=eq.${site.id}&client_id=eq.${clientId}&deleted_at=is.null&select=id,name&limit=1`), 'their person')[0] : null;
+    if (!c) return json({ error: 'not_found', message: 'That person isn’t with this customer any more. Reload the page to see who is.' }, 404, cors);
+    if (!(await noteIsMain(site.id, clientId, String(c.id), true, by))) return unsaved();
+    return json({ data: { id: String(c.id), name: String(c.name || ''), added: false, main: true } }, 200, cors);
+  }
+  const asked = typeof b?.main === 'boolean', now = b?.main === true ? undefined : await ownPersonOf(site.id, clientId).catch(() => undefined);
+  const main = asked ? b.main : now === null;
+  if (!main && now === undefined) return unsaved();
+  const found = await whoToAdd(site.id, clientId, b);   // refused here, nothing is kept
+  if ('error' in found) return json({ error: found.error, message: found.message }, found.status, cors);
+  // not their main contact: who it is now, and that this one isn't, is kept before they are added, so they never become it
+  const beside = (id: string) => noteBeside(site.id, clientId, now?.id || '', id, by);
+  if (!main && !(await beside(found.id))) return unsaved();
+  const p = await putOnCustomer(site.id, clientId, found);
   if ('error' in p) return json({ error: p.error, message: p.message }, p.status, cors);
+  if (!main && p.id !== found.id) await beside(p.id);   // somebody else saved the same address a moment before
   const { created, ...data } = p;
-  return json({ data }, created ? 201 : 200, cors);
+  const make = main && (asked || !p.already), kept = make && await noteIsMain(site.id, clientId, p.id, asked, by);
+  return json({ data: { ...data, main: kept, ...(asked && make && !kept ? { message: `${p.name} is ${p.already ? 'one of their people' : 'added'}, but we couldn’t make them the main contact just now. Try again under More.` } : {}) } }, created ? 201 : 200, cors);
 }
 type AddedPerson = { id: string; name: string; added: boolean; already?: true; known?: true; created?: true };
-/** Finds or makes this person and puts them on the customer. Never one who is with another of the studio's customers. */
-async function addCustomerPerson(siteId: string, clientId: string, b: { name?: unknown; email?: unknown; phone?: unknown }): Promise<AddedPerson | { status: number; error: string; message: string }> {
-  const no = (status: number, error: string, message: string) => ({ status, error, message });
+type Refused = { status: number; error: string; message: string };
+const no = (status: number, error: string, message: string): Refused => ({ status, error, message });
+/** Who the form means: somebody in the contacts by that address, else a new person, with the id they will have. */
+type ToAdd = { id: string; person: any; name: string; email: string; phone: string; find: () => Promise<any> };
+/** Finds the person to put on the customer, and saves nothing. Never one who is with another of the studio's customers. */
+async function whoToAdd(siteId: string, clientId: string, b: { name?: unknown; email?: unknown; phone?: unknown }): Promise<ToAdd | Refused> {
   const text = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
   const name = text(b.name, 120), email = normEmail(text(b.email, 160)), phone = text(b.phone, 40);
   if (!name) return no(422, 'validation', 'Type their name.');
   if (email && !validEmail(email)) return no(422, 'validation', 'That email doesn’t look right.');
   const find = async () => (email ? mustRows<any>(await svc(`presence_contacts?site_id=eq.${siteId}&${emailMatch(email)}&deleted_at=is.null&select=id,name,client_id,phone&limit=1`), 'their contact')[0] || null : null);
-  const failed = no(502, 'write_failed', 'That didn’t save just now. Please try again.');
-  let person = await find();
+  const person = await find();
+  return person && await withAnother(siteId, clientId, person) || { id: person ? String(person.id) : crypto.randomUUID(), person, name, email, phone, find };
+}
+const withAnother = async (siteId: string, clientId: string, person: any): Promise<Refused | null> => (String(person.client_id || '') !== clientId && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(siteId, String(person.client_id))).length
+  ? no(409, 'other_customer', `That email belongs to ${String(person.name || 'somebody')}, who is with another of your customers.`) : null);
+/** Puts the person found on the customer, made first when they are new. */
+async function putOnCustomer(siteId: string, clientId: string, found: ToAdd): Promise<AddedPerson | Refused> {
+  const { name, email, phone } = found, failed = no(502, 'write_failed', 'That didn’t save just now. Please try again.');
+  let person = found.person;
   if (!person) {
     const company = String(one(await svc(`clients?id=eq.${clientId}&select=name&limit=1`).catch(() => null))?.name || '').slice(0, 160);
-    const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: siteId, name, email, phone, company, notes: '', client_id: clientId }) });
+    const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ id: found.id, site_id: siteId, name, email, phone, company, notes: '', client_id: clientId }) });
     if (ins.ok && one(ins)) return { id: String(one(ins).id), name, added: true, created: true };
-    person = isUniqueViolation(ins) ? await find() : null;   // saved by someone else a moment ago
+    person = isUniqueViolation(ins) ? await found.find() : null;   // saved by someone else a moment ago
     if (!person) return failed;
+    const refused = await withAnother(siteId, clientId, person);
+    if (refused) return refused;
   }
   const who = String(person.name || name);
   if (String(person.client_id || '') === clientId) return { id: String(person.id), name: who, added: false, already: true };
-  if (UUID_RE.test(String(person.client_id || '')) && (await studioLinks(siteId, String(person.client_id))).length) return no(409, 'other_customer', `That email belongs to ${who}, who is with another of your customers.`);
   const patch: Record<string, unknown> = { client_id: clientId };
   if (!String(person.name || '').trim()) patch.name = name;
   if (phone && !String(person.phone || '').trim()) patch.phone = phone;
@@ -641,6 +688,11 @@ async function addCustomerPerson(siteId: string, clientId: string, b: { name?: u
   if (!up.ok || !one(up)) return failed;
   return { id: String(person.id), name: who, added: true, known: true };
 }
+/** Both at once: finds or makes this person and puts them on the customer. */
+const addCustomerPerson = async (siteId: string, clientId: string, b: { name?: unknown; email?: unknown; phone?: unknown }): Promise<AddedPerson | Refused> => {
+  const found = await whoToAdd(siteId, clientId, b);
+  return 'error' in found ? found : putOnCustomer(siteId, clientId, found);
+};
 
 /** Sales item 421: the studio says who gets the invoices after a site changed hands ({ payer, bills: 'new' | 'keep' }), or
  *  who left with the old owner ({ left: [person ids] }). lib/new_owner.ts has the questions and the rules. */
@@ -667,7 +719,7 @@ export async function handleCustomerRoute(req: Request, route: string, method: s
   if (what === 'invite' && method === 'POST') return handleCustomerInvite(req, site, principal, id, cors);
   if (what === 'delete' && method === 'POST') return handleCustomerDelete(req, site, principal, id, cors);
   if (what === 'restore' && method === 'POST') return handleCustomerRestore(site, principal, id, cors);
-  if (what === 'people' && method === 'POST') return handleCustomerPerson(req, site, id, cors);
+  if (what === 'people' && method === 'POST') return handleCustomerPerson(req, site, principal, id, cors);
   if (what === 'owner' && method === 'POST') return handleNewOwner(req, site, principal, id, cors);
   if (what === 'website' && method === 'POST') return handleCustomerElsewhere(req, site, principal, id, cors);
   return json({ error: 'method_not_allowed' }, 405, cors);

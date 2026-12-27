@@ -110,7 +110,8 @@ const NUL = String.fromCharCode(0), BEL = String.fromCharCode(7), DEL = String.f
     { kind: 'note', created_at: '2026-07-11T08:00:00.000Z', detail: { activity_kind: 'note', body: 'b', occurred_at: '2026-07-09T08:00:00.000Z' } },
     { kind: 'invoice_sent', created_at: '2026-07-12T08:00:00.000Z', detail: { amount_cents: 100 } }, // system — ignored
   ];
-  ok('last contacted = latest activity occurred_at (not the invoice)', lastContactedAt(rows) === '2026-07-09T08:00:00.000Z');
+  // sales item 454: the newer note is the studio's own, so the call's day stands
+  ok('last contacted = the latest call, email or meeting, by its occurred_at (not a note, not the invoice)', lastContactedAt(rows) === '2026-07-04T08:00:00.000Z');
   ok('label is calm + relative', lastContactedLabel('2026-07-12T12:00:00.000Z', NOW) === 'Last contacted yesterday');
   ok('label for today', lastContactedLabel(NOW, NOW) === 'Last contacted today');
   ok('ignores system-only history', lastContactedAt([{ kind: 'created', created_at: NOW, detail: {} }]) === null);

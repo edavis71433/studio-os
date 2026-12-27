@@ -226,7 +226,7 @@ const world = () => ({
   eq('roles: a to-do for anyone and a call for anyone are edits', [R.memberWriteNeeds('/sales/tasks', 'POST'), R.memberWriteNeeds('/sales/people/activity', 'POST')], ['edit', 'edit']);
   const crm = read('crm.html'), pipe = read('pipeline.html');
   ok('record: a person with no deal has the Activity tab, Log a call and To-do', crm.includes('idParams().contact||(REC&&REC.identity&&REC.identity.client_id)') && crm.includes("if(hasDeal||hasPerson()){tabs.push(['logcall','Log a call']);tabs.push(['task','To-do']);}"));
-  ok('record: the timeline asks for the person\'s own history', crm.includes("if(ids.contact)q.push('contact='+encodeURIComponent(ids.contact));"));
+  ok('record: the timeline asks for the person\'s own history', crm.includes("&&ids.contact)q.push('contact='+encodeURIComponent(ids.contact));"));
   ok('record: a call and a to-do go to the deal when there is one, else to the person', crm.includes("await apiAg('/sales/people/activity','POST',{...base,...personIds()})") && crm.includes("await apiAg('/sales/tasks','POST',{title,...(due?{due_date:due}:{}),...personIds()})"));
   ok('record and deal: "Follow up on" with Tomorrow and Next week', crm.includes('id="logFollow"') && crm.includes('data-fu="7">Next week') && pipe.includes('id="qlFollow"') && pipe.includes("follow_up:fu,follow_up_title:'Follow up'+(who?' with '+who:'')"));
 }

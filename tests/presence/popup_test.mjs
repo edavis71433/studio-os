@@ -52,7 +52,7 @@ const parses = (code) => { try { new Function(code); return true; } catch { retu
   ok('every page: all the site’s pages', on.includes('index.html') && on.includes('about/index.html') && on.includes(`${PAGE.slug}/index.html`) && on.includes('contact/index.html'), on.join(','));
   ok('…but never the thank-you, “didn’t send”, privacy, accessibility, search or missing page', ['thanks/index.html', 'not-sent/index.html', 'privacy/index.html', 'accessibility/index.html', 'search/index.html', '404.html'].every((k) => !String(files[k] || '').includes('id="ps-pop"')));
   ok('…once per page, before </body>', on.every((k) => String(files[k]).split('id="ps-pop"').length === 2 && String(files[k]).indexOf('id="ps-pop"') < String(files[k]).lastIndexOf('</body>')));
-  ok('the sign-up box in it posts to the site’s form address, so the page carries the sender too', String(files['about/index.html']).includes(signupForm('ps-pop-nl', EP, 'Sign up')) && String(files['about/index.html']).includes(senderTag(EP)));
+  ok('the sign-up box in it posts to the site’s form address, so the page carries the sender too', String(files['about/index.html']).includes(signupForm('ps-pop-nl', EP, 'Sign up')) && String(files['about/index.html']).includes(senderTag(EP, false)));
   const bad = Object.entries(files).filter(([k]) => k.endsWith('.html')).flatMap(([k, v]) => [...String(v).matchAll(/<script>([\s\S]*?)<\/script>/g)].filter((m) => !parses(m[1])).map(() => k));
   ok('every inline script on every page is valid code', bad.length === 0, bad.slice(0, 3).join(','));
   const off = await renderSnapshot(withPopup(null), SITE), none = await renderSnapshot(fullFixture('harbor'), SITE);
@@ -85,7 +85,7 @@ const parses = (code) => { try { new Function(code); return true; } catch { retu
   const files = await renderSnapshot(fx, SITE);
   const home = String(files['index.html']);
   ok('a banner’s “#form-contact” link draws as a link', home.includes('href="#form-contact"'));
-  ok('…the page gets that form in a dialog, sending like any form, and the one link script', home.includes('<dialog id="form-contact" class="ps-pop ps-pop-form"') && home.includes(`id="presence-form-contact" class="card presence-form" method="post" action="${EP}"`) && home.split(FORM_LINK_SCRIPT).length === 2 && home.includes(senderTag(EP)));
+  ok('…the page gets that form in a dialog, sending like any form, and the one link script', home.includes('<dialog id="form-contact" class="ps-pop ps-pop-form"') && home.includes(`id="presence-form-contact" class="card presence-form" method="post" action="${EP}"`) && home.split(FORM_LINK_SCRIPT).length === 2 && home.includes(senderTag(EP, false)));
   ok('…a link to a form that isn’t there opens nothing', !home.includes('id="form-missing"'));
   const own = String(files[`${PAGE.slug}/index.html`]);
   const fx2 = fullFixture('harbor');

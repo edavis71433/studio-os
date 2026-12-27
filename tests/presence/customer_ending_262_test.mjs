@@ -152,7 +152,7 @@ let r0;
   const inv = stepOf(r0, 'invoice');
   ok('final invoice: a draft nobody sent is named, with Open the draft and Nothing more to bill; what is still owed is said', !inv.done && /#0042 · Website — final is a draft/.test(inv.words) && /still waiting to be paid, \$300/.test(inv.words) && inv.buttons.some((b) => b.label === 'Open the draft' && b.href === `/crm.html?deal=${D1}&tab=billing`) && inv.buttons.some((b) => b.how === 'nothing'), JSON.stringify(inv));
   const ret = stepOf(r0, 'retainer');
-  ok('retainer: still running, with Cancel at the period’s end and what it means', !ret.done && /Oak care plan, \$300 a month/.test(ret.words) && ret.buttons[0]?.how === 'end' && ret.buttons[0]?.label === 'Cancel at the period’s end' && /nothing more is charged, and nothing is refunded/.test(ret.buttons[0]?.confirm || ''), JSON.stringify(ret));
+  ok('retainer: still running, with Cancel at the period’s end and what it means', !ret.done && /Oak care plan, \$300 a month/.test(ret.words) && /^end:[0-9a-f-]{36}$/.test(ret.buttons[0]?.how || '') && ret.buttons[0]?.label === 'Cancel at the period’s end' && /nothing more is charged, and nothing is refunded/.test(ret.buttons[0]?.confirm || ''), JSON.stringify(ret));
   ok('recurring: Hosting still runs, with Stop it', !stepOf(r0, 'recurring').done && /Hosting/.test(stepOf(r0, 'recurring').words) && stepOf(r0, 'recurring').buttons[0]?.label === 'Stop it');
   ok('report and reminders: both on, with Turn both off', !stepOf(r0, 'report').done && /monthly report is on, and reminders about what waits for them are on/.test(stepOf(r0, 'report').words), JSON.stringify(stepOf(r0, 'report')));
   ok('pack: not sent, with Email them the pack and I handed it over myself', !stepOf(r0, 'pack').done && stepOf(r0, 'pack').buttons.map((b) => b.how).join() === 'email,by_hand');
@@ -553,6 +553,99 @@ let r0;
     ok('delete: when we can’t read whether their portal is promised open, nothing is deleted and it asks again', ans.status === 502 && T().presence_service_links.find((l) => l.customer_client_id === C1).status === 'active' && !(T().presence_deleted_customers || []).length, JSON.stringify(ans));
   }
   unreadable = '';
+}
+
+// ═══ Sales item 467: the website's step can be finished after the last day ═══
+// It went on asking for the list's own day, which had passed, and "Pick a day from today on." was the only answer:
+// nobody whose website step was left over could ever read Past client.
+{
+  const { forgetAgencyMembers } = await import('../../supabase/functions/presence/agency/auth.ts');
+  const begin = async (over = {}) => {
+    forgetAgencyMembers(); db.reset(base()); outside.mails.length = 0;
+    await route('POST', `/sales/customers/${C1}/ending`, { last_day: TODAY, today: TODAY });
+    const row = T().presence_customer_endings.find((x) => x.client_id === C1 && !x.stopped_at);
+    Object.assign(row, { last_day: day(-3) }, over);
+    return row;
+  };
+  const list = () => route('GET', `/sales/customers/${C1}/ending?today=${TODAY}`);
+  const onSites = () => T().presence_agency_clients[0];
+  const press = (b) => route('POST', `/sales/customers/${C1}/ending/site`, { today: TODAY, ...b });
+
+  await begin();
+  let s = stepOf(await list(), 'site');
+  ok('467: after the day the step asks what becomes of the website, in three ways', !s.done && s.words === 'Their website is still up. Move it to the Trash, keep it up until a later day, or leave it as it is.' && s.buttons.map((b) => b.how).join() === 'trash,keep,leave', JSON.stringify(s));
+  ok('467: …only the later day asks for a day, and only the Trash asks first', s.buttons.map((b) => !!b.day).join() === 'false,true,false' && s.buttons.map((b) => !!b.confirm).join() === 'true,false,false' && /goes offline now/.test(s.buttons[0].confirm) && /emailed/.test(s.buttons[0].confirm) && /90 days/.test(s.buttons[0].confirm), JSON.stringify(s.buttons));
+  let r = await press({ how: 'keep' });
+  ok('467: a page opened before the day gets the list as it is now, and nothing is saved', r.status === 200 && !stepOf(r, 'site').done && /has passed/.test(r.body?.data?.said || '') && !onSites().leaving_until, JSON.stringify(r.body));
+  r = await press({ how: 'keep', until: '' });
+  ok('467: a later day with no day picked asks for one, and nothing is saved', r.status === 422 && r.body?.message === 'Pick the last day their website stays up here.' && !onSites().leaving_until, JSON.stringify(r.body));
+  r = await press({ how: 'keep', until: day(-2) });   // two back: in the evening London's yesterday is the studio's today
+  ok('467: …a day gone by is refused', r.status === 422 && /from today on/.test(r.body?.message || ''), JSON.stringify(r.body));
+  r = await press({ how: 'keep', until: day(9) });
+  ok('467: kept up until a later day: Sites has it and the step is done', r.status === 200 && onSites().leaving_until === day(9) && stepOf(r, 'site').done && /^It stays up until /.test(stepOf(r, 'site').words) && outside.mails.length === 0, JSON.stringify([stepOf(r, 'site'), onSites()]));
+  onSites().leaving_until = day(-1);
+  s = stepOf(await list(), 'site');
+  ok('467: …and it stays done once that day has passed too, in words that are true then', s.done && /^It stayed up until /.test(s.words), JSON.stringify(s));
+  onSites().leaving_until = day(9);
+  r = await route('DELETE', `/sales/customers/${C1}/ending`);
+  ok('467: They’re staying takes that later day off Sites as well', r.status === 200 && onSites().leaving_until === null && (r.body?.data?.notes || []).some((n) => /no longer has a last day/.test(n)), JSON.stringify([r.body, onSites()]));
+
+  const row2 = await begin();
+  r = await press({ how: 'leave' });
+  ok('467: left as it is: nothing changes on Sites, and the step is done', r.status === 200 && stepOf(r, 'site').done && stepOf(r, 'site').words === 'You left it up as it is.' && !onSites().leaving_until && onSites().status === 'active', JSON.stringify([stepOf(r, 'site'), onSites()]));
+  row2.last_day = day(-1);
+  ok('467: …for that last day; one after it asks again', !stepOf(await list(), 'site').done);
+
+  await begin();
+  r = await press({ how: 'trash' });
+  ok('467: moved to the Trash the way Sites does it, and the step is done', r.status === 200 && onSites().status === 'trashed' && !!onSites().trashed_at && stepOf(r, 'site').done && /in the Trash/.test(stepOf(r, 'site').words), JSON.stringify([r.status, r.body?.message, onSites()]));
+
+  await begin(); T().presence_sites.find((x) => x.id === WS1).last_published_at = null;
+  s = stepOf(await list(), 'site');
+  ok('467: a website never published isn’t said to be up', !s.done && s.words === 'Their website was never published, and it’s still on Sites. Move it to the Trash, or leave it as it is.' && s.buttons.map((b) => b.how).join() === 'trash,leave' && !/offline|emailed/.test(s.buttons[0].confirm), JSON.stringify(s));
+
+  const offline = () => { T().presence_sites.find((x) => x.id === WS1).offline_at = '2026-12-01T00:00:00Z'; };   // taken offline on Sites before the list was opened
+  await begin(); offline(); outside.mails.length = 0;
+  s = stepOf(await list(), 'site');
+  ok('467: a website taken offline already isn’t said to be up, nor kept up, nor to go offline now', !s.done && s.words === 'Their website is offline, and it’s still on Sites. Move it to the Trash, or leave it as it is.' && s.buttons.map((b) => b.how).join() === 'trash,leave' && !/goes offline/.test(s.buttons[0].confirm), JSON.stringify(s));
+  r = await press({ how: 'leave' });
+  ok('467: …and left as it is, it isn’t said to be up either', stepOf(r, 'site').done && stepOf(r, 'site').words === 'You left it as it is.', JSON.stringify(stepOf(r, 'site')));
+  await begin(); offline(); outside.mails.length = 0;
+  const asks = stepOf(await list(), 'site').buttons[0].confirm;
+  r = await press({ how: 'trash' });
+  ok('467: …and the Trash says before the press that its owner is emailed, who is', onSites().status === 'trashed' && outside.mails.length === 1 && /Its owner is emailed/.test(asks), JSON.stringify([asks, outside.mails.map((m) => m.subject)]));
+  await begin(); offline(); onSites().leaving_until = day(9);
+  s = stepOf(await list(), 'site');
+  ok('467: with a later day on Sites it isn’t said to stay up until then', s.done && s.words === 'Their website is offline. Sites says so, and tells you when their domain moves to its new host.', JSON.stringify(s));
+  await begin({ last_day: day(5) }); offline();
+  s = stepOf(await list(), 'site');
+  ok('467: before their last day there is nothing to keep up of a website that is offline', s.done && s.none && s.words === 'Their website is offline already, so there’s nothing to keep up.', JSON.stringify(s));
+  onSites().leaving_until = day(5);
+  s = stepOf(await list(), 'site');
+  ok('467: …nor is it said to stay up when Sites has the day', s.done && s.words === 'Their website is offline. Sites says so, and tells you when their domain moves to its new host.', JSON.stringify(s));
+
+  await begin(); onSites().leaving_until = day(-3);
+  s = stepOf(await list(), 'site');
+  ok('467: kept until the last day before it came: done, and not said to be still ahead', s.done && /^It stayed up until /.test(s.words), JSON.stringify(s));
+
+  await begin(); T().presence_agency_members[0].role = 'support';
+  forgetAgencyMembers();
+  r = await press({ how: 'trash' });
+  ok('467: someone who doesn’t look after clients’ sites can’t send one to the Trash from here', r.status === 403 && onSites().status === 'active', JSON.stringify([r.status, r.body]));
+  forgetAgencyMembers();
+
+  // the whole list, begun late: every step can be finished and they read as a past client
+  await begin(); forgetAgencyMembers();
+  for (const [k, b] of [['invoice', { how: 'nothing' }], ['retainer', {}], ['recurring', {}], ['report', {}], ['pack', { how: 'by_hand' }], ['portal', { how: 'keep' }], ['site', { how: 'leave' }]]) await route('POST', `/sales/customers/${C1}/ending/${k}`, { today: TODAY, ...b });
+  r = await list();
+  ok('467: with every step pressed after the day they read Past client', r.body?.data?.status?.words === 'Past client' && r.body?.data?.left === 0, JSON.stringify((r.body?.data?.steps || []).filter((x) => !x.done)));
+
+  // the portal's thirty days, when they have run out
+  await begin({ last_day: day(-40) });
+  s = stepOf(await list(), 'portal');
+  ok('467: a portal whose thirty days are over isn’t asked to stay open until a day gone by', s.done && /^It closed after /.test(s.words), JSON.stringify(s));
+  const title = (ended) => import('../../supabase/functions/presence/lib/next_step.ts').then((m) => m.nextStep({ customer: { client_id: C1, website: { state: 'ours', live: true, site_id: WS1, in_trash: false } }, project: null, proposals: [], by_hand: false, care_active: false, leaving: { ended, last_day: day(ended ? -3 : 3), chore: { key: 'site', words: 'Words.' } }, today: TODAY }).title);
+  ok('467: the next step doesn’t ask to keep it up until a day that has passed', await title(false) === 'Keep their website up until their last day.' && await title(true) === 'Say what becomes of their website.', await title(true));
 }
 
 restoreClock();

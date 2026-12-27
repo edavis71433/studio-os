@@ -71,7 +71,7 @@ const render = (industry, extra) => renderSnapshot(snapFor(industry, extra), SIT
   const noOpenNow = (h) => String(h).replace(/<script id="hours-data" type="application\/json">[\s\S]*?<\/script>\n<script>\(function\(\)\{var el=document\.getElementById\('open-now'\)[\s\S]*?<\/script>/, '');
   const scriptPages = pages.filter(([k]) => k !== 'search/index.html' && k !== 'updates/index.html');
   // item 131: a page holding the site's form also carries the page's sender (lib/site_send.ts), and no other page does
-  const sender = senderTag(SITE.formEndpoint);
+  const sender = senderTag(SITE.formEndpoint, false);
   const noSender = (h) => String(h).replace(sender, '');
   // items 288 and 298: every page links the site's own script file (the phone menu, the gallery's zoom view)
   const noSiteJs = (h) => String(h).replace(/<script src="\/assets\/site-[0-9a-f]+\.js" defer><\/script>\n/, '');

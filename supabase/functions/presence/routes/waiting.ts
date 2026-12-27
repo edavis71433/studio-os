@@ -35,7 +35,7 @@ export async function readWaitingProjects(siteId: string): Promise<{ projects: W
   ]) : [[], []];
   const siteOf = new Map(links.filter((l) => l.customer_site_id).map((l) => [String(l.customer_client_id), String(l.customer_site_id)]));
   const person = new Map(people.map((c) => [String(c.id), String(c.name || c.email || '')]));
-  const names = ids.length ? await loadCustomerNames(siteId, ids.map((clientId) => ({ clientId, clientName: person.get(clientId), customerSiteId: siteOf.get(clientId) || null })), read) : {};
+  const names = ids.length ? await loadCustomerNames(siteId, ids.map((clientId) => ({ clientId, clientName: person.get(clientId), customerSiteId: siteOf.get(clientId) || null }))) : {};
   const nameOf = (cid: string) => { const n = names[cid]?.name || ''; return n && n !== 'Customer' ? n : person.get(cid) || ''; };
   return {
     projects: found.map(({ p, w }) => ({ id: p.id, name: String(p.name || '').trim(), customer: p.client_id ? nameOf(String(p.client_id)) : '', ...w })),

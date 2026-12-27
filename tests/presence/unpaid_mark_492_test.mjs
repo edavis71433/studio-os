@@ -45,12 +45,13 @@ const inv = (over) => ({ customer_site_id: 's1', status: 'open', due_date: '2026
       inv({ id: id('f', 2), site_id: OWN, deal_id: id('e', 2), customer_site_id: null, customer_client_id: null, amount_cents: 5000 }),   // its deal's person is the client
       inv({ id: id('f', 3), site_id: OWN, deal_id: null, customer_site_id: null, customer_client_id: id('d', 3) }),                 // the invoice names the client
       inv({ id: id('f', 4), site_id: OWN, deal_id: id('e', 4), customer_site_id: null, customer_client_id: null, stripe_url: null, first_sent_at: null, link_gen: 0 }),   // a draft nobody sent
-      inv({ id: id('f', 6), site_id: OWN, deal_id: id('e', 6), customer_site_id: null, customer_client_id: null, amount_cents: 77700 }),   // Sam's own deposit, never Cafe's
+      inv({ id: id('f', 6), site_id: OWN, deal_id: id('e', 6), customer_site_id: null, customer_client_id: null, amount_cents: 77700 }),   // Sam's own deposit
       inv({ id: id('f', 7), site_id: OWN, deal_id: id('e', 7), customer_site_id: null, customer_client_id: null, amount_cents: 60000 }),   // Florist was never invited: nobody signs in, and its one person's next job waits
       inv({ id: id('f', 5), site_id: id('a', 9), deal_id: null, customer_site_id: null, customer_client_id: id('d', 5) }),           // another business's invoice
     ].map((i) => ({ deleted_at: null, payment_for: null, ...i })),
     presence_deals: [deal(1, { converted_client_id: id('d', 1) }), deal(2, { contact_id: id('9', 2) }), deal(6, { contact_id: id('9', 6) }), deal(7, { contact_id: id('9', 7) }), deal(4, { converted_client_id: id('d', 4) })],
-    // Cafe's own person signs in; Sam is on Cafe too and has work of their own nobody has started (sales item 388's rule)
+    // Cafe's own person signs in; Sam is on Cafe too and has work of their own nobody has started. Sites is the studio's own page, so
+    // it counts under Cafe here, as it does on Customers and Home (sales item 453); Cafe's own portal never shows it (388)
     presence_contacts: [{ id: id('9', 2), site_id: OWN, client_id: id('d', 2), email: 'cafe@example.com', deleted_at: null }, { id: id('9', 6), site_id: OWN, client_id: id('d', 2), email: 'sam@example.com', deleted_at: null }, { id: id('9', 7), site_id: OWN, client_id: id('d', 5), email: 'flo@example.com', deleted_at: null }],
     presence_settings: [], presence_agency_clients: [], presence_sites: sites, clients: [{ id: id('d', 2), email: 'Cafe@example.com', contact_email: null, contact_id: null }, { id: id('d', 5), email: null, contact_email: null, contact_id: null }],
   });
@@ -61,7 +62,7 @@ const inv = (over) => ({ customer_site_id: 's1', status: 'open', due_date: '2026
   };
   world();
   let got = await list();
-  ok('a deal’s invoice marks its client’s card: by the deal, its person (invited yet or not), or the invoice’s client; never a draft or another business’s', JSON.stringify(got.marks) === JSON.stringify({ Bakery: 30000, Cafe: 5000, Dentist: 30000, Florist: 60000 }), JSON.stringify(got));
+  ok('a deal’s invoice marks its client’s card: by the deal, its person (invited yet or not, whoever else is on them), or the invoice’s client; never a draft or another business’s', JSON.stringify(got.marks) === JSON.stringify({ Bakery: 30000, Cafe: 82700, Dentist: 30000, Florist: 60000 }), JSON.stringify(got));
   ok('a Designer is told nothing about money', Object.keys((await list('designer')).marks).length === 0);
   db.fail.add('presence_deals');
   got = await list();

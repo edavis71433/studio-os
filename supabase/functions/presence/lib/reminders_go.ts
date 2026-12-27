@@ -32,11 +32,11 @@ export async function dealInTrash(deal: { converted_client_id?: unknown; contact
   } catch { return null; }
 }
 /** What else keeps an open invoice's reminders from going by themselves, as the job has it (commerce/lifecycle.ts
- *  runInvoiceReminders): no address on its deal, the last one gone already, their word that they paid, that they're off the
+ *  runInvoiceReminders): no address on its deal, a part whose link is made and that never went out, the last one gone already, their word that they paid, that they're off the
  *  studio's contact list (lib/goes_by_itself.ts), or an agreement its deposit waits for (lib/deposit_agreement.ts). A due
  *  date moved after the last one had gone brings back those that go by the date. One answer for each invoice, by its id: ''
  *  when nothing does, null when it couldn't be read. */
-export async function heldReminders(studioSiteId: string, invoices: Array<{ id?: unknown; deal_id?: unknown; client_says_paid?: unknown; due_date: unknown; first_sent_at: unknown; created_at: unknown }>): Promise<Record<string, RemindersHeld | null>> {
+export async function heldReminders(studioSiteId: string, invoices: Array<{ id?: unknown; deal_id?: unknown; client_says_paid?: unknown; due_date: unknown; first_sent_at: unknown; created_at: unknown; send_on_due?: unknown; link_gen?: unknown }>): Promise<Record<string, RemindersHeld | null>> {
   const out: Record<string, RemindersHeld | null> = Object.fromEntries(invoices.map((i) => [String(i.id), null]));
   const of = ids(Object.keys(out)), LEGS = ['', ':before', ':due', ':after', ':again'];   // '' is the one reminder an invoice had before there were four
   if (!of.length) return out;
@@ -57,7 +57,7 @@ export async function heldReminders(studioSiteId: string, invoices: Array<{ id?:
       const to = who(onDeal(i)), wait = waits.get(String(i.id));
       if (to.kind === 'unread') continue;
       const over = last(i) && !job!.remindersByDate(i, today, settings[0]?.invoice_remind_after_days, zone).some((leg) => !went(i, ':' + leg));
-      out[String(i.id)] = !to.email ? 'nobody' : over ? 'done' : job?.saidPaidPauses(i.client_says_paid) ? 'claim'
+      out[String(i.id)] = !to.email ? 'nobody' : i.send_on_due === true && !i.first_sent_at && !(Number(i.link_gen) > 0) ? 'unsent' : over ? 'done' : job?.saidPaidPauses(i.client_says_paid) ? 'claim'
         : to.kind === 'removed' ? 'removed' : wait === 'signing' ? 'unsigned' : wait === 'off' ? 'agreement_off' : '';
     }
   } catch { /* not read: every one of them stays null */ }

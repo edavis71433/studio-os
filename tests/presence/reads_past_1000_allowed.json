@@ -16,7 +16,7 @@
   "presence/routes/invoices_list.ts": 1,
   "presence/routes/old_addresses.ts": 2,
   "presence/routes/prospects.ts": 1,
-  "presence/routes/sales.ts": 7,
+  "presence/routes/sales.ts": 2,
   "presence/routes/sales_ai.ts": 1
  }
 }

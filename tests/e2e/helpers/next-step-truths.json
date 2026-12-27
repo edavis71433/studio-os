@@ -31,7 +31,8 @@
   "href": "/pipeline.html?deal=b0000000-0000-4000-8000-000000000001",
   "dismissible": true,
   "tier": "update",
-  "priority": false
+  "priority": false,
+  "deal_id": "b0000000-0000-4000-8000-000000000001"
  },
  "path": {
   "step": "golive",

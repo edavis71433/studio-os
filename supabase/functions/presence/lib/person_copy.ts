@@ -12,6 +12,7 @@ import { maybeArrived } from './email_log.ts';
 import { dayIn, clockIn, zoneWords } from './day_in.ts';
 import { healthWord } from './first_email.ts';
 import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
+import { replySide } from './message_side.ts';
 import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
 import { linkKey, linkRoots, deriveLinkKey, hmacSha256 } from '../../_shared/link_keys.ts';
 
@@ -170,7 +171,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     ...c.heldEmails.map((m) => [when(m.created_at), 'From them, held back', s(m.subject), s(m.body), m.status === 'let_in' ? 'Let in' : 'Held']),
     ...c.newsletters.map((m) => [when(m.created_at), 'To them, a newsletter', s(m.subject), '', m.status === 'sent' ? 'Sent' : 'Not sent']),
     ...c.threads.flatMap((t) => [[when(t.created_at), 'From them, a conversation', s(t.subject), s(t.body), s(t.status)],
-      ...(Array.isArray(t.messages) ? t.messages : []).map((m: any) => [when(m.created_at), m.author_kind === 'client' ? 'From them' : 'To them', s(t.subject), s(m.body), ''])]),
+      ...(Array.isArray(t.messages) ? t.messages : []).map((m: any) => [when(m.created_at), replySide(m, t.requester) === 'client' ? 'From them' : 'To them', s(t.subject), s(m.body), ''])]),
     ...c.outbox.map((m) => [when(m.created_at), 'To them, waiting to go', s(m.subject), '', s(m.status)]),
   ];
   const history: unknown[][] = [

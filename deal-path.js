@@ -64,7 +64,7 @@
     '.stage-note .sn-reset{margin-left:auto;font:inherit;font-size:13px;font-weight:600;color:var(--dds-p,#5b3fa0);background:none;border:none;padding:6px 0;cursor:pointer}',
     '@media (max-width:640px){.stage-note{flex-wrap:wrap;gap:12px;padding:16px}.stage-note .sn-ic{width:36px;height:36px}.stage-note .sn-edit{width:100%;min-height:44px}.stage-note .sn-reset{margin-left:0}}',
     // sales item 178: Start a proposal, from one of the saved designs
-    'dialog.pp-start{border:0;border-radius:20px;padding:0;width:min(760px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3);background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}',
+    'dialog.pp-start{border:0;border-radius:20px;padding:0;margin:auto;width:min(760px,calc(100% - 32px));box-shadow:0 24px 64px rgba(23,21,34,.3);background:var(--dds-card,#fff);color:var(--dds-ink,#171522)}',
     'dialog.pp-start::backdrop{background:rgba(13,11,20,.5)}',
     '.pp-start-in{padding:24px}',
     '.pp-start h2{font-size:22px;margin:0 0 6px}',
@@ -281,7 +281,7 @@
   // opens the very same box. o: { dealId, value (cents), services: [{ name, price_cents }],
   // request(method, path, body) → { ok, status, body }, toast(msg, bad), fallback() (the plain price list),
   // editorUrl(proposalId, ai) (the proposal editor's address), own (the box brings its own buttons' look) }.
-  var PAGE_DESIGNS = [['photo', 'Photo cover', 'Their business in a big photo, editorial words, numbered sections.'], ['colour', 'Studio colour', 'Your colour across the top, big type, bold cards.'], ['letter', 'Simple letter', 'A short letter from you, then the price. Calm and quick.']];
+  var PAGE_DESIGNS = [['photo', 'Photo cover', 'Their business in a big photo, editorial words, numbered sections.'], ['colour', 'Studio color', 'Your color across the top, big type, bold cards.'], ['letter', 'Simple letter', 'A short letter from you, then the price. Calm and quick.']];
   // sales item 378: an extra proposal (work is already agreed on the deal) starts at nothing: the deal's value counts that work.
   // The server decides the same for the page it makes (routes/proposal_pages.ts)
   function workAgreed(x) {

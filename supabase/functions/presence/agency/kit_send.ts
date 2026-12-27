@@ -16,7 +16,9 @@ import { readReservedJsonOrThrow, updateReservedJson, RESERVED_NAMES } from '../
 import { writeChangeEvent } from '../lib/provenance.ts';
 import { zoneForBookings } from '../lib/business_zone.ts';   // builder item 998
 import { removeTemplatePhotos } from '../lib/media.ts';
-import { kitFromSite, layoutFromSite, setupFromSite, inBatches } from './kit_io.ts';
+import { addCopiedWords } from '../lib/copied_record.ts';
+import { wayPrints } from '../lib/copied_words.ts';
+import { kitFromSite, layoutFromSite, setupFromSite, inBatches, leftOf, savedAfterAll } from './kit_io.ts';
 import { layoutCounts } from '../lib/site_layout.ts';
 import { normalizeFromTemplate, setupSummary, formsOf, SETUP_COLUMNS, type FromTemplate } from '../lib/kit_setup.ts';
 import { templateParts, siteParts, diffParts, replaceForm, bookingTypeOps, replaceSaved, proposalForSend, type SiteNow, type Part, type Change } from '../lib/kit_changes.ts';
@@ -76,7 +78,7 @@ function changesFor(kit: KitPayload, now: SiteNow, rec: FromTemplate): { tpl: Ma
 }
 
 /** Write the ticked parts for one site. Returns each one's result and the new prints. */
-async function sendToSite(siteId: string, kit: KitPayload, now: Awaited<ReturnType<typeof readSiteNow>>, rec: FromTemplate, asked: Array<{ key: string; seen: string }>, by: string): Promise<{ results: Array<{ key: string; ok: boolean; why?: string; label?: string }>; base: Record<string, string> }> {
+async function sendToSite(siteId: string, kit: KitPayload, now: Awaited<ReturnType<typeof readSiteNow>>, rec: FromTemplate, asked: Array<{ key: string; seen: string }>, by: string): Promise<{ results: Array<{ key: string; ok: boolean; why?: string; label?: string }>; base: Record<string, string>; reach: string[]; words: { setup: Record<string, string>; ways: string[] } }> {
   const { tpl, site, changes } = changesFor(kit, now, rec);
   const byKey = new Map(changes.map((c) => [c.key, c]));
   const results: Array<{ key: string; ok: boolean; why?: string; label?: string }> = [];
@@ -150,7 +152,9 @@ async function sendToSite(siteId: string, kit: KitPayload, now: Awaited<ReturnTy
     results.push(ok ? { key: g.key, ok: true, label: g.t.label } : { key: g.key, ok: false, why: 'failed', label: g.t.label });
     if (ok) base[g.key] = g.t.print;
   }
-  return { results, base };
+  // item 1205: what was sent with a phone number, an email or an address in it
+  const reach = Object.keys(base).filter((k) => wayPrints(tpl.get(k)!.value).length);
+  return { results, base, reach, words: { setup: Object.fromEntries(reach.filter((k) => !k.startsWith('form:')).map((k) => [k, base[k]])), ways: wayPrints(reach.map((k) => tpl.get(k)!.value)) } };
 }
 
 /** The kit routes for sending changes on, or null when the route is someone else's. */
@@ -176,19 +180,22 @@ export async function handleKitSend(req: Request, route: string, method: string,
     const setup = await setupFromSite(from);
     payload.layout = await layoutFromSite(from, { label: `your “${kit.name}” template`, keepPhotosIn: `templates/${member.agency_id}` });
     const c = layoutCounts(payload.layout.settings);
-    payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length };
+    payload.layout_summary = { pages: c.pages, sections: c.sections, photos: payload.layout.media.length, ...(payload.layout.left || {}) };
     payload.setup = setup;
     payload.setup_summary = setupSummary(payload.setup, formsOf(payload.layout.settings).length);
+    payload.save = crypto.randomUUID();   // this save's own number: when its answer is lost, the template says whether it landed
     const w = await svc(`presence_starter_kits?id=eq.${kitId}&agency_id=eq.${member.agency_id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ payload, industry_key: payload.industry_key, updated_at: new Date().toISOString() }) }).catch(notRead);
     const oldPhotos = (kit.payload.layout.media || []).map((x) => String(x?.storage_path || ''));
     const newPhotos = payload.layout.media.map((x) => String(x.storage_path || ''));
-    if (w.ok === false || !rows(w).length) {
+    const saved = w.ok !== false ? rows(w).length > 0 : await savedAfterAll(w as { status?: number }, `id=eq.${kitId}&agency_id=eq.${member.agency_id}&payload->>save=eq.${payload.save}`);
+    if (saved === null) return json({ error: 'cannot_tell', message: 'We can’t tell whether that saved. Update it again to be sure.' }, 502, cors);
+    if (!saved) {
       await removeTemplatePhotos(member.agency_id, newPhotos).catch(() => 0);   // nothing half-kept
       return json({ error: 'write_failed', message: 'That didn’t save. The template is as it was.' }, 502, cors);
     }
     await removeTemplatePhotos(member.agency_id, oldPhotos.filter((p) => !newPhotos.includes(p))).catch(() => 0);
     const made = await sitesFromTemplate(member.agency_id, kitId);
-    return json({ data: { id: kitId, name: kit.name, summary: payload.layout_summary, setup: payload.setup_summary, sites: made.length } }, 200, cors);
+    return json({ data: { id: kitId, name: kit.name, summary: payload.layout_summary, setup: payload.setup_summary, ...leftOf(payload), sites: made.length } }, 200, cors);
   }
 
   const made = await sitesFromTemplate(member.agency_id, kitId);
@@ -212,7 +219,7 @@ export async function handleKitSend(req: Request, route: string, method: string,
   if (asked.length > MAX_SEND) return json({ error: 'too_many', message: `Send at most ${MAX_SEND} changes at once.` }, 400, cors);
   const recs = new Map(made.map((x) => [x.site_id.toLowerCase(), x.rec]));
   const bySite = new Map<string, Array<{ key: string; seen: string }>>();
-  const results: Array<{ site_id: string; key: string; ok: boolean; why?: string; label?: string }> = [];
+  const results: Array<{ site_id: string; key: string; ok: boolean; why?: string; label?: string; unlisted?: true }> = [];
   for (const a of asked) {
     if (!recs.has(a.site_id)) { results.push({ site_id: a.site_id, key: a.key, ok: false, why: 'not_from_template' }); continue; }
     if (!bySite.has(a.site_id)) bySite.set(a.site_id, []);
@@ -227,6 +234,8 @@ export async function handleKitSend(req: Request, route: string, method: string,
     if (Object.keys(sent.base).length) {
       // the site's record now holds these parts as they were sent, so the next change compares with them
       await updateReservedJson(siteId, RESERVED_NAMES.fromTemplate, (cur) => { const r = normalizeFromTemplate(cur); return r ? { ...r, base: { ...r.base, ...sent.base } } : cur; }, by).catch(() => null);
+      // what can reach somebody is on that site's list before its next publish; a list that doesn't save is said, under those parts (item 1205)
+      if (!(await addCopiedWords(siteId, `your “${kit.name}” template`.slice(0, 120), sent.words, by).catch(() => false))) for (const r of results) if (r.site_id === siteId && sent.reach.includes(r.key)) r.unlisted = true;
       const labels = sent.results.filter((r) => r.ok && r.label).map((r) => r.label!.replace(/^The /, 'the '));
       await writeChangeEvent({ siteId, entityType: 'settings', entityId: null, action: 'update', summary: `Sent from your “${kit.name}” template: ${labels.join('; ')}`.slice(0, 500), principal, provenance: 'human', fields: ['starter_kit'] }).catch(() => {});
     }

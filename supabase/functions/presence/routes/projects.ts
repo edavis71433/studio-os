@@ -8,7 +8,7 @@ import { json } from '../../_shared/http.ts';
 import { clearNotice } from '../lib/notice.ts';
 import { approvalOverduePeriod } from '../lib/approvals.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
-import { svc, svcAll } from '../lib/db.ts';
+import { svc, svcAll, mustRows } from '../lib/db.ts';
 import { resolveSiteRoleCached } from '../lib/workspace.ts';
 import { ensureProjectForDeal, ensureBridge, reconcileChecklistFacts } from '../lib/service_bridge.ts';
 import { csatRatingsForProject } from '../lib/csat.ts';
@@ -256,24 +256,28 @@ export async function handleProjects(req: Request, jwt: string, site: SiteRow, p
  *  precise signal (missingColumnSignal naming due_date): any other failure —
  *  an outage, a timeout, a 5xx — is returned as it is (no rows, like every
  *  other read on the record), never retried into an undated list that would
- *  quietly read "Awaiting approval" where it should read "Overdue". */
-export async function loadApprovals(filter: string, cols: string): Promise<any[]> {
+ *  quietly read "Awaiting approval" where it should read "Overdue". `must` (the client's own
+ *  page, builder item 1149) names what is read, and then a failure stops the page instead. */
+export async function loadApprovals(filter: string, cols: string, must = ''): Promise<any[]> {
+  const read = (r: { ok?: boolean; status?: number; json?: unknown }) => (must ? mustRows(r, must) : rows(r));
   const withDue = await svc(`presence_approvals?${filter}&select=${cols},due_date`);
-  if (withDue.ok) return rows(withDue);
-  if (!missingColumnSignal(withDue.json, withDue.text, 'due_date')) return rows(withDue);
-  return rows(await svc(`presence_approvals?${filter}&select=${cols}`));
+  if (withDue.ok) return read(withDue);
+  if (!missingColumnSignal(withDue.json, withDue.text, 'due_date')) return read(withDue);
+  return read(await svc(`presence_approvals?${filter}&select=${cols}`));
 }
 
 /** The studio's "Still waiting on the client" row (approval_overdue, raised by
  *  lifecycle.runApprovalReminders) ends the moment THAT approval is decided —
  *  from either side. The period is per-approval (a re-request mints a new
- *  approval, a new row), so the exact key is the right clear. Best-effort. */
-export async function clearApprovalOverdue(siteId: string, projectId: string | null, approvalId: string): Promise<void> {
+ *  approval, a new row), so the exact key is the right clear. Best-effort. `back`: an ask the studio took back is asked
+ *  again (Undo, builder item 1062), and the line that went with it stands again. */
+export async function clearApprovalOverdue(siteId: string, projectId: string | null, approvalId: string, back = false): Promise<void> {
   try {
     if (!projectId) return;
     const siteQ = await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`);
     const clientId = siteQ.json?.[0]?.client_id;
-    if (clientId) await clearNotice(clientId, 'approval_overdue', approvalOverduePeriod(projectId, approvalId));
+    if (clientId && back) await svc(`presence_plan_notices?client_id=eq.${clientId}&kind=eq.approval_overdue&period=eq.${encodeURIComponent(approvalOverduePeriod(projectId, approvalId))}&status=eq.dismissed`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) });
+    else if (clientId) await clearNotice(clientId, 'approval_overdue', approvalOverduePeriod(projectId, approvalId));
   } catch { /* never block a decision on its echo */ }
 }
 
@@ -311,10 +315,11 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     // state, NOT something the agency bills — so the studio knows at a glance
     // whether their customer's product is live/lapsed. Explicitly distinct from
     // the service invoices the agency issues (presence project work).
-    let customer_saas: Record<string, unknown> | null = null;
+    let customer_saas: Record<string, unknown> | null = null, customer_gone = false;
     if (studio) {
-      const link = rows(await svc(`presence_service_links?project_id=eq.${id}&select=customer_client_id&limit=1`))[0];
+      const link = rows(await svc(`presence_service_links?project_id=eq.${id}&select=customer_client_id,status&limit=1`))[0];
       const custId = link?.customer_client_id;
+      customer_gone = link?.status === 'ended';   // sales item 501: brought back without its customer, who is gone for good (routes/project_delete.ts): there is nobody to show it to
       if (custId) {
         const ent = rows(await svc(`presence_entitlements?client_id=eq.${custId}&product=eq.presence&select=plan,status,cancel_at_period_end,grace_until,current_period_end&limit=1`))[0];
         if (ent) customer_saas = {
@@ -338,7 +343,7 @@ export async function handleProject(req: Request, jwt: string, site: SiteRow, pr
     // builder item 810: once every step is done, the Wrap up card offers "Set up monthly care" only to a
     // client with no monthly plan running (read only then; a read that fails offers nothing: care null)
     const wrap = studio && list.total > 0 && list.done === list.total ? await (await import('./project_wrap.ts')).wrapFacts(site.id, project) : { care: null, review_asked_at: null };
-    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, care: wrap.care, review_asked_at: wrap.review_asked_at, is_studio_view: studio, customer_saas } }, 200, cors);
+    return json({ data: { project, milestones, tasks, events, deliverables, approvals, progress, steps: list.steps, step_count: { done: list.done, total: list.total, pct: list.pct }, checklist, care: wrap.care, review_asked_at: wrap.review_asked_at, is_studio_view: studio, customer_saas, customer_gone } }, 200, cors);
   }
   if (req.method === 'PATCH') {
     if (!studio) return studioDenied(cors);
@@ -502,9 +507,10 @@ export async function handleTasksCreate(req: Request, jwt: string, site: SiteRow
 export async function handleTask(req: Request, jwt: string, site: SiteRow, principal: Principal, projectId: string, taskId: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(projectId) || !UUID_RE.test(taskId)) return json({ error: 'bad_request' }, 400, cors);
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  if (b?.delete === true || b?.restore === true) return (await import('./step_off.ts')).handleStepOff(site, principal, projectId, 'task', taskId, b.delete === true, cors);   // builder item 1072
   const task = rows(await svc(`presence_tasks?id=eq.${taskId}&project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=*&limit=1`))[0];
   if (!task) return json({ error: 'not_found' }, 404, cors);
-  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
 
   // a status change is a guarded transition + a recorded event
   if (b.status !== undefined) {
@@ -531,6 +537,10 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
   if (b.milestone_id !== undefined) { const mid = UUID_RE.test(b.milestone_id || '') ? b.milestone_id : null; if (mid) { const m = rows(await svc(`presence_milestones?id=eq.${mid}&project_id=eq.${projectId}&site_id=eq.${site.id}&select=id&limit=1`))[0]; patch.milestone_id = m ? mid : null; } else patch.milestone_id = null; }
   if (b.due_date !== undefined) { const dd = dateOrNull(b.due_date); if (!dd.ok) return json({ error: 'validation', message: BAD_DATE }, 422, cors); patch.due_date = dd.v; }
   if (!Object.keys(patch).length) return json({ error: 'empty_update' }, 400, cors);
+  // builder item 1072: a step that is a milestone's own (0637) carries its words and its day; the client reads the
+  // milestone's on their path, so a typo mended on the step is mended there too. The milestone first: a save that
+  // fails there leaves both as they were
+  if (task.source === 'milestone' && UUID_RE.test(String(task.milestone_id ?? '')) && ('title' in patch || 'due_date' in patch) && !(await milestoneFollows(site.id, projectId, task, patch))) return json({ error: 'write_failed', message: 'That didn’t save. Try again in a moment.' }, 502, cors);
   const up = await svc(`presence_tasks?id=eq.${taskId}&site_id=eq.${site.id}&select=*`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
   if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed' }, 502, cors);
   // builder item 810: a step moved out of a phase may leave it with every remaining step done
@@ -541,6 +551,17 @@ export async function handleTask(req: Request, jwt: string, site: SiteRow, princ
     await import('../lib/client_reminders.ts').then((m) => m.emailClientAsk(site.id, projectId, 'todo', taskId)).catch(() => false);   // item 336
   }
   return json({ data: rows(up)[0] }, 200, cors);
+}
+
+/** The milestone a step came from takes the step's new words and day, each only where the two read the same before. */
+async function milestoneFollows(siteId: string, projectId: string, task: any, patch: Record<string, unknown>): Promise<boolean> {
+  const at = `presence_milestones?id=eq.${task.milestone_id}&project_id=eq.${projectId}&site_id=eq.${siteId}&deleted_at=is.null`;
+  const q = await svc(`${at}&select=title,due_date&limit=1`).catch(() => null);
+  if (!q?.ok) return false;
+  const m = rows(q)[0], next: Record<string, unknown> = {};
+  if (m && 'title' in patch && m.title === task.title) next.title = patch.title;
+  if (m && 'due_date' in patch && String(m.due_date ?? '') === String(task.due_date ?? '')) next.due_date = patch.due_date;
+  return !Object.keys(next).length || !!(await svc(at, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(next) }).catch(() => null))?.ok;
 }
 
 // ═══ THE STANDARD DELIVERY CHECKLIST (the studio's step picker) ═══════════════
@@ -693,9 +714,10 @@ export async function handleMilestonesCreate(req: Request, jwt: string, site: Si
 export async function handleMilestone(req: Request, jwt: string, site: SiteRow, principal: Principal, projectId: string, mid: string, cors: Record<string, string>): Promise<Response> {
   if (!UUID_RE.test(projectId) || !UUID_RE.test(mid)) return json({ error: 'bad_request' }, 400, cors);
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
+  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
+  if (b?.delete === true || b?.restore === true) return (await import('./step_off.ts')).handleStepOff(site, principal, projectId, 'milestone', mid, b.delete === true, cors);   // builder item 1072
   const m = rows(await svc(`presence_milestones?id=eq.${mid}&project_id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=*&limit=1`))[0];
   if (!m) return json({ error: 'not_found' }, 404, cors);
-  let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const patch: Record<string, unknown> = {};
   if (b.title !== undefined) { const t = clean(b.title, 200); if (!t) return json({ error: 'validation', message: 'A milestone needs a title.' }, 422, cors); patch.title = t; }
   if (b.client_visible !== undefined) patch.client_visible = !!b.client_visible;

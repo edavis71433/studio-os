@@ -203,6 +203,22 @@ r = await sum('GET', undefined, designer, `?subject=deal:${DEAL}`);
 ok('summary: a teammate sees the same kept summary', r.status === 200 && r.body.data.summary?.next === 'send the revised logo today.');
 r = await sum('GET', undefined, { ...owner, member: { site_id: STUDIO, role: 'client_reviewer' } }, `?subject=deal:${DEAL}`);
 ok('summary: a client reviewer can\'t read it', r.status === 403);
+// sales item 453: a customer's record opened for somebody else of theirs is that person's, and so are its three lines
+{
+  const CUST = uuid('4'), CSITE = uuid('5'), HELPER = uuid('6'), before = structuredClone(db.tables), again = 'Three lines on Robin.\n- One.\n- Two.\nNext: call Robin.';
+  db.tables.clients.push({ id: CUST, name: 'Oak Bakery', email: 'ivy@juniper.example', contact_email: null, contact_id: null, deleted_at: null, created_at: at(9000) });
+  db.tables.presence_sites.push({ id: CSITE, client_id: CUST, status: 'live', edition: 'presence' });
+  db.tables.presence_agency_clients = [{ site_id: CSITE, agency_id: AG, status: 'active' }];
+  db.tables.presence_service_links = [{ id: uuid('7'), agency_site_id: STUDIO, project_id: null, customer_client_id: CUST, customer_site_id: CSITE, deal_id: null, status: 'active', created_at: at(9000) }];
+  db.tables.presence_contacts = [{ ...db.tables.presence_contacts[0], client_id: CUST, created_at: at(9000) }, { ...db.tables.presence_contacts[0], id: HELPER, name: 'Robin Helper', email: 'robin@example.com', client_id: CUST, created_at: at(10) }];
+  const asked = claude.calls.length; claude.replies.push(text(again), text(again));
+  r = await sum('POST', { client_id: CUST, contact: HELPER, today: '2026-11-12' }); const his = r.body?.data?.subject;
+  r = await sum('POST', { client_id: CUST, today: '2026-11-12' }); const hers = r.body?.data?.subject;
+  ok('summary: a helper’s is kept under the helper, the customer’s under the customer', his === `contact:${HELPER}` && hers === `client:${CSITE}`, JSON.stringify([his, hers, r.status]));
+  db.fail.add('presence_deal_events'); const n = claude.calls.length; r = await sum('POST', { deal: DEAL, today: '2026-11-12' }); db.fail.delete('presence_deal_events');
+  ok('summary: when some of the history can’t be read, nothing is asked of Claude and nothing is kept', r.status === 502 && claude.calls.length === n && n === asked + 2, JSON.stringify([r.status, claude.calls.length, n, asked]));
+  db.tables = before; claude.calls.length = asked;
+}
 r = await sum('GET', undefined, owner, '?subject=deal:nope');
 ok('summary: a subject that isn\'t one is a 422', r.status === 422);
 claude.replies.push(text('Hi Ivy,\n\nThanks for the call on Tuesday. The revised logo comes by Friday.\n\nBrightline Studio'));
@@ -210,6 +226,20 @@ r = await draft({ kind: 'record', deal: DEAL, subject: 'Following up', tzo: 480 
 ok('record: Draft it for me reads the call and the deal', r.status === 200 && /revised logo/.test(r.body.data.text) && /this deal$/.test(r.body.data.from) && /^your call/.test(r.body.data.from), JSON.stringify(r.body?.data?.from));
 r = await draft({ kind: 'record' });
 ok('record: with no record named, a 422 in words', r.status === 422 && /Open a record/.test(r.body.message));
+// sales item 462: a customer with two jobs has both in their history, and the draft is told which job each thing was about
+{
+  const OAK = uuid('7'), JOB = (n) => `dededede-0000-4000-8000-00000000000${n}`, keep = db.tables;
+  db.reset({ ...world(), presence_sales_templates: keep.presence_sales_templates, presence_sales_ai: keep.presence_sales_ai || [],
+    clients: [...world().clients, { id: OAK, name: 'Oak Bakery', email: 'rosa@example.com', deleted_at: null }],
+    presence_contacts: world().presence_contacts.map((c) => ({ ...c, client_id: OAK })),
+    presence_deals: [[1, 'Website rebuild', OAK], [2, 'Spring booking page', null]].map(([n, title, client]) => ({ ...world().presence_deals[0], id: JOB(n), title, converted_client_id: client, next_step: `Step ${n}` })),
+    presence_deal_events: [[1, 'Talked about the new menu'], [2, 'They want online booking']].map(([n, body]) => ({ ...world().presence_deal_events[0], id: `fefefefe-0000-4000-8000-00000000000${n}`, deal_id: JOB(n), detail: { activity_kind: 'call', body } })) });
+  claude.calls.length = 0;
+  r = await draft({ kind: 'record', client_id: OAK, tzo: 480 });
+  const told = claude.calls[0]?.body.messages[0].content || '';
+  ok('record: with two jobs, each call and each step is told with its job', r.status === 200 && /\(Website rebuild\): Talked about the new menu/.test(told) && /\(Spring booking page\): They want online booking/.test(told) && /Step 1 \(Website rebuild\)/.test(told) && /Step 2 \(Spring booking page\)/.test(told), told.slice(0, 1500));
+  db.reset({ ...world(), presence_sales_templates: keep.presence_sales_templates, presence_sales_ai: db.tables.presence_sales_ai });
+}
 
 // it couldn't: nothing is lost, and the press still counts
 const before = rowsAi().length;

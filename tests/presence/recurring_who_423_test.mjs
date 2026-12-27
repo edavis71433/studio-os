@@ -115,6 +115,24 @@ for (const [table, name] of [['presence_recurring_invoices', 'the list'], ['pres
   await run();
   ok('C: …and three days before, nothing says it goes out', !db.tables.presence_plan_notices.length, db.tables.presence_plan_notices.map((n) => n.headline));
 }
+// ═══ C2. taken off, or back, after the line three days ahead (sales item 494) ═══
+{
+  const ahead = () => db.tables.presence_plan_notices.filter((n) => n.kind === 'invoice_upcoming' && n.status === 'active'), them = () => db.tables.presence_contacts[0];
+  world(); moveTo('2026-12-01T18:00:00.000Z'); await run();
+  ok('C2: three days ahead: “Goes out Dec 3”', ahead().length === 1 && /^Goes out Dec 3: Website care/.test(ahead()[0].headline), ahead());
+  them().deleted_at = '2026-12-01T19:00:00.000Z'; moveTo('2026-12-01T20:00:00.000Z'); await run();
+  ok('C2: taken off the contact list the same day: the same line says it won’t go out, why, and the way back', ahead().length === 1 && ahead()[0].headline === 'Won’t go out Dec 3: Website care — December 2026 to Jordan Ellis ($150.00)' && ahead()[0].body === 'Jordan Ellis is off your contact list, so it will pause instead. If it should go, bring them back and it goes out as planned: Recently deleted keeps them until December 31.', ahead());
+  await run(); await run();
+  ok('C2: …said one time, however many runs come by', db.tables.presence_plan_notices.length === 1);
+  const was = JSON.stringify(ahead());
+  for (const table of ['presence_deals', 'presence_contacts']) for (const how of ['refused', 'no answer']) { them().deleted_at = null; hurt = { table, how, left: 1 }; await run(); ok(`C2: …they are back, and that can’t be read (${table}, ${how}): the line waits as it is`, JSON.stringify(ahead()) === was, ahead()); }
+  await run();
+  ok('C2: …the next run says “Goes out Dec 3” again', ahead().length === 1 && /^Goes out Dec 3/.test(ahead()[0].headline) && /sends itself/.test(ahead()[0].body), ahead());
+  ahead()[0].status = 'dismissed'; them().deleted_at = '2026-12-02T01:00:00.000Z'; moveTo('2026-12-02T18:00:00.000Z'); await run();
+  ok('C2: put away, it stays away', !ahead().length && db.tables.presence_plan_notices.length === 1);
+  them().deleted_at = null; db.tables.presence_plan_notices[0].status = 'active'; moveTo('2026-12-03T17:30:00.000Z'); await run();
+  ok('C2: …and on the day it goes out once, and the line comes down', mail.length === 1 && !ahead().length, [mail.length, ahead()]);
+}
 {
   // on the list again under a new record since: they wrote, or somebody added them. The deal keeps the old one
   world({ person: { deleted_at: '2026-12-01T17:00:00.000Z' } });

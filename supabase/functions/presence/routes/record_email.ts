@@ -22,7 +22,7 @@
 //            privacy page says. Kept off by default for the same reason updates alone had it: an
 //            image like that in one-to-one email can cost inbox placement.
 import { json } from '../../_shared/http.ts';
-import { svc } from '../lib/db.ts';
+import { mustRows, svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
@@ -31,6 +31,7 @@ import { loadEmailBrand } from '../lib/email_brand.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
 import { leadReplyHtml } from './commercial.ts';
 import { customerOfThisStudio } from './crm.ts';
+import { ownPeople, whoseAddress } from '../lib/own_person.ts';
 import { loggedEmailBody } from '../lib/email_log.ts';
 import { pickRecordFiles, recordFileUrl, filesBlock, RECORD_FILES_MAX } from '../lib/record_files.ts';   // sales item 203
 import { openPixelTag, openPixelUrl } from '../lib/email_engagement.ts';   // sales item 203: the open counter updates use, when ticked
@@ -45,30 +46,62 @@ const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008
 const EMAIL_RE = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]{2,}$/;
 export const RECORD_EMAIL_MAX = 8000;
 
-/** Who the email goes to, from what the studio has on file. */
-export async function recipientFor(siteId: string, b: any): Promise<{ email: string; name: string; business?: string; deal_id: string | null; contact_id: string | null; client_id: string | null; customer_site_id?: string } | { status: number; error: string; message: string }> {
+/** The customer's own address and name, for a deal with nobody on it, or for one of their people who has no address: then the
+ *  address only when they are the main contact and it is nobody else's of theirs (sales item 453). `name` is '' once their
+ *  website changed hands: they were saved under the old owner's. Null when that can't be read. */
+async function customersOwn(siteId: string, clientId: string, contactId: string): Promise<{ email: string; name: string; business: string } | null> {
+  try {
+    const { handedOver } = await import('../lib/customer_names.ts');
+    const [k, moved] = await Promise.all([svc(`clients?id=eq.${clientId}&select=name,email,contact_email&limit=1`).then((r) => mustRows(r, 'the customer')[0]), handedOver([clientId])]);
+    let email = String((k && (k.contact_email || k.email)) || '').trim();
+    if (email && contactId) {
+      const theirs = (await ownPeople(siteId, [clientId])).of.get(clientId), whose = await whoseAddress(siteId, theirs?.people || [], email);
+      if (String(theirs?.own?.id || '') !== contactId || (whose && String(whose.id) !== contactId)) email = '';
+    }
+    const called = String((k && k.name) || '').trim();
+    return { email, name: moved.has(clientId) ? '' : called, business: called };
+  } catch { return null; }
+}
+const UNREAD = { status: 503, error: 'try_again', message: 'We couldn’t check who this goes to just now. Try again in a moment.' };
+type Recipient = { email: string; name: string; business?: string; deal_id: string | null; contact_id: string | null; client_id: string | null; customer_site_id?: string } | { status: number; error: string; message: string };
+/** Who the email goes to, from what the studio has on file. What couldn't be read is never "no longer here", or no address. */
+export const recipientFor = (siteId: string, b: any): Promise<Recipient> => whoItGoesTo(siteId, b).catch((): Recipient => UNREAD);
+async function whoItGoesTo(siteId: string, b: any): Promise<Recipient> {
   const id = (k: string) => (UUID_RE.test(String(b?.[k] || '')) ? String(b[k]) : null);
   const dealId = id('deal_id'), contactId = id('contact_id'), clientId = id('client_id');
   if (dealId) {
-    const d = rows(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,contact_id,converted_client_id&limit=1`))[0];
+    const d = mustRows<any>(await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,contact_id,converted_client_id&limit=1`), 'the deal')[0];
     if (!d) return { status: 404, error: 'not_found', message: 'That deal is no longer here.' };
     // sales item 358: never a person who was deleted (the deal's person was read without the check the
     // person route has); with none, the customer's address is used, as when the person has no email
-    const c = d.contact_id ? rows(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,company&limit=1`))[0] : null;
+    let c = d.contact_id ? mustRows<any>(await svc(`presence_contacts?id=eq.${d.contact_id}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,company,client_id&limit=1`), 'the person')[0] : null;
+    // sales item 453: the record names their main contact, and the job it opens on may be with somebody else of theirs. The
+    // email goes to the one the record names, when they are one of that customer's people, and is kept on the job
+    const customer = String(d.converted_client_id || c?.client_id || '');
+    // (a job that is no customer's any more, taken off while the page was open, isn't theirs either: never the job's person instead)
+    if (contactId && contactId !== String(d.contact_id || '')) {
+      const theirs = customer ? await ownPeople(siteId, [customer]).catch(() => null) : { of: new Map() };
+      if (!theirs) return UNREAD;
+      c = theirs.of.get(customer)?.people.find((p: { id: unknown }) => String(p.id) === contactId);
+      if (!c) return { status: 404, error: 'not_found', message: 'That person isn’t with this customer any more. Reload the page to see who is.' };
+    }
     let email = String((c && c.email) || '').trim(), name = String((c && c.name) || ''), business = String((c && c.company) || '').trim();
-    if (!email && d.converted_client_id) { const k = rows(await svc(`clients?id=eq.${d.converted_client_id}&select=name,email,contact_email&limit=1`))[0]; email = String((k && (k.contact_email || k.email)) || '').trim(); name = name || String((k && k.name) || ''); business = business || String((k && k.name) || '').trim(); }
+    if (!email && customer) { const own = await customersOwn(siteId, customer, c ? String(c.id) : ''); if (!own) return UNREAD; email = own.email; name = name || own.name; business = business || own.business; }
     return { email, name, business, deal_id: dealId, contact_id: c ? String(c.id) : null, client_id: d.converted_client_id ? String(d.converted_client_id) : null };
   }
   if (contactId) {
-    const c = rows(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,client_id,company&limit=1`))[0];
+    const c = mustRows<any>(await svc(`presence_contacts?id=eq.${contactId}&site_id=eq.${siteId}&deleted_at=is.null&select=id,name,email,client_id,company&limit=1`), 'the person')[0];
     if (!c) return { status: 404, error: 'not_found', message: 'That person isn’t in this workspace.' };
-    return { email: String(c.email || '').trim(), name: String(c.name || ''), business: String(c.company || '').trim(), deal_id: null, contact_id: contactId, client_id: c.client_id ? String(c.client_id) : null };
+    let email = String(c.email || '').trim();
+    // sales item 453: a customer's main contact with no address of their own: the customer's, which the record shows beside their name
+    if (!email && c.client_id) { const own = await customersOwn(siteId, String(c.client_id), String(c.id)); if (!own) return UNREAD; email = own.email; }
+    return { email, name: String(c.name || ''), business: String(c.company || '').trim(), deal_id: null, contact_id: contactId, client_id: c.client_id ? String(c.client_id) : null };
   }
   if (clientId) {
     const mine = await customerOfThisStudio(siteId, clientId);
     if (!mine.ok) return { status: 404, error: 'not_found', message: 'That customer isn’t one of yours.' };
-    const k = rows(await svc(`clients?id=eq.${clientId}&select=name,email,contact_email&limit=1`))[0];
-    return { email: String((k && (k.contact_email || k.email)) || '').trim(), name: String((k && k.name) || ''), business: String((k && k.name) || '').trim(), deal_id: null, contact_id: null, client_id: clientId, customer_site_id: mine.customerSiteId || '' };
+    const own = await customersOwn(siteId, clientId, ''); if (!own) return UNREAD;
+    return { ...own, deal_id: null, contact_id: null, client_id: clientId, customer_site_id: mine.customerSiteId || '' };
   }
   return { status: 422, error: 'validation', message: 'Who is it to? Open their record and write it there.' };
 }
@@ -78,11 +111,11 @@ export async function recipientFor(siteId: string, b: any): Promise<{ email: str
  *  or the won deal's: lib/customer_names.ts), never the customer's own name, which is most often the
  *  business ("Hi Corner,"); '' when no person is on file, so the saved reply reads "Hi,". Read only as the
  *  Email box opens, never on a send. */
-async function fillInsFor(siteId: string, to: { name: string; business?: string; contact_id: string | null; client_id: string | null; customer_site_id?: string }): Promise<{ first_name: string; business: string }> {
+async function fillInsFor(siteId: string, to: { email: string; name: string; business?: string; contact_id: string | null; client_id: string | null; customer_site_id?: string }): Promise<{ first_name: string; business: string }> {
   const { greetingName, loadCustomerNames } = await import('../lib/customer_names.ts');
   if (to.contact_id && to.name) return { first_name: greetingName({ person_name: to.name }), business: to.business || '' };
   if (to.client_id) {
-    const named = await loadCustomerNames(siteId, [{ clientId: to.client_id, clientName: to.name, customerSiteId: to.customer_site_id || null, contactId: to.contact_id }], (path) => svc(path).then((r) => (r.ok ? rows(r) : []))).catch(() => ({} as Record<string, { name: string; business_name: string; person_name: string }>));
+    const named = await loadCustomerNames(siteId, [{ clientId: to.client_id, clientName: to.name, customerSiteId: to.customer_site_id || null, contactId: to.contact_id, to: to.email }]).catch(() => ({} as Record<string, { name: string; business_name: string; person_name: string }>));
     const nm = named[to.client_id];
     if (nm) return { first_name: nm.person_name ? greetingName({ person_name: nm.person_name }) : '', business: nm.business_name || to.business || '' };
   }
@@ -137,15 +170,16 @@ export async function handleRecordEmail(req: Request, site: SiteRow, principal: 
   // sales item 203: the files it carries (as links), checked before anything is kept or sent
   const picked = await pickRecordFiles(site.id, b.files);
   if ('error' in picked) return json({ error: 'bad_files', message: picked.error }, 422, cors);
-  // sales item 391: another customer's file goes only with a yes to that very file; when whose it is can't be read, nothing goes
+  // sales item 391: another customer's file goes only with a yes to that very file; when whose it is can't be read, nothing goes.
+  // 518: nor does a copy nobody can tell the owner of, without that yes
   if (picked.rows.length) {
-    const { filesFor, studioFileName } = await import('../lib/file_owners.ts');
+    const { filesFor, filesToAsk } = await import('../lib/file_owners.ts');
     const whose = await filesFor(site.id, to, picked.rows).catch((e) => { console.error(`[record-email] whose file: ${String((e as Error)?.message || e)}`); return null; });
     if (!whose) return json({ error: 'try_again', message: 'We couldn’t check whose files these are just now, so nothing went out. Try again in a moment.' }, 503, cors);
     const yes = new Set((Array.isArray(b.other_files_ok) ? b.other_files_ok : []).map((x: unknown) => String(x).toLowerCase()));
-    const others = whose.filter((w) => w.whose === 'other' && !yes.has(String(w.file.id).toLowerCase())).map((w) => ({ id: w.file.id, name: studioFileName(w.file), customer: w.customer }));
+    const others = filesToAsk(whose).filter((f) => !yes.has(String(f.id).toLowerCase()));
     if (others.length) return json({ error: 'other_customer_file', files: others,
-      message: `Not sent. ${others.map((f) => `“${f.name}” is ${f.customer}’s file.`).join(' ')} Take ${others.length === 1 ? 'it' : 'them'} off, or send again and say yes when it asks.` }, 409, cors);
+      message: `Not sent. ${others.map((f) => (f.unknown ? `We can’t tell whose “${f.name}” is.` : `“${f.name}” is ${f.customer}’s file.`)).join(' ')} Take ${others.length === 1 ? 'it' : 'them'} off, or send again and say yes when it asks.` }, 409, cors);
   }
   // sales item 342 (L14 #15g): the same email to the same person a second time within a few minutes (a second
   // press, or a retry after a slow answer) is the first one, never a second email. Claimed once, on the studio's

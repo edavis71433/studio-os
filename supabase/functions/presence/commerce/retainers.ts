@@ -471,7 +471,7 @@ async function emailChargeReceipt(siteId: string, dealId: string, eventId: strin
   const day = dayLabel(String(row.created_at || new Date().toISOString()));
   return await sendEmail(email, `Receipt: ${amount} ${per} retainer payment, thank you`,
     emailBand('Receipt · Retainer', 'Payment received. Thank you.') + `<p>${first ? `Hi ${esc(first)},` : 'Hi there,'}</p><p>Your ${per} retainer payment to ${studio} went through${day ? ' on ' + esc(day) : ''}.</p>` +
-    emailFacts([['Retainer', esc(await import('../lib/client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => '') || 'Retainer')], ['Amount paid', amount]], { big: true, tone: 'good' }) +   // L15 #6: the client's name for the work, not the deal's title
+    emailFacts([['Retainer', await import('../lib/client_words.ts').then((m) => m.clientWorkName(siteId, dealId)).catch(() => '') || 'Retainer'], ['Amount paid', amount]], { big: true, tone: 'good' }) +   // L15 #6: the client's name for the work, not the deal's title
     `<p>Nothing else is needed from you. ${pdf ? 'Your receipt is attached as a PDF.' : ''}${link ? ` <a href="${link}" style="color:${brand.accentDark}">View it online →</a>` : ''}</p><p style="color:#666;font-size:.9rem">You can stop the retainer any time from your portal. Have a question? Just reply to this email.</p>`,
     brand, { critical: true, asBusiness: true, siteId, keep: 'money', ...(pdf ? { attachments: [{ filename: pdfFileName('charge', doc), content: pdf }] } : {}) });
 }
@@ -546,6 +546,12 @@ export async function cancelRetainerSubscriptions(ids: string[], cancel: (id: st
   return { stopped, failed };
 }
 
+/** Sales item 482: one line in the deal's history about its retainer (crm/deal_activity.ts retainerEventLine has the
+ *  words), written once, by the message that moved it. The history never holds up the money: a write that fails is let go. */
+export async function retainerLine(siteId: string, dealId: string, detail: Record<string, unknown>, who = { actor: 'stripe', actor_kind: 'system' }): Promise<void> {
+  await svc('presence_deal_events', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ deal_id: dealId, site_id: siteId, kind: 'recurring_invoice', ...who, detail: { of: 'retainer', ...detail } }) }).catch(() => {});
+}
+
 export async function applyRetainerSync(type: string, obj: any, opts: { live?: any; attempt?: number } = {}): Promise<{ synced: boolean; reason?: string; retry?: boolean }> {
   const nowIso = new Date().toISOString();
   const md = stripeMetaOf(obj);
@@ -617,7 +623,9 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
   // ── APPROVED (sales item 128) — the studio hears it, on the Updates tier ────
   // Best-effort: once per retainer set-up (the notice's unique key), the email on
   // the notice's created flag, like a paid invoice's echo.
+  const said = { amount_cents: Number(next.amount_cents) || 0, every: next.interval };
   if (retainerApproved(prior.status, next.status)) {
+    await retainerLine(siteId, dealId, { action: 'approved', ...said });
     try {
       const { raiseNotice } = await import('../lib/notice.ts');
       const clientId = String((await svc(`presence_sites?id=eq.${encodeURIComponent(siteId)}&select=client_id&limit=1`).catch(() => ({ json: null as any }))).json?.[0]?.client_id || '');
@@ -645,6 +653,8 @@ export async function applyRetainerSync(type: string, obj: any, opts: { live?: a
   // (the 0094–0119 deploy-order posture — SQL lands before or with the deploy).
   try {
     const change = retainerTransition(prior.status, next.status);
+    if (change === 'past_due') await retainerLine(siteId, dealId, { action: 'failed', ...said });
+    if (change === 'canceled') await retainerLine(siteId, dealId, { action: 'ended', reason: String(obj?.cancellation_details?.reason || '') });
     if (change) {
       const { raiseNotice, clearNoticePrefix } = await import('../lib/notice.ts');
       const siteRow = (await svc(`presence_sites?id=eq.${encodeURIComponent(siteId)}&select=client_id&limit=1`).catch(() => ({ json: null as any }))).json?.[0];

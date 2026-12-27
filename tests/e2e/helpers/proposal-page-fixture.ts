@@ -35,7 +35,7 @@ export const PAGE_PROPOSAL = {
 };
 export const DESIGNS = {
   photo: { name: 'Photo cover', blurb: '', sections: ['asked', 'do', 'when', 'price'] },
-  colour: { name: 'Studio colour', blurb: '', sections: ['asked', 'do', 'when', 'price'] },
+  colour: { name: 'Studio color', blurb: '', sections: ['asked', 'do', 'when', 'price'] },
   letter: { name: 'Simple letter', blurb: '', sections: ['letter', 'price'] },
 };
 export const SECTION_NAMES = { asked: 'What you asked for', do: 'What I’ll do', when: 'When', price: 'Your choice', letter: 'A short letter', about: 'About me', work: 'Work I’ve done', quotes: 'Words from past clients', questions: 'Questions people ask' };

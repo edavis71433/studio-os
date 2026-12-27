@@ -250,7 +250,7 @@ export function notOutCopy(invoiceTitle: string, who: string, why: 'link' | 'ema
   return { headline: `${clean(invoiceTitle, 120)} hasn’t gone out to ${clean(who, 120) || 'the client'}`, body: `${what} It’s tried again every hour. To send it now, open the deal and press Send on the invoice.` };
 }
 /** The Updates line three days before one goes out. */
-export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean }): { headline: string; body: string } {
+export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean; off?: string }): { headline: string; body: string } {
   const on = dayLabel(o.on).replace(/, \d{4}$/, '');
   const who = clean(o.who, 120);
   // builder item 839: it adds tax and the rate has gone from Settings, so on the day it pauses (sendRecurringNow)
@@ -258,6 +258,8 @@ export function headsUpCopy(o: { title: string; on: string; amount_cents: number
     headline: `Won’t go out ${on}: ${recurringInvoiceTitle(o.title, o.on)}${who ? ` to ${who}` : ''} (${usd(o.amount_cents)} plus tax)`,
     body: 'It adds tax, and there’s no tax rate in Settings now, so it will pause instead. Put your rate back in Settings before then, or open the deal and take tax off it.',
   };
+  // sales item 494: they came off the contact list, so on the day it pauses
+  if (o.off) return { headline: `Won’t go out ${on}: ${recurringInvoiceTitle(o.title, o.on)}${who ? ` to ${who}` : ''} (${usd(o.amount_cents)})`, body: o.off };
   return {
     headline: `Goes out ${on}: ${recurringInvoiceTitle(o.title, o.on)}${who ? ` to ${who}` : ''} (${usd(o.amount_cents)})`,
     body: 'This recurring invoice sends itself that morning. To skip this one, change it or stop it, open the deal.',

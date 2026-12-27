@@ -80,9 +80,25 @@ export async function studioWords(studioSiteId: string | null): Promise<{ name: 
   } catch { return { name: 'your studio', email: null }; }
 }
 
+/** Builder item 1084: is this a past client's portal, open to look at only? The reads behind it then say
+ *  nothing is being built and nothing waits on them. A read that failed is "no": it changes nothing. */
+export const workEnded = async (site: { id: string; client_id?: string | null }): Promise<boolean> => (await portalPhaseFor(site)).phase.state === 'read_only';
+/** …and what of the portal they are shown: no way to book or to ask for a service, no welcome, no news
+ *  card, and no promise about how soon the studio replies. The rest is as the studio set it. Pure. */
+export function endedPortal<P extends { off?: string[]; home_off?: string[] }>(p: P | null) {
+  return { ...p, off: [...new Set([...(p?.off || []), 'book', 'services'])], home_off: [...new Set([...(p?.home_off || []), 'updates'])], welcome: '', reply: {} };
+}
+/** A project still marked as under way has ended with the work, and no day lies ahead of it. Pure. */
+export function endedProject<P extends { status?: unknown; target_date?: unknown }>(p: P): P {
+  return p.status === 'active' || p.status === 'on_hold' ? { ...p, status: 'ended', target_date: null } : p;
+}
+
 /** Routes a past client still reaches: the context, which carries the closed page's words, signing
  *  their phone out, and their own sign-in's safety (backup codes, two-step). */
 const ALWAYS = (route: string) => route === '/portal/context' || route === '/push/unsubscribe' || route.startsWith('/auth/');
+/** Builder item 1084: the writes a read-only portal still takes. A retainer that still charges them can be
+ *  stopped, or its failed card replaced (it is paying what is owed), and their bell can be cleared. */
+const STILL_THEIRS = (method: string, route: string) => method === 'POST' && (route === '/client/notifications/read' || /^\/client\/retainers\/[^/]+\/(cancel|card)$/.test(route));
 
 /** The gate in front of every route a client reaches (index.ts, and /push/subscribe): a closed portal
  *  answers nothing but ALWAYS; a read-only one answers reads only; a write is refused when the phase
@@ -96,7 +112,7 @@ export async function portalClosingRefusal(site: { id: string; client_id?: strin
     const w = await studioWords(f.studioSiteId);
     return { error: 'portal_closed', message: `This portal has closed. Ask ${w.name} for copies of anything you need.` };
   }
-  if (f.phase.state === 'read_only' && writes) {
+  if (f.phase.state === 'read_only' && writes && !STILL_THEIRS(method, route)) {
     const w = await studioWords(f.studioSiteId);
     return { error: 'portal_read_only', message: `Your work with ${w.name} has ended, so nothing new can be sent from here. You can still see and download everything until ${longDay(f.phase.until)}.` };
   }

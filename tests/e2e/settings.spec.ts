@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import { BUSINESS_KINDS, galleryIndustryKeys } from '../../supabase/functions/presence/lib/design_gallery.ts';
 
 // ── Oct 2026 review: Settings is its own page ────────────────────────────────
 // /presence.html#settings landed on the website builder, which waited on its
@@ -68,6 +69,23 @@ test.describe('Settings page', () => {
     // quick statuses, never blockers (bug 7: the card names what is connected)
     await expect(page.locator('[data-card="connections"] .st')).toContainText('1 needs attention · 2 connected — Google Analytics, Search Console');
     await expect(page.locator('[data-card="billing"] .st')).toContainText('Studio · Active');
+  });
+
+  // builder item 1192: a site made as a bakery in + New site read "General / other" here, and picking anything put that over it
+  test('the kind of business is the one saved, from the same list + New site offers', async ({ page }) => {
+    await installApp(page, { api: { ...API, '/settings': { data: { industry_key: 'bakery' } } } });
+    await page.goto('/settings.html');
+    const box = page.locator('#f-industry');
+    await expect(box).toHaveValue('bakery');
+    await expect(box.locator('option:checked')).toHaveText('Bakery');
+    await expect(box.locator('option')).toHaveCount(galleryIndustryKeys().length);
+    await expect(box.locator('optgroup')).toHaveCount(BUSINESS_KINDS.length);
+  });
+  test('a kind no list has is shown by its own name', async ({ page }) => {
+    await installApp(page, { api: { ...API, '/settings': { data: { industry_key: 'dog_walking' } } } });
+    await page.goto('/settings.html');
+    await expect(page.locator('#f-industry option:checked')).toHaveText('Dog walking');
+    await expect(page.locator('#f-industry')).toHaveValue('dog_walking');
   });
 
   // Builder item 165 (one way to save): no Save pill. Each box saves when you leave it, with only

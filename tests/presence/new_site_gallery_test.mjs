@@ -48,6 +48,21 @@ const NOW = '2026-11-15T12:00:00.000Z';
   ok('the payload: eight designs with name, words and picture; the kinds; the suggestions', p.designs.length === 8 && p.designs.every((d) => d.name && d.line && d.picture === `/thumbs/templates/${d.slug}.jpg`) && p.kinds.length === 10 && p.default_kind === 'generic');
 }
 
+// ═══ 1b. the same kinds in Business details and in Settings (builder item 1192) ═══
+// Their pickers had 30 kinds of their own, so a bakery made in + New site stood empty in one and as General in the other.
+{
+  const { handleSettings } = await import('../../supabase/functions/presence/routes/content.ts');
+  const row = { site_id: 'aaaaaaaa-1192-4000-8000-000000000001', industry_key: 'bakery' };
+  const db = async () => ({ ok: true, status: 200, json: [row] });
+  const read1 = await handleSettings(new Request('https://fn.test/settings'), db, { id: row.site_id }, { kind: 'client', userId: 'u1' }, {});
+  const got = (await read1.json()).data;
+  const pairs = (got.kinds || []).flatMap((g) => g.kinds);
+  ok('a read of the settings brings every kind + New site offers, each once, in its words and under its heading', JSON.stringify(pairs) === JSON.stringify(G.BUSINESS_KINDS.flatMap((k) => k.exact.map((e) => [e.key, e.label])))
+    && JSON.stringify(got.kinds.map((g) => g.label)) === JSON.stringify(G.BUSINESS_KINDS.map((k) => k.label)) && pairs.length === G.galleryIndustryKeys().length && got.industry_key === 'bakery', JSON.stringify(got.kinds || null).slice(0, 200));
+  const put = await handleSettings(new Request('https://fn.test/settings', { method: 'PUT', body: JSON.stringify({ announcement_text: 'Open late' }) }), db, { id: row.site_id, template_slug: 'harbor' }, { kind: 'client', userId: 'u1' }, {});
+  ok('…and a save sends back what it saved, not the list again', put.status === 200 && !('kinds' in ((await put.json()).data || {})));
+}
+
 // ═══ 2. the rule, pure ═══
 {
   const r1 = R.roomOf(['active', 'archived', 'trashed', 'trashed'], 25);

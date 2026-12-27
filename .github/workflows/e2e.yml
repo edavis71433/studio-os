@@ -141,6 +141,8 @@ jobs:
               supabase/functions/presence/lib/site_buttons.ts) run=true ;;
               # new-site-gallery-198.spec.ts imports the gallery's kinds and designs from this (builder item 198).
               supabase/functions/presence/lib/design_gallery.ts) run=true ;;
+              # studio-sites, templates and saved-pages-216 say how many photos a copy takes, from this (builder items 1190 and 1193).
+              supabase/functions/presence/lib/site_limits.ts) run=true ;;
               # howtos-325.spec.ts imports the how-tos' own words from this (builder item 325).
               supabase/functions/presence/lib/howtos.ts) run=true ;;
               # ask-help-797.spec.ts answers as the server does, from the written help and its reading of words (builder item 797).
@@ -219,8 +221,9 @@ jobs:
               supabase/functions/presence/lib/second_location.ts) run=true ;;
               supabase/functions/presence/lib/place_render.ts) run=true ;;
               supabase/functions/presence/lib/legal_pages.ts) run=true ;;
+              # the word of a message that didn't send, apart from the legal pages so a sent message doesn't load them
+              supabase/functions/presence/lib/not_sent.ts) run=true ;;
               supabase/functions/presence/lib/seo_emit.ts) run=true ;;
-              supabase/functions/presence/lib/site_limits.ts) run=true ;;
               supabase/functions/presence/lib/site_icon.ts) run=true ;;
               supabase/functions/presence/lib/devmode.ts) run=true ;;
               supabase/functions/presence/lib/custom_css.ts) run=true ;;

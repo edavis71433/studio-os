@@ -1,6 +1,7 @@
 import { test, expect, Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import { MAX_LAYOUT_MEDIA } from '../../supabase/functions/presence/lib/site_limits.ts';
 
 // The fixtures' dates are fixed in 2026, so the clock is too: from January a page adds the
 // year to them, and the checks below say "Nov 9" (builder item 108).
@@ -35,6 +36,14 @@ async function openTemplates(page, kits: unknown[] = KITS, over: Record<string, 
   await page.goto('/templates.html');
   return { writes };
 }
+
+// The server stopped on the way: it may have done all of it, some of it or nothing
+const STOPPED = [
+  { status: 504, contentType: 'text/html', body: '<h1>Gateway time-out</h1>' },
+  json({ message: 'Function failed due to not having enough compute resources' }, 546),
+  json({ error: 'server_error', message: 'Something went wrong on our side — please try again in a moment.' }, 500),
+];
+const LOST = 'We lost the connection, so we can’t tell ';
 
 test.describe('Templates (builder list item 166)', () => {
   test('every template and starter kit: what it brings, where it came from, a third tab on Sites', async ({ page }) => {
@@ -94,6 +103,32 @@ test.describe('Templates (builder list item 166)', () => {
     expect(t.writes.map((w) => `${w.method} ${w.path}`)).toEqual(['DELETE /agency/kits/k1']);
   });
 
+  // Only an answer that says so means that nothing was changed
+  test('Rename, Remove and Update without an answer never say that nothing changed', async ({ page }) => {
+    await openTemplates(page);
+    let answer: Parameters<Route['fulfill']>[0] | null = null;
+    await page.route(/\/agency\/kits\/k1(\/refresh)?$/, (r) => (answer ? r.fulfill(answer) : r.abort()));
+    const said = page.locator('.dds-toast .t').last();
+    for (answer of [null, ...STOPPED]) {
+      await page.locator('[data-edit="k1"]').click();
+      await page.locator('#kn-k1').fill('Realty');
+      await page.locator('#kn-k1').press('Enter');
+      await expect(said).toHaveText(LOST + 'whether it saved. Press Save again.');
+      await page.locator('#kn-k1').press('Escape');
+      await page.locator('[data-remove="k1"]').click();
+      await page.locator('[data-remove="k1"]').click();
+      await expect(said).toHaveText(LOST + 'whether “Realty — three pages” was removed. Reload this page to see.');
+      await page.locator('[data-refresh="k1"]').click();
+      await page.locator('[data-refresh="k1"]').click();
+      await expect(said).toHaveText(LOST + 'whether “Realty — three pages” was updated. Update it again to be sure.');
+    }
+    // the server's own word that nothing was kept stands
+    answer = json({ error: 'write_failed', message: 'That didn’t save. The template is as it was.' }, 502);
+    await page.locator('[data-refresh="k1"]').click();
+    await page.locator('[data-refresh="k1"]').click();
+    await expect(said).toHaveText('That didn’t save. The template is as it was.');
+  });
+
   test('nothing saved yet says where to save one; a view-only seat sees no buttons', async ({ page }) => {
     await openTemplates(page, []);
     await expect(page.getByText('No templates or starter kits yet.')).toBeVisible();
@@ -132,10 +167,12 @@ test.describe('Templates: update from its site, and send changes (builder item 5
       { key: 'followups:auto_ack_message', kind: 'gone', label: 'The reply to a new enquiry', template: null, site: ['“Thanks for writing.”'], seen: 'p2', sendable: false },
     ] },
     { site_id: 's-hill', name: 'Hill Drains', made_at: '2026-11-13T00:00:00Z', changes: [
-      { key: 'form:#quote', kind: 'theirs', label: 'The “Get a quote” form on Home', template: ['Get a quote: 3 questions'], site: ['Ask Hill Drains for a price: 2 questions'], seen: 'p3', sendable: true },
+      { key: 'form:#quote', kind: 'theirs', label: 'The “Get a quote” form on Home', template: ['Get a quote: 3 questions'], site: ['Ask Hill Drains for a price: 2 questions'], seen: 'p3', sendable: true, reach: true },
     ] },
     { site_id: 's-oak', name: 'Oak Pipes', made_at: '2026-11-14T00:00:00Z', changes: [] },
   ] } };
+  // said, and in front of everything else where it stands: a press would land on it
+  async function seen(where, words: string) { await expect(where).toHaveText(words); await where.click({ trial: true }); }
   async function openWithSend(page, sendReply: unknown = { data: { sent: 1, refused: 1, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: true, label: 'x' }, { site_id: 's-hill', key: 'form:#quote', ok: false, why: 'changed', label: 'x' }] } }) {
     const t = await openTemplates(page, [T, KITS[1]]);
     const sends: Array<{ path: string; body: unknown }> = [];
@@ -159,6 +196,18 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     await expect(page.locator('.krow').first().locator('.kb')).toHaveText('4 pages · 16 sections · 9 photos, plus 2 services · 1 FAQ · voice and colors, and its set-up: 1 form · 1 booking type · follow-ups · 1 to-do list');
     expect(t.sends.map((s) => s.path)).toEqual(['/agency/kits/k1/refresh']);
     await expect(page.locator('.dds-toast')).toContainText('Updated “Plumbers” from Copper Line Plumbing. The 2 sites made from it have their own copies until you send changes.');
+  });
+
+  // builder item 1190: a template takes 80 photos and files, and says how many stayed behind
+  test('a template that couldn’t keep every photo says so on its row and after an update', async ({ page }) => {
+    await openTemplates(page, [{ ...KITS[0], summary: { pages: 3, sections: 14, photos: 79, photos_over: 12, photos_failed: 1 } }, KITS[1]]);
+    await page.route(/\/functions\/v1\/presence\/agency\/kits\/k1\/refresh$/, (route: Route) => route.fulfill(json({ data: { id: 'k1', name: KITS[0].name, summary: { pages: 3, sections: 14, photos: 80, photos_over: 2 }, skipped: ['a line of the voice (it has a phone number, an email or an address in it)'], sites: 0 } })));
+    const line = page.locator('.krow').first().locator('.kb');
+    await expect(line).toHaveText('3 pages · 14 sections · 79 photos (13 photos stayed behind), plus 2 services · 1 FAQ · voice and colors');
+    await page.getByRole('button', { name: 'Update from Maple & Main Realty' }).click();
+    await page.locator('[data-refresh="k1"]').click();
+    await expect(line).toContainText('80 photos (2 photos stayed behind)');
+    await expect(page.locator('.dds-toast')).toContainText(`Updated “Realty — three pages” from Maple & Main Realty. A template keeps the first ${MAX_LAYOUT_MEDIA} photos and files, so 2 stayed behind. Not kept: a line of the voice (it has a phone number, an email or an address in it).`);
   });
 
   // builder item 634, seen live on Dec 6: for the 4 seconds Update asks again, the template's name
@@ -192,7 +241,12 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     const theirs = dlg.locator('[data-kind="theirs"]');
     await expect(theirs.locator('.sdpair')).toContainText('On this site now');
     await expect(theirs.locator('.sdpair')).toContainText('Ask Hill Drains for a price: 2 questions');
-    await expect(theirs.locator('.sdwhy')).toHaveText('Changed on this site too. Ticking it replaces theirs with the template’s.');
+    await expect(theirs.locator('.sdwhy').first()).toHaveText('Changed on this site too. Ticking it replaces theirs with the template’s.');
+    // builder item 1205: a part with a phone number in it says so before it is ticked, to a screen reader too
+    const REACH = 'It has a phone number, an email or an address in it. Check that it’s right for this site before you send it.';
+    await expect(theirs.getByRole('checkbox')).toHaveAccessibleDescription(`Changed on this site too. Ticking it replaces theirs with the template’s. ${REACH}`);
+    await expect(theirs.getByText(REACH)).toBeVisible();
+    await expect(dlg.getByText(REACH)).toHaveCount(1);
     await expect(dlg.locator('#sendGo')).toBeDisabled();
     await expect(dlg.locator('#sendCount')).toHaveText('Nothing ticked yet');
     // "every one still as it came" never ticks a site's own change
@@ -210,12 +264,114 @@ test.describe('Templates: update from its site, and send changes (builder item 5
     await expect(theirs.locator('.sdres')).toHaveText('Not sent: this site changed it after you looked. Press Look again to see it.');
     expect(t.sends).toHaveLength(1);
     expect(t.sends[0]).toEqual({ path: '/agency/kits/k1/send', body: { changes: [{ site_id: 's-ridge', key: 'form:#quote', seen: 'p1' }, { site_id: 's-hill', key: 'form:#quote', seen: 'p3' }] } });
-    await expect(page.locator('.dds-toast')).toContainText('Sent 1 change. 1 wasn’t: each says why.');
+    await seen(dlg.locator('#sendSaid'), 'Sent 1 change. 1 wasn’t: each says why.');
+    // the next tick is a new round: the last one's words go
+    await theirs.locator('input').uncheck();
+    await expect(dlg.locator('#sendSaid')).toBeEmpty();
     await expect(dlg.locator('[data-kind="update"] input')).toHaveCount(0);   // sent: nothing left to tick
     await page.keyboard.press('Escape');
     await expect(dlg).toBeHidden();
     await expect(page.getByRole('button', { name: 'Send changes to 2 sites' })).toBeFocused();
     expect(errors).toEqual([]);
+  });
+
+  test('a sent part whose place on the publish list didn’t save says so, under the part itself', async ({ page }) => {
+    await openWithSend(page, { data: { sent: 1, refused: 0, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: true, label: 'x', unlisted: true }] } });
+    await page.getByRole('button', { name: 'Send changes to 2 sites' }).click();
+    await page.locator('#sendClean').click();
+    await page.locator('#sendGo').click();
+    await seen(page.locator('#sendDlg [data-kind="update"] .sdres'), 'Sent. It goes live with this site’s next publish. It has a phone number, an email or an address in it, and publishing won’t ask about it, so check it on this site now.');
+    await seen(page.locator('#sendSaid'), 'Sent 1 change. 1 needs a look: it says why.');
+  });
+
+  // The shared message at the foot of the page lies behind an open window, so nobody could read any of these there
+  test('a Send that fails, or whose answer is lost, says so in the window; closed meanwhile, on the page', async ({ page }) => {
+    await openWithSend(page);
+    let answer: (r: Route) => Promise<void> = (r) => r.fulfill(json({ error: 'not_found', message: 'Not one of your templates.' }, 404));
+    await page.route(/\/agency\/kits\/k1\/send$/, (r) => answer(r));
+    await page.getByRole('button', { name: 'Send changes to 2 sites' }).click();
+    const said = page.locator('#sendSaid'), go = page.locator('#sendGo');
+    await page.locator('#sendClean').click();
+    await go.click();
+    await seen(said, 'Not one of your templates.');
+    await expect(go).toHaveText('Send 1 change');
+    answer = (r) => r.abort();
+    await go.click();
+    await seen(said, 'We lost the connection, so we can’t tell what was sent. Press Look again before sending again.');
+    await page.locator('#sendAgain').click();
+    await expect(said).toBeEmpty();
+    // closed while it is on its way: the answer is said on the page, by the site's name
+    let let_go = () => {};
+    const wait = new Promise<void>((r) => { let_go = r; });
+    answer = async (r) => { await wait; await r.fulfill(json({ data: { sent: 1, refused: 0, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: true, unlisted: true }] } })); };
+    await page.locator('#sendClean').click();
+    await go.click();
+    await expect(go).toHaveText('Sending…');
+    await page.locator('#sendX').click();
+    let_go();
+    await expect(page.locator('.dds-toast .t')).toHaveText('Sent 1 change. What went to Ridge Plumbing Co has a phone number, an email or an address in it, and publishing won’t ask about it, so check it there now.');
+    await expect(page.locator('#sendDlg')).toBeHidden();   // nothing lies over it
+  });
+
+  // Sites are sent to one after the other: only an answer that says so means that nothing went
+  test('an answer that breaks off or comes from a server that stopped never says nothing was sent', async ({ page }) => {
+    await openWithSend(page);
+    let answer: Parameters<Route['fulfill']>[0];
+    await page.route(/\/agency\/kits\/k1\/send$/, (r) => r.fulfill(answer));
+    await page.getByRole('button', { name: 'Send changes to 2 sites' }).click();
+    for (answer of [{ status: 200, contentType: 'application/json', body: '{"data":{"sent":2,"ref' }, json({ error: 'read_failed', message: 'We couldn’t load everything we needed just now, so we stopped there. Please try again in a moment.' }, 502), ...STOPPED]) {
+      await page.locator('#sendAgain').click();
+      await page.locator('#sendClean').click();
+      await expect(page.locator('#sendSaid')).toBeEmpty();
+      await page.locator('#sendGo').click();
+      await seen(page.locator('#sendSaid'), 'We lost the connection, so we can’t tell what was sent. Press Look again before sending again.');
+    }
+  });
+
+  test('a Send whose window was closed and opened for another template is said there, by its name and the sites’', async ({ page }) => {
+    await openTemplates(page, [T, { ...T, id: 'k2', name: 'Bakers' }]);
+    let let_go = () => {};
+    const wait = new Promise<void>((r) => { let_go = r; });
+    await page.route(/\/agency\/kits\/k[12]\/(changes|send)$/, async (r) => {
+      if (r.request().method() === 'GET') return r.fulfill(json(CHANGES));
+      await wait;
+      return r.fulfill(json({ data: { sent: 1, refused: 1, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: true, unlisted: true }, { site_id: 's-hill', key: 'form:#quote', ok: false, why: 'changed' }] } }));
+    });
+    await page.locator('[data-send="k1"]').click();
+    await page.locator('#sendClean').click();
+    await page.locator('#sendGo').click();
+    await page.locator('#sendX').click();
+    await page.locator('[data-send="k2"]').click();
+    await expect(page.locator('#sendClean')).toBeEnabled();
+    let_go();
+    await seen(page.locator('#sendSaid'), '“Plumbers”: Sent 1 change. 1 to Hill Drains wasn’t. What went to Ridge Plumbing Co has a phone number, an email or an address in it, and publishing won’t ask about it, so check it there now.');
+    await expect(page.locator('#sendBody .sdres')).toHaveCount(0);   // none of it is under this template's own parts
+  });
+
+  test('opened anew and sent again: the answer to the first Send leaves the second one on its way', async ({ page }) => {
+    await openTemplates(page, [T]);
+    const go: Array<() => void> = [];
+    await page.route(/\/agency\/kits\/k1\/(changes|send)$/, async (r) => {
+      if (r.request().method() === 'GET') return r.fulfill(json(CHANGES));
+      const first = !go.length;
+      await new Promise<void>((done) => { go.push(done); });
+      return r.fulfill(json({ data: { sent: first ? 1 : 0, refused: first ? 0 : 1, results: [{ site_id: 's-ridge', key: 'form:#quote', ok: first, why: first ? undefined : 'changed' }] } }));
+    });
+    for (const n of [1, 2]) {
+      await page.locator('[data-send="k1"]').click();
+      await expect(page.locator('#sendClean')).toBeEnabled();
+      await page.locator('#sendClean').click();
+      await page.locator('#sendGo').click();
+      await expect.poll(() => go.length).toBe(n);
+      if (n === 1) await page.locator('#sendX').click();
+    }
+    go[0]();
+    await expect(page.locator('#sendSaid')).toHaveText('Sent 1 change.');
+    await expect(page.locator('#sendGo')).toHaveText('Sending…');
+    await expect(page.locator('#sendGo')).toBeDisabled();
+    go[1]();
+    await expect(page.locator('#sendSaid')).toHaveText('Nothing was sent: each says why.');
+    await expect(page.locator('#sendGo')).toHaveText('Send');
   });
 
   test('no site made from it: no Send button; a starter kit has neither', async ({ page }) => {

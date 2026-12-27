@@ -33,7 +33,7 @@ ok('month and year edges: Dec 31 local beside Jan 1 UTC', L.callerToday('2026-12
 // ── the record's band (crm/activity.ts buildUpcoming) on the caller's day ──
 const band = (day) => A.buildUpcoming({
   tasks: [{ id: 't1', status: 'open', title: 'Call Sam', due_date: '2026-11-09' }, { id: 't2', status: 'open', title: 'Send quote', due_date: '2026-11-08' }],
-  deal: { id: DEAL, stage: 'proposal', next_step: 'Follow up', next_step_at: '2026-11-09' },
+  deals: [{ id: DEAL, stage: 'proposal', next_step: 'Follow up', next_step_at: '2026-11-09' }],
   invoices: [{ id: 'i1', status: 'open', title: 'Deposit', amount_cents: 50000, due_date: '2026-11-09', deal_id: DEAL }],
 }, day);
 const byTitle = (list, t) => list.find((u) => u.title.startsWith(t));

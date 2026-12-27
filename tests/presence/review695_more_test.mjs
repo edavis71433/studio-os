@@ -15,13 +15,18 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 
 const db = installFakePostgrest({ service: 'service-key' });
 const pg = globalThis.fetch;
-let copies = 0, removed = 0;
+let copies = 0, removed = 0, lost = null;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   const method = (init.method || 'GET').toUpperCase();
   if (u.pathname === '/storage/v1/object/copy') { copies++; return new Response(JSON.stringify({ Key: 'copied' }), { status: 200 }); }
   if (u.pathname.startsWith('/storage/v1/object/') && method === 'DELETE') { removed++; return new Response('{}', { status: 200 }); }
   if (u.pathname.startsWith('/storage/')) return new Response('{}', { status: 200 });
+  if (lost && u.pathname.endsWith('/presence_starter_kits') && method !== 'GET') {   // the save's answer is lost on the way back
+    if (lost.done) await pg(url, init);
+    if (lost.status) return new Response('{}', { status: lost.status });
+    throw new DOMException('Signal timed out.', 'TimeoutError');
+  }
   return pg(url, init);
 };
 const results = [];
@@ -40,7 +45,7 @@ const siteWorld = () => ({
   presence_settings: [{ site_id: S, industry_key: 'bakery', category_order: [], blocks: [{ id: 'pic', type: 'image', image_id: PHOTO }], pages: [], nav: [] }],
   presence_media: [{ id: PHOTO, site_id: S, storage_path: `presence-media/${S}/bread.jpg`, alt_text: 'Bread', mime: 'image/jpeg', deleted_at: null }],
   presence_identity: [{ site_id: S, business_name: 'Maple Bakery' }],
-  presence_offerings: [], presence_faqs: [], presence_voice: [], presence_dev_customizations: [], presence_content_library: [],
+  presence_offerings: [], presence_faqs: [], presence_brand_profile: [], presence_dev_customizations: [], presence_content_library: [],
   presence_appointment_types: [], presence_booking_settings: [], presence_sales_templates: [], presence_reserved_json: [],
   presence_starter_kits: [{ id: KIT, agency_id: AG, name: 'Bakery', created_from_site: S, payload: { layout: { v: 1, media: [], settings: {}, library: [] } } }],
 });
@@ -71,6 +76,27 @@ const siteWorld = () => ({
   const end = await quiet(() => ending(handleKitSend(new Request('http://stub.local/x', { method: 'POST', body: '{}' }), `/agency/kits/${KIT}/refresh`, 'POST', member, PRINCIPAL, {})));
   db.failMethod.delete('presence_appointment_types');
   ok('update a template from its site, the set-up unreadable: it stops before any photo is copied', end === 'ReadFailed' && copies === 0, `${end}, ${copies} copies`);
+}
+{
+  // whole copies, Dec 27: a save can be made though its answer is an error, or never comes. Its photo
+  // copies were deleted then, out of a template that had saved, and it was said not to have saved.
+  const { handleAgency } = await import('../../supabase/functions/presence/agency/routes.ts');
+  const ask = async (method, path, body, how) => { lost = how; const r = await quiet(() => handleAgency(new Request('http://stub.local/x', { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }), path, method, member, PRINCIPAL, {})); lost = null; return { status: r.status, body: await r.json() }; };
+  const DO = { save: ['POST', '/agency/kits', { site_id: S, name: 'Bakery two', with_pages: true }], update: ['POST', `/agency/kits/${KIT}/refresh`, {}] };
+  const said = (r) => (r.status === 200 ? 'saved' : r.body.error);
+  for (const [what, [method, path, body]] of Object.entries(DO)) for (const [how, want, gone] of [
+    [{ done: true, status: 500 }, 'saved', 0], [{ done: true }, 'saved', 0], [{ done: true, status: 504 }, 'saved', 0],
+    [{ done: false, status: 500 }, 'write_failed', 1], [{ done: false }, 'cannot_tell', 0], [{ done: false, status: 504 }, 'cannot_tell', 0],
+  ]) {
+    db.reset(siteWorld()); copies = 0; removed = 0;
+    const r = await ask(method, path, body, how);
+    ok(`${what}, ${how.done ? 'made' : 'not made'} and answered ${how.status || 'nothing'}: ${want}, ${gone ? 'its photo copies taken back out' : 'its photo copies left alone'}`, said(r) === want && copies === 1 && removed === gone, `${said(r)}, ${removed} of ${copies} removed`);
+  }
+  for (const method of ['PATCH', 'DELETE']) for (const done of [true, false]) {
+    db.reset(siteWorld());
+    const r = await ask(method, `/agency/kits/${KIT}`, { name: 'Loaves' }, { done, status: 500 });
+    ok(`${method === 'PATCH' ? 'rename' : 'remove'}, ${done ? 'made' : 'not made'} and answered 500: never "not one of your kits"`, said(r) === 'cannot_tell', said(r));
+  }
 }
 
 // ═══ 2. the change list: a focus of 0,0 is the same as none ═══

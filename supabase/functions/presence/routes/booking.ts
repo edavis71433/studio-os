@@ -515,7 +515,7 @@ async function placeBooking(req: Request, siteId: string, b: any, save: { sent: 
 
   if (!v.ok) {
     const message = v.error === 'need_name' ? 'Please add your name.'
-      : v.error === 'need_contact' ? 'Leave an email or phone so they can confirm.'
+      : v.error === 'need_contact' ? 'Leave an email or a phone number, so we can confirm.'
       : v.error === 'bad_email' ? 'That email doesn’t look right.'
       : v.error === 'choose_service' ? 'Please choose a service.'
       : 'Please pick an available time.';

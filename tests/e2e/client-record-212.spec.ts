@@ -213,11 +213,10 @@ test.describe('the record page (crm.html)', () => {
     const classes = await page.locator('#timeline .ti').evaluateAll((els) => els.map((e) => (e.className.match(/\bt-(\w+)/) || [])[1]));
     expect(classes.length).toBe(rows.length);
     expect(classes.every((c) => ['message', 'email', 'call', 'task', 'note', 'system'].includes(String(c)))).toBe(true);
-    // both old routes were asked, with the record's keys
+    // both old routes were asked, and for the whole customer, as the page was opened: never one job of theirs (sales item 461)
     const msg = reads.find((x) => x.path === '/crm/messages');
-    expect(msg?.query).toContain(`project=${PROJECT}`);
     expect(msg?.query).toContain('client_id=cl-1');
-    expect(msg?.query).toContain(`deal=${DEAL}`);
+    expect(msg?.query).not.toMatch(/project=|deal=/);
     expect(reads.some((x) => x.path === '/crm/timeline')).toBe(true);
     expect(writes).toEqual([]);
   });

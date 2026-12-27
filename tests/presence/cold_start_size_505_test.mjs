@@ -74,6 +74,11 @@ LOADED_WHEN_NEEDED.push('agency/do_next.ts', 'lib/do_next.ts');
 // in 357 files, 5.28 in 381 before. The figure stays 5.33 MB, for the branches waiting to merge.
 const ENGINES = ['evidence', 'judgment', 'recommendation', 'moments', 'coach', 'reviewer', 'guardian'].map((e) => `${e}/engine.ts`);
 LOADED_WHEN_NEEDED.push(...ENGINES);
+// Dec 27, five sets joined: together they came 13 kB over the everyday routes' figure, none by itself. Three big files loaded
+// there for one small name each: the uptime watch, 33 kB, for how many misses make a site down, which lib/site_live.ts has;
+// the writing of the legal pages for the word of a message that didn't send (lib/not_sent.ts now); and an update's photos and
+// buttons for how a photo's line reads (lib/update_words.ts). 5.275 MB in 380 files, 5.343 in 384 before. The figure stays 5.33 MB.
+LOADED_WHEN_NEEDED.push('monitor/heartbeat.ts', 'lib/legal_pages.ts', 'lib/update_media.ts');
 
 const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);

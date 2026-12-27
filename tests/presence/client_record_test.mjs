@@ -382,7 +382,7 @@ const route = async (jwt, method, path) => res(await send(new Request(`http://st
 // customer by a won deal that names no person, so the record looks for their first person itself.
 {
   const JO = 'c0000009-0000-4000-8000-000000000000';
-  const firstReads = (from) => db.log.slice(from).filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/presence_contacts?') && c.url.includes(`client_id=eq.${CUST3}`) && c.url.includes('order=created_at.asc')).length;
+  const firstReads = (from) => db.log.slice(from).filter((c) => c.method === 'GET' && c.url.startsWith('/rest/v1/presence_contacts?') && new RegExp(`client_id=(eq\\.|in\\.\\()${CUST3}`).test(decodeURIComponent(c.url)) && c.url.includes('order=created_at.asc')).length;   // sales item 453: a list of one counts too
   for (const [label, withPerson] of [['with a person', true], ['with no person yet', false]]) {
     const w = world();
     w.clients = w.clients.map((c) => (c.id === CUST3 ? { ...c, email: null } : c));   // no address on the customer: the header asks the person

@@ -25,7 +25,10 @@ import { readCloseDates } from '../lib/deal_closes.ts';
 import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { UUID_RE } from '../lib/uuid.ts';
 import { addressAway, awayHost } from '../lib/portal_address.ts';
-import { dealsOfCustomer } from '../lib/customer_invoices.ts';   // sales item 395
+import { dealsOfCustomerForStudio } from '../lib/customer_invoices.ts';   // sales items 395, 453
+import { invoiceNotSent } from '../lib/money_state.ts';
+import { callerOwnSiteId } from '../lib/studio_book.ts';
+import type { Principal } from '../../_shared/auth.ts';
 import {
   parseDashPeriod, parseDashDates, dashRange, priorMonthIso, weeklyBuckets, sourceShares,
   invoiceBuckets, recentWins, oldestAgeDays, priorPeriodStart, searchPagePath, DASH_WEEKS,
@@ -372,7 +375,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
 // a failed read yields `null` for that widget (the page shows its empty state),
 // never a 500 for the whole board. Pure math lives in lib/analytics_dashboard.ts
 // (+ summarizePipeline in lib/sales_lifecycle.ts) so tests can pin it.
-export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors: Record<string, string>) {
+export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors: Record<string, string>, principal?: Principal) {
   const sp = new URL(req.url).searchParams;
   let period = parseDashPeriod(sp.get('period'));
   // bug hunt H1: "won this month" on the caller's clock, as Pipeline counts it (item 104's ?tzo=)
@@ -412,29 +415,30 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   // band becomes what Eric expected it to be — the business dashboard FOR
   // Larkspur, showing the studio's actual sales relationship with Larkspur.
   //
-  // Only when SCOPED. `x-dds-scope-site` reaching this handler means index.ts
-  // already ran resolveScopedSite and it passed (agency membership + role +
-  // authorized-client, fail-closed), so the caller is an authorized operator.
-  // Unscoped, the site_id read stands: a client owner must never be handed the
-  // studio's deal record about them, and an operator on their own site gets
-  // their whole pipeline exactly as before.
-  const scopedTo = String(req.headers.get('x-dds-scope-site') || '');
-  const isScoped = !!scopedTo && scopedTo === String(site.id);
+  // Only for the studio inside this client: principal.scope, which index.ts sets
+  // once lib/scope.ts has said this studio may open them (membership, role, the
+  // client on its list, fail-closed). Everybody else gets the site_id read: a
+  // client owner must never be handed the studio's deal record about them, and
+  // an operator on their own site gets their whole pipeline exactly as before.
+  const isScoped = !!principal?.scope && principal.scope.site_id === String(site.id);
   const clientId = String(site.client_id || '');
+  // sales item 453: the asking studio's own book. Another studio's deals with the same client are that studio's
+  const book = isScoped && clientId ? await callerOwnSiteId(String(principal?.jwt || ''), principal!) : '';
   // converted_*_id is the conversion link; customer_*_id is the billing link.
   // Both site variants are included because an upsell invoice may be addressed
   // to the workspace rather than the client record — a superset of the truth,
   // never a guess.
-  // sales item 395: and a job nobody has started, by the one rule (lib/customer_invoices.ts), with its invoices, which
-  // don't carry their customer yet. Unread, both say they couldn't be read, never a smaller number.
-  const theirs = isScoped && clientId ? await dealsOfCustomer(clientId) : [];
+  // sales items 395, 453: and a job nobody has started, by the studio's rule (lib/customer_invoices.ts), with its invoices,
+  // which don't carry their customer yet. Unread, both say they couldn't be read, never a smaller number.
+  const theirs = isScoped && clientId ? await dealsOfCustomerForStudio(book, clientId) : [];
   const jobs = (theirs || []).map((d) => String(d.id)).join(',');
   const dealsQuery = isScoped && clientId
-    ? `presence_deals?or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id}${jobs ? `,id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
+    ? `presence_deals?site_id=eq.${book}&or=(converted_client_id.eq.${clientId},converted_site_id.eq.${site.id}${jobs ? `,id.in.(${jobs})` : ''})&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`
     : `presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,site_id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&order=updated_at.desc&limit=2000`;
+  const WENT = 'stripe_url,first_sent_at,link_gen,processing_since';   // sales item 450: what says whether an invoice ever went (lib/money_state.ts)
   const invoicesQuery = isScoped && clientId
-    ? `presence_invoices?or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`
-    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at&order=created_at.desc&limit=1000`;
+    ? `presence_invoices?site_id=eq.${book}&or=(customer_client_id.eq.${clientId},customer_site_id.eq.${site.id}${jobs ? `,deal_id.in.(${jobs})` : ''})&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`
+    : `presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&select=status,amount_cents,due_date,paid_at,${WENT}&order=created_at.desc&limit=1000`;
 
   // TRUTHFULNESS (AN-4): every capped read is ORDERED
   // newest-first, so hitting a cap means "the most recent N" — a deterministic,
@@ -517,7 +521,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   const sup = okRows(supR);
   // H11: the read stops at 500 (oldest first), so 500 means "500 or more", said as such
   const support = sup ? { open: sup.length, ...(sup.length >= 500 ? { open_capped: true } : {}), oldest_age_days: oldestAgeDays(sup.map((s) => s.created_at), nowMs) } : null;
-  const invs = okRows(invR);
+  const invs = okRows(invR)?.map((i) => ({ ...i, not_sent: invoiceNotSent(i) }));
   const invoices = invs ? invoiceBuckets(invs, new Date(nowMs - (tzo || 0) * 60_000).toISOString().slice(0, 10), startMs, closed ? endMs : Infinity) : null;   // sales item 345: overdue on the reader's own day
 
   // ── Website band ──

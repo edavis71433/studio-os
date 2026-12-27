@@ -128,6 +128,10 @@ const TERMINAL_OK = [
   { kind: 'new_booking', marker: 'waiting:', why: 'waiting:<appt> — a booking waits for its first yes once and is reminded once, the morning after (a silent ledger row); confirming or declining it is terminal, and a new booking mints a new id' },
   { kind: 'approval_overdue', marker: 'approvalOverduePeriod(', why: 'one row per approval (audit change 8); deciding THAT approval is terminal — a re-request mints a new approval id' },
   // sales review item 47
+  // builder item 1091: pictures AI can't make
+  { kind: 'deal_followup', marker: 'pictures:once', why: 'pictures:once (a silent ledger row) — notes that the last picture failed; the next picture that works deletes the row, so it is there again for the next failure' },
+  { kind: 'deal_followup', marker: 'pictures:off:', why: 'pictures:off:<when this run of failures began> — a run is told once, however often it is tried; a picture that works ends it, and the next run began at another time' },
+  { kind: 'deal_followup', marker: 'pictures:trouble:', why: 'pictures:trouble:<when this run of failures began> — the same, for a service that is having trouble' },
   { kind: 'deal_followup', marker: 'offowner:', why: 'offowner:<hand-over id> (sales item 408) — a hand-over is accepted once; who came off the customer with it is said once, and another hand-over has its own id' },
   { kind: 'deal_followup', marker: 'peoplePeriod(', why: 'oldowner:<hand-over id>:<customer> (builder 907, sales item 421) — a hand-over is accepted once; when nothing says which person was the old owner, or they couldn\'t be taken off, the studio is asked once and answers on the customer\'s record; another hand-over has its own id' },
   { kind: 'deal_followup', marker: 'billsPeriod(', why: 'newowner:<hand-over id>:<customer> (sales item 421) — a hand-over is accepted once; who gets the invoices from now on is asked once and answered on the customer\'s record; another hand-over has its own id' },
@@ -162,6 +166,7 @@ const TERMINAL_OK = [
   { kind: 'invoice_void_paid', marker: 'paidtwice:', why: 'paidtwice:<invoice>:<Stripe payment id> — each extra payment on an invoice is told once; another extra payment has its own id' },
   // sales item 417 (lib/goes_by_itself.ts): what doesn't go by itself, and an email that went under a claim and was refused
   { kind: 'deal_followup', marker: 'removedPeriod(', why: 'removed:<deal>:<contact>:<the moment they were taken off> — "Reminders to … have stopped", once for each time somebody is taken off the contact list; brought back and taken off again is another moment, so a new key' },
+  { kind: 'deal_followup', marker: 'goingPeriod(', why: 'invremind:<id>:byitself:going (sales item 460) — a silent mark on the ledger, never shown: this part\'s pay link was made by the job. A part goes by itself once, and a refused one gives the mark back' },
   { kind: 'deal_followup', marker: 'heldPartPeriod(', why: 'invremind:<id>:byitself:off — one line per payment part held back because its person is off the contact list; a part goes once, and going, being sent by hand or voided takes the line down' },
   { kind: 'lead_followup', marker: 'c.failed', why: 'lead:<enquiry>:followup<1|2>failed — each follow-up goes once; its one line comes down when it goes, or when the enquiry is answered or marked' },
   { kind: 'deal_followup', marker: 'c.failed', why: 'remindfail:<proposal or estimate> — the note that it has a week left goes once; its one line comes down when it goes, or when the document is decided or withdrawn' },
@@ -227,12 +232,18 @@ const t0 = Date.parse('2026-07-20T12:00:00Z');
   for (const [name, fn, prefix] of [
     ['connExpiredPeriod', (t) => N.connExpiredPeriod('google_search_console', t), N.connExpiredPeriodPrefix('google_search_console')],
     ['dealFollowupPeriod', (t) => N.dealFollowupPeriod('d-1', t), N.dealFollowupPeriodPrefix('d-1')],
-    ['leadFollowupPeriod', (t) => N.leadFollowupPeriod('l-1', t), 'lead:l-1:'],
   ]) {
     ok(`B1 ${name}: stable across its whole 7-day slot`, fn(start) === fn(start + WEEK - 1));
     ok(`B1 ${name}: changes the instant the slot rolls`, fn(start + WEEK - 1) !== fn(start + WEEK));
     ok(`B1 ${name}: every bucket shares the prefix the teardown clears`, [t0, t0 + WEEK, t0 + 9 * WEEK].every((t) => fn(t).startsWith(prefix)));
     ok(`B1 ${name}: a non-finite clock degrades cleanly (never NaN in a dedupe key)`, !/NaN|undefined/.test(fn(NaN)));
+  }
+  // sales item 443: a message has two reminders, each once, keyed by its own day and not by the calendar's week
+  {
+    const came = '2026-12-21T20:21:00.000Z', one = N.leadFollowupPeriod('l-1', came, 1), two = N.leadFollowupPeriod('l-1', came, 2);
+    ok('B1 leadFollowupPeriod: the day after the message, and the fourth, whenever the sweep runs', one === 'lead:l-1:2026-12-22' && two === 'lead:l-1:2026-12-25');
+    ok('B1 leadFollowupPeriod: both share the prefix the teardown clears', [one, two].every((k) => k.startsWith(N.leadFollowupPeriodPrefix('l-1'))));
+    ok('B1 leadFollowupPeriod: a message with no readable date degrades cleanly', !/NaN|undefined|Invalid/.test(N.leadFollowupPeriod('l-1', '', 1)));
   }
   // the legacy keys are EXCLUDED by the prefix's trailing colon (load-bearing:
   // LIKE 'deal:<id>:%' must not reach 'deal:<id>' — the legacy clear handles it)

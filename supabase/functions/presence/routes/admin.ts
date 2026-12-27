@@ -300,6 +300,7 @@ export function clientDomainCard(d: Record<string, unknown>): Record<string, unk
  *  Opening it IS the check, so the card's Check button just asks again. */
 export async function handleClientDomain(site: SiteRow, cors: Record<string, string>) {
   if (site.edition === 'monitor' || !site.custom_domain || !site.netlify_site_id) return json({ data: { domain: null } }, 200, cors);   // builder item 944: on its own host there is nothing here to add
+  if (await import('../lib/portal_closing.ts').then((m) => m.workEnded(site))) return json({ data: { domain: null } }, 200, cors);   // builder item 1084: nor for somebody whose work with the studio has ended
   return json({ data: clientDomainCard(await domainSheetRead(site) as Record<string, unknown>) }, 200, { ...cors, 'Cache-Control': 'no-store' });
 }
 
