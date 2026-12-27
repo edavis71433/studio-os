@@ -6,7 +6,7 @@
 // can find the person after a restore brings their rows back, and the words for the list of erases.
 // Pure, apart from reading the server's key for the fingerprints.
 import { toCsv, zipStore } from './zip_csv.ts';
-import { dialNumber } from './phone_bar.ts';
+import { dialNumber, ownDots } from './phone_bar.ts';
 import { filesOf } from './form_files.ts';
 import { dayIn, clockIn, zoneWords } from './day_in.ts';
 import { healthWord } from './first_email.ts';
@@ -33,11 +33,16 @@ const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '
  *  Builder item 1026: every digit typed was counted, an extension's too, so "Nothing is kept" was said of a record with
  *  (818) 555-0142 ext. 5. Now it is what a Call link would dial (lib/phone_bar.ts: an extension, "(cell)" and other words
  *  left out), and every number when the box holds two. A row of digits alone is read whole as well: a country code may
- *  stand there without its "+". Pure. */
-export const phoneTails = (p: unknown): string[] => [...new Set(String(p ?? '').slice(0, 200).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#\n]/i).flatMap((one) => {
-  const dial = dialNumber(one).replace(/\D/g, ''), all = /[a-z]/i.test(one) ? '' : one.replace(/\D/g, '');
-  return (all.length > 11 && all.length < 16 ? [all, dial] : [dial, all]).filter((d) => d.length >= 7).map((d) => d.slice(-10));
-}))];
+ *  stand there without its "+". A label ends at its colon ("Cell 1:"), and a dot parts two numbers as a comma does. A box
+ *  where no part holds a number is read as it was before 1026: the last ten of every digit typed. Pure. */
+export const phoneTails = (p: unknown): string[] => {
+  const box = String(p ?? '').slice(0, 200), typed = box.replace(/\D/g, '');
+  const each = ownDots(box).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:\u00b7\u2022\n]/i).flatMap((one) => {
+    const dial = dialNumber(one).replace(/\D/g, ''), all = /[a-z]/i.test(one) ? '' : one.replace(/\D/g, '');
+    return (all.length > 11 && all.length < 16 ? [all, dial] : [dial, all]).filter((d) => d.length >= 7).map((d) => d.slice(-10));
+  });
+  return [...new Set(each.length || typed.length < 7 ? each : [typed.slice(-10)])];
+};
 /** The first of them; '' for none. Pure. */
 export const phoneTail = (p: unknown): string => phoneTails(p)[0] || '';
 export const markOf = (key: string, siteId: string, value: string) => hex(hmacSha256(utf8(key), utf8(`studio-os/erase-mark/v1/${siteId}/${value}`))).slice(0, 40);

@@ -165,6 +165,14 @@ const twice = (over = {}) => world({
   const r = await again(uuid('f', 1));
   eq('C6: an erase from before finds them again after a restore', [r.status, (r.body.data?.people || []).map((x) => x.id)], [200, [`c:${ANN}`]]);
   eq('C7: and one made now is marked by the number itself', eraseMarks(SITE, [], '(818) 555-0142 ext. 5'), [markOf(key, SITE, 'p:8185550142')]);
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', 'Cell 1: (818) 555-0142')] }));
+  eq('C8: one with a label and a digit in front of it is found too', (await look({ phone: '818-555-0142' })).name, 'Ann Bell');
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '818-555-0142 \u2022 cell 818-555-0199')] }));
+  eq('C9: and by the second of two numbers with a dot between them', (await look({ phone: '818-555-0199' })).name, 'Ann Bell');
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '+61\u00b7412\u00b7345\u00b7678')] }));
+  eq('C10: and by one from abroad with dots between its parts', (await look({ phone: '+61 412 345 678' })).name, 'Ann Bell');
+  db.reset(world({ presence_contacts: [contact(ANN, 'Ann Bell', '#2 818-555-0142 (cell)')] }));
+  eq('C11: and in a box where no part reads as a number', (await look({ phone: '818-555-0142' })).name, 'Ann Bell');
 }
 
 // ═══ D. on somebody else's record, with an address of hers ═══

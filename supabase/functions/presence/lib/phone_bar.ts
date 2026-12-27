@@ -51,18 +51,24 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
 // can't be sure of is '': the page shows it as words, with no link. Pure.
 const KEYPAD = 'ABC2DEF3GHI4JKL5MNO6PQRS7TUV8WXYZ9'.match(/[A-Z]+\d/g)!.reduce((m, g) => { for (const ch of g.slice(0, -1)) m[ch] = g.slice(-1); return m; }, {} as Record<string, string>);
 const ALL_HOURS = /(?<![\d+.-])24(?:\s*[\/-]\s*7(?:\s*\/\s*365)?|[\s-]?h(?:(?:ou)?rs?)?)(?![a-z\d])/gi;
+// A dot in the middle, or a bullet, is a US number's own when it stands between all its groups, spaced alike
+// (818·555·0142, (818) • 555 • 0142), and so is one in a number that starts with a "+" (+61·412·345·678). Any
+// other parts the number from the words beside it, as in 555-0142 • 2 locations.
+const OWN_DOTS = /(?<!\d)(?:\(\d{3}\)\s?|(?:1\s?[\u00b7\u2022]\s?)?\(?\d{3}\)?(\s?)[\u00b7\u2022]\1)\d{3}(\s?)[\u00b7\u2022]\2\d{4}(?!\d)|\+\d{1,3}(?:[\u00b7\u2022]\d{2,4}){2,4}(?![\u00b7\u2022]?\d|\s?[A-Za-z])/g;
+/** The text with a number's own dots as hyphens, so that a dot that is left is a mark between two things. Pure. */
+export const ownDots = (s: string): string => s.replace(OWN_DOTS, (m) => m.replace(/[\u00b7\u2022]/g, '-'));
 export function dialNumber(raw: unknown): string {
   // every dash a phone box may hold (en and em dashes, the non-breaking hyphen, a minus sign) is a hyphen
-  // and so is a dot in the middle (818·555·0142); the marks nobody sees that a number copied from a Mac's or an
+  // and so are a number's own dots; the marks nobody sees that a number copied from a Mac's or an
   // iPhone's Contacts comes with are left out. "24/7" is part of the number when a number has begun: (818) 24-7-HELP
-  const s = String(raw ?? '').slice(0, 100).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D\u00b7\u2022]/g, '-')
+  const s = ownDots(String(raw ?? '').slice(0, 100).replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-'))
     .replace(ALL_HOURS, (m, i, all) => { const n = all.slice(0, i).replace(/\D/g, '').length; return n && n < 7 ? m : ' '; });
   const at = s.search(/[+\d]/);
   if (at < 0) return '';
   const plus = s[at] === '+';
   // the first number only: cut at a second one, an extension, or a mark that starts something else; a
   // slash cuts only with a space beside it ("818-555-0147 / 818-555-0199"), as "818/555-0147" is one number
-  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:?!]|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#:?!\u00b7\u2022]|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
   // "+44 (0)20": the 0 in brackets is for calls inside that country only (Italy's is always dialled)
   if (plus || one.startsWith('00')) one = one.replace(/^((?:00)?(?!39\D)\d{1,3})\s*\(0\)/, '$1 ');
   const parts = one.split(/[\s().\-\/]+/).filter(Boolean), ends: number[] = [];
