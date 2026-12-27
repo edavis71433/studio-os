@@ -16,28 +16,30 @@ const SMILE = '\u{1F600}', HALF = SMILE.slice(0, 1), REST = SMILE.slice(1);
 /** What the database reads out of a body: refused, as it refuses it, when a half stands alone. */
 const read = (body) => { const v = JSON.parse(body); const all = (x) => (typeof x === 'string' ? x.isWellFormed() : x && typeof x === 'object' ? Object.entries(x).every(([k, y]) => k.isWellFormed() && all(y)) : true); return all(v) ? v : 'refused'; };
 const post = (row) => ({ method: 'POST', body: JSON.stringify(row) });
+/** A photo's row as the real table takes one, with these words for its description. */
+const photo = (alt_text, more = {}) => ({ site_id: 'site-1', storage_path: 'site-1/photo.jpg', alt_text, ...more });
 
 const cut = `Lovely work ${SMILE}`.slice(0, 13);
 ok('the words of this test do end in half an emoji', !cut.isWellFormed() && read(JSON.stringify({ cut })) === 'refused');
 
-await svc('presence_media', post({ alt: cut, metadata: { from: [cut, 'as it was'] } }));
+await svc('presence_media', post(photo(cut, { metadata: { from: [cut, 'as it was'] } })));
 let got = read(last().body);
-ok('a write by the server leaves the half out and keeps the rest', got !== 'refused' && got.alt === 'Lovely work ' && got.metadata.from[0] === 'Lovely work ' && got.metadata.from[1] === 'as it was', last().body);
+ok('a write by the server leaves the half out and keeps the rest', got !== 'refused' && got.alt_text === 'Lovely work ' && got.metadata.from[0] === 'Lovely work ' && got.metadata.from[1] === 'as it was', last().body);
 
-await asUser('jwt', 'presence_media?id=eq.1', { method: 'PATCH', body: JSON.stringify({ alt: cut }) });
+await asUser('jwt', 'presence_media?id=eq.1', { method: 'PATCH', body: JSON.stringify({ alt_text: cut }) });
 got = read(last().body);
-ok('so does one made as the person signed in', got !== 'refused' && got.alt === 'Lovely work ', last().body);
+ok('so does one made as the person signed in', got !== 'refused' && got.alt_text === 'Lovely work ', last().body);
 
-await svc('presence_media', post([{ alt: `${REST}starts with the other half` }, { alt: `${HALF}${HALF}two of them` }, { alt: `${SMILE}${HALF}` }]));
+await svc('presence_media', post([photo(`${REST}starts with the other half`), photo(`${HALF}${HALF}two of them`), photo(`${SMILE}${HALF}`)]));
 got = read(last().body);
-ok('the other half, two in a row, and one after a whole emoji', got !== 'refused' && got[0].alt === 'starts with the other half' && got[1].alt === 'two of them' && got[2].alt === SMILE, last().body);
+ok('the other half, two in a row, and one after a whole emoji', got !== 'refused' && got[0].alt_text === 'starts with the other half' && got[1].alt_text === 'two of them' && got[2].alt_text === SMILE, last().body);
 
 // what a person can type and must get back as typed
 const TYPED = [`A whole one ${SMILE}`, '\u{1F469}\u200D\u{1F469}\u200D\u{1F467} a family', 'A backslash \\ and the letters \\ud83d typed by hand', 'Two \\\\ud83d and three \\\\\\ud83d', 'A quote " \\" and a line\nend\ttab', '\u0001 a control letter', 'é, ñ, 日本'];
-await svc('presence_media', post(TYPED.map((alt) => ({ alt }))));
+await svc('presence_media', post(TYPED.map((words) => photo(words))));
 got = read(last().body);
-ok('everything else arrives letter for letter', got !== 'refused' && JSON.stringify(got.map((r) => r.alt)) === JSON.stringify(TYPED), JSON.stringify(got));
-const plain = JSON.stringify({ alt: 'Lovely work' });
+ok('everything else arrives letter for letter', got !== 'refused' && JSON.stringify(got.map((r) => r.alt_text)) === JSON.stringify(TYPED), JSON.stringify(got));
+const plain = JSON.stringify(photo('Lovely work'));
 await svc('presence_media', { method: 'POST', body: plain });
 ok('and a body with no half in it is sent as it was', last().body === plain);
 
