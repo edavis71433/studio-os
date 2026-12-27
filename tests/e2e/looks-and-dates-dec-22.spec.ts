@@ -6,7 +6,8 @@ import { allIndustryKeys } from '../../supabase/functions/presence/lib/industry_
 import { bookingScript, popupTags, POPUP_STYLE, BOOKING_FILES, BOOKING_MONTH_PATH } from '../../supabase/functions/presence/lib/site_send';
 import { validateBlocks, resolveBlockMedia, renderSiteBlocks, cellWords, BLOCK_CSS, DESIGN_CSS } from '../../supabase/functions/presence/lib/site_blocks';
 import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
-import { LONG_NAME_CSS } from '../../supabase/functions/presence/lib/site_shell';
+import { HERO_LIGHT_CSS, LONG_NAME_CSS } from '../../supabase/functions/presence/lib/site_shell';
+import { openingCss } from '../../supabase/functions/presence/lib/template_openings';
 import { esc, attr, safeHref } from '../../supabase/functions/presence/lib/markdown';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -328,6 +329,31 @@ test.describe('builder 968: a name like a web address keeps to the phone', { tag
     const wide = await headline();
     expect(wide, 'on a computer it is on one line too').toMatchObject({ words: NAME, lines: 1, inside: true });
     if (await page.locator('.hero.wrap, .hero-grid.solo').count()) expect(wide.size, '…at nearly the design’s own size, where the column has the room').toBeGreaterThan(wide.own * .9);
+  });
+
+  // Fitted, the headline gives its own column no width, so beside a panel, or over a light photo, it shrank to the buttons under it:
+  // "Golden Hour Photography" went from one line of 64 px to two of 26 on a computer. With the room there, nothing shrinks.
+  for (const design of DESIGNS) test(`an ordinary name keeps its size beside a panel and over a light photo [${design}]`, async ({ page }) => {
+    const file = (path: string) => readFileSync(join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`, path)), html = file('index.html').toString();
+    const buttons = '<div class="cta-row"><a class="btn" href="/contact/">Call us</a></div>';
+    const opening = (kind: string, h1: string) => kind === 'panel'
+      ? `<section class="hero op op-panel"><div class="op-words"><div class="op-in">${h1}${buttons}</div></div><div class="op-photo"><img src="/img/a.png" alt="" width="1600" height="1000"></div></section>`
+      : `<section class="hero hero-photo veil-light"><div class="hero-bg" aria-hidden="true"><img src="/img/a.png" alt="" width="1600" height="1000"></div><div class="wrap hero-copy"><div class="hl-words">${h1}${buttons}</div></div></section>`;
+    let body = '';
+    await page.route(`${SHOP}/**`, (route) => route.fulfill({ status: 404, body: '' }));
+    await page.route(`${SHOP}/img/**`, (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+    await page.route(`${SHOP}/assets/site.css`, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: file('assets/site.css') }));
+    await page.route(`${SHOP}/`, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body }));
+    const seen: Record<string, unknown> = {}, usual: Record<string, unknown> = {};
+    for (const [kind, css] of [['panel', openingCss('panel')], ['light photo', HERO_LIGHT_CSS]]) for (const name of ['Golden Hour Photography', 'Linden Landscaping']) for (const [into, head] of [[seen, fitHeadline(name, name)], [usual, { on: '', words: name }]] as const) {
+      body = html.replace('</head>', `<style>${css}</style></head>`).replace(/<section class="hero[\s\S]*?<\/section>/, () => opening(kind, `<h1${head.on}>${head.words}</h1>`));
+      await page.goto(`${SHOP}/`);
+      for (const width of [1280, 1024, 768, 390]) {
+        await page.setViewportSize({ width, height: 800 });
+        into[`${name}, ${kind}, ${width}`] = await page.locator('section.hero h1').evaluate((h) => { const s = h.querySelector('span') || h, r = document.createRange(); r.selectNodeContents(s); return `${Math.round(parseFloat(getComputedStyle(s).fontSize))} px, lines: ${new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size}`; });
+      }
+    }
+    expect(seen).toEqual(usual);
   });
 
   /** The words of these parts that a line's end cuts in two, but not at a place marked to wrap. */

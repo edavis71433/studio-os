@@ -158,6 +158,7 @@ export const LONG_NAME_CSS = `\n@media (max-width:430px){${TIGHT_HEADER}}`;
 export const HERO_LIGHT_CSS = `
 .hero-photo.veil-light::before{background:none}
 .hero-photo.veil-light .hl-words{display:inline-block;vertical-align:top;max-width:100%}
+.hero-photo.veil-light .hero-copy{container-type:inline-size}.hero-photo.veil-light .hl-words h1{container-type:normal!important}
 .hero-photo.veil-light :is(.hl-words,.hc-words){position:relative;z-index:0}
 .hero-photo.veil-light :is(.hl-words,.hc-words)::before{content:"";position:absolute;inset:-72px -96px;z-index:-1;border-radius:96px;background:var(--paper,var(--cream,#fff));opacity:.86;filter:blur(38px)}
 .hero-photo.veil-light :is(.tagline,.kicker){color:var(--ink,#1c2430)}

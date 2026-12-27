@@ -178,7 +178,7 @@ export const OPENING_CSS: Record<OpeningKind, string> = {
   panel: `
 .op-panel{display:grid;grid-template-columns:1fr 1fr;min-height:min(86vh,800px);padding:0}
 .op-panel .op-words{display:flex;align-items:center;background:var(--wash,#f2f2f2);background:color-mix(in srgb,var(--accent) 14%,var(--paper,var(--cream,#fff)));padding:clamp(48px,7vw,104px) clamp(24px,5vw,72px) clamp(48px,7vw,104px) max(24px,calc(50vw - 516px))}
-.op-panel .op-in{max-width:560px}
+.op-panel .op-in{width:100%;max-width:560px}
 .op-panel .kicker::after{margin-left:0}
 .op-panel h1{font-size:clamp(2.4rem,4.6vw,4.3rem);line-height:1.04;max-width:13ch;margin:14px 0 18px}
 .op-panel h1.op-long{font-size:clamp(2rem,3.4vw,3.1rem);max-width:20ch}
