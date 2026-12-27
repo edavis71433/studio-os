@@ -180,7 +180,7 @@ export const OPENING_CSS: Record<OpeningKind, string> = {
 .op-panel .op-words{display:flex;align-items:center;background:var(--wash,#f2f2f2);background:color-mix(in srgb,var(--accent) 14%,var(--paper,var(--cream,#fff)));padding:clamp(48px,7vw,104px) clamp(24px,5vw,72px) clamp(48px,7vw,104px) max(24px,calc(50vw - 516px))}
 .op-panel .op-in{width:100%;max-width:560px}
 .op-panel .kicker::after{margin-left:0}
-.op-panel h1{font-size:clamp(2.4rem,4.6vw,4.3rem);line-height:1.04;max-width:13ch;margin:14px 0 18px}
+.op-panel h1{font-size:clamp(2.4rem,4.6vw,4.3rem);line-height:1.04;max-width:max(13ch,var(--e,0em));margin:14px 0 18px}
 .op-panel h1.op-long{font-size:clamp(2rem,3.4vw,3.1rem);max-width:20ch}
 .op-panel .cta-row{justify-content:flex-start}
 .op-proof{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:22px;font-size:.92rem;color:var(--ink)}

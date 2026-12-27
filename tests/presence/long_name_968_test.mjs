@@ -39,7 +39,7 @@ const breaksAnywhere = (css) => rulesOf(css.replace(/<\/?style>/g, '')).filter((
 for (const t of TEMPLATES) {
   const usual = await draw(t, { business_name: 'Harbor & Pine Studio' }), long = await draw(t, { business_name: LONG, tagline: 'Drains and water heaters, done right.' });
   const h = headline(String(long['index.html']));
-  ok(`${t}: a long name’s headline shrinks with its column`, words(h) === LONG && /container-type:inline-size/.test(h) && /font-size:min\(1em,calc\(100cqw \/ \d+\.\d\)\)/.test(h), h.slice(0, 260));
+  ok(`${t}: a long name’s headline shrinks with its column`, words(h) === LONG && /container-type:inline-size/.test(h) && /font-size:min\(1em,calc\(100cqw \/ \d+(?:\.\d+)?\)/.test(h), h.slice(0, 260));
   ok(`${t}: …and a name with no long word is drawn as it always was`, !/container-type/.test(headline(String(usual['index.html']))), headline(String(usual['index.html'])).slice(0, 200));
   const about = headline(String(long['about/index.html'] ?? ''));
   ok(`${t}: the About page’s heading holds the name, so it shrinks too`, words(about) === `About ${LONG}` && /container-type:inline-size/.test(about), about.slice(0, 200));
@@ -108,6 +108,54 @@ for (const t of TEMPLATES) {
   // these stand after the rules they answer to, with the same weight: the order is what makes them win
   const last = (name, what) => long.reduce((n, r, i) => (r.names.includes(name) && new RegExp(`(?:^|;)${what}:`).test(r.body) ? i : n), -1), of = (name, what) => long[last(name, what)]?.at;
   ok(`${t}: …and nothing later in the style sheet takes that room back`, ['header.site .nav', 'header.site .call-btn', '.menu-btn'].every((k, i) => of(k, ['gap', 'padding', 'padding'][i]) === '@media (max-width:430px)') && of('header.site .brand', 'font-size') === '@media (max-width:345px)');
+}
+// a look that sets its headings in capitals (lib/site_looks.ts) draws the words wider than they are typed, so they are counted as they are drawn
+const emsOf = (html) => Number(/100cqw \/ (\d+(?:\.\d+)?)\)/.exec(html)?.[1] || 0);
+for (const t of TEMPLATES) for (const hero_layout of ['', 'type']) {
+  const site = async (theme_tokens) => { const snap = fullFixture(t); snap.content.identity = { ...snap.content.identity, business_name: LONG, tagline: '' }; snap.content.settings = { ...snap.content.settings, hero_layout }; snap.dev_customization = { theme_tokens }; const f = await renderSnapshot(snap, SITE); return [f['index.html'], f['about/index.html']].map((x) => emsOf(headline(String(x)))); };
+  const typed = await site({}), capitals = await site({ heading_case: 'upper' });
+  ok(`${t}${hero_layout && ', words only'}: a headline drawn in capitals is counted in capitals, on About too`, typed.every((n, i) => n > 10 && capitals[i] > n * 1.1), `${typed} ${capitals}`);
+}
+// a sentence written without spaces (Japanese, Chinese, Thai) starts a new line at almost any letter, so it is no long word
+for (const [name, line] of [['Japanese', '東京ラーメン横丁と季節の料理の店'], ['Korean', '서울 정원과 계절 요리를 매일 만드는 가게입니다'], ['Thai', 'ร้านอาหารตามฤดูกาลในกรุงเทพ']]) {
+  const drawn = headline(String((await draw('harbor', { business_name: line }))['index.html']));
+  ok(`${name} words keep their size`, !/container-type/.test(drawn), drawn.slice(0, 200));
+}
+// ── how wide a word is comes from the font it is drawn in (lib/head_widths.ts). It was guessed: "Golden Hour Photography" shrank for nothing ──
+{
+  const { fitHeadline, headFace } = await import(`${P}/lib/head_fit.ts`);
+  const { LETTERS, WIDTHS } = await import(`${P}/lib/head_widths.ts`);
+  const { FONT_LIBRARY, fontStack } = await import(`${P}/lib/fonts.ts`);
+  const { STYLE_LOOKS } = await import(`${P}/lib/style_looks.ts`);
+  // what is known of each design is what its own style sheet says of a headline
+  const FAMILY = { georgia: 'georgia', 'iowan old style': 'iowan', 'palatino linotype': 'palatino', 'system-ui': 'system', '-apple-system': 'system' };
+  for (const t of TEMPLATES) for (const hero_layout of ['', 'type']) {
+    const css = rulesOf(styles(await draw(t, {}, { hero_layout }))).filter((r) => !r.at), face = headFace(t, {}, hero_layout);
+    const says = (what, names) => css.filter((r) => names.some((n) => r.names.includes(n))).flatMap((r) => r.body.split(';')).filter((d) => d.startsWith(`${what}:`)).map((d) => d.slice(what.length + 1)).pop();
+    const track = parseFloat(says('letter-spacing', hero_layout ? ['h1', '.op-type h1'] : ['h1']) || '0'), weight = Number(says('font-weight', ['h1']));
+    let fonts = says('font-family', ['h1']).replace(/^var\(--font-display,(.*)\)$/, '$1'); if (fonts === 'inherit') fonts = says('font-family', ['body']).replace(/^var\(--font-body,(.*)\)$/, '$1');
+    const list = fonts.split(',').map((f) => f.replace(/['"]/g, '').trim().toLowerCase()), row = `${FAMILY[list[0]]}-${weight >= 800 && FAMILY[list[0]] === 'system' ? 800 : weight >= 600 ? 700 : 400}`;
+    ok(`${t}${hero_layout && ', words only'}: the room between a headline's letters, its weight and its fonts are its style sheet's`, face.track === track && face.rows[0] === row && face.sure && list.includes('georgia') === face.rows.some((r) => r.startsWith('georgia')), `${JSON.stringify(face)} ${track} ${row} ${fonts}`);
+  }
+  const hard = fullFixture('harbor'); hard.dev_customization = { theme_tokens: { heading_case: 'upper' } };
+  ok('a look in capitals has its own room between the letters', /text-transform:uppercase;letter-spacing:\.01em/.test(Object.values(await renderSnapshot(hard, SITE)).join('')) && headFace('harbor', { heading_case: 'upper' }).track === .01);
+  // every font a site can pick has its widths, in each weight there is, and a letter for each place
+  const missing = FONT_LIBRARY.flatMap((f) => f.weights.map((w) => `${f.id}-${w}`)).filter((r) => WIDTHS[r]?.length !== LETTERS.length * 2);
+  ok('every font of the library has its widths', missing.length === 0 && new Set(LETTERS).size === LETTERS.length, missing.join(' '));
+  for (const f of FONT_LIBRARY) for (const heading_weight of ['', '400']) { const face = headFace('harbor', { font_display: fontStack(f), heading_weight }); if (face.rows.length !== 1 || !face.sure || !face.rows[0].startsWith(f.id)) ok(`${f.name}: drawn from its own row`, false, JSON.stringify(face)); }
+  // "Transportation" as a Mac's browsers drew it on Dec 27, in ems: the table is never lower, and not 4% higher (Iowan sets some pairs closer)
+  for (const [row, real] of [['georgia-700', 7.89], ['georgia-400', 6.69], ['iowan-700', 7.09], ['palatino-700', 6.72], ['arial-700', 7], ['system-700', 6.87], ['system-800', 7.1]]) {
+    const E = Number(/--e:([\d.]+)em/.exec(fitHeadline('Transportation', '', { rows: [row], track: 0, caps: false, scale: 1, sure: true }).on)?.[1]);
+    ok(`${row}: a word is counted as wide as it is drawn`, E >= real && E <= real * 1.04, `${E} for ${real}`);
+  }
+  // a font nobody measured: the widest of the usual three counts, and its words may still break
+  const other = headFace('harbor', { font_display: "'Somebody Else', serif" });
+  ok('a font nobody measured: the widest of the usual ones, and a word may still break', !other.sure && other.rows.length === 3 && !/overflow-wrap/.test(fitHeadline('Transportation', '', other).words), JSON.stringify(other));
+  ok('…and so for one that is only named', !headFace('harbor', { font_display: 'Avenir Next' }).sure && headFace('harbor', { font_display: 'Avenir Next' }).rows.length === 3);
+  ok('the site’s own CSS for the room between letters is left to it', !/letter-spacing/.test(fitHeadline('Transportation', '', headFace('slate', {}, '', 'h1{letter-spacing:0}')).words) && /letter-spacing/.test(fitHeadline('Transportation', '', headFace('slate')).words));
+  // a word no wider than any column is drawn as it always was, in every design and look
+  const touched = TEMPLATES.flatMap((t) => STYLE_LOOKS.flatMap((l) => ['Harbor & Pine Studio', 'Smith Dental', 'Green Garden Care'].filter((n) => fitHeadline(n, n, headFace(t, l.tokens)).on).map((n) => `${t} ${l.key} ${n}`)));
+  ok('a name of short words is never touched', touched.length === 0, touched.slice(0, 5).join('; '));
 }
 console.log(`\n════ A LONG NAME ON A PHONE (builder item 968): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);
 if (fail) Deno.exit(1);

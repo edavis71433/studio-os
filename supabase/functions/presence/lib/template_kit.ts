@@ -23,7 +23,7 @@ import { siteLink } from './section_links.ts';
 const linkHref = (u: string): string | null => safeHref(u) ?? siteLink(u);
 import { normalizeSnapshotContent } from './render_types.ts';
 import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts';
-import { fitHeadline, LONG_HEADLINE } from './head_fit.ts';
+import { fitHeadline, headFace, LONG_HEADLINE, type HeadFace } from './head_fit.ts';
 import { renderSiteBlocks, reviewsSchema, plainPrice, cellWords, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
@@ -770,7 +770,7 @@ function heroCard(kind: HeroCardKind, c: SnapshotContent, v: IndustryVocab, site
 
 export interface Opening { kind: OpeningKind; photos: MediaRef[] }
 /** How an opening sits (two style settings): the colour panel's photo on the left, Type only on the page. */
-interface OpeningSides { left: boolean; page: boolean }
+interface OpeningSides { left: boolean; page: boolean; face?: HeadFace }
 const NO_SIDES: OpeningSides = { left: false, page: false };
 const drawable = (m: MediaRef | null | undefined): m is MediaRef =>
   !!m && !!m.variants && !!(m.variants.w800 || m.variants.w400 || Object.values(m.variants)[0]);
@@ -801,7 +801,7 @@ function openingWelcome(op: Opening, c: SnapshotContent, v: IndustryVocab, words
   const maps = mapsHref(c);
   const tagline = (i.tagline || '').trim();
   const headline = tagline || i.business_name;
-  const head = fitHeadline(headline, esc(headline));   // a word wider than a phone shrinks to it (builder item 968)
+  const head = fitHeadline(headline, esc(headline), sides.face);   // a word wider than a phone shrinks to it (builder item 968)
   const h1 = `<h1${[...headline].length > LONG_HEADLINE ? ' class="op-long"' : ''}${pr(tagline ? 'identity.tagline' : 'identity.business_name')}${head.on}>${head.words}</h1>`;
   const short = (i.short_description || '').trim();
   // builder item 619: a second line under it, when the site has one
@@ -896,7 +896,7 @@ function homeBody(look: TemplateLook, c: SnapshotContent, v: IndustryVocab, word
   const maps = mapsHref(c);
   const book = linkHref(i.booking_url || '');
   const order = linkHref(i.ordering_url || '');
-  const head = fitHeadline(i.business_name, esc(i.business_name));   // builder item 968
+  const head = fitHeadline(i.business_name, esc(i.business_name), sides.face);   // builder item 968
   const heroText = `${plain ? '' : `
   ${i.service_area ? `<p class="kicker"${pr('identity.service_area')}>${esc(i.service_area)}</p>` : ''}`}
   <h1${pr('identity.business_name')}${head.on}>${head.words}</h1>
@@ -992,10 +992,10 @@ export function endAction(c: SnapshotContent, v: IndustryVocab): string {
   return `<div class="cta-row end-act" style="margin-top:32px"><a class="btn" href="${attr(href)}"${away ? ' rel="noopener"' : ''}>${esc(label)}</a>${dial ? `<a class="btn ghost" href="tel:${attr(dial)}">Call ${esc(shown)}</a>` : ''}</div>`;
 }
 
-function aboutBody(c: SnapshotContent, words: Words): string {
+function aboutBody(c: SnapshotContent, words: Words, face?: HeadFace): string {
   const i = c.identity;
   // builder item 314: the description and the area carry their stamps, so they can be typed on the page in the builder
-  const head = fitHeadline(`About ${i.business_name}`, `About ${esc(i.business_name)}`);   // builder item 968
+  const head = fitHeadline(`About ${i.business_name}`, `About ${esc(i.business_name)}`, face);   // builder item 968
   return `<section class="block wrap built"><h1${head.on}>${head.words}</h1>
 <p${pr('identity.description')}>${esc(i.description)}</p>
 ${i.story ? `<div class="prose">${renderMarkdown(i.story)}</div>` : ''}
@@ -1122,7 +1122,7 @@ export function makeRender(look: TemplateLook): RenderFn {
     // rules ride only on a site drawn with them (the page's are Type only's own).
     const styleTokens: Record<string, string> = { ...((snapshot.dev_customization?.theme_tokens as Record<string, string> | undefined) || {}) };
     const cardKind = heroCardOf(c, styleTokens), left = op?.kind === 'panel' && styleTokens.hero_photo === 'left';
-    const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off' };
+    const sides: OpeningSides = { left, page: op?.kind === 'type' && styleTokens.hero_band === 'off', face: headFace(snapshot.template_slug, styleTokens, op?.kind, snapshot.dev_customization?.custom_css) };
     // Item 297: the FAQ page and the Updates page exist only once they have something on them;
     // until then they are out of the menu (the owner's own menu too), the sitemap and the site.
     const hasFaq = c.faqs.length > 0, hasUpdates = c.posts.length > 0;
@@ -1260,7 +1260,7 @@ export function makeRender(look: TemplateLook): RenderFn {
       ? (renderSiteBlocks([{ type: 'map', title: 'Find us', image: null } as SiteBlock], { esc, attr, safeHref, place, placeMap, noDds: true })[0]?.html || '')
         .replace(/^<section\b[^>]*>/, '<div class="block-map ct-map">').replace(/<\/section>$/, '</div>')
       : '';
-    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words) + aboutMore.html });
+    page('/about/', { ...seoOv('about', `About — ${i.business_name}`, plainWords(i.story) || plainWords(`${i.business_name}${town ? ` in ${town}` : ''}. ${i.description || ''}`)), ld: [ldCrumbs(site, [[i.business_name, '/'], ['About', '/about/']]), ...aboutMore.ld], active: 'about', body: aboutBody(c, words, headFace(snapshot.template_slug, styleTokens, '', snapshot.dev_customization?.custom_css)) + aboutMore.html });
     if (noidx.has('about')) markNoindex('about/index.html');
     if (hasFaq) {
       page('/faq/', { ...seoOv('faq', `FAQ — ${i.business_name}`, `Answers to common questions about ${i.business_name}.`), ld: [ldFaq(c)], active: 'faq', body: faqBody(c) });
