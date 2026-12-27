@@ -74,7 +74,7 @@ export interface SiteReach { tel: string; mail: string; dial: string }
 export function siteReach(c: ReachContent | null | undefined): SiteReach {
   const tel = String(c?.locations?.[0]?.phone || c?.identity?.phone || '').trim().slice(0, 40);
   const mail = String(c?.identity?.email || '').trim().slice(0, 254);
-  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber)
+  // review Dec 13, 02 #5: the number a Call link dials, by the one rule (lib/phone_bar.ts dialNumber); '' leaves `tel` as words
   return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
@@ -102,7 +102,7 @@ var SAY={gone:'Your message didn’t send. What you wrote is still here, so you 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
 function txt(p,s){p.appendChild(document.createTextNode(s));}
 function reach(p){var tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return;
-txt(p,' You can also ');if(tel){txt(p,'call ');var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+txt(p,' You can also ');if(tel){txt(p,'call ');var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)txt(p,' or ');if(mail){txt(p,'email ');var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}txt(p,'.');}
 function note(f){var p=f.querySelector('.ps-note');if(!p){p=el('p','ps-note');p.setAttribute('aria-live','polite');f.appendChild(p);}return p;}
 function btnOf(f){return f.querySelector('button[type=submit],input[type=submit]');}
@@ -258,7 +258,7 @@ function getj(u){return call(u,{headers:{accept:'application/json'}}).then(funct
 function ticket(){if(TK&&Date.now()-TKAT<${TICKET_FRESH_MS})return Promise.resolve(TK);return getj(EP+'/ticket').then(function(j){TK=((j&&j.data)||{}).ticket||'';TKAT=Date.now();return TK;});}
 function settled(){return new Promise(function(res){setTimeout(res,Math.max(0,TKAT+${TICKET_SETTLE_MS}-Date.now()));});}
 function reach(p,lead){var B=document.body,tel=B.getAttribute('data-reach-tel')||'',mail=B.getAttribute('data-reach-mail')||'';if(!tel&&!mail)return p;
-p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var a=el('a',null,tel);a.href='tel:'+(B.getAttribute('data-reach-dial')||tel.replace(/[^0-9+]/g,''));p.appendChild(a);}
+p.appendChild(document.createTextNode(' '+lead+' '));if(tel){p.appendChild(document.createTextNode('call '));var d=B.getAttribute('data-reach-dial'),a=el(d?'a':'span',null,tel);if(d)a.href='tel:'+d;p.appendChild(a);}
 if(tel&&mail)p.appendChild(document.createTextNode(' or '));if(mail){p.appendChild(document.createTextNode('email '));var m=el('a',null,mail);m.href='mailto:'+mail;p.appendChild(m);}
 p.appendChild(document.createTextNode('.'));return p;}
 function ftime(hm){var p=hm.split(':');var h=+p[0],m=p[1];var ap=h<12?'AM':'PM';var h12=(h%12===0)?12:(h%12);return h12+':'+m+' '+ap;}

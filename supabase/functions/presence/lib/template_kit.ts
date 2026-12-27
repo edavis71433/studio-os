@@ -273,7 +273,7 @@ function hoursTable(c: SnapshotContent, caption: string): string {
   // builder item 472: by appointment, or open 24 hours, the week is one line in place of the table
   const phone = (loc.phone || c.identity.phone || '').trim();
   const dial = dialNumber(phone);   // review Dec 13, 02 #5: the one rule for every Call link (lib/phone_bar.ts)
-  const call = dial ? ` Call <a href="tel:${attr(dial)}">${esc(phone)}</a> to book.` : '';
+  const call = /\d/.test(phone) ? ` Call ${dial ? `<a href="tel:${attr(dial)}">${esc(phone)}</a>` : esc(phone)} to book.` : '';
   const table = loc.hours_mode === 'appointment' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>By appointment.${call}</p></div>`
     : loc.hours_mode === 'always' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>Open 24 hours, every day.</p></div>`
     : `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>`;
@@ -314,9 +314,9 @@ export function emergencyLine(c: SnapshotContent): string {
   const t = String(c.identity.emergency_line || '').replace(/\s+/g, ' ').trim();
   if (!t) return '';
   let out = '', at = 0;
-  for (const m of t.matchAll(/\+?\(?\d[\d\s().-]{5,}\d/g)) {
-    const dial = m[0].replace(/[^\d+]/g, '');
-    if (dial.replace(/\D/g, '').length < 7) continue;
+  for (const m of t.matchAll(/(?<!\b24\/)\+?\(?\d[\d\s().-]{5,}\d/g)) {   // "24/7 818-555-0142": the 7 is not the number's
+    const dial = dialNumber(m[0]);
+    if (!dial) continue;
     out += esc(t.slice(at, m.index)) + `<a href="tel:${attr(dial)}">${esc(m[0])}</a>`;
     at = m.index! + m[0].length;
   }

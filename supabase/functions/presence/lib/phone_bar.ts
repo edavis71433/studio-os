@@ -43,27 +43,44 @@ export function phoneBarOf(raw: unknown): 'light' | 'dark' | null {
 // the one rule every Call link on a published site follows: the first number in the box. A second
 // number (after "or", "and", "/", "," or ";"), an extension ("ext", "x 12", "#2") and any words after
 // the number are left out; a label before it ("Tel:") is skipped; a vanity number's capital letters
-// become the keypad's digits; a "+" counts only at the start. A number without a "+" stops at 10
-// digits, or 11 when it starts with 1 (the US and Canada); one with a "+", or one starting with 0,
-// at 15. Fewer than 7 digits is no number. Pure.
+// become the keypad's digits; a "+" counts only at the start. A number has 10 digits, or 11 when it
+// starts with 1 or +1 (the US and Canada); with another "+", or a 0 in front, up to 15. Fewer than 7
+// digits is no number. Builder item 1099 (Dec 27): a number is dialled whole or not at all. One with
+// too many digits was cut to fit, so 442079460958, from abroad with no "+", rang 442-079-4609, a
+// stranger; so did "24/7 818-555-0142". Now "24/7" and "24 hr" are left out, and a number we still
+// can't be sure of is '': the page shows it as words, with no link. Pure.
 const KEYPAD = 'ABC2DEF3GHI4JKL5MNO6PQRS7TUV8WXYZ9'.match(/[A-Z]+\d/g)!.reduce((m, g) => { for (const ch of g.slice(0, -1)) m[ch] = g.slice(-1); return m; }, {} as Record<string, string>);
+const ALL_HOURS = /(?<![\d+.-])24(?:\s*[\/-]\s*7(?:\s*\/\s*365)?|[\s-]?h(?:(?:ou)?rs?)?)(?![a-z\d])/gi;
 export function dialNumber(raw: unknown): string {
   // every dash a phone box may hold (en and em dashes, the non-breaking hyphen, a minus sign) is a hyphen
-  const s = String(raw ?? '').slice(0, 100).replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-');
+  const s = String(raw ?? '').slice(0, 100).replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, '-').replace(ALL_HOURS, ' ');
   const at = s.search(/[+\d]/);
   if (at < 0) return '';
   const plus = s[at] === '+';
   // the first number only: cut at a second one, an extension, or a mark that starts something else; a
   // slash cuts only with a space beside it ("818-555-0147 / 818-555-0199"), as "818/555-0147" is one number
-  const one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#]|\b(?:ext|extn|extension)\b|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
-  let d = '';
-  for (const part of one.split(/[\s().\-\/]+/).filter(Boolean)) {
-    const first = (d || part)[0], max = plus || first === '0' ? 15 : first === '1' ? 11 : 10;   // by the first digit, which may stand in this very piece
+  let one = s.slice(at + (plus ? 1 : 0)).split(/\s(?:or|and|&)\s|\s\/|\/\s|[,;|#]|(?<![A-Za-z])ext(?:n|ension)?(?![A-Za-z])|(?<![A-Za-z])x(?=\s*\.?\s*\d)/i)[0];
+  // "+44 (0)20": the 0 in brackets is for calls inside that country only (Italy's is always dialled)
+  if (plus || one.startsWith('00')) one = one.replace(/^((?:00)?(?!39\D)\d{1,3})\s*\(0\)/, '$1 ');
+  const parts = one.split(/[\s().\-\/?!:]+/).filter(Boolean), ends: number[] = [];
+  let d = '', letters = false;
+  for (const [i, part] of parts.entries()) {
+    // by the first digit, which may stand in this very piece
+    const first = (d || part)[0], us = first === '1' || (!plus && first !== '0'), max = !us ? 15 : first === '1' ? 11 : 10;
+    const spelled = us && (d ? d.length >= 3 && (first === '1' || d.length < 7) : /^1?\d{3}[A-Z]/.test(part));   // 1-800-GO-PLUMB, not the word after 555-0142
+    if (/^(?=.*\d)(?=.*O)[O\d]+$/.test(part)) return '';   // 555-O142: a letter O typed for a 0
     if (/^\d+$/.test(part)) d += part;
-    else if (/^[A-Z\d]+$/.test(part) && d.length >= 3) d += [...part].map((ch) => KEYPAD[ch] || ch).join('');   // 1-800-GO-PLUMB
+    else if (spelled && /^[A-Z\d]+$/.test(part)) { letters = true; d = (d + [...part].map((ch) => KEYPAD[ch] || ch).join('')).slice(0, max); }   // letters to spare aren't dialled
     else break;   // words after the number
-    if (d.length >= max) { d = d.slice(0, max); break; }
+    if (d.length > max) return '';   // too many digits to be one number: which of them to dial, nobody can say
+    if (d.length === max) {
+      // more digits after a whole number: it is the first of two only when it is written as one, 818 555 0142
+      if (/^\d/.test(parts[i + 1] || '') && !(us && ends.every((n) => (first === '1' ? [1, 4, 7] : [3, 6]).includes(n)))) return '';
+      break;
+    }
+    ends.push(d.length);
   }
+  if (letters && d[0] === '1' && d.length < 11) return '';   // 1-800-GOT junk: only half of it is spelled for the keypad
   return d.length >= 7 ? (plus ? '+' : '') + d : '';
 }
 /** The page's own link to it: "tel:" and the number, or '' with none. Pure. */

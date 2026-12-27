@@ -10,7 +10,7 @@ const PROD = 'https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/boo
 const T = 'b1000000-0000-4000-8000-000000000001.' + 'a'.repeat(32);
 const answer = (route: Route, status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(body) });
 const CAL = { google: 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=Haircut', outlook: 'https://outlook.live.com/calendar/0/deeplink/compose?subject=Haircut', ics: `https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/book/manage/calendar.ics?t=${T}` };
-const BOOKING = { business: 'Marlow Salon', service: 'Haircut', when: 'Tuesday, Nov 17 at 10:00 AM', status: 'confirmed', state: 'open', can_move: true, date: '2026-11-17', today: '2026-11-11', max_days_ahead: 60, duration_min: 60, price: '$40', reach: { tel: '(555) 123-4567', mail: 'hello@salon.example' }, calendar: CAL, site_url: 'https://salon.example' };
+const BOOKING = { business: 'Marlow Salon', service: 'Haircut', when: 'Tuesday, Nov 17 at 10:00 AM', status: 'confirmed', state: 'open', can_move: true, date: '2026-11-17', today: '2026-11-11', max_days_ahead: 60, duration_min: 60, price: '$40', reach: { tel: '(555) 123-4567', dial: '5551234567', mail: 'hello@salon.example' }, calendar: CAL, site_url: 'https://salon.example' };
 
 async function openManage(page: Page, views: unknown[], onPost: (b: any) => [number, unknown] = () => [200, { data: { ok: true } }]) {
   const posts: any[] = [];
@@ -93,6 +93,12 @@ test.describe('the customer’s own booking page', () => {
     await expect(page.getByRole('link', { name: 'hello@salon.example' })).toHaveAttribute('href', 'mailto:hello@salon.example');
     await expect(page.getByRole('button', { name: 'Cancel booking' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Google' })).toBeVisible();   // still worth having in a calendar
+  });
+
+  test('a phone number we can’t be sure of is there to read, not a link that could ring a stranger', async ({ page }) => {
+    await openManage(page, [{ ...BOOKING, state: 'too_late', can_move: false, reach: { ...BOOKING.reach, tel: '442079460958', dial: '' } }]);
+    await expect(page.locator('main')).toContainText('To change or cancel, call 442079460958 or email hello@salon.example.');
+    await expect(page.locator('a[href^="tel:"]')).toHaveCount(0);
   });
 
   // builder item 774: the page is the business's, not nobody's
