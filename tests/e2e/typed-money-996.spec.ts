@@ -244,12 +244,11 @@ test.describe('the pipeline', () => {
     await saidThenSent(page, sent, row.locator('.svc-price'), page.locator('#svcSave'), 'PUT /sales/services', { services: [{ name: 'Logo refresh', price_cents: 120000 }] }, { words: NONE });
   });
 
-  /** Four deals from a file, two of them with a cell that isn’t one amount. Comes back with every note said, in order: the plain one is gone after three seconds. */
-  async function importFour(page: Page) {
+  /** A file of four deals, two of them with a cell that isn’t one amount. Comes back with every note said, in order: the plain one is gone after three seconds. */
+  async function importFour(page: Page, csv = 'Deal,Amount\nWebsite rebuild,"$5,000 - $10,000"\nLogo refresh,"$2,400"\nBig one,"2,000,000"\nMenu,"1.200,50"\n') {
     const sent = await sales(page, '/pipeline.html');
     if (await page.locator('.dds-ph-dots').isVisible()) await page.locator('.dds-ph-dots').click();
     await page.getByRole('button', { name: 'Import', exact: true }).click();
-    const csv = 'Deal,Amount\nWebsite rebuild,"$5,000 - $10,000"\nLogo refresh,"$2,400"\nBig one,"2,000,000"\nMenu,"1.200,50"\n';
     await page.locator('#csvZone input[type=file]').setInputFiles({ name: 'deals.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
     return { sent, notes: async () => {
       await page.evaluate(() => {
@@ -269,6 +268,12 @@ test.describe('the pipeline', () => {
     // both notes stay up together (builder item 985), so the reason is said once, in the one that lasts
     expect(await notes()).toEqual(['4 deals added.', `${NO_VALUE} Wrong file? Undo takes these 4 deals back out.Undo`]);
     expect(Object.fromEntries(sent.map((s) => [s.body.title, s.body.expected_value_cents || 0]))).toEqual({ 'Website rebuild': 0, 'Logo refresh': 240000, 'Big one': 0, Menu: 120050 });
+  });
+
+  test('a file with two columns of money: a range in one never loses the amount in the other', async ({ page }) => {
+    const { sent, notes } = await importFour(page, 'Deal,Budget,Amount\nWebsite rebuild,"$5,000 - $10,000",6000\nLogo refresh,"$1,000 - $2,000",\nMenu,900,"$800 - $900"\nBig one,"2,000,000","1 or 2"\n');
+    expect((await notes())[1]).toContain('2 came in without a value');   // the two rows where neither column holds one amount
+    expect(Object.fromEntries(sent.map((s) => [s.body.title, s.body.expected_value_cents || 0]))).toEqual({ 'Website rebuild': 600000, 'Logo refresh': 0, Menu: 90000, 'Big one': 0 });
   });
 
   test('a file’s price range, for a teammate who may not delete and so gets no Undo: the one note says it', async ({ page }) => {

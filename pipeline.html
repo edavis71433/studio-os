@@ -2094,8 +2094,9 @@ function importDeals(){
     },
     // builder item 860: the amounts as they were read, beside the names and in all, and the won and lost deals counted apart,
     // before anything goes in. Here and not in import-sheet.js, so no other page carries it
-    own:(rows,keys)=>{const asks=[],usd=window.ddsMoney;return{
-      rows:keys.reduce((rs,k2,i)=>k2==='value'?plainAmounts(rs,i,asks):rs,rows),
+    own:(rows,keys)=>{const asks=[],usd=window.ddsMoney,money=keys.flatMap((k2,i)=>k2==='value'?[i]:[]);return{
+      // two columns of money, Budget and Amount: a cell that isn't one amount gives way when the other holds one
+      rows:money.reduce((rs,i)=>plainAmounts(rs,i,asks),rows).map(r=>{if(!money.some(i=>sheetCents(r[i])>0))return r;const out=r.slice();out.own=r.own;money.forEach(i=>{if(sheetCents(r[i])===undefined)out[i]='';});return out;}),
       keep:(it)=>it.stage!=='won'&&it.stage!=='lost',
       say:(box,n,items,left)=>{
         const out=n-items.length-left,skipped=out?`, ${out} won or lost skipped`:'',worth=items.reduce((a,it)=>a+(it.value_cents||0),0),sum=worth?`, ${usd(worth)} in all`:'';
