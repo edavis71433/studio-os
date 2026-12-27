@@ -259,6 +259,16 @@ test.describe('Pipeline — a deal worth its invoices (builder item 812)', () =>
     await expect(pv(page).locator('.dp-invs li')).toHaveText('Contract work · $2,600Not sent yet');
   });
 });
+// sales item 493: the same page's table said "—" for that deal, and its printed and downloaded list added up to less than its header
+test('Pipeline — a deal worth its invoices: the table and the list on paper say what the header says (sales item 493)', async ({ page }) => {
+  await openWorth(page);
+  await expect(page.locator('#phLine')).toHaveText('4 open deals worth $6,000');
+  const sheet = await page.evaluate(async () => { const o = await (window as unknown as { dealsSheet(): Promise<{ sub: string; rows: string[][] }> }).dealsSheet(); return { sub: o.sub, row: o.rows.find((r) => r[0] === 'Harbor Labs contract') }; });
+  expect(sheet.sub).toContain(' · $6,000 · ');
+  expect(sheet.row?.[3]).toBe('$2,600');
+  await page.locator('#viewTable').click();
+  await expect(page.locator(`#table tr[data-id="${DW}"] td.num`)).toContainText('$2,600');
+});
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`Pipeline — a deal worth its invoices, axe, ${scheme} (builder item 812)`, () => {
     test.use({ colorScheme: scheme });

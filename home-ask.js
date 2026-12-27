@@ -127,16 +127,17 @@
   const haWonDeal = (deal) => !!(deal && (deal.converted_client_id || deal.converted_at || deal.stage === 'won' || deal.stage === 'converted'));
   const haStageWords = (summary) => { const o = Object.assign({}, HA_STAGE); for (const s of (summary && Array.isArray(summary.by_stage) ? summary.by_stage : [])) if (s && s.stage && s.label) o[s.stage] = String(s.label); return o; };
 
+  const haWorth = (deal) => Number(deal.expected_value_cents) || deal.invoiced_cents || 0;   // sales item 493: with no value typed, its invoices, as Home's Numbers count it
   /** Your open deals: the count and value Home's Numbers show, the biggest first. */
   function haDeals(deals, summary, k, x) {
     const names = haStageWords(summary);
     const open = (Array.isArray(deals) ? deals : []).filter((deal) => deal && deal.id && HA_OPEN.indexOf(deal.stage) >= 0 && !haWonDeal(deal))
-      .sort((a, b) => (Number(b.expected_value_cents) || 0) - (Number(a.expected_value_cents) || 0));
-    const sum = summary && summary.open && typeof summary.open.count === 'number' ? summary.open : { count: open.length, value_cents: open.reduce((n, deal) => n + (Number(deal.expected_value_cents) || 0), 0) };
+      .sort((a, b) => haWorth(b) - haWorth(a));
+    const sum = summary && summary.open && typeof summary.open.count === 'number' ? summary.open : { count: open.length, value_cents: open.reduce((n, deal) => n + haWorth(deal), 0) };
     const say = sum.count ? `You have ${haCount(sum.count, 'open deal')}, ${haMoney(sum.value_cents)} in play.${sum.count > open.length ? ` These are the biggest of your newest ${open.length}.` : ''}` : 'You have no open deals right now.';
     const rows = open.slice(0, HA_SHOW).map((deal) => {
       const due = deal.next_step && deal.next_step_at ? haDays(x.today, deal.next_step_at) : null;
-      return { label: String(deal.title || 'A deal'), sub: [names[deal.stage] || deal.stage, Number(deal.expected_value_cents) ? haMoney(deal.expected_value_cents) : 'no value yet', deal.next_step ? `next: ${String(deal.next_step).trim()}${due != null && due < 0 ? ', overdue' : ''}` : ''].filter(Boolean).join(' · '), href: haDeal(deal.id), late: due != null && due < 0 };
+      return { label: String(deal.title || 'A deal'), sub: [names[deal.stage] || deal.stage, haWorth(deal) ? haMoney(haWorth(deal)) : 'no value yet', deal.next_step ? `next: ${String(deal.next_step).trim()}${due != null && due < 0 ? ', overdue' : ''}` : ''].filter(Boolean).join(' · '), href: haDeal(deal.id), late: due != null && due < 0 };
     });
     return { say, rows, more: { label: 'Open Pipeline', href: '/pipeline.html' }, from: ['Pipeline'] };
   }

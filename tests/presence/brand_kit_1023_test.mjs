@@ -92,7 +92,7 @@ const open = async ({ tokens = {}, kit = null, design = 'atelier', own = '#9a7b4
     mediaThumb: () => new Bit(1, 'img', ''), fontRows: bit, lookTiles: bit, motionRow: bit, pillRow: bit, navStyleRow: () => bit(), siteIconRow: () => bit(), lookIsOn: () => false, settingsTurn: (f) => f(), BK: { settings: {} },
     blocksDirty: () => false, dcStepPending: () => false, dcSavePendingEdits: async () => true, dcHeroRow: bit,
     ...Object.fromEntries(['whisper', 'scheduleChangesRefresh', 'refreshDesignPreview', 'openPicker', 'openingOfferCard', 'mountFontLibrary', 'heroLayoutSays', 'buttonSetRows', 'mountTemplateGallery', 'mountBlockTray', 'renderPagesBar', 'logoPalette', 'ovDarkenUntil', 'renderHFCard', 'renderBrandImageryReport', 'updateUndoButtons', 'stageStale', 'fillSingles',
-      'dcWatchNav', 'dcGuardNav', 'dcMenuWire', 'mountSectionsCard', 'mountBlocksCard', 'mountFormsCard', 'mountDevCssCard', 'identityLoaded'].map((n) => [n, nothing])),
+      'dcWatchNav', 'dcGuardNav', 'dcMenuWire', 'pictureOpen', 'mountSectionsCard', 'mountBlocksCard', 'mountFormsCard', 'mountDevCssCard', 'identityLoaded'].map((n) => [n, nothing])),
     PALETTES: [], TYPE_PRESETS: [], SIZE_OPTS: [], CORNER_OPTS: [], BG_OPTS: [], DENSITY_OPTS: [], OPEN_NOW_OPTS: [], HERO_SIDES: {}, SUGGEST: {}, FIXED_COLOR_TEMPLATES: new Set(), DARK_LOOK_CLEAR: {}, LOOK_DRAWN: [], UNDO_LIST_FIELDS: {}, UNDO_ROW: {}, UNDO_RENDER: {},
   };
   E = new Function(...Object.keys(ctx), `let BRAND_KIT_FOLLOW = null, DESIGN_DEV = null, DESIGN_TOKENS = {}, DESIGN_FONTS = [], STYLE_LOOKS = [], LOOK_CLEAR = {}, TOKENS_SEQ = 0, EDIT_CARDS = true,

@@ -134,7 +134,10 @@ test.describe('Sites: who owns each site (builder item 53)', () => {
     await expect(table.locator('tr', { hasText: 'Harbor Dental' })).toContainText('No owner yet');
     const wide = (page.viewportSize()?.width || 0) > 760;
     if (wide) {
-      await maple.getByRole('button', { name: 'People on Maple & Main Realty' }).click();
+      const people = maple.getByRole('button', { name: 'People on Maple & Main Realty' });
+      await expect(people).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');   // builder item 1121: words to press, not the browser's own grey button
+      await expect(people).toHaveCSS('border-top-width', '0px');
+      await people.click();
       await expect(page.getByRole('dialog', { name: 'People' })).toBeVisible();
     } else {
       await expect(head.filter({ hasText: 'Owner' })).toBeHidden();   // on a phone the card carries them

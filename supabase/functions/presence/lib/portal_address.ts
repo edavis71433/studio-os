@@ -60,6 +60,16 @@ export async function readRecordedAddress(siteId: string): Promise<RecordedAddre
   return (r.json[0] as RecordedAddress | undefined) || null;
 }
 
+/** Builder item 1120: the address of a website that isn't ours to publish, for Google, the checks and Analytics: one on its
+ *  own host by the one rule above, and for a site being built here its old website, once that was given. `unread`: it
+ *  couldn't be read just now, which is never "nobody gave one". `proven`: shown to be theirs. */
+export async function addressAway(site: { id: string; edition?: string | null; custom_domain?: string | null }): Promise<{ host: string; unread: boolean; proven: boolean }> {
+  const r = await readRecordedAddress(site.id), kept = r === 'failed' ? null : r, host = awayHost(site, kept);
+  return { host, unread: r === 'failed' && !host, proven: (kept as { status?: string } | null)?.status === 'verified' };
+}
+/** The same, from a record already read. Pure. */
+export const awayHost = (site: { edition?: string | null; custom_domain?: string | null }, kept: RecordedAddress | null | undefined): string => (site.edition === 'monitor' ? elsewhereHost(site, kept) : recordedHost(kept));
+
 /** Remove the address: the record goes, so nothing reads the old address any more (the portal,
  *  Search Console, the AI checks, the 15-minute round). True when it is gone. */
 export async function forgetRecordedAddress(siteId: string): Promise<boolean> {

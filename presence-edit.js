@@ -4699,6 +4699,7 @@ function dcGuardNav(doc) {
     if (!doc || doc.__dcNavGuard) return;   // once per document: dcWatchNav and the load both bring it
     doc.__dcNavGuard = true;
     doc.addEventListener("click", (e) => {
+      if (DC_MODE === "timewarp" && picturePress($("designPreview"), e)) return;   // builder item 1117: an earlier version answers as the Overview's picture does
       const a = e.target && e.target.closest && e.target.closest("a"); if (!a) return;
       e.preventDefault();
       const h = a.getAttribute("href") || ""; if (DC_MODE === "timewarp" && h.charAt(0) === "#") frameJump($("designPreview"), h);   // builder item 879: a photo opens in an earlier version, as for a visitor
@@ -10812,6 +10813,7 @@ function dcTreeSelect(el2, row) {
     // simply never called; the page scrolls, links/forms are guarded read-only.
     if (DC_MODE === "timewarp") {
       if (wrap) { wrap.classList.remove("dc-live"); wrap.classList.add("dc-view"); }
+      pictureOpen(frame);
       return;
     }
     if (wrap) { wrap.classList.remove("dc-view"); wrap.classList.add("dc-live"); }

@@ -298,5 +298,34 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
   ok('…the card of a page’s sections is all that asks for it', asks.join() === 'renderBlocksCard', asks.join());
 }
 
+// ═══ presence-picture.js, what a press does in a picture of the site that runs none of its scripts (builder item 1117) ═══
+{
+  const Q = parse(Deno.readTextFileSync(new URL('presence-picture.js', ROOT))), said = [], given = [], loose = new Set();
+  walk.simple(Q, { AssignmentExpression(x) {
+    if (x.left.type !== 'MemberExpression') return;
+    if (x.left.computed && x.left.property.value === 'picture' && x.right.value === true) said.push(x);
+    if (x.left.object.name === 'window' && x.left.property.name === 'ddsPicture') given.push(...x.right.properties.map((p) => p.key.name));
+  } });
+  const end = Q.body[Q.body.length - 1];
+  ok('the picture’s part marks itself in once, with its last statement', said.length === 1 && end.type === 'ExpressionStatement' && end.expression === said[0]);
+  ok('…and declares nothing in the scope the parts share', declared(Q).all.size === 0 && Q.body.length === 2, [...declared(Q).all].join(', '));
+  const BROWSER = new Set(['window', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'Math', 'String']), see = (n, _s, anc) => { if (!BROWSER.has(n.name) && !shadowed(anc, n.name)) loose.add(n.name); };
+  walk.ancestor(Q, { Identifier: see, VariablePattern: see });
+  ok('…takes one thing of the core’s, the jump, and never the app’s own page for the picture’s', JSON.stringify([...loose]) === '["frameJump"]' && dc.fns.has('frameJump'), [...loose].join(', '));
+  ok('…and hands out the two the core calls', JSON.stringify(given.sort()) === '["open","press"]', JSON.stringify(given));
+
+  // the core's door: a press before the part is in waits for it; without the part, the links still walk
+  const door = (parts) => { const seen = [], press = { stopped: 0, target: { closest: () => null, dispatchEvent: (e) => seen.push(e.type, run('f', { ...press, target: press.target })) }, preventDefault() { press.stopped++; }, stopImmediatePropagation() { press.stopped++; } };
+    const run = new Function('ddsPart', 'ddsPartIn', 'ddsPicture', 'MouseEvent', `let PICTURE_OFF = false; ${core.slice(topFn(C, 'picturePress').start, topFn(C, 'picturePress').end)} return picturePress;`)(
+      () => parts.load(), () => parts.in, { press: () => { seen.push('answered'); return true; } }, class { constructor(type) { this.type = type; } });
+    return { run, press, seen }; };
+  const late = { in: false, load: () => Promise.resolve().then(() => { late.in = true; }) }, a = door(late), first = a.run('f', a.press);
+  await tick();
+  ok('a press before the part is in goes no further, and is answered once it is', first === true && a.press.stopped === 2 && JSON.stringify(a.seen) === '["answered","click",true]', JSON.stringify([first, a.press.stopped, a.seen]));
+  const never = { in: false, load: () => Promise.reject(new Error('no answer')) }, b = door(never);
+  b.run('f', b.press); await tick(); b.run('f', b.press); await tick();
+  ok('…and one that can’t come leaves the press to the core, and is asked for again at the next', JSON.stringify(b.seen) === '["click",false,"click",false]', JSON.stringify(b.seen));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

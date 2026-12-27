@@ -182,6 +182,67 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
   });
 });
 
+// Builder item 1117: the picture of the site on the Overview, and an earlier version on Edit's canvas, run none of the
+// page's own scripts, so the editor answers there, in the same words as Preview. Send did nothing and said nothing.
+for (const width of WIDTHS) for (const live of [false, true]) test(`the Overview’s picture says why, as Preview does: ${live ? 'a live site' : 'not live yet'}, ${width} wide`, async ({ page }) => {
+  await at(page, width);
+  const asked = await editor(page, '/presence.html', {}, {}, live), f = await frameOf(page, '#siteFrame'), out = leaves(page, f), words = live ? ONCE_LIVE : NOT_YET;
+  const folded = (await f.locator('header.site .menu-btn').isVisible()) ? PHONE : COMPUTER;
+  asked.length = 0;
+  await pressWhatCannotWork(page, f, folded, words);
+  expect(asked).toEqual([]);
+  expect(out).toEqual([]);
+  await pick(f, folded, 'Contact');
+  await expect.poll(() => asked.map((a) => a.split(' ')[1])).toEqual(['/contact/']);
+});
+test('the Overview’s picture: a form in a box of its own opens, says why, and closes', async ({ page }) => {
+  await at(page, COMPUTER);
+  await editor(page, '/presence.html');
+  let f = await frameOf(page, '#siteFrame');
+  await f.getByRole('link', { name: 'Our prices' }).click();   // to the other page, where the box is
+  await expect(page.frameLocator('#siteFrame').getByText('From $40 a visit.')).toBeVisible();
+  f = await frameOf(page, '#siteFrame');
+  await pressTheBox(f);
+});
+
+// Builder item 1118: the server hands a photo or a document over at an address of its own that opens for a few minutes.
+// On a private link the press on Download went there in the draft's place, and only the Back button brought it back.
+for (const width of WIDTHS) for (const door of ['t=0123456789abcdef0123', 's=timed-token', '']) test(`a file to download opens in a tab of its own, and the draft stays: ${door ? `the private link ${door.slice(0, 1)}` : 'Preview'}, ${width} wide`, async ({ page, context, baseURL }) => {
+  const FILE = 'https://files.example.test/sign/the-wall.svg?token=for-ten-minutes', signed = { '/files/0a1b2c3d.pdf': FILE };
+  await context.route('https://files.example.test/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>' }));
+  await at(page, width);
+  if (door) { await installApp(page, { api: {} }); await privateLink(page, baseURL, door, false, signed); } else await editor(page, '/presence.html#preview', {}, signed);
+  const f = door ? page.mainFrame() : await frameOf(page, '#previewFrame'), out = leaves(page, f), home = page.url();
+  await f.locator('#presence-form-ask').getByLabel('Your name').fill('Rosa');
+  const file = f.getByRole('link', { name: 'Download Get the price list' });
+  for (const press of [() => file.click(), () => file.press('Enter')]) {
+    const [tab] = await Promise.all([context.waitForEvent('page'), press()]);
+    await expect.poll(() => tab.url()).toBe(FILE);
+    await tab.close();
+  }
+  expect(page.url()).toBe(home);
+  expect(out).toEqual([]);
+  await expect(line(f)).toHaveCount(0);   // it does open, so nothing says it can't
+  await expect(f.locator('#presence-form-ask').getByLabel('Your name')).toHaveValue('Rosa');
+});
+
+// …and in the picture on the Overview, which runs none of the page's scripts (builder item 1117), the press did nothing at all
+for (const width of WIDTHS) test(`a file to download opens in a tab of its own from the Overview’s picture too, ${width} wide`, async ({ page, context }) => {
+  const FILE = 'https://files.example.test/sign/the-wall.svg?token=for-ten-minutes';
+  await context.route('https://files.example.test/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>' }));
+  await at(page, width);
+  await editor(page, '/presence.html', {}, { '/files/0a1b2c3d.pdf': FILE });
+  const f = await frameOf(page, '#siteFrame'), home = page.url(), file = f.getByRole('link', { name: 'Download Get the price list' });
+  for (const press of [() => file.click(), () => file.press('Enter')]) {
+    const [tab] = await Promise.all([context.waitForEvent('page'), press()]);
+    await expect.poll(() => tab.url()).toBe(FILE);
+    await tab.close();
+  }
+  expect(page.url()).toBe(home);
+  await expect(f.locator('header.site')).toBeVisible();
+  await expect(line(f)).toHaveCount(0);
+});
+
 test('a site that has been live before: the line says it’s this change that waits', async ({ page, baseURL }) => {
   await at(page, COMPUTER);
   await installApp(page, { api: {} });

@@ -82,8 +82,10 @@ export async function handlePhrasesGet(site: SiteRow, cors: Record<string, strin
   return json({ data: await phrasesView(site) }, 200, cors);
 }
 
-/** What GET /visibility adds for the new Search tab. */
-export async function searchTabExtras(site: SiteRow, i: { address: { url: string } | null; consoleConnected: boolean; listingConnected: boolean; period: string | null; review: { issues?: Array<{ title: string; priority: string; fix?: string }> } | null }) {
+/** What GET /visibility adds for the new Search tab. A website on its own host has no tools and no phrases here (builder
+ *  item 1120): both work on the pages, and nothing here can change a page we don't host. */
+export async function searchTabExtras(site: SiteRow, i: { address: { url: string } | null; unread?: boolean; consoleConnected: boolean; listingConnected: boolean; period: string | null; review: { issues?: Array<{ title: string; priority: string; fix?: string }> } | null }) {
+  const hosted = site.edition !== 'monitor';
   const [set, identQ, redirQ, followRaw, healthQ, nowPages, priorPages, phrases, nearMiss, drop, seenPages, wordless] = await Promise.all([
     searchSettings(site.id),
     safe(svc(`presence_identity?site_id=eq.${site.id}&select=seo_title,seo_description&limit=1`)),
@@ -92,28 +94,28 @@ export async function searchTabExtras(site: SiteRow, i: { address: { url: string
     safe(svc(`presence_health_days?site_id=eq.${site.id}&select=day,issues&order=day.desc&limit=1`)),
     i.period ? safe(readSearchPages(site.client_id, i.period, 25)) : Promise.resolve(null),
     i.period ? safe(readSearchPages(site.client_id, monthBefore(i.period), 25)) : Promise.resolve(null),
-    phrasesView(site),
+    hosted ? phrasesView(site) : null,
     i.period ? safe(nearMissView(site, i.period, i.address ? i.address.url : '')) : Promise.resolve(null),
     safe(dropView(site)),
     i.period ? safe(readSearchPages(site.client_id, i.period, 50, 'impressions')) : Promise.resolve(null),
-    site.edition !== 'monitor' ? safe(photosNeedingWords(site.id)) : Promise.resolve(null),   // item 776
+    hosted ? safe(photosNeedingWords(site.id)) : Promise.resolve(null),   // item 776
   ]);
   const s = set.row, ident = rows(identQ)[0] || {};
   const followed = normalizeFollowed(followRaw).terms;
   const issues = fresh(healthQ) && rows(healthQ)[0] && Array.isArray(rows(healthQ)[0].issues) ? rows(healthQ)[0].issues : null;
   const hidden = s.search_hidden === true, llms = String(s.llms_txt || '').trim();
   const tasks: SearchTask[] = searchTasks({
-    edition: site.edition, live: site.edition === 'monitor' ? !!i.address : !!site.last_published_at || site.status === 'live',
+    edition: site.edition, live: !hosted ? !!i.address || !!i.unread : !!site.last_published_at || site.status === 'live',
     customDomain: !!site.custom_domain, hidden, console: i.consoleConnected, listing: i.listingConnected,
     title: !!String(ident.seo_title || '').trim(), description: !!String(ident.seo_description || '').trim(),
     llms: !!llms, followed: followed.length, issues, review: i.review?.issues || null,
-    phrases: phrases.list.map((p) => ({ phrase: p.phrase, found: !!p.found })),
+    phrases: (phrases?.list || []).map((p) => ({ phrase: p.phrase, found: !!p.found })),
     photos: wordless ? wordless.size : null,
   });
   const movers = i.period && nowPages && priorPages && priorPages.length ? { period: i.period, prior_period: monthBefore(i.period), ...pageMovers(nowPages, priorPages) } : null;
   const origin = i.address ? i.address.url.replace(/\/$/, '') : '';
   return {
-    tools: {
+    tools: !hosted ? null : {
       ready: set.ready,
       redirects: typeof redirQ === 'number' ? redirQ : null,
       verification: { google: !!String(s.google_site_verification || '').trim(), bing: !!String(s.bing_site_verification || '').trim() },

@@ -233,6 +233,83 @@ test.describe('the Pages card (the floating studio, part three)', () => {
     await expect(card(page).locator('#pcMenu .pc-row[data-page="link"] .pc-sub')).toHaveText('https://order.example.com');
   });
 
+  // builder item 1119: "It stays live on your site" was said of a link, which has no page, and on a site that was never published
+  test('off the menu: only a page that is on the live site is said to stay live', async ({ page }) => {
+    const pages = ['Gallery', 'Team', 'Rooms', 'New one', 'Opened'].map((title) => ({ slug: title.toLowerCase().replace(' ', '-'), title, blocks: [] }));
+    const NAV = [{ label: 'Home', href: '/' }, { label: 'Order', href: 'https://order.example.com' }, ...pages.map((p) => ({ label: p.title, href: `/${p.slug}/` })), { label: 'FAQ', href: '/faq/' }];
+    const changes = { data: { count: 2, first_publish: false, changes: [{ section: 'pages', page: 'new-one', new_page: true, sentence: 'A new page, “New one”.' }, { section: 'site', page: 'opened', opened: true, sentence: '“Opened” is open to everyone.' }], blockers: 0, warnings: 0, draft_hash: 'h' } };
+    const said = page.locator('.dds-toast .t').last();
+    const linkOff = async () => { await crow(page, 'Order').locator('.pg-gear').click(); await card(page).getByRole('button', { name: 'Remove from the menu' }).click(); };
+    const pageOff = async (name: string) => { await crow(page, name).locator('.pg-gear').click(); const p = card(page).locator('#pageSettings'); await p.getByLabel('Show in the menu').uncheck(); await p.getByRole('button', { name: 'Done' }).click(); await expect.poll(() => rowNames(page, 'pcOff')).toContain(name); };
+    const site = (published: boolean) => ({ ...(published ? LIVE : API)['/site'].data, live: { published, is_live: published } });
+    const settings = { data: { blocks: BLOCKS, section_meta: META, pages, nav: NAV } };
+
+    await mount(page, { '/site': { data: site(true) }, '/changes': changes, '/settings': settings });
+    await openCard(page);
+    await linkOff();
+    await expect(said).toHaveText('Off the menu. Publish to apply.');
+    // FAQ has no question on it, New one was made since the last publish, and Opened was private until then: the live site
+    // has none of the three. Each comes after a page it does have, so every message is a new one.
+    for (const [name, live] of [['Gallery', true], ['FAQ', false], ['Team', true], ['New one', false], ['Rooms', true], ['Opened', false]] as const) {
+      await pageOff(name);
+      await expect(said, name).toHaveText(live ? 'Off the menu. It stays live on your site. Publish to apply.' : 'Off the menu. Publish to apply.');
+    }
+
+    await page.goto('about:blank');                                                             // the same address with a # alone doesn't load the page again
+    await mount(page, { '/site': { data: site(false) }, '/settings': settings });               // never published
+    await openCard(page);
+    await pageOff('Gallery');
+    await expect(said).toHaveText('Off the menu. Publish to apply.');
+  });
+
+  test('off the menu: an FAQ whose first question waits for a publish is not live yet, and one with a question there is', async ({ page }) => {
+    const site = { data: { ...LIVE['/site'].data, live: { published: true, is_live: true } } };   // without it no page stays live, and the first half passes by itself
+    const one = (waiting: boolean) => ({ '/site': site, '/faqs': { data: [{ id: 'f1', question: 'Are you open on Sunday?', answer: 'Yes.', sort: 0, status: 'published' }] },
+      '/changes': { data: { count: 1, first_publish: false, changes: [{ section: 'faqs', sentence: 'New answer to “Are you open on Sunday?”.', entity_id: 'f1', ...(waiting ? { opened: true } : {}) }], blockers: 0, warnings: 0, draft_hash: 'h' } },
+      '/settings': { data: { blocks: BLOCKS, section_meta: META, pages: [], nav: [{ label: 'Home', href: '/' }, { label: 'FAQ', href: '/faq/' }] } } });
+    for (const waiting of [true, false]) {
+      await page.goto('about:blank');
+      await mount(page, one(waiting));
+      await openCard(page);
+      await crow(page, 'FAQ').locator('.pg-gear').click();
+      const p = card(page).locator('#pageSettings');
+      await p.getByLabel('Show in the menu').uncheck();
+      await p.getByRole('button', { name: 'Done' }).click();
+      await expect(page.locator('.dds-toast .t').last()).toHaveText(waiting ? 'Off the menu. Publish to apply.' : 'Off the menu. It stays live on your site. Publish to apply.');
+    }
+  });
+
+  test('off the menu on a site taken offline: nothing is said to stay live', async ({ page }) => {
+    const site = { data: { ...LIVE['/site'].data, live: { key: 'offline', words: 'Offline', published: true, is_live: false } } };
+    const pages = [{ slug: 'gallery', title: 'Gallery', blocks: [] }], NAV = [{ label: 'Home', href: '/' }, { label: 'Gallery', href: '/gallery/' }];
+    // nothing is off the menu yet: the hint under it
+    await mount(page, { '/site': site, '/settings': { data: { blocks: BLOCKS, section_meta: META, pages } } });
+    await openCard(page);
+    await expect(card(page).locator('#pcOff .pc-empty')).toHaveText('Drag a page here to take it off the menu.');
+    // a page taken off it: the message
+    await page.goto('about:blank');
+    await mount(page, { '/site': site, '/settings': { data: { blocks: BLOCKS, section_meta: META, pages, nav: NAV } } });
+    await openCard(page);
+    await crow(page, 'Gallery').locator('.pg-gear').click();
+    const p = card(page).locator('#pageSettings');
+    await p.getByLabel('Show in the menu').uncheck();
+    await p.getByRole('button', { name: 'Done' }).click();
+    await expect.poll(() => rowNames(page, 'pcOff')).toContain('Gallery');
+    await expect(page.locator('.dds-toast .t').last()).toHaveText('Off the menu. Publish to apply.');
+  });
+
+  test('the empty list under the menu says a page stays live only once the site has gone live', async ({ page }) => {
+    const hint = card(page).locator('#pcOff .pc-empty'), site = (published: boolean) => ({ ...(published ? LIVE : API)['/site'].data, live: { published, is_live: published } });
+    const settings = { data: { blocks: BLOCKS, section_meta: META, pages: [{ slug: 'gallery', title: 'Gallery', blocks: [] }] } };
+    await mount(page, { '/site': { data: site(true) }, '/settings': settings });
+    await openCard(page);
+    await expect(hint).toHaveText('Drag a page here to take it off the menu. It stays live.');
+    await page.goto('about:blank');
+    await mount(page, { '/site': { data: site(false) }, '/settings': settings });
+    await openCard(page);
+    await expect(hint).toHaveText('Drag a page here to take it off the menu.');
+  });
+
   test('Find a page narrows the list; Escape clears the words first, then puts the card away', async ({ page }) => {
     await mount(page);
     await openCard(page);

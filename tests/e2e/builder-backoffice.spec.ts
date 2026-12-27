@@ -168,6 +168,29 @@ test.describe('Search tab', () => {
     await expect(page.locator('#seoTasks')).not.toContainText('Publish');
   });
 
+  // Builder item 1120: its address typed on its Sites card, the tab knows it. The server sends no tools, no phrases and
+  // no wording to-dos for a website we don't host (tests/presence/watched_google_1120_test.mjs)
+  test('a watch plan whose address is known is asked for nothing it can’t change, and one that didn’t load says so', async ({ page }) => {
+    const row = (key: string, title: string) => ({ key, priority: 'high', done: false, title, sub: '', go: key === 'console' ? 'connect:console' : 'connect:listing' });
+    const watched = (over: Record<string, unknown>) => ({ ...PAGE_API, '/site': SITE({ edition: 'monitor', custom_domain: 'harborbakery.example', last_published_at: null }),
+      '/visibility': VISIBILITY({ state: 'ready', address: { url: 'https://harborbakery.example/', domain: 'harborbakery.example', hosted: false }, score: null, console: { ...CONSOLE_OFF, readiness: 'connect' }, tools: null, phrases: null, tasks: [row('console', 'Connect Google Search Console'), row('listing', 'Connect your Google listing')], ...over }),
+      '/portal/context': { data: { site_role: 'business_owner', edition: 'monitor', edition_key: 'monitor', edition_features: ['connected', 'reports', 'business_moments'], capabilities: [], nav: [], landing: '/today.html', attention_count: 0, plan_key: 'presence_monitor' } } });
+    await installApp(page, { api: watched({}) as never });
+    await page.goto('/presence.html#search');
+    await expect(page.locator('#btnSvCheck')).toHaveText('Check my site');
+    await expect(page.locator('#seoTasks')).toContainText('Connect Google Search Console');
+    await expect(page.locator('#seoTasks')).not.toContainText(/address|headline|llms/i);
+    for (const gone of ['#svTools', '#svPhrasesCard', '#svWords']) await expect(page.locator(gone)).toBeHidden();
+    // it couldn't be read just now
+    const again = await page.context().newPage();
+    await installApp(again, { api: watched({ state: 'unread', address: null }) as never });
+    await again.goto('/presence.html#search');
+    await expect(again.locator('#svScore')).toContainText('Its address didn’t load');
+    await expect(again.locator('#btnSvCheck')).toHaveCount(0);
+    await expect(again.locator('#seoTasks')).not.toContainText('address');
+    await again.close();
+  });
+
   test('the function not deployed yet: a calm “still arriving”, and the checklist and wording still work', async ({ page }) => {
     await installApp(page, { api: { ...PAGE_API, '/site': SITE() } as never });
     await page.route('**/functions/v1/presence/visibility', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found' }) }));

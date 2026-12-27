@@ -29,6 +29,7 @@ import { appBase } from '../../_shared/app_url.ts';   // builder item 388: every
 import { json } from '../../_shared/http.ts';
 import { svc, mustRows, ReadFailed, isReadFailed } from '../lib/db.ts';
 import { isPossibleDuplicate, sameName } from '../crm/dedupe.ts';
+import { loadCustomerNames } from '../lib/customer_names.ts';
 import { validEmail, attachOwnerLogin, findClientByEmail } from '../commerce/account.ts';
 import type { AttachOwnerError } from '../commerce/account.ts';
 import { provisionForSignup } from '../commerce/provision.ts';
@@ -112,6 +113,9 @@ async function markPortalOnly(agencyId: string, siteId: string, portalOnly: bool
 }
 
 // ═══ Save: the customer and nothing else ═══════════════════════════════════════════
+/** A business name without its capitals, spaces and marks: only then is a new one the same name. Not the rule for a
+ *  person's name, which drops Dr, Miss and Jr and doesn't mind the order of the words. Pure. */
+const bareName = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 /** Add a customer with no Studio OS account behind the email: a client record with no
  *  owner, the studio's project and link, and the person in the studio's contacts, linked to
  *  it. The same person saved twice is the same customer. The caller (handleSalesAddCustomer)
@@ -130,8 +134,12 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
     return (email ? found[0] : found.find((c: any) => !String(c.name || '').trim() || sameName(c.name, o.name))) || null;
   };
   let person = await findPerson();
-  if (person && UUID_RE.test(String(person.client_id || '')) && (await studioLinks(site.id, String(person.client_id))).length) {
-    return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email } }, 200, cors);
+  const theirs = person && UUID_RE.test(String(person.client_id || '')) ? await studioLinks(site.id, String(person.client_id)) : [];
+  if (theirs.length) {
+    // sales item 492: nothing changed, so the box names them as Customers does, not by the business just typed
+    const kept = one(await svc(`clients?id=eq.${person.client_id}&select=name&limit=1`).catch(() => null));
+    const known = (await loadCustomerNames(site.id, [{ clientId: String(person.client_id), clientName: kept?.name, customerSiteId: theirs[0].customer_site_id }], (p) => svc(p).then(rows)))[String(person.client_id)];
+    return json({ data: { mode: 'save', saved: true, already: true, created: false, client_id: person.client_id, contact_id: person.id, email, ...(known?.name && known.name !== 'Customer' ? { name: known.name } : {}) } }, 200, cors);
   }
   // the customer record: no owner, so nobody can sign in to it until they are invited
   const ci = await svc('clients', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ name: o.label, status: 'active' }) });
@@ -145,7 +153,7 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   const { bridgeCustomerToStudio } = await import('./sales.ts');
   const br = await bridgeCustomerToStudio({ agencySiteId: site.id, clientId, customerSiteId: null, label: o.label, links: [] }).catch(() => ({ bridged: false, projectId: null, ownedElsewhere: false }));
   if (!br.bridged || !br.projectId) { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Please try again.' }, 502, cors); }
-  // the person, linked to the customer (their business name on the contact, when it has none)
+  // the person, linked to the customer, with the business name just typed
   if (!person) {
     const ins = await svc('presence_contacts', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ site_id: site.id, name: o.name || '', email, phone, company: o.businessName || '', notes: '', client_id: clientId }) });
     person = ins.ok ? one(ins) : (isUniqueViolation(ins) ? await findPerson().catch(() => null) : null);
@@ -154,15 +162,22 @@ export async function saveNewCustomer(site: SiteRow, o: { email: string; phone?:
   // contact; now it is taken back and says so, and Save can be pressed again.
   const notSaved = async () => { await undo(); return json({ error: 'write_failed', message: 'We couldn’t save them just now. Nothing was kept. Please try again.' }, 502, cors); };
   if (!person) return notSaved();
+  // Sales item 492: that name replaces one their contact had, and the answer says which. The contact's own was kept, and
+  // it is the one Customers, their record and Contacts show, so the name typed in the box was seen nowhere.
+  const had = String(person.company || '').trim();
   if (String(person.client_id || '') !== clientId) {
     const patch: Record<string, unknown> = { client_id: clientId };
-    if (o.businessName && !String(person.company || '').trim()) patch.company = o.businessName;
+    if (o.businessName && had !== o.businessName) patch.company = o.businessName;
     if (o.name && !String(person.name || '').trim()) patch.name = o.name;
     if (phone && !String(person.phone || '').trim()) patch.phone = phone;
     const linked = await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).catch(() => null);
-    if (!linked || !linked.ok || !rows(linked).length) return notSaved();
+    if (!linked || !linked.ok || !rows(linked).length) {
+      // the write can have arrived and only its answer be lost: then the name they had is put back, as the box says
+      if (patch.company) await svc(`presence_contacts?id=eq.${person.id}&site_id=eq.${site.id}&company=eq.${encodeURIComponent(o.businessName)}`, { method: 'PATCH', body: JSON.stringify({ company: person.company || '' }) }).catch(() => null);
+      return notSaved();
+    }
   }
-  return json({ data: { mode: 'save', saved: true, created: true, client_id: clientId, contact_id: person?.id || null, project_id: br.projectId, email } }, 201, cors);
+  return json({ data: { mode: 'save', saved: true, created: true, client_id: clientId, contact_id: person?.id || null, project_id: br.projectId, email, ...(had && o.businessName && bareName(had) !== bareName(o.businessName) ? { replaced: had } : {}) } }, 201, cors);
 }
 
 // ═══ Their profile: website and portal ═════════════════════════════════════════════

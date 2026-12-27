@@ -89,7 +89,7 @@ await check('B3: the Open and Expected tiles count a deal with no value at its i
 await check('B4: when the invoices can’t be read, the totals keep each deal’s own value, as before', async () => {
   seed();
   const realFetch = globalThis.fetch;
-  globalThis.fetch = (url, init) => (String(url).includes('presence_invoices?') && String(url).includes('deal_id=not.is.null') ? Promise.resolve(new Response('{}', { status: 503 })) : realFetch(url, init));
+  globalThis.fetch = (url, init) => (String(url).includes('presence_invoices?') && String(url).includes('payment_for=is.null') ? Promise.resolve(new Response('{}', { status: 503 })) : realFetch(url, init));
   try {
     const b = await body(await S.handleSalesSummary(req('/sales/summary?today=2026-12-20'), site, owner, {}));
     return b.data && b.data.open.value_cents === 240000;

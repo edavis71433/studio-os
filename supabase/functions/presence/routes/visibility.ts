@@ -22,6 +22,7 @@ import { readProvider } from '../connected/adapters.ts';
 import { connectionReason } from '../connected/contract.ts';
 import { providerByKey } from '../connected/providers.ts';
 import { waitsForDomain, type SiteRow } from '../lib/site.ts';
+import { addressAway } from '../lib/portal_address.ts';   // builder item 1120: typed in either place
 import { searchTabExtras } from './search_tab.ts';
 
 // Overridable for tests: the network-facing pieces of a check.
@@ -32,10 +33,6 @@ const READS_PER_DAY = 4;
 const DAY_MS = 86_400_000;
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
-
-async function externalDomainOf(siteId: string): Promise<string | null> {
-  return rows(await safe(svc(`presence_monitor_connections?site_id=eq.${siteId}&select=domain&limit=1`)))[0]?.domain || null;
-}
 
 async function latestReport(tool: 'site_review' | 'ai_visibility', domain: string) {
   const filter = reportUrlFilter(domain);
@@ -69,7 +66,7 @@ async function freshen(siteId: string, key: string, conn: any, fetchedAt: string
 }
 
 export async function handleVisibility(site: SiteRow, cors: Record<string, string>) {
-  const ext = await externalDomainOf(site.id);
+  const away = await addressAway(site), ext = away.host || null, unread = away.unread && site.edition === 'monitor';
   const address = liveAddress(site, ext);
   const [connQ, dataQ, gsc, review, ai] = await Promise.all([
     safe(svc(`presence_connections?site_id=eq.${site.id}&provider_key=in.(google_search_console,google_business_profile)&select=provider_key,status,health,last_sync_at,last_error,config`)),
@@ -93,14 +90,14 @@ export async function handleVisibility(site: SiteRow, cors: Record<string, strin
     : [null, null];
   const reviewSummary = scoreSummary(review, TOOLS_BASE_URL);
   // items 124 and 181: the tools row, the ranked to-do list and the pages that moved most
-  const extras = await safe(searchTabExtras(site, { address, consoleConnected: gscConn?.status === 'connected', listingConnected: gbpConn?.status === 'connected', period: gsc?.hasData ? gsc.period : null, review: reviewSummary }));
+  const extras = await safe(searchTabExtras(site, { address, unread, consoleConnected: gscConn?.status === 'connected', listingConnected: gbpConn?.status === 'connected', period: gsc?.hasData ? gsc.period : null, review: reviewSummary }));
   const readiness = searchReadinessState({
-    hosted: site.edition !== 'monitor', lastPublishedAt: site.last_published_at, externalDomain: ext,
+    hosted: site.edition !== 'monitor', lastPublishedAt: site.last_published_at, externalDomain: ext || (unread ? 'unread' : null),
     gscConnected: gscConn?.status === 'connected', hasData: !!gsc?.hasData,
   });
 
   return json({ data: {
-    state: visibilityState(site, address),
+    state: visibilityState(site, address, unread),
     waits_for_domain: waitsForDomain(site),   // builder item 309: on its built-in address, kept out of search
     address,
     score: reviewSummary,
@@ -130,7 +127,8 @@ export async function handleVisibility(site: SiteRow, cors: Record<string, strin
 }
 
 export async function handleVisibilityCheck(site: SiteRow, cors: Record<string, string>) {
-  const address = liveAddress(site, await externalDomainOf(site.id));
+  const away = await addressAway(site), address = liveAddress(site, away.host || null);
+  if (!address && away.unread && site.edition === 'monitor') return json({ error: 'read_failed', message: 'We couldn’t read this website’s address just now. Nothing changed. Try again in a minute.' }, 502, cors);
   if (!address) {
     return json({ error: 'nothing_to_check', message: site.edition === 'monitor'
       ? 'Add this website’s address first, then it can be checked.'

@@ -9,7 +9,8 @@
 //   · the whole walk: an enquiry, its answer, the check, the save, and where she stands afterwards;
 //   · who is a customer, who is only a contact, and who was one once, each told apart;
 //   · another studio's customer is not this studio's;
-//   · a read that failed says "don't know", never "not a customer".
+//   · a read that failed says "don't know", never "not a customer";
+//   · the business name typed is the one they have from then on, and the answer names the one it replaced (sales item 492).
 Deno.env.set('RESEND_KEY', 'test-resend-key');
 Deno.env.set('SITE_URL', 'https://app.test');
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -173,6 +174,49 @@ db.reset(base());
   ok('a customer saved again is the same customer', s.status === 200 && s.body?.data?.already === true && s.body.data.client_id === live.id && (await customers()).length === 1, JSON.stringify(s));
   const r = await C.handleCustomerRoute(req('GET', `/sales/customers/${live.id}`), `/sales/customers/${live.id}`, 'GET', site, owner, cors).then(res);
   ok('…and their page opens', r.status === 200, JSON.stringify(r).slice(0, 200));
+}
+
+// ═══ 6. The business name just typed is theirs from then on (sales item 492) ═══
+// Seen live, Dec 27: the box said "Evening Blooms is on your Customers list", and Customers, their record and Contacts
+// went on with the name their contact had before.
+const known = (company, o = {}) => T().presence_contacts.push({ id: 'dddddddd-4070-4407-8407-0000000000bb', site_id: STUDIO, client_id: null, name: ERIN.name, email: ERIN.email, phone: ERIN.phone, company, notes: '', deleted_at: null, created_at: '2026-12-01T00:00:00Z', ...o });
+const record = async (id) => (await C.handleCustomerRoute(req('GET', `/sales/customers/${id}`), `/sales/customers/${id}`, 'GET', site, owner, cors).then(res)).body?.data;
+for (const [how, o, typed] of [['by email', {}, ERIN], ['by phone alone', { email: '' }, { name: ERIN.name, phone: ERIN.phone }]]) {
+  db.reset(base()); known('Old Mill Bakery', o);
+  const s = await save({ ...typed, business_name: 'Evening Blooms' }), list = await customers(), r = await record(s.body?.data?.client_id), c = T().presence_contacts[0];
+  ok(`492, ${how}: Customers, their record and Contacts all have the name just typed`, s.status === 201 && list.length === 1 && list[0].name === 'Evening Blooms' && r?.business_name === 'Evening Blooms' && r?.person?.company === 'Evening Blooms' && c.company === 'Evening Blooms' && T().presence_contacts.length === 1, JSON.stringify([s.body, list, r?.person, c]));
+  ok(`492, ${how}: the answer names the one it replaced`, s.body?.data?.replaced === 'Old Mill Bakery', JSON.stringify(s.body));
+}
+db.reset(base()); known('Old Mill');
+ok('492: a longer name is another name, and it says so', (await save({ ...ERIN, business_name: 'Old Mill Bakery' })).body?.data?.replaced === 'Old Mill' && T().presence_contacts[0].company === 'Old Mill Bakery', JSON.stringify(T().presence_contacts[0]));
+for (const [how, had, typed, now] of [
+  ['no business name typed, so theirs stays', 'Old Mill Bakery', undefined, 'Old Mill Bakery'],
+  ['the same name in other capitals is put as typed, and replaces nothing', 'evening  blooms', 'Evening Blooms', 'Evening Blooms'],
+  ['the same name with a comma and a full stop in it is the same name', 'Evening Blooms, Inc', 'Evening Blooms Inc.', 'Evening Blooms Inc.'],
+  ['a contact with none gets it, and it replaces nothing', '', 'Evening Blooms', 'Evening Blooms'],
+]) {
+  db.reset(base()); known(had);
+  const s = await save({ ...ERIN, business_name: typed });
+  ok(`492: ${how}`, s.status === 201 && T().presence_contacts[0].company === now && !('replaced' in (s.body?.data || {})) && (await customers())[0]?.name === now, JSON.stringify([s.body, T().presence_contacts[0]]));
+}
+db.reset(base());
+{
+  const live = customer(7, 'Harbor Cafe', { name: 'Mia Harbor', email: 'mia@harbor.example' });
+  const s = await save({ name: 'Mia Harbor', email: 'mia@harbor.example', business_name: 'Evening Blooms' });
+  ok('492: somebody who is a customer already keeps their name, and the answer says which it is', s.body?.data?.already === true && s.body.data.name === 'Harbor Cafe' && T().presence_contacts[0].company === 'Harbor Cafe' && s.body.data.client_id === live.id, JSON.stringify(s.body));
+}
+for (const [had, typed] of [['Dr Smith Dental', 'Smith Dental'], ['Miss Rosa', 'Rosa'], ['Blooms Evening', 'Evening Blooms']]) {
+  db.reset(base()); known(had);
+  const s = await save({ ...ERIN, business_name: typed });
+  ok(`492: “${had}” for “${typed}” is another name for a business, and it says so`, T().presence_contacts[0].company === typed && s.body?.data?.replaced === had, JSON.stringify(s.body));
+}
+db.reset(base()); known('Old Mill Bakery');
+{
+  // the contact is written, and the answer never comes back: the box says nothing was kept, so nothing is
+  const before = globalThis.fetch; let lost = 0;
+  globalThis.fetch = async (url, init) => { const r = await before(url, init); if (String(url).includes('/presence_contacts?id=eq.') && init?.method === 'PATCH' && !lost++) throw new TypeError('connection closed'); return r; };
+  const s = await save({ ...ERIN, business_name: 'Evening Blooms' }); globalThis.fetch = before;
+  ok('492: a save whose answer is lost says nothing was kept, and the name they had is back', lost > 0 && s.status === 502 && /Nothing was kept/.test(s.body?.message || '') && T().presence_contacts[0].company === 'Old Mill Bakery', JSON.stringify([s, T().presence_contacts[0]]));
 }
 
 restoreClock();

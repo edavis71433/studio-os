@@ -116,6 +116,31 @@ test.describe('a customer’s profile: two steps, each on its own', () => {
     await expect(page.locator('#custsteps')).toContainText('acmebakery.example');
   });
 
+  // builder item 1121: the line at the top went on saying "No website yet" until the page was loaded again
+  test('their site lives somewhere else, for a customer who only has the portal: the top of the page says so at once, as the card does', async ({ page }) => {
+    let saved = false;
+    const far = { state: 'elsewhere', site_id: SITE, address: 'acmebakery.example', live: false, last_published_at: null, in_trash: false };
+    const profile = () => ({ data: { profile: { business_name: 'Willow & Ash Bakery', edition: saved ? 'monitor' : 'presence', status: 'draft', state: saved ? 'elsewhere' : 'none', state_words: saved ? 'Hosted elsewhere' : 'No website yet', live: false, last_published_at: null, members: 0, connected: 0, connected_needing_attention: 0, active_moments: 0, pending_approvals: 0, health: 'new' }, summary: '', context: {} } });
+    await installApp(page, { api: PROFILE_API({
+      '/crm/record': { data: { ...RECORD.data, sections: { ...RECORD.data.sections, overview: true } } },
+      '/crm/profile': (() => profile()) as never,
+      [`POST /sales/customers/${CID}/website`]: () => { saved = true; return { data: { site_id: SITE, address: 'acmebakery.example' } }; },
+    }) });
+    await page.route(`**/functions/v1/presence/sales/customers/${CID}`, (route) => route.request().method() !== 'GET' ? route.fallback()
+      : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(saved ? state({ website: far, offers: { create_website: false, invite: true, invite_again: false, delete: true, can_manage_sites: true } }) : state()) }));
+    await openProfile(page);
+    const top = page.locator('#hlpanel .hl').filter({ has: page.locator('.hl-k', { hasText: /^Website$/ }) }).locator('.hl-v');
+    await expect(top).toHaveText('No website yet');
+    await page.getByRole('button', { name: 'Their site lives somewhere else?' }).click();
+    await page.getByLabel('Their website address').fill('acmebakery.example');
+    await page.getByRole('button', { name: 'Watch it' }).click();
+    await expect(page.locator('#custsteps').getByRole('heading', { name: 'Hosted elsewhere' })).toBeVisible();
+    await expect(top).toHaveText('Hosted elsewhere');
+    // whole at every size: a phone and a tablet cut both words short, "Hosted els…" and "Getting Set…"
+    await expect.poll(() => page.locator('#hlpanel .hl-v').evaluateAll((all) => all.filter((n) => n.scrollWidth > n.clientWidth).map((n) => n.textContent))).toEqual([]);
+    await expect(page.locator('#hlpanel .hl-v')).toHaveCount(2);
+  });
+
   test('a customer with a live website: the card opens the editor; one who’s in their portal says when', async ({ page }) => {
     await installApp(page, { api: PROFILE_API({ [`/sales/customers/${CID}`]: state({
       website: { state: 'ours', site_id: SITE, address: 'https://willowash.example', live: true, last_published_at: '2026-11-10T12:00:00Z', in_trash: false },
