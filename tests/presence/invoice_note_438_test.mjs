@@ -76,6 +76,32 @@ for (const [what, v, line] of [
   ['one with a late fee added since keeps both lines', stored({ description: 'Homepage, first half', amount_cents: 52500, late_fee_cents: 2500, lines: [{ label: 'Homepage, first half', qty: 1, amount_cents: 50000 }, { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }] }), 'Homepage, first half'],
 ]) ok(`an older invoice with no lines reads as it did: ${what}`, text(paper(v)).includes(`|Description|Qty|Amount|${line}|$500.00|`) && quiet(v), text(paper(v)).slice(0, 700));
 ok('the studio’s test invoice to itself prints no stray note', quiet(SAMPLE.sampleInvoice('2026-12-22T20:00:00Z')));
+{ // As a client's link reads it, with what the server reads around it. The words kept with an older invoice can end in the
+  // deal's own title (lib/older_words.ts)
+  const { docContextFor } = await import(`${P}/lib/doc_context.ts`), PRIVATE = 'Corner Café, likes to haggle';
+  const opened = async (over, around) => { seed([stored(over)], around); const v = await S.docRow('invoice', INV, SITE), ctx = await docContextFor(SITE, 'invoice', v); return [text(paper(v, ctx)), pdf(v, ctx)]; };
+  const none = (docs) => docs.every((x) => !x.includes('haggle')) && !/\|Note\|/.test(docs[0]) && !/\(Note\)/.test(docs[1]);
+  let docs = await opened({ title: 'Final balance', description: `Balance at launch — ${PRIVATE}`, lines: LINES });
+  ok('an older invoice with lines, its title changed since: the deal’s own title is not printed as a note', none(docs), docs[0].slice(0, 700));
+  docs = await opened({ title: 'December care', description: `December care — ${PRIVATE}` });
+  ok('an older one for one plain amount: its line says the work as the client knows it', none(docs) && docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 700));
+  docs = await opened({ title: 'December care', description: `December care — ${PRIVATE}` }, { presence_proposals: [] });
+  ok('…or its title alone when the work has no name for them', none(docs) && docs[0].includes('|December care|$500.00|'), docs[0].slice(0, 700));
+  docs = await opened({ title: 'Final balance', description: 'Thank you — it was a joy', lines: LINES });
+  ok('…and a note somebody typed is on both, a dash in it or not', docs.every((x) => x.includes('it was a joy')) && docs[0].includes('|Note|Thank you — it was a joy|'), docs[0].slice(0, 700));
+  const FEE = { label: 'Late fee (added 2026-12-20)', qty: 1, amount_cents: 2500 }, late = { title: 'December care', amount_cents: 52500, late_fee_cents: 2500, lines: [{ label: `December care — ${PRIVATE}`, qty: 1, amount_cents: 50000 }, FEE] };
+  for (const [what, description] of [['', `December care — ${PRIVATE}`], [', a note typed on it since', THANKS]]) {
+    docs = await opened({ ...late, description });
+    ok(`an older one with a late fee${what}: the line the fee wrote says it too`, docs.every((x) => !x.includes('haggle')) && docs[0].includes(`|December care — ${WORK}|$500.00|Late fee (added 2026-12-20)|$25.00|`) && docs[0].includes('|Note|') === !!what, docs[0].slice(0, 700));
+  }
+  docs = await opened({ title: 'Balance at launch', description: 'Balance at launch', lines: [{ label: 'Photos — Corner Café, likes to haggle', qty: 1, amount_cents: 50000 }] });
+  ok('a line somebody typed stays as they typed it', docs[0].includes('|Photos — Corner Café, likes to haggle|$500.00|'), docs[0].slice(0, 700));
+  const up = globalThis.fetch; globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
+  docs = await opened({ title: 'December care', description: 'December care — ' + WORK }).catch((e) => [String(e), '']); globalThis.fetch = up;
+  ok('the deal can’t be read just then: the paper is still made', docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 300));
+  globalThis.fetch = (u, i) => (/\/presence_deals\?.*select=title&/.test(String(u)) ? Promise.reject(new DOMException('timed out', 'TimeoutError')) : up(u, i));
+  docs = await opened({ title: 'December care', description: `December care — ${PRIVATE}` }).catch((e) => [String(e), '']); globalThis.fetch = up;
+  ok('…and doesn’t say a title nobody could check', none(docs) && docs[0].includes(`|December care — ${WORK}|$500.00|`), docs[0].slice(0, 300)); }
 
 // ── 2. a new invoice ──
 seed(); let r = await bill({ amount_cents: 50000, title: 'Balance at launch', description: THANKS });
@@ -151,7 +177,14 @@ ok('a new amount still makes one new link (its own number) and switches the old 
   try { await real({ amountCents: 50000, description: 'A', was: 'B', invoiceId: INV }); } catch (e) { why = e.message; }
   ok('every way refused: it says so, and makes nothing', /idempotent/i.test(why) && !links().length, why); }
 
-// ── 5. nobody asks Stripe for an invoice's link in the note's words ──
+// ── 5. nobody asks Stripe for an invoice's link in the note's words, or in the deal's own title ──
+const OLDER = { title: 'December care', description: 'December care — Corner Café, likes to haggle' };
+seed([stored(OLDER)]); r = await send();
+ok('an older invoice that needs a link: Stripe’s page names the work as the client knows it', r.status === 200 && same(links().map((l) => l.name), [`December care — ${WORK}`]), [r.body, links()]);
+seed([stored(OLDER)], { presence_proposals: [] }); r = await send();
+ok('…or says its title alone', same(links().map((l) => l.name), ['December care']), links());
+{ seed([stored(OLDER)]); const made = await ST.createServicePaymentLink({ amountCents: 50000, currency: 'usd', description: OLDER.description, invoiceId: INV, gen: 0 }); r = await send();
+  ok('…and one Stripe made before, whose save was lost, is handed out again: never a second link', r.status === 200 && row().stripe_payment_link_id === made.id && links().length === 1, [r.body, made, links()]); }
 seed([stored({ description: THANKS, title: 'Part 2', due_date: '2026-12-23', send_on_due: true })]); await LC.runPlanPartsByThemselves(Date.now());
 ok('a plan’s part that goes by itself: its title', same(links().map((l) => l.name), [`Part 2 — ${WORK}`]), links());
 const asks = [];

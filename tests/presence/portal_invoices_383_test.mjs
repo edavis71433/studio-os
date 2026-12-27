@@ -84,6 +84,13 @@ for (const t of ['presence_contacts', 'presence_deals']) {
   eq('9: a customer with no person on file: as before', names(await billing(ME)), ['Invoice 1']);
 }
 
+{
+  // the words stored beside an older invoice's title can end in the deal's own title, the studio's label for it (lib/older_words.ts)
+  db.reset({ clients: signIns, presence_contacts: [contact(1, { client_id: ME })], presence_deals: [deal(2, 1, { title: 'Job 2, likes to haggle' })], presence_invoices: [inv(2, 2, { description: 'Invoice 2 — Job 2, likes to haggle' })] });
+  const b = await billing(ME);
+  ok('9a: the portal shows an invoice’s title, so its title is all it is sent', names(b).join() === 'Invoice 2' && !JSON.stringify(b).includes('haggle'), JSON.stringify(b.data?.invoices));
+}
+
 // ═══ Settings' line about it ═══
 {
   const C = await import(`${P}/routes/commerce.ts`);

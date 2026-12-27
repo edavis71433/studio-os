@@ -19,11 +19,12 @@ export interface PayLinkRow { id: string; site_id: string; deal_id?: unknown; am
 
 /** Sales item 438: what Stripe's page says the money is for. The invoice's title, with the work's name as the client knows it
  *  (sales item 273), and never the note a studio typed: that page asked $500 for "Thank you for choosing us". The server's own
- *  words already say it and go as they are stored, so an invoice asked for twice is asked for in the same words. `was` is what
- *  the others were asked for in before this (commerce/stripe.ts says why Stripe needs it). */
+ *  words already say it, an older invoice's too once the client's name stands in them (older_words.ts), and an invoice asked
+ *  for twice is asked for in the same words. `was` is what it was asked for in before (commerce/stripe.ts says why Stripe
+ *  needs it). */
 export async function payWords(inv: { site_id?: unknown; deal_id?: unknown; title?: unknown; description?: unknown }): Promise<{ description: string; was?: string }> {
   const kept = String(inv.description || ''), title = String(inv.title || 'Invoice');
-  if (kept && !typedNote(inv)) return { description: kept };
+  if (kept && !typedNote(inv)) return { description: String((await (await import('./older_words.ts')).asClientReads(String(inv.site_id || ''), inv)).description), was: kept };
   return { description: withWork(title, await clientWorkName(String(inv.site_id || ''), inv.deal_id)), was: kept || title };
 }
 

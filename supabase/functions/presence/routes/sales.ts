@@ -4351,9 +4351,14 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   return htmlResp(renderDocument(tok.k, data, brand, ctx));
 }
 
-/** One document's row, site-scoped, with the columns its page prints. Sales item 81's
- *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+/** One document's row, as its paper may say it: an older invoice's kept words can end in the deal's own title (sales item 441). */
 export async function docRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
+  const row = await storedRow(kind, id, siteId);
+  return row && kind === 'invoice' ? (await import('../lib/older_words.ts')).asClientReads(siteId, row) : row;
+}
+/** That row as it is stored, site-scoped, with the columns its page prints. Sales item 81's
+ *  columns (number, how it was paid, its lines) first; before APPLY-0167 the old shape. */
+async function storedRow(kind: DocKind, id: string, siteId: string): Promise<any | null> {
   if (!UUID_RE.test(id)) return null;
   const one = async (path: string) => { const r = await svc(path); return r.ok ? (rows(r)[0] || null) : undefined; };
   // sales items 183, 184: who said yes (the typed name) and where from, for the printed copy
