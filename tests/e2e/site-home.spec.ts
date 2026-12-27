@@ -1,6 +1,7 @@
 import { test, expect, devices, Page, Route } from '@playwright/test';
 import { installApp, STUDIO_NAV, ALL_FEATURES, answerAsks } from './helpers/app';
 import { pointAt, pressButton, touchScreen, showTips, settled } from './helpers/app';
+import { fitHeadline } from '../../supabase/functions/presence/lib/head_fit';
 
 // The Website page, Squarespace style (Nov 2026): the Overview is the site itself, with
 // one bar and one to-do line, and the menu lives in the sidebar, grouped by job.
@@ -1223,6 +1224,33 @@ test.describe('type into the welcome section and About on the canvas', () => {
     await expect(page.getByText('Your business needs a name')).toBeVisible();
     await settled(page);
     expect(identityWrites(writes)).toHaveLength(0);
+  });
+
+  // builder item 968: a name wider than a phone is drawn in a span that shrinks with its heading. The words typed go into it,
+  // so they stay on its line at its size; and a heading opened and left alone is still the one that was drawn.
+  test('a long name drawn to fit: typing goes on in the same line, and left alone it stays as it was drawn', async ({ page }) => {
+    const NAME = 'BurbankPipePros.example', head = fitHeadline(NAME, NAME);
+    const writes = await mount(page, '/presence.html#design', { __html: WELCOME.replace(/<h1 [^>]*>[^<]*<\/h1>/, `<h1 data-pr="identity.business_name"${head.on}>${head.words}</h1>`) });
+    const h1 = page.frameLocator('#designPreview').locator('h1[data-pr]'), fitted = h1.locator('span');
+    await fitted.waitFor();
+    await page.waitForLoadState('networkidle');
+    const drawn = await h1.innerHTML();
+    for (const leave of ['Escape', 'Enter']) {
+      await h1.focus();
+      await h1.press('Enter');
+      await expect(h1).toHaveAttribute('contenteditable', /true|plaintext-only/);
+      await page.keyboard.press(leave);
+      await expect(h1).not.toHaveAttribute('contenteditable', /.+/);
+      expect(await h1.innerHTML(), `left with ${leave}`).toBe(drawn);
+    }
+    await h1.focus();
+    await h1.press('Enter');
+    await page.keyboard.press('End');
+    await page.keyboard.type(' LA');
+    await expect(fitted).toHaveText(`${NAME} LA`);   // inside the span: beside it they stood on a line of their own, at the full size
+    await page.keyboard.press('Enter');
+    await expect(h1).toHaveText(`${NAME} LA`);
+    await expect.poll(() => identityWrites(writes).map((w) => w.body)).toEqual([{ business_name: `${NAME} LA` }]);
   });
 
   test('the keyboard way: Tab to the words, Enter to type', async ({ page }) => {

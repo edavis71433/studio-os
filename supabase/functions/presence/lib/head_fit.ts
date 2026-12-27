@@ -1,4 +1,4 @@
-// Builder item 968: a business whose name is its web address ("BurbankPlumbingPros.com") had an opening headline wider than
+// Builder item 968: a business whose name is its web address ("BurbankPipePros.example") had an opening headline wider than
 // a phone, and the whole page slid sideways with it. When a headline holds a word that long, the headline is as wide as its
 // column and its words shrink to it; where there's room they keep their size. Any other headline is drawn as it always was.
 

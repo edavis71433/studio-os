@@ -8627,7 +8627,7 @@ function ideStart(doc, el, target) {
   const sample = !String((inp ? inp.value : (S.identity || {})[field]) || "").trim();
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
-  IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  IDE = { doc, el, field, spec, orig: el.textContent, html: el.innerHTML, prev, sample }; dcTypingSync();
   ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8820,7 +8820,7 @@ function ideEnd(save) {
   Object.keys(s.prev).forEach((a) => { if (s.prev[a] == null) el.removeAttribute(a); else el.setAttribute(a, s.prev[a]); });
   el.classList.remove("ipe-on");
   const text = String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, s.spec.max);
-  const keep = () => { el.textContent = s.orig; ideRelease(); };
+  const keep = () => { el.innerHTML = s.html; ideRelease(); };   // as it was drawn: a long name stands in a span that fits it (builder item 968)
   if (!save || text === String(s.orig).replace(/\s+/g, " ").trim()) return keep();
   if (!text && s.field === "business_name") { keep(); toast("Your business needs a name, so it stays as it was.", true); return; }
   if (!text && s.sample) return keep();   // clearing a sample changes nothing

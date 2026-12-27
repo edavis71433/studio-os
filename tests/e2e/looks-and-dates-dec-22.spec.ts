@@ -290,7 +290,7 @@ test.describe('builder 873: small slips in the workspace', () => {
 
 // ── builder 968: a business named by its web address. The headline was wider than a phone in all eight designs, and the page slid sideways with it. ──
 test.describe('builder 968: a name like a web address keeps to the phone', { tag: '@layout' }, () => {
-  const NAME = 'BurbankPlumbingPros.com', MAIL = 'service@burbankplumbingpros.example';
+  const NAME = 'BurbankPipePros.example', MAIL = 'service@burbankpipefittings.example';   // .example is nobody's: no real business is named here
   for (const design of DESIGNS) test(`home and Contact [${design}]`, async ({ page }) => {
     // the design's own sample pages, with the name and the email in the places that show them, as the renderer writes them today
     const file = (path: string) => readFileSync(join(__dirname, '..', 'presence', 'golden', `${design}-1.0.0`, path)), head = fitHeadline(NAME, esc(NAME));
