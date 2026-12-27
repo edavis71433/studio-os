@@ -10532,7 +10532,7 @@ function openOldAddresses(opts) {
   if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
 // ── builder item 535: bring in an old website, from the Pages panel ── the box is presence-import.js, loaded when it's opened
-document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => ddsSiteImport.open()); });
+document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => { if (PAGES_OPEN && !document.querySelector("dialog.sv-dlg[open]")) ddsSiteImport.open(); }); });
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
 // brings tools, tasks and movers (routes/search_tab.ts); GET/PUT /visibility/follow the searches.

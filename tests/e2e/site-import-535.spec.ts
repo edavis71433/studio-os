@@ -167,6 +167,32 @@ async function readOld(page: Page) {
 }
 
 test.describe('item 878: an old website with no page list', () => {
+  // the box is a part of its own, loaded on the first press: a slow line must not make two of it, nor open it over what came next
+  test('pressed, and the Pages card closed before it is in: nothing opens', async ({ page }) => {
+    let go = () => {}; const until = new Promise<void>((r) => { go = r; }); let asked = 0;
+    await page.route(/\/presence-import\.js/, async (r) => { asked++; await until; await r.fallback(); });
+    await open(page);
+    const row = page.getByRole('button', { name: 'Bring in pages from an old website…' }), box = page.locator('dialog.sv-dlg[open]');
+    await row.click();
+    await expect.poll(() => asked).toBe(1);
+    await page.locator('#btnPagesClose').click();
+    const inNow = page.waitForFunction(() => !!(window as any).ddsSiteImport); go(); await inNow;
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // the part's turn has come and gone
+    await expect(box).toHaveCount(0);
+    await page.locator('#dcPageSwitch').click();
+    await row.click();
+    await expect(box).toHaveCount(1);
+  });
+  test('two presses on a slow line open one box', async ({ page }) => {
+    let go = () => {}; const until = new Promise<void>((r) => { go = r; });
+    await page.route(/\/presence-import\.js/, async (r) => { await until; await r.fallback(); });
+    await open(page);
+    const row = page.getByRole('button', { name: 'Bring in pages from an old website…' }), box = page.locator('dialog.sv-dlg[open]');
+    await row.click(); await row.click(); go();
+    await expect(box.first()).toBeVisible();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // the part's turn has come and gone
+    await expect(box).toHaveCount(1);
+  });
   test('its pages are added by address, one after another, and brought in', async ({ page }) => {
     const sent = await open(page, (path) => (path.endsWith('/plan') ? { status: 422, body: NONE } : null));
     const { dlg, box, add, said, prog, row } = await readOld(page);
