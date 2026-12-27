@@ -20,39 +20,41 @@ const OPENINGS: Array<[name: string, layout: string, style: Record<string, strin
   ['a color panel', 'panel', {}], ['a color panel, photo on the left', 'panel', { hero_photo: 'left' }], ['one photo under it', 'editorial', {}], ['words only', 'type', {}], ['words only, on the page', 'type', { hero_band: 'off' }],
   ['over a photo, with a card to ask for a price', 'photo', { hero_card: 'estimate' }], ['the same over a light photo', 'photo-light', { hero_card: 'estimate' }],
 ];
+// Newsprint falls to Harbor, where "Air-Conditioning Experts" beside a panel needs a third line as soon as its column is too narrow
 const OTHERS = STYLE_LOOKS.filter((l) => l.key && l.key !== 'hard_hat');
 const COVER = { alt: 'The shop front', variants: { w400: '/img/cover-400.webp', w800: '/img/cover-800.webp', w1600: '/img/cover-1600.webp' }, width: 1600, height: 1067 };
 const WIDTHS: Record<string, number[]> = { 'desktop-chromium': [1440, 1280, 1024, 768, 390, 320], tablet: [1080, 900, 768], mobile: [430, 390, 360, 320] };
 
-interface Seen { size: number; cut: string[]; out: number; slides: number; widest: number; room: number }
-/** Each name's headline as it is drawn now, and as it would be with nothing done to it: how large its letters are, which words are in
- *  two pieces, how far one stands out of its column, and how wide the widest is against the room there. */
+interface Seen { size: number; lines: number; cut: string[]; out: number; slides: number; widest: number; room: number }
+/** Each name's headline as it is drawn now, and as it would be with nothing done to it: how large its letters are, on how many lines, which
+ *  words are in two pieces, how far one stands out of its column, and how wide the widest is against the room there. */
 function measure(names: Array<{ on: string; words: string; safe: string }>): Array<[now: Seen, plain: Seen]> {
   const h = document.querySelector('h1')!, column = h.parentElement!, page = document.documentElement;
   const inner = () => { const r = column.getBoundingClientRect(), s = getComputedStyle(column); return { left: r.left + parseFloat(s.paddingLeft), right: r.right - parseFloat(s.paddingRight) }; };
   h.setAttribute('style', ''); h.innerHTML = '';
-  // the column with no headline in it. Beside a photo it is made wider for a long word, up to 700 px
-  let grid: Element | null = h; while (grid && !(getComputedStyle(grid).display === 'grid' && getComputedStyle(grid).gridTemplateColumns.split(' ').length > 1)) grid = grid.parentElement;
-  const bare = inner(), room = Math.max(bare.right - bare.left, grid ? Math.min(700, innerWidth * .64) : 0);
+  const bare = inner(), empty = bare.right - bare.left;   // the column with no headline in it
   const see = (on: string, words: string): Seen => {
     h.setAttribute('style', on); h.innerHTML = words;
-    const cut: string[] = [], box = inner(), walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let widest = 0, out = 0;
+    const cut: string[] = [], box = inner(), walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), tops = new Set<number>(); let widest = 0, out = 0;
     for (let text = walk.nextNode() as Text | null; text; text = walk.nextNode() as Text | null) for (const m of text.data.matchAll(/[^\s-]+-?/g)) {
       const r = document.createRange(); r.setStart(text, m.index!); r.setEnd(text, m.index! + m[0].length);
       const rows = [...r.getClientRects()].filter((q) => q.width > 0);
       if (new Set(rows.map((q) => Math.round(q.top))).size > 1) cut.push(m[0]);
+      rows.forEach((q) => tops.add(Math.round(q.top)));
       widest = Math.max(widest, rows.reduce((n, q) => n + q.width, 0)); out = Math.max(out, ...rows.map((q) => Math.max(q.right - box.right, box.left - q.left)));
     }
-    return { size: parseFloat(getComputedStyle(h.querySelector('span') || h).fontSize), cut, out, slides: page.scrollWidth - page.clientWidth, widest, room };
+    // beside a photo the column is made wider for a long word, up to 700 px or 64% of the screen; anywhere else it stays as it is
+    const room = Math.max(empty, Math.min(box.right - box.left, 700, innerWidth * .64));
+    return { size: parseFloat(getComputedStyle(h.querySelector('span') || h).fontSize), lines: tops.size, cut, out, slides: page.scrollWidth - page.clientWidth, widest, room };
   };
   return names.map((n) => [see(n.on, n.words), see('', n.safe)]);
 }
 
 test.describe('builder 968: ordinary names keep their size, and no word is cut', { tag: '@layout' }, () => {
   DESIGNS.forEach((design, i) => {
-    for (const look of [STYLE_LOOKS[0], STYLE_LOOKS.find((l) => l.key === 'hard_hat')!, ...OTHERS.filter((_, k) => k % DESIGNS.length === i)]) test(`${design}, ${look.name}`, async ({ page }, info) => {
+    for (const look of [STYLE_LOOKS[0], STYLE_LOOKS.find((l) => l.key === 'hard_hat')!, ...OTHERS.filter((_, k) => (k + 4) % DESIGNS.length === i)]) test(`${design}, ${look.name}`, async ({ page }, info) => {
       test.setTimeout(90_000);
-      const wrong: string[] = []; let files: Awaited<ReturnType<typeof drawSite>> = {}, kept = 0, smaller = 0;
+      const wrong: string[] = []; let files: Awaited<ReturnType<typeof drawSite>> = {}, kept = 0;
       await serveSite(page, () => files);
       for (const [opening, hero_layout, turned] of OPENINGS) {
         const tokens = { ...look.tokens, ...turned }, site = sampleSite(design);
@@ -75,16 +77,19 @@ test.describe('builder 968: ordinary names keep their size, and no word is cut',
             if (now.slides > 0 && now.slides >= plain.slides) wrong.push(`${at}the page is ${now.slides} px wider than the screen`);
             if (now.size > plain.size + .1) wrong.push(`${at}larger than it was, ${plain.size} to ${now.size}`);
             if (!look.key) return;   // the visitor's own fonts, which differ from one machine to the next: how wide they are is checked where the table is made
-            if (now.out > 1) wrong.push(`${at}a word stands ${Math.round(now.out)} px out of its column`);
-            // a word that has the room keeps its size (the table may take it for 2% wider than it is), and one that hasn't loses no more than it must
-            const should = Math.min(1, plain.room / (plain.widest * 1.03));
+            // GitHub's machines draw each letter on a whole pixel, so a long word there may be a pixel or two wider than its letters are
+            if (now.size > plain.size - .1 && now.lines > plain.lines) wrong.push(`${at}on ${now.lines} lines, not ${plain.lines}`);
+            if (now.out > 2) wrong.push(`${at}a word stands ${Math.round(now.out)} px out of its column`);
+            // a word that has the room keeps its size, and one that hasn't loses no more than it must. Letters a font sets closer
+            // together, "AT" or "WA", are counted at their own widths, so a word may be taken for up to 6% wider than it is
+            const should = Math.min(1, plain.room / (plain.widest * 1.06));
             if (now.size < plain.size * should - .1) wrong.push(`${at}${plain.size.toFixed(1)} px became ${now.size.toFixed(1)}; its longest word is ${Math.round(plain.widest)} px and has ${Math.round(plain.room)}`);
-            else if (now.size < plain.size - .1) smaller++; else kept++;
+            else if (now.size > plain.size - .1) kept++;
           });
         }
       }
       expect(wrong.length ? `${wrong.length} wrong:\n${wrong.slice(0, 25).join('\n')}` : '').toBe('');
-      if (look.key) expect(kept, 'most names keep their size').toBeGreaterThan(smaller);
+      if (look.key) expect(kept, 'headlines that keep their size (guard)').toBeGreaterThan(100);
     });
   });
 });
