@@ -208,7 +208,7 @@
 
 <script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script src="/howtos.js?v=6899f5e1"></script>   <!-- builder item 325: the how-tos; scripts/howtos/write.ts sets this ?v= -->
-<script src="/ask-help.js?v=e4407fc4"></script>   <!-- builder item 797: the same answers as Ask for help; scripts/ask-help/stamp.ts sets this ?v= -->
+<script src="/ask-help.js?v=837bf170"></script>   <!-- builder item 797: the same answers as Ask for help; scripts/ask-help/stamp.ts sets this ?v= -->
 <script>
 // Item 96: "Getting around" describes the menu this reader has. Builder item 202: the Getting
 // started card opens that answer, which also lists the first things to do. A studio's menu starts
@@ -276,7 +276,7 @@ async function ask(question, id){
   if (d) {
     const s = document.createElement('p'); s.className = 'sendq';
     s.innerHTML = 'Not what you needed? <a id="sendQ">Send my question</a> to a person at Studio OS.';
-    s.querySelector('#sendQ').href = A ? A.mail(q, d) : 'mailto:support@davisdigitalstudio.com?subject=' + encodeURIComponent('Studio OS question: ' + q.slice(0, 80)) + '&body=' + encodeURIComponent('My question: ' + q + '\n\nI was on: Help\n\n');
+    s.querySelector('#sendQ').href = A ? A.mail(q, d) : 'mailto:support@davisdigitalstudio.com?subject=' + encodeURIComponent('Studio OS question: ' + Array.from(q).slice(0, 80).join('')) + '&body=' + encodeURIComponent('My question: ' + q + '\n\nI was on: Help\n\n');
     box.appendChild(s);
   }
   BUSY=false; btn.disabled=false; btn.textContent='Ask';
