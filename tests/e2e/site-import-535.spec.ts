@@ -222,7 +222,8 @@ test.describe('item 878: an old website with no page list', () => {
     await expect(said).toHaveText('Added its home page.');
     await expect(dlg.locator('.si-item').last()).toContainText('Home page');
     if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
-      for (const el of [box, add]) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      for (const el of [box, add, dlg.getByRole('button', { name: /^(Bring in|Tick what)/ }), dlg.getByRole('button', { name: 'Close' })]) expect((await el.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await dlg.getByRole('button', { name: 'Close' }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
       expect(parseFloat(await box.evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);   // under 16, an iPhone zooms in on a press
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

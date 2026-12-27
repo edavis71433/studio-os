@@ -1718,6 +1718,7 @@ html.plan-watch .ss-bar,html.plan-watch [data-grp="Content"],html.plan-watch .na
 .sv-dlg-h h2{margin:0;font-family:var(--serif,inherit);font-size:21px;line-height:1.25;flex:1}
 .sv-dlg-h p{margin:4px 0 0;font-size:13px;color:var(--ink-2)}
 .sv-dlg-x{font:inherit;font-size:18px;line-height:1;border:0;background:none;color:var(--ink-3);cursor:pointer;padding:4px 6px}
+@media (pointer:coarse){.sv-dlg-x{min-width:44px;min-height:44px;margin:-10px -12px 0 0}}
 .sv-dlg textarea{width:100%;min-height:240px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--hair);border-radius:12px;padding:12px;background:var(--paper);color:var(--ink);resize:vertical}
 .sv-dlg .acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .sv-dlg .hint{font-size:12px;color:var(--ink-2)}
@@ -2973,7 +2974,7 @@ textarea.stk-in{line-height:1.55;resize:vertical}
 .si-go{justify-self:start;min-height:40px;border-radius:999px}
 .si-prog{font-size:13px;margin:0;color:var(--ink)}
 .si-add{display:grid;gap:6px;margin:12px 0}.si-add .si-row{margin-top:0}.si-add label{font-size:13px;font-weight:600}.si-add .hint{margin:0}.si-add .hint:empty{display:none}   /* builder item 878: a page of the old website, by its address */
-@media (pointer:coarse){.si-row input[type=text],.si-row .pillbtn{height:44px}.si-row input[type=text]{font-size:16px}}   /* under 16, an iPhone zooms in on a press */
+@media (pointer:coarse){.si-row input[type=text],.si-row .pillbtn,.si-go{height:44px}.si-row input[type=text]{font-size:16px}}   /* under 16, an iPhone zooms in on a press */
 .si-all{align-self:flex-start;font:inherit;font-size:13px;font-weight:600;color:var(--plum);background:none;border:0;padding:0 2px;min-height:44px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 
 /* Builder item 554: the editor's new section options and the own fonts box, styled here, never inline
