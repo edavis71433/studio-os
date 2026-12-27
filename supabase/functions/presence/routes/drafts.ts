@@ -36,7 +36,7 @@ import { studioZone, localClock } from '../lib/studio_clock.ts';
 import { raiseNoticeDetailed, type RaiseOutcome } from '../lib/notice.ts';
 import { claimSays } from '../lib/goes_by_itself.ts';
 import { rateAllow } from '../lib/ratelimit.ts';
-import { loggedEmailBody } from '../lib/email_log.ts';
+import { loggedEmailBody, maybeArrived } from '../lib/email_log.ts';
 import { wordsHtml, lastWord, QUOTE_EXPIRY_LEAD_DAYS } from '../lib/follow_ups.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import { sendEmail, fromFor, platformSenderName, type SendResult } from '../commerce/account.ts';
@@ -394,7 +394,7 @@ async function sendDocument(c: Ctx, f: Case, body: string, today: string, princi
   if (!sent && !unclear(result)) { const back = await undo(); return result.why === 'suppressed' ? refused(cors) : nothingWent('not_sent', back, cors); }
 
   // on the deal, as an email written from their record is (routes/record_email.ts)
-  const at = new Date().toISOString(), said = sent ? body : `${body}\n\n(The email service gave no clear answer, so this one may not have arrived.)`;
+  const at = new Date().toISOString(), said = maybeArrived(body, !sent);
   const [saved] = await Promise.all([!!dealId && keepOnDeal(c.site.id, dealId, principal, { activity_kind: 'email', body: loggedEmailBody(d.subject, said), occurred_at: at, via: 'app', subject: d.subject, ...(sent ? {} : { unsure: true }) }), sent && marks.sure()]);
   return sent ? went(d.to.email, saved, cors) : mayHaveGone(cors);
 }

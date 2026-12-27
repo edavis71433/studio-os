@@ -7,6 +7,7 @@
 // Pure, apart from reading the server's key for the fingerprints.
 import { toCsv, zipStore } from './zip_csv.ts';
 import { filesOf } from './form_files.ts';
+import { maybeArrived } from './email_log.ts';
 import { healthWord } from './first_email.ts';
 import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
 import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
@@ -108,7 +109,7 @@ function otherAnswers(fields: unknown): string {
   return Object.entries(fields as Record<string, unknown>).filter(([k, v]) => !k.startsWith('__') && v !== null && v !== '' && typeof v !== 'object')
     .map(([k, v]) => `${k}: ${s(v)}`).join('; ');
 }
-const repliesOf = (fields: any): Array<{ body: string; at: string }> => Array.isArray(fields?.__studio_replies) ? fields.__studio_replies.filter((r: any) => r && typeof r.body === 'string').map((r: any) => ({ body: String(r.body), at: s(r.at) })) : [];
+const repliesOf = (fields: any): Array<{ body: string; at: string; unsure: boolean }> => Array.isArray(fields?.__studio_replies) ? fields.__studio_replies.filter((r: any) => r && typeof r.body === 'string').map((r: any) => ({ body: String(r.body), at: s(r.at), unsure: r.unsure === true })) : [];   // unsure: sales item 422
 const noteOf = (fields: any): string => (fields?.__studio_note && typeof fields.__studio_note.body === 'string' ? String(fields.__studio_note.body) : '');
 const enquiryFields = (e: any) => (e && typeof e.fields === 'object' && e.fields ? e.fields : {});
 const ACTIVITY = (d: any) => s(d?.activity_kind || d?.kind || 'note');
@@ -121,13 +122,13 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
     const f = enquiryFields(e);
     return [when(e.created_at), s(e.name), s(e.email), s(e.phone), s(e.message), otherAnswers(f),
       filesOf(f).map((x) => `${x.name} (${Math.max(1, Math.round(x.size / 1024))} KB)`).join('; '),
-      repliesOf(f).map((r) => `${when(r.at)}: ${r.body}`).join('\n\n'), gone ? 'Deleted lately' : s(e.status), noteOf(f)];
+      repliesOf(f).map((r) => `${when(r.at)}: ${maybeArrived(r.body, r.unsure)}`).join('\n\n'), gone ? 'Deleted lately' : s(e.status), noteOf(f)];
   });
   const bookings = c.bookings.map((b) => [s(b.slot_start_local).replace('T', ' ') || when(b.slot_start), s(b.type_name), bookingStands(b.status), s(b.customer_name), s(b.customer_email), s(b.customer_phone), s(b.note), money(b.price_cents), when(b.created_at)]);
   const reviews = c.reviews.map((r) => [when(r.created_at), s(r.rating), s(r.body), r.status === 'approved' ? 'Yes' : 'No', s(r.owner_reply)]);
   const emails: unknown[][] = [
     ...c.sentEmails.map((m) => [when(m.sent_at || m.created_at), 'To them', s(m.subject), '', m.opened_at ? `Opened ${when(m.opened_at)}` : '']),
-    ...msgs.flatMap(({ e }) => repliesOf(enquiryFields(e)).map((r) => [when(r.at), 'To them, a reply to their message', '', r.body, ''])),
+    ...msgs.flatMap(({ e }) => repliesOf(enquiryFields(e)).map((r) => [when(r.at), 'To them, a reply to their message', '', r.body, r.unsure ? 'May not have arrived' : ''])),
     ...c.heldEmails.map((m) => [when(m.created_at), 'From them, held back', s(m.subject), s(m.body), m.status === 'let_in' ? 'Let in' : 'Held']),
     ...c.newsletters.map((m) => [when(m.created_at), 'To them, a newsletter', s(m.subject), '', m.status === 'sent' ? 'Sent' : 'Not sent']),
     ...c.threads.flatMap((t) => [[when(t.created_at), 'From them, a conversation', s(t.subject), s(t.body), s(t.status)],

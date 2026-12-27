@@ -88,4 +88,34 @@ test.describe('item 422: a message that may have gone says so @touch', () => {
     await expect(pane.getByText('may not have arrived')).toHaveCount(0, PATIENT);
     await expect(pane.locator('.lreply')).toHaveCount(2);
   });
+
+  test('the studio’s Inbox: an enquiry on a client’s website says the same, and waits until a reply surely went', async ({ page }) => {
+    const S = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', words = 'Tuesday at 10 works.', bodies: string[] = [];
+    const waiting = { ...enquiry([{ body: words, at: at(-1), unsure: true }]), id: 'l-9', site_id: S, client_id: 'cccccccc-1111-4111-8111-cccccccccccc', customer_name: 'Alder Plumbing', note: null, files: [], waits: true, converted: false, customer: false };
+    const context = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'agency', upsell: null } };
+    await pinClock(page);
+    await installApp(page, { api: { '/portal/context': context, '/portal/feed': inboxOf([])['/portal/feed'], '/forms/inbox': { data: { submissions: [], unread: 0 } }, '/notifications': { data: [], unread_count: 0 },
+      '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: 'Nothing needs you.', partial: false, own_site: true, next_by_site: {}, next_by_client: {}, client_sites: [] } }, '/agency/site-enquiries': { data: { enquiries: [waiting], more: false } } } });
+    await page.route(/\/functions\/v1\/presence\/forms\/inbox\/l-9\/reply/, (route) => {
+      bodies.push(route.request().postDataJSON().body);
+      return route.fulfill(bodies.length === 1
+        ? { status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'may_have_gone', message: 'The email service gave no clear answer, so your reply may have gone. Press Send again to make sure: the same reply never reaches them twice.' }) }
+        : { status: 200, contentType: 'application/json', body: JSON.stringify({ data: { sent: true, at: PINNED_NOW, status: 'replied' } }) });
+    });
+    await page.goto('/inbox.html');
+    await page.locator('#rows .row', { hasText: 'Lena Ortiz' }).click();
+    const pane = page.locator('#rpane');
+    await expect(pane.locator('.lreply')).toHaveCount(1);
+    await expect(pane.locator('.lreply')).toContainText('May not have arrived');
+    await expect(pane).toContainText('It waits for a reply until someone answers it.');
+    await pane.locator('#leadBody').fill(words);
+    await pane.getByRole('button', { name: 'Send reply', exact: true }).click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'your reply may have gone' })).toBeVisible(PATIENT);
+    await expect(pane.locator('#leadBody')).toHaveValue(words);
+    await pane.getByRole('button', { name: 'Send reply', exact: true }).click();
+    await expect(pane).toContainText('It has been answered.', PATIENT);
+    await expect(pane.locator('.lreply')).toHaveCount(1);
+    await expect(pane.locator('.lreply')).toContainText('Replied');
+    expect(bodies).toEqual([words, words]);
+  });
 });

@@ -148,6 +148,17 @@ try {
   ok('…and when that can’t be kept on the enquiry, the same words still never reach them twice', honest(r) && !replies().length && (await reply()).status === 200 && got.length === 1, [r, replies(), got.length]);
   seed(); mode = { status: 422, took: false }; r = await reply(); mode = {};
   ok('reply, refused: nothing went, nothing is kept, and it can be sent again', r.error === 'not_sent' && !replies().length && (await reply()).status === 200 && got.length === 1, [r, replies()]);
+
+  // ═══ what is downloaded later says the same ═══
+  seed(); mode = { silent: true }; await reply('Yes, we do.'); mode = {}; await reply('Are you free on Monday?');
+  const kept = T('presence_form_submissions'), UNSURE = '(The email service gave no clear answer, so this one may not have arrived.)';
+  const { messageRows } = await import(`${P}/routes/sales_export.ts`), { copyFiles } = await import(`${P}/lib/person_copy.ts`);
+  const words = messageRows({ projectMsgs: [], supportMsgs: [], enquiries: kept, projectName: () => '', requestSubject: () => '' }).map((x) => x[3]);
+  ok('the studio’s export: the reply that may not have arrived says so, the other is as it was', words.join('|') === `Yes, we do.\n\n${UNSURE}|Are you free on Monday?`, words);
+  const none = Object.fromEntries('merged deletedEnquiries bookings reviews sentEmails heldEmails newsletters threads outbox timeline todos deals dealNotes surveys reviewAsks invoices agreements signing'.split(' ').map((k) => [k, []]));
+  const files = Object.fromEntries(copyFiles({ ...none, business: 'Test Studio', made: '2026-12-18T17:00:00Z', name: 'Lena Ortiz', email: 'lena@visitor.example', emails: ['lena@visitor.example'], phone: '', contact: null, enquiries: kept, doNotEmail: null, more: false }).map((f) => [f.name, new TextDecoder().decode(f.data)]));
+  const rows = files['emails.csv'].split('\r\n').filter((x) => /a reply to their message/.test(x));
+  ok('a copy of what is kept about a person: the same, in both of its files', files['messages.csv'].includes(`Yes, we do.\n\n${UNSURE}`) && !files['messages.csv'].includes(`Monday?\n\n${UNSURE}`) && rows.length === 2 && /may not have arrived/i.test(rows[0]) && !/arrived/i.test(rows[1]), [rows, files['messages.csv']]);
 } finally { restore(); }
 const good = results.filter(Boolean).length;
 console.log(`A message that may have gone (sales item 422): ${good} passed, ${results.length - good} failed`);

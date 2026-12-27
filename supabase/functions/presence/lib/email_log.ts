@@ -32,6 +32,8 @@ export function logTokenIn(addresses: unknown[], inboundDomain: string): string 
   }
   return '';
 }
+/** Sales item 422: the words of a kept email, and after them that nobody can say whether it arrived. */
+export const maybeArrived = (words: string, unsure: boolean): string => (unsure ? `${words}\n\n(The email service gave no clear answer, so this one may not have arrived.)` : words);
 /** What the activity says: the subject on the first line, then what was written. */
 export function loggedEmailBody(subject: unknown, text: unknown, max = 2000): string {
   const s = String(subject ?? '').trim(), t = String(text ?? '').trim();
