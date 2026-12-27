@@ -12129,7 +12129,7 @@ async function undoSync(rec, vals, r) {
     // about goes with the boxes that held it: sent again a while later, it was saved behind a card that said something else.
     // What didn't save of another card stays in its boxes, and is sent again
     ["announcement", "popup", "message_bubble"].forEach((k) => { if (Object.keys(vals).some((v) => v.startsWith(k))) saveLanded("settings:" + k); });
-    if (SAVE_WAITING.has("settings:announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
+    annAgain();
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12690,7 +12690,7 @@ function cardDay(box, save) {
   }));
   return read;
 }
-function mountAnnouncementCard() {
+function mountAnnouncementCard(force) {
   // Only for plans that HAVE a website to announce on (and that can publish).
   if (!hasFeature("website") || (S.site && S.site.edition === "monitor")) return;
   const host = $("view-updates"); if (!host || $("annCard")) return;
@@ -12723,19 +12723,25 @@ function mountAnnouncementCard() {
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
-  mountUnderAnn();
+  mountUnderAnn(force);
 }
 // a card an Undo drew again while a save of its was still out: the new one says what that saved
-function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected) remountInPlace("annCard", mountAnnouncementCard); }
-function mountUnderAnn() {
+function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected) annAgain(); }
+// All three again from what is saved, but for one with something waiting, also with the keyboard in one of them: it goes on
+// there, with what was typed since (popup-card.js caret). Left as it was, that card saved an older day back with its next words
+function annAgain() {
+  const back = window.DDSPopupCard ? DDSPopupCard.caret($("view-updates")) : () => {};
+  (SAVE_WAITING.has("settings:announcement") ? mountUnderAnn(true) : remountInPlace("annCard", () => mountAnnouncementCard(true), true)).then(back);
+}
+function mountUnderAnn(force) {
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
   // (builder item 514: and the "Message us" button's card under it, the same way, both or neither), nor over what didn't save
   const host = $("view-updates"), oldPop = $("popCard"), oldMu = $("muCard");
-  if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
+  if (!force && [oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
   if (oldPop && !SAVE_WAITING.has("settings:popup")) oldPop.remove();
   if (oldMu && !SAVE_WAITING.has("settings:message_bubble")) oldMu.remove();
-  loadPopupCard().then((m) => {
+  return loadPopupCard().then((m) => {
     const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
       save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(pop) });
     if (pop && $("muCard")) $("muCard").before(pop);
