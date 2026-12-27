@@ -13,7 +13,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=10","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=1";
@@ -283,13 +283,13 @@ function askYes(message, opts) {
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Phase SEARCH: client-side tag parse — mirrors lib/search_index.ts normalizeTags
-// (lowercase · charset-limited · de-duped · ≤12 tags · ≤30 chars). The server
-// re-normalizes on save, so this is just a friendly local preview of the result.
+// (lowercase · every letter kept, builder item 970 · de-duped · ≤12 tags · ≤30 letters). The server
+// tidies again on save; tests/presence/letters_970_test.mjs holds the two together.
 function splitTags(raw) {
   const parts = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(/[,\n]/);
   const out = [], seen = new Set();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+    const t = [...p.normalize("NFC").toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, "").replace(/['‘ʼ`´]/g, "’").replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, " ").replace(/(^| )’+(?= |$)/g, " ").replace(/\s+/g, " ").trim()].slice(0, 30).join("").trim();
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= 12) break;
@@ -2931,7 +2931,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=4";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=7";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3775,7 +3775,7 @@ function renderFoundations(f, plans, dom) {
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
     const checkName = async () => {
-      const raw = String(ninp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");
+      const raw = window.ddsPlain(ninp.value).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");   // "Café Niños" is cafeninos.com, not cafnios.com
       const clean = (raw.includes(".") ? raw.split(".")[0] : raw).replace(/[^a-z0-9-]+/g, "").replace(/^-+|-+$/g, "");
       if (clean.length < 2) { nout.textContent = "Type a name first, like yourbusiness."; return; }
       const names = [...new Set([/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(raw) ? raw : clean + ".com", clean + ".com", clean + ".co", "get" + clean + ".com"])].slice(0, 3);
@@ -4133,17 +4133,21 @@ function findDataset() {
   return ds;
 }
 function findMatch(query) {
-  const q = String(query || "").toLowerCase().trim();
+  // builder item 973: found with or without its accents, the letters as typed first
+  const low = (s) => String(s || "").normalize("NFC").toLowerCase(), bare = window.ddsBare;
+  const q = low(query).trim(), bareQ = bare(q);
   if (!q) return [];
-  const toks = q.split(/\s+/).filter(Boolean);
+  const toks = q.split(/\s+/).filter(Boolean).map((tk) => [tk, bare(tk)]);
   return findDataset().map((d, i) => {
-    const title = (d.title || "").toLowerCase();
-    const hay = (title + " " + (d.text || "")).toLowerCase();
+    const title = low(d.title), hay = title + " " + low(d.text), bareTitle = bare(title), bareHay = bare(hay);
     let score = 0, ok = true;
-    toks.forEach((tk) => { if (title.indexOf(tk) >= 0) score += 3; else if (hay.indexOf(tk) >= 0) score += 1; });
-    toks.forEach((tk) => { if (hay.indexOf(tk) < 0) ok = false; });
-    if (!ok || score === 0) return null;
-    if (title.indexOf(q) === 0) score += 4; else if (hay.indexOf(q) >= 0) score += 2;
+    toks.forEach(([tk, b]) => {
+      if (hay.indexOf(tk) >= 0) score += title.indexOf(tk) >= 0 ? 103 : 101;
+      else if (b && bareHay.indexOf(b) >= 0) score += bareTitle.indexOf(b) >= 0 ? 3 : 1;
+      else ok = false;
+    });
+    if (!ok) return null;
+    if (bareTitle.indexOf(bareQ) === 0) score += 4; else if (bareHay.indexOf(bareQ) >= 0) score += 2;
     return { d: d, score: score, i: i };
   }).filter(Boolean).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 20).map((x) => x.d);
 }
@@ -5951,7 +5955,7 @@ function pcFilter() {
   [["pcMenu", null], ["pcOff", "pcOffH"]].forEach(([id, h]) => {
     const host = $(id); if (!host) return;
     let here = 0;
-    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || r.querySelector(".pp-name").textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; if (hit) here++; });
+    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || window.ddsFinds(r.querySelector(".pp-name").textContent, q); r.hidden = !hit; if (hit) here++; });
     const empty = host.querySelector(".pc-empty"); if (empty) empty.hidden = !!q;
     if (h && $(h)) { $(h).hidden = !!q && !here; host.hidden = !!q && !here; }
     shown += here;
@@ -10208,7 +10212,9 @@ function redirectsImport(onDone) {
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0]; if (!f) return;
     if (f.size > 512 * 1024) { toast("That file is too big. A list of up to 1,000 lines fits.", true); file.value = ""; return; }
-    ta.value = await f.text(); file.value = ""; reset(); ta.focus();
+    const got = await window.ddsFileText(f).catch(() => null); file.value = "";   // sales item 420: Excel's older letters and its "Unicode Text" too
+    if (!got) return toast("That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
+    ta.value = got.text; reset(); ta.focus();
   });
   read.addEventListener("click", async () => {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }

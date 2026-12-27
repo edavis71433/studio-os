@@ -577,7 +577,7 @@ test.describe('item 795: the sheet says what it takes', () => {
       expect(title.width).toBeGreaterThan(card.width * 0.8);
       expect(file.x + file.width).toBeLessThanOrEqual(card.x + card.width);
       // .xls and Numbers files can be picked too, so the sheet can say what to do with them; greyed out, they'd say nothing
-      expect(((await box.getAttribute('accept')) || '').split(',').sort()).toEqual(['.csv', '.numbers', '.xls', '.xlsx', XLSX, 'text/csv'].sort());
+      expect(((await box.getAttribute('accept')) || '').split(',').sort()).toEqual(['.csv', '.numbers', '.tsv', '.txt', '.xls', '.xlsx', XLSX, 'text/csv', 'text/plain', 'text/tab-separated-values'].sort());
     });
     // on a phone Import waits in the header's ⋯ sheet: Pipeline left that sheet open, over the one it had just
     // opened, and closing the import gave the focus to a button that was no longer there to be seen

@@ -15,6 +15,10 @@ export const MERGE_PICKS = ['name', 'email', 'phone', 'phone2', 'company', 'job_
 export type MergePick = typeof MERGE_PICKS[number];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+// Sales item 420: letters lost before they came here show as "�", or as the "?" Excel writes in their place.
+const sameButLost = (was: string, now: string) => { const a = [...was.normalize('NFC')], b = [...now.normalize('NFC')]; return a.length === b.length && b.every((c, i) => c === a[i] || c === '?' || c === '\ufffd'); };
+/** A value that lost its letters ("Jos�", "Nguy?n") never takes the place of one there already, however it came to be read. Pure. */
+export const lostLetters = (was: unknown, now: unknown): boolean => { const a = String(was ?? '').trim(), b = String(now ?? '').trim(); return !!a && (b.includes('\ufffd') || sameButLost(a, b)); };
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
 
 /** What an import row changes on a contact already there: `patch` to write and
@@ -27,14 +31,14 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   const put = (k: string, after: unknown) => { const before = existing[k] ?? (k === 'tags' ? [] : k === 'address' || k === 'custom' ? {} : ''); if (same(before, after)) return; patch[k] = after; changes[k] = { before, after }; };
   for (const k of ['name', 'phone', 'company', 'job_title', 'phone2', 'found_via']) {
     const v = incoming[k];
-    if (typeof v === 'string' && v.trim()) put(k, v.trim());
+    if (typeof v === 'string' && v.trim() && !lostLetters(existing[k], v)) put(k, v.trim());
   }
-  if (incoming.address !== undefined) { const a = normalizeAddress(incoming.address); if (!empty(a)) put('address', a); }
+  if (incoming.address !== undefined) { const a = normalizeAddress(incoming.address); if (!empty(a) && !lostLetters(addressLine(existing.address), addressLine(a))) put('address', a); }
   if (incoming.tags !== undefined) {
-    const add = normalizeTags(incoming.tags);
+    const add = normalizeTags(incoming.tags).filter((t) => !normalizeTags(existing.tags).some((w) => sameButLost(w, t)));
     if (add.length) put('tags', normalizeTags([...(Array.isArray(existing.tags) ? existing.tags : []), ...add]));
   }
-  if (typeof incoming.notes === 'string' && incoming.notes.trim()) {
+  if (typeof incoming.notes === 'string' && incoming.notes.trim() && !String(existing.notes || '').split('\n\n').some((p) => sameButLost(p.trim(), incoming.notes.trim()))) {
     const cur = String(existing.notes || '');
     const add = incoming.notes.trim();
     // sales item 382: only what fits is added, cut at a word and marked "…" as a merge does, so what was there is never cut
@@ -48,7 +52,7 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   if (incoming.custom && typeof incoming.custom === 'object') {
     const cur = existing.custom && typeof existing.custom === 'object' ? existing.custom : {};
     const next: Record<string, unknown> = { ...cur };
-    for (const [k, v] of Object.entries(incoming.custom)) if (v != null && String(v).trim() !== '') next[k] = v;
+    for (const [k, v] of Object.entries(incoming.custom)) if (v != null && String(v).trim() !== '' && !lostLetters(cur[k], v)) next[k] = v;
     put('custom', next);
   }
   return { patch, changes, noteCut };

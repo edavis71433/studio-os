@@ -122,6 +122,9 @@ test.describe('item 156 — a whole list of old addresses at once', () => {
     await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
     await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'old-addresses.csv', mimeType: 'text/csv', buffer: Buffer.from('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n') });
     await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n');
+    // sales item 420: Excel's plain CSV writes the older Windows letters, one byte each; they came in as "�"
+    await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'viejas.csv', mimeType: 'text/csv', buffer: Buffer.from('/menú-de-niños;/ninos/\n', 'latin1') });
+    await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('/menú-de-niños;/ninos/\n');
   });
 
   test('a long list of forwards shows twenty, then Show all', async ({ page }) => {

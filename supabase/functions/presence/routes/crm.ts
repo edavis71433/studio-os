@@ -32,6 +32,7 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { shownProjects } from '../lib/service_bridge.ts';   // builder 954: which projects are still there
 import { CONTACT_MORE_COLS, addressLine } from '../lib/contact_fields.ts';
 import { withSentEmails } from '../lib/record_files.ts';   // sales item 203
+import { bareLetters, letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { cleanSearch, phoneDigits, phonePattern, phoneHas, snippet, arrangeResults, shortDate, invoiceNumberQuery, personFoundBy, LOGGED_WORD, type SearchResult } from '../lib/record_search.ts';
 import { cleanTag } from '../lib/contact_fields.ts';
 import { invoiceNo } from '../lib/invoice_no.ts';   // builder item 505: not the whole documents code, at every wake
@@ -161,6 +162,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // whose rows can't say an invoice never went out and keep the words they had (`unsure`, invState below)
   const INV_OLD = 'id,title,amount_cents,status,deal_id,number,payment_for';
   const hit = (s: unknown) => String(s || '').toLowerCase().includes(ql);
+  // sales item 413: "jose" finds José, and "josé" a Jose. `like` and `hit` go letter for letter, and what they find comes first;
+  // `near` is without the accents. The database has one more question for that, ten people at most however many there are
+  const bareQ = bareLetters(q), near = (...all: unknown[]) => all.some((s) => bareLetters(s).includes(bareQ)), later: SearchResult[] = [];
+  const nameQ = encodeURIComponent(letterPattern(q));
   // sales item 120 (code pass finding 55): an invoice by its number. "#0013", "0013" and
   // "invoice 13" mean invoice 13 and never an amount; plain "13" may be either
   const invNo = invoiceNumberQuery(ql);
@@ -176,6 +181,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     try { const r = await svc(path); if (!r.ok) { failed++; return []; } return arr(r); } catch { failed++; return []; }
   };
   const none = Promise.resolve([] as any[]);
+  const nearP = can.people && nameQ ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.imatch.${nameQ},company.imatch.${nameQ})&select=id,name,email,company&order=updated_at.desc&limit=10`) : none;
   const invQ = invNo?.only
     ? `presence_invoices?site_id=eq.${S}&deleted_at=is.null&number=eq.${invNo.number}&select=${INV_SEL}&limit=6`
     : moneyWord
@@ -202,7 +208,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const zoneP = studioZone(String(S)).catch(() => null);
   // sales item 192: a whole tag ("restaurant"), as the list's tag filter reads one
   const tag = cleanTag(q), tagQ = tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : '';
-  const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, stageLabels] = await Promise.all([
+  const [contacts, phoneContacts, moreContacts, deals, projects, links, invoices, enquiries, phoneEnquiries, proposals, estimates, agreements, dealTasks, projectTasks, support, supportReplies, projectMsgs, logged, personLogged, sites, nearContacts, stageLabels] = await Promise.all([
     // sales item 248: from three letters on, a person's "Good to know about them" is looked in too (APPLY-0287's column)
     !can.people ? none : read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&or=(name.${like},email.${like},company.${like}${deep ? `,notes.${like},good_to_know.${like}` : ''})&select=id,name,email,phone,company,notes,good_to_know&order=updated_at.desc&limit=10`),
     phone && can.people ? read(`presence_contacts?site_id=eq.${S}&deleted_at=is.null&phone=ilike.${pat}&select=id,name,email,phone,company&order=updated_at.desc&limit=25`) : none,
@@ -227,6 +233,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     // sales item 192: a call, email, meeting or note logged on a person or a customer with no deal (0173)
     deep && can.people ? read(`presence_person_events?site_id=eq.${S}&deleted_at=is.null&or=(body.${like},subject.${like})&select=id,kind,body,subject,via,occurred_at,created_at,contact_id,client_id&order=occurred_at.desc&limit=4`) : none,
     sitesP,
+    nearP,
     can.deals ? loadStageLabels(S).catch(() => DEFAULT_STAGE_LABEL) : Promise.resolve(DEFAULT_STAGE_LABEL),
   ]);
   if (asked && failed === asked) return json({ error: 'read_failed', message: 'Search couldn’t load just now.' }, 502, cors);
@@ -245,9 +252,10 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   const opens = (id: string) => !openSites || (openSites as Set<string>).has(id);
   for (const l of links) if (l.customer_site_id && opens(String(l.customer_site_id))) siteByClient[String(l.customer_client_id)] = String(l.customer_site_id);
   const customers = await customersP;   // builder item 503: already read beside the wave
-  const matchedCustomers = customers.filter((c: any) => hit(c.name) || hit(c.email)).slice(0, 6);
+  const typed = (c: any) => hit(c.name) || hit(c.email), named = customers.filter((c: any) => near(c.name, c.email));
+  const matchedCustomers = [...named.filter(typed), ...named.filter((c: any) => !typed(c))].slice(0, 6);
   const recordHref = (c: any) => siteByClient[String(c.id)] ? `/crm.html?client=${siteByClient[String(c.id)]}` : `/crm.html?client_id=${c.id}`;
-  for (const c of matchedCustomers) add({ kind: 'customer', group: 'people', label: String(c.name || c.email || 'Customer'), sub: 'Customer', href: recordHref(c) });
+  for (const c of matchedCustomers) (typed(c) ? results : later).push({ kind: 'customer', group: 'people', label: String(c.name || c.email || 'Customer'), sub: 'Customer', href: recordHref(c) });
   // contacts: by name, email or company in People; a match only in their notes is a note
   for (const c of contacts) {
     const who = String(c.name || c.email || 'Contact');
@@ -259,6 +267,8 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
       else if (deep && hit(c.good_to_know)) add({ kind: 'note', group: 'notes', label: quoteOf(snippet(c.good_to_know, q, 80)), sub: `Good to know about ${who}`, href: `/crm.html?contact=${c.id}&tab=details` });
     }
   }
+  const alsoPeople = nearContacts.filter((c: any) => near(c.name, c.company) && ![c.name, c.email, c.company].some(hit));
+  for (const c of alsoPeople) later.push({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: 'Contact' + (c.company ? ' · ' + String(c.company) : ''), href: `/crm.html?contact=${c.id}&tab=details` });
   // a phone number by its digits, whatever way it was written down
   for (const c of phoneContacts) if (phoneHas(c.phone, phone)) add({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: [String(c.phone), c.company ? String(c.company) : ''].filter(Boolean).join(' · '), href: `/crm.html?contact=${c.id}&tab=details` });
   // sales item 192: found by their job title, their town, a tag or their second phone, which the line says
@@ -267,9 +277,9 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     if (why) add({ kind: 'contact', group: 'people', label: String(c.name || c.email || 'Contact'), sub: ['Contact', why].join(' · '), href: `/crm.html?contact=${c.id}&tab=details` });
   }
   for (const w of can.websites ? sites : []) {
-    if (!(hit(w.name) || hit(w.domain))) continue;
+    if (!near(w.name, w.domain)) continue;
     // the row opens the site in Studio OS; "Open website" beside it opens the site itself
-    add({ kind: 'website', group: 'websites', label: w.own ? (w.name ? `${w.name} (your website)` : 'Your website') : (w.name || w.domain || 'Website'), sub: [w.domain, siteWord(w)].filter(Boolean).join(' · '), href: w.own ? '/presence.html' : `/presence.html?client=${w.id}`, ...(w.domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w.domain) ? { alt: { label: 'Open website', href: `https://${w.domain}` } } : {}) });
+    (hit(w.name) || hit(w.domain) ? results : later).push({ kind: 'website', group: 'websites', label: w.own ? (w.name ? `${w.name} (your website)` : 'Your website') : (w.name || w.domain || 'Website'), sub: [w.domain, siteWord(w)].filter(Boolean).join(' · '), href: w.own ? '/presence.html' : `/presence.html?client=${w.id}`, ...(w.domain && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(w.domain) ? { alt: { label: 'Open website', href: `https://${w.domain}` } } : {}) });
   }
   for (const e of [...enquiries, ...phoneEnquiries.filter((e: any) => phoneHas(e.phone, phone))]) {
     const byPhone = phoneHas(e.phone, phone), inMsg = !hit(e.name) && !hit(e.email) && !byPhone && hit(e.message);
@@ -294,7 +304,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
   // the invoice names, or by the deal it was made on; three at most, the open ones first, each saying whose it is
   if (can.money && deep && !moneyWord && !invNo?.only && !phone) {
     const whose: Record<string, string> = {};
-    const people = contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company));
+    const people = [...contacts.filter((c: any) => hit(c.name) || hit(c.email) || hit(c.company)), ...alsoPeople];
     for (const c of matchedCustomers) whose[String(c.id)] = String(c.name || c.email || '');
     for (const c of people) whose[String(c.id)] = String((hit(c.company) ? c.company : '') || c.name || c.email || '');
     for (const d of deals) if (hit(d.title)) whose[String(d.id)] = String(d.title || '');
@@ -354,7 +364,7 @@ export async function handleCrmSearch(req: Request, jwt: string, site: SiteRow, 
     if (can.money) add({ kind: 'action', group: 'actions', label: `Send invoice to ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=billing&act=invoice` });
     add({ kind: 'action', group: 'actions', label: `Message ${name}`, sub: 'Action', href: `${recordHref(c)}&tab=details&act=message` });
   }
-  return json({ data: { results: arrangeResults(results), partial: failed > 0 } }, 200, cors);
+  return json({ data: { results: arrangeResults([...results, ...later]), partial: failed > 0 } }, 200, cors);
 }
 
 /** ── /crm/messages — ONE activity thread per client (the Salesforce model) ──

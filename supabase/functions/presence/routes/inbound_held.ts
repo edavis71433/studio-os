@@ -11,6 +11,7 @@
 // reviewers never reach these (index.ts refuses routes their roles don't list); a seat's let-in is
 // the Inbox's reply's need (lib/site_roles.ts, 'edit').
 import { json } from '../../_shared/http.ts';
+import { bareLetters, letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -56,14 +57,13 @@ export async function handleHeldList(_req: Request, site: SiteRow, cors: Record<
 export async function handleHeldPeople(req: Request, site: SiteRow, cors: Record<string, string>): Promise<Response> {
   const term = clean(new URL(req.url).searchParams.get('q'), 60).replace(/[(),"\\*%]/g, ' ').replace(/\s+/g, ' ').trim();
   if (term.length < 2) return json({ data: [] }, 200, cors);
-  const like = q(`*${term}*`);
+  const like = q(`*${term}*`), near = encodeURIComponent(letterPattern(term)), t = bareLetters(term);   // sales item 413: José, for "jose"
   const [contacts, customers] = await Promise.all([
-    svc(`presence_contacts?site_id=eq.${site.id}&deleted_at=is.null&or=(name.ilike.${like},email.ilike.${like})&select=id,name,email&order=name.asc&limit=8`).then((r) => rows(r)).catch(() => [] as any[]),
+    svc(`presence_contacts?site_id=eq.${site.id}&deleted_at=is.null&or=(name.ilike.${like},email.ilike.${like}${near ? `,name.imatch.${near}` : ''})&select=id,name,email&order=name.asc&limit=8`).then((r) => rows(r)).catch(() => [] as any[]),
     customersOf(site.id),
   ]);
-  const t = term.toLowerCase();
   const found: HeldPerson[] = [
-    ...customers.filter((c) => low(c.name).includes(t) || low(c.email).includes(t)),
+    ...customers.filter((c) => bareLetters(c.name).includes(t) || bareLetters(c.email).includes(t)),
     ...contacts.map((c) => ({ kind: 'contact' as const, id: String(c.id), name: String(c.name || '').trim(), email: String(c.email || '').trim() })),
   ].slice(0, 8);
   return json({ data: found }, 200, cors);

@@ -151,7 +151,7 @@ const { memberWriteNeeds } = await import(`${P}/lib/site_roles.ts`);
 // ═══ 3. the PDF (82) ═══
 const dec = (u8) => new TextDecoder().decode(u8);
 {
-  ok('WinAnsi: accents and curly quotes print; what the fonts lack is "?"', JSON.stringify(winAnsi('café “x”')) === JSON.stringify([99, 97, 102, 233, 32, 0x93, 120, 0x94]) && JSON.stringify(winAnsi('a😀b')) === JSON.stringify([97, 63, 98]) && JSON.stringify(winAnsi('−5')) === JSON.stringify([45, 53]));
+  ok('WinAnsi: accents and curly quotes print; an emoji prints nothing, never "?" (sales item 412)', JSON.stringify(winAnsi('café “x”')) === JSON.stringify([99, 97, 102, 233, 32, 0x93, 120, 0x94]) && JSON.stringify(winAnsi('a😀b')) === JSON.stringify([97, 32, 98]) && JSON.stringify(winAnsi('−5')) === JSON.stringify([45, 53]));
   ok('widths: Helvetica’s own (a 10pt "M" is 8.33pt; bold is wider)', Math.abs(textWidth('M', 'R', 10) - 8.33) < 0.01 && textWidth('Hello', 'B', 10) > textWidth('Hello', 'R', 10));
   const wrapped = wrapText('The studio will deliver the work described in the proposal, on time.\n\nSecond paragraph.', 'R', 10, 120);
   ok('wrap: no line wider than asked; paragraphs and blank lines kept', wrapped.every((l) => textWidth(l, 'R', 10) <= 120) && wrapped.includes('') && wrapped[wrapped.length - 1] === 'Second paragraph.');

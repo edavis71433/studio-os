@@ -42,6 +42,7 @@ import { seatFilter } from '../lib/workspace.ts';
 import type { NcRecord } from '../lib/registrar_namecom.ts';
 import type { SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
+import { plainLetters } from '../../_shared/letters.ts';
 
 // 'ordering' (round eight, review 06 #9 and L13 #2): written BEFORE Name.com is asked to buy, so a paid
 // order always leaves a record here, even when the save after it fails or the answer never comes.
@@ -164,7 +165,7 @@ async function tellStudio(site: SiteRow, buyer: { isStudio: boolean; who: string
 /* ═══ search ═══ */
 export async function handleShopSearch(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   if (!namecomConfigured()) return say(503, 'not_set_up', NOT_SET_UP, cors);
-  const q = String(new URL(req.url).searchParams.get('q') || '').trim().toLowerCase().slice(0, 63);
+  const q = plainLetters(new URL(req.url).searchParams.get('q')).trim().toLowerCase().slice(0, 63);   // "Café Niños" is cafeninos (builder item 970)
   if (q.length < 2) return say(422, 'validation', 'Type a name to look for, like yourbusiness.', cors);
   const exact = domainName(q);
   const [found, own] = await Promise.all([exact ? nc.check([exact]) : nc.search(q.replace(/[^a-z0-9-]/g, '')), studioOf(site)]);

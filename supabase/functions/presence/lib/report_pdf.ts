@@ -10,6 +10,8 @@ import type { ReportPart } from './report_choices.ts';
 import { speedWords } from './visits.ts';
 import { speedReportLine } from './speed_score.ts';   // builder item 380
 import { ordinalEnd } from './report_words.ts';
+import { plainLetters } from '../../_shared/letters.ts';
+import { leftOutNote } from '../../_shared/pdf_letters.ts';   // sales item 412
 
 const INK: Rgb = [0.09, 0.082, 0.133], SOFT: Rgb = [0.333, 0.322, 0.416], LINE: Rgb = [0.906, 0.902, 0.937];
 const GOOD: Rgb = [0.067, 0.455, 0.29], BAD: Rgb = [0.749, 0.208, 0.208], PANEL: Rgb = [0.965, 0.961, 0.98];
@@ -37,7 +39,7 @@ export function mapsSentence(m: ReportMaps): string {
 export const mapsFootnote = (m: ReportMaps) => `Each square is a spot around your business, ${m.spacing === 0.5 ? 'half a mile' : `${m.spacing} mile${m.spacing === 1 ? '' : 's'}`} apart. Checked by your studio on ${new Date(m.checkedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}.`;
 
 /** The file name a client keeps: "Maple-and-Main-Realty-October-2026.pdf". Pure. */
-export const reportFileName = (name: string, monthLabel: string) => `${String(name || 'Website').replace(/&/g, 'and').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-${monthLabel.replace(/\s+/g, '-')}.pdf`;
+export const reportFileName = (name: string, monthLabel: string) => `${plainLetters(name || 'Website').replace(/&/g, 'and').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'Website'}-${monthLabel.replace(/\s+/g, '-')}.pdf`;
 
 export function reportPdf(d: ReportData, o: { studioName: string; accent?: string | null; clientName?: string | null; siteName: string; off?: ReportPart[]; proposal?: string | null }): Uint8Array<ArrayBuffer> {
   const pdf = new PdfDoc(`${o.siteName} · ${d.monthLabel}`);
@@ -144,6 +146,7 @@ export function reportPdf(d: ReportData, o: { studioName: string; accent?: strin
   }
   // builder item 699 (review of PR 700): a kept month that was too long to keep whole says so
   if (d.trimmed) { y -= 6; para('Some details of this month were too long to keep, so this copy of the report leaves them out.', 9, 'R', SOFT); }
+  if (pdf.leftOut) { y -= 6; para(leftOutNote('in the report’s email'), 9, 'R', SOFT); }
   const total = pdf.pageCount;
   for (let p = 0; p < total; p++) pdf.onPage(p, () => pdf.textRight(R, 40, `${p + 1} of ${total}`, { size: 8, color: SOFT }));
   return pdf.bytes();

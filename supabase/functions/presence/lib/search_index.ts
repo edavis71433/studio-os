@@ -19,6 +19,7 @@
 // search index + the RSS feed's <category> entries.
 import type { SnapshotContent } from './render_types.ts';
 import { unmarkWords } from './markdown.ts';   // builder item 477
+import { plainLetters, bareLetters, PLAIN_LETTER } from '../../_shared/letters.ts';
 
 // ── The index entry: title · snippet · in-site URL · kind. Kept short (t/s/u/k)
 //    because it ships to every visitor; no PII (never phone/email/address text). ──
@@ -109,24 +110,26 @@ export function searchIndexJson(c: SnapshotContent, opts: SearchIndexOpts): stri
 
 // ── Matching — the ONE ranking rule, shared by the on-site client script (mirrored
 //    inline below) and the author-side search. Tokenized, title-weighted, phrase
-//    bonus. Pure + deterministic (stable sort by score then original order). ──
+//    bonus. Pure + deterministic (stable sort by score then original order).
+//    Builder item 973: a word is found with or without its accents, whichever side has them. Typed
+//    letter for letter it counts a hundred more, so "niño" lists every Niño before the first Nino. ──
 export function matchDocs(docs: SearchDoc[], query: string, limit = 40): SearchDoc[] {
-  const q = String(query || '').toLowerCase().trim();
+  const low = (s: unknown) => String(s || '').normalize('NFC').toLowerCase();
+  const q = low(query).trim(), bareQ = bareLetters(q);
   if (!q) return [];
-  const tokens = q.split(/\s+/).filter(Boolean);
+  const tokens = q.split(/\s+/).filter(Boolean).map((tk) => [tk, bareLetters(tk)]);
   const scored: Array<{ d: SearchDoc; score: number; i: number }> = [];
   docs.forEach((d, i) => {
-    const title = String(d.t || '').toLowerCase();
-    const hay = (title + ' ' + String(d.s || '') + ' ' + (d.g || []).join(' ')).toLowerCase();
+    const title = low(d.t), hay = title + ' ' + low(d.s) + ' ' + low((d.g || []).join(' '));
+    const bareTitle = bareLetters(title), bareHay = bareLetters(hay);
     let score = 0;
-    for (const tk of tokens) {
-      if (title.includes(tk)) score += 3;
-      else if (hay.includes(tk)) score += 1;
+    for (const [tk, bare] of tokens) {       // every token must hit somewhere
+      if (hay.includes(tk)) score += title.includes(tk) ? 103 : 101;
+      else if (bare && bareHay.includes(bare)) score += bareTitle.includes(bare) ? 3 : 1;
+      else return;
     }
-    if (score === 0) return;                 // every token must hit somewhere
-    for (const tk of tokens) if (!hay.includes(tk)) return;
-    if (title.startsWith(q)) score += 4;     // strong prefix bonus
-    else if (hay.includes(q)) score += 2;    // full-phrase bonus
+    if (bareTitle.startsWith(bareQ)) score += 4;     // strong prefix bonus
+    else if (bareHay.includes(bareQ)) score += 2;    // full-phrase bonus
     scored.push({ d, score, i });
   });
   scored.sort((a, b) => b.score - a.score || a.i - b.i);
@@ -135,9 +138,18 @@ export function matchDocs(docs: SearchDoc[], query: string, limit = 40): SearchD
 
 // ── Tags — the single normalization gate ─────────────────────────────────────
 // Accepts an array OR a comma/newline string (the author types "events, summer").
-// lowercase · trimmed · single-spaced · [a-z0-9 & + -] only · de-duped · bounded.
+// lowercase · trimmed · single-spaced · every letter and number of any alphabet, & + - and an
+// apostrophe, anything else a space (builder item 970) · de-duped · bounded. presence-core.js
+// splitTags is the editor's copy, held to this by tests/presence/letters_970_test.mjs.
 const MAX_TAGS = 12;
 const MAX_TAG_LEN = 30;
+/** One tag as it is kept. The same letters typed two ways come out the same (NFC), every key's apostrophe is
+ *  one, and the marks Armenian puts inside a word (՛ ՜ ՞) and a picture's hidden ones leave no gap. Pure. */
+export function tidyTag(s: string): string {
+  const t = s.normalize('NFC').toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, '').replace(/['‘ʼ`´]/g, '’')
+    .replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, ' ').replace(/(^| )’+(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
+  return [...t].slice(0, MAX_TAG_LEN).join('').trim();
+}
 export function normalizeTags(raw: unknown): string[] {
   let parts: string[];
   if (Array.isArray(raw)) parts = raw.map((x) => String(x ?? ''));
@@ -145,7 +157,7 @@ export function normalizeTags(raw: unknown): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TAG_LEN);
+    const t = tidyTag(p);
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= MAX_TAGS) break;
@@ -153,11 +165,11 @@ export function normalizeTags(raw: unknown): string[] {
   return out;
 }
 
-/** The distinct tags across a set of posts, sorted — the chip bar's source. */
+/** The distinct tags across a set of posts, sorted by their plain letters ("éclairs" among the e's) — the chip bar's source. */
 export function uniquePostTags(posts: Array<{ tags?: unknown }>): string[] {
-  const set = new Set<string>();
-  for (const p of posts || []) for (const t of normalizeTags(p.tags)) set.add(t);
-  return [...set].sort();
+  const at = new Map<string, string>();
+  for (const p of posts || []) for (const t of normalizeTags(p.tags)) at.set(t, plainLetters(t) + '\n' + t);
+  return [...at.keys()].sort((a, b) => (at.get(a)! < at.get(b)! ? -1 : 1));
 }
 
 // ═════════ Rendered UI (shared across every template) ═════════
@@ -209,18 +221,21 @@ if(!inp||!out)return;
 var DOCS=null,LOADED=false;
 var KIND={page:'Page',service:'Service',update:'Update',faq:'Question'};
 function qparam(){try{return new URLSearchParams(location.search).get('q')||'';}catch(e){return '';}}
+var PLAIN=${JSON.stringify(PLAIN_LETTER)};
+function low(s){return String(s||'').normalize('NFC').toLowerCase();}
+function bare(s){return s.replace(/[‘’ʼ\`´]/g,"'").normalize('NFKD').replace(/[\\u0300-\\u036f\\u055b\\u055c\\u055e]/g,'').replace(/[^\\x00-\\x7f]/g,function(c){return PLAIN[c]||c;}).normalize('NFC');}
 function match(docs,query){
-  var q=String(query||'').toLowerCase().trim();if(!q)return [];
+  var q=low(query).trim(),bq=bare(q);if(!q)return [];
   var tokens=q.split(/\\s+/).filter(Boolean);var scored=[];
   docs.forEach(function(d,i){
-    var title=String(d.t||'').toLowerCase();
-    var hay=(title+' '+String(d.s||'')+' '+((d.g||[]).join(' '))).toLowerCase();
+    var title=low(d.t),hay=title+' '+low(d.s)+' '+low((d.g||[]).join(' ')),bt=bare(title),bh=bare(hay);
     var score=0,ok=true;
-    tokens.forEach(function(tk){if(title.indexOf(tk)>=0)score+=3;else if(hay.indexOf(tk)>=0)score+=1;});
-    if(score===0)return;
-    tokens.forEach(function(tk){if(hay.indexOf(tk)<0)ok=false;});
+    tokens.forEach(function(tk){var b=bare(tk);
+      if(hay.indexOf(tk)>=0)score+=title.indexOf(tk)>=0?103:101;
+      else if(b&&bh.indexOf(b)>=0)score+=bt.indexOf(b)>=0?3:1;
+      else ok=false;});
     if(!ok)return;
-    if(title.indexOf(q)===0)score+=4;else if(hay.indexOf(q)>=0)score+=2;
+    if(bt.indexOf(bq)===0)score+=4;else if(bh.indexOf(bq)>=0)score+=2;
     scored.push({d:d,score:score,i:i});
   });
   scored.sort(function(a,b){return b.score-a.score||a.i-b.i;});
@@ -253,9 +268,12 @@ render(inp.value.trim());load();
 
 // ── Tag filter (published updates index) ─────────────────────────────────────
 
-/** The tag string for an article's data-tags attribute (space-joined, escaped). */
+/** Builder item 971: between a post's tags stands a mark no tag can hold (normalizeTags takes it out).
+ *  It was a space, so "live music" was looked for among "live" and "music", and every post went. */
+const TAG_MARK = '|';
+/** The tag string for an article's data-tags attribute (joined at the mark, escaped). */
 export function postTagsAttr(tags: string[], attr: Esc): string {
-  return tags.length ? ` data-tags="${attr(tags.join(' '))}"` : '';
+  return tags.length ? ` data-tags="${attr(tags.join(TAG_MARK))}"` : '';
 }
 
 /** A small, visible tag list under an update (in-index + on the post). */
@@ -270,7 +288,7 @@ export function postTagsHtml(tags: string[], esc: Esc): string {
 export function tagFilterBar(posts: Array<{ tags?: unknown }>, esc: Esc, attr: Esc): string {
   const tags = uniquePostTags(posts);
   if (!tags.length) return '';
-  const chips = [`<button type="button" class="tagchip on" data-tag="" aria-pressed="true">All</button>`]
+  const chips = [`<button type="button" class="tagchip on" data-tag="" aria-pressed="true">All tags</button>`]
     .concat(tags.map((t) => `<button type="button" class="tagchip" data-tag="${attr(t)}" aria-pressed="false">${esc(t)}</button>`))
     .join('');
   return `<div class="tagbar" role="group" aria-label="Filter updates by tag" hidden>${chips}</div>`;
@@ -288,7 +306,7 @@ bar.addEventListener('click',function(e){
   var b=e.target.closest('.tagchip');if(!b)return;
   var tag=b.getAttribute('data-tag')||'';
   [].slice.call(bar.querySelectorAll('.tagchip')).forEach(function(c){var on=c===b;c.classList.toggle('on',on);c.setAttribute('aria-pressed',String(on));});
-  arts.forEach(function(a){var t=(a.getAttribute('data-tags')||'').split(' ');a.hidden=tag?t.indexOf(tag)<0:false;});
+  arts.forEach(function(a){var t=(a.getAttribute('data-tags')||'').split('${TAG_MARK}');a.hidden=tag?t.indexOf(tag)<0:false;});
 });
 })();`;
   return `<script>${js.replace(/<\//g, '<\\/')}</script>`;

@@ -152,7 +152,7 @@ function stateOf(d){
 }
 const CHIPS=[['all','All'],['out','Out'],['opened','Opened'],['accepted','Accepted'],['signed','Signed'],['expired','Expired']];
 const inChip=(d,k)=>k==='all'?true:k==='out'?(d.state==='out'||d.state==='opened'):d.state===k;
-const matches=(d)=>!Q||[d.title,nameOf(d),d.business,d.person,d.deal_title,KIND[d.kind]].join(' ').toLowerCase().includes(Q);
+const matches=(d)=>!Q||ddsFinds([d.title,nameOf(d),d.business,d.person,d.deal_title,KIND[d.kind]].join(' '),Q);
 const dealHref=(d)=>'/pipeline.html?deal='+encodeURIComponent(d.deal_id)+'&dtab=billing';
 // sales item 218: two reminders at most, the second a week after the first
 const reminders=(d)=>Math.max(Number(d.remind_count)||0,d.reminded_at?1:0);

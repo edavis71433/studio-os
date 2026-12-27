@@ -973,7 +973,7 @@ function rowMatch(r){
   // an enquiry also answers to its email and phone (the old Enquiries search)
   const l=r.lead||{};
   const hay=r.sys?((r.label||'')+' '+(r.tag||'')):((r.name||'')+' '+(r.preview||'')+' '+rowChip(r)+' '+(l.email||'')+' '+(l.phone||''));
-  return hay.toLowerCase().includes(q);
+  return ddsFinds(hay,q);
 }
 // the Enquiries view's status chip + kind filter (other views: no-op)
 function enqMatch(r){

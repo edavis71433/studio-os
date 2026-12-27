@@ -232,7 +232,7 @@ const COLS=[
   ['checked','Last checked',(d)=>d.checked_at||''],            // item 162: the server sent it; the page didn't show it
 ];
 const where=(d,hash)=>d.own?'/presence.html'+hash:'/presence.html?client='+encodeURIComponent(d.site_id)+hash;
-const matches=(d)=>{const q=Q.trim().toLowerCase();return !q||[d.domain||d.address,d.name,d.provider].some(x=>String(x||'').toLowerCase().includes(q));};
+const matches=(d)=>{const q=Q.trim().toLowerCase();return !q||[d.domain||d.address,d.name,d.provider].some(x=>ddsFinds(x,q));};
 function ordered(){
   const list=DOMAINS.filter(matches).filter((d)=>(FILTERS[FILTER]||FILTERS.all).test(d));
   if(SORT){const col=COLS.find(c=>c[0]===SORT.key)||COLS[0];list.sort((a,b)=>{const av=col[2](a),bv=col[2](b);return av<bv?-SORT.dir:av>bv?SORT.dir:0;});}
@@ -302,7 +302,7 @@ function downloadCsv(){
   const q=(v)=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const rows=[['Domain','Site','Status','Provider','DNS at','Expires','Renews by itself','Lock','Padlock until','Last checked']].concat(ordered().map(d=>[d.domain,d.name,d.status_words,d.provider,d.dns_host||'',d.expires_at?String(d.expires_at).slice(0,10):'',d.renews==='yes'?'yes':d.renews==='no'?'no':'',d.lock===true?'on':d.lock===false?'off':'',d.padlock_until?String(d.padlock_until).slice(0,10):'',d.checked_at?String(d.checked_at).slice(0,10):'']));
   const blob=new Blob([rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'});
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='domains.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff',blob],{type:'text/csv'}));a.download='domains.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
 }
 // the header's line: every domain the studio looks after, the ones running out, the sites still on a built-in address
 function headLine(){

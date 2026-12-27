@@ -589,7 +589,7 @@ const qDigits=(q)=>{const t=String(q||'').trim();if(!/^[\d\s().+\-]+$/.test(t))r
 function findsQ(c,q){
   if(!q)return true;
   const city=c.address&&typeof c.address==='object'?(c.address.city||''):'';
-  if(((c.name||'')+' '+(c.email||'')+' '+(c.company||'')+' '+(c.job_title||'')+' '+city).toLowerCase().includes(q))return true;
+  if(ddsFinds((c.name||'')+' '+(c.email||'')+' '+(c.company||'')+' '+(c.job_title||'')+' '+city,q))return true;
   const tag=q.replace(/[,;#]/g,' ').replace(/\s+/g,' ').trim();
   if(tag&&Array.isArray(c.tags)&&c.tags.includes(tag))return true;
   const d=qDigits(q);

@@ -77,7 +77,7 @@
   function crMatch(c, q) {
     var s = String(q || '').trim().toLowerCase();
     if (!s) return true;
-    return [c.name, c.company, c.email, c.title].some(function (v) { return String(v || '').toLowerCase().indexOf(s) >= 0; });
+    return [c.name, c.company, c.email, c.title].some(function (v) { return window.ddsFinds(v, s); });
   }
   // With nothing typed: open deals, the ones with a next step due soonest first
   // (overdue at the top), then the most recently touched.
@@ -381,7 +381,7 @@
     var paint = function () {
       if (!rows) return;
       var q = String(find.value || '').trim().toLowerCase();
-      var shown = rows.filter(function (r) { return !q || String(r.name || '').toLowerCase().indexOf(q) >= 0; }).slice(0, 40);
+      var shown = rows.filter(function (r) { return !q || window.ddsFinds(r.name, q); }).slice(0, 40);
       hint.textContent = rows.length ? (shown.length ? '' : 'No client matches that.') : 'No clients yet.';
       list.innerHTML = shown.map(function (r, i) {
         return '<div role="listitem"><a class="cr-opt-row" href="' + esc(inviteHref('portal', r)) + '" data-row="' + i + '">' +

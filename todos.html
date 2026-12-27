@@ -386,16 +386,16 @@ function whoList(){
   for(const d of PICK.deals)list.push({label:'Deal: '+d.title,value:'deal:'+d.id});
   return list;
 }
-function whoOptions(){return whoList().map(x=>`<option value="${esc(x.label)}"></option>`).join('');}
+function whoOptions(){return whoList().map(x=>{const b=ddsPlain(x.label);return `<option value="${esc(x.label)}"${b!==x.label?` label="${esc(b)}"`:''}></option>`;}).join('');}   // sales item 413: the plain spelling, which the browser's own list looks through too
 // what the who box's words name: a suggestion's value, '' for anyone, or null when they match no one
-function whoValue(text){const t=String(text||'').trim().toLowerCase();if(!t)return '';const hit=whoList().find(x=>x.label.toLowerCase()===t);return hit?hit.value:null;}
+function whoValue(text){const t=String(text||'').trim().toLowerCase();if(!t)return '';const all=whoList(),near=all.filter(x=>ddsBare(x.label)===ddsBare(t)),hit=all.find(x=>x.label.toLowerCase()===t)||(near.length===1&&near[0]);return hit?hit.value:null;}
 function saysHtml(){
   const raw=String(DRAFT.title||'').trim();
   if(!raw)return 'Tip: end with a day, like “Call Ivy friday”.';
   const got=!keeping(raw)&&DRAFT.due&&DRAFT.due===DRAFT.auto?dueFromWords(raw,Date.now()):null;
   const title=got?got.title:raw,who=DRAFT.who.trim(),wv=whoValue(who);
   let h='Saves as <b>“'+esc(title)+'”</b>'+(DRAFT.due?', due '+esc(niceDay(DRAFT.due,true)):'');
-  h+=who?(wv===null?'. No one called “'+esc(who)+'”, so it’s for anyone':', for '+esc(who)):'';
+  h+=who?(wv===null?'. No one called “'+esc(who)+'”, so it’s for anyone':', for '+esc((whoList().find(x=>x.value===wv)||{label:who}).label)):'';
   h+='.';
   if(got){const word=raw.slice(got.title.length).trim();h+=` <button type="button" id="addKeep">Keep “${esc(word)}” in the words</button>`;}
   return h;
@@ -408,7 +408,7 @@ function keepWord(){const du=$('addDue');DRAFT.keep=String(DRAFT.title||'').trim
 // sales item 204: `q` is what's typed in the find box beside the picker: only the names with every
 // word typed stay, still under People, Customers and Open deals, and the first of them is picked
 function forOptions(q){
-  const words=String(q||'').toLowerCase().split(/\s+/).filter(Boolean),hit=(l)=>words.every(w=>String(l||'').toLowerCase().includes(w));
+  const words=String(q||'').toLowerCase().split(/\s+/).filter(Boolean),hit=(l)=>words.every(w=>ddsFinds(l,w));
   let first=words.length>0;
   const o=(v,l)=>{const on=first?!(first=false):(!words.length&&DRAFT.for===v);return `<option value="${esc(v)}"${on?' selected':''}>${esc(l)}</option>`;};
   const grp=(label,list,val,txt)=>{const xs=list.filter(x=>hit(txt(x)));return xs.length?`<optgroup label="${label}">${xs.map(x=>o(val(x),txt(x))).join('')}</optgroup>`:'';};

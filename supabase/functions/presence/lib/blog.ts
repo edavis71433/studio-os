@@ -14,6 +14,7 @@
 //
 // Everything here is pure: the serializer, the templates and the routes share it.
 import { esc, renderMarkdown } from './markdown.ts';
+import { addressOf } from '../../_shared/letters.ts';
 import type { MediaRef } from './render_types.ts';
 
 export const MAX_CATEGORIES = 30;
@@ -36,11 +37,8 @@ function plain(s: unknown, max: number): string {
   return out.replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-/** "Wine & Events!" → "wine-events"; '' when nothing is left. Pure. */
-export function slugId(s: unknown, max = 40): string {
-  return String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
-    .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/g, '');
-}
+/** "Wine & Events!" → "wine-events"; '' when nothing is left: the one rule for an address. */
+export const slugId = addressOf;
 
 export interface PostCategory { id: string; name: string }
 export interface PostAuthor { id: string; name: string; bio?: string; photo_media_id?: string | null }
@@ -56,8 +54,9 @@ export function normalizeCategories(v: unknown): PostCategory[] {
     const name = plain(o.name, CATEGORY_NAME_MAX);
     if (!name) continue;
     const given = String(o.id ?? '');
-    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
-    if (!id || names.has(name.toLowerCase())) continue;   // the same name twice is one category
+    // builder item 970: a name with no letters from a to z makes no address, and was dropped without a word
+    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name) || 'category';
+    if (names.has(name.toLowerCase())) continue;   // the same name twice is one category
     // builder item 747 (review Dec 13, L04 #17d): "Events" and "Events!" are two names that make one
     // id; the second was dropped without a word. It takes "-2", as an author does.
     for (let n = 2; seen.has(id); n++) id = `${slugId(name, 36) || 'category'}-${n}`;
@@ -78,8 +77,7 @@ export function normalizeAuthors(v: unknown): PostAuthor[] {
     const name = plain(o.name, AUTHOR_NAME_MAX);
     if (!name) continue;
     const given = String(o.id ?? '');
-    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name);
-    if (!id) continue;
+    let id = ID_RE.test(given) && given.length <= 40 ? given : slugId(name) || 'author';
     for (let n = 2; seen.has(id); n++) id = `${slugId(name, 36) || 'author'}-${n}`;
     seen.add(id);
     const bio = plain(o.bio, AUTHOR_BIO_MAX);

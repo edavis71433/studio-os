@@ -1623,7 +1623,7 @@ async function apSaved(fresh) {
   } catch (_) { AP_SAVED = []; AP_SAVED_ON = false; }   // before the deploy, or unreadable: no Saved group, quietly
   return AP_SAVED;
 }
-const apSlug = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "page";
+const apSlug = (t) => window.ddsAddress(t, 40);   // "" for a name with no letters from a to z (builder item 970)
 const apCount = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const apDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 // The dialog. "add" (＋ Add page) names the new page and offers the studio's saved pages;
@@ -1811,7 +1811,7 @@ async function dcChoosePageLayout(opts) {
       const nm = nameIn ? nameIn.value.trim().slice(0, 60) : "";
       const it = pick.item;
       if (pick.kind === "saved") finish({ kind: "saved", name: nm, saved: it });
-      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
+      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], like: it.slug, slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
     }
     let done = false;
     function finish(v) {
@@ -1838,7 +1838,12 @@ async function dcAddPage() {
   if (!pick) return;
   const title = String(pick.name || "").trim().slice(0, 60);
   if (!title) return;
-  const base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  let base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  while (!base) {   // builder item 970: "Մեր մասին" can't make an address, so ask for one; it was "page"
+    const a = await askText("Page address", { value: pick.like, ok: "Add the page", hint: "A page’s link can only use the letters a to z, numbers and dashes, and this name has none. Type a short one, like about-us." });
+    if (a === null) return;
+    base = apSlug(a);
+  }
   const taken = new Set(dcPagesArr().map((p) => p.slug));
   let slug = base, n = 1; while (taken.has(slug) || DC_PAGE_RESERVED.has(slug)) slug = base + "-" + (++n);
   if (pick.kind === "saved") return dcAddSavedPage(pick.saved, title, slug);
@@ -2070,7 +2075,9 @@ async function dcRenamePage(slug) {
 async function dcSavePageName(slug, title, addr) {
   if (!(await dcSavePendingEdits())) return null;   // this list is built from the saved pages
   const old = dcPageObj(slug); if (!old) return null;
-  const newSlug = String(addr || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || slug;
+  // builder item 970: the address it has stays to the letter; a new one is folded as a post's is, never dropped without a word
+  const newSlug = addr === slug || !String(addr || "").trim() ? slug : apSlug(addr);
+  if (!newSlug) { toast("A page’s address needs letters from a to z, or numbers. This page keeps the one it has.", true); return null; }
   const renamed = newSlug !== slug;
   if (renamed) {
     const taken = new Set(dcPagesArr().filter((x) => x.slug !== slug).map((x) => x.slug));
