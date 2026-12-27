@@ -138,6 +138,8 @@ if (typeof P === 'function') {
   const SIGNS = [['Joan Bell', 'jo@'], ['Joël Martin', 'jo@'], ['Jo\u0308n', 'jo@'], ['Jo Smith', 'jo@'], ['María García', 'maria@'], ['Jo-Ann', 'jo@'], ['Thị Hạnh', 'th.'], ['J R Bell', 'j.r'], ['Smith & Co', 'smith, co'], ['Joan', 'jo]'], ['Joan', 'jo^'],
     ['Jo@Home', 'jo@'], ['José@Home', 'jose@'], ['J.R. Bell', 'j.r'], ['Ana-María', 'ana-maria'], ['Smith & Co', 'smith & co'], ['Conan O’Brien', 'o`brien'], ["Conan O'Brien", 'o’brien'], ['24/7 Plumbing', '24/7 plumb'], ['Who? [Ex]', 'who? [ex']];
   eq('a sign typed is that sign, never a letter, a space or another one; an apostrophe is any kind of it', SIGNS.map(([n, t]) => finds(n, t)), SIGNS.map((_, i) => i > 10));
+  const cutHere = 'Zoe Bloom Flower \u{1f338}';   // the 18 letters asked for end in the middle of its emoji
+  ok('a name whose emoji stands where the letters asked for end can still be asked', P(cutHere).isWellFormed() && finds(cutHere, cutHere), JSON.stringify(P(cutHere).slice(-12)));
   const missed = []; let letters = 0;
   for (let i = 0xc0; i < 0x1f00; i++) { if (i === 0x250) i = 0x1e00; const c = String.fromCharCode(i), b = L.bareLetters(c); if (/^[a-z]{1,2}$/.test(b)) { letters++; if (!finds(c, b) || !finds(c.normalize('NFD'), b)) missed.push(c + '=' + b); } }
   ok('every accented letter there is a plain one for is found by it, however it was composed', letters > 500 && !missed.length, `${letters} letters, missed ${missed.join(' ')}`);

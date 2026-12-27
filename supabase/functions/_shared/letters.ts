@@ -38,7 +38,7 @@ export function letterPattern(typed: unknown): string {
       if (/^[a-z]{1,2}$/.test(b)) signs[b] = s && s.charCodeAt(s.length - 1) === i - 1 ? (s[s.length - 2] === '-' ? s.slice(0, -1) : s + '-') + c : s + c;
     }
   }
-  const at = signs, q = bareLetters(typed).slice(0, 18), one = (c: string) => at[c] ? `[${c}${at[c]}][\u0300-\u036f]*` : /[\p{L}\p{N} ]/u.test(c) ? c : sign(c);
+  const at = signs, q = bareLetters(typed).slice(0, 18).replace(/[\ud800-\udbff]$/, ''), one = (c: string) => at[c] ? `[${c}${at[c]}][\u0300-\u036f]*` : /[\p{L}\p{N} ]/u.test(c) ? c : sign(c);
   return /[a-z]/.test(q) ? '"' + q.replace(/ss|ae|oe|th|ij|dz|lj|nj|[^]/gu, (c) => c[1] && at[c] ? `(${one(c[0])}${one(c[1])}|[${at[c]}])` : one(c)) + '"' : '';
 }
 
