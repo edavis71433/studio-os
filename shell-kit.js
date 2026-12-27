@@ -235,8 +235,10 @@
   //   ddsToast(message, kind, action) — kind 'err' (or 'error', 'bad', true) is a
   //   failure: it shows "!" and stays up longer; anything else is a success.
   //   action { label, onClick, ms } adds one button ("Undo") and keeps it up 8 s
-  //   (or ms). A toast never covers one that holds a button, one that says what went wrong, or a tip
-  //   that's up: it sits just above. A plain one said a while ago goes as the next comes (builder item 985).
+  //   (or ms). A toast never covers one that holds a button or a tip that's up: it sits just above. Any
+  //   other takes the usual place, and the ones before it move up above it, to be read first: one that
+  //   says what went wrong for as long as it's up, and the last two plain ones when they were said in the
+  //   same breath. Older plain ones go as the next comes (builder item 985).
   function isBad(kind) { return kind === 'err' || kind === 'error' || kind === 'bad' || kind === true; }
   function toast(message, kind, action) {
     var bad = isBad(kind);
@@ -250,32 +252,34 @@
       var a = document.createElement('button'); a.type = 'button'; a.className = 'act'; a.textContent = String(action.label);
       a.addEventListener('click', function () { try { action.onClick(); } finally { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); } });
       t.appendChild(a); t.classList.add('has-act'); ms = action.ms > 0 ? action.ms : 8000;
-    }
+    } else t.plain = !bad;
     onBody(function () {
-      // an older success goes, and so do the same words again; two said in one breath both stay to be read
-      document.querySelectorAll('.dds-toast:not(.has-act)').forEach(function (o) {
-        if (o.old || o.textContent === t.textContent) o.remove();
+      // A toast that holds a button stays up long enough to press it, and so may a tip where the toast would land
+      // (the editor's first-visit tip in Edit mode, on a phone). Those keep their place. All others make room for
+      // this one, the newest first: what went wrong stays to be read, and two plain ones said in the same breath.
+      // An older plain one goes, and so do the same words again and what was under way ("Replacing hero.jpg…").
+      var up = [], move = [t];
+      Array.from(document.querySelectorAll('.dds-toast.show, .dds-hint.show')).reverse().forEach(function (o) {
+        if (o.matches('.has-act,.dds-hint')) up.push(o);
+        else if (o.old || o.textContent === t.textContent || /…$/.test(o.textContent) || (o.plain && move.length > 2)) o.remove();
+        else move.push(o);
       });
       document.body.appendChild(t);
-      liftAbove(t);
       void t.offsetWidth;   // so it slides in
+      // this one first, then the ones that make room, the newest lowest: each just above whatever is in its way
+      move.forEach(function (m) {
+        for (var n = up.length; n--;) up.forEach(function (o) {
+          var me = m.getBoundingClientRect(), r = o.getBoundingClientRect();
+          if (r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
+          m.style.bottom = Math.max(0, Math.round(innerHeight - r.top + 12)) + 'px';   // 12: clear of it while it slides in; never under the edge, with a phone's keyboard up
+        });
+        up.push(m);
+      });
       t.classList.add('show');
-      setTimeout(function () { t.old = !bad; }, 2e3);
+      setTimeout(function () { t.old = t.plain; }, 2e3);
       setTimeout(function () { t.classList.remove('show'); setTimeout(function () { t.remove(); }, 250); }, ms);
     });
     return t;
-  }
-
-  // A toast that holds a button stays up long enough to press it, and one that says what went wrong
-  // stays to be read; one that comes after goes just above, clear of every one on its way up. The same
-  // for a tip that's up where the toast would land (the editor's first-visit tip in Edit mode, on a phone).
-  function liftAbove(t) {
-    var up = document.querySelectorAll('.dds-toast.show, .dds-hint.show');   // not t itself: it shows once it has its place
-    for (var n = up.length; n--;) up.forEach(function (o) {
-      var me = t.getBoundingClientRect(), r = o.getBoundingClientRect();
-      if (!r.height || r.right <= me.left || r.left >= me.right || r.bottom <= me.top || r.top >= me.bottom) return;   // not in its way
-      t.style.bottom = Math.max(0, Math.round(window.innerHeight - r.top + 12)) + 'px';   // 12: clear of it while it slides in
-    });
   }
 
   // ── The one styled confirm, and its small prompt ────────────────────────────

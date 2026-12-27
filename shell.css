@@ -562,7 +562,7 @@ html.dds-app dialog .row2{flex-wrap:wrap}
       button as wide as it is tall, a field as tall as a button, and a link that stands on its
       own (a link inside a sentence may stay the size of its words). */
 @media (pointer:coarse){
-  .dds-brand{ min-height:44px; }
+  .dds-brand,.dds-askhelp,.dds-due{ min-height:44px; }
   html.dds-app .lbtn,html.dds-app .cardmenu button{ min-width:44px; text-align:center; }
   html.dds-app input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
   html.dds-app textarea{ min-height:44px; }
@@ -890,7 +890,6 @@ html.dds-notyours body > :not([id^="dds-"]):not(.dds-drawer):not(.dds-pop):not(s
   /* the ? said the same as Ask for help beside it: beside the sidebar it goes */
   html.dds-side #dds-help{display:none}
 }
-@media (pointer:coarse){html.dds-side .dds-askhelp{min-height:44px}}
 /* a laptop's 800-point-tall screen: the rows sit a little closer so all eleven places and the foot fit
    without scrolling (a touch screen keeps its 44-point rows, from the block above, and scrolls) */
 @media (min-width:761px) and (max-height:860px){
@@ -949,7 +948,7 @@ html.dds-app .lhead .obj-ic{width:12px;height:12px;min-width:12px;border-radius:
 }
 /* segmented toggles (Table · Cards, List · Board · Table): a pill track, the
    chosen one a raised white pill */
-html.dds-app .seg,html.dds-app .viewtog{display:inline-flex;gap:2px;padding:3px;border:0;border-radius:999px;background:color-mix(in srgb,var(--dds-ink) 6%,transparent);overflow:visible}
+html.dds-app .seg,html.dds-app .viewtog{display:inline-flex;gap:2px;padding:3px;border:0;border-radius:25px;background:color-mix(in srgb,var(--dds-ink) 6%,transparent);overflow:visible}
 html.dds-app .seg button,html.dds-app .viewtog .chip{border:0;border-radius:999px;background:transparent;color:var(--dds-soft);font-weight:500;box-shadow:none}
 html.dds-app .seg button[aria-pressed="true"],html.dds-app .seg button[aria-selected="true"],html.dds-app .seg button.on,html.dds-app .viewtog .chip.on{background:var(--dds-card);color:var(--dds-ink);font-weight:600;box-shadow:0 1px 2px rgba(23,21,34,.10),0 1px 1px rgba(23,21,34,.04)}
 /* builder item 985: narrow phones; that the row slides by itself is said with the phone's bottom bar, below */
