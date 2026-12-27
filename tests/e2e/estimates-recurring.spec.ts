@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp, onAsk } from './helpers/app';
+import { installApp, onAsk, settled } from './helpers/app';
 
 // Sales review item 47 (Nov 2026): estimates and recurring invoices, as Eric chose
 // them on Nov 8. On the deal's Billing tab: an Estimates section (a price before
@@ -173,6 +173,7 @@ test.describe('Deals — recurring invoices (item 47)', () => {
     await expect.poll(() => writes.length, PATIENT).toBe(3);
     expect(asked[asked.length - 1]).toContain('No more invoices go out');
     expect(writes.map((w) => `${w.method} ${w.path}`)).toEqual([`POST /sales/recurring/${REC}/skip`, `POST /sales/recurring/${REC}/pause`, `POST /sales/recurring/${REC}/stop`]);
+    await settled(page);   // left in the middle of its reading after a save, a read can go past the answers here (builder 1217)
     // the Money card on Overview says it too
     await page.goto(`/pipeline.html?deal=${DEAL}`);
     await expect(page.getByText('Recurring invoice $500 every month · next Dec 1, 2026')).toBeVisible();
