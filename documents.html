@@ -107,7 +107,7 @@
 <div class="wrap">
   <div id="main"><div class="spin" role="status" aria-label="Loading"></div></div>
 </div>
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -152,7 +152,7 @@ function stateOf(d){
 }
 const CHIPS=[['all','All'],['out','Out'],['opened','Opened'],['accepted','Accepted'],['signed','Signed'],['expired','Expired']];
 const inChip=(d,k)=>k==='all'?true:k==='out'?(d.state==='out'||d.state==='opened'):d.state===k;
-const matches=(d)=>!Q||[d.title,nameOf(d),d.business,d.person,d.deal_title,KIND[d.kind]].join(' ').toLowerCase().includes(Q);
+const matches=(d)=>!Q||ddsFinds([d.title,nameOf(d),d.business,d.person,d.deal_title,KIND[d.kind]].join(' '),Q);
 const dealHref=(d)=>'/pipeline.html?deal='+encodeURIComponent(d.deal_id)+'&dtab=billing';
 // sales item 218: two reminders at most, the second a week after the first
 const reminders=(d)=>Math.max(Number(d.remind_count)||0,d.reminded_at?1:0);

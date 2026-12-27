@@ -5,7 +5,7 @@
 // booking stands wherever it is written out, and which of Home's questions are over. Loaded late.
 import { svc } from './db.ts';
 import { UUID_PATTERN } from './uuid.ts';
-import { priceText } from './booking.ts';
+import { priceText } from './booking_words.ts';
 
 export const PAST_PAGE = 20;
 const FROM = new RegExp(`^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?(?:Z|[+-]\\d{2}:?\\d{2}))\\|(${UUID_PATTERN}(?:,${UUID_PATTERN}){0,99})$`, 'i');

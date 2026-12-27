@@ -13,6 +13,7 @@ import { addressOf } from './doc_context.ts';
 import { PLATFORM_POSTAL_TOWN, platformPostalLine } from '../../_shared/postal.ts';
 import type { Mailing } from './mailing_address.ts';
 import { publicBase } from '../../_shared/public_base.ts';
+import type { LiveCopy } from './live_hours.ts';
 
 // builder list item 59: the logo, a signed https URL when the studio set one.
 // Sales item 78: the business's address on one line, for the footer of the mail it sends.
@@ -177,19 +178,23 @@ export function accountNameFrom(raw: unknown): string {
  *  Builder list item 59: the logo is the site's own (Files › Set as logo), signed
  *  for the life of an email by default; a page asks for a shorter `logoTtl`. */
 export const EMAIL_LOGO_TTL = 400 * 24 * 60 * 60;   // an email is read for a long time
-export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number } = {}): Promise<EmailBrand> {
+export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number; live?: LiveCopy | null | Promise<LiveCopy | null | undefined> } = {}): Promise<EmailBrand> {
   try {
-    const [s, i, l] = await Promise.all([
+    // builder item 1094: with `live` (the live site's copy, or its answer on the way), the name and the address are the live
+    // site's; what is typed stands in where there is no such copy, or it couldn't be read
+    const up = Promise.resolve(opts.live).catch(() => null);
+    const [live, s, i, l] = await Promise.all([
+      up,
       svc(`presence_settings?site_id=eq.${siteId}&select=brand_kit,logo_media_id&limit=1`),
-      svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
+      up.then((live) => (live?.who.name ? null : svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`))),
       // sales item 78: the address on the site's Business details, for the footer of mail the business sends
-      svc(`presence_locations?site_id=eq.${siteId}&select=address_line1,address_line2,city,region,postal_code&limit=1`).catch(() => null),
+      up.then((live) => (live ? null : svc(`presence_locations?site_id=eq.${siteId}&select=address_line1,address_line2,city,region,postal_code&limit=1`).catch(() => null))),
     ]);
     const row = (s.ok && Array.isArray(s.json) && s.json[0]) || null;
     const kit = row?.brand_kit || null;
-    const name = String((i.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '').trim() || await accountNameOf(siteId);
+    const name = live?.who.name || String((i?.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '').trim() || await accountNameOf(siteId);
     const brand: EmailBrand = brandFromKit(kit, name);
-    const address = addressOf((l?.ok && Array.isArray(l.json) && l.json[0]) || null).split('\n').filter(Boolean).join(', ');
+    const address = addressOf(live ? live.place : (l?.ok && Array.isArray(l.json) && l.json[0]) || null).split('\n').filter(Boolean).join(', ');
     if (address) brand.address = address;
     const logoId = String(row?.logo_media_id || kit?.logo_media_id || '');
     // builder item 348: an email is read for years, and a signed address runs out. Mail gets a

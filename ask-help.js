@@ -82,7 +82,8 @@
     var page = (document.title || '').replace(/\s+/g, ' ').trim();
     var body = 'My question: ' + q + '\n\nI was on: ' + (page ? page + ', ' : '') + location.pathname + (location.hash || '') +
       '\nHelp answered: ' + (d && d.matched ? (d.question || d.id) : 'not sure') + '\n\n';
-    return 'mailto:' + SUPPORT + '?subject=' + encodeURIComponent('Studio OS question: ' + q.slice(0, 80)) + '&body=' + encodeURIComponent(body);
+    return 'mailto:' + SUPPORT + '?subject=' + encodeURIComponent('Studio OS question: ' + Array.from(q).slice(0, 80).join('')) +   // whole letters: half an emoji can't be in a link (builder item 1102)
+      '&body=' + encodeURIComponent(body);
   }
 
   // ── the answer, as the panel and the Help page draw it ──

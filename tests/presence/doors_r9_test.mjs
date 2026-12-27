@@ -8,6 +8,7 @@
 //      clients' inboxes) answers the platform's own studio (AGENCY_SITE_ID), never a link written
 //      into the page; with that unset, nothing.
 // Both servers load for real; std's serve() gets a fake listener each, so no socket opens.
+import { HALF_REFUSED, halfEmojiIn } from './fake_pgrst.mjs';
 for (const [k, v] of Object.entries({ SUPABASE_URL: 'http://stub.local', SERVICE_ROLE_KEY: 'service-key-for-tests', SUPABASE_ANON_KEY: 'anon-key', APP_URL: 'https://app.example', RESEND_KEY: 're_test', RESEND_API_KEY: 're_test' })) Deno.env.set(k, v);
 
 const results = [];
@@ -17,7 +18,8 @@ const CLIENT = 'c1000000-0000-4000-8000-000000000710', CLIENT_SITE = 'c2000000-0
 const STUDIO = 'b1000000-0000-4000-8000-000000000710', PLATFORM = 'a1000000-0000-4000-8000-000000000710';
 
 // ── the outside world ──
-let dayOk = true, leadsFail = false;
+let dayOk = true, leadsFail = false, connected = false;
+const kept = {};   // what the database took, by table
 const leads = [], mails = [];
 const reply = (b, status = 200) => new Response(b === null ? null : JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
 globalThis.fetch = async (url, init = {}) => {
@@ -27,6 +29,9 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.hostname === 'api.resend.com') { mails.push(JSON.parse(init.body)); return reply({ id: 'em_1' }); }
   if (u.hostname !== 'stub.local') return reply({}, 404);
   const table = u.pathname.replace(/^.*\/rest\/v1\//, '');
+  if (method === 'POST' && halfEmojiIn(JSON.parse(init.body || '{}'))) return reply(HALF_REFUSED, 400);   // as the real database does
+  if (method === 'POST') (kept[table] ||= []).push(JSON.parse(init.body || '{}'));
+  if (table === 'clients' && connected) return reply([{ id: CLIENT }]);
   if (table === 'rpc/rate_hit') { const b = JSON.parse(init.body || '{}'); return reply(String(b.p_bucket || '').startsWith('lead:day:') ? dayOk : true); }
   if (table === 'leads' && method === 'POST') {
     if (leadsFail) return reply({ code: '23502', message: 'null value in column "owner_secret" of relation "leads" violates not-null constraint', details: 'Failing row contains (secret stuff)' }, 400);
@@ -92,6 +97,15 @@ const lead = async (b) => {
   const told = mails.find((m) => [].concat(m.to)[0] !== 'dana@customer.example');
   ok('a map link in the message may break, so the alert is no wider than a phone (builder item 972)', !!told && /<html lang="en">/.test(told.html) && new RegExp(`<div style="[^"]*overflow-wrap:anywhere;word-break:break-word;[^"]*">[\\s\\S]*${map.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(told.html), told ? told.html.slice(0, 700) : 'no alert');
   leads.pop();   // the counts below are of the enquiries above
+  // The list shows a message's first 160 letters, and a message is kept up to 4,000. This one has an emoji at both places. The
+  // database refuses half an emoji, and the form said "That didn't send just now", however often it was sent.
+  const SMILE = '\u{1F600}', long = `${'a'.repeat(159)}${SMILE}${'b'.repeat(3838)}${SMILE} and on`;
+  connected = true; delete kept.presence_form_submissions;
+  const cut = await lead({ subject: '', message: long });
+  connected = false;
+  const got = kept.leads[kept.leads.length - 1], thread = (kept.lead_messages || []).pop(), inbox = kept.presence_form_submissions || [];
+  ok('a message cut in the middle of an emoji is kept, in the list, in its thread and in the Inbox, without the half', cut.status === 200 && got.last_message === 'a'.repeat(159) && got.message === long.slice(0, 3999) && thread?.body === got.message && inbox.length === 1 && inbox[0].message === got.message, JSON.stringify([cut, got?.last_message?.length, got?.message?.length, inbox.length]));
+  leads.pop();
   dayOk = false;
   const many = await lead({});
   dayOk = true;
@@ -124,6 +138,14 @@ const lead = async (b) => {
   ok('…as does any link that finds no studio', junk.data?.review_url === 'https://g.page/r/platform/review', JSON.stringify(junk));
   const mine = await studioOf(signed);
   ok('a signed link still answers its own studio, never the platform', mine.data?.name === 'Brightline Studio', JSON.stringify(mine));
+
+  // A crash is noted with its first 800 letters, for Health to count. This one's end in the middle of an emoji.
+  const env = Deno.env.get;
+  Deno.env.get = (k) => { if (k === 'AGENCY_SITE_ID') throw new Error(`${'x'.repeat(792)}\u{1F600} and so on`); return env.call(Deno.env, k); };
+  const crashed = await studioOf(CLIENT);
+  Deno.env.get = env;
+  const noted = kept.ops_errors || [];
+  ok('a crash whose words are cut in the middle of an emoji is still noted', crashed.status === 500 && noted.length === 1 && noted[0].kind === 'presence:GET /survey/studio' && noted[0].detail.length === 799, JSON.stringify([crashed, noted]).slice(0, 200));
 }
 
 const passed = results.filter((r) => r.p).length;

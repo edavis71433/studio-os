@@ -45,7 +45,8 @@ const PLAN = (dry: boolean) => ({ data: { dry_run: dry, add: 2, replace: 1, same
   { line: 4, from: '/page?id=4', to: '/x/', verdict: 'skip', reason: 'An address with a ? part can’t be forwarded; leave the ? part off.' },
 ] } });
 
-async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_path: '/old-listings/', to_path: '/listings/' }]) {
+const READ = { host: 'oldsite.example', found: 5, kept_now: 5, kept: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }] };
+async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_path: '/old-listings/', to_path: '/listings/' }], read: Record<string, unknown> = READ) {
   const posts: Array<Record<string, unknown>> = [];
   let list = forwards;
   await installApp(page, { api: { ...PAGE_API, '/visibility': VIS() as never } });
@@ -58,9 +59,7 @@ async function openForwards(page: Page, forwards: unknown[] = [{ id: 'r1', from_
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: list, cap: 500 }) });
   });
   // builder item 524: Read its pages keeps the old site's page list too (POST /redirects/old)
-  await page.route(/\/functions\/v1\/presence\/redirects\/old$/, (route: Route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
-    host: 'oldsite.example', found: 5, kept_now: 5, kept: 5, sure: 2, lines: [{ from: '/about-us/', to: '/about/', sure: true }, { from: '/our-team/', to: '/team/', sure: true }, { from: '/careers/', to: '/', sure: false }],
-  } }) }));
+  await page.route(/\/functions\/v1\/presence\/redirects\/old$/, (route: Route) => route.request().method() !== 'POST' ? route.fallback() : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: read }) }));
   await page.goto('/presence.html#search');
   await expect(page.locator('#svTools')).toBeVisible();
   const got = page.getByRole('button', { name: 'Got it' }); if (await got.count()) await got.first().click().catch(() => {});
@@ -117,11 +116,47 @@ test.describe('item 156 — a whole list of old addresses at once', () => {
     await expect(dlg.locator('.rdx-sum')).toContainText('Found 5 pages on oldsite.example, and kept the list (5 new). 3 need a forward; 1 has no close match here, so check it.');
   });
 
+  test('builder 878: an old site with no page list: the card says the pages came from its home page, and asks for any others', async ({ page }) => {
+    const { dlg } = await openForwards(page, [], { ...READ, from_home: true });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('oldsite.example');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.rdx-sum')).toHaveText('oldsite.example has no page list, so these are the 5 pages its home page links to. They are kept (5 new). 3 need a forward; 1 has no close match here, so check it. Change any line, or add one for a page that isn’t listed, then Check the list.');
+  });
+
+  test('one page, one forward: the words are for one', async ({ page }) => {
+    const { dlg } = await openForwards(page, [], { ...READ, found: 1, kept_now: 1, kept: 1, sure: 1, lines: READ.lines.slice(0, 1) });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await dlg.getByRole('textbox', { name: 'The old website’s address' }).fill('oldsite.example');
+    await dlg.getByRole('button', { name: 'Read its pages' }).click();
+    await expect(dlg.locator('.rdx-sum')).toHaveText('Found 1 page on oldsite.example, and kept the list (1 new). 1 needs a forward. Change any line, then Check the list.');
+  });
+
   test('a spreadsheet saved as CSV fills the list', async ({ page }) => {
     const { dlg } = await openForwards(page);
     await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
     await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'old-addresses.csv', mimeType: 'text/csv', buffer: Buffer.from('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n') });
     await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('Old URL,New URL\n/about-us,/about/\n/menus,/menu/\n');
+    // sales item 420: Excel's plain CSV writes the older Windows letters, one byte each; they came in as "�"
+    await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'viejas.csv', mimeType: 'text/csv', buffer: Buffer.from('/menú-de-niños;/ninos/\n', 'latin1') });
+    await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('/menú-de-niños;/ninos/\n');
+    // a file that isn't words, and a reader that couldn't be fetched, are each said; the list stays as it was
+    await dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'photo.csv', mimeType: 'text/csv', buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.alloc(200, 7)]) });
+    await expect(page.getByText('That file isn’t a list of addresses, so save it as CSV and choose it again.')).toBeVisible();
+    await expect(dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' })).toHaveValue('/menú-de-niños;/ninos/\n');
+  });
+
+  test('a spreadsheet picked while the connection is down is said, and read the next time', async ({ page }) => {
+    const { dlg } = await openForwards(page), box = dlg.getByRole('textbox', { name: 'Addresses to bring in, one per line' });
+    const pick = () => dlg.locator('.rdx-file input[type=file]').setInputFiles({ name: 'old-addresses.csv', mimeType: 'text/csv', buffer: Buffer.from('/about-us,/about/\n') });
+    await dlg.getByRole('button', { name: 'Bring in a whole list…' }).click();
+    await page.route('**/csv-reader.js', (r) => r.abort());
+    await pick();
+    await expect(page.getByText('That file couldn’t be read just now. Check your connection and choose it again.')).toBeVisible();
+    await expect(box).toHaveValue('');
+    await page.unroute('**/csv-reader.js');
+    await pick();
+    await expect(box).toHaveValue('/about-us,/about/\n');
   });
 
   test('a long list of forwards shows twenty, then Show all', async ({ page }) => {

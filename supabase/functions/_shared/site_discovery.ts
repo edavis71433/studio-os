@@ -105,6 +105,27 @@ export function sameSite(a: string, b: string): boolean {
   return !!x && !!y && (x === y || x.endsWith('.' + y) || y.endsWith('.' + x));
 }
 
+/** Is a host a website's own: the same name ("www." or not), or a name under it? The host above it isn't: a closed
+ *  shop.freehost.example sends visitors to freehost.example, whose pages are the free host's (review of item 878). */
+export function ownHost(at: string, site: string): boolean {
+  const n = (h: string) => String(h || '').toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  return sameSite(at, site) && n(at).length >= n(site).length;
+}
+
+/** A page's words in the letters it was written in: what its first bytes, its header or its own first lines say, and when
+ *  none does, today's (UTF-8), or the old Windows letters when more of it is broken than right that way. A hand-made page
+ *  rarely says (review of item 878: "Our caf\uFFFD"). Pure. */
+export function pageLetters(bytes: Uint8Array, type: string | null): string {
+  const read = (letters: string) => { try { return new TextDecoder(letters).decode(bytes); } catch (_e) { return null; } };   // null: a name nobody knows
+  const meta = (/<meta[^>]+charset=["']?([\w-]+)/i.exec(new TextDecoder('latin1').decode(bytes.subarray(0, 2048))) || [])[1] || '';
+  const mark = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : '';
+  const said = mark || (/charset=["']?([\w-]+)/i.exec(type || '') || [])[1] || (/^utf-?16/i.test(meta) ? 'utf-8' : meta);   // a line read letter by letter can't be in UTF-16
+  const told = said ? read(said) : null;
+  if (told !== null) return told;
+  const now = new TextDecoder('utf-8').decode(bytes, { stream: true }), broken = (now.match(/\uFFFD/g) || []).length;   // stream: a letter cut at the end isn't a broken one
+  return broken && broken >= (now.match(/[\u0080-\uFFFC]/g) || []).length ? read('windows-1252') ?? now : now;
+}
+
 // ── guarded fetch ──
 export async function readCapped(res: Response, maxBytes: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   if (!res.body) return { bytes: new Uint8Array(0), truncated: false };
@@ -163,7 +184,7 @@ export async function fetchPublic(raw: string, guard: UrlGuard, o: FetchOpts): P
       const un = await gunzipCapped(bytes, o.maxBytes);
       if (un) { bytes = un; truncated = truncated || un.length >= o.maxBytes; }
     }
-    return { status: res.status, url: current, text: new TextDecoder('utf-8').decode(bytes), truncated };
+    return { status: res.status, url: current, text: pageLetters(bytes, res.headers.get('content-type')), truncated };
   }
   return null;                                  // too many redirects
 }

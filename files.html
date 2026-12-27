@@ -399,7 +399,7 @@
 <input type="file" id="picker" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden>
 <input type="file" id="replacer" accept="image/jpeg,image/png,image/webp,application/pdf" hidden>
 
-<script src="/shell-kit.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -1781,7 +1781,7 @@ function trashHowHtml(){
 function renderTrash(){
   const all=S.trash||[];
   const q=S.trashQ.trim().toLowerCase();
-  const files=q?all.filter(f=>String(f.name||'').toLowerCase().includes(q)):all;
+  const files=q?all.filter(f=>ddsFinds(f.name,q)):all;
   const size=all.reduce((n,f)=>n+(Number(f.bytes)||0),0);
   const next=all.filter(f=>!f.live&&f.days_left!=null).sort((a,b)=>a.days_left-b.days_left)[0];
   const nextWords=next?(next.days_left===0?'today':next.days_left===1?'tomorrow':'in '+next.days_left+' days'):'';

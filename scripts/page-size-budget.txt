@@ -12,12 +12,14 @@
 #
 # Every script and style sheet that a page below names must be counted on exactly one line, so a new
 # one can't slip in uncounted. A script that another script loads later counts only where a line
-# names it: Edit mode, the Pages card's boxes, Create and What's new do. Fonts and pictures aren't counted.
+# names it: Edit mode, the Pages card's boxes, an Outside tool section's options, the box for an old website, Create and
+# What's new do. Fonts and pictures aren't counted.
 #
 # part             bytes  files
 
 # The website editor: its page, its core, and Edit mode, which the core loads once the browser is idle. What the Pages
-# card's lower rows open (builder item 979) loads as that card opens.
+# card's lower rows open (builder item 979) loads as that card opens, an Outside tool section's options with a page that
+# has such a section (builder items 554 and 290), and the box for an old website when it's opened (builder item 878).
 editor-page        58172  presence.html
 editor-core       179259  presence-core.js
 # The Reviews page, which the core loads the first time it's opened.
@@ -25,7 +27,12 @@ editor-reviews      6372  presence-reviews.js
 editor-edit-mode  134557  presence-edit.js
 # editor-elsewhere: the card for a website on another host (builder 947), moved out of the core, fetched the first time it shows.
 editor-elsewhere    1051  elsewhere-card.js
+# editor-picture: what a press does in the pictures of the site that run none of its scripts (builder 1117), moved out of the core
+# in part, fetched with the first such picture.
+editor-picture      2433  presence-picture.js
 editor-pages        6202  presence-pages.js
+editor-tools        3023  presence-tools.js
+editor-old-site     3464  presence-import.js
 # Versions' list of deleted pages and posts, which the core loads when the tab is opened (builder 921).
 editor-deleted      1516  presence-deleted.js
 # The map rank grid's boxes, which the core loads when a studio opens one (builder 185).
@@ -69,4 +76,11 @@ import-sheet        3782  import-sheet.js
 # The reading of a typed amount or date (builder item 996): the pages with such a box name it, and the shell loads it
 # before + Create. Its own part, so the pages that never ask don't carry it with every visit's first files.
 typed-amounts       1280  amount.js
+# letters, Dec 26 2026: finding a name with or without its accents, and the address made of a name (sales 413, builder 970,
+# 973). The pages with a search box and the editor name it, and the shell loads it before + Create and when a search of its
+# own opens. csv-reader: a list saved as CSV by any program (sales 420), fetched when someone picks one to bring in.
+letters              531  letters.js
+csv-reader          1240  csv-reader.js
+# back-steps, Dec 22 2026: Back in Preview and in the portal's full-screen draft (builder 920). The editor and the portal name it.
+back-steps           400  back-steps.js
 sign-in-library    27459  vendor/supabase-js-2.45.4.js

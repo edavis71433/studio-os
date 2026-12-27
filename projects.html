@@ -502,7 +502,7 @@ html.dds-embed #detailWrap{padding-top:0}
   <form id="askForm" novalidate><div id="askBody"></div></form>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
 const SUPABASE_URL="https://qksstlqzbhesadrrofgn.supabase.co";
 const SUPABASE_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFrc3N0bHF6Ymhlc2FkcnJvZmduIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE5NzMwMDMsImV4cCI6MjA5NzU0OTAwM30.4V94Ua7z5cntPWtvtqN24TUnfY5A6K6-zCxY0iEcgYo";
@@ -909,7 +909,7 @@ function calHtml(list){
 // customer-name column (so "salon" finds Beta Salon's project).
 function visRows(){
   const q=Q.trim().toLowerCase();
-  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||((p.name||'')+' '+customerName(p)).toLowerCase().includes(q)));
+  return sortedRows().filter(p=>inView(VIEW,p)&&(!q||ddsFinds((p.name||'')+' '+customerName(p),q)));
 }
 function renderRoster(){
   const list=visRows();

@@ -2,7 +2,6 @@
 // Contacts, Customers and Pipeline share it. shell.js (importPanel) fetches this the first time somebody opens the
 // sheet, so no visit carries it (builder item 1048); its ?v= there is set by scripts/ask-help/stamp.ts.
 //     ddsImportSheet(host, o, kit)   the sheet, drawn into host; o is what the page brings
-//     ddsImportSheet.parseCsv(text)  a CSV's rows, as lists of text
 // It must go on working with no more than back, pick and esc in kit: a page left open since before a release has its
 // old shell.js, and gets the newest of this file by its plain name.
 (function () {
@@ -25,25 +24,6 @@
     + '@media (pointer:coarse){.dds-csvmap select,.dds-csvexist label{min-height:44px}}';
   document.head.appendChild(st);
 
-  // ── a CSV's rows ──
-  function parseCsv(text) {
-    var rows = [], row = [], cell = '', inQ = false;
-    // final pass (Nov 8, batch D): Excel starts a "CSV UTF-8" file with a byte-order mark. The
-    // importers' header match trims it off, but the first cell kept it, so the reader drops it here
-    text = String(text || ''); if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-    for (var i = 0; i < text.length; i++) {
-      var ch = text[i];
-      if (inQ) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else inQ = false; } else cell += ch; }
-      // a quote opens a quoted cell only as its first character: `6" sub` mid-cell is an inch mark,
-      // and reading it as an opening quote swallowed every row after it into that one cell
-      else if (ch === '"' && cell === '') inQ = true;
-      else if (ch === ',') { row.push(cell); cell = ''; }
-      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row); row = []; }
-      else cell += ch;
-    }
-    if (cell !== '' || row.length) { row.push(cell); if (row.some(function (c) { return c.trim() !== ''; })) rows.push(row); }
-    return rows;
-  }
   // Google and Outlook exports put a label, type or display-name column beside each value
   // ("E-mail 1 - Label" · "E-mail 1 - Value", "E-mail Type", "Phonetic First Name", "Surname Yomi").
   // None of those is ever what a key means, so none is read as one.
@@ -58,26 +38,27 @@
     return obj;
   }
   var IMPORT_MAX = 500;   // one run's worth; the rest of a bigger file is named, never dropped in silence
-  // builder item 795: an Excel file goes in as it is. excel-reader.js makes the rows parseCsv makes of the
-  // same list, and is fetched the first time someone picks one, so no page carries it for nothing. Its ?v=
-  // is its own (scripts/ask-help/stamp.ts)
-  var EXCEL_SRC = '/excel-reader.js?v=08de291e', excelLoad = null;
-  function loadExcel() {
-    if (!excelLoad) excelLoad = new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = EXCEL_SRC;
-      s.onerror = function () { excelLoad = null; s.remove(); rej(new Error('excel-reader')); };   // the next pick asks again
-      s.onload = function () { if (window.ddsExcel) res(window.ddsExcel); else s.onerror(); };
+  // builder item 795: an Excel file goes in as it is; sales item 420: and a CSV, whatever program saved it. Each kind has its
+  // reader, excel-reader.js and csv-reader.js, which make the same rows of the same list, fetched when someone picks such a
+  // file, so nobody carries them for nothing. Excel's ?v= is its own (scripts/ask-help/stamp.ts). A reader that didn't come is
+  // asked for again at the next pick. Not shell.js's ddsScript: an older shell.js may have opened this sheet
+  function addScript(src, name) {
+    return window[name] ? Promise.resolve(window[name]) : new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = src;
+      s.onerror = function () { s.remove(); rej(new Error(name)); };
+      s.onload = function () { if (window[name]) res(window[name]); else s.onerror(); };
       document.head.appendChild(s);
     });
-    return excelLoad;
   }
-  // a picked file, of either kind → { rows, exact } or { why }, the one sentence that says why it can't be
-  // read. exact: its numbers are the cells' own, with a point for the decimals, never 1.200,50
+  // a picked file, of either kind → { rows, exact, look } or { why }, the one sentence that says why it can't be read.
+  // exact: its numbers are the cells' own, with a point for the decimals, never 1.200,50. look: what a CSV may have lost
   function fileRows(f) {
     return f.slice(0, 4).arrayBuffer().then(function (b) {
       // whatever it is called, an .xlsx begins PK, and an old .xls, or a file with a password, D0 CF 11 E0
-      if (!/\.(xls\w?|numbers)$/i.test(f.name || '') && !/^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join())) return f.text().then(function (t) { return { rows: parseCsv(t) }; });
-      return loadExcel().then(function (x) { return x.read(f); }, function () { return { why: 'The Excel reader didn’t load, so check your connection and choose the file again, or save it as CSV.' }; });
+      var excel = /\.(xls\w?|numbers)$/i.test(f.name || '') || /^(80,75,3,4|208,207,17,224)$/.test(new Uint8Array(b).join());
+      return (excel ? addScript('/excel-reader.js?v=08de291e', 'ddsExcel') : addScript('/csv-reader.js', 'ddsCsv')).then(function (x) { return x.read(f); }, function () {
+        return { why: 'The ' + (excel ? 'Excel' : 'CSV') + ' reader didn’t load, so check your connection and choose the file again' + (excel ? ', or save it as CSV.' : '.') };
+      });
     });
   }
   // host: an element to fill. o: {title, help, mapHeader(h)→key|null, ready(keys)→'' or a message, toItem(obj, exact)→item|null,
@@ -96,7 +77,7 @@
     // words and buttons side by side (two letters a line on a phone). An old .xls and a Numbers file can be picked
     // too, so the sheet can say what to do with them: greyed out in the picker, they would leave a person guessing
     host.innerHTML = '<div class="card" style="display:block;cursor:auto;margin:10px 0;padding:14px 16px"><p style="font-weight:600;margin:0 0 4px"></p><p class="muted" style="margin-top:0"></p>'
-      + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.xls,.numbers,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;max-width:100%;margin:6px 0 0;font-weight:400"></label>'
+      + '<label style="display:block;margin:12px 0 0;font-size:14px;font-weight:600;color:inherit">Choose an Excel file (.xlsx) or a CSV<input type="file" accept=".xlsx,.csv,.txt,.tsv,.xls,.numbers,text/csv,text/plain,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:block;max-width:100%;margin:6px 0 0;font-weight:400"></label>'
       + '<p class="muted" style="margin:6px 0 0">From an Excel file, the first sheet with rows is read.</p>'
       + '<div class="muted dds-csvsay" role="status" style="margin:10px 0 0"></div><div class="dds-csvprev"></div><p class="muted" style="margin:10px 0 0"><button type="button" class="linkbtn dds-csvx" style="font:inherit;color:var(--p,#5b3fa0);background:none;border:none;padding:0;cursor:pointer">Close</button></p></div>';
     host.querySelector('p').textContent = o.title; host.querySelectorAll('p')[1].textContent = o.help;
@@ -122,6 +103,7 @@
         run.exact = !!got.exact;
         say.textContent = got.why || (full ? '' : 'That file looks empty (or has only a header row).');
         var guess = full && rows[0].map(function (h) { return csvSideColumn(h) ? null : o.mapHeader(h); });
+        if (full && got.look) { var look = got.look(guess); guess = look.guess; say.textContent = look.say; }   // sales item 420: what a CSV may have lost
         if (full && o.targets) matchStep(rows, guess, f.name || '');   // item 86: a page that names its fields lets you match each column
         else if (full) preview(rows, guess, {});
         // nothing to bring in: the same name, put right and saved again, counts as a new pick (a browser
@@ -211,5 +193,5 @@
         if (how.go) go.click();   // the matching step's Import button already said go
     }
   }
-  window.ddsImportSheet = importPanel; importPanel.parseCsv = parseCsv;
+  window.ddsImportSheet = importPanel;
 })();

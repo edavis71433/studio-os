@@ -72,8 +72,9 @@ test.describe('builder 849: a column keeps everything it holds, whatever is chan
     await type(card.getByPlaceholder('Button label (optional)').first(), '');
     { const { button: _gone, ...rest } = want; want = rest; }
     await saved('after its button is taken off');
-    // "none" takes the component away, and only that
+    // "none" takes the component away once the question is answered (review of Dec 22, 11), and only that
     await card.locator('select').filter({ has: page.locator('option', { hasText: 'none (use the text above)' }) }).first().selectOption('');
+    await page.getByRole('alertdialog').or(page.getByRole('dialog')).filter({ hasText: 'Change column 1?' }).getByRole('button', { name: 'Change it' }).click();
     { const { block: _gone, ...rest } = want; want = rest; }
     await saved('after the component is taken out on purpose');
   });

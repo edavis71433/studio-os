@@ -213,6 +213,16 @@ test.describe('A Designer\'s own screen', () => {
     await expect(note).toBeHidden();
   });
 
+  // builder item 873: it read "1 change wait to be published"
+  test('in Edit mode the pill counts one change and several', async ({ page }) => {
+    await asDesigner(page, false, { ...SITE_API, '/changes': { data: { count: 1, first_publish: false, changes: [], blockers: 0, warnings: 0, draft_hash: 'e2e-draft-hash' } } });
+    await page.goto('/presence.html#design');
+    await ready(page);
+    await expect(page.locator('#dcBtnWait')).toHaveText('1 change waits to be published');
+    await page.evaluate(() => { (0, eval)('S.changes.count = 2; renderPublishButton()'); });
+    await expect(page.locator('#dcBtnWait')).toHaveText('2 changes wait to be published');
+  });
+
   test('with the publish switch on, Publish is theirs and no pill shows', async ({ page }, info) => {
     await asDesigner(page, true);
     await page.goto('/presence.html');

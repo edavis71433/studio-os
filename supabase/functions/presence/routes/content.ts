@@ -14,23 +14,25 @@
 import { json } from '../../_shared/http.ts';
 import { mustRows, svc, type SiteDb } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
-import { guardStaleDraft } from '../lib/optimistic_lock.ts';
+import { guardStaleDraft, lookAgain } from '../lib/optimistic_lock.ts';
 import { suggestedBlocksFor, suggestionNoteFor } from '../lib/vertical_presets.ts';
 import { REALIZED_BLOCK_TYPES, validateBlocksWithMap, type SectionMapEntry } from '../lib/site_blocks.ts';
 import { componentsForIndustry } from '../lib/site_components.ts';
 import { listStarterLayouts, starterKeyFor } from '../lib/starter_layouts.ts';
 import { normalizeTags } from '../lib/search_index.ts';
-import { normalizeAuthors, normalizeCategories, POST_BODY_MAX, postTooLong, scheduleProblem } from '../lib/blog.ts';
+import { normalizeAuthors, normalizeCategories, POST_BODY_MAX, postTooLong, scheduleProblem, slugId } from '../lib/blog.ts';
 import { normalizeSecondLocation } from '../lib/second_location.ts';
 import { cleanSpecialDates, todayIn } from '../lib/special_dates.ts';
 import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, type PageRename } from '../lib/page_ops.ts';
 import { lockedEdits, lockedMessage } from '../lib/section_lock.ts';
 import { isHealthPractice } from '../lib/health_practice.ts';   // builder item 555
 import { publishActorKind } from '../lib/actor_kind.ts';
-import { normalizeTools } from '../lib/outside_tools.ts';   // builder item 554
+import { mayHoldVideo, normalizeTools } from '../lib/outside_tools.ts';   // builder items 554, 290
 import { OPEN_STAGES } from '../lib/sales_lifecycle.ts';
 import { GOOGLE_TAG_RE, META_PIXEL_RE } from '../lib/ad_tags.ts';
 import { cleanMailing, mailingLooksFull } from '../lib/mailing_address.ts';   // builder item 531
+import { knownZone } from '../lib/business_clock.ts';   // builder item 998
+import { zoneSaved } from '../lib/business_zone.ts';
 import { isHeroLayout } from '../lib/template_openings.ts';
 import { siteHosts } from '../lib/site.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -336,8 +338,7 @@ async function mediaBelongs(siteId: string, mediaId: unknown): Promise<boolean> 
   return Array.isArray(r.json) && r.json.length > 0;
 }
 
-const slugify = (s: string): string =>
-  clean(s).toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'update';
+const slugify = (s: string): string => slugId(clean(s), 80) || 'update';
 
 /** Builder item 527: the words for each list the site holds a number of, and how the row counts.
  *  Updates aren't here: a new one is a draft, and the site shows the newest ones. */
@@ -538,12 +539,14 @@ async function singleton(req: Request, db: SiteDb, site: SiteRow, principal: Pri
     let payload: Record<string, unknown> = {};
     if (preParsed !== undefined) payload = preParsed;   // G7: handleSettings pre-reads the body (a Request body reads once)
     else { try { payload = await req.json(); } catch { return json({ error: 'bad_json', message: 'The request body wasn’t valid JSON.' }, 400, cors); } }
+    // builder item 998: any words were taken for a time zone, and one the clock doesn't know stops everything that writes a date
+    if (cfg.table === 'presence_locations' && payload && 'timezone' in payload && !knownZone(payload.timezone)) { const message = 'Pick a time zone from the list.'; return json({ error: 'validation_failed', message, fields: [{ field: 'timezone', message }] }, 422, cors); }
     const v = validateFields(payload, cfg.fields, false);
     if (!v.ok) return json({ error: 'validation_failed', message: v.errors.find((e) => e.plain)?.message || 'Some fields need a second look.', fields: v.errors }, 422, cors);
     if (v.fields.length === 0) return json({ error: 'empty_update', message: 'No editable fields were provided.' }, 400, cors);
     if ('cover_media_id' in v.cleanBody && !(await mediaBelongs(site.id, v.cleanBody.cover_media_id))) return json({ error: 'bad_media', message: 'That photo isn’t in your library.' }, 422, cors);
     // location upsert must include NOT NULL columns on first insert — merge over existing
-    let body: Record<string, unknown> = { site_id: site.id, ...v.cleanBody };
+    let body: Record<string, unknown> = { site_id: site.id, ...v.cleanBody }, zoneWas = '';
     if (cfg.table === 'presence_locations') {
       const cur = await svc(`presence_locations?site_id=eq.${site.id}&limit=1`);
       // Round eight (Dec 13 review, L12 #1): blanks only when the read worked and found no row. A
@@ -551,6 +554,7 @@ async function singleton(req: Request, db: SiteDb, site: SiteRow, principal: Pri
       // as '' over the saved address, then answered 200.
       if (!cur.ok || !Array.isArray(cur.json)) return json({ error: 'read_failed', message: 'That didn’t save: we couldn’t read your saved address just now, so nothing was changed. Please try again.' }, 502, cors);
       const base = cur.json[0] || { address_line1: '', city: '', region: '', postal_code: '' };
+      zoneWas = String(base.timezone || '');
       const { id: _i, created_at: _c, updated_at: _u, ...baseFields } = base;
       body = { ...baseFields, site_id: site.id, ...v.cleanBody };
       // builder item 432: special dates are kept from today on, today in the site's own time zone
@@ -571,7 +575,9 @@ async function singleton(req: Request, db: SiteDb, site: SiteRow, principal: Pri
     }
     if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.' }, 502, cors);
     await writeChangeEvent({ siteId: site.id, entityType: cfg.entityType, entityId: null, action: 'update', summary: cfg.summary, principal, provenance: 'human', fields: v.fields });
-    return json({ data: w.json[0] }, 200, cors);
+    // builder item 998: one time zone for the business. Bookings' own record follows, and the answer says what that did
+    const clock = cfg.table === 'presence_locations' && 'timezone' in v.cleanBody ? { clock: await zoneSaved(site, zoneWas, w.json[0]) } : {};
+    return json({ data: w.json[0], ...clock }, 200, cors);
   }
   return null;
 }
@@ -814,6 +820,16 @@ export async function handleSettings(req: Request, db: SiteDb, site: SiteRow, pr
       const fresh = bad.filter((f) => !had.has(f.key));
       if (fresh.length) return json({ error: 'form_needs_contact', message: `The form “${fresh[0].title}” asks for no email or phone number, so nobody could send it. Add an Email or a Phone question.`, forms: fresh.map((f) => f.id) }, 422, cors);
     }
+  }
+  // builder item 290: a video with no cover of the owner's own gets its own picture, copied into the site's
+  // Files here, once. Last of all, so a save refused above copies nothing in; and the draft is looked at again
+  // after it (singleton, below): somebody else's save may have landed in those seconds.
+  if (payload && (Array.isArray(payload.blocks) || Array.isArray(payload.pages)) && mayHoldVideo([payload.blocks, payload.pages])) {
+    const { ownPictures } = await import('../lib/video_picture.ts');
+    let asked = false;
+    const stale = await ownPictures(site.id, [payload.blocks, payload.pages], () => { asked = true; return guardStaleDraft(req, site, cors); });
+    if (stale) return stale;
+    if (asked) lookAgain(req);
   }
   const resp = await singleton(req, db, site, principal, cors, SETTINGS_CFG, payload);
   if (resp && resp.status === 200 && offersAt) await offeringMoved(site, principal, offersAt, siteVocab((await resp.clone().json()).data?.industry_key, site.template_slug).offeringPath);

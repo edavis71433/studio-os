@@ -241,5 +241,13 @@ ok('397: an agreement that asks for no deposit says the open one stays, and is a
 world([prop(P1, 60000, 3)]); db.fail.add('presence_invoices'); plan = await S.depositPlanFor(site, con(1, [P1], 'draft', 4)); db.fail.clear();
 ok('397: deposits that can’t be read are never taken for none: no second one is made', plan.mint === false && plan.unread === true, JSON.stringify(plan));
 
+// The fingerprint in a signed copy is of the words that were kept. They are cut at 50,000 letters, and this agreement has an
+// emoji right there: the database keeps no half of one, and the fingerprint was worked out with it (second reader, Dec 27).
+const { contractHash } = await import('../../supabase/functions/presence/lib/sales_lifecycle.ts');
+world([prop(P1, 60000, 3)]);
+r = await write({ body: `${'a'.repeat(49999)}\u{1F91D} Agreed.`, covers: [P1], terms_snapshot: { note: 'Agreed \u{1F91D}'.slice(0, 8) } });
+const stored = cons()[0] || {};
+ok('an agreement cut inside an emoji: its fingerprint is of what is stored', r.status === 201 && stored.body === 'a'.repeat(49999) && stored.terms_snapshot?.note === 'Agreed ' && stored.content_hash === await contractHash(stored.body, stored.terms_snapshot) && r.body.data.content_hash === stored.content_hash, JSON.stringify([r.status, stored.body?.length, stored.terms_snapshot, stored.content_hash]));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) Deno.exit(1);

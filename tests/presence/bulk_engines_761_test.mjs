@@ -132,6 +132,26 @@ await Promise.all(ENGINES.map(async (gone, g) => {
   Deno.env.delete('ANTHROPIC_KEY');
 }
 
+// ── the import of contacts, which the sales routes ask for with the first row of a file (Dec 27) ──
+// Before anything is written, so a row that can't be taken is told as failed and can be sent again. The rest of the sales
+// routes and the 15-minute job's repeat invoices never need it.
+{
+  const IMPORT = id('1a', 1), KEPT = { id: id('c0', 1), site_id: HOME, name: 'Ana Bell', email: 'ana@bell.example', phone: null, company: null, deleted_at: null, created_at: '2026-12-01T00:00:00Z' };
+  const from = { ...tables, presence_contacts: [KEPT], presence_contact_imports: [{ id: IMPORT, site_id: HOME, file_name: 'list.csv', on_existing: 'update', created_at: '2026-12-21T18:59:00Z', undone_at: null }], presence_contact_import_rows: [], presence_scheduled_runs: [] };
+  const add = (body) => ({ route: '/sales/contacts', method: 'POST', jwt: 'jwt-owner', body });
+  const asks = [add({ name: 'Ben Ito', email: 'ben@ito.example' }), add({ name: 'Cleo Marsh', email: 'cleo@marsh.example', import_id: IMPORT }), add({ name: 'Ana Bell', email: 'ana@bell.example', phone: '818 555 0100', import_id: IMPORT }), add({ name: 'Ana Bell', email: 'ana@bell.example', company: 'Bell & Co', same_email: 'add' }),
+    { route: '/system/run', method: 'POST', body: { secret: SECRET, task: 'cycle' } }];
+  const people = (r) => (r.tables.presence_contacts || []).map((c) => [c.name, c.phone, c.company].filter(Boolean).join(' ')).join(), noted = (r) => (r.tables.ops_errors || []).map((x) => x.detail).join();
+  const threwIn = (r) => Object.entries((r.tables.presence_scheduled_runs || []).find((x) => x.run_type === 'tick')?.result?.progress || {}).filter(([, v]) => v?.threw).map(([k]) => k).join();
+  const [well, ill, half] = await Promise.all([[], ['routes/sales.ts', 'routes/contacts_more.ts'], ['routes/sales.ts', 'lib/contact_merge.ts']].map((gone) => askServer(asks, { ...world, tables: from, gone })));
+  const job = await askServer([asks[4]], { ...world, tables: from, gone: ['routes/system.ts', 'routes/recurring_invoices.ts', 'routes/sales.ts', 'routes/contacts_more.ts'] });
+  ok('one person, a new one of a file, one of a file already here and the details for one here: all four are taken (guard)', well.slice(0, 4).map((r) => r.status).join() === '201,201,200,200' && people(well[0]) === 'Ana Bell,Ben Ito' && people(well[1]) === 'Ana Bell,Cleo Marsh' && people(well[2]) === 'Ana Bell 818 555 0100' && people(well[3]) === 'Ana Bell Bell & Co' && well[1].tables.presence_contact_import_rows.length === 1, well[0].error || well.slice(0, 4).map((r) => [r.status, r.body, people(r)]));
+  ok('the import\'s file can\'t load: one person is added as ever', ill[0].status === 201 && people(ill[0]) === people(well[0]) && noted(ill[0]) === '', ill[0].error || [ill[0].status, ill[0].body]);
+  ok('…a row of a file is told as failed, nothing of it is written, and the reason is where a crash is', ill.threw > 0 && [ill[1], ill[2]].every((r) => r.status >= 500 && people(r) === 'Ana Bell' && !r.tables.presence_contact_import_rows.length && /contacts_more\.ts could not be loaded/.test(noted(r))), [ill[1], ill[2]].map((r) => [r.status, r.body, people(r), noted(r)]));
+  ok('…and so are details to put on someone, whose file is the merge\'s', half.threw > 0 && half[3].status >= 500 && people(half[3]) === 'Ana Bell' && /contact_merge\.ts could not be loaded/.test(noted(half[3])), [half[3].status, half[3].body, people(half[3]), noted(half[3])]);
+  ok('…the 15-minute job runs every chore without it, the repeat invoices too', job[0].status === 200 && well[4].status === 200 && threwIn(job[0]) === threwIn(well[4]) && threwIn(well[4]) === '' && !!(job[0].tables.presence_scheduled_runs || []).find((x) => x.run_type === 'tick')?.result?.progress?.recurring_invoices, job[0].error || [job[0].status, threwIn(job[0]), threwIn(well[4])]);
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ THE BULK ACTIONS' ENGINES, ITEM 761: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

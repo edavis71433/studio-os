@@ -10,7 +10,7 @@
 <meta name="description" content="Write a proposal right on the page your client will see.">
 <link rel="stylesheet" href="/fonts/brand.css">
 <link rel="stylesheet" href="/shell.css">
-<link rel="stylesheet" href="/proposal-page.css?v=317">
+<link rel="stylesheet" href="/proposal-page.css?v=419">
 <!-- ═══════════════════════════════════════════════════════════════════════
   The proposal editor (sales item 178, Nov 29 2026). Drawn in Figma (file
   HSP7ScFSz2mg1xGzHRrEZi, page 471:2): direction A, the proposal as one web
@@ -330,7 +330,7 @@ function draw(){
     cv.innerHTML=`<div class="ed-phone"><iframe id="phoneView" title="The proposal as ${esc(forName())} sees it on a phone"></iframe></div>`;
     const html=PP.render(asProposal(),{studio:(D.studio&&D.studio.name)||'',...clientLook()});
     const a=D&&D.brand&&D.brand.accent?`--p:${D.brand.accent};--brand:${D.brand.accent};--pt:${D.brand.accent};`:'';
-    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=317"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
+    $('phoneView').srcdoc=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fonts/brand.css"><link rel="stylesheet" href="/proposal-page.css?v=419"><style>:root{--bg:#f7f5f1;--card:#fff;--ink:#1b1525;--soft:#6b6478;--line:#ebe6dd;--p:#5b3fa0;--pt:#5b3fa0;--btn-ink:#fff;--lilac:#f0eafb;${a}}*{box-sizing:border-box;margin:0}body{font-family:Inter,sans-serif}</style></head><body>${html}</body></html>`;
     return;
   }
   const edit=!READONLY&&!PREVIEW;

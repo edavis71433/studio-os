@@ -4,8 +4,11 @@
 //   presence-edit.js: Edit mode, the canvas and its cards, the inspector, Blocks, the add-a-section
 //     tray. It loads the first time Edit mode is wanted, or once the page has settled, whichever
 //     comes first, so Edit site is ready when it's pressed.
+//   presence-import.js: the box that brings in an old website, the first time it's opened (item 878).
 //   presence-pages.js: what the lower rows of the Pages card open (builder item 979), for presence-edit.js, which loads
 //     it as that card opens and reaches it only through window.ddsPageBoxes.
+//   presence-tools.js: an Outside tool section's options (items 554 and 290), for presence-edit.js, which loads it as it
+//     draws the sections of a page that has one.
 // The first two share one global scope, as when they were one script. A function of Edit mode's that
 // this file calls has a stand-in here (the list at the end of this header). A door, like
 // mountEditCards, loads the part and then runs. Any other stand-in does nothing until the part is
@@ -13,7 +16,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=15","elsewhere":"/elsewhere-card.js?v=1","import":"/presence-import.js?v=1","pages":"/presence-pages.js?v=1","tools":"/presence-tools.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -282,13 +285,13 @@ function askYes(message, opts) {
 }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 // Phase SEARCH: client-side tag parse — mirrors lib/search_index.ts normalizeTags
-// (lowercase · charset-limited · de-duped · ≤12 tags · ≤30 chars). The server
-// re-normalizes on save, so this is just a friendly local preview of the result.
+// (lowercase · every letter kept, builder item 970 · de-duped · ≤12 tags · ≤30 letters). The server
+// tidies again on save; tests/presence/letters_970_test.mjs holds the two together.
 function splitTags(raw) {
   const parts = Array.isArray(raw) ? raw.map(String) : String(raw ?? "").split(/[,\n]/);
   const out = [], seen = new Set();
   for (const p of parts) {
-    const t = p.toLowerCase().replace(/[^a-z0-9 &+-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 30);
+    const t = [...p.normalize("NFC").toLowerCase().replace(/[\u055b\u055c\u055e\u20d0-\u20f0\ufe00-\ufe0f]/g, "").replace(/['‘ʼ`´]/g, "’").replace(/[^\p{L}\p{M}\p{N} &+’-]+/gu, " ").replace(/(^| )’+(?= |$)/g, " ").replace(/\s+/g, " ").trim()].slice(0, 30).join("").trim();
     if (!t || seen.has(t)) continue;
     seen.add(t); out.push(t);
     if (out.length >= 12) break;
@@ -865,7 +868,7 @@ function go(view, early) {
   if (view === "styles") paintStylesView();
   if (view === "business" && !TAB_ASKED.monitor) { TAB_ASKED.monitor = true; renderMonitorCard(); }
   if (view === "business") voiceLoad();   // item 328
-  if (view === "business") readHoursBooking(true);   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
+  if (view === "business") { TZ_SAID = null; readHoursBooking(); }   // hours set in one place: what online booking does with them, read fresh (Bookings may have changed it)
   // CP-2.5: the live proof warms on entry. Item 85: already on a drawn canvas (a section's
   // Edit, its cog, a double-click on a picture) nothing has changed, so nothing is drawn
   // again; that full redraw 350 ms later also left sections below a new one resolving one
@@ -875,7 +878,8 @@ function go(view, early) {
   if (view === "design") { const frDoc = (() => { try { return $("designPreview").contentDocument; } catch (_) { return null; } })(); const same = !!dpPaintKey() && DP_PAINT_KEY === dpPaintKey() && !!(frDoc && frDoc.querySelector("#main")); const fresh = (!stays || !DC_DRAWN) && !same; ddsWith("edit", () => { if (!$("view-design").classList.contains("on")) return; mountEditCards(); if (fresh) refreshDesignPreview(); }); }
   contextHint(view);   // PT-2C: teach in context, once
   // CP-2.6: the URL mirrors the tab — shareable, palette-routable, back-button-safe
-  try { history.replaceState(null, "", "#" + view); } catch (_) {}
+  const mirror = () => { try { history.replaceState(null, "", "#" + view); } catch (_) {} };
+  if (window.ddsSteps) ddsSteps.after(mirror); else mirror();   // builder item 920: from Preview, once its steps of Back are gone
 }
 // PT-2C: one-time contextual education per surface (reuses the shell hint system).
 const VIEW_HINTS = {
@@ -1485,6 +1489,7 @@ function hoursDayRow(day, onSave) {
       line.appendChild(rm);
     }
     open.addEventListener("change", changed); close.addEventListener("change", changed);
+    [open, close].forEach((t, n) => t.addEventListener("blur", () => { t.value = t.value || ["09:00", "17:00"][n]; }));   // a box left empty is saved as this, so it shows it (item 1093)
     ivs.insertBefore(line, more);
     return open;
   };
@@ -1556,6 +1561,7 @@ function renderHours() {
   const sw = $("closedSwitch"), note = $("f-closednote");
   sw.checked = !!(S.location && S.location.temporarily_closed);
   note.hidden = !sw.checked; note.value = (S.location && S.location.temporarily_closed_note) || "";
+  renderHoursBooking();
 }
 
 /* ── builder item 432: special dates, one day closed or open different hours ──
@@ -1584,7 +1590,8 @@ function specialFromState() {
   const today = sdToday(), list = S.location && Array.isArray(S.location.holiday_exceptions) ? S.location.holiday_exceptions : [];
   return list.filter((e) => e && sdIsDay(e.date) && e.date >= today).sort((a, b) => (a.date < b.date ? -1 : 1));
 }
-const sdHours = (e) => (e.closed || !(e.intervals || []).length ? "Closed" : e.intervals.map((i) => sdTime(i.open) + " to " + sdTime(i.close)).join(", "));
+const sdAllDay = (i) => i.open === "00:00" && (i.close === "00:00" || i.close === "23:59");   // builder item 867: as the site reads it (lib/phone_bar.ts isAllDay)
+const sdHours = (e) => (e.closed || !(e.intervals || []).length ? "Closed" : e.intervals.some(sdAllDay) ? "Open 24 hours" : e.intervals.map((i) => sdTime(i.open) + " to " + sdTime(i.close)).join(", "));
 function renderSpecialDates() {
   const list = $("sdList"); if (!list) return;
   const rows = specialFromState(), add = $("btnSdAdd");
@@ -1715,7 +1722,7 @@ async function sdSubmit(ev) {
   if (!sdIsDay(day)) return sdSay("Pick the date first.", $("sdDate"));
   if (day < today) return sdSay("That day has gone by. Pick today or a day to come.", $("sdDate"));
   if (day > sdPlus(today, SD_DAYS_AHEAD)) return sdSay("Pick a date within the next year.", $("sdDate"));
-  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || i.open === i.close);   // builder item 578: each opening
+  const ivs = sdIntervals(), bad = ivs.findIndex((i) => !i.open || !i.close || (i.open === i.close && !sdAllDay(i)));   // builder item 578: each opening
   if (!closed && bad >= 0) return sdSay("Set the times you open and close that day, or tick Closed all day.", bad ? sdMore().querySelectorAll(".sd-o")[bad - 1] : $("sdOpen"));
   const rest = specialFromState().filter((x) => x.date !== day);
   if (rest.length >= SD_MAX) return sdSay("You can keep up to " + SD_MAX + " special dates. Remove one first.");
@@ -1748,17 +1755,41 @@ async function saveClosedSwitch(now) {
   saveLanded("location:temporarily_closed");
   UNDO_BEFORE = { temporarily_closed: !now };
   S.location = { ...(S.location || {}), temporarily_closed: now };
-  $("closedSwitch").checked = now; $("f-closednote").hidden = !now;
+  $("closedSwitch").checked = now; $("f-closednote").hidden = !now; closedAgain();
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { temporarily_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // item 81: the switch goes back to what's saved, so it never shows a closure that didn't happen
-    $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now;
+    $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now; closedAgain();
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
     saveWaits("location:temporarily_closed", () => saveClosedSwitch(now));
   }
 }
 $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwitch").checked));
+// Builder item 1092: a business marked closed takes no new bookings once that is live, and the server says so with how many are
+// still to come (`closed_note`, lib/hours_note.ts), here and in Bookings, each with the way to the other. "Keep taking bookings
+// for later" is one of Bookings' own choices: it counts at once, with no publish. Shown once the server knows it.
+const closedAgain = () => { if (HB_BOOK) HB_BOOK.closed_note = ""; renderHoursBooking(); };   // the line is read again with the changes
+// A line about bookings: its words, then a button for each answer ([words, what it does]). Read again and the same, it stays as
+// it is: the keyboard keeps its place, and a screen reader isn't told twice (builder items 998 and 1095)
+function sayLine(p, say, ...answers) {
+  const key = JSON.stringify([say, answers.map((a) => a[0])]);
+  if (!p || p.said === key) return;
+  const here = p.contains(document.activeElement);
+  p.said = key; p.hidden = !(p.textContent = say);
+  answers.forEach(([words, to]) => { const b = el("button", "textact", words); b.type = "button"; b.addEventListener("click", to); p.append(" ", b); });
+  if (here) (p.querySelector("button") || $("bizTz")).focus();   // the answer pressed is gone with its question
+}
+const closedSaid = (id, s, words, to) => sayLine($(id), (s && s.closed_note) || "", ...(s && s.closed_note ? [[words, to]] : []));
+async function saveClosedKeep(now) {
+  saveLanded("bookings:keep_when_closed");
+  UNDO_BEFORE = { keep_when_closed: !now };   // Undo reads the booking settings, which this card has read apart (HB_BOOK)
+  const set = (v) => { $("closedKeep").checked = v; if (HB_BOOK) HB_BOOK.keep_when_closed = v; };
+  set(now); whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try { await api("PUT", "/bookings/settings", { keep_when_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); readHoursBooking(); }
+  catch (err) { set(!now); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("bookings:keep_when_closed", () => saveClosedKeep(now)); }
+}
+$("closedKeep").addEventListener("change", () => saveClosedKeep($("closedKeep").checked));
 // Builder list item 334: "We go to our customers". A business with no shopfront shows the
 // places it serves where its address was (footer, Contact page, under the opening) and offers
 // no directions; publishing asks for those places instead of a street. Here the address folds
@@ -1777,7 +1808,7 @@ function renderHoursMode() {
   $("hoursGrid").hidden = !!mode;
   const hint = $("hoursModeHint"); hint.hidden = !mode;
   hint.textContent = mode === "appointment" ? "Your site shows no opening hours and no “Open now”. It says “By appointment” with your phone number to call. Your weekly hours stay saved here." : mode === "always" ? "Your site says “Open 24 hours, every day” and shows “Open now” all day. Special dates below still close a day." : "";
-  try { if (HB_BOOK !== undefined) renderHoursBooking(); } catch (_) { /* drawn before the booking read is declared: nothing to say yet */ }   // what online booking does with them follows the choice
+  try { renderHoursBooking(); } catch (_) { /* drawn before the booking read is declared: nothing to say yet */ }   // what online booking does with them follows the choice
 }
 async function saveHoursMode(mode) {
   const was = (S.location && S.location.hours_mode) || "";
@@ -3085,7 +3116,7 @@ function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=6";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=7";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3940,7 +3971,7 @@ function renderFoundations(f, plans, dom) {
     const BUY = [["Namecheap", (n) => "https://www.namecheap.com/domains/registration/results/?domain=" + encodeURIComponent(n)], ["Porkbun", (n) => "https://porkbun.com/checkout/search?q=" + encodeURIComponent(n)], ["GoDaddy", (n) => "https://www.godaddy.com/domainsearch/find?domainToCheck=" + encodeURIComponent(n)]];
     let nseq = 0;
     const checkName = async () => {
-      const raw = String(ninp.value || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");
+      const raw = window.ddsPlain(ninp.value).trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[\/?#].*$/, "");   // "Café Niños" is cafeninos.com, not cafnios.com
       const clean = (raw.includes(".") ? raw.split(".")[0] : raw).replace(/[^a-z0-9-]+/g, "").replace(/^-+|-+$/g, "");
       if (clean.length < 2) { nout.textContent = "Type a name first, like yourbusiness."; return; }
       const names = [...new Set([/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(raw) ? raw : clean + ".com", clean + ".com", clean + ".co", "get" + clean + ".com"])].slice(0, 3);
@@ -4244,17 +4275,21 @@ function findDataset() {
   return ds;
 }
 function findMatch(query) {
-  const q = String(query || "").toLowerCase().trim();
+  // builder item 973: found with or without its accents, the letters as typed first
+  const low = (s) => String(s || "").normalize("NFC").toLowerCase(), bare = window.ddsBare;
+  const q = low(query).trim(), bareQ = bare(q);
   if (!q) return [];
-  const toks = q.split(/\s+/).filter(Boolean);
+  const toks = q.split(/\s+/).filter(Boolean).map((tk) => [tk, bare(tk)]);
   return findDataset().map((d, i) => {
-    const title = (d.title || "").toLowerCase();
-    const hay = (title + " " + (d.text || "")).toLowerCase();
+    const title = low(d.title), hay = title + " " + low(d.text), bareTitle = bare(title), bareHay = bare(hay);
     let score = 0, ok = true;
-    toks.forEach((tk) => { if (title.indexOf(tk) >= 0) score += 3; else if (hay.indexOf(tk) >= 0) score += 1; });
-    toks.forEach((tk) => { if (hay.indexOf(tk) < 0) ok = false; });
-    if (!ok || score === 0) return null;
-    if (title.indexOf(q) === 0) score += 4; else if (hay.indexOf(q) >= 0) score += 2;
+    toks.forEach(([tk, b]) => {
+      if (hay.indexOf(tk) >= 0) score += title.indexOf(tk) >= 0 ? 103 : 101;
+      else if (b && bareHay.indexOf(b) >= 0) score += bareTitle.indexOf(b) >= 0 ? 3 : 1;
+      else ok = false;
+    });
+    if (!ok) return null;
+    if (bareTitle.indexOf(bareQ) === 0) score += 4; else if (bareHay.indexOf(bareQ) >= 0) score += 2;
     return { d: d, score: score, i: i };
   }).filter(Boolean).sort((a, b) => b.score - a.score || a.i - b.i).slice(0, 20).map((x) => x.d);
 }
@@ -4507,6 +4542,7 @@ const bkTzWords = (z) => BK_TZ_WORDS[z] || String(z || "").split("/").pop().repl
 const BK_ICSS = "width:100%;padding:8px 10px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;box-sizing:border-box";
 const BK_BTN = "padding:7px 14px;border:1px solid var(--line,#ddd);border-radius:999px;background:var(--sheet,#fff);font:inherit;font-size:13px;cursor:pointer";
 let BK = { settings: null, types: [] };
+const BK_NONE = () => [[], [], [], [], [], [], []];   // a booking week, Sunday first, with nothing open
 async function loadBookings(again) {
   const wrap = $("bookingsWrap"); if (!wrap) return;
   const up = again === true && wrap.querySelector(".card");   // builder item 969: read again, the page that is up stays until the new one is in
@@ -4551,7 +4587,8 @@ function bkField(label, node) {
 // Item 291: one line for the business hours the booking hours follow ("Monday to Friday, 9 AM to 5 PM").
 function bkTime(hm) { const [h, m] = String(hm).split(":").map(Number); const ap = h < 12 ? "AM" : "PM"; const h12 = h % 12 || 12; return h12 + (m ? ":" + String(m).padStart(2, "0") : "") + " " + ap; }
 function bkHoursLine(weekly) {
-  const day = (idx) => ((Array.isArray(weekly) && weekly[idx]) || []).map((r) => bkTime(r.start) + " to " + bkTime(r.end)).join(" and ");
+  // builder item 978: an end at 12 AM is the midnight after, and from 12 AM to 12 AM is the whole day
+  const day = (idx) => ((Array.isArray(weekly) && weekly[idx]) || []).map((r) => (r.end !== "00:00" ? bkTime(r.start) + " to " + bkTime(r.end) : r.start === r.end ? "open 24 hours" : bkTime(r.start) + " to midnight")).join(" and ");
   const runs = [];
   BK_DAYS.forEach(([idx, name]) => { const t = day(idx); const last = runs[runs.length - 1]; if (last && last.t === t) last.to = name; else runs.push({ from: name, to: name, t }); });
   const open = runs.filter((r) => r.t).map((r) => (r.from === r.to ? r.from : r.from + " to " + r.to) + ", " + r.t);
@@ -4563,64 +4600,95 @@ function bkHoursLine(weekly) {
 // no word, and Bookings said "Change these in Business details" with no way there, even when Business details hides its
 // week (By appointment). Now the Hours card says what online booking does with these hours, with the way to its own,
 // and Bookings' hours card shows the business hours it follows, with the way to them.
-let HB_BOOK;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
-function readHoursBooking(force) {
-  if (HB_BOOK !== undefined && !force) { renderHoursBooking(); return; }
-  HB_BOOK = null;
-  api("GET", "/bookings/settings").then((r) => { HB_BOOK = (r && r.data) || null; renderHoursBooking(); }).catch(() => { HB_BOOK = null; renderHoursBooking(); });
+// Builder item 978: until a publish a time is offered only where the live site has it open too. The server says what waits
+// (`hours_note`, lib/hours_note.ts), and both places say it; read again when a change is in, or a publish.
+let HB_BOOK, HB_ASK = 0, TZ_SAID = null;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
+// Builder item 998: one time zone for the business, picked in its Hours card, and Bookings goes by the same one. The server says
+// whose clock bookings are on, what there is to ask (the two differ, or the address is on another clock) and what a pick did
+// (`clock`, lib/business_clock.ts). TZ_SAID: the zone picked last, those words, and what there was to ask then
+const clockSaid = (p, c) => sayLine(p, (c && c.say) || "", ...((c && c.offers) || []).map((o) => [o.label, () => (o.keep ? keepZone() : saveZone(o.zone))]));
+function drawClock() {
+  const c = HB_BOOK && HB_BOOK.clock, z = (S.location && S.location.timezone) || (c && c.zone) || BK_TZS[0], sel = $("bizTz");
+  if (![...sel.options].some((o) => o.value === z)) sel.replaceChildren(...[...new Set([...BK_TZS, z])].map((v) => { const o = el("option", null, bkTzWords(v)); o.value = v; return o; }));
+  if (sel.value !== z) sel.value = z;
+  if (TZ_SAID && TZ_SAID[1] && TZ_SAID[0] === z && c && TZ_SAID[2] === c.say) sayLine($("bizTzSay"), TZ_SAID[1]); else clockSaid($("bizTzSay"), c);
 }
-function goBookingHours() {
+async function saveZone(z) {
+  saveLanded("location:timezone");
+  // Undo puts back one zone for both, so there is a step only where both were on it
+  const was = (S.location || {}).timezone, c = HB_BOOK && HB_BOOK.clock, no = !was || !c || c.zone !== was ? 1 : 0;
+  whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try {
+    UNDO_QUIET += no; const call = api("PUT", "/location", { timezone: z }); UNDO_QUIET -= no;
+    const now = (await call).clock || {};
+    S.location = { ...(S.location || {}), timezone: z }; TZ_SAID = [z, now.said, now.say]; if (HB_BOOK) HB_BOOK.clock = now;
+    whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh();
+    if ($("view-bookings").classList.contains("on")) { toast(now.said || now.say || "Saved"); await loadBookings(true); const b = $("bkClock"); if (b) bkLand(b.querySelector("button") || b); }
+  } catch (err) { whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("location:timezone", () => saveZone(z)); }
+  drawClock();
+}
+async function keepZone() {
+  try { UNDO_QUIET++; const call = api("PUT", "/bookings/settings", { keep_zone: true }); UNDO_QUIET--; await call; readHoursBooking(); }
+  catch (err) { toast(nice(err), true); }
+}
+$("bizTz").addEventListener("change", () => saveZone($("bizTz").value));
+function readHoursBooking() {
+  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking();
+    const c = s && s.clock, b = BK.settings; if (c && b && b.clock && b.clock.zone !== c.zone && $("view-bookings").classList.contains("on")) return loadBookings(true);   // item 998: every time on the page has its clock beside it
+    bkSaid(s || { ...BK.settings, hours_note: "", closed_note: "" }); };
+  api("GET", "/bookings/settings").then((r) => got((r && r.data) || null), () => got(null));
+}
+const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
+// Bookings' own two lines, as the settings now stand
+function bkSaid(s) { sayLine($("bkHoursNote"), s.hours_note || ""); sayLine($("bkHealthLine"), bkHealthSays(s)); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch"));
+  const p = $("bkClock"), c = s.clock;   // item 998
+  if (c && c.say) clockSaid(p, c); else if (c) sayLine(p, "These times are " + c.words + ".", ["Change it in Business details", () => goBusinessHours("bizTz")]); }
+// Bookings, at one of its cards: its first control has the keyboard, or the card itself
+function goBookings(id) {
   go("bookings");
   let tries = 12;
-  (function look() { const c = $("bkHoursCard"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); const r = c.querySelector(".bk-hours-from:checked") || c.querySelector("input"); if (r) r.focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
+  (function look() { const c = $(id); if (c) { c.scrollIntoView({ behavior: "smooth", block: c.offsetHeight < innerHeight ? "center" : "start" }); (c.querySelector(".bk-hours-from:checked") || c.querySelector("input") || c).focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
 }
-function goBusinessHours() {
+const goBookingHours = () => goBookings("bkHoursCard");
+// The Hours card's week, or one control of the card: "Temporarily closed right now" (item 1092), the time zone
+function goBusinessHours(at) {
   go("business");
-  setTimeout(() => { const c = $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
+  setTimeout(() => { const sw = typeof at === "string" && $(at), c = sw || $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = sw || $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
 }
 function renderHoursBooking() {
   const p = $("hoursBooking"); if (!p) return;
+  drawClock();
   const s = HB_BOOK;
-  p.textContent = "";
-  if (!s || !s.enabled) { p.hidden = true; return; }   // online booking off: nothing follows these hours yet
+  $("closedKeepRow").hidden = !(s && s.enabled && "keep_when_closed" in s && S.location && S.location.temporarily_closed); $("closedKeep").checked = !!(s && s.keep_when_closed);
+  closedSaid("closedBook", s, "Open Bookings", () => goBookings("bkComing"));
+  if (!s || !s.enabled) return sayLine(p, "");   // online booking off: nothing follows these hours yet
   const own = s.hours_from === "own" || (Array.isArray(s.weekly) && s.hours_from !== "business" && s.weekly.some((d) => Array.isArray(d) && d.length));
-  if (own) {
-    const line = bkHoursLine(s.weekly);
-    p.appendChild(document.createTextNode("Online booking uses its own hours" + (line ? ": " + line.replace(/\.$/, "") + ". " : ". ") + "A change here doesn’t move them. "));
-    const b = el("button", "textact", "Change them in Bookings"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b);
-  } else {
-    const mode = (S.location && S.location.hours_mode) || "";
-    p.appendChild(document.createTextNode(mode === "always" ? "Online booking takes bookings at any hour, as the site says Open 24 hours." : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment. " : "Online booking follows these hours. "));
-    if (mode === "appointment") { const b = el("button", "textact", "Give bookings their own hours"); b.type = "button"; b.id = "hoursBookingGo"; b.addEventListener("click", goBookingHours); p.appendChild(b); }
-  }
-  p.hidden = false;
+  const mode = (S.location && S.location.hours_mode) || "", week = own ? bkHoursLine(s.weekly) : "";
+  const say = own ? "Online booking uses its own hours" + (week ? ": " + week.replace(/\.$/, "") : "") + ". A change here doesn’t move them."
+    : mode === "always" ? "Online booking follows these hours: any hour, every day." : mode === "appointment" ? "Online booking takes bookings in the weekly hours saved here, though the site shows By appointment." : "Online booking follows these hours.";
+  sayLine(p, [say, s.hours_note, s.health_practice === "live" && "Bookings name no service and take no note until you publish, as your live site is a health practice’s."].filter(Boolean).join(" "),
+    ...(own || mode === "appointment" ? [[own ? "Change them in Bookings" : "Give bookings their own hours", goBookingHours]] : []));
 }
 function bkGatherSettings(root) {
   const g = (sel) => root.querySelector(sel);
-  const weekly = [[], [], [], [], [], [], []];
   const sameAsBusiness = !!(g(".bk-hours-from[value='business']") || {}).checked;   // item 291: no hours of their own
-  if (!sameAsBusiness) BK_DAYS.forEach(([idx]) => {
-    const on = g(`[data-day='${idx}'] .bk-on`).checked;
-    const st = g(`[data-day='${idx}'] .bk-start`).value, en = g(`[data-day='${idx}'] .bk-end`).value;
-    if (on && st && en) weekly[idx] = [{ start: st, end: en }];
-  });
   // builder item 490: closed days come from Special dates now; days typed here before are kept as they are
   const cbx = g(".bk-closed");
   const closed = cbx ? cbx.value.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean) : ((BK.settings && Array.isArray(BK.settings.closed_dates)) ? BK.settings.closed_dates : []);
   return {
     enabled: g(".bk-enabled").checked,
     intro: g(".bk-intro").value.trim(),
-    weekly, closed_dates: closed,
+    // builder item 1093: every opening of every day, as the rows on this card last had them (.own of the days); hours that open nothing are kept from
+    // before by the server, which says which day, so it hears that these are the owner's own
+    weekly: sameAsBusiness ? BK_NONE() : g(".bk-days").own, hours_from: sameAsBusiness ? "business" : "own", closed_dates: closed,
     slot_interval_min: +g(".bk-interval").value,
     buffer_min: +g(".bk-buffer").value || 0,
     lead_time_hours: +g(".bk-lead").value || 0,
     max_days_ahead: +g(".bk-maxdays").value || 60,
-    timezone: g(".bk-tz").value,
     auto_confirm: g(".bk-autoconfirm").checked,
   };
 }
-// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business
-// details' own hour rows, drawn here so nothing outside this tab changes
+// Builder item 371: the Bookings tab's on/off settings are switches, and its days are Business details' own hour rows
 function bkStyleOnce() {
   if (document.getElementById("bkTabCss")) return;
   const st = document.createElement("style"); st.id = "bkTabCss";
@@ -4628,9 +4696,7 @@ function bkStyleOnce() {
     // the knob follows the shell's colours: white in the light look; in the dark look, the card's colour with a ring, and on the plum track the colour words take on it
     + "#view-bookings input.bk-switch::before{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--dds-card,#fff);box-shadow:0 0 0 1px var(--dds-line-strong,#d6d4e0),0 1px 2px rgba(0,0,0,.25);transition:transform .15s}"
     + "#view-bookings input.bk-switch:checked{background:var(--plum,#5b3fa0)}#view-bookings input.bk-switch:checked::before{transform:translateX(18px);background:var(--dds-on-p,#fff);box-shadow:0 1px 2px rgba(0,0,0,.25)}"
-    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}"
-    + "#view-bookings .bk-days .hrow{flex-wrap:wrap;gap:6px 10px}#view-bookings .bk-days .hrow .day{width:6.2em}#view-bookings .bk-days .hrow input[type=time]{flex:none}"
-    + "#view-bookings .bk-days .hrow .closedlab{display:flex;align-items:center;gap:6px;margin:0 0 0 auto;font-size:13px;font-weight:600;cursor:pointer}";
+    + "#view-bookings input.bk-switch:focus-visible{outline:2px solid var(--plum,#5b3fa0);outline-offset:2px}";
   document.head.appendChild(st);
 }
 function renderBookings(wrap, appts, more = 0) {
@@ -4648,6 +4714,7 @@ function renderBookings(wrap, appts, more = 0) {
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
   const liveNote = el("p", "hint bk-live-note", "This switch works on your live site straight away. You don’t need to publish."); liveNote.style.margin = "-4px 0 12px";
   form.appendChild(liveNote);
+  const shut = el("p", "hint"); shut.id = "bkClosed"; shut.hidden = true; form.appendChild(shut);   // builder item 1092: bkSaid fills it
   const introI = el("input"); introI.type = "text"; introI.className = "bk-intro"; introI.value = s.intro || ""; introI.style.cssText = BK_ICSS;
   introI.placeholder = "A short welcome line (optional) — e.g. Pick a service and a time that suits you.";
   form.appendChild(bkField("Intro shown above the widget", introI));
@@ -4667,53 +4734,43 @@ function renderBookings(wrap, appts, more = 0) {
   };
   pick.append(choice("business", "The same as my business hours"), choice("own", "Different hours for bookings"));
   c2.appendChild(pick);
+  const clock = el("p", "hint"); clock.id = "bkClock"; clock.hidden = true; c2.appendChild(clock);   // item 998: whose clock the times are on
   // hours set in one place: the business hours it follows, said as Business details says them, with the way there. By
   // appointment, Business details hides its week, so the hours bookings take are named as the weekly ones saved there
   const bizMode = (S.location && S.location.hours_mode) || "";
   const bizNote = el("p", "hint bk-biz-hours", bizMode === "always" ? "Your business is open 24 hours, so bookings can be taken at any hour. "
     : bizLine ? (bizMode === "appointment" ? "Your site shows By appointment. Bookings take the weekly hours saved in Business details: " + bizLine + " " : bizLine + " Bookings follow your business hours. ")
     : "Your business hours aren’t set yet. Add them in Business details, or choose different hours for bookings. ");
-  bizNote.style.margin = "0 0 12px";
+  const hoursNote = el("p", "hint"); hoursNote.id = "bkHoursNote"; hoursNote.setAttribute("aria-live", "polite");   // item 978: bkSaid fills it; it goes under the days
+  [bizNote, hoursNote].forEach((p) => { p.style.margin = "0 0 12px"; });
   { const go3 = el("button", "textact", "Change them in Business details"); go3.type = "button"; go3.id = "bkBizHoursGo"; go3.addEventListener("click", goBusinessHours); bizNote.appendChild(go3); }
   c2.appendChild(bizNote);
-  const grid = el("div"); grid.className = "bk-days"; grid.style.cssText = "display:grid;gap:8px;margin-bottom:14px";
+  // Builder item 1093: the business's own row for a day (hoursDayRow), so a day can hold a lunch closure here too. The form held one
+  // opening, and the second of a day kept with two was gone at the next save of anything on this card
+  const grid = el("div", "bk-days hoursgrid");
+  const drawDays = (week) => {
+    grid.own = BK_NONE().map((_, i) => (Array.isArray(week) && Array.isArray(week[i]) ? week[i] : []));
+    grid.textContent = "";
+    BK_DAYS.forEach(([idx, name]) => grid.appendChild(hoursDayRow({ day: name.slice(0, 3).toLowerCase(), closed: !grid.own[idx].length, intervals: grid.own[idx].map((r) => ({ open: r.start, close: r.end })) },
+      (list) => { grid.own[idx] = byOpening(list).map((r) => ({ start: r.open, end: r.close })); bkSave(); })));
+  };
   const showPick = () => {
     const same = pick.querySelector(".bk-hours-from[value='business']").checked;
     grid.hidden = same; bizNote.hidden = !same;
     // choosing different hours starts from the business hours, so only the differences need typing
-    if (!same && !grid.querySelector(".bk-on:checked") && Array.isArray(s.business_weekly)) BK_DAYS.forEach(([idx]) => {
-      const r0 = (s.business_weekly[idx] || [])[0]; const row = grid.querySelector(`[data-day='${idx}']`);
-      if (!r0 || !row) return;
-      row.querySelector(".bk-on").checked = true; row.querySelector(".bk-start").value = r0.start; row.querySelector(".bk-end").value = r0.end;
-      const off = row.querySelector(".bk-off"); if (off) off.checked = false;
-      row.querySelector(".bk-start").disabled = row.querySelector(".bk-end").disabled = false;
-    });
+    if (!same && !grid.own.some((d) => d.length)) drawDays(s.business_weekly);
   };
   pick.addEventListener("change", showPick);
-  BK_DAYS.forEach(([idx, name]) => {
-    const ranges = (Array.isArray(s.weekly) && Array.isArray(s.weekly[idx])) ? s.weekly[idx] : [];
-    const r0 = ranges[0] || {};
-    // item 371: Business details' hour row: the day, its two times, and Closed
-    const row = el("div", "hrow"); row.setAttribute("data-day", idx);
-    const on = el("input"); on.type = "checkbox"; on.className = "bk-on"; on.checked = ranges.length > 0; on.hidden = true;   // the row's state; Closed is what is shown
-    const st = el("input"); st.type = "time"; st.className = "bk-start"; st.value = r0.start || "09:00"; st.setAttribute("aria-label", name + " opens");
-    const en2 = el("input"); en2.type = "time"; en2.className = "bk-end"; en2.value = r0.end || "17:00"; en2.setAttribute("aria-label", name + " closes");
-    const shut = el("input"); shut.type = "checkbox"; shut.className = "bk-off"; shut.checked = !on.checked; shut.setAttribute("aria-label", name + " closed");
-    const lab = el("label", "closedlab"); lab.append(shut, document.createTextNode("Closed"));
-    st.disabled = en2.disabled = shut.checked;
-    shut.addEventListener("change", () => { on.checked = !shut.checked; st.disabled = en2.disabled = shut.checked; });   // before the card's own save hears it
-    row.append(on, dayLabel(name), st, el("span", "to", "to"), en2, lab);
-    grid.appendChild(row);
-  });
+  drawDays(s.weekly);
   c2.appendChild(grid);
   showPick();
+  c2.appendChild(hoursNote);
   const opts = el("div"); opts.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px";
   const interval = el("select"); interval.className = "bk-interval"; BK_INTERVALS.forEach((m) => { const o = el("option", null, m + " min"); o.value = m; if (+m === +(s.slot_interval_min || 30)) o.selected = true; interval.appendChild(o); }); interval.style.cssText = BK_ICSS;
   const buffer = el("input"); buffer.type = "number"; buffer.className = "bk-buffer"; buffer.min = 0; buffer.max = 240; buffer.value = s.buffer_min || 0; buffer.style.cssText = BK_ICSS;
   const lead = el("input"); lead.type = "number"; lead.className = "bk-lead"; lead.min = 0; lead.max = 720; lead.value = s.lead_time_hours != null ? s.lead_time_hours : 2; lead.style.cssText = BK_ICSS;
   const maxd = el("input"); maxd.type = "number"; maxd.className = "bk-maxdays"; maxd.min = 1; maxd.max = 365; maxd.value = s.max_days_ahead || 60; maxd.style.cssText = BK_ICSS;
-  const tz = el("select"); tz.className = "bk-tz"; BK_TZS.forEach((z) => { const o = el("option", null, bkTzWords(z)); o.value = z; if (z === (s.timezone || "America/Los_Angeles")) o.selected = true; tz.appendChild(o); }); if (s.timezone && !BK_TZS.includes(s.timezone)) { const o = el("option", null, bkTzWords(s.timezone)); o.value = s.timezone; o.selected = true; tz.appendChild(o); } tz.style.cssText = BK_ICSS;
-  opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd), bkField("Time zone", tz));
+  opts.append(bkField("Time between slots", interval), bkField("Gap between appointments (min)", buffer), bkField("Least notice (hours)", lead), bkField("How far ahead (days)", maxd));
   c2.appendChild(opts);
   // builder item 490: closed days are Special dates in Business details, which bookings follow too
   const sdLine = el("p", "hint bk-special"); sdLine.style.margin = "4px 0 0";
@@ -4737,7 +4794,7 @@ function renderBookings(wrap, appts, more = 0) {
     const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
     if (sig === bkSaved) return;
     whisper("topWhisper", "saving");
-    try { await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload }; bkSaved = sig; whisper("topWhisper", "saved"); }
+    try { const r = await api("PUT", "/bookings/settings", payload); const d = (r && r.data) || {}; BK.settings = { ...BK.settings, ...payload, weekly: d.weekly || payload.weekly, hours_note: d.hours_note, closed_note: d.closed_note }; HB_ASK++; bkSaid(BK.settings); bkSaved = sig; whisper("topWhisper", "saved"); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
   };
   const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
@@ -4746,16 +4803,17 @@ function renderBookings(wrap, appts, more = 0) {
   // ── 3. Services ─────────────────────────────────────────────────────────────
   const c3 = bkCard("Services", "What customers can book, and how long each takes. Add a price if you like.");
   // builder item 555: a health practice's visitors pick a visit by its length, and its bookings keep no service name or note
-  if (BK.settings && BK.settings.health_practice) c3.appendChild(el("p", "hint", "Your site is a health practice’s, so visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.")).id = "bkHealthLine";
+  if (s.health_practice) c3.appendChild(el("p", "hint")).id = "bkHealthLine";
   const list = el("div"); list.id = "bkTypes"; list.style.cssText = "display:grid;gap:8px;margin-bottom:12px";
   if (!BK.types.length) list.appendChild(bkNone());
   BK.types.forEach((t) => list.appendChild(bkServiceRow(t)));
   c3.append(list, ...bkFromSite(), bkServiceAdd());
   wrap.appendChild(c3);
+  bkSaid(s);
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
-  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
+  const c4 = bkCard("Upcoming appointments", (s.clock ? "Times are " + s.clock.words + ". " : "") + "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way."); c4.id = "bkComing"; c4.tabIndex = -1;
   const alist = el("div"); alist.id = "bkUpcoming"; alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(bkNone(true));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));
@@ -4780,7 +4838,7 @@ let BOOKING_EXTRAS = null;
 function loadBookingExtras() {
   if (window.DDSBookingExtras) return Promise.resolve(window.DDSBookingExtras);
   if (!BOOKING_EXTRAS) BOOKING_EXTRAS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/booking-extras.js?v=6";
+    const s = document.createElement("script"); s.src = "/booking-extras.js?v=7";
     s.onload = () => window.DDSBookingExtras ? res(window.DDSBookingExtras) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4980,11 +5038,13 @@ function bkWhenLabel(s) {
   const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}) });
   return m[4] ? day + " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : day;
 }
+// builder item 998: a booking made on another clock than the business's keeps it, and says so beside its time
+const bkOddClock = (a) => { const c = BK.settings && BK.settings.clock; return c && a.clock && a.clock !== c.words ? " " + a.clock : ""; };
 // Who booked and what, for the list of upcoming ones and (item 893) of the ones that have been, which says the year
 // when it was another year's and promises no email
 function bkApptInfo(a, past) {
   const info = el("div"); info.style.cssText = "flex:1;min-width:200px";
-  info.appendChild(el("div", null, bkWhenLabel((!past && a.when) || a.slot_start_local) + " · " + a.type_name)).style.cssText = "font-weight:600";
+  info.appendChild(el("div", null, bkWhenLabel((!past && a.when) || a.slot_start_local) + bkOddClock(a) + " · " + a.type_name)).style.cssText = "font-weight:600";
   const who = [a.customer_name, a.customer_email, a.customer_phone].filter(Boolean).join(" · ");
   info.appendChild(el("div", "hint", who)).style.margin = "2px 0 0";
   // builder item 581: no email, so nothing is emailed: said on the row, not promised
@@ -5044,7 +5104,7 @@ async function loadAssetHealth() {
   if (count("missing_alt")) bits.push(count("missing_alt") + " could use a description");
   if (count("unused")) bits.push(count("unused") + " not used yet");
   if (count("oversized")) bits.push(count("oversized") + (count("oversized") === 1 ? " large file that takes" : " large files that take") + " a while to open");
-  if (count("duplicate")) bits.push(count("duplicate") + " look like duplicates");
+  if (count("duplicate")) bits.push(count("duplicate") + (count("duplicate") === 1 ? " looks like a duplicate" : " look like duplicates"));
   const attn = bits.length > 0;
   host.hidden = false;
   host.style.cssText = "margin:2px 0 8px;padding:10px 16px;border-radius:11px;font-size:13.5px;border:1px solid " + (attn ? "color-mix(in srgb,var(--amber,#775d31) 35%,transparent)" : "color-mix(in srgb,var(--sage,#33664b) 30%,transparent)") + ";background:" + (attn ? "var(--dds-warn-soft,#fdf8f1)" : "var(--sage-soft,#f4faf6)") + ";color:var(--ink,#3d4a42)";
@@ -5696,8 +5756,8 @@ function hbStandardPages() {
     { key: "menu", path: v.path || "/menu/", title: v.label || "Menu", sum: "What you offer", view: "offerings", icon: "menu", sections: ["offerings"] },
     { key: "about", path: "/about/", title: "About", sum: "Your story, in your words" + hbMoreSections("about"), view: "business", icon: "about", sections: ["business"] },
     // item 297: an empty FAQ or Updates page stays off the live site (and out of its menu) until it has something on it
-    { key: "faq", path: "/faq/", title: "FAQ", sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
-    { key: "updates", path: "/updates/", title: "Updates", sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
+    { key: "faq", path: "/faq/", title: "FAQ", empty: !(S.faqs || []).length, sum: (S.faqs || []).length ? "The questions customers ask, answered" : "Not on your live site until it has a question", view: "faqs", icon: "faq", sections: ["faqs"] },
+    { key: "updates", path: "/updates/", title: "Updates", empty: !(S.posts || []).some((p) => p.status === "published"), sum: (S.posts || []).some((p) => p.status === "published") ? "News and seasonal notes" : "Not on your live site until an update is published", view: "updates", icon: "updates", sections: ["updates"] },
     { key: "contact", path: "/contact/", title: "Contact", sum: "Hours, map, how to reach you" + hbMoreSections("contact"), view: "business", icon: "contact", sections: ["business"] },
   ];
 }
@@ -5832,7 +5892,7 @@ async function pgMoveNow(ref, zone, beforeRef, focus) {
   }
   if (zone === "off") {
     (item.children || []).forEach((k) => m.nav.push(k));
-    return pgWriteMenu(m.nav, "Off the menu. It stays live on your site. Publish to apply.", focus ? ref : null);
+    return pgWriteMenu(m.nav, pgOffSays(e.pg), focus ? ref : null);
   }
   if (!pgLand(m, item, before && before.it ? before : null)) { renderPagesList(); return; }
   if (JSON.stringify(m.nav) === was) { renderPagesList(); if (focus) pgFocusGrab(ref); return; }
@@ -5886,6 +5946,15 @@ function pgSiteWentLive() {
   if (S.live && typeof S.live.published === "boolean") return S.live.published;
   return !!(S.health && S.health.facts && S.health.facts.website.state !== "none");
 }
+// …and can a visitor open it now? A site taken offline was published once, and shows nobody anything (builder item 1119).
+const pgSiteUp = () => pgSiteWentLive() && !(S.live && (S.live.key === "offline" || S.live.key === "paused"));
+// Builder item 1119: what leaves the menu stays live only when it's a page the live site has: not a link or a
+// folder, not a private page, not an FAQ with no question yet, and not one made, or opened, since the last publish.
+function pgOffSays(pg) {
+  const own = pg && pg.slug ? dcPageObj(pg.slug) : null;
+  const stays = pg && !pg.empty && pgSiteUp() && !(own && own.access === "private") && !((S.changes && S.changes.changes) || []).some((ch) => (ch.new_page || ch.opened) && (pg.slug ? ch.page === pg.slug : !ch.page && (pg.sections || []).includes(ch.section)));
+  return "Off the menu. " + (stays ? "It stays live on your site. " : "") + "Publish to apply.";
+}
 // The Pages tab's two lists, and the same model drawn into the editor's Pages card.
 // ── Builder item 823: a press keeps what it's on ──
 // A browser sends no click when the button pressed is replaced before the press ends, and Safari sends none even when
@@ -5928,7 +5997,7 @@ function renderPagesListNow() {
   list.innerHTML = ""; off.innerHTML = "";
   m.menu.forEach((e) => { list.appendChild(pgRow(e, ctx)); if (pgFolderEmpty(e)) list.appendChild(pgSlot(e.it, "hb-row pg-row")); });
   m.unlinked.forEach((pg) => off.appendChild(pgRow({ it: null, pg, parent: null }, ctx)));
-  if (!m.unlinked.length) off.appendChild(el("div", "pg-empty", "Drag a page here to take it off the menu. It stays live on your site."));
+  if (!m.unlinked.length) off.appendChild(el("div", "pg-empty", "Drag a page here to take it off the menu." + (pgSiteUp() ? " It stays live on your site." : "")));
   const auto = $("btnNavAuto"); if (auto) auto.hidden = !pgHasCustomNav();
 }
 // ── the editor's Pages card (the floating studio, part three) ──
@@ -6047,7 +6116,7 @@ function renderPagesCard(m, ctx) {
   m.menu.forEach((e) => { add(menu, e); if (pgFolderEmpty(e)) menu.appendChild(pgSlot(e.it, "pc-row")); });
   const opens = new Map(); m.unlinked.forEach((pg) => opens.set(pg.path, pg));   // the page an address opens is the last named (pgModel's byHref)
   m.unlinked.forEach((pg) => { if (opens.get(pg.path) === pg) add(off, { it: null, pg, parent: null }); });
-  if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu. It stays live.")).setAttribute("role", "listitem");
+  if (!m.unlinked.length) off.appendChild(el("div", "pc-empty", "Drag a page here to take it off the menu." + (pgSiteUp() ? " It stays live." : ""))).setAttribute("role", "listitem");
   const auto = $("btnPcAuto"); if (auto) auto.hidden = !pgHasCustomNav();
   const n = hbPageRows().length, links = m.menu.filter((e) => !e.pg && !e.it.folder).length, folders = m.menu.filter((e) => e.it && e.it.folder).length;
   // builder item 527: from 75% on, how many of the pages of its own the site holds
@@ -6063,7 +6132,7 @@ function pcFilter() {
   [["pcMenu", null], ["pcOff", "pcOffH"]].forEach(([id, h]) => {
     const host = $(id); if (!host) return;
     let here = 0;
-    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || r.querySelector(".pp-name").textContent.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; if (hit) here++; });
+    host.querySelectorAll(".pc-row").forEach((r) => { const hit = !q || window.ddsFinds(r.querySelector(".pp-name").textContent, q); r.hidden = !hit; if (hit) here++; });
     const empty = host.querySelector(".pc-empty"); if (empty) empty.hidden = !!q;
     if (h && $(h)) { $(h).hidden = !!q && !here; host.hidden = !!q && !here; }
     shown += here;
@@ -6210,7 +6279,7 @@ async function pgSetInMenuNow(ref, on) {
   if (!e.it) return;
   const item = pgLift(m, e);
   (item.children || []).forEach((k) => m.nav.push(k));
-  await pgWriteMenu(m.nav, "Off the menu. It stays live on your site. Publish to apply.");
+  await pgWriteMenu(m.nav, pgOffSays(e.pg));
 }
 // Where a page's or a link's settings open: inside the Pages card while it's open, else over the page.
 function pgHost(id, title) { return PAGES_OPEN ? pcPane(id, title) : pgModal(id, title); }
@@ -6234,8 +6303,9 @@ function pgOpenSettings(startRef) {
       const name = pgInput(pg.title, 60), addr = pgInput(slug, 40);
       name.addEventListener("change", async () => { if (name.value.trim() && name.value.trim() !== pg.title) { await dcSavePageName(slug, name.value.trim().slice(0, 60), slug); paint(); } });
       addr.addEventListener("change", async () => {
-        const to = await dcSavePageName(slug, pg.title, addr.value);
+        const typed = addr.value, to = await dcSavePageName(slug, pg.title, typed);
         if (to) ref = { href: "/" + to + "/", parent: ref.parent };
+        if (to && addr.value === typed) addr.value = addr.__pgDrawn = to;   // builder item 970: the box says the address the page has, not what was typed for it
         paint();
       });
       box.appendChild(pgField("Page name", name));
@@ -6887,7 +6957,7 @@ const UE_ICON = { photo: "image", faint: "contrast", name: "page", link: "link",
 function ueLoadScript() {
   if (window.DDSA11Y) return Promise.resolve();
   if (!UE.script) UE.script = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=2";
+    const sc = document.createElement("script"); sc.src = "/a11y-check.js?v=3";
     sc.onload = () => res(); sc.onerror = () => { UE.script = null; sc.remove(); rej(new Error("The check didn’t load. Try again in a moment.")); };
     document.head.appendChild(sc);
   });
@@ -6915,24 +6985,34 @@ function ueReadPage(html) {
   });
 }
 const ueHash = () => S.draftHash || REVIEWED || "";
+// Builder item 864: every page a visitor can open, as the draft draws it. Home and the owner's own pages were read and
+// no others, so Services, FAQ and Updates could hold anything while this said "Nothing to fix on any page". The server
+// names the pages and sends them together, a big site in parts; when a part doesn't come, its pages stay unread.
+async function ueDraftPages() {
+  const html = new Map(); let pages = [];
+  for (let at = 0; at != null;) {
+    let d;
+    try { d = (await api("GET", "/preview?version=draft&list=1&read=" + at)).data; } catch (err) { if (!html.size) throw err; break; }
+    const css = "<style>" + d.css + "</style>"; pages = d.pages;
+    d.html.forEach((h, i) => html.set(pages[at + i].path, h.replace(/<link rel="stylesheet"[^>]*>/, () => css)));
+    at = d.next;
+  }
+  return pages.map((p) => ({ ...p, html: html.get(p.path) }));
+}
 function ueRun(force) {
   if (!force && UE.result && UE.hash && UE.hash === ueHash()) return Promise.resolve(UE.result);
   if (UE.busy) return UE.busy;
   UE.busy = (async () => {
     await ueLoadScript();
     try { await dcSavePendingEdits(); } catch (_) { /* the draft as last saved is read */ }
-    const pages = [];
-    for (const pg of dcPageList().slice(0, 40)) {
-      let findings = null;
-      // builder item 825: a page of sections serving About or Contact is drawn on that page; its own address answers
-      // "not found", so the page visitors see is read, /about/ or /contact/
-      const ck = pg.slug ? dcCompanionKey(pg.slug) : null, path = ck ? "/" + ck + "/" : pg.slug ? "/" + pg.slug + "/" : "/";
-      try { findings = await ueReadPage(await apiHtml("/preview?version=draft&page=" + encodeURIComponent(path))); } catch (_) { /* counted as a page that couldn't be read */ }
-      pages.push({ slug: pg.slug, title: pg.title, findings });
-    }
+    // builder item 825: About's and Contact's own sections are drawn on those pages, so dcBuiltinForPath gives the page that holds them
+    const pages = (await ueDraftPages()).map((p) => ({ ...p, title: p.name, own: p.title, of: p.kind === "page" ? "" : p.kind,
+      slug: p.kind !== "page" || p.path === "/" ? "" : dcBuiltinForPath(p.path) || p.path.slice(1, -1) }));
+    const next = pages.values();
+    await Promise.all([1, 2, 3].map(async () => { for (const p of next) if (p.html) p.findings = await ueReadPage(p.html); }));   // three pages at a time
     const r = window.DDSA11Y.summarize(pages);
     UE.result = r; UE.hash = ueHash(); UE.at = new Date();
-    if (r.unread < pages.length) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
+    if (r.read) api("PUT", "/site/usable", { last: { fix: r.fix, passed: r.passed, worst: r.worst, read: r.read, pages: r.pages } }).then((x) => { if (x && x.data) { UE.stored = x.data; renderHealthCard(); } }).catch(() => {});
     return r;
   })().finally(() => { UE.busy = null; });
   return UE.busy;
@@ -6969,13 +7049,16 @@ function ueRender(r) {
   const A = window.DDSA11Y;
   body.textContent = "";
   const at = (UE.at || new Date()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s/g, "").toLowerCase();
-  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ". Your live site changes when you publish."));
+  body.appendChild(el("p", "ue-when", "Checked on your draft at " + at + ": " + (r.missed.length ? r.read + " of " + r.pages : "all " + r.pages) + " pages. Your live site changes when you publish."));
   const chips = el("div", "ue-chips"); chips.id = "ueChips";
+  // review of item 864: green, and "Nothing to fix", once every page was read. Until then it says how many were
   const paintChips = () => {
     chips.textContent = "";
-    chips.appendChild(el("span", "hb-chip " + (r.fix ? "warn" : "good"), r.fix ? r.fix + " to fix" : "Nothing to fix"));
-    const n = ueToCheck(); if (n) chips.appendChild(el("span", "hb-chip", n + " for you to check"));
-    chips.appendChild(el("span", "hb-chip good", r.passed + " passed"));
+    const all = !r.missed.length, chip = (look, words) => chips.appendChild(el("span", "hb-chip" + look, words));
+    if (r.fix || all) chip(r.fix ? " warn" : " good", r.fix ? r.fix + " to fix" : "Nothing to fix");
+    if (!all) chip("", r.read + " of " + r.pages + " pages read");
+    const n = ueToCheck(); if (n) chip("", n + " for you to check");
+    if (r.passed) chip(all ? " good" : "", r.passed + " passed");
   };
   paintChips(); body.appendChild(chips);
   if (r.rows.length) {
@@ -6993,11 +7076,14 @@ function ueRender(r) {
       li.appendChild(t); ul.appendChild(li);
     });
     body.appendChild(ul);
-  } else if (!r.unread) {
+  } else if (r.read) {
     body.appendChild(el("h3", "ue-h", "To fix"));
-    body.appendChild(el("div", "ue-none", "Nothing to fix on any page of your draft."));
+    body.appendChild(el("div", "ue-none", !r.missed.length ? "Nothing to fix on any page of your draft." : "Nothing to fix on the " + (r.read === 1 ? "one page that was" : r.read + " pages that were") + " read."));
   }
-  if (r.unread) body.appendChild(el("p", "ue-when", r.unread === 1 ? "One page couldn’t be read just now. Check again in a moment." : r.unread + " pages couldn’t be read just now. Check again in a moment."));
+  if (r.missed.length) {
+    const n = r.missed.length, names = n > 5 ? r.missed.slice(0, 4).concat(n - 4 + " more") : r.missed;
+    body.appendChild(el("p", "ue-when", (n > 1 ? names.slice(0, -1).join(", ") + " and " : "") + names[names.length - 1] + " couldn’t be read just now. Check again in a moment."));
+  }
   body.appendChild(el("h3", "ue-h", "Only you can check"));
   const ticks = (UE.stored && UE.stored.ticks) || {};
   A.TICKS.forEach(([key, words]) => {
@@ -7019,8 +7105,15 @@ function ueRender(r) {
 // A row's button: the page it's on, then the card that fixes it.
 async function ueFix(row) {
   ueClose();
+  // builder item 864: an update opens in its writing screen, and a page the editor has no canvas for (Privacy, Search) in
+  // Preview. Faint words anywhere are the site's colours, which Styles holds.
+  if (row.of && row.kind !== "faint") {
+    const p = row.of === "post" && (S.posts || []).find((x) => "/updates/" + x.slug + "/" === row.path);
+    if (p) { go("updates"); openPost(p); } else { PV.page = row.path; openPreview("draft"); }
+    return;
+  }
   go("design");
-  if (!(await dcSwitchPage(row.slug))) return;
+  if (!row.of && !(await dcSwitchPage(row.slug))) return;
   if (row.kind === "name") { pgOpenSettings({ href: "/" + row.slug + "/" }); return; }
   if (row.src == null) { if (row.kind === "faint") { openSettingsPanel("styles"); stylesTab("colours"); } return; }
   if (!BLOCKS_WORK || !BLOCKS_WORK[row.src]) { toast("That section has moved since the check. Check again to find it.", true); return; }
@@ -7031,7 +7124,7 @@ async function ueFix(row) {
 function ueRitualRow() {
   const ul = $("ritBlockers") && $("ritBlockers").querySelector("ul.blocklist"); if (!ul) return;
   const li = el("li", "ok ue-rit"); li.id = "ueRit";
-  const mark = el("i", "rit-ck ok ue-rit-ic"); mark.setAttribute("aria-hidden", "true"); mark.innerHTML = uiIcon("usable", 16); li.appendChild(mark);
+  const mark = el("i", "rit-ck ue-rit-ic"); mark.setAttribute("aria-hidden", "true"); mark.innerHTML = uiIcon("usable", 16); li.appendChild(mark);
   const msg = el("span", "rit-msg"); msg.appendChild(document.createTextNode("Usable by everyone"));
   const sub = el("small", null, "Checking your draft…"); msg.appendChild(sub); li.appendChild(msg);
   const rev = el("button", "textact", "Review"); rev.type = "button"; rev.setAttribute("aria-label", "Review what would make the site usable by everyone");
@@ -7039,8 +7132,8 @@ function ueRitualRow() {
   ul.appendChild(li);
   Promise.all([ueRun(), ueStored()]).then(([r]) => {
     if (!li.isConnected) return;
-    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck());
-    mark.className = "rit-ck ue-rit-ic " + (r.fix ? "bad" : "ok");
+    sub.textContent = window.DDSA11Y.publishLine(r.fix, ueToCheck(), r.read, r.pages);
+    mark.className = "rit-ck ue-rit-ic" + (r.fix ? " bad" : r.missed.length ? "" : " ok");   // no green while it reads, when it doesn't finish, or with pages unread
   }).catch(() => { if (li.isConnected) sub.textContent = "The check didn’t finish. Review runs it again."; });
 }
 // Site health shows the same list, from the last check. It reads the draft kept here, so (builder item 947) there is none for a website on its own host
@@ -7048,11 +7141,15 @@ function ueHealthBlock() {
   const st = UE.stored; if (!st || S.site?.edition === "monitor") return null;
   const box = el("div", "ue-health"); box.id = "ueHealth";
   const h = el("div", "ue-health-h"); h.appendChild(el("h3", null, "Usable by everyone"));
-  const last = st.last;
-  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : "good"), last.fix ? last.fix + " to fix" : "Nothing to fix"));
+  // builder item 864: a check from before every page was read has no count of pages, and one can miss some
+  const last = st.last, part = last && !(last.read >= last.pages);
+  if (last) h.appendChild(el("span", "hb-chip " + (last.fix ? "warn" : part ? "" : "good"), last.fix ? last.fix + " to fix" : part ? "Some pages not read" : "Nothing to fix"));
   box.appendChild(h);
-  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst : "Nothing to fix when the draft was last checked."));
-  const b = el("button", "pillbtn sm", last ? "Open the check in the editor" : "Check now"); b.type = "button"; b.addEventListener("click", () => openUsable(!last)); box.appendChild(b);
+  box.appendChild(el("div", "note", !last ? "Photos without a description, faint words, buttons that only say “Click here”. Not checked yet." : last.fix ? "Worst first: " + last.worst
+    : !part ? "Nothing to fix on any page when the draft was last checked."
+    : last.pages ? "Nothing to fix on the " + last.read + " of " + last.pages + " pages read at the last check."
+    : "Nothing to fix on Home and the pages you added at the last check. It reads every page now."));
+  const b = el("button", "pillbtn sm", !last ? "Check now" : part && !last.fix ? "Check every page" : "Open the check in the editor"); b.type = "button"; b.addEventListener("click", () => openUsable(!last || part)); box.appendChild(b);
   return box;
 }
 function renderActivity() {
@@ -7236,9 +7333,10 @@ function closeTodoPanel() { const p = $("todoPanel"); if (p && p.classList.conta
       // the bar above says whether this is live, so the preview ribbon has nothing to add
       const st = doc.createElement("style"); st.textContent = "#presence-preview-badge{display:none!important}"; (doc.head || doc.documentElement).appendChild(st);
       doc.addEventListener("submit", (e) => e.preventDefault(), true);
+      pictureOpen(frame);
       // links walk the site, here in the frame. Anything leading off the site does nothing.
       doc.addEventListener("click", (e) => {
-        if (frameMenu(doc, e)) return;   // builder item 879
+        if (picturePress(frame, e)) return;   // builder items 879 and 1117
         const a = e.target && e.target.closest && e.target.closest("a[href]"); if (!a) return;
         const href = a.getAttribute("href") || "";
         e.preventDefault();
@@ -7342,7 +7440,7 @@ function renderPublishButton() {
   const waiting = n > 0;
   if ($("btnWaitPub")) $("btnWaitPub").textContent = first ? "Not published yet" : waiting ? "Waiting to be published" : "All saved in the draft";
   if ($("dockWait")) $("dockWait").textContent = first ? "Not live yet" : waiting ? `Waiting·${n}` : "Saved";
-  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? "" : "s"} wait to be published` : "All saved in the draft";
+  if ($("dcBtnWait")) $("dcBtnWait").textContent = first ? "Saved in the draft: not published yet" : waiting ? `${n} change${n === 1 ? " waits" : "s wait"} to be published` : "All saved in the draft";
   const barPub = $("dcBtnPublish");   // Edit mode's own copy of the same button
   if (barPub) {
     const tight = window.matchMedia && matchMedia("(max-width:760px)").matches && n > 0;   // a phone's bar is short of room
@@ -7377,6 +7475,7 @@ function scheduleChangesRefresh() {
       LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
+    if (["bookings", "business"].some((v) => $("view-" + v).classList.contains("on"))) readHoursBooking();   // item 978: a change to the hours, or a publish; item 998: or to the address, which says the time zone
   }, 1200);
 }
 // Builder item 625: pages changed outside this tab, in another tab, an import or by someone
@@ -7445,26 +7544,23 @@ async function openPreview(ver, opts) {
   lsSet("presence-previewed:" + siteKey(), "1");   // per site: one client's proof doesn't tick another's step
   await loadPreview();
 }
-async function openLaunchPreview(launchId) {   // FD-T7: preview a staged launch
-  PV.launchId = launchId; PV.publishId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
+// A version that isn't the draft, from its Home: a staged launch or one kept (FD-T7), one published, one set for later
+// (review Dec 13, 01 #2: the copy kept when it was set).
+async function openKeptPreview(which) {
+  Object.assign(PV, { publishId: null, launchId: null, scheduledId: null, template: "", page: "/" }, which); paintStageTemplate();
   $("verSeg").style.display = "none";
+  syncStageChrome();
   openStage();
   await loadPreview();
 }
-async function openPublishPreview(publishId) {
-  PV.publishId = publishId; PV.launchId = null; PV.scheduledId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-// Review Dec 13 (01 #2): a publish set for later, as it goes out: the copy kept when it was set
-async function openScheduledPreview(scheduledId) {
-  PV.scheduledId = scheduledId; PV.publishId = null; PV.launchId = null; PV.template = ""; paintStageTemplate();
-  $("verSeg").style.display = "none";
-  openStage();
-  await loadPreview();
-}
-function openStage() { lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
+const openLaunchPreview = (launchId) => openKeptPreview({ launchId });
+const openPublishPreview = (publishId) => openKeptPreview({ publishId });
+const openScheduledPreview = (scheduledId) => openKeptPreview({ scheduledId });
+// Which version is on the stage, as the server is asked for it. Your draft as it stands is PV_DRAFT.
+const PV_DRAFT = "version=draft";
+const pvDoor = () => (PV.scheduledId ? "scheduled_id=" + PV.scheduledId : PV.launchId ? "launch_id=" + PV.launchId : PV.publishId ? "publish_id=" + PV.publishId
+  : "version=" + PV.ver + (PV.template ? "&template=" + encodeURIComponent(PV.template) : ""));
+function openStage() { PV_PAGES = { door: "", rows: null }; lastFocus = document.activeElement; $("stage").classList.add("on"); document.body.style.overflow = "hidden"; $("btnStageClose").focus(); }
 function closePreview() {
   PV.template = ""; $("stage").classList.remove("on"); document.body.style.overflow = ""; PV_SEQ++; pvWrite(""); if (lastFocus && lastFocus.focus) { lastFocus.focus(); lastFocus = null; }
   ideRelease();   // list line 175: Edit mode's canvas, held while Preview covered it
@@ -7484,16 +7580,29 @@ $("btnEditSite").addEventListener("click", () => {
   if ($("view-design").classList.contains("on") && slug && typeof dcPageObj === "function" && dcPageObj(slug)) dcSwitchPage(slug);
 });
 $("btnPreview").addEventListener("click", () => { if (document.documentElement.classList.contains("site-home")) PV.page = SS_PATH || "/"; openPreview("draft"); });
-// Every page of the site, in the menu's order, the ones off the menu after it.
+// Every page of the version shown, in its menu's order, the ones off the menu after it. The draft's are known here.
+// Builder item 880: any other version names its own (pvReadPages); until it has, its Home. They were today's draft's
+// whatever was open, so a page only the older copy has couldn't be opened, and one added since led nowhere.
+let PV_PAGES = { door: "", rows: null };
 function renderPageWords() {
   const host = $("pageWords"), m = pgModel(), seen = new Set(); host.textContent = "";
-  m.menu.filter((e) => e.pg).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.map((p) => [p.path, p.title])).forEach(([page, name]) => {
+  const rows = pvDoor() !== PV_DRAFT ? (PV_PAGES.door === pvDoor() && PV_PAGES.rows) || [["/", "Home"]]
+    : m.menu.filter((e) => e.pg && !e.pg.empty).map((e) => [e.pg.path, e.it.label]).concat(m.unlinked.filter((p) => !p.empty).map((p) => [p.path, p.title]));
+  rows.forEach(([page, name]) => {
     if (seen.has(page)) return; seen.add(page);
     const b = el("button", null, name); b.type = "button"; b.dataset.page = page; host.appendChild(b);
   });
 }
+async function pvReadPages() {
+  const door = pvDoor(); if (door === PV_DRAFT || PV_PAGES.door === door) return;
+  const mine = PV_PAGES = { door, rows: null };
+  try { mine.rows = (await api("GET", "/preview?" + door + "&list=1")).data.pages.filter((p) => p.kind === "page").map((p) => [p.path, p.name]); }
+  catch (_) { mine.door = ""; return; }   // asked again at the next press
+  if (PV_PAGES === mine) syncStageChrome();
+}
 function syncStageChrome() {
   renderPageWords();
+  $("btnOnPhone").hidden = pvDoor() !== PV_DRAFT;   // builder item 880: its link opens the draft, whatever is on the stage
   const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); };
   document.querySelectorAll("#verSeg button").forEach((b) => press(b, b.dataset.ver === PV.ver));
   document.querySelectorAll("#devSeg button").forEach((b) => press(b, b.dataset.dev === PV.dev));
@@ -7520,11 +7629,19 @@ function frameWriter(frame) {
   const w = { count: 0, doc: "", redos: 0 };
   const sb = frame.getAttribute("sandbox"), sealed = sb !== null && !/\ballow-same-origin\b/.test(sb);
   const stamp = (n) => (sealed ? `<script>parent.postMessage({ ddsProof: ${n} }, "*")<\/script>` : `<!--dds-proof ${n}-->`);
-  w.write = (doc) => { w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; frame.srcdoc = w.doc; };
+  // Builder item 920: a page written to a sealed frame is a page of another site to the browser, so each one added a
+  // step of Back that led nowhere. Taken out and put back, the frame starts afresh with it and adds none.
+  const put = () => {
+    if (!sealed) { frame.srcdoc = w.doc; return; }
+    const home = frame.parentNode, next = frame.nextSibling, focused = document.activeElement === frame;
+    frame.remove(); frame.srcdoc = w.doc; home.insertBefore(frame, next);
+    if (focused) frame.focus();   // a link pressed in the page: the keyboard stays in it
+  };
+  w.write = (doc) => { if (!doc && !w.doc) return; w.doc = doc ? doc + stamp(++w.count) : ""; w.redos = 0; put(); };
   const shows = (shown) => {
     if (!w.doc) return;
     if (shown === w.count) w.redos = 0;
-    else if (shown && shown < w.count && w.redos++ < 2) frame.srcdoc = w.doc;
+    else if (shown && shown < w.count && w.redos++ < 2) put();
   };
   if (sealed) window.addEventListener("message", (e) => { if (e.source === frame.contentWindow && e.data && Number.isInteger(e.data.ddsProof)) shows(e.data.ddsProof); });
   else frame.addEventListener("load", () => {
@@ -7561,36 +7678,53 @@ function frameWall(html) {
   const d = /^\s*<!doctype[^>]*>/i.exec(s);   // before anything else, but after the doctype, so the page keeps its mode
   return d ? d[0] + FRAME_RULE + s.slice(d[0].length) : FRAME_RULE + s;
 }
-// Builder item 879: behind the wall a page has no script and no address of its own, so two things a
-// visitor's browser does are done from here. A "#…" link (a gallery photo, a jump down the page) is
-// read against the app's address, which refuses to be framed: Chrome showed an error page in the
-// site's place, and Safari nothing. And Menu, with the lists inside it, opened nothing.
+// Builder item 879: behind the wall a page has no address of its own. A "#…" link (a gallery photo, a
+// jump down the page) is read against the app's address, which refuses to be framed: Chrome showed an
+// error page in the site's place, and Safari nothing. So the page is moved from here.
 function frameJump(frame, href) {
   const y = window.scrollY, stay = () => window.scrollTo(0, y);   // the browser brings the app's own page along, Chrome a frame later: it stays put
   frame.contentWindow.location.replace("about:srcdoc" + href); stay(); requestAnimationFrame(() => requestAnimationFrame(stay));
 }
-function frameMenu(doc, e) {
-  const hit = (s) => e.target && e.target.closest && e.target.closest(s), b = doc.querySelector(".menu-btn"), m = doc.querySelector(".site-menu");
-  if (!b || !m || !b.offsetWidth) return false;   // the menu isn't folded at this width
-  const list = hit(".site-menu li.has-sub>a"), li = list && list.parentNode;
-  if (hit(".menu-btn")) b.setAttribute("aria-expanded", String(m.classList.toggle("open")));
-  else if (li && (list.getAttribute("role") === "button" || !li.classList.contains("open"))) list.setAttribute("aria-expanded", String(li.classList.toggle("open")));
-  else return false;
-  e.preventDefault(); return true;
+// …and it has no script. What the site's own does for a visitor (Menu, the photos, the slideshow) and what
+// Preview says of a press with nothing behind it are presence-picture.js's (builder item 1117). It comes with
+// the first picture; a press before it is in waits for it, and does what it can without it if it can't come.
+DDS_PART_SRC.picture = "/presence-picture.js?v=1";   // bump ?v= whenever presence-picture.js changes
+let PICTURE_OFF = false;
+function pictureOpen(frame) { return ddsPart("picture").then(() => ddsPicture.open(frame)).catch(() => {}); }
+function picturePress(frame, e) {
+  if (ddsPartIn("picture")) return ddsPicture.press(frame, e);
+  const t = e.target;
+  if (PICTURE_OFF) {   // Menu, and a folder in it, still open
+    const b = t.closest(".menu-btn"), n = t.closest(".site-menu li.has-sub>a[role=button]"), box = b ? t.ownerDocument.querySelector(".site-menu") : n && n.parentNode;
+    if (box) (b || n).setAttribute("aria-expanded", String(box.classList.toggle("open")));
+    return !!box;
+  }
+  const again = () => t.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  e.preventDefault(); e.stopImmediatePropagation();
+  ddsPart("picture").then(again, () => { PICTURE_OFF = true; again(); PICTURE_OFF = false; });
+  return true;
 }
 // An answer to an older ask (another page or version picked meanwhile, or Preview closed) is
 // dropped, as the Overview's are.
 const PV_FRAME = frameWriter($("previewFrame"));
 let PV_SEQ = 0;
-function pvWrite(doc) { PV_FRAME.write(doc); }
+// Every page Preview shows, and its closing (""), is written here, so its steps of Back are kept here (builder item
+// 920, back-steps.js): Back turns to the page before, and from the first page it closes Preview.
+let PV_STEPS = null;
+function pvWrite(doc) {
+  if (doc && window.ddsSteps) {
+    PV_STEPS = PV_STEPS || ddsSteps((page) => { PV.page = page; syncStageChrome(); loadPreview(); }, closePreview);
+    PV_STEPS.to(PV.page);
+  } else if (PV_STEPS) { PV_STEPS.end(); PV_STEPS = null; }
+  PV_FRAME.write(doc);
+}
 // Builder item 918: a link to a part of a page ("/our-work/#prices") opened that page at its top. The page is written
 // with the part it was opened at ("#prices"), and goes there by itself; a part of the page it is on is a jump down it.
 async function loadPreview(part) {
-  const seq = ++PV_SEQ, here = JSON.stringify([PV.page, part || ""]).replace(/</g, "\\u003c");
-  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
+  const seq = ++PV_SEQ, here = JSON.stringify([PV.page, part || ""]).replace(/</g, "\\u003c"); pvReadPages();
+  pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId || PV.launchId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
-    const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
-    let html = await apiHtml(`/preview?${q}&motion=1`);   // builder item 941: a visitor's view moves as the site will; the canvas never asks
+    let html = await apiHtml(`/preview?${pvDoor()}&page=${encodeURIComponent(PV.page)}&motion=1`);   // builder item 941: a visitor's view moves as the site will; the canvas never asks
     if (seq !== PV_SEQ) return;
     html = html.replace("</body>", () => `<script>var ddsAt=${here};if(ddsAt[1])location.replace("about:srcdoc"+ddsAt[1]);document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split(/[?#]/)[0],t=(/#.+/.exec(h)||[""])[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";if(t&&p===ddsAt[0])location.replace("about:srcdoc"+t);else parent.postMessage({presenceNav:p,part:t},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
@@ -8987,6 +9121,7 @@ function verWaitExtras(m) {
 // The picture: the site as it was at that moment, drawn small. It is a picture, so nothing in it
 // runs (sandboxed, and frameWall's rule besides); Look opens it full size.
 const VER_FRAME = frameWriter($("verFrameDoc"));
+$("verFrameDoc").addEventListener("load", () => { if (VER_FRAME.doc) pictureOpen($("verFrameDoc")); });   // builder item 1117: its slideshow has the buttons a visitor sees
 function verDoor(m) {
   if (m.kind === "pub") return m.raw.restorable ? "publish_id=" + m.id : "";
   if (m.kind === "save" || m.kind === "auto") return "launch_id=" + m.id;
@@ -9972,6 +10107,8 @@ function renderSvScore() {
     body.append(el("h3", null, "Publish first"), el("p", null, "The score comes from reading your live pages the way Google does, and a draft has nothing to read yet."));
   } else if (state === "no_domain") {
     body.append(el("h3", null, "Where is your website?"), el("p", null, "Tell us its address and it can be checked, wherever it’s hosted."));
+  } else if (state === "unread") {   // builder item 1120: never taken for "nobody told us"
+    body.append(el("h3", null, "Its address didn’t load"), el("p", null, "We couldn’t read this website’s address just now. Open this page again in a minute."));
   } else {
     body.append(el("h3", null, "No check yet"), el("p", null, "Run the check to get your score. It reads your live pages the way Google does and takes about a minute. Nothing on your site changes."));
   }
@@ -10283,7 +10420,10 @@ function redirectsImport(onDone) {
   file.addEventListener("change", async () => {
     const f = file.files && file.files[0]; if (!f) return;
     if (f.size > 512 * 1024) { toast("That file is too big. A list of up to 1,000 lines fits.", true); file.value = ""; return; }
-    ta.value = await f.text(); file.value = ""; reset(); ta.focus();
+    let got; try { got = await (await ddsScript("/csv-reader.js", "ddsCsv")).text(f); } catch (_) { got = 0; }   // sales item 420: Excel's older letters and its "Unicode Text" too
+    file.value = "";
+    if (!got) return toast(got === 0 ? "That file couldn’t be read just now. Check your connection and choose it again." : "That file isn’t a list of addresses, so save it as CSV and choose it again.", true);
+    ta.value = got.text; reset(); ta.focus();
   });
   read.addEventListener("click", async () => {
     const v = oldSite.value.trim(); if (!v) { oldSite.focus(); return; }
@@ -10295,7 +10435,9 @@ function redirectsImport(onDone) {
       ta.value = lines.map((l) => l.from + "  " + l.to).join("\n");
       reset();
       const unsure = lines.length - (d.sure || 0), folds = lines.filter((l) => l.folds).reduce((a, l) => a + l.folds, 0);
-      out.appendChild(el("div", "rdx-sum", `Found ${d.found} pages on ${d.host}, and kept the list${d.kept_now ? ` (${d.kept_now} new)` : ""}. ${lines.length ? `${lines.length} need a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line, then Check the list.` : "Each one already has the same address here, so none needs a forward."}`));
+      const one = d.found === 1, fresh = d.kept_now ? ` (${d.kept_now} new)` : "";   // builder item 878: with no page list, the old home page's links are the list
+      const where = d.from_home ? `${d.host} has no page list, so ${one ? "this is the 1 page" : `these are the ${d.found} pages`} its home page links to. ${one ? "It is" : "They are"} kept${fresh}.` : `Found ${d.found} page${one ? "" : "s"} on ${d.host}, and kept the list${fresh}.`;
+      out.appendChild(el("div", "rdx-sum", `${where} ${lines.length ? `${lines.length} need${lines.length === 1 ? "s" : ""} a forward${unsure ? `; ${unsure} ${unsure === 1 ? "has" : "have"} no close match here, so check ${unsure === 1 ? "it" : "them"}` : ""}.${folds ? ` ${folds} addresses under one folder became a single folder rule.` : ""} Change any line${d.from_home ? ", or add one for a page that isn’t listed" : ""}, then Check the list.` : `Each one already has the same address here, so none needs a forward.${d.from_home ? " For a page that isn’t listed, add a line, then Check the list." : ""}`}`));
       if (typeof onDone === "function") onDone();
     } catch (err) { toast(nice(err), true); }
     read.disabled = false; read.textContent = "Read its pages";
@@ -10422,6 +10564,17 @@ function openOldAddresses(opts) {
   const ago = (iso) => { const t = Date.parse(iso || ""); return isFinite(t) ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : ""; };
   const nowWords = { page: "A page here", forward: "Forwards", none: "Nowhere to go yet" };
   const checkWords = { page: "Lands on a page", forwards: "Forwards", missing: "Not found", error: "Didn’t answer" };
+  // builder item 873: an address the live check missed may have a page or a forward waiting in the draft, so its line says
+  // that, not "Not found". One whose forward was tried, and leads to a page that isn’t there, still needs something done.
+  const bare = (u) => String(u || "").split(/[?#]/)[0].replace(/\/$/, "");
+  function rowSays(p) {
+    const goes = nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
+    if (!p.check) return goes;
+    if (p.check !== "missing" || p.now === "none") return checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "");
+    if (deadEnd(p)) return goes + ", which isn’t there";
+    return goes + (S.site && Date.parse(S.site.last_published_at) > Date.parse(p.checked_at) ? ", not checked since you published" : " when you publish");
+  }
+  const deadEnd = (p) => p.check === "missing" && p.now === "forward" && !!p.lands_at && (/\/\*$/.test(p.to) ? p.lands_at.startsWith(p.to.slice(0, -1)) : bare(p.lands_at) === bare(p.to));
   async function loadOld() {
     let r = null; try { r = await api("GET", "/redirects/old"); } catch (err) { kept.innerHTML = ""; kept.appendChild(el("p", "hint", nice(err))); return; }
     OLD = (r && r.data) || null; paintOld();
@@ -10448,11 +10601,10 @@ function openOldAddresses(opts) {
     const rows = (OLD.pages || []).filter((p) => filter === "all" || (filter === "none" ? p.now === "none" : p.check === "missing"));
     const list = el("ul", "oa-list");
     rows.slice(0, 300).forEach((p) => {
-      const li = el("li", "oa-row " + (p.check === "missing" || p.now === "none" ? "bad" : "ok"));
+      const li = el("li", "oa-row " + (p.now === "none" || deadEnd(p) ? "bad" : "ok"));
       li.appendChild(el("code", "oa-path", p.path));
-      const what = p.check ? checkWords[p.check] + (p.lands_at && p.check === "forwards" ? " to " + p.lands_at : "") : nowWords[p.now] + (p.to && p.now === "forward" ? " to " + p.to : "");
-      li.appendChild(el("span", "oa-what", what));
-      if (p.now === "none" || p.check === "missing") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
+      li.appendChild(el("span", "oa-what", rowSays(p)));
+      if (p.now === "none") { const add = el("button", "oa-add", "Add a forward"); add.type = "button"; add.dataset.needs = "edit"; add.addEventListener("click", () => mgr.prefill(p.path, "")); li.appendChild(add); }
       list.appendChild(li);
     });
     if (rows.length > 300) list.appendChild(el("li", "oa-more", `And ${rows.length - 300} more.`));
@@ -10494,80 +10646,8 @@ function openOldAddresses(opts) {
   loadTried();
   if (o.only === "tried") setTimeout(() => tried.scrollIntoView({ block: "start" }), 50);
 }
-// ── builder item 535 (Nov 30 2026): bring in an old website ──
-// Read the old site's page list (POST /import/old-site/plan), tick what to bring, and it comes in a
-// few at a time (POST /import/old-site/bring): each page a draft page hidden from the menu, with its
-// Google headline and description; each post with its own date, its old address forwarding to it;
-// the photos into Files. Nothing goes live until the next publish. The editor then loads the latest,
-// so its next save builds on the new pages instead of writing over them.
-// Item 617 (Dec 2026): nothing starts ticked (a first press brought in all 20 pages), with Tick all
-// for a whole site; the old home page is offered first, as the home page; the box says when a
-// page's parts didn't all fit.
-document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) openSiteImport(); });
-function openSiteImport() {
-  const d = svDialog("Bring in an old website", "Its pages come in as draft pages, hidden from the menu, with their Google headline and description. Posts keep their dates, and their old addresses forward by themselves. Photos go into Files. Nothing goes live until you publish.");
-  const box = el("div", "si"), row = el("div", "si-row");
-  const inp = el("input"); inp.type = "text"; inp.placeholder = "oldsite.com"; inp.setAttribute("aria-label", "The old website’s address");
-  const read = el("button", "pillbtn sm inked", "Read its pages"); read.type = "button"; read.dataset.needs = "edit";
-  row.append(inp, read);
-  const out = el("div", "si-out"); out.setAttribute("role", "status");
-  box.append(row, out); d.body.appendChild(box);
-  setTimeout(() => inp.focus(), 30);
-  let PLAN = null;
-  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  read.addEventListener("click", async () => {
-    const v = inp.value.trim(); if (!v) { inp.focus(); return; }
-    read.disabled = true; read.textContent = "Reading…";
-    try { PLAN = (await api("POST", "/import/old-site/plan", { from: v })).data; paint(); }
-    catch (err) { out.innerHTML = ""; out.appendChild(el("p", "hint", nice(err))); }
-    read.disabled = false; read.textContent = "Read its pages";
-  });
-  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); read.click(); } });
-  function paint() {
-    out.innerHTML = "";
-    const items = PLAN.items || [], home = items.filter((i) => i.kind === "home"), pages = items.filter((i) => i.kind === "page"), posts = items.filter((i) => i.kind === "post"), r = PLAN.room || {};
-    out.appendChild(el("p", "si-sum", `${PLAN.host} has ${home.length ? `its home page, ${n(pages.length, "other page", "other pages")}` : n(pages.length, "page", "pages")} and ${n(posts.length, "post", "posts")}${PLAN.left_out ? `. ${n(PLAN.left_out, "other address is", "other addresses are")} left out: archives, tags and files` : ""}. Room here for ${n(r.pages || 0, "more page", "more pages")}, ${n(r.posts || 0, "more post", "more posts")} and ${n(r.files || 0, "more photo", "more photos")}.`));
-    const list = el("ul", "si-list");
-    [["home", home, "Home page"], ["page", pages, "Pages"], ["post", posts, "Posts"]].forEach(([kind, arr, head]) => {
-      if (!arr.length) return;
-      list.appendChild(el("li", "si-group", head));
-      arr.forEach((it) => {
-        const li = el("li", "si-item"), lab = el("label"), cb = el("input");
-        cb.type = "checkbox"; cb.value = it.url; cb.checked = false; cb.disabled = !!it.done;   // item 617: nothing starts ticked
-        lab.append(cb, el("code", null, it.path), el("span", "si-k", it.done ? "Already in" : kind === "home" ? "Home page" : kind === "page" ? "Page" : "Post"));
-        li.appendChild(lab); list.appendChild(li);
-      });
-    });
-    const open = () => [...list.querySelectorAll("input:not(:disabled)")];
-    const all = el("button", "linkbtn si-all", "Tick all"); all.type = "button";
-    all.addEventListener("click", () => { const on = !open().every((c) => c.checked); open().forEach((c) => { c.checked = on; }); label(); });
-    out.append(all, list);
-    const go = el("button", "pillbtn inked si-go", ""); go.type = "button"; go.dataset.needs = "edit";
-    const picked = () => [...list.querySelectorAll("input:checked")].map((c) => c.value);
-    const label = () => { const k = picked().length, free = open(); go.textContent = k ? `Bring in ${k}` : "Tick what to bring in"; go.disabled = !k; all.textContent = free.length && free.every((c) => c.checked) ? "Untick all" : "Tick all"; all.hidden = !free.length; };
-    list.addEventListener("change", label); label();
-    const prog = el("p", "si-prog"); prog.setAttribute("role", "status");
-    out.append(go, prog);
-    go.addEventListener("click", async () => {
-      const urls = picked(), step = PLAN.batch || 3;
-      go.disabled = true; list.querySelectorAll("input").forEach((c) => { c.disabled = true; });
-      const t = { page: 0, home: 0, post: 0, photos: 0, forwards: 0, full: 0, failed: 0, leftOut: 0, cut: 0 };
-      for (let i = 0; i < urls.length; i += step) {
-        prog.textContent = `Bringing in ${Math.min(i + step, urls.length)} of ${urls.length}…`;
-        try {
-          const res = (await api("POST", "/import/old-site/bring", { from: PLAN.host, urls: urls.slice(i, i + step) })).data || {};
-          (res.results || []).forEach((x) => { if (x.state === "in") { t[x.kind]++; t.photos += x.photos_new ?? x.photos ?? 0; t.leftOut += x.left_out || 0; if (x.cut) t.cut++; } else if (x.state === "full") t.full++; else if (x.state !== "already") t.failed++; });
-          t.forwards += res.forwards || 0;
-        } catch (err) { toast(nice(err), true); break; }
-      }
-      // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
-      const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
-      const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut: add the rest as a second post.` : ""} ${wentWhere(t)}`;
-      if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
-    });
-  }
-}
+// ── builder item 535: bring in an old website, from the Pages panel ── the box is presence-import.js, loaded when it's opened
+document.addEventListener("click", (e) => { const t = e.target && e.target.closest ? e.target.closest("#btnPcImport") : null; if (t) ddsWith("import", () => { if (PAGES_OPEN && !document.querySelector("dialog.sv-dlg[open]")) ddsSiteImport.open(); }); });
 // ── items 124 and 181 (Nov 2026): the Search tab's tools row, this month's numbers, the ranked
 // to-do list, the pages that moved most, and the searches a client follows. GET /visibility
 // brings tools, tasks and movers (routes/search_tab.ts); GET/PUT /visibility/follow the searches.
@@ -11430,7 +11510,7 @@ const OFFER_WORDS = {
   retail:    { label: "Products", path: "/products/", sub: "Click any product to change it. Anything you hide stays saved here.", addLine: "＋ Start a new product group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this product", one: "product", many: "products", firstCat: "Products", example: "Linen apron …… $38", empty: "Your products are waiting for the first one. Add one and it reads just like this.", pricePh: "$38", catHint: "New arrivals, Gifts, Sale…", added: "Added to your draft", firstPost: "New arrivals are in.", firstQuestion: "“Do you wrap gifts?”", firstReview: "“The best little shop in town.”" },
   fitness:   { label: "Classes",  path: "/classes/",  sub: "Click any class to change it. Anything you hide stays saved here.", addLine: "＋ Start a new class group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this class", one: "class", many: "classes", firstCat: "Classes", example: "Morning flow …… $20", empty: "Your classes are waiting for the first one. Add one and it reads just like this.", pricePh: "$20 a class", catHint: "Yoga, Strength, Kids…", added: "Added to your draft", firstPost: "New morning classes start Monday.", firstQuestion: "“Can beginners join a class?”", firstReview: "“I finally look forward to working out.”" },
   community: { label: "Programs", path: "/programs/", sub: "Click any program to change it. Anything you hide stays saved here.", addLine: "＋ Start a new program group", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this program", one: "program", many: "programs", firstCat: "Programs", example: "After-school tutoring …… Free", empty: "Your programs are waiting for the first one. Add one and it reads just like this.", pricePh: "Free", catHint: "Youth, Families, Seniors…", added: "Added to your draft", firstPost: "Volunteers needed this Saturday.", firstQuestion: "“How can I volunteer?”", firstReview: "“They made us feel welcome from day one.”" },
-  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Leak repair …… from $95", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Repairs, Installations, Maintenance…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
+  generic:   { label: "Services", path: "/services/", sub: "Click any service to change it. Anything you hide stays saved here.", addLine: "＋ Start a new service category", putBack: "Put it back on your site", takeOff: "Hide it from your site", offTag: "hidden", addBtn: "Add this service", one: "service", many: "services", firstCat: "Services", example: "Your first service …… from $45", empty: "Your services are waiting for the first one. Add one and it reads just like this.", pricePh: "From $95", catHint: "Popular, Packages, Extras…", added: "Added to your draft", firstPost: "We are now open on Saturdays.", firstQuestion: "“How soon can you fit me in?”", firstReview: "“Friendly, quick and fair. We’ll be back.”" },
 };
 let VOCAB = OFFER_WORDS.food;   // matches the pre-load default markup
 function vocabWords() {
@@ -11446,6 +11526,8 @@ function vocabWords() {
   if (["retail", "florist", "jewelry", "boutique", "bookstore", "furniture"].includes(k)) return OFFER_WORDS.retail;
   if (["fitness", "gym", "yoga"].includes(k)) return OFFER_WORDS.fitness;
   if (["nonprofit", "church"].includes(k)) return OFFER_WORDS.community;
+  // builder item 873: every business that sells services was shown a plumber's example, a barber too
+  if (["home_services", "plumber", "hvac", "electrician", "contractor", "roofing"].includes(k)) return { ...OFFER_WORDS.generic, example: "Repair visit …… from $95", catHint: "Repairs, Installations, Maintenance…" };
   return OFFER_WORDS.generic;
 }
 const vocabCap = (w) => String(w || "").charAt(0).toUpperCase() + String(w || "").slice(1);
@@ -11497,13 +11579,13 @@ const BLOCK_DEFS = [
   // FD-T17 media blocks — pick from your photo library (one media pipeline).
   { type: "gallery", name: "Photo gallery", mediaKind: "gallery", hint: "A grid of photos from your library." },
   { type: "before_after", name: "Before & after", mediaKind: "ba", hint: "Pairs of photos that show your work." },
-  { type: "video", name: "Video", mediaKind: "video", hint: "A poster image that links out to your video — nothing external loads on your site." },
+  { type: "video", name: "Video", mediaKind: "video", hint: "A YouTube or Vimeo video plays right on your page when a visitor presses it. Nothing from either loads before that. With no cover of your own, the video’s own picture is used. In Preview, it opens in a new tab." },
   { type: "partners", name: "Trusted by (logo strip)", mediaKind: "gallery", hint: "Logos of brands you work with — instant credibility. Pick them from your files." },
   { type: "reviews", name: "Review rating badge", reviewsSimple: true, hint: "" },
   { type: "reviews_wall", name: "Reviews wall", reviewsWallSimple: true, hint: "Show the real reviews customers leave on your site, with their stars. Collect and approve them in the Reviews tab." },
   { type: "appointment", name: "Booking button", apptSimple: true, hint: "" },
-  // builder item 554: an outside tool the studio names for this site, loaded on the page only once a visitor presses
-  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Your studio names the tools this site may show." },
+  // builder items 554, 290: an outside tool, loaded on the page only once a visitor presses
+  { type: "tool", name: "Outside tool", toolSimple: true, hint: "A booking, table, class or donation tool from another company, shown on your page once a visitor presses its button. Paste your Calendly, OpenTable or Google Maps link; your studio can add any other." },
   { type: "booking", name: "Online booking", bookingSimple: true, hint: "Take real appointments right on your site. Set up your services + hours in the Bookings tab; this section shows the booking widget." },
   // Growth blocks (r2) — every one links OUT; nothing external ever loads on the site.
   { type: "newsletter", name: "Newsletter sign-up", newsletterSimple: true, hint: "" },
@@ -11574,6 +11656,16 @@ function currentBlocks() {
   if (DC_PAGE) { const p = dcPageObj(DC_PAGE); return Array.isArray(p && p.blocks) ? p.blocks.map((b) => ({ ...b })) : []; }
   return Array.isArray(S.settings && S.settings.blocks) ? S.settings.blocks.map((b) => ({ ...b })) : [];
 }
+// A save that lands puts fresh copies of the sections in the list, and somebody may be reading a question about one of them by
+// then ("Delete this section?"). The answer went to the copy from before: the question closed, and nothing happened (Dec 26
+// 2026). So each copy leads to the one that took its place, unless that is another kind of section, or has other columns.
+const BLOCK_NOW = new WeakMap();
+function freshBlocks(list) {
+  const was = BLOCKS_WORK || [], n = (b) => (b.columns || []).length; BLOCKS_WORK = list;
+  if (was.length === list.length) was.forEach((b, i) => { const c = list[i]; if (b && c && b !== c && b.type === c.type && n(b) === n(c)) BLOCK_NOW.set(b, c); });
+}
+// Where a section picked before a question stands now; -1 when it is gone (deleted, or a refused save put the page back)
+function blockAt(b) { while (BLOCK_NOW.has(b)) b = BLOCK_NOW.get(b); return BLOCKS_WORK.indexOf(b); }
 // ── Multi-page: the Pages bar (Home + custom pages) — click a page to author it ──
 const DC_PAGE_RESERVED = new Set(["", "index", "home", "404", "about", "contact", "faq", "faqs", "services", "service", "menu", "products", "classes", "updates", "blog", "news", "post", "posts", "thanks", "thank-you", "privacy", "accessibility", "search", "sitemap", "robots", "assets", "img"]);
 // Builder item 320: a section step remembers its page (undoSectionsRec), so opening another
@@ -11784,7 +11876,7 @@ const UNDO_FIELD_WORDS = {
   story: "your About story", phone: "your phone number", email: "your email address", service_area: "where you work",
   booking_url: "your booking link", ordering_url: "your ordering link", seo_title: "your title on Google", seo_description: "your description on Google",
   opening_more: "the second line at the top of Home", booking_label: "the words on your booking button",   // builder item 619
-  hours: "your opening hours", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
+  hours: "your opening hours", timezone: "the time zone", holiday_exceptions: "your special dates", temporarily_closed: "Temporarily closed", temporarily_closed_note: "the closed note",
   goes_to_customers: "We go to our customers", second_location: "your second location", address_line1: "your address", address_line2: "your address",
   city: "your address", region: "your address", postal_code: "your address", nav: "the menu", category_order: "the order of your categories",
   announcement_text: "the announcement bar", announcement_url: "the announcement bar", announcement_expires_at: "the announcement bar", popup: "the pop-up",
@@ -11930,7 +12022,7 @@ async function undoSync(rec, vals, r) {
     S.settings = (r && r.data) || { ...S.settings, ...vals };
     const moved = rec.kind === "pages" && DC_PAGE && vals.pages.find((p) => p.prev_slug === DC_PAGE);
     if (moved) DC_PAGE = moved.slug;   // the next write finds this page under its address
-    if (!blocksDirty()) { BLOCKS_WORK = currentBlocks(); DC_HIST_LAST = histSnap(); }   // words typed during that write stay, and save next
+    if (!blocksDirty()) { freshBlocks(currentBlocks()); DC_HIST_LAST = histSnap(); }   // words typed during that write stay, and save next
     if ($("blocksCard")) renderBlocksCard();
     renderPagesBar();
     if ($("formsCard")) formsLoad();
@@ -12067,7 +12159,7 @@ async function putBlocks() {
     DC_SAVES_LANDED++;   // item 443: the steps cut before this save are on the server now
     if (DC_PAGE !== sentPage) { /* the list on screen belongs to another page now */ }
     else if (histSnap() !== sentSnap) { DC_HIST_LAST = sentSnap; if (DC_STEP_BASE === sentSnap) DC_STEP_BASE = null; updateUndoButtons(); blocksSaveSoon(); }
-    else { BLOCKS_WORK = currentBlocks(); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
+    else { freshBlocks(currentBlocks()); dcHistoryCommit(); LIVE_WANTED = false; }   // the new persisted state becomes the history baseline
     // G13 §3: never rebuild the panel under a focused input — its uncommitted
     // text (panel inputs commit on change = blur) would be destroyed mid-typing.
     // The input's own blur/change re-renders; every other save re-renders here.

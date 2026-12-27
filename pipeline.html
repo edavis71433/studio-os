@@ -661,7 +661,7 @@ html.dds-embed #detailWrap{padding-top:0}
   </div>
 </dialog>
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script>
 <script src="/deal-path.js"></script>
 <script src="/agreement-kit.js"></script>
 <script src="/customer-add.js"></script>
@@ -1559,7 +1559,7 @@ function visibleDeals(){
   if(!CONTACT_TEXT&&!CONTACT_LOADING)ensureContactNames().then(()=>{if(Q.trim())renderCurrent();});
   return base.filter(d=>{
     const ct=(CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'';
-    return ((s&&s.ids.has(String(d.id)))||(String(d.title||'').toLowerCase()+' '+ct).includes(q))&&(!fl||fl(d));
+    return ((s&&s.ids.has(String(d.id)))||ddsFinds((d.title||'')+' '+ct,q))&&(!fl||fl(d));
   });
 }
 // ── the .lmeta line: visible count · value (money0 — the same cents formatter
@@ -1688,12 +1688,12 @@ async function dealsSheet(){
   await loadWholeList();
   await ensureContactNames().catch(()=>{});   // the Contact column; if the names can't load it prints empty
   const list=printOrder(dealsInView()),n=list.length,q=Q.trim();
-  const sum=list.reduce((a,d)=>a+(d.expected_value_cents||0),0);
+  const sum=list.reduce((a,d)=>a+worthOf(d),0);   // sales item 493: on paper as on the page
   return {
     title:'Pipeline · '+printName(),
     sub:[n+' deal'+(n===1?'':'s'),money0(sum),q?'matching “'+q+'”':'',listCapped()&&!srchNow()?'from your newest '+DEALS.length:'','printed '+new Date().toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})].filter(Boolean).join(' · '),
     cols:[{label:'Deal'},{label:'Contact'},{label:'Stage'},{label:'Value',num:true},{label:'Close date'},{label:'Next step'}],
-    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),d.expected_value_cents?money0(d.expected_value_cents):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
+    rows:list.map(d=>[d.title||'Untitled deal',(CONTACT_NAME&&d.contact_id&&CONTACT_NAME[d.contact_id])||'',stageLabel(d.stage),worthOf(d)?money0(worthOf(d)):'',d.expected_close?niceDay(d.expected_close):'',shownStep(d)]),
   };
 }
 async function printDeals(){const k=KIT();if(!k)return;k.printList(await dealsSheet());}
@@ -1798,7 +1798,7 @@ function paintFchips(){
   host.hidden=VIEW==='board'||!k||inClient()||!DEALS.length;   // builder item 83: your own second business keeps the chips
   if(host.hidden){host.innerHTML='';return;}
   // each chip says how many of the deals in view it would keep on its own (the search applied)
-  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>(String(d.title||'').toLowerCase()+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||'')).includes(q)):DEALS;
+  const q=Q.trim().toLowerCase(),base=q?DEALS.filter(d=>ddsFinds((d.title||'')+' '+((CONTACT_TEXT&&d.contact_id&&CONTACT_TEXT[d.contact_id])||''),q)):DEALS;
   const count=(f)=>base.filter(d=>fMatch(f,d)).length;
   k.filterChips(host,{value:FFILT,offer:['quiet','closing','owes','added','via'],vias:FOUND_VIA,counts:{closing:count({closing:true}),owes:count({owes:true}),added:count({added:true})},onChange:(next,key)=>setFilters(next,key)});
 }
@@ -2143,7 +2143,7 @@ const TCOLS=[
   ['title','Deal',(d)=>String(d.title||'').toLowerCase()],
   ['contact','Contact',(d)=>String((CONTACT_NAME&&CONTACT_NAME[d.contact_id])||'').toLowerCase()],
   ['stage','Stage',(d)=>STAGES.indexOf(d.stage)],
-  ['value','Value',(d)=>Number(d.expected_value_cents||0)],
+  ['value','Value',worthOf],
   ['close','Close date',(d)=>String(d.expected_close||'9999-99-99')],   // item 90: changeable in place, like the value and the next step
   ['next','Next step (due)',(d)=>(isClosed(d)?'~':'')+(shownStep(d)&&d.next_step_at||'9999-99-99')],   // no due date sorts last; closed deals after open ones
   ['last','Last contacted',(d)=>String(d.last_contacted_at||'')],
@@ -2179,7 +2179,7 @@ function renderTable(){
     const ed=(k)=>`<button type="button" class="cedit" data-cedit="${k}" data-id="${esc(d.id)}" aria-label="Change the ${CED_WORD[k]} of ${esc(d.title||'this deal')}" title="Change">${svgi('pencil')}</button>`;
     const CELL={title:()=>`<td><button type="button" class="dds-rowgo dn" tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}">${esc(d.title||'Untitled deal')}</button></td>`,contact:()=>`<td>${esc(cn)}</td>`,
       stage:()=>`<td>${stageBadge(d.stage,d.agreement_signed)}${needsConvert(d)?' <span class="mut conv">· not a customer yet</span>':''}</td>`,
-      value:()=>`<td class="num ced-cell">${money(d.expected_value_cents)||'—'}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
+      value:()=>`<td class="num ced-cell">${money(worthOf(d))||'—'}${worthFromInv(d)?` <span class="mut">${fromInvWords(d)}</span>`:''}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
     return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''}>
       <td class="pick"><input type="checkbox" data-pick="${esc(d.id)}" aria-label="Select ${esc(d.title||'Untitled deal')}"${PICKED.has(String(d.id))?' checked':''}></td>
       ${shownT().map(([k])=>CELL[k]()).join('')}

@@ -336,6 +336,11 @@ export function suggestTargets(oldPaths: string[], pages: Array<{ path: string; 
   return out;
 }
 
+// An old website's own files can be broken, or made to be slow, so each of these reads its text once, whatever is in it.
+/** The page lists a robots.txt names. Line by line: looked for across lines, a file of empty ones took minutes. */
+export const robotsLists = (txt: string): string[] => [...txt.matchAll(/^[ \t\uFEFF]*sitemap:[ \t]*(\S+)/gim)].map((m) => m[1]);
+/** What stands in each <url> of a page list. Cut at every </url>: openings that never end were each looked for to the last letter. */
+export const sitemapEntries = (xml: string): string[] => xml.split(/<\/url>/i).slice(0, -1).flatMap((x) => (/<url>([\s\S]*)$/i.exec(x) || []).slice(1));
 /** The page addresses in a sitemap (or the child sitemaps of a sitemap index). */
 export function sitemapLocs(xml: string): { pages: string[]; children: string[] } {
   const locs = [...String(xml || '').matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, '&'));

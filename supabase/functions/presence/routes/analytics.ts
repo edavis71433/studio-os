@@ -22,7 +22,9 @@ import { readSitesVisitors, readVisitStats, statsFromDb } from '../lib/visit_sta
 import { agencySearchState, type GscMetrics } from '../analytics/search_perf.ts';
 import { summarizePipeline, callerOffsetMinutes } from '../lib/sales_lifecycle.ts';
 import { readCloseDates } from '../lib/deal_closes.ts';
+import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { UUID_RE } from '../lib/uuid.ts';
+import { addressAway, awayHost } from '../lib/portal_address.ts';
 import { dealsOfCustomer } from '../lib/customer_invoices.ts';   // sales item 395
 import {
   parseDashPeriod, parseDashDates, dashRange, priorMonthIso, weeklyBuckets, sourceShares,
@@ -189,7 +191,7 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       ? { ok: true, counted, json: null as unknown }
       : svc(`presence_visits?site_id=in.(${siteIds.join(',')})&kind=eq.pageview&ts=gte.${visitsSinceIso}&select=site_id,visitor_hash&order=ts.desc&limit=${PORTFOLIO_VISITS_CAP}`)
         .then((r) => ({ ok: r.ok, counted: null as Record<string, number> | null, json: r.json as unknown }))),
-    svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id,last_published_at,edition`),
+    svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id,last_published_at,edition,custom_domain`),
     svc(`presence_connections?site_id=in.(${siteIds.join(',')})&provider_key=eq.google_search_console&select=site_id,status`),
     svc(`presence_monitor_connections?site_id=in.(${siteIds.join(',')})&select=site_id,domain`),
     svc(`presence_publishes?site_id=in.(${siteIds.join(',')})&status=eq.failed&completed_at=gte.${sinceIso}&select=site_id&limit=2000`),
@@ -256,13 +258,8 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       .filter((c: any) => ['connected', 'verified', 'active'].includes(String(c.status)))
       .map((c: any) => String(c.site_id)),
   );
-  // The external addresses, in one batched read — a monitor-edition site's real
-  // website lives here, not in custom_domain/netlify_site_id.
-  const externalDomains = new Map<string, string>(
-    arr(extR)
-      .filter((c: any) => c && c.domain)
-      .map((c: any) => [String(c.site_id), String(c.domain)] as [string, string]),
-  );
+  // The external addresses, in one batched read; one on its own host is where the one rule says (builder item 1120)
+  const extOf = new Map(arr(extR).map((c: any) => [String(c.site_id), c] as [string, any]));
   const nameOf = (siteId: string) => String((portfolio || []).find((c: any) => String(c.site_id) === String(siteId))?.name || 'this client');
   const counts = { no_domain: 0, draft: 0, waiting: 0, not_connected: 0, growing: 0, falling: 0, steady: 0 } as Record<string, number>;
   const noDomainSites: any[] = [], draftSites: any[] = [], waitingSites: any[] = [], notConnectedSites: any[] = [];
@@ -273,10 +270,11 @@ export async function handleAnalyticsPortfolio(jwt: string, cors: Record<string,
       const readiness = searchReadinessState({
         hosted: s.edition !== 'monitor',
         lastPublishedAt: s.last_published_at || null,
-        externalDomain: externalDomains.get(String(s.id)) || null,
+        externalDomain: awayHost(s, extOf.get(String(s.id))) || null,
         gscConnected: gscConnected.has(String(s.id)),
         hasData: false,
       });
+      if (readiness === 'no_domain' && !extR.ok) continue;   // its address couldn't be read just now: that isn't "no address on file"
       if (readiness === 'no_domain') { counts.no_domain++; noDomainSites.push(s); continue; }
       if (readiness === 'draft') { counts.draft++; draftSites.push(s); continue; }
       if (readiness === 'waiting') { counts.waiting++; waitingSites.push(s); continue; }
@@ -472,14 +470,13 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
     safe(svc(`presence_visits?site_id=eq.${site.id}&ts=gte.${new Date(startMs).toISOString()}${until}&kind=in.(button,cta,phone,email,leave)&select=ts,kind,path,label,ms,visitor_hash&order=ts.desc&limit=5000`)),
     // list item 151: how fast pages showed for visitors, on its own read (it fails alone before 0160)
     safe(svc(`presence_visits?site_id=eq.${site.id}&ts=gte.${new Date(startMs).toISOString()}${until}&kind=eq.leave&lcp_ms=not.is.null&select=path,device,lcp_ms&order=ts.desc&limit=5000`)),
-    needsExt ? safe(svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain,status&limit=1`)) : Promise.resolve(null),
+    needsExt ? addressAway(site) : null,   // builder item 1120: typed in either place
     safe(connectionState(site.id)),
     safe(readSiteAsks(site.id, startMs, closed ? endMs : null)),   // builder item 570: enquiries sent and bookings asked for, in this window
   ]);
-  const extConn = needsExt ? (arr(extR || {})[0] || null) : null;
-  const externalDomain = extConn?.domain ? String(extConn.domain) : null;
+  const externalDomain = extR?.host || null;
   const okRows = (r: unknown): any[] | null => (r && (r as { ok?: boolean }).ok ? arr(r as { json?: unknown }) : null);
-  const deals = okRows(dealsR);
+  const dealRows = okRows(dealsR);
   const gscConnected = !!connState?.gsc;
   const readiness = searchReadinessState({
     hosted, lastPublishedAt: site.last_published_at || null, externalDomain,
@@ -487,13 +484,14 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   });
 
   // What the first batch's answers lead to, side by side (H7): when each closed deal closed
-  // (H1), the search terms and pages, and the Google Analytics numbers.
-  const dealSites = [...new Set((deals || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
+  // (H1) and what each is worth (sales item 493), the search terms and pages, and the Google Analytics numbers.
+  const dealSites = [...new Set((dealRows || []).map((d) => String(d.site_id || '')).filter((x) => UUID_RE.test(x)))];
   const wantTerms = !!gsc && gsc.ok && readiness !== 'no_domain' && readiness !== 'draft' && readiness !== 'waiting' && gsc.hasData;
-  const [closes, termsAndPages, g4] = await Promise.all([
-    deals && dealSites.length
-      ? readCloseDates(deals, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
+  const [closes, deals, termsAndPages, g4] = await Promise.all([
+    dealRows && dealSites.length
+      ? readCloseDates(dealRows, `site_id=in.(${dealSites.join(',')})`)   // builder item 411: paged, newest first
       : Promise.resolve({ closedAt: {} as Record<string, string>, partial: false }),
+    dealRows && dealSites.length ? dealsAtWorth(dealRows, `site_id=in.(${dealSites.join(',')})`) : Promise.resolve(dealRows),
     wantTerms ? Promise.all([safe(readSearchTerms(site.client_id || '', gsc!.period)), safe(readSearchPages(site.client_id || '', gsc!.period))]) : Promise.resolve(null),
     connState?.ga ? safe(readGa4Signals(site.client_id)) : Promise.resolve(null),
   ]);
@@ -568,7 +566,7 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
   //                      external site whose domain we know.
   //   { clicks, … }    — real numbers.
   let search: unknown = null;
-  if (!gsc || !gsc.ok) search = { unavailable: true };
+  if (!gsc || !gsc.ok || (readiness === 'no_domain' && extR?.unread)) search = { unavailable: true };
   else if (readiness === 'no_domain') {
     search = { no_domain: true, external: true, record_href: '/presence.html#monitor' };
   } else if (readiness === 'draft') {
@@ -625,6 +623,6 @@ export async function handleAnalyticsDashboard(req: Request, site: SiteRow, cors
       return g4.hasData
         ? { connected: true, has_data: true, visitors: g4.visitors, sessions: g4.sessions, pageviews: g4.pageviews, period: g4.period, source: 'google_analytics' }
         : { connected: true, has_data: false };
-    })(), hosting: hostingSurface({ hosted, externalDomain, domainVerified: extConn?.status === 'verified' }) },
+    })(), hosting: hostingSurface({ hosted, externalDomain, domainVerified: !!extR?.proven }) },
   } }, 200, cors);
 }

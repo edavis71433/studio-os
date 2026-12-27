@@ -477,6 +477,7 @@
     #hlpanel .hl-panel{display:flex;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
     #hlpanel .hl{flex:0 0 158px;scroll-snap-align:start;border-bottom:0;border-right:1px solid var(--line)}
     #hlpanel .hl.wide{flex-basis:250px}
+    #hlpanel .hl.say{flex-grow:1}#hlpanel .say .hl-v{white-space:normal}   /* builder item 1121: a word, not a figure, reads whole */
     #hlpanel .hl:last-child{border-right:0}
   }
   @media (max-width:760px){.rec-head .actbar{flex:1 1 100%;justify-content:flex-start}}
@@ -1006,6 +1007,7 @@ async function watchElsewhere(btn,address){
   if(!r.ok){btn.disabled=false;btn.textContent='Watch it';if(msg){msg.textContent=(r.body&&r.body.message)||'That didn’t save just now. Please try again.';msg.className='cs-msg bad';}return;}
   ELSE_OPEN=false;
   toast('Their website’s address is on file: '+((r.body&&r.body.data&&r.body.data.address)||address)+'.');
+  if(PROFILE)loadProfile().catch(()=>{});   // builder item 1121: the top of the page names their website too
   const again=await apiAg('/sales/customers/'+encodeURIComponent(CUST.client_id));
   if(again.ok&&again.body&&again.body.data)CUST=again.body.data;
   renderCustSteps();
@@ -1258,6 +1260,7 @@ function focusComposer(tab){
   setTimeout(()=>{const c=$('composer');if(c&&c.contains(document.activeElement))return;const f=document.querySelector('#composer textarea, #composer input[type=text]');if(f)f.focus({preventScroll:true});},250);
 }
 
+const loadProfile=()=>api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details'&&!$('ec-save'))showTab(TAB,true);});   // never over a form being filled in
 // panels that arrive after the record: profile (health), deal, project, activity.
 // DEAL_READY = the in-flight deal fetch, exposed so the activity fallback can
 // await it instead of racing the global (its Upcoming band reads DEAL).
@@ -1265,7 +1268,7 @@ let DEAL_READY=Promise.resolve();
 async function loadPanels(){
   const ids=idParams(); const s=(REC&&REC.sections)||{};
   const jobs=[];
-  if(s.overview)jobs.push(api('/crm/profile').then(r=>{if(r.ok)PROFILE=r.body.data||null;renderHighlights();renderDetailsCard();if(TAB==='details')showTab(TAB,true);}));
+  if(s.overview)jobs.push(loadProfile());
   if(ids.deal){DEAL_READY=apiAg('/sales/deals/'+encodeURIComponent(ids.deal)).then(r=>{DEAL=r.ok?(r.body.data||null):{error:true};renderHighlights();renderPath();renderActions();renderSummaryCards();renderCustSteps();if(TAB==='deal'||TAB==='billing'||TAB==='files')showTab(TAB,true);});jobs.push(DEAL_READY);}
   if(ids.project)jobs.push(apiAg('/projects/'+encodeURIComponent(ids.project)).then(r=>{PROJ=r.ok?(r.body.data||null):{error:true};renderPath();renderHighlights();renderSummaryCards();if(TAB==='delivery'||TAB==='files')showTab(TAB,true);}));
   // builder item 241: a customer's two steps, read at the studio's level (they are the studio's customer)
@@ -1334,10 +1337,10 @@ function renderHighlights(){
   // last week never reads "4 months ago". The sub-line says who spoke last.
   const lt=lastTalked(DEAL&&DEAL.last_contacted_at,ACT_LOADED?ACT.items:null);
   if(d.id)tiles.push({k:'Last talked',v:lt.at?esc(when(lt.at)):'—',ico:'phone',tone:'',s:lt.at?(lt.theirs?'They wrote last':''):'Nothing logged yet'});
-  if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:''});
-  if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:''});
+  if(!d.id&&p&&p.health)tiles.push({k:'Health',v:`<span class="word">${esc(p.health==='attention'?'Needs attention':p.health==='new'?'Getting set up':p.health)}</span>`,ico:'health',tone:p.health==='attention'?'warn':'good',s:'',say:true});
+  if(!d.id&&p)tiles.push({k:'Website',v:esc(siteWord(p)),ico:'site',tone:'',s:'',say:true});
   if(!tiles.length){host.innerHTML='';return;}
-  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
+  host.innerHTML=`<div class="hl-panel">${tiles.slice(0,5).map((t,i)=>`<div class="hl${t.wrap?' wide':t.say?' say':''}"><span class="ico ${t.tone||''}">${svg(t.ico)}</span><div class="hl-main"><div class="hl-k">${t.k}${t.edit?`<button class="hl-edit" data-hledit aria-label="Edit next step">✎</button>`:''}</div><div class="hl-v${t.wrap?' wrap':''}" data-hlv="${i}">${t.v}</div>${t.s?`<div class="hl-s${t.all?' all':''}">${t.s}</div>`:''}</div></div>`).join('')}</div>`;
   const eb=host.querySelector('[data-hledit]');
   if(eb)eb.addEventListener('click',()=>{
     const tile=eb.closest('.hl'); const cur=(DEAL&&DEAL.deal&&DEAL.deal.next_step)||'';

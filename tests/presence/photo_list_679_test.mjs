@@ -135,6 +135,15 @@ const nameOf = (p) => p.split('/').pop().replace('.jpg', '');
   ok('the second thousand couldn\'t be read: the answer says so, and lists nothing', r.status === 502 && r.body?.error === 'read_failed' && !r.body?.data, `${r.status} ${JSON.stringify(r.body).slice(0, 160)}`);
 }
 
+// ═══ the editor reads its photos one way ═══
+{
+  // A part that read them by itself, without ?thumbs=first, had every photo's picture signed at once, and the older photos'
+  // pictures already on the page were lost (the video's cover, and a page added from the studio, both read them so).
+  const parts = [...Deno.readDirSync(new URL('../../', import.meta.url))].map((f) => f.name).filter((f) => /^presence-\w+\.js$/.test(f));
+  const bare = parts.flatMap((f) => Deno.readTextFileSync(new URL(`../../${f}`, import.meta.url)).split('\n').flatMap((l, i) => (/["'`]\/media["'`]/.test(l) ? [`${f}:${i + 1}`] : [])));
+  ok('no part of the editor asks for the whole list with every picture', parts.includes('presence-core.js') && parts.includes('presence-edit.js') && !bare.length, bare.join());
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n════ EVERY PHOTO, ITEM 679: ${passed}/${results.length} ${passed === results.length ? 'PASSED' : 'FAILED'} ════`);
 if (passed !== results.length) Deno.exit(1);

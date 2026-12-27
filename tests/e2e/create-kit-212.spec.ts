@@ -250,7 +250,7 @@ test.describe('+ Create: who gets it, and how it loads', () => {
     expect(new URL(req.url()).origin).toBe(new URL(page.url()).origin);
     await expect.poll(() => page.evaluate(() => typeof (window as unknown as { ddsCreate?: unknown }).ddsCreate)).toBe('object');
 
-    for (const part of ['create.js', 'amount.js']) {   // amount.js reads its boxes for money, so Create is there with both or not at all (builder item 996)
+    for (const part of ['create.js', 'amount.js', 'letters.js']) {   // amount.js reads its boxes for money (builder item 996) and letters.js finds its names (sales item 413), so Create is there with all or not at all
       await page.route('**/' + part, (route) => route.abort());
       await page.goto('/agency.html');
       await opener(page).click();

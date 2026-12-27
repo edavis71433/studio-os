@@ -14,8 +14,9 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { icsEscape, foldLine } from './calendar_feed.ts';
-import { svc } from './db.ts';
-import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { mustRows, svc } from './db.ts';
+import { liveCopy, type LiveCopy } from './live_hours.ts';
+import { readReservedJson, readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
 const signingKey = () => linkKey('booking');   // builder item 394: its own key
@@ -42,7 +43,8 @@ export async function readManageToken(token: unknown, key = signingKey()): Promi
  *  off), and the private address of the owner's own calendar. A reserved row (deny-all,
  *  function-mediated), because that address reads their whole calendar. */
 // Builder item 494: review_asks, "Ask for a review the day after a booking" (off unless turned on)
-export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean }
+// Builder item 1092: keep_when_closed, "Keep taking bookings for later" beside "Temporarily closed right now" (off unless ticked)
+export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean; keep_when_closed?: boolean; zone_kept?: string }
 export async function bookingOptions(siteId: string): Promise<BookingOptions> {
   return bookingOptionsFrom(await readReservedJson(siteId, RESERVED_NAMES.bookingOptions));
 }
@@ -52,9 +54,19 @@ export function bookingOptionsFrom(stored: unknown): BookingOptions {
   return {
     self_manage: r?.self_manage !== false,
     review_asks: r?.review_asks === true,
+    keep_when_closed: r?.keep_when_closed === true,
+    zone_kept: typeof r?.zone_kept === 'string' ? r.zone_kept : '',   // builder item 998 (lib/business_clock.ts keptKey)
     calendar_url: typeof r?.calendar_url === 'string' ? r.calendar_url : '',
     calendar_host: typeof r?.calendar_host === 'string' ? r.calendar_host : '',
   };
+}
+
+/** Builder item 1092: is the business closed for now, and taking no bookings for later? By its live site, or as it is typed while
+ *  it was never published. A read that fails throws. For the portal's door; a visitor's own doors have these reads in hand. */
+export async function closedForBookings(siteId: string): Promise<boolean> {
+  const live = await liveCopy(siteId);
+  const place = live ? live.place : mustRows(await svc(`presence_locations?site_id=eq.${siteId}&select=temporarily_closed&order=created_at.asc&limit=1`), 'the location')[0];
+  return place?.temporarily_closed === true && !bookingOptionsFrom(await readReservedJsonOrThrow(siteId, RESERVED_NAMES.bookingOptions)).keep_when_closed;
 }
 
 export type ManageState = 'open' | 'off' | 'too_late' | 'past' | 'canceled' | 'done' | 'held';
@@ -107,32 +119,37 @@ export function outlookCalendarLink(e: BookingEvent): string {
 export interface BookingBits { name: string; location: string; tel: string; mail: string }
 /** The business's name, address and ways to reach it, what the owner allows, and the
  *  notice a booking needs: read once for an email or the customer's page. Builder item 765: `known`
- *  is what the caller has read already (the location, the booking settings, the owner's choices),
- *  each an answer or one on its way, so it isn't asked for twice. */
+ *  is what the caller has read already (the location, the booking settings, the owner's choices, the
+ *  live site's copy), each an answer or one on its way, so it isn't asked for twice.
+ *  Builder item 1094: who the business is comes from its live site, as its booking times do, so a phone number typed this
+ *  morning waits for the publish here too. What is typed stands in while a site was never published, or while the live copy
+ *  can't be read: these words are for a booking already made. `live` is that copy, for the email's own frame. */
 type Known<T> = T | Promise<T>;
-export async function bookingBits(siteId: string, known: { loc?: Known<unknown>; settings?: Known<unknown>; opts?: Known<BookingOptions> } = {}): Promise<{ biz: BookingBits; opts: BookingOptions; leadHours: number }> {
-  const [ident, loc, set, opts] = await Promise.all([
-    svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email,phone&limit=1`).catch(() => null),
+export async function bookingBits(siteId: string, known: { loc?: Known<unknown>; settings?: Known<unknown>; opts?: Known<BookingOptions>; live?: Known<LiveCopy | null | undefined> } = {}): Promise<{ biz: BookingBits; opts: BookingOptions; leadHours: number; live: LiveCopy | null }> {
+  const up = Promise.resolve(known.live === undefined ? liveCopy(siteId) : known.live).catch(() => null);
+  const [live, ident, loc, set, opts] = await Promise.all([
+    up,
+    up.then((live) => (live?.who.name ? null : svc(`presence_identity?site_id=eq.${siteId}&select=business_name,email,phone&limit=1`).catch(() => null))),
     // every column (*): reads the same before and after 0255 adds goes_to_customers
-    known.loc ?? svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null),
+    known.loc ?? up.then((live) => (live ? null : svc(`presence_locations?site_id=eq.${siteId}&select=*&order=created_at.asc&limit=1`).catch(() => null))),
     known.settings ?? svc(`presence_booking_settings?site_id=eq.${siteId}&select=lead_time_hours&limit=1`).catch(() => null),
     known.opts ?? bookingOptions(siteId),
   ]);
-  const i = rows(ident)[0] || {}, l = rows(loc)[0] || {};
+  const typed = rows(ident)[0] || {}, i = live ? live.who : typed, l = live ? live.place || {} : rows(loc)[0] || {};
   const line = (...xs: unknown[]) => xs.map((x) => String(x ?? '').trim()).filter(Boolean);
   // builder list item 334: a business that goes to its customers comes to them, so no address to give
   const location = l.address_line1 && l.goes_to_customers !== true ? [line(l.address_line1, l.address_line2).join(' '), line(l.city, line(l.region, l.postal_code).join(' ')).join(', ')].filter(Boolean).join(', ') : '';
   const tel = String(l.phone || i.phone || '').trim().slice(0, 40), mail = String(i.email || '').trim().slice(0, 254);
   const lead = Number(rows(set)[0]?.lead_time_hours);
   return {
-    biz: { name: String(i.business_name || '').trim(), location, tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '' },
-    opts, leadHours: Number.isFinite(lead) ? lead : 2,
+    biz: { name: live?.who.name || String(typed.business_name || '').trim(), location, tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '' },
+    opts, leadHours: Number.isFinite(lead) ? lead : 2, live: live || null,
   };
 }
 
 // ── the links ──
 export interface BookingLinks { google: string; outlook: string; ics: string; manage: string }
-interface ApptLike { id: string; type_name?: string; slot_start: string; slot_end?: string; duration_min?: number; status?: string; updated_at?: string }
+interface ApptLike { id: string; type_name?: string; slot_start: string; slot_end?: string; duration_min?: number; status?: string; updated_at?: string; customer_address?: string | null }
 /** The customer's links for a booking, and the calendar event they carry. The private
  *  link rides in the event while the owner lets customers change bookings at all. */
 export async function bookingLinks(a: ApptLike, biz: BookingBits, withManage: boolean, key = signingKey()): Promise<{ links: BookingLinks; event: BookingEvent | null }> {
@@ -144,7 +161,8 @@ export async function bookingLinks(a: ApptLike, biz: BookingBits, withManage: bo
   const timed = Number.isFinite(startMs) && Number.isFinite(endMs);   // no time, no calendar links (never so for a stored booking)
   const pending = a.status === 'pending';
   const event: BookingEvent = {
-    id: String(a.id), title: biz.name ? `${service} with ${biz.name}` : service, startMs, endMs, location: biz.location || undefined,
+    id: String(a.id), title: biz.name ? `${service} with ${biz.name}` : service, startMs, endMs,
+    location: a.customer_address ? undefined : biz.location || undefined,   // builder item 978: a booking they come to isn't at the shop
     details: [`Booked online${biz.name ? ` with ${biz.name}` : ''}.`, pending ? 'Waiting for them to confirm.' : '', manage ? `To change or cancel: ${manage}` : ''].filter(Boolean).join('\n'),
     url: manage || undefined, pending, sequence: Math.floor((Date.parse(String(a.updated_at || '')) || 0) / 60_000),
   };

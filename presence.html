@@ -17,8 +17,9 @@
 <!-- P2-B: adopt the ONE shared shell (top bar · ⌘K · notifications · account · sign-out) + shared state helpers. Additive + non-invasive; the editor SPA below is unchanged. -->
 <link rel="stylesheet" href="/shell.css">
 <script src="/shell.js" defer></script>
+<script src="/back-steps.js?v=920" defer></script>
 <script src="/fresh-code.js?v=792" defer></script>
-<link rel="stylesheet" href="/presence.css?v=6" data-inline>
+<link rel="stylesheet" href="/presence.css?v=7" data-inline>
 </head>
 <body>
 
@@ -183,8 +184,10 @@
           </div>
           <p class="hint" id="hoursModeHint" hidden></p>
           <div class="hoursgrid" id="hoursGrid"></div>
+          <!-- builder item 998: one time zone for the business, Bookings with it (presence-core.js drawClock) -->
+          <div class="biz-clock" data-needs="configure"><label for="bizTz">Time zone</label><select id="bizTz"></select><p class="hint" id="bizTzSay" role="status" hidden></p></div>
           <!-- hours set in one place (builder items 806 and 809): what online booking does with these hours, and the way to its own -->
-          <p class="hint hours-book" id="hoursBooking" hidden></p>
+          <p class="hint hours-book" id="hoursBooking" aria-live="polite" hidden></p>
           <!-- builder item 432: one day closed, or open different hours (presence-core.js renderSpecialDates) -->
           <div class="sd" id="specialDates">
           <p class="sd-h" id="sdH">Special dates</p>
@@ -202,6 +205,9 @@
           </div>
           <label class="closedrow"><input type="checkbox" id="closedSwitch"> Temporarily closed right now</label>
           <div class="field" style="margin-top:10px"><input type="text" id="f-closednote" aria-label="A short note for customers while you’re closed" placeholder="A short note for customers (optional)" maxlength="200" hidden></div>
+          <!-- builder item 1092: closed for now, the site takes no new bookings unless this is ticked; the line says so, and how many are still to come -->
+          <label class="closedrow closedkeep" id="closedKeepRow" data-needs="configure" hidden><input type="checkbox" id="closedKeep"> Keep taking bookings for later</label>
+          <p class="hint" id="closedBook" aria-live="polite" hidden></p>
           <div class="hint biz-hours-hint" data-shows="hours"></div>
           </section>
           <!-- builder item 529: the footer's own line and links, and the privacy page's own words or the owner's own page,
@@ -789,7 +795,7 @@
 </div>
 
 
-<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/presence-core.js?v=26"></script>
+<script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/letters.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
+<script src="/presence-core.js?v=28"></script>
 </body>
 </html>

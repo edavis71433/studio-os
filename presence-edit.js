@@ -502,7 +502,7 @@ function lookPutBack(was, vals) {
 let TOKENS_SEQ = 0;
 // Item 333: what a ready-made look sets that the server draws (lib/site_looks.ts), so the canvas is drawn again;
 // and the openings' own settings, which change what the welcome section draws (lib/template_kit.ts).
-const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now"];   // builder item 620: open_now changes what the server draws
+const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now", "font_display", "font_body", "font_scale"];   // builder item 620: open_now changes what the server draws; item 968: so do the headline's font and size, which say how a long word fits
 async function saveTokens(change, msg) {
   if (DESIGN_TOKENS && DESIGN_TOKENS.scheme && !("scheme" in change) && ["accent", "accent_dark", "ink", "soft", "bg"].some((k) => k in change)) change = { ...DARK_LOOK_CLEAR, ...change };   // item 333
   const before = DESIGN_TOKENS, next = { ...DESIGN_TOKENS };
@@ -1351,11 +1351,11 @@ const SECTION_GROUPS = [
 // display-only; the stored block.type never changes.
 const SECTION_ALIAS = {
   stack: "build your own: heading, text, photo, button",
-  gallery: "carousel / grid", before_after: "before/after slider", video: "embed",
+  gallery: "carousel / grid", before_after: "before/after slider", video: "YouTube / Vimeo",
   team: "staff / about us", partners: "logo cloud / clients",
   features: "highlights / icon grid", stats: "counters / metrics", reviews: "star rating",
   certifications: "badges / accreditations", pricing: "plans / tiers", process: "steps / timeline",
-  cta: "banner", appointment: "book / schedule (link out)", tool: "booking widget / donate box / embed", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
+  cta: "banner", appointment: "book / schedule (link out)", tool: "Calendly / OpenTable / donate box", booking: "appointments / scheduler", newsletter: "email sign-up", map: "location map",
   service_areas: "service area", events: "calendar", social: "social icons",
   richtext: "text / paragraph", image: "photo", image_text: "image + words",
   accordion: "expandable / toggle", tabs: "tabbed sections", carousel: "slideshow", progress: "skill bars / meters", buttons: "button / link", divider: "spacer / line",
@@ -1367,7 +1367,7 @@ const SECTION_ALIAS = {
 const SECTION_FINDS = {
   accordion: "faq faqs questions answers", tabs: "faq questions", toc: "jump links",
   reviews_wall: "testimonial testimonials reviews what customers say", reviews: "testimonial testimonials stars",
-  partners: "clients brands", cta: "contact call hero", tool: "embed widget iframe vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
+  partners: "clients brands", video: "embed film", cta: "contact call hero", tool: "booking embed widget iframe calendly opentable google maps vagaro square booksy glossgenius resy tock mindbody timetable donate donation listings", spotlight: "hero welcome", title: "headline",
   image_text: "about story", image: "picture", gallery: "pictures portfolio",
   newsletter: "form subscribe mailing list", booking: "form reservations reserve contact", appointment: "contact reservations reserve",
   map: "contact address directions location find us", social: "contact instagram facebook follow",
@@ -1666,7 +1666,7 @@ async function apSaved(fresh) {
   } catch (_) { AP_SAVED = []; AP_SAVED_ON = false; }   // before the deploy, or unreadable: no Saved group, quietly
   return AP_SAVED;
 }
-const apSlug = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "page";
+const apSlug = (t) => window.ddsAddress(t, 40);   // "" for a name with no letters from a to z (builder item 970)
 const apCount = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 const apDate = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); };
 // The dialog. "add" (＋ Add page) names the new page and offers the studio's saved pages;
@@ -1854,7 +1854,7 @@ async function dcChoosePageLayout(opts) {
       const nm = nameIn ? nameIn.value.trim().slice(0, 60) : "";
       const it = pick.item;
       if (pick.kind === "saved") finish({ kind: "saved", name: nm, saved: it });
-      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
+      else finish({ kind: pick.kind, name: nm, blocks: it.blocks || [], like: it.slug, slug: pick.kind === "ready" && (!typed || nm === (it.title || it.name)) ? it.slug : null });
     }
     let done = false;
     function finish(v) {
@@ -1881,7 +1881,12 @@ async function dcAddPage() {
   if (!pick) return;
   const title = String(pick.name || "").trim().slice(0, 60);
   if (!title) return;
-  const base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  let base = pick.slug && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(pick.slug) ? pick.slug.slice(0, 40) : apSlug(title);
+  while (!base) {   // builder item 970: "Մեր մասին" can't make an address, so ask for one; it was "page"
+    const a = await askText("Page address", { value: pick.like, ok: "Add the page", hint: "A page’s link can only use the letters a to z, numbers and dashes, and this name has none. Type a short one, like about-us." });
+    if (a === null) return;
+    base = apSlug(a);
+  }
   const taken = new Set(dcPagesArr().map((p) => p.slug));
   let slug = base, n = 1; while (taken.has(slug) || DC_PAGE_RESERVED.has(slug)) slug = base + "-" + (++n);
   if (pick.kind === "saved") return dcAddSavedPage(pick.saved, title, slug);
@@ -1933,7 +1938,7 @@ async function dcAddSavedPage(saved, title, slug) {
     if (!(await dcSavePendingEdits())) { renderPagesBar(); scheduleChangesRefresh(); return; }
     if (d.slug) dcOpenPage(d.slug);
     dcPagesDone();
-    api("GET", "/media").then((m) => { if (m && Array.isArray(m.data)) S.media = m.data; }).catch(() => {});   // its photos are in Files now
+    api("GET", PHOTO_LIST).then((m) => takePhotos(m.data)).catch(() => {});   // its photos are in Files now
     toast("“" + (d.title || title) + "” added from your studio. Change its words for this business, then publish." + (d.photos_failed ? " " + apCount(d.photos_failed, "photo") + " couldn’t be copied." : ""));
   } catch (err) { toast(nice(err), true); }
 }
@@ -2109,11 +2114,14 @@ async function dcRenamePage(slug) {
   if (addr === null) return;
   await dcSavePageName(slug, title, addr);
 }
-// Gives back the page's address after the save, or null if nothing was saved.
+// Gives back the page's address: the new one, or the one it keeps. Null if it couldn't be saved.
 async function dcSavePageName(slug, title, addr) {
   if (!(await dcSavePendingEdits())) return null;   // this list is built from the saved pages
   const old = dcPageObj(slug); if (!old) return null;
-  const newSlug = String(addr || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || slug;
+  // builder item 970: the address it has stays to the letter; a new one is folded as a post's is, never dropped without a word
+  const made = addr === slug || !String(addr || "").trim() ? slug : apSlug(addr), newSlug = made || slug;
+  const kept = made ? "" : "A page’s address needs letters from a to z, or numbers. This page keeps the one it has.";
+  if (newSlug === slug && title === (old.title || slug)) { if (kept) toast(kept, true); return slug; }
   const renamed = newSlug !== slug;
   if (renamed) {
     const taken = new Set(dcPagesArr().filter((x) => x.slug !== slug).map((x) => x.slug));
@@ -2144,7 +2152,7 @@ async function dcSavePageName(slug, title, addr) {
   try {
     await settingsPut(build, () => { if (renamed && DC_PAGE === slug) DC_PAGE = newSlug; });   // the next write finds this page under its new address
     dcPagesDone();
-    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site");
+    toast(renamed ? "Renamed — visitors to the old link are redirected to the new address once you publish" : "Renamed — publish to update your live site" + (kept && ". " + kept), !!kept);
     return newSlug;
   } catch (err) { toast(nice(err), true); return null; }
 }
@@ -2692,12 +2700,13 @@ function blockWindowRow(idx, blk, sub, flat) {
   if (!flat) { det.style.cssText = "margin-top:8px;border-top:1px dashed var(--line,#e5e5e5);padding-top:8px"; if (set) det.open = true; }
   // A small state chip so the owner sees at a glance what's scheduled or expired.
   const chip = el("span");
+  const day = (d) => (window.ddsDate ? ddsDate.short(d) : d);   // builder item 873: "Dec 21", as Layers says it, not "2026-12-21"
   const paintChip = (from, until) => {
     let say = "", css = "";
-    if (from && from > today) { say = "Scheduled — starts " + from; css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
-    else if (until && until < today) { say = "Expired — ended " + until; css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
-    else if (until) { say = "Showing until " + until; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
-    else if (from) { say = "Showing since " + from; css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    if (from && from > today) { say = "Scheduled — starts " + day(from); css = "background:var(--dds-warn-soft,#fff4e0);color:var(--dds-warn,#8a5a00)"; }
+    else if (until && until < today) { say = "Expired — ended " + day(until); css = "background:color-mix(in srgb,var(--ink,#1b1525) 7%,transparent);color:var(--soft,#6b6478)"; }
+    else if (until) { say = "Showing until " + day(until); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
+    else if (from) { say = "Showing since " + day(from); css = "background:var(--sage-soft,#eaf7ee);color:var(--sage,#1c6b34)"; }
     chip.textContent = say; chip.hidden = !say; chip.style.cssText = say ? "font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;" + css : "";
   };
   const sum = el(flat ? "div" : "summary", flat ? "ins-lbl" : null);
@@ -2832,6 +2841,7 @@ function renderBlocksCard() {
     if (def.stackSimple || def.dividerSimple) { /* item 57: a Blocks section's heading is one of its blocks; a Divider shows none */ }
     else if (panes) { const f = el("div", "ins-field"); ti.id = "insTitle-" + idx; const l = el("label", "ins-lbl", "Heading"); l.htmlFor = ti.id; f.append(l, ti); sub.appendChild(f); }
     else sub.appendChild(ti);
+    if (ti.isConnected || ti.parentNode) capOn(blk.type, { title: ti });   // builder item 667
     // "Write with AI" on the section heading itself — covers headings everywhere
     // (a divider/auto table-of-contents has no heading to write).
     if (!def.dividerSimple && !def.tocSimple && !def.stackSimple) sub.appendChild(aiField(ti, { field: "heading" }));
@@ -2840,6 +2850,7 @@ function renderBlocksCard() {
       const t = el("input"), bt = el("input"), u = el("input");
       t.placeholder = "Banner text"; t.value = blk.text || ""; bt.placeholder = "Button label (optional)"; bt.value = blk.button || ""; u.placeholder = "Where the button goes (optional link)"; u.value = blk.url || "";
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("cta", { text: t, button: bt });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "cta", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: u.value.trim() }); };
       [t, bt, u].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
@@ -2850,6 +2861,7 @@ function renderBlocksCard() {
       ct.type = "number"; ct.min = "1"; ct.step = "1"; ct.placeholder = "How many reviews (e.g. 120)"; ct.value = blk.count || "";
       sc.type = "text"; sc.placeholder = "Where from (e.g. Google) — optional"; sc.value = blk.source || "";
       [rt, ct, sc].forEach((inp) => { inp.style.cssText = inputCss; });
+      capOn("reviews", { source: sc });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "reviews", title: ti.value.trim(), rating: parseFloat(rt.value) || 0, count: parseInt(ct.value, 10) || 0, source: sc.value.trim() }); };
       [rt, ct, sc].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(rt, ct, sc);
@@ -2869,16 +2881,22 @@ function renderBlocksCard() {
       bt.placeholder = "Button label (e.g. Book now)"; bt.value = blk.button || "";
       u.placeholder = "Your booking link (e.g. your Calendly or booking page)"; u.value = blk.url || "";
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("appointment", { text: t, button: bt });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "appointment", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: u.value.trim() }); };
       [t, bt, u].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(t, aiField(t, { field: "banner text" }), bt, u);
       linkPick(u);   // item 225
       sub.appendChild(el("div", "hint", "Visitors tap the button and land on your booking page — nothing external loads on your site."));
     } else if (def.toolSimple) {
-      renderToolBody(blk, idx, sub, ti, inputCss, miniBtn);   // builder item 554
+      // builder item 554: its options are presence-tools.js's, which only a page with such a section brings in. The words typed in
+      // the heading meanwhile stay, and what came after the card is held by a lock as the rest of the card is
+      const at = document.createComment(""), fill = () => { const f = document.createDocumentFragment(); ddsToolOptions(BLOCKS_WORK[idx], idx, f, ti); at.replaceWith(f); };
+      sub.appendChild(at);
+      if (ddsPartIn("tools")) fill(); else ddsWith("tools", () => { if (at.isConnected) { fill(); if (panes) insHold(box, BLOCKS_WORK[idx]); } });
     } else if (def.bookingSimple) {
       const t = el("input"); t.type = "text"; t.style.cssText = inputCss;
       t.placeholder = "A short intro (optional) — e.g. Pick a service and a time that suits you."; t.value = blk.intro || "";
+      capOn("booking", { intro: t });
       t.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "booking", title: ti.value.trim(), intro: t.value.trim() }); });
       sub.appendChild(t); sub.appendChild(aiField(t, { field: "banner text" }));
       const go = el("button", null, "Set up services & hours →"); go.type = "button"; go.style.cssText = miniBtn;
@@ -2895,6 +2913,7 @@ function renderBlocksCard() {
       t.placeholder = "A short line (optional) — e.g. Get updates from us."; t.value = blk.text || "";
       bt.placeholder = "Button label (e.g. Sign up)"; bt.value = blk.button || "";
       u.placeholder = "Your sign-up link (e.g. your Mailchimp or newsletter page)"; u.value = blk.url || "";
+      capOn("newsletter", { text: t, button: bt });
       [t, bt, u].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       const show = () => { const link = mode.value === "link"; u.hidden = !link; why.textContent = link ? "Visitors tap the button and land on your sign-up page — nothing external loads on your site." : "Visitors type their email and tick yes. They join your list, and you write to them from Send an update; every email has an unsubscribe link."; };
       const commit = () => { const link = mode.value === "link"; BLOCKS_WORK[idx] = wLook(idx, { type: "newsletter", title: ti.value.trim(), text: t.value.trim(), button: bt.value.trim(), url: link ? u.value.trim() : "", collect: !link }); };
@@ -2902,22 +2921,24 @@ function renderBlocksCard() {
       mode.addEventListener("change", () => { show(); commit(); });
       sub.append(mode, t, aiField(t, { field: "banner text" }), bt, u, why); show();
     } else if (def.mapSimple) {
-      const ad = el("input"), du = el("input");
-      ad.placeholder = "Your address (shown as text)"; ad.value = blk.address || "";
-      du.placeholder = "Directions link (optional — if empty, we link to a map search of your address)"; du.value = blk.directions_url || "";
-      [ad, du].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      const off = goesOn();   // item 334: it goes to its customers, so its own address and map are kept off the site
+      const ad = stkField(sub, "Address", stkInput(blk.address, 0, off ? "Empty shows no address" : "Empty shows your business’s address")), du = stkField(sub, "Directions link (optional)", stkInput(blk.directions_url, 2000, "Made from the address when it’s empty"));
+      capOn("map", { address: ad });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "map", title: ti.value.trim(), address: ad.value.trim(), directions_url: du.value.trim(), image_media_id: BLOCKS_WORK[idx].image_media_id || undefined }); };
       [ad, du].forEach((inp) => inp.addEventListener("change", commit));
-      sub.append(ad, du);
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
       if (blk.image_media_id) picRow.appendChild(mediaThumb(blk.image_media_id));
       const pick = el("button", null, blk.image_media_id ? "Change map image" : "Add a map image (optional)"); pick.type = "button"; pick.style.cssText = miniBtn;
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_media_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow);
-      sub.appendChild(el("div", "hint", "Privacy-safe by design: your own image plus a “Get directions” link — no third-party map embed, so no trackers on your site."));
+      // builder item 749: with no picture of its own, the page shows the map we draw of the business's address, or this says why not
+      const why = sub.appendChild(el("p", "hint live-row map-why")); why.__paint = () => { why.textContent = mapIsOurs(BLOCKS_WORK[idx]) ? mapWhyLine(dcFrameDoc()) : ""; }; why.__paint();
+      sub.appendChild(el("div", "hint", off ? "You go to your customers, so your own address and its map stay off your site. Add a picture of where you work, or an address to show with a Get directions link. Nothing from another company loads."
+        : "With no picture of your own, your page shows the map we draw of your business’s address. Any other address shows without a map. Nothing from another company loads, and there’s a Get directions link."));
     } else if (def.proseSimple) {
       const ta = el("textarea"); ta.value = blk.body || ""; ta.setAttribute("data-k", "body_md");   // hook: rich-text toolbar auto-attaches (MutationObserver)
       ta.placeholder = "Write your text here…"; ta.rows = Math.max(4, (blk.body || "").split("\n").length + 1);
+      capOn("richtext", { body: ta });
       ta.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
       ta.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "richtext", title: ti.value.trim(), body: ta.value.trim() }); });
       sub.appendChild(ta);
@@ -2930,6 +2951,7 @@ function renderBlocksCard() {
       const cap = el("input"), alt = el("input"), lk = el("input");
       cap.placeholder = "Caption (optional)"; cap.value = blk.caption || "";
       alt.placeholder = "Describe the image for screen readers (alt text)"; alt.value = blk.alt || "";
+      capOn("image", { caption: cap, alt });
       lk.placeholder = "Link when the image is clicked (optional)"; lk.value = blk.link || "";
       [cap, alt, lk].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
       // A11y: mark a purely decorative image so it's hidden from screen readers
@@ -2945,7 +2967,7 @@ function renderBlocksCard() {
       [cap, alt, lk, sz].forEach((inp) => inp.addEventListener("change", commit));
       dec.addEventListener("change", commit);
       alt.disabled = dec.checked; alt.style.opacity = dec.checked ? ".5" : "1";
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       picRow.appendChild(pick); sub.appendChild(picRow); sub.append(sz, cap, aiField(cap, { field: "caption" }), alt, decWrap, lk); linkPick(lk);
       sub.appendChild(el("div", "hint", "Alt text helps screen readers and search — describe what's in the photo. Tick “decorative” only for backgrounds/flourishes that add no information."));
     } else if (def.imageTextSimple) {
@@ -2967,8 +2989,9 @@ function renderBlocksCard() {
       const numField = (label, key, max, ph) => {
         const f = el("div", "ins-field"), id = "itNum-" + key + "-" + idx, l = el("label", "ins-lbl", label); l.htmlFor = id;
         const i = el("input"); i.type = "text"; i.id = id; i.maxLength = max; i.placeholder = ph; i.value = blk[key] || ""; i.style.cssText = inputCss;
-        f.append(l, i); f.input = i; return f;
+        f.append(l, i); f.input = i; capOn("image_text", { [key]: i }); return f;
       };
+      capOn("image_text", { body: ta, "button.label": bl });
       const nums = blk.variant === "frame" ? [numField("Big number (optional)", "number", 12, "15"), numField("What the number counts (optional)", "number_label", 60, "years planting gardens")] : [];
       const commit = () => {
         // item 643: left is the default, kept only once chosen
@@ -2980,7 +3003,7 @@ function renderBlocksCard() {
         BLOCKS_WORK[idx] = wLook(idx, o);
       };
       [ta, side, bl, bu, ...nums.map((f) => f.input)].forEach((inp) => inp.addEventListener("change", commit));
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].image_id = id || undefined; renderBlocksCard(); }); });
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].image_id = id || undefined; }); });
       // item 224: in the inspector the photo's side is an arrangement on the Layout tab; the
       // select stays behind the scenes so a Content edit keeps the side that was picked there
       const inPane = sub.classList && sub.classList.contains("ins-pane");
@@ -3002,16 +3025,16 @@ function renderBlocksCard() {
       const picRow = el("div"); picRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-bottom:8px";
       if (blk.file_id) picRow.appendChild(mediaThumb(blk.file_id));
       const pick = el("button", null, blk.file_id ? "Change file" : "Choose a file"); pick.type = "button"; pick.style.cssText = miniBtn;
-      const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss;
+      const lb = el("input"); lb.type = "text"; lb.placeholder = "Download label (optional — e.g. 2026 Menu)"; lb.value = blk.label || ""; lb.style.cssText = inputCss; capOn("download", { label: lb });
       const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "download", title: ti.value.trim(), file_id: BLOCKS_WORK[idx].file_id || undefined, label: lb.value.trim() || undefined }); };
       lb.addEventListener("change", commit);
-      pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].file_id = id || undefined; renderBlocksCard(); }, { files: true }); });   // list line 304: a file, a PDF too
+      pick.addEventListener("click", () => { commit(); pickInto((id) => { BLOCKS_WORK[idx].file_id = id || undefined; }, { files: true }); });   // list line 304: a file, a PDF too
       picRow.appendChild(pick); sub.appendChild(picRow); sub.appendChild(lb);
       sub.appendChild(el("div", "hint", "Visitors get a clear “Download …” link. The file is served from your own site — nothing external loads."));
     } else if (def.tocSimple) {
       sub.appendChild(el("div", "hint", "Nothing to fill in — this builds an “On this page” jump list automatically from your section headings. Give the sections above headings and place this near the top."));
     } else if (def.titleSimple) {
-      const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = blk.subtitle || ""; st.style.cssText = inputCss;
+      const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = blk.subtitle || ""; st.style.cssText = inputCss; capOn("title", { subtitle: st });
       st.addEventListener("change", () => { BLOCKS_WORK[idx] = wLook(idx, { type: "title", title: ti.value.trim(), subtitle: st.value.trim() || undefined }); });
       sub.appendChild(st);
       sub.appendChild(el("div", "hint", "Type the heading in the title field above; the subtitle is an optional line beneath it."));
@@ -3023,6 +3046,7 @@ function renderBlocksCard() {
       bl.placeholder = "Button label (optional)"; bl.value = (blk.button && blk.button.label) || "";
       bu.placeholder = "Button link (optional)"; bu.value = (blk.button && blk.button.url) || "";
       [bl, bu].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+      capOn("spotlight", { eyebrow: ey, body: ta, "button.label": bl });
       const commit = () => { const o = { type: "spotlight", title: ti.value.trim() }; const E = ey.value.trim(); if (E) o.eyebrow = E; const B = ta.value.trim(); if (B) o.body = B; const L = bl.value.trim(), U = bu.value.trim(); if (L && U) o.button = { label: L, url: U }; BLOCKS_WORK[idx] = wLook(idx, o); };
       [ey, ta, bl, bu].forEach((inp) => inp.addEventListener("change", commit));
       sub.append(ey, ta, aiField(ta, {}), bl, bu);
@@ -3352,6 +3376,9 @@ function aiField(inputEl, opts) {
   trigger.addEventListener("click", () => { panel.hidden = !panel.hidden; if (!panel.hidden) menu(); else panel.innerHTML = ""; });
   return wrap;
 }
+// A photo, or a file, for a section, picked from its panel: the panel shows it and so does the page, which kept "Add photos to
+// this gallery" until the save had come back (builder item 969). A `put` that gives back false changed nothing.
+function pickInto(put, opts) { openPicker((got) => { if (put(got) !== false) { renderBlocksCard(); dcLiveFromPanel(); } }, opts); }
 // FD-T17 media block editors — pick photos from your library (openPicker → media id).
 function renderMediaBlockBody(def, blk, idx, sub, ti) {
   const miniBtn = "font:inherit;font-size:12px;padding:5px 11px;border-radius:8px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer";
@@ -3380,7 +3407,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       x.style.cssText = "position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:none;background:var(--clay,#a3423a);color:var(--fill-ink,#fff);cursor:pointer;font-size:13px;line-height:1";
       // captions[] stays INDEX-ALIGNED with image_ids — a removed photo takes its
       // caption with it (the server re-validates the same alignment).
-      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); });
+      x.addEventListener("click", () => { commitTitle(); cur().image_ids.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].captions)) BLOCKS_WORK[idx].captions.splice(k, 1); if (Array.isArray(BLOCKS_WORK[idx].links)) BLOCKS_WORK[idx].links.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
       chip.appendChild(x); cell.appendChild(chip);
       const mv = el("div", "gal-mv");
       const left = icoBtn("up", "Move photo " + (k + 1) + " earlier", null, 14); left.disabled = k === 0; left.addEventListener("click", () => moveTo(k, k - 1));
@@ -3395,6 +3422,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       if (isGallery) {
         const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.maxLength = 160;
         cap.value = (Array.isArray(blk.captions) && blk.captions[k]) || "";
+        capOn("gallery", { "captions.0": cap });
         cap.style.cssText = "width:100%;padding:5px 6px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:12px;box-sizing:border-box";
         cap.addEventListener("change", () => {
           // write through BLOCKS_WORK[idx] (not the render-time blk) — a heading
@@ -3406,13 +3434,13 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(cap);
       } else if (def.type === "partners") {
         // builder item 554: a logo may open a page (a BBB or Angi badge its profile); links stay index-aligned like captions
-        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 300;
+        const ln = el("input"); ln.type = "url"; ln.placeholder = "Link (optional)"; ln.maxLength = 2000;
         ln.setAttribute("aria-label", "Link for logo " + (k + 1) + " (optional)");
         ln.value = (Array.isArray(blk.links) && blk.links[k]) || "";
         ln.className = "f554-in f554-sm";
         ln.addEventListener("change", () => {
           const cur = BLOCKS_WORK[idx];
-          const links = ids.map((_, i) => (i === k ? ln.value.trim().slice(0, 300) : ((Array.isArray(cur.links) && cur.links[i]) || "")));
+          const links = ids.map((_, i) => (i === k ? ln.value.trim() : ((Array.isArray(cur.links) && cur.links[i]) || "")));
           if (links.some(Boolean)) cur.links = links; else delete cur.links;   // all-empty stores NO key (the card's own change listener saves)
         });
         cell.appendChild(ln);
@@ -3421,7 +3449,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     });
     sub.appendChild(grid);
     const add = el("button", null, "+ Add photos"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (list.length) { const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); renderBlocksCard(); } }, { many: true }); });   // item 317: several at once
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = Array.isArray(got) ? got : got ? [got] : []; if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.image_ids = (b.image_ids || []).concat(list); if (Array.isArray(b.captions)) list.forEach(() => b.captions.push("")); if (Array.isArray(b.links)) list.forEach(() => b.links.push("")); }, { many: true }); });   // item 317: several at once
     sub.appendChild(add);
     if (isGallery) {
       // G18 (DM-11): the opt-in, zero-JS tap-to-zoom lightbox — a FIELD, not a
@@ -3432,7 +3460,7 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         (o) => { commitTitle(); const b = { ...BLOCKS_WORK[idx] }; if (o[1]) b.zoom = true; else delete b.zoom; BLOCKS_WORK[idx] = b; renderBlocksCard(); });
       sub.appendChild(el("div", "hint", "On: visitors can tap any photo to see it larger — works on every phone, no app, even with scripts off."));
       // builder item 554: a Follow button under the photos, to the business's own Instagram (or another profile)
-      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 300; fl.value = blk.follow || "";
+      const fl = el("input"); fl.type = "url"; fl.placeholder = "https://instagram.com/yourbusiness"; fl.maxLength = 2000; fl.value = blk.follow || "";
       fl.setAttribute("aria-label", "Follow button: the link to your profile (optional)"); fl.className = "f554-in";
       fl.addEventListener("change", () => { const v = fl.value.trim(); if (/^https:\/\//i.test(v)) BLOCKS_WORK[idx].follow = v; else delete BLOCKS_WORK[idx].follow; });
       sub.appendChild(el("div", "ins-lbl", "Follow button (optional)")).style.marginTop = "12px";
@@ -3440,16 +3468,14 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
       sub.appendChild(el("div", "hint", "Your profile’s link adds a Follow button under the photos, such as “Follow us on Instagram”. The photos are the ones you pick here: never a live feed."));
     }
   } else if (def.mediaKind === "video") {
-    const url = el("input"); url.type = "text"; url.placeholder = "Video link (YouTube, Vimeo…)"; url.value = blk.url || ""; url.style.cssText = inputCss;
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = blk.caption || ""; cap.style.cssText = inputCss;
-    const commit = () => { BLOCKS_WORK[idx] = wLook(idx, { type: "video", title: ti.value.trim(), url: url.value.trim(), caption: cap.value.trim(), poster_id: BLOCKS_WORK[idx].poster_id || undefined }); };
-    url.addEventListener("change", commit); cap.addEventListener("change", commit);
-    sub.append(url, cap, aiField(cap, { field: "caption" }));
-    const posterRow = el("div"); posterRow.style.cssText = "display:flex;align-items:center;gap:10px;margin-top:4px";
-    if (blk.poster_id) posterRow.appendChild(mediaThumb(blk.poster_id));
-    const pick = el("button", null, blk.poster_id ? "Change poster" : "Add poster image"); pick.type = "button"; pick.style.cssText = miniBtn;
-    pick.addEventListener("click", () => { commit(); openPicker((id) => { BLOCKS_WORK[idx].poster_id = id || undefined; renderBlocksCard(); }); });
-    posterRow.appendChild(pick); sub.appendChild(posterRow);
+    // builder item 290: what it says of the link, and the cover, are the same here, in a column and in Blocks
+    const url = stkField(sub, "Video link", stkInput(blk.url, 2000, "https://www.youtube.com/watch?v=…"));
+    const commit = (over) => { const b = BLOCKS_WORK[idx]; BLOCKS_WORK[idx] = wLook(idx, { type: "video", title: ti.value.trim(), url: link(), caption: cap.value.trim(), poster_id: b.poster_id || undefined, thumb: b.thumb || undefined, ...over }); };
+    const link = videoLinkBox(url, () => commit());
+    videoCoverRow(sub, () => BLOCKS_WORK[idx], (id) => commit({ poster_id: id }));
+    const cap = stkField(sub, "Caption", stkInput(blk.caption, 0, "A few words under the video (optional)")); capOn("video", { caption: cap });
+    cap.addEventListener("change", () => commit());
+    sub.appendChild(aiField(cap, { field: "caption" }));
   } else if (def.mediaKind === "ba") {
     const items = Array.isArray(blk.items) ? blk.items : [];
     items.forEach((pair, k) => {
@@ -3460,11 +3486,11 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
         cell.appendChild(el("span", "hint", j ? "After" : "Before"));
         if (pair[key]) cell.appendChild(mediaThumb(pair[key]));
         const pb = el("button", null, pair[key] ? "Change" : "Choose"); pb.type = "button"; pb.style.cssText = miniBtn;
-        pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().items[k][key] = id; renderBlocksCard(); } }); });
+        pb.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().items[k][key] = id)); });
         cell.appendChild(pb); pics.appendChild(cell);
       });
       row.appendChild(pics);
-      const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = pair.caption || ""; cap.style.cssText = inputCss + ";margin-top:8px";
+      const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = pair.caption || ""; cap.style.cssText = inputCss + ";margin-top:8px"; capOn("before_after", { "items.0.caption": cap });
       cap.addEventListener("change", () => { cur().items[k].caption = cap.value.trim(); });
       row.appendChild(cap);
       const rm = el("button", null, "Remove pair"); rm.type = "button"; rm.style.cssText = miniBtn;
@@ -3476,57 +3502,97 @@ function renderMediaBlockBody(def, blk, idx, sub, ti) {
     sub.appendChild(add);
   }
 }
-// ── Builder item 554: an Outside tool section's options ──
-// The owner picks one of the tools the studio names for this site (Settings saves the list as outside_tools;
-// only the studio may change it, and each named tool's address joins the site's safety rule at publish). The
-// section copies the tool's name and address, so it draws as it was picked; the server draws it only while
-// the studio still names that tool. The studio sees the list here too, to add or remove a tool.
-function renderToolBody(blk, idx, sub, ti, inputCss, miniBtn) {
-  const tools = Array.isArray(S.settings && S.settings.outside_tools) ? S.settings.outside_tools : [];
-  const commit = (over) => { const b = BLOCKS_WORK[idx] || {}; BLOCKS_WORK[idx] = wLook(idx, { type: "tool", title: ti.value.trim(), name: b.name || "", url: b.url || "", ...(b.intro ? { intro: b.intro } : {}), ...(b.button ? { button: b.button } : {}), ...(b.height ? { height: b.height } : {}), ...over }); };
-  if (tools.length) {
-    const lbl = el("label", "ins-lbl", "The tool"); lbl.htmlFor = "toolPick" + idx; sub.appendChild(lbl);
-    const pick = el("select"); pick.id = "toolPick" + idx; pick.className = "f554-in";
-    const none = el("option", null, "Choose one"); none.value = ""; pick.appendChild(none);
-    tools.forEach((t) => { const o = el("option", null, t.name); o.value = t.id; if (blk.url === t.url) o.selected = true; pick.appendChild(o); });
-    pick.addEventListener("change", () => { const t = tools.find((x) => x.id === pick.value); commit(t ? { name: t.name, url: t.url } : { name: "", url: "" }); });
-    sub.appendChild(pick);
-  } else {
-    sub.appendChild(el("div", "hint", S.isStudio ? "Name a tool for this site below, then choose it here." : "Your studio names the outside tools this site may show. Ask them to add yours, then choose it here."));
-  }
-  if (blk.url && !tools.some((t) => t.url === blk.url)) sub.appendChild(el("div", "hint", "The studio no longer names " + (blk.name || "this tool") + " for this site, so this section doesn’t show. Choose another."));
-  const intro = el("input"); intro.type = "text"; intro.maxLength = 300; intro.placeholder = "A short line (optional), e.g. Pick a table for tonight."; intro.value = blk.intro || ""; intro.className = "f554-in";
-  intro.addEventListener("change", () => commit({ intro: intro.value.trim() || undefined }));
-  const btn = el("input"); btn.type = "text"; btn.maxLength = 40; btn.placeholder = "Button words (optional; “Open” and the tool’s name)"; btn.value = blk.button || ""; btn.className = "f554-in";
-  btn.addEventListener("change", () => commit({ button: btn.value.trim() || undefined }));
-  sub.append(intro, btn);
-  pillRow(sub, "Height once open", [["Short", "s"], ["Medium", ""], ["Tall", "l"]], (o) => String((BLOCKS_WORK[idx] || {}).height || "") === o[1], (o) => { commit({ height: o[1] || undefined }); renderBlocksCard(); });
-  sub.appendChild(el("div", "hint", "Visitors see a button first. The tool loads, inside your page, only once they press it, and your privacy page names it. Nothing from it loads before."));
-  if (!S.isStudio) return;
-  // the studio's list: name a tool for this site, or take one away
-  const box = el("div", "tool-studio f554-box");
-  box.appendChild(el("div", "ins-lbl", "Tools this site may show (only the studio sees this)"));
-  const save = async (list) => { try { await settingsPut({ outside_tools: list }); toast("Saved. Each tool’s address joins this site’s safety rule when you publish."); scheduleChangesRefresh(); renderBlocksCard(); } catch (err) { toast(nice(err), true); } };
-  tools.forEach((t) => {
-    const row = el("div", "f554-row");
-    row.appendChild(el("span", null, t.name + " · " + t.url.replace(/^https:\/\//, "").slice(0, 48)));
-    const rm = el("button", "f554-btn", "Remove"); rm.type = "button"; rm.setAttribute("aria-label", "Remove " + t.name);
-    rm.addEventListener("click", () => save(tools.filter((x) => x.id !== t.id)));
-    row.appendChild(rm); box.appendChild(row);
-  });
-  if (tools.length < 6) {
-    const nm = el("input"); nm.type = "text"; nm.maxLength = 40; nm.placeholder = "Its name, e.g. Resy"; nm.className = "f554-in"; nm.setAttribute("aria-label", "The tool’s name");
-    const ad = el("input"); ad.type = "url"; ad.maxLength = 500; ad.placeholder = "The address its maker gives for showing it on a page (https://…)"; ad.className = "f554-in"; ad.setAttribute("aria-label", "The tool’s address");
-    const add = el("button", "f554-btn", "Add this tool"); add.type = "button";
-    add.addEventListener("click", () => {
-      const name = nm.value.trim(), url = ad.value.trim();
-      if (!name || !/^https:\/\/[^\s/]+\.[^\s]+/i.test(url)) { toast("Give the tool a name and its https:// address.", true); return; }
-      save([...tools, { name, url }]);
-    });
-    box.append(nm, ad, add);
-  }
-  sub.appendChild(box);
+// ── Builder item 290: a link, or the code a company gives out for a page, pasted into a box ──
+// The code itself is never kept: the one address in it is, or it is refused in plain words. PURE, down to pasteWhole.
+// The server reads a link the same way when it draws the section, and has the last word (lib/outside_tools.ts):
+// tests/presence/pasted_link_290_test.mjs gives both the same ones.
+const PASTED_CODE = /<[a-z!]/i;
+function pastedLink(raw) {
+  const t = String(raw || "").slice(0, 4000).trim(), tidy = (x) => x.replace(/\s+/g, " ").trim(), sure = (x) => x.replace(/^(?:http:)?\/\//i, "https://");
+  if (!PASTED_CODE.test(t)) return tidy(/^(?:(?:www|m)\.)?(?:youtube\.com|youtu\.be|vimeo\.com|calendly\.com|opentable\.[a-z.]{2,6})\//i.test(t) ? "https://" + t : sure(t));
+  const m = /\sdata-url\s*=\s*["']([^"']+)["']/i.exec(t) || /\burl\s*:\s*["'](https:\/\/calendly\.com\/[^"']+)["']/i.exec(t) || /<iframe\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/i.exec(t)
+    || /<script\b[^>]*?\ssrc\s*=\s*["']((?:https?:)?\/\/(?:www\.)?opentable\.[a-z.]{2,6}\/[^"']+)["']/i.exec(t);   // nobody else's script: it holds no page to open
+  return m ? tidy(sure(m[1].replace(/&amp;/g, "&"))) : "";
 }
+// one address and nothing after it: the page draws nothing for a link with words behind it, or for two at once
+function webLink(t) { try { const u = new URL(t); return t.length < 2000 && !/\s/.test(t) && /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.port ? u : null; } catch (_) { return null; } }
+// what a link box keeps: its link, nothing once it's emptied, and what was there before when this isn't a link
+function linkKept(typed, was) { const at = pastedLink(typed); return !typed.trim() || webLink(at) ? at : was || ""; }
+// Which YouTube or Vimeo video a link goes to, as the server names it: that plays on the page. "" for any other link,
+// which leaves the page for its own website, in the same tab: a playlist, a channel, a file, another site.
+function videoKey(raw) {
+  const u = webLink(pastedLink(raw)); if (!u) return "";
+  const host = u.hostname.toLowerCase().replace(/^(?:www|m|music)\./, ""), p = u.pathname.split("/").filter(Boolean), q = u.searchParams;
+  if (/^(?:youtu\.be|youtube\.com|youtube-nocookie\.com)$/.test(host)) {
+    const id = (host === "youtu.be" ? p[0] : p[0] === "watch" ? q.get("v") : /^(?:embed|shorts|live|v)$/.test(p[0] || "") ? p[1] : "") || "";
+    return /^[\w-]{11}$/.test(id) && id !== "videoseries" && id !== "live_stream" ? "youtube:" + id : "";
+  }
+  const m = /^(?:player\.)?vimeo\.com$/.test(host) && /^\/(?:video\/|videos\/|channels\/[\w-]+\/|groups\/[\w-]+\/videos\/|(?:album|showcase)\/\d+\/video\/|manage\/videos\/)?(\d{1,12})(?:\/([0-9a-f]{6,20}))?\/?$/.exec(u.pathname);
+  const code = m && (m[2] || (/^[0-9a-f]{6,20}$/.exec(q.get("h") || "") || [])[0]);
+  return m ? "vimeo:" + m[1] + (code ? "/" + code : "") : "";
+}
+const NO_LINK_IN_CODE = "There’s no link in that code. Copy all of it again, or paste just the link.";
+function videoNo(raw) {   // the line under a video's link box, when there is something to say
+  const t = String(raw || "").trim(), u = webLink(pastedLink(t));
+  if (!t || videoKey(t)) return "";
+  if (!u) return PASTED_CODE.test(t) ? NO_LINK_IN_CODE : "That isn’t a link. Paste a YouTube or Vimeo link.";
+  return "This one opens on its own website: " + (/(?:^|\.)(?:youtube\.com|youtu\.be|vimeo\.com)$/i.test(u.hostname) ? "it isn’t a link to one video." : "only a YouTube or Vimeo video plays on your page.");
+}
+// A whole link or a company's code, pasted: it takes the place of what was in the box, read down to its address (the
+// text as it was copied, before the box runs its lines together). A piece of a link goes in at the caret, as anywhere.
+function pasteWhole(box, tidy) {
+  let took = false;
+  const said = () => box.dispatchEvent(new Event("change", { bubbles: true }));
+  box.addEventListener("paste", (e) => {
+    const t = (e.clipboardData && e.clipboardData.getData("text")) || "", at = pastedLink(t), put = webLink(at) ? (tidy && tidy(at)) || at : t.trim();
+    if (box.readOnly || (!PASTED_CODE.test(t) && !webLink(at))) return;   // read-only: a section the studio locked
+    e.preventDefault(); box.select(); took = true;
+    if (!document.execCommand("insertText", false, put)) box.value = put;   // typed in, so Undo in the box (⌘Z) brings back what was there
+    said();
+  });
+  // …and what it brings back is kept at once, as the paste was: after the card, which takes it for typing and would wait for the box to be left
+  box.addEventListener("input", (e) => { if (took && /^history/.test(e.inputType || "")) setTimeout(() => { if (box.isConnected) said(); }); });
+}
+// The line under a link box: read out when it changes, and brought into view, since on a phone it can sit below the panel's edge
+function saysUnder(box) {
+  const p = el("p", "hint paste-say"); p.id = box.id + "-say"; p.setAttribute("role", "status"); box.setAttribute("aria-describedby", p.id); box.after(p);
+  return (text, no, changed) => {
+    if (p.textContent !== text) p.textContent = text;
+    p.classList.toggle("no", !!no); if (no) box.setAttribute("aria-invalid", "true"); else box.removeAttribute("aria-invalid");
+    if (text && changed) p.scrollIntoView({ block: "nearest" });
+  };
+}
+const videoHint = () => BLOCK_DEFS.find((d) => d.type === "video").hint;
+// A video's link box. It gives back the link to keep, as the box stands: a half-typed one counts only while it's typed
+function videoLinkBox(box, commit) {
+  let good = box.value;
+  const link = () => linkKept(box.value, good), says = saysUnder(box), tell = (changed) => { const no = !!box.value.trim() && !webLink(pastedLink(box.value)); says(videoNo(box.value) + (no && good ? " Nothing was changed." : ""), no, changed); };
+  pasteWhole(box); tell();
+  box.addEventListener("change", () => { commit(); if (LIVE_PROBE) return; good = link(); if (webLink(pastedLink(box.value)) && box.value !== good) box.value = good; tell(true); });
+  return link;
+}
+// The picture over a video: one the owner chose, or with none the video's own, which the save copies into Files (the
+// server's `thumb`). get(): the video as it stands; set(id): the cover chosen, or undefined for the video's own.
+let VID_ASKED = "";
+function videoCoverRow(host, get, set) {
+  const f = el("div", "ins-field vid-cover"), row = el("div", "stk-photo live-row"), pic = el("span"), pick = el("button", "dc-actbtn"), back = el("button", "dc-actbtn dc-ghost"), why = el("div", "hint", "There’s no picture for this video yet, so your page shows a “Watch the video” button instead.");
+  pick.type = back.type = "button"; row.append(pic, pick, back); f.append(el("div", "ins-lbl", "Cover"), row, why); host.appendChild(f);
+  const paint = () => {
+    const v = get() || {}, key = videoKey(v.url), id = v.poster_id || (key && v.thumb && v.thumb.of === key ? v.thumb.id : ""), here = !!id && (S.media || []).some((m) => m.id === id);
+    if (pic.dataset.of !== (here ? id : "")) { pic.dataset.of = here ? id : ""; pic.textContent = ""; if (here) pic.appendChild(mediaThumb(id)).style.width = "92px"; }
+    pick.textContent = v.poster_id ? "Change your cover" : "Choose your own cover";
+    back.textContent = key ? "Use the video’s own picture" : "Remove your cover"; back.hidden = !v.poster_id;
+    why.hidden = !key || !!id || blocksDirty();   // said once a save has gone by without one: its company gave none, or Files is full
+    if (id && !here && VID_ASKED !== id) { VID_ASKED = id; api("GET", PHOTO_LIST).then((r) => { takePhotos(r.data); paint(); }).catch(() => { VID_ASKED = ""; }); }   // it came into Files on the save
+  };
+  const put = (id) => { set(id); paint(); blocksSaveSoon(); dcLiveFromPanel(); };
+  pick.addEventListener("click", () => openPicker((id) => put(id || undefined)));
+  back.addEventListener("click", () => { put(undefined); pick.focus(); });
+  row.__paint = paint; paint();
+}
+// A line or a row in the open panel that says something of the page as it was last drawn: painted again after each redraw,
+// when a save has brought a video's picture in or a map has been drawn
+function panelRowsPaint() { document.querySelectorAll("#blocksCard .live-row").forEach((n) => n.__paint()); }
 // ── Builder item 315: the list sections are edited as item cards, not lines with "|" ──
 // One card per item with named fields, a date picker for events, drag (or the arrows) to
 // reorder, Remove, and "+ Add a …". The stored shape is unchanged (the same items the lines
@@ -3539,9 +3605,9 @@ const ROW_FIELDS = {
   pricing: { one: "tier", fields: [["name", "Name", 60], ["price_text", "Price", 40], ["features", "What’s included, one per line", 600, "lines"]], blank: { name: "A new tier", price_text: "$—", features: ["What’s included"] } },
   certifications: { one: "certification", fields: [["name", "Name", 100], ["issuer", "Issued by", 120]], blank: { name: "A new certification" } },
   service_areas: { one: "area", fields: [["name", "Area", 60]], blank: { name: "A new area" } },
-  social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 400, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
-  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 400, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
-  link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 400, "url"]], blank: { label: "A new link", url: "https://example.com" } },
+  social: { one: "link", fields: [["network", "Network: instagram, facebook, tiktok, youtube…", 40], ["url", "Link", 2000, "url"]], blank: { network: "instagram", url: "https://instagram.com/yourbusiness" } },
+  events: { one: "event", fields: [["name", "Event", 100], ["date", "Date", 10, "date"], ["repeat", "Repeats every week, on this day", 0, "weekly"], ["time", "Time (optional)", 40], ["detail", "Detail (optional)", 240], ["url", "Link (optional)", 2000, "url"], ["place", "Place (optional: left empty, it is at your own address)", 160]], blank: { name: "A new event", detail: "Add the details." } },
+  link_list: { one: "link", fields: [["label", "Label", 80], ["url", "Link", 2000, "url"]], blank: { label: "A new link", url: "https://example.com" } },
 };
 const rwPath = (def, k, key) => (def.areasSimple ? "areas." + k : def.field + "." + k + "." + key);
 function rowsOf(def, blk) { if (def.areasSimple) return (Array.isArray(blk.areas) ? blk.areas : []).map((a) => ({ name: a })); return Array.isArray(blk[def.field]) ? blk[def.field] : []; }
@@ -3583,8 +3649,9 @@ function renderRowsBlockBody(def, blk, idx, sub, ti) {
       const val = r[key];
       if (kind === "lines") { inp = el("textarea"); inp.value = Array.isArray(val) ? val.join("\n") : String(val || ""); inp.rows = Math.max(2, inp.value.split("\n").length + 1); }
       else if (kind === "date" && (!val || /^\d{4}-\d{2}-\d{2}$/.test(String(val)))) { inp = el("input"); inp.type = "date"; inp.value = val || ""; }
-      else { inp = el("input"); inp.type = kind === "url" ? "url" : "text"; inp.value = String(val == null ? "" : val); inp.maxLength = max; inp.placeholder = label; }
+      else { inp = el("input"); inp.type = kind === "url" ? "url" : "text"; inp.value = String(val == null ? "" : val); inp.maxLength = ipeCapFor(def.type, rwPath(def, k, key)) || max; inp.placeholder = label; }
       inp.style.cssText = RW_IN; inp.setAttribute("aria-label", label + ", " + spec.one + " " + (k + 1));
+      capOn(def.type, { [rwPath(def, k, key) + (kind === "lines" ? ".0" : "")]: inp }, { lines: kind === "lines" });
       inp.addEventListener("change", () => {
         if (kind === "lines") r[key] = inp.value.split("\n").map((s) => s.trim()).filter(Boolean);
         else { const v = inp.value.trim(); if (v) r[key] = v; else delete r[key]; }
@@ -3663,7 +3730,7 @@ function renderTableBlockBody(blk, idx, sub, ti) {
   const again = () => { put(); renderBlocksCard(); dcLiveFromPanel(); };
   const grid = el("div", "rw-table"); grid.style.setProperty("grid-template-columns", "repeat(" + cols + ",minmax(96px,1fr)) 36px");
   const cell = (val, label, onChange, head) => {
-    const inp = el("input"); inp.type = "text"; inp.value = val; inp.maxLength = head ? 80 : 200; inp.setAttribute("aria-label", label); inp.style.cssText = RW_IN + (head ? ";font-weight:600" : "");
+    const inp = el("input"); inp.type = "text"; inp.value = val; inp.maxLength = head ? 80 : 200; capOn("table", { [head ? "headers.0" : "rows.0.0"]: inp }, { after: grid }); inp.setAttribute("aria-label", label); inp.style.cssText = RW_IN + (head ? ";font-weight:600" : "");
     inp.addEventListener("change", () => { onChange(inp.value); put(); });
     return inp;
   };
@@ -3727,12 +3794,13 @@ function renderTeamBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:4px";
     if (m.media_id) photo.appendChild(mediaThumb(m.media_id));
     const pb = el("button", null, m.media_id ? "Change photo" : "Add photo"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().members[k].media_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().members[k].media_id = id || undefined; }); });
     photo.appendChild(pb);
     const fields = el("div"); fields.style.cssText = "flex:1;min-width:180px";
     const nm = el("input"); nm.type = "text"; nm.placeholder = "Name"; nm.value = m.name || ""; nm.style.cssText = inputCss;
     const role = el("input"); role.type = "text"; role.placeholder = "Role (optional)"; role.value = m.role || ""; role.style.cssText = inputCss;
     const bio = el("input"); bio.type = "text"; bio.placeholder = "Short bio (optional)"; bio.value = m.bio || ""; bio.style.cssText = inputCss;
+    capOn("team", { "members.0.name": nm, "members.0.role": role, "members.0.bio": bio });
     const commit = () => { cur().members[k] = { name: nm.value.trim(), role: role.value.trim() || undefined, bio: bio.value.trim() || undefined, media_id: cur().members[k]?.media_id }; };
     [nm, role, bio].forEach((inp) => inp.addEventListener("change", commit));
     fields.append(nm, role, bio, aiField(bio, { field: "", write: false }));
@@ -3752,7 +3820,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
   const cur = () => BLOCKS_WORK[idx];   // item 77: the section as it stands, not the copy this panel was drawn from
   if (blk.variant === "side") {   // item 329: Questions beside the heading has a short line under its heading
     const f = el("div", "ins-field"), id = "accIntro-" + idx, l = el("label", "ins-lbl", "A short line under the heading (optional)"); l.htmlFor = id;
-    const i = el("input"); i.type = "text"; i.id = id; i.maxLength = 200; i.placeholder = "Still not sure? Ask us anything."; i.value = blk.intro || ""; i.style.cssText = inputCss;
+    const i = el("input"); i.type = "text"; i.id = id; i.maxLength = 200; i.placeholder = "Still not sure? Ask us anything."; i.value = blk.intro || ""; i.style.cssText = inputCss; capOn("accordion", { intro: i });
     i.addEventListener("change", () => { const v = i.value.trim(); if (v) cur().intro = v; else delete cur().intro; });
     f.append(l, i); sub.appendChild(f);
   }
@@ -3763,6 +3831,7 @@ function renderAccordionBlockBody(blk, idx, sub, ti) {
     const bd = el("textarea"); bd.value = it.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "The details inside…";
     bd.rows = Math.max(3, (it.body || "").split("\n").length + 1);
     bd.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
+    capOn("accordion", { "items.0.summary": sm, "items.0.body": bd });
     const commit = () => { cur().items[k] = { summary: sm.value.trim(), body: bd.value.trim() }; };
     sm.addEventListener("change", commit); bd.addEventListener("change", commit);
     row.append(sm, aiField(sm, { field: "question", write: false }), bd, aiField(bd, { field: "answer" }));
@@ -3790,11 +3859,12 @@ function renderTabsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin:6px 0";
     if (t.image_id) photo.appendChild(mediaThumb(t.image_id));
     const pb = el("button", null, t.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().tabs[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().tabs[k].image_id = id || undefined; }); });
     photo.appendChild(pb);
     const bd = el("textarea"); bd.value = t.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "What’s inside this tab…";
     bd.rows = Math.max(3, (t.body || "").split("\n").length + 1);
     bd.style.cssText = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box";
+    capOn("tabs", { "tabs.0.label": lb, "tabs.0.body": bd });
     const commit = () => { cur().tabs[k] = { label: lb.value.trim(), body: bd.value.trim(), image_id: cur().tabs[k]?.image_id || undefined }; };
     [lb, bd].forEach((inp) => inp.addEventListener("change", commit));
     row.append(lb, photo, bd, aiField(bd, {}));
@@ -3823,13 +3893,13 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
     const row = el("div"); row.style.cssText = "border:1px dashed var(--line,#ddd);border-radius:10px;padding:8px;margin-bottom:8px;display:flex;gap:10px;align-items:flex-start";
     if (sl.image_id) row.appendChild(mediaThumb(sl.image_id));
     const col = el("div"); col.style.cssText = "flex:1;min-width:0";
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = sl.caption || ""; cap.style.cssText = inputCss;
+    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = sl.caption || ""; cap.style.cssText = inputCss; capOn("carousel", { "slides.0.caption": cap });
     cap.addEventListener("change", () => { cur().slides[k].caption = cap.value.trim() || undefined; });
     const acts = el("div"); acts.style.cssText = "display:flex;gap:6px;flex-wrap:wrap";
     const ch = el("button", null, sl.image_id ? "Change image" : "Choose image"); ch.type = "button"; ch.style.cssText = miniBtn;
-    ch.addEventListener("click", () => { commitTitle(); openPicker((id) => { if (id) { cur().slides[k].image_id = id; renderBlocksCard(); } }); });
+    ch.addEventListener("click", () => { commitTitle(); pickInto((id) => !!id && (cur().slides[k].image_id = id)); });
     const rm = el("button", null, "Remove"); rm.type = "button"; rm.style.cssText = miniBtn;
-    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); });
+    rm.addEventListener("click", () => { commitTitle(); cur().slides.splice(k, 1); renderBlocksCard(); dcLiveFromPanel(); });
     // item 317: slides reorder with the arrows (44px on a touch screen)
     const mv = (to) => { if (to < 0 || to >= slides.length) return; commitTitle(); const s2 = cur().slides; const [x] = s2.splice(k, 1); s2.splice(to, 0, x); renderBlocksCard(); dcLiveFromPanel(); };
     const up = icoBtn("up", "Move slide " + (k + 1) + " earlier", "rw-b", 14); up.disabled = k === 0; up.addEventListener("click", () => mv(k - 1));
@@ -3839,7 +3909,7 @@ function renderCarouselBlockBody(blk, idx, sub, ti) {
   });
   if (slides.length < 12) {
     const add = el("button", null, "+ Add slides"); add.type = "button"; add.style.cssText = miniBtn;
-    add.addEventListener("click", () => { commitTitle(); openPicker((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (list.length) { const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); renderBlocksCard(); } }, { many: true }); });   // item 317
+    add.addEventListener("click", () => { commitTitle(); pickInto((got) => { const list = (Array.isArray(got) ? got : got ? [got] : []).slice(0, 12 - slides.length); if (!list.length) return false; const b = BLOCKS_WORK[idx]; b.slides = (b.slides || []).concat(list.map((id) => ({ image_id: id }))); }, { many: true }); });   // item 317
     sub.appendChild(add);
   }
   sub.appendChild(el("div", "hint", "Up to 12 slides. Visitors swipe on phones or scroll with the keyboard — no plugins, and every image keeps its alt text."));
@@ -3857,6 +3927,7 @@ function renderProgressBlockBody(blk, idx, sub, ti) {
     const pct = el("input"); pct.type = "number"; pct.min = "0"; pct.max = "100"; pct.value = String(typeof it.percent === "number" ? it.percent : 60);
     pct.style.cssText = "width:74px;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
     pctWrap.append(pct, el("span", "hint", "%"));
+    capOn("progress", { "items.0.label": lb }, { under: row });
     const commit = () => { cur().items[k] = { label: lb.value.trim(), percent: Math.max(0, Math.min(100, parseInt(pct.value, 10) || 0)) }; };
     lb.addEventListener("change", commit); pct.addEventListener("change", commit);
     row.append(lb, pctWrap);
@@ -3888,6 +3959,7 @@ function renderButtonsBlockBody(blk, idx, sub, ti) {
     const stWrap = el("label", "hint", "Style "); const st = el("select");
     [["primary", "Filled"], ["outline", "Outline"]].forEach(([v, l]) => { const o = el("option", null, l); o.value = v; if ((bt.style || "primary") === v) o.selected = true; st.appendChild(o); });
     st.style.cssText = "font:inherit;font-size:13px;margin-left:6px;padding:4px 6px;border:1px solid var(--line,#ddd);border-radius:8px"; stWrap.appendChild(st);
+    capOn("buttons", { "buttons.0.label": lb });
     const commit = () => { cur().buttons[k] = { label: lb.value.trim(), url: ur.value.trim(), style: st.value === "outline" ? "outline" : "primary" }; };
     [lb, ur, st].forEach((inp) => inp.addEventListener("change", commit));
     row.append(lb, aiField(lb, { field: "button label" }), ur, stWrap);
@@ -3911,11 +3983,12 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
   const cols = Array.isArray(blk.columns) ? blk.columns : [];
   cols.forEach((c, k) => {
     const row = el("div"); row.style.cssText = "border:1px dashed var(--line,#ddd);border-radius:10px;padding:8px;margin-bottom:8px";
+    row.setAttribute("role", "group"); row.setAttribute("aria-label", "Column " + (k + 1));
     row.appendChild(Object.assign(el("div", "hint", "Column " + (k + 1)), { style: "font-weight:600;margin-bottom:4px" }));
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().columns[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().columns[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const bd = el("textarea"); bd.value = c.body || ""; bd.setAttribute("data-k", "body_md"); bd.placeholder = "This column’s text…";
     bd.rows = Math.max(3, (c.body || "").split("\n").length + 1);
@@ -3924,8 +3997,9 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     bl.placeholder = "Button label (optional)"; bl.value = (c.button && c.button.label) || "";
     bu.placeholder = "Button link (optional)"; bu.value = (c.button && c.button.url) || "";
     [bl, bu].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+    capOn("columns", { "columns.0.body": bd, "columns.0.button.label": bl });
     // per-column WIDTH on the 12-unit grid (Adobe Layout Mode). "Auto" = equal share.
-    const wrap = el("div"); wrap.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
+    const wrap = el("label"); wrap.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     wrap.appendChild(Object.assign(el("span", "hint", "Width"), { style: "font-weight:600" }));
     const wsel = el("select"); wsel.style.cssText = "padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px";
     const WIDTHS = [[0, "Auto (equal)"], [3, "¼ — narrow"], [4, "⅓"], [6, "½ — half"], [8, "⅔"], [9, "¾ — wide"], [12, "Full row"]];
@@ -3945,13 +4019,26 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
     const cLab = el("label", "hint", "Or drop a component here: "); cLab.style.fontWeight = "600";
     const cSel = el("select"); cSel.style.cssText = "padding:6px 8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-left:6px";
     [["", "— none (use the text above) —"], ["video", "Video"], ["features", "Feature list"], ["stats", "Stats / numbers"], ["pricing", "Pricing"], ["table", "Table"], ["title", "Heading"], ["richtext", "Rich text"], ["link_list", "Link list"], ["accordion", "Accordion"]].forEach(([v, lab]) => { const o = el("option", null, lab); o.value = v; if (((c.block && c.block.type) || "") === v) o.selected = true; cSel.appendChild(o); });
-    cSel.addEventListener("change", () => { commit(); const t = cSel.value; if (!t) { delete cur().columns[k].block; } else { const d = BLOCK_DEFS.find((x) => x.type === t); cur().columns[k].block = d ? emptyBlock(d) : { type: t }; } renderBlocksCard(); });
+    const fresh = (t) => { const d = BLOCK_DEFS.find((x) => x.type === t); return d ? emptyBlock(d) : { type: t }; };
+    cSel.addEventListener("change", async () => {
+      commit(); let b = cur(); const t = cSel.value, had = b.columns[k].block;
+      // one nobody has touched has nothing to lose
+      if (had && had.type && JSON.stringify(had) !== JSON.stringify(fresh(had.type)) && !(await askYes(`Change column ${k + 1}? The component in it now will be removed.`, { ok: "Change it", danger: true }))) { cSel.value = had.type; return; }
+      b = BLOCKS_WORK[blockAt(b)]; if (!b) return;   // gone while the question was up
+      if (t) b.columns[k].block = fresh(t); else delete b.columns[k].block;
+      renderBlocksCard();
+    });
     cLab.appendChild(cSel); compRow.appendChild(cLab);
-    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...c.block, ...nb }; }, host); compRow.appendChild(host); }
+    if (c.block && c.block.type) { const host = el("div"); host.style.cssText = "margin-top:8px"; const now = () => cur().columns[k].block || c.block; renderCellBlockEditor(c.block, (nb) => { cur().columns[k].block = { ...now(), ...nb }; }, host, now); compRow.appendChild(host); }
     row.appendChild(compRow);
     if (cols.length > 1) {
       const rm = el("button", null, "Remove column"); rm.type = "button"; rm.style.cssText = miniBtn;
-      rm.addEventListener("click", () => { commitTitle(); cur().columns.splice(k, 1); dcRebalanceSpans(BLOCKS_WORK[idx]); renderBlocksCard(); });
+      rm.addEventListener("click", async () => {
+        commitTitle(); let b = cur();
+        if (dcColHolds(b.columns[k]) && !(await askYes(`Remove column ${k + 1}? What is in it will be removed.`, { ok: "Remove column", danger: true }))) return;
+        b = BLOCKS_WORK[blockAt(b)]; if (!b) return;
+        b.columns.splice(k, 1); dcRebalanceSpans(b); renderBlocksCard();
+      });
       row.appendChild(rm);
     }
     sub.appendChild(row);
@@ -3966,21 +4053,25 @@ function renderColumnsBlockBody(blk, idx, sub, ti) {
 // #184: the mini-editor for a component dropped INTO a column cell. Bounded to a
 // curated, simple set (video + the line-based grids + heading/rich-text/table); each
 // writes a valid nested block via save(). The server re-validates it like any block.
-function renderCellBlockEditor(cb, save, host) {
+function renderCellBlockEditor(cb, save, host, now) {   // now(): the component as it stands, with what a save brought back (a video's own picture)
   const inputCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;margin-bottom:6px;box-sizing:border-box";
   const taCss = "width:100%;padding:8px;border:1px solid var(--line,#ddd);border-radius:8px;font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box;margin-bottom:6px";
   const t = cb.type;
   if (t === "video") {
-    const u = el("input"); u.type = "text"; u.placeholder = "Video link (YouTube, Vimeo, or an .mp4)"; u.value = cb.url || ""; u.style.cssText = inputCss;
-    const cap = el("input"); cap.type = "text"; cap.placeholder = "Caption (optional)"; cap.value = cb.caption || ""; cap.style.cssText = inputCss;
-    const commit = () => save({ type: "video", url: u.value.trim(), caption: cap.value.trim() || undefined });
-    [u, cap].forEach((i) => i.addEventListener("change", commit));
-    host.append(u, cap, el("div", "hint", "A poster + link — nothing external loads on your live page."));
+    host.classList.add("vid-cell");
+    const u = stkField(host, "Video link", stkInput(cb.url, 2000, "https://www.youtube.com/watch?v=…"));
+    const commit = (over) => save({ type: "video", url: link(), caption: cap.value.trim() || undefined, ...over });
+    const link = videoLinkBox(u, () => commit());
+    videoCoverRow(host, now, (id) => commit({ poster_id: id }));
+    const cap = stkField(host, "Caption", stkInput(cb.caption, 0, "A few words under the video (optional)")); capOn("video", { caption: cap });
+    cap.addEventListener("change", () => commit());
+    host.appendChild(el("div", "hint", videoHint()));
     return;
   }
   if (t === "title") {
     const h = el("input"); h.type = "text"; h.placeholder = "Heading"; h.value = cb.title || ""; h.style.cssText = inputCss;
     const st = el("input"); st.type = "text"; st.placeholder = "Subtitle (optional)"; st.value = cb.subtitle || ""; st.style.cssText = inputCss;
+    capOn("title", { title: h, subtitle: st });
     const commit = () => save({ type: "title", title: h.value.trim(), subtitle: st.value.trim() || undefined });
     [h, st].forEach((i) => i.addEventListener("change", commit));
     host.append(h, st);
@@ -3988,6 +4079,7 @@ function renderCellBlockEditor(cb, save, host) {
   }
   if (t === "richtext") {
     const ta = el("textarea"); ta.value = cb.body || ""; ta.setAttribute("data-k", "body_md"); ta.rows = 4; ta.placeholder = "Write your text…"; ta.style.cssText = taCss;
+    capOn("richtext", { body: ta });
     ta.addEventListener("change", () => save({ type: "richtext", body: ta.value.trim() }));
     host.append(ta, aiField(ta, {}));
     return;
@@ -4032,13 +4124,14 @@ function renderCardsBlockBody(blk, idx, sub, ti) {
     const photo = el("div"); photo.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:6px";
     if (c.image_id) photo.appendChild(mediaThumb(c.image_id));
     const pb = el("button", null, c.image_id ? "Change image" : "Add image (optional)"); pb.type = "button"; pb.style.cssText = miniBtn;
-    pb.addEventListener("click", () => { commitTitle(); openPicker((id) => { cur().cards[k].image_id = id || undefined; renderBlocksCard(); }); });
+    pb.addEventListener("click", () => { commitTitle(); pickInto((id) => { cur().cards[k].image_id = id || undefined; }); });
     photo.appendChild(pb); row.appendChild(photo);
     const hd = el("input"), tx = el("input"), lk = el("input");
     hd.placeholder = "Card title"; hd.value = c.heading || "";
     tx.placeholder = "A line of text (optional)"; tx.value = c.text || "";
     lk.placeholder = "Link (optional)"; lk.value = c.link || "";
     [hd, tx, lk].forEach((inp) => { inp.type = "text"; inp.style.cssText = inputCss; });
+    capOn("cards", { "cards.0.heading": hd, "cards.0.text": tx });
     const commit = () => { cur().cards[k] = { heading: hd.value.trim(), text: tx.value.trim() || undefined, image_id: cur().cards[k]?.image_id || undefined, link: lk.value.trim() || undefined }; };
     [hd, tx, lk].forEach((inp) => inp.addEventListener("change", commit));
     row.append(hd, tx, aiField(tx, { field: "caption" }), lk);
@@ -4163,8 +4256,8 @@ async function putForms() {
   // Keep the content-block editor in sync. A section edit made while this was out is newer
   // than what came back: it stays, with the form change under it, and saves next.
   if (typeof BLOCKS_WORK !== "undefined") {
-    if (!blocksDirty()) { BLOCKS_WORK = currentBlocks(); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(); dcHistoryCommit(); }
-    else if (FORMS_PAGE === DC_PAGE) { BLOCKS_WORK = JSON.parse(JSON.stringify(withForms(BLOCKS_WORK))); dcHistoryRecord(); DC_HIST_LAST = sentList; updateUndoButtons(); blocksSaveSoon(); }
+    if (!blocksDirty()) { freshBlocks(currentBlocks()); if (FORMS_PAGE === DC_PAGE) dcHistoryRecord(); dcHistoryCommit(); }
+    else if (FORMS_PAGE === DC_PAGE) { freshBlocks(JSON.parse(JSON.stringify(withForms(BLOCKS_WORK)))); dcHistoryRecord(); DC_HIST_LAST = sentList; updateUndoButtons(); blocksSaveSoon(); }
   }
   const ae = document.activeElement;
   if (JSON.stringify(FORMS_WORK) !== sentForms) { FORMS_BASE = sentForms; formsSaveSoon(); }   // newer edits than what came back: keep them, save them next
@@ -4245,7 +4338,7 @@ function renderFormsCard() {
     const head = el("div"); head.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:8px";
     const nm = el("div", null, form.title || "Form"); nm.style.cssText = "flex:1;font-weight:600;font-size:13px";
     const rm = el("button", null, "Remove form"); rm.type = "button"; rm.style.cssText = FF_BTN;
-    rm.addEventListener("click", async () => { const f = FORMS_WORK[fi]; if (await askYes("Remove this form?", { ok: "Remove form", danger: true })) { const at = FORMS_WORK.indexOf(f); if (at >= 0) FORMS_WORK.splice(at, 1); renderFormsCard(); } });
+    rm.addEventListener("click", async () => { const f = FORMS_WORK[fi]; if (await askYes("Remove this form?", { ok: "Remove form", danger: true })) { const at = FORMS_WORK.findIndex((x) => x.id === f.id); if (at >= 0) FORMS_WORK.splice(at, 1); renderFormsCard(); } });
     // Builder list item 147: this form's own table of answers (form-answers.js, loaded on first use)
     const ans = el("button", "ff-btn", "Answers"); ans.type = "button";
     ans.addEventListener("click", () => openFormAnswers(form, ans));
@@ -4254,7 +4347,7 @@ function renderFormsCard() {
     panel.appendChild(el("div", "hint", "To open this form from any button or banner, give it the link #form-" + form.id + " (it opens over the page)."));
 
     // form settings
-    const ti = el("input"); ti.type = "text"; ti.placeholder = "Form title"; ti.value = form.title || ""; ti.style.cssText = FF_IN;
+    const ti = el("input"); ti.type = "text"; ti.placeholder = "Form title"; ti.value = form.title || ""; ti.style.cssText = FF_IN; capOn("form", { title: ti });
     ti.addEventListener("change", () => commitForm(fi, { title: ti.value.trim() }));
     panel.appendChild(el("div", "hint", "Form title (shown above the form)")); panel.appendChild(ti);
     const kindRow = el("div"); kindRow.style.cssText = "display:flex;gap:10px;align-items:center;margin:2px 0 8px;flex-wrap:wrap";
@@ -4265,7 +4358,7 @@ function renderFormsCard() {
     form.fields.forEach((fld, xi) => {
       const row = el("div"); row.style.cssText = "border:1px solid var(--hair,#eee);border-radius:9px;padding:9px 10px;margin-top:8px;background:var(--sheet,#fbfaf8)";
       const top = el("div"); top.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap";
-      const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0";
+      const lab = el("input"); lab.type = "text"; lab.placeholder = "Question / label"; lab.value = fld.label || ""; lab.style.cssText = FF_IN + ";flex:1;min-width:150px;margin:0"; capOn("form", { "fields.0.label": lab }, { under: top });
       lab.addEventListener("change", () => commitField(fi, xi, { label: lab.value.trim() }));
       const typeSel = ffSel(FF_TYPES, fld.type || "text", (v) => { commitField(fi, xi, { type: v }); renderFormsCard(); });
       top.append(lab, typeSel);
@@ -4284,7 +4377,7 @@ function renderFormsCard() {
       req.addEventListener("change", () => commitField(fi, xi, { required: req.checked }));
       reqL.append(req, document.createTextNode("Required")); opts.appendChild(reqL);
       if (FF_CHOICE.includes(fld.type)) {
-        const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0";
+        const ch = el("textarea"); ch.placeholder = "One choice per line"; ch.value = (fld.choices || []).join("\n"); ch.rows = Math.max(2, (fld.choices || []).length); ch.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.choices.0": ch }, { lines: true });
         ch.addEventListener("change", () => commitField(fi, xi, { choices: ch.value.split("\n").map((s) => s.trim()).filter(Boolean) }));
         opts.appendChild(ch);
         if (fld.type === "checkbox") {
@@ -4300,7 +4393,7 @@ function renderFormsCard() {
         mn.addEventListener("change", cm); mx.addEventListener("change", cm); mm.append(mn, mx); opts.appendChild(mm);
       }
       if (fld.type !== "consent") {
-        const help = el("input"); help.type = "text"; help.placeholder = "Helper text (optional)"; help.value = fld.help || ""; help.style.cssText = FF_IN + ";margin:0";
+        const help = el("input"); help.type = "text"; help.placeholder = "Helper text (optional)"; help.value = fld.help || ""; help.style.cssText = FF_IN + ";margin:0"; capOn("form", { "fields.0.help": help });
         help.addEventListener("change", () => commitField(fi, xi, { help: help.value.trim() })); opts.appendChild(help);
       }
       // FB-2: multi-step grouping (a "page" number) + prefill-from-link opt-in.
@@ -4376,6 +4469,7 @@ function renderFormsCard() {
     sub.addEventListener("change", () => commitForm(fi, { submit_label: sub.value.trim() })); after.appendChild(sub);
     const conf = el("input"); conf.type = "text"; conf.placeholder = "Thank-you message"; conf.value = form.confirmation_text || ""; conf.style.cssText = FF_IN;
     conf.addEventListener("change", () => commitForm(fi, { confirmation_text: conf.value.trim() })); after.appendChild(conf);
+    capOn("form", { submit_label: sub, confirmation_text: conf });
     const redir = el("input"); redir.type = "text"; redir.placeholder = "Or redirect to a link (optional, https://…)"; redir.value = form.redirect_url || ""; redir.style.cssText = FF_IN;
     redir.addEventListener("change", () => commitForm(fi, { redirect_url: redir.value.trim() })); after.appendChild(redir);
     // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
@@ -4605,6 +4699,7 @@ function dcGuardNav(doc) {
     if (!doc || doc.__dcNavGuard) return;   // once per document: dcWatchNav and the load both bring it
     doc.__dcNavGuard = true;
     doc.addEventListener("click", (e) => {
+      if (DC_MODE === "timewarp" && picturePress($("designPreview"), e)) return;   // builder item 1117: an earlier version answers as the Overview's picture does
       const a = e.target && e.target.closest && e.target.closest("a"); if (!a) return;
       e.preventDefault();
       const h = a.getAttribute("href") || ""; if (DC_MODE === "timewarp" && h.charAt(0) === "#") frameJump($("designPreview"), h);   // builder item 879: a photo opens in an earlier version, as for a visitor
@@ -5674,7 +5769,11 @@ function insLockNote(box, panes, idx, blk) {
     return;
   }
   if (INS_TAB !== "content") insTab("content");
-  // what isn't words: picking photos, adding or removing items, choices and switches
+  insHold(box, blk);
+}
+// what isn't words, in a section locked for this person: picking photos, adding or removing items, choices and switches
+function insHold(box, blk) {
+  const lock = blkLock(blk); if (!lock || !lockedForMe(blk)) return;
   box.querySelectorAll("button, select, input[type=checkbox], input[type=radio], input[type=file], input[type=range], input[type=color], input[type=number], input[type=date]").forEach((n) => {
     if (n.closest(".ins-lock") || (lock.words && n.closest(".ai-wrap"))) return;   // Write with AI writes words
     n.disabled = true;
@@ -7124,7 +7223,7 @@ async function dcDelete(bi) {
   const b = BLOCKS_WORK[bi]; if (!b || lockStop(bi)) return;
   const def = BLOCK_DEFS.find((x) => x.type === b.type);
   if (!(await askYes("Delete " + dcDeleteWhat(b, def) + "? Your live site is unchanged until you publish.", { ok: "Delete", danger: true }))) return;
-  bi = BLOCKS_WORK.indexOf(b); if (bi < 0) return;   // read again: the list can move while the question is up
+  bi = blockAt(b); if (bi < 0) return;   // read again: the list can move while the question is up
   dcStepCut("deleting " + undoBlockName(b));   // builder item 443
   const el2 = dcCanvasEl(bi);
   // G13 fix (review finding 1): compose the removal shift BEFORE the splice
@@ -7375,12 +7474,13 @@ function dcLiveSpans(b, n) {
   const cols = Array.isArray(b.columns) ? b.columns : []; const eq = dcEqualSpans(n);
   return eq.map((e, i) => { const c = cols[i]; return (c && c.span >= 1 && c.span <= 12) ? c.span : e; });
 }
+// builder item 674: what a column holds, a table or a video too. It never goes without a question
+function dcColHolds(c) { return !!(c && (c.body || c.image_id || c.button || c.block)); }
 async function dcSetColumns(bi, n) {
-  const b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
-  n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [];
-  if (n < cur.length && cur.slice(n).some((c) => c && (c.body || c.image_id || c.button)) &&
-    !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column’s content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
-  if (BLOCKS_WORK.indexOf(b) < 0) return;   // gone while the question was up
+  let b = BLOCKS_WORK[bi]; if (!b || b.type !== "columns") return;
+  n = dcClampColumns(n); const cur = Array.isArray(b.columns) ? b.columns : [], go = cur.slice(n).filter(dcColHolds).length;
+  if (go && !(await askYes("Show " + n + " column" + (n === 1 ? "" : "s") + "? The extra column" + (go > 1 ? "s’" : "’s") + " content will be removed.", { ok: "Remove the extra content", danger: true }))) return;
+  b = BLOCKS_WORK[blockAt(b)]; if (!b) return;   // gone while the question was up
   b.columns = dcResizeColumns(Array.isArray(b.columns) ? b.columns : [], n);
   dcRebalanceSpans(b);   // reset to even widths for the new count
   dcCaptureScroll(); renderBlocksCard(); saveBlocks();
@@ -7469,7 +7569,8 @@ function dcInjectColControls(doc, main) {
 // an unstamped render (old deployed function) simply never offers the editor.
 // ─────────────────────────────────────────────────────────────────────────────
 // Client cap table — MUST MATCH validateBlocks' s()/ml() caps in
-// supabase/functions/presence/lib/site_blocks.ts. A soft mirror by design: a
+// supabase/functions/presence/lib/site_blocks.ts (tests/presence/section_limits_667_test.mjs
+// asks it, field by field). A soft mirror by design: a
 // drift only mis-warns locally; the server validator stays the moat and the
 // client never widens it. '*' carries the shared block-title cap (s(title, 80));
 // types with their OWN title bound (title/spotlight) override it.
@@ -7480,7 +7581,7 @@ const IPE_CAPS = {
   team: { 'members.N.name': 80, 'members.N.role': 80, 'members.N.bio': 300 },
   process: { 'steps.N.step': 80, 'steps.N.detail': 300 },
   pricing: { 'tiers.N.name': 60, 'tiers.N.price_text': 40, 'tiers.N.features.N': 100 },
-  certifications: { 'items.N.name': 100 },
+  certifications: { 'items.N.name': 100, 'items.N.issuer': 100 },
   service_areas: { 'areas.N': 60 },
   cta: { text: 160, button: 40 },
   gallery: { 'captions.N': 160 },
@@ -7488,10 +7589,13 @@ const IPE_CAPS = {
   video: { caption: 160 },
   appointment: { text: 200, button: 40 },
   newsletter: { text: 200, button: 40 },
-  events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240 },
+  events: { 'items.N.name': 100, 'items.N.time': 40, 'items.N.detail': 240, 'items.N.place': 160 },
+  reviews: { source: 40 },
   map: { address: 200 },
   richtext: { body: 20000 },   // review Dec 13, 25 #3: the Text section holds 20,000 (lib/site_blocks.ts TEXT_MAX)
-  image: { caption: 200 },
+  image: { caption: 200, alt: 200 },
+  download: { label: 80 },
+  tool: { intro: 300, button: 40 },
   image_text: { body: 2000, 'button.label': 40, number: 12, number_label: 60 },   // item 329: the frame design's big number
   accordion: { 'items.N.summary': 120, 'items.N.body': 1500, intro: 200 },        // item 329: the side design's short line
   tabs: { 'tabs.N.label': 40, 'tabs.N.body': 1500 },
@@ -7506,7 +7610,8 @@ const IPE_CAPS = {
   table: { 'headers.N': 80, 'rows.N.N': 200 },
   spotlight: { title: 120, eyebrow: 60, body: 800, 'button.label': 40 },
   toc: { title: 80 },
-  stack: { 'items.N.text': 160, 'items.N.body': 4000, 'items.N.caption': 200, 'items.N.buttons.N.label': 40, 'items.N.address': 200 },   // item 57
+  stack: { 'items.N.text': 160, 'items.N.body': 4000, 'items.N.caption': 200, 'items.N.alt': 200, 'items.N.buttons.N.label': 40, 'items.N.address': 200 },   // item 57
+  form: { title: 120, submit_label: 40, confirmation_text: 500, 'fields.N.label': 200, 'fields.N.help': 300, 'fields.N.choices.N': 120 },   // lib/forms.ts CAP
 };
 // The cap for one stored field — numeric path segments normalize to N. null =
 // no client cap (unknown type/field): the server still enforces its own bounds.
@@ -7515,6 +7620,45 @@ function ipeCapFor(type, path) {
   const t = IPE_CAPS[type] || null;
   const v = (t && t[norm]) || IPE_CAPS['*'][norm] || null;
   return typeof v === 'number' ? v : null;
+}
+// ── Builder item 667: the panel showed all of a section's words while the live page stops at its limit. A box of words
+// says how much of its limit is used once it's nearly full, from the table above. ──
+// PURE: how long the page finds these words. Spaces count as its own check counts them (lib/site_blocks.ts s() and ml())
+function capLen(v, paragraphs) {
+  const x = paragraphs ? v.replace(/\r\n?/g, "\n").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n") : v.replace(/\s+/g, " ");
+  return x.trim().length;
+}
+// PURE: what a box says about them: how much is used, then what that means
+function capSays(n, cap) {
+  if (n < cap * 0.9) return ["", ""];
+  return [n.toLocaleString("en-US") + " of " + cap.toLocaleString("en-US") + " characters used.", n > cap ? "The last words are left off your page." : n === cap ? "Full." : "Almost full."];
+}
+// Each box by the name of its field: { body: ta, "button.label": bl }. opts.lines: a box of lines goes by its longest one.
+// opts.under: a wrapping row its box stands in, which the count ends. opts.after: a row or a grid the count goes below, naming its box.
+let CAP_N = 0;
+function capOn(type, boxes, opts = {}) {
+  Object.entries(boxes).forEach(([path, box]) => {
+    const cap = ipeCapFor(type, path); if (!cap) return;
+    const note = el("p", "cnt cap-note"), used = el("span"), says = el("span");
+    note.id = "cap-" + (++CAP_N); says.setAttribute("role", "status"); note.append(used, " ", says);
+    const show = (e) => {
+      const [a, b] = capSays(opts.lines ? Math.max(...box.value.split("\n").map((l) => capLen(l))) : capLen(box.value, box.tagName === "TEXTAREA"), cap);
+      // on the page, empty, once its box is entered: a screen reader says the words that arrive in it, and only when they change
+      if (!note.isConnected) {
+        if (!box.isConnected || !(a || e)) return;
+        // a box named only by its grey words has no name once somebody has typed over them
+        if (!box.labels.length && !["aria-label", "aria-labelledby", "title"].some((x) => box.getAttribute(x))) box.setAttribute("aria-label", box.placeholder.replace("…", ""));
+        if (opts.under) opts.under.appendChild(note); else (opts.after || box).insertAdjacentElement("afterend", note);
+      }
+      const name = opts.after && box.getAttribute("aria-label");
+      used.textContent = a && (opts.lines ? "The longest line: " : name ? name + ": " : "") + a;
+      if (says.textContent !== b) says.textContent = b;
+      note.classList.toggle("on", !!a); note.classList.toggle("warn", /^The/.test(b));
+      if (a) box.setAttribute("aria-describedby", note.id); else if (box.getAttribute("aria-describedby") === note.id) box.removeAttribute("aria-describedby");
+    };
+    box.dataset.cap = String(cap);
+    box.addEventListener("input", show); box.addEventListener("focus", show); setTimeout(show, 0);
+  });
 }
 // PURE, guarded dot-path writer into a stored block: array indices must be in
 // bounds (never extends), numeric segments only index arrays, and the target
@@ -8668,7 +8812,7 @@ function ideStart(doc, el, target) {
   const sample = !String((inp ? inp.value : (S.identity || {})[field]) || "").trim();
   const prev = {};
   ["contenteditable", "role", "aria-label", "spellcheck"].forEach((a) => { prev[a] = el.getAttribute(a); });
-  IDE = { doc, el, field, spec, orig: el.textContent, prev, sample }; dcTypingSync();
+  IDE = { doc, el, field, spec, orig: el.textContent, html: el.innerHTML, prev, sample }; dcTypingSync();
   ideSleepPill(doc);
   el.setAttribute("contenteditable", "plaintext-only");
   if (el.contentEditable !== "plaintext-only") el.setAttribute("contenteditable", "true");
@@ -8861,7 +9005,7 @@ function ideEnd(save) {
   Object.keys(s.prev).forEach((a) => { if (s.prev[a] == null) el.removeAttribute(a); else el.setAttribute(a, s.prev[a]); });
   el.classList.remove("ipe-on");
   const text = String(el.textContent || "").replace(/\s+/g, " ").trim().slice(0, s.spec.max);
-  const keep = () => { el.textContent = s.orig; ideRelease(); };
+  const keep = () => { el.innerHTML = s.html; ideRelease(); };   // as it was drawn: a long name stands in a span that fits it (builder item 968)
   if (!save || text === String(s.orig).replace(/\s+/g, " ").trim()) return keep();
   if (!text && s.field === "business_name") { keep(); toast("Your business needs a name, so it stays as it was.", true); return; }
   if (!text && s.sample) return keep();   // clearing a sample changes nothing
@@ -9004,7 +9148,25 @@ function dcChromeTokens() {
     + ";--ddsdc-shadow:" + v("--dds-shadow-pop", "0 20px 48px -12px rgba(23,21,34,.24),0 2px 6px rgba(23,21,34,.06)")
     + ";--ddsdc-sans:" + v("--dds-sans", "Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif") + ";--ddsdc-foot:" + foot + "px}";
 }
+// Builder item 749: why there is no map of the business's address, in the one line the draft carries (lib/place_map.ts):
+// "" when there is a map, or no address. It shows where the map would be: on Contact, and in a Map section that has no picture
+// and no address but the business's. Only here in the editor, never on the site.
+function mapWhyLine(doc) { const m = doc && doc.querySelector('meta[name="dds-map"]'); return (m && m.getAttribute("data-line")) || ""; }
+function mapIsOurs(b) {
+  const l = S.location || {}, words = (list, by) => list.map((x) => String(x || "").trim()).filter(Boolean).join(by), key = (a) => String(a || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !!b && b.type === "map" && !b.image_media_id && (!b.address || key(b.address) === key(words([l.address_line1, l.address_line2, l.city, words([l.region, l.postal_code], " ")], ", ")));
+}
+function mapWhyShow(doc, main) {
+  main.querySelectorAll(".dds-map-why").forEach((n) => n.remove());
+  const line = mapWhyLine(doc); if (!line) return;
+  const say = () => { const p = doc.createElement("p"); p.className = "dds-map-why"; p.textContent = line; return p; };
+  const maps = Array.from(main.children).filter((n) => n.matches(".block-map"));
+  maps.forEach((n) => { const at = n.querySelector(".map-addr"), c = eeClassify(n); if (at && !n.querySelector(".map-img") && c.kind === "block" && mapIsOurs((BLOCKS_WORK || [])[c.bi])) at.before(say()); });
+  const cards = !maps.length && dcPagePath() === "/contact/" && !main.querySelector(".ct-map") ? main.querySelector(".cards") : null;
+  if (cards) cards.after(say());
+}
 function dcInjectCanvas(doc, main, live) {
+  try { mapWhyShow(doc, main); panelRowsPaint(); } catch (_) { /* a line less, never the editor's marks */ }
   const win = doc.defaultView;
   if (!doc.getElementById("dds-dc-style")) {
     const st = doc.createElement("style"); st.id = "dds-dc-style";
@@ -9083,6 +9245,7 @@ function dcInjectCanvas(doc, main, live) {
       // "Add section" pill on it. Clicking one opens the section picker AT that spot; it's
       // also the drop target the drag ghost snaps to. Purely an editing overlay — never served.
       "#presence-preview-badge{display:none!important}" +
+      ".dds-map-why{box-sizing:border-box;max-width:820px;margin:18px 0!important;padding:14px 16px;border:1px dashed rgba(var(--ddsdc-p-rgb),.5);border-radius:12px;background:var(--ddsdc-p-soft);color:var(--ddsdc-ink);font:500 14px/1.5 var(--ddsdc-sans);text-align:left}" +   // builder item 749
       // item 57: a Blocks section's blocks: outlined under the pointer, picked with a click, and their toolbar
       ".block-stack [data-dds-item]{cursor:pointer}" +
       ".block-stack [data-dds-item]:hover{outline:1px dashed rgba(var(--ddsdc-p-rgb),.55);outline-offset:4px}" +
@@ -9706,7 +9869,7 @@ const STK_KINDS = [
   { kind: "heading", name: "Heading", hint: "A big line of words", icon: "heading", group: "Words", words: "title" },
   { kind: "text", name: "Text", hint: "Paragraphs, lists and links", icon: "text", group: "Words", words: "paragraph writing words" },
   { kind: "image", name: "Image", hint: "One photo, with a caption", icon: "image", group: "Photos and video", words: "photo picture" },
-  { kind: "video", name: "Video", hint: "YouTube or Vimeo, with your own picture", icon: "video", group: "Photos and video", words: "youtube vimeo film" },
+  { kind: "video", name: "Video", hint: "YouTube or Vimeo, played on your page", icon: "video", group: "Photos and video", words: "youtube vimeo film" },
   { kind: "button", name: "Button", hint: "One button, or up to three in a row", icon: "button", group: "Get in touch", words: "link call book" },
   { kind: "form", name: "Form", hint: "Name, email and a message, sent to you", icon: "form", group: "Get in touch", words: "contact enquiry quote" },
   { kind: "spacer", name: "Spacer", hint: "Empty room between blocks", icon: "spacer", group: "Space", words: "space gap" },
@@ -9714,7 +9877,7 @@ const STK_KINDS = [
   { kind: "map", name: "Map", hint: "Your address and a Get directions link", icon: "pin", group: "Find us", words: "address directions location" },
 ];
 const STK_GROUPS = ["Words", "Photos and video", "Get in touch", "Space", "Find us"];
-// "embed" and its cousins: nothing from another company goes on a client's page
+// "embed" and its cousins: another company's code never goes on a client's page (builder item 290: what a link can do instead)
 const STK_AWAY = /\b(embed|iframe|html|code|script|widget|instagram|facebook|tiktok|calendly|opentable|spotify)\b/i;
 const stkKind = (k) => STK_KINDS.find((x) => x.kind === k) || { kind: k, name: "Block", icon: "section", hint: "", words: "" };
 const STK_MAX = 20;   // the server keeps up to 20 blocks in one section
@@ -9891,7 +10054,7 @@ function stkRenderAdd() {
   if (away) {   // the drawing's answer to "embed": what does the usual job instead
     const n = el("div", "stk-away"); n.setAttribute("role", "status");
     n.appendChild(el("b", null, "Code from other websites can’t go on your page"));
-    n.appendChild(el("span", null, "Your site loads nothing from other companies. That keeps it fast and private, with no cookie banner. These do the usual jobs instead:"));
+    n.appendChild(el("span", null, "For Calendly, OpenTable or a Google map, add an Outside tool section to your page and paste your link there. These do the other usual jobs:"));
     host.appendChild(n);
   }
   let shown = 0;
@@ -10003,7 +10166,7 @@ function stkButtons(host, bi, j, it) {
   list.forEach((b, k) => {
     const box = el("div", "stk-btnbox");
     if (list.length > 1) box.appendChild(el("div", "stk-btnbox-h", nth[k]));
-    const w = stkField(box, "Words on the button", stkInput(b.label, 40, "Get in touch"));
+    const w = stkField(box, "Words on the button", stkInput(b.label, 40, "Get in touch")); capOn("stack", { "items.0.buttons.0.label": w });
     w.addEventListener("change", () => { b.label = w.value.trim(); put(); });
     const u = stkField(box, "Goes to", stkLinkInput(b.url), "A page of your site, a phone number (tel:), an email (mailto:) or a web address.");
     u.addEventListener("change", () => { b.url = u.value.trim(); put(); });
@@ -10032,12 +10195,12 @@ function stkFormEditor(host, bi, j, it) {
     const nf = stkNewForm(key); nf.id = f.id;   // the same id, so answers already sent stay with it
     stkSet(bi, j, { form: nf });
   });
-  const nm = stkField(host, "Its name in your Inbox", stkInput(f.title, 80, "Contact us"));
+  const nm = stkField(host, "Its name in your Inbox", stkInput(f.title, 120, "Contact us"));
   nm.addEventListener("change", () => { f.title = nm.value.trim() || "Form"; put(); });
   const qf = el("div", "ins-field"); qf.appendChild(el("div", "ins-lbl", "Questions"));
   (f.fields || []).forEach((q, k) => {
     const row = el("div", "stk-q");
-    const lab = stkInput(q.label, 120, "Question"); lab.setAttribute("aria-label", "Question " + (k + 1));
+    const lab = stkInput(q.label, 200, "Question"); lab.setAttribute("aria-label", "Question " + (k + 1)); capOn("form", { "fields.0.label": lab }, { after: row });
     lab.addEventListener("change", () => { q.label = lab.value.trim() || q.label; put(); });
     const req = el("label", "stk-q-req"); const cb = el("input"); cb.type = "checkbox"; cb.checked = !!q.required; req.append(cb, document.createTextNode("Needed"));
     cb.addEventListener("change", () => { if (cb.checked) q.required = true; else delete q.required; put(); });
@@ -10065,7 +10228,8 @@ function stkFormEditor(host, bi, j, it) {
   host.appendChild(qf);
   const sb = stkField(host, "Words on its button", stkInput(f.submit_label, 40, "Send message"));
   sb.addEventListener("change", () => { f.submit_label = sb.value.trim() || undefined; put(); });
-  const ok = stkField(host, "Thank-you message", stkInput(f.confirmation_text, 300, "Thanks, we’ll be in touch soon."));
+  const ok = stkField(host, "Thank-you message", stkInput(f.confirmation_text, 500, "Thanks, we’ll be in touch soon."));
+  capOn("form", { title: nm, submit_label: sb, confirmation_text: ok });
   ok.addEventListener("change", () => { f.confirmation_text = ok.value.trim() || undefined; put(); });
   // builder item 543: who this form's alerts go to, up to three addresses (empty: the site's usual one)
   const nt = stkField(host, "Send its alerts to", stkInput((f.notify || []).join(", "), 800, "Your usual address"), "Up to 3 emails, with commas: the careers form to the manager, say. Left empty, the alert goes where your others go.");
@@ -10086,7 +10250,7 @@ function stkItemCard(bi, j, panes) {
   if (lockedForMe(BLOCKS_WORK[bi]) && !(BLOCKS_WORK[bi].lock && BLOCKS_WORK[bi].lock.words)) { c.appendChild(el("div", "ins-note", LOCK_SAY)); return; }
   switch (it.kind) {
     case "heading": {
-      const w = stkField(c, "Words", stkInput(it.text, 160));
+      const w = stkField(c, "Words", stkInput(it.text, 160)); capOn("stack", { "items.0.text": w });
       w.addEventListener("change", () => set({ text: w.value.trim() }));
       c.appendChild(aiField(w, { field: "heading" }));
       break;
@@ -10094,7 +10258,7 @@ function stkItemCard(bi, j, panes) {
     case "text": {
       const ta = el("textarea", "stk-in"); ta.value = it.body || ""; ta.rows = Math.max(5, String(it.body || "").split("\n").length + 1);
       ta.setAttribute("data-k", "body_md");   // the rich-text toolbar attaches itself
-      stkField(c, "Words", ta, "You can also type straight onto the page: double-click the words.");
+      stkField(c, "Words", ta, "You can also type straight onto the page: double-click the words."); capOn("stack", { "items.0.body": ta });
       ta.addEventListener("change", () => set({ body: ta.value }));
       c.appendChild(aiField(ta, {}));
       break;
@@ -10107,16 +10271,18 @@ function stkItemCard(bi, j, panes) {
       stkCheck(c, "Only decoration: screen readers skip it", it.decorative, (on) => { set({ decorative: on || undefined }); renderBlocksCard(); });
       const cap = stkField(c, "Caption", stkInput(it.caption, 200, "Add a caption (optional)"));
       cap.addEventListener("change", () => set({ caption: cap.value.trim() || undefined }));
+      capOn("stack", { "items.0.alt": alt, "items.0.caption": cap });
       const lk = stkField(c, "When someone taps it", stkLinkInput(it.link), "Leave it empty and a tap does nothing.");
       lk.addEventListener("change", () => set({ link: lk.value.trim() || undefined }));
       break;
     }
     case "button": stkButtons(c, bi, j, it); break;
     case "video": {
-      const u = stkField(c, "Video link", stkInput(it.url, 400, "https://www.youtube.com/watch?v=…"), "A YouTube or Vimeo address. Your page shows your picture, and a tap opens the video: nothing from YouTube loads on your page.");
-      u.addEventListener("change", () => set({ url: u.value.trim() }));
-      stkPhotoField(c, bi, j, it, "poster_id", "Picture over the video");
-      const cap = stkField(c, "Caption", stkInput(it.caption, 200, "A few words under the video (optional)"));
+      const now = () => (stkItems(bi) || [])[j] || it;
+      const u = stkField(c, "Video link", stkInput(it.url, 2000, "https://www.youtube.com/watch?v=…"), videoHint());
+      const link = videoLinkBox(u, () => set({ url: link() }));
+      videoCoverRow(c, now, (id) => { set({ poster_id: id }); STK_FOCUS = { bi, j }; });
+      const cap = stkField(c, "Caption", stkInput(it.caption, 200, "A few words under the video (optional)")); capOn("stack", { "items.0.caption": cap });
       cap.addEventListener("change", () => set({ caption: cap.value.trim() || undefined }));
       break;
     }
@@ -10124,9 +10290,9 @@ function stkItemCard(bi, j, panes) {
     case "spacer": stkPills(c, "Size", [["Small", "s"], ["Medium", ""], ["Large", "l"]], it.size || "", (v) => set({ size: v || undefined })); break;
     case "divider": stkPills(c, "Width", [["Short", "s"], ["Full width", ""]], it.width || "", (v) => set({ width: v || undefined })); break;
     case "map": {
-      const ad = stkField(c, "Address", stkInput(it.address, 200, "12 Olive Ave, Burbank"), "Your page shows it with a Get directions link. No map from Google loads on your page.");
+      const ad = stkField(c, "Address", stkInput(it.address, 200, "12 Olive Ave, Burbank"), "Your page shows it with a Get directions link. No map from Google loads on your page."); capOn("stack", { "items.0.address": ad });
       ad.addEventListener("change", () => set({ address: ad.value.trim() || undefined }));
-      const dir = stkField(c, "Directions link (optional)", stkInput(it.directions_url, 400, "Made from the address when it’s empty"));
+      const dir = stkField(c, "Directions link (optional)", stkInput(it.directions_url, 2000, "Made from the address when it’s empty"));
       dir.addEventListener("change", () => set({ directions_url: dir.value.trim() || undefined }));
       stkPhotoField(c, bi, j, it, "image_id", "A photo of the place (optional)");
       break;
@@ -10647,6 +10813,7 @@ function dcTreeSelect(el2, row) {
     // simply never called; the page scrolls, links/forms are guarded read-only.
     if (DC_MODE === "timewarp") {
       if (wrap) { wrap.classList.remove("dc-live"); wrap.classList.add("dc-view"); }
+      pictureOpen(frame);
       return;
     }
     if (wrap) { wrap.classList.remove("dc-view"); wrap.classList.add("dc-live"); }

@@ -1,4 +1,4 @@
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
@@ -19,6 +19,8 @@ const NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key:
 const ctx = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: NAV, plan_key: 'agency', upsell: null } };
 const NUMBERS = { data: { s1: { visitors: null, visitors_why: 'no_counter', search: null, search_why: 'not_connected', health: { score: 76, prior: null, to_look_at: 4, day: '2026-12-06', prior_day: null }, health_why: null } },
   month: '2026-11', prior_month: '2026-10', month_label: 'November', prior_label: 'October', partial: false, visits_label: 'last 30 days', visits_prior_label: 'the 30 days before', visits_days: 30, drops: {} };
+// builder item 1121: a button in a line of words is drawn as words, not as the browser's own grey button
+const asWords = async (b: Locator) => { await expect(b).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)'); await expect(b).toHaveCSS('border-top-width', '0px'); await expect(b).toHaveCSS('font-weight', '600'); };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 test('361: a site on its own host takes its address from its card, and shows no numbers until then', async ({ page }) => {
@@ -41,6 +43,7 @@ test('361: a site on its own host takes its address from its card, and shows no 
   await expect(card.locator('.saddr')).toContainText('No address yet');
   await settled(page);
   await expect(card.locator('[data-nums="s1"]')).toBeHidden();   // no Health 76 beside "No address yet"
+  await asWords(card.getByRole('button', { name: 'Add their address' }));
   await card.getByRole('button', { name: 'Add their address' }).click();
   const dlg = page.locator('#addrDlg');
   await expect(dlg.locator('#addrHead')).toHaveText('Pine & Pour’s website address');
@@ -77,6 +80,7 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   await page.goto('/sites.html');
   const card = page.locator('.scard[data-site="s1"]');
   await expect(card.locator('.saddr a')).toHaveText('pineandpour.example');
+  await asWords(card.getByRole('button', { name: 'Change their address' }));
   // Change: the saved address is in the box
   await card.getByRole('button', { name: 'Change their address' }).click();
   const dlg = page.locator('#addrDlg');
@@ -102,6 +106,29 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   await expect(dlg.locator('#addrIn')).toHaveValue('');
   await expect(dlg.getByRole('button', { name: 'Remove the address' })).toBeHidden();
   expect(sent).toEqual([{ method: 'POST', body: { address: 'maple-and-oak.example' } }, { method: 'DELETE', body: null }]);
+});
+
+// builder item 867 (night checks, Dec 21): "Change" beside a watched address was the browser's own grey button. The two
+// buttons are the page's quiet ones. (What the box says of the renewal watch is builder 945's: hosted-elsewhere-945.spec.ts.)
+test('867: the address buttons look like the page’s own', async ({ page }, info) => {
+  const phone = info.project.name === 'mobile';
+  const rows = [{ ...PINE, address: 'https://pineandpour.example', recorded: true }, site({ site_id: 's2', name: 'Cedar Dental' })];
+  await installApp(page, { api: {
+    '/portal/context': ctx,
+    '/agency/sites': { data: rows, partial: false, can_open: true, can_pin: true, can_duplicate: true, can_create: true, can_trash: true, trash: [], trash_days: 90 },
+    '/agency/needs-you': { data: { rows: [], more: 0, rest: [], total: 0, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } },
+    '/agency/site-numbers': NUMBERS as never,
+  } });
+  await page.goto('/sites.html');
+  const change = page.locator('.scard[data-site="s1"]').getByRole('button', { name: 'Change their address' }), add = page.locator('.scard[data-site="s2"]').getByRole('button', { name: 'Add their address' });
+  await settled(page);
+  for (const b of [change, add]) {
+    await expect(b).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(b).toHaveCSS('border-top-width', '0px');
+    await expect(b).toHaveCSS('cursor', 'pointer');
+    expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(phone ? 44 : 32);
+  }
+  expect(await change.evaluate((b) => getComputedStyle(b).color)).toBe(await page.evaluate(() => { const s = document.createElement('span'); s.style.color = 'var(--p)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }));
 });
 
 test('361: in the table, Health says to add their address first', async ({ page }, info) => {

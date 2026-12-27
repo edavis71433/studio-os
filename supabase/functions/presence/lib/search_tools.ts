@@ -102,19 +102,24 @@ export function searchTasks(f: SearchFacts): SearchTask[] {
   const hosted = f.edition !== 'monitor';
   if (hosted) add('publish', 'critical', f.live, f.live ? 'Your site is published' : f.customDomain ? 'Publish your site so Google can find it' : 'Publish your site', f.live ? '' : f.customDomain ? 'Nothing is on Google until the site is live.' : 'Google starts once the site is live and your own domain is connected.', f.live ? null : 'publish');
   else if (!f.live) add('address', 'critical', false, 'Tell us your website’s address', 'Search Console and the checks need to know where it lives.', 'monitor');
-  if (f.hidden) add('hidden', 'critical', false, 'Let search engines list this site', 'It is hidden from search on purpose. Switch it back on when you’re ready to be found.', 'tool:hide');
+  // builder item 1120: what goes on a page is asked for only where we make the pages. What our look at somebody else's
+  // pages found stays, and is put right on the website itself.
+  const onTheirs = 'On the website itself, where its pages are edited.';
+  if (hosted && f.hidden) add('hidden', 'critical', false, 'Let search engines list this site', 'It is hidden from search on purpose. Switch it back on when you’re ready to be found.', 'tool:hide');
   for (const i of f.issues || []) {
     if (i.severity !== 'critical' || !['google', 'reach', 'links'].includes(headingOf(i.type))) continue;
     add(`health:${i.type}`, 'critical', false, TYPE_TITLES[i.type] || 'A problem Google will notice', plural(i.n, 'On one page or part.', 'On {n} pages or parts.'), 'health');
   }
   add('console', 'high', f.console, 'Connect Google Search Console', f.console ? '' : 'See what people search to find you, and what they click.', f.console ? null : 'connect:console');
   if (hosted) add('domain', 'high', f.customDomain, 'Put the site on your own domain', f.customDomain ? '' : GOOGLE_WAITS, f.customDomain ? null : 'domain');
-  add('title', 'high', f.title, 'Add a search headline', f.title ? '' : 'The blue words people click on Google.', f.title ? null : 'wording');
-  // builder list item 160: each phrase the business wants to be found for, in some page's headline
-  t.push(...phraseTasks(f.phrases || []));
-  add('description', 'high', f.description, 'Add a search description', f.description ? '' : 'The line under the headline. Google writes its own when there is none.', f.description ? null : 'wording');
+  if (hosted) {
+    add('title', 'high', f.title, 'Add a search headline', f.title ? '' : 'The blue words people click on Google.', f.title ? null : 'wording');
+    // builder list item 160: each phrase the business wants to be found for, in some page's headline
+    t.push(...phraseTasks(f.phrases || []));
+    add('description', 'high', f.description, 'Add a search description', f.description ? '' : 'The line under the headline. Google writes its own when there is none.', f.description ? null : 'wording');
+  }
   const desc = (f.issues || []).find((i) => i.type === 'seo.description_missing');
-  if (desc) add('health:seo.description_missing', 'high', false, plural(desc.n, 'Add a search description to one more page', 'Add a search description to {n} pages'), 'Each page’s settings button on the Pages tab.', 'pages');
+  if (desc) add('health:seo.description_missing', 'high', false, plural(desc.n, 'Add a search description to one more page', 'Add a search description to {n} pages'), hosted ? 'Each page’s settings button on the Pages tab.' : onTheirs, hosted ? 'pages' : 'health');
   for (const r of (f.review || []).slice(0, 6)) {
     if (!r.title) continue;
     add(`review:${r.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60)}`, /now/i.test(r.priority) ? 'high' : 'medium', false, r.title, String(r.fix || ''), 'review');
@@ -122,12 +127,12 @@ export function searchTasks(f: SearchFacts): SearchTask[] {
   add('listing', 'medium', f.listing, 'Connect your Google listing', f.listing ? '' : 'Your reviews, calls and directions, here.', f.listing ? null : 'connect:listing');
   // Site health counts only a picture with no words at all: a file's name or "Placeholder" passed (builder item 776)
   const alt = f.photos ?? (f.issues || []).find((i) => i.type === 'accessibility.img_alt_missing')?.n ?? 0;
-  if (alt) add('health:accessibility.img_alt_missing', 'medium', false, plural(alt, 'Describe one photo for Google', 'Describe {n} photos for Google'), 'Google can’t see pictures. It reads their descriptions.', 'files');
+  if (alt) add('health:accessibility.img_alt_missing', 'medium', false, plural(alt, 'Describe one photo for Google', 'Describe {n} photos for Google'), hosted ? 'Google can’t see pictures. It reads their descriptions.' : onTheirs, hosted ? 'files' : 'health');
   for (const i of f.issues || []) {
-    if (i.severity !== 'warning' || headingOf(i.type) !== 'google' || i.type === 'seo.description_missing' || (i.type === 'seo.noindex' && f.hidden)) continue;
+    if (i.severity !== 'warning' || headingOf(i.type) !== 'google' || i.type === 'seo.description_missing' || (i.type === 'seo.noindex' && f.hidden && hosted)) continue;
     add(`health:${i.type}`, 'medium', false, TYPE_TITLES[i.type] || 'Something Google will notice', plural(i.n, 'On one page or part.', 'On {n} pages or parts.'), 'health');
   }
-  add('llms', 'medium', f.llms, 'Write your llms.txt for AI tools', f.llms ? '' : 'A short file that tells ChatGPT and Claude what you do.', f.llms ? null : 'tool:llms');
+  if (hosted) add('llms', 'medium', f.llms, 'Write your llms.txt for AI tools', f.llms ? '' : 'A short file that tells ChatGPT and Claude what you do.', f.llms ? null : 'tool:llms');
   if (f.console) add('follow', 'medium', f.followed > 0, 'Follow the searches that matter', f.followed > 0 ? '' : 'Pick up to ten and see your place on Google month by month.', f.followed > 0 ? null : 'follow');
   return t.filter((x, n) => t.findIndex((y) => y.key === x.key) === n)
     .sort((a, b) => Number(a.done) - Number(b.done) || RANK[a.priority] - RANK[b.priority]);

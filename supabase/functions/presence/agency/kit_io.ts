@@ -12,6 +12,7 @@ import { svc, mustRows, ReadFailed } from '../lib/db.ts';
 import { buildKitPayload, applyPlan } from '../lib/kits.ts';
 import type { KitPayload } from '../lib/kits.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { zoneForBookings } from '../lib/business_zone.ts';   // builder item 998
 import type { Principal } from '../../_shared/auth.ts';
 import { copyObject } from '../lib/media.ts';
 import { serializeDraft } from '../lib/serializer.ts';
@@ -240,7 +241,7 @@ export async function applySetupTo(raw: KitSetup, siteId: string, principal: Pri
   }
   if (plan.window) {
     // booking stays off; a row made in between by someone else is theirs, so it is never written over
-    const w = await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...plan.window }) }).catch(notRead);
+    const w = await svc('presence_booking_settings?on_conflict=site_id', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=representation' }, body: JSON.stringify({ site_id: siteId, enabled: false, ...await zoneForBookings(siteId), ...plan.window }) }).catch(notRead);
     if (w.ok && rows(w).length) landed.window = true; else { skipped.push('how booking works (this site has its own now)'); plan.window = null; }
   }
   if (Object.keys(plan.settings).length) {

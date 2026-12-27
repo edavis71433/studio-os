@@ -17,7 +17,7 @@ import { svc, svcCount } from './db.ts';
 import { rateAllow } from './ratelimit.ts';
 import { raiseNotice } from './notice.ts';
 import { localClock, morningYet, studioZones } from './studio_clock.ts';
-import { humanSlot } from './booking.ts';
+import { humanSlot } from './booking_words.ts';
 import { theTrash } from './trash_quiet.ts';   // builder item 750
 import { bookingWaitsForYes, WAITING_BOOKING_SELECT } from './client_site_needs.ts';   // item 516: the one rule for a waiting booking
 

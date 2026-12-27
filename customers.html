@@ -304,7 +304,7 @@
 </head>
 <body>
 <div class="wrap"><div id="main"><div class="spin" role="status" aria-label="Loading"></div></div></div>
-<script src="/shell-kit.js"></script>
+<script src="/shell-kit.js"></script><script src="/letters.js"></script>
 <script src="/customer-add.js"></script>
 <script src="/vendor/supabase-js-2.45.4.js"></script>
 <script>
@@ -516,7 +516,7 @@ function manageSite(c){ if(c.customer_site_id) location.href='/presence.html?cli
 
 function sortedRows(){
   const q=Q.trim().toLowerCase();
-  const list=CUSTOMERS.filter(viewMatch).filter(c=>!q||String(c.name||'').toLowerCase().includes(q)||String(c.person_name||'').toLowerCase().includes(q)||String(c.email||'').toLowerCase().includes(q));
+  const list=CUSTOMERS.filter(viewMatch).filter(c=>!q||ddsFinds(c.name,q)||ddsFinds(c.person_name,q)||ddsFinds(c.email,q));
   const col=COLS.find(x=>x[0]===SORT.key)||COLS[0];
   list.sort((a,b)=>{const av=col[2](a),bv=col[2](b);return av<bv?-SORT.dir:av>bv?SORT.dir:0;});
   return list;
@@ -738,7 +738,7 @@ function peopleHtml(){
   const q=Q.trim().toLowerCase();
   const s=pSrchNow();   // item 66: past the loaded pages, the server's matches answer the search
   if(!s&&!pWhole()&&PLOADED!==PFILTER)return'<div class="spin" role="status" aria-label="Loading people"></div>';   // item 110: that chip's people are on their way
-  const list=(s?s.rows:PEOPLE).filter(c=>(PFILTER==='all'||(PFILTER==='customers')===!!custOf(c))&&(!q||((c.name||'')+' '+(c.email||'')+' '+(c.company||'')).toLowerCase().includes(q)));
+  const list=(s?s.rows:PEOPLE).filter(c=>(PFILTER==='all'||(PFILTER==='customers')===!!custOf(c))&&(!q||ddsFinds((c.name||'')+' '+(c.email||'')+' '+(c.company||''),q)));
   if(!list.length)return`<p class="muted" style="padding:20px 0">${q?(!pHaveAll()&&!s?(PSRCH_ERR===Q.trim()?'We couldn’t search everyone just now. These are the people loaded so far.':'Looking through everyone…'):'No one matches “'+esc(Q)+'”.'):PEOPLE.length?'No one here — try “All”.':'No people yet — a website enquiry, a deal or an added customer puts someone here.'}</p>${!q&&!PEOPLE.length?'<p><a class="btn" href="/contacts.html?add=1">+ Add a person</a></p>':''}`+pMoreHtml();
   const trs=list.map(c=>{
     // sales item 324: a customer on the list opens as one; someone whose customer was deleted opens as themself

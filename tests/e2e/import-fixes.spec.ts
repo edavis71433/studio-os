@@ -148,8 +148,8 @@ test.describe('the shared CSV reader (B21)', () => {
   test('a quote inside a cell is an inch mark — the rows after it stay rows', async ({ page }) => {
     await installApp(page);
     await page.goto('/pipeline.html');
-    await page.addScriptTag({ url: '/import-sheet.js' });   // builder item 1048: a file of its own, fetched as the sheet opens
-    const rows = await page.evaluate(() => (window as unknown as { ddsImportSheet: { parseCsv: (t: string) => string[][] } }).ddsImportSheet.parseCsv('Name,Note\nAna,"6"" sub, extra cheese"\nBo,6" sub\nCy,ok\n'));
+    await page.addScriptTag({ url: '/csv-reader.js' });   // the page fetches it when somebody picks a CSV (sales item 420)
+    const rows = await page.evaluate(() => (window as unknown as { ddsCsv: { rows: (t: string) => string[][] } }).ddsCsv.rows('Name,Note\nAna,"6"" sub, extra cheese"\nBo,6" sub\nCy,ok\n'));
     expect(rows).toEqual([['Name', 'Note'], ['Ana', '6" sub, extra cheese'], ['Bo', '6" sub'], ['Cy', 'ok']]);
   });
 });

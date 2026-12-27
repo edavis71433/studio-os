@@ -6,23 +6,40 @@
 import { describeChanges } from './diff.ts';
 import type { SnapshotContent } from './render_types.ts';
 
-/** A fixed, self-contained preview banner (no external assets, respects reduced
- *  motion by having none). Announced to assistive tech via role="status". */
-export function previewBadgeHtml(businessName: string, what: 'draft' | 'live' | 'earlier' = 'draft'): string {
-  const name = String(businessName || 'this site').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
+/** Which version the line at the foot is about (builder items 705 and 880): the draft, the live site,
+ *  one that was live before, one kept by hand or by itself, a publish with a time, a launch without. */
+export type BadgeKind = 'draft' | 'live' | 'earlier' | 'saved' | 'waiting' | 'launch';
+/** "Dec 22 at 9 AM" in the business's own time, for a publish set for later (builder item 880). Pure. */
+export function goesLiveAt(iso: string, tz: string): string {
+  const d = new Date(iso); if (Number.isNaN(d.getTime())) return '';
+  const say = (timeZone: string) => `${d.toLocaleDateString('en-US', { timeZone, month: 'short', day: 'numeric' })} at ${d.toLocaleTimeString('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, ' ')}`;
+  try { return say(tz); } catch { return say('America/Los_Angeles'); }   // a zone typed wrong
+}
+
+/** A self-contained preview banner along the foot of the window (no external assets, respects reduced
+ *  motion by having none). Announced to assistive tech via role="status". Sticky, not fixed: at the end of
+ *  the page it comes to rest under the last line, which it lay over (review of builder item 880).
+ *  `more`: when a waiting publish goes live, or a launch's name. `live`: the site has been published. */
+export function previewBadgeHtml(businessName: string, what: BadgeKind = 'draft', more = '', live = true): string {
+  const safe = (s: string) => s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c] || c));
+  const name = safe(String(businessName || 'this site')), untilThen = live ? ` Until then, visitors see ${name} as it is now.` : '';
   // builder item 705 (review Dec 13, 11 d5): Versions' Look on the version that is live said "this is not the live
   // site". A kept version says which it is: the live one, or an earlier one visitors don't see.
   const words = what === 'live' ? `🔒 This is ${name}’s live site, as visitors see it now.`
     : what === 'earlier' ? `🔒 An earlier version of ${name}. Visitors see your live site, not this.`
+    // builder item 880: a version kept, or one waiting to go out, said "Changes appear here before you publish them"
+    : what === 'saved' ? `🔒 A saved version of ${name}. Visitors ${live ? 'see your live site, not this' : 'don’t see it'}.`
+    : what === 'waiting' && more ? `🔒 This is what goes live on ${safe(more)}.${untilThen}`
+    : what === 'waiting' || what === 'launch' ? `🔒 ${more ? `“${safe(more)}”` : 'This version'} is waiting to go live.${untilThen}`
     : `🔒 Preview of ${name} — this is not the live site. Changes appear here before you publish them.`;
-  return `<div id="presence-preview-badge" role="status" style="position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">${words}</div>`;
+  return `<div id="presence-preview-badge" role="status" style="position:sticky;left:0;right:0;bottom:0;z-index:2147483647;background:#3a2470;color:#fff;font:600 13px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif;padding:9px 16px;text-align:center;box-shadow:0 -2px 12px rgba(0,0,0,.18)">${words}</div>`;
 }
 
 /** Inject the preview badge before </body> in every HTML file. Pure. Idempotent
  *  (skips a doc that already carries the marker). */
-export function injectPreviewBadge(html: string, businessName: string, what: 'draft' | 'live' | 'earlier' = 'draft'): string {
+export function injectPreviewBadge(html: string, businessName: string, what: BadgeKind = 'draft', more = '', live = true): string {
   if (typeof html !== 'string' || html.includes('id="presence-preview-badge"')) return html;
-  const badge = previewBadgeHtml(businessName, what);
+  const badge = previewBadgeHtml(businessName, what, more, live);
   return html.includes('</body>') ? html.replace('</body>', () => `${badge}</body>`) : `${html}${badge}`;   // a function: "Cash $$ Pawn" stays as named (review Dec 13, L07 #5)
 }
 

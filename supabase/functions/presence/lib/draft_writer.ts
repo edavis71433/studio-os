@@ -22,6 +22,7 @@ import { restoreUnderLocks } from './section_lock.ts';
 import type { LockedEdit } from './section_lock.ts';
 import { writeChangeEvent } from './provenance.ts';
 import { canon } from './diff.ts';
+import { zoneWords } from './booking_words.ts';
 import { normalizeSnapshotContent, snapshotContentUsable } from './render_types.ts';
 import type { Snapshot, SnapshotContent } from './render_types.ts';
 import type { Principal } from '../../_shared/auth.ts';
@@ -30,7 +31,7 @@ import type { SiteRow } from './site.ts';
 export interface ApplyResult {
   ok: boolean;
   error?: string;
-  applied?: { entities: number; hidden: number; dropped_media: number; details?: string[] };   // details: the Business details it changed, by name (item 673)
+  applied?: { entities: number; hidden: number; dropped_media: number; details?: string[]; zone?: string };   // details: the Business details it changed, by name (item 673); zone: the time zone that stayed as it is today (item 998)
   locked?: LockedEdit[];   // error 'section_locked': what the client's restore would have done to them
   partial?: boolean;              // builder item 249/254: a write after the safety copy failed, so the draft is part-way
   safety_snapshot_id?: string;    // the copy taken first, to put the draft back from
@@ -105,11 +106,11 @@ export function detailsChanged(before: SnapshotContent, after: SnapshotContent):
   if (differ(before.locations?.[1], after.locations?.[1])) out.push('second location');
   return out;
 }
-/** What a restore says about them, with a leading space; '' when none changed. Pure. */
-export function detailsSentence(names: string[] | undefined): string {
-  const n = names || []; if (!n.length) return '';
+/** What a restore says about them, with a leading space; '' when none changed. `zone`: the time zone that stayed. Pure. */
+export function detailsSentence(names: string[] | undefined, zone = ''): string {
+  const n = names || [], stays = zone ? ` Your time zone stays ${zone}.` : ''; if (!n.length) return stays;
   const shown = n.length > 7 ? [...n.slice(0, 6), `${n.length - 6} more`] : n;
-  return ` Business details put back as they were then: ${shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]}.`;
+  return ` Business details put back as they were then: ${shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : shown[0]}.${stays}`;
 }
 
 /** A kept snapshot as a restore reads it, with the settings it kept. A database without
@@ -190,7 +191,7 @@ export async function applySnapshotToDraft(
   // used to be best-effort, so "your previous draft was set aside" could be said of a copy
   // that was never kept. Now the restore refuses to start unless the copy saved, and every
   // write after it says which copy to put the draft back from if it fails.
-  let safetyId = '', details: string[] = [];
+  let safetyId = '', details: string[] = [], zone = '';
   try {
     let cur = current || null;
     if (!cur) {
@@ -248,15 +249,19 @@ export async function applySnapshotToDraft(
   const l = c.locations?.[0];
   if (l || opts.settings) {
     // round eight: a read that failed is not "no address yet" (a second row would be tried)
-    const locQ = await svc(`presence_locations?site_id=eq.${site.id}&select=id&limit=1`);
+    const locQ = await svc(`presence_locations?site_id=eq.${site.id}&select=id,timezone&limit=1`);
     if (!locQ.ok || !Array.isArray(locQ.json)) return partWay(`location: ${locQ.status}`);
-    const existing = locQ.json[0];
+    const existing = locQ.json[0], clock = (z: unknown) => zoneWords(String(z || 'America/Los_Angeles'));
+    if (l && existing && clock(existing.timezone) !== clock(l.timezone)) zone = clock(existing.timezone);
     // builder list item 127: the version's second location comes back too, or goes if it had none
     const l2 = c.locations?.[1];
     const fields: Record<string, unknown> = {
       site_id: site.id, address_line1: l?.address_line1 || '', address_line2: l?.address_line2 || '',
       city: l?.city || '', region: l?.region || '', postal_code: l?.postal_code || '',
-      ...(l ? { country: l.country || 'US', timezone: l.timezone || 'America/Los_Angeles' } : {}),
+      ...(l ? { country: l.country || 'US' } : {}),
+      // builder item 998: the zone is picked for the business, Bookings with it, so a version brings back none: one from before
+      // the pick put it on Pacific time again
+      ...(l && !existing ? { timezone: l.timezone || 'America/Los_Angeles' } : {}),
       phone: l?.phone || '', hours: l?.hours || [],
       holiday_exceptions: l?.holiday_exceptions || [], temporarily_closed: !!l?.temporarily_closed,
       temporarily_closed_note: l?.temporarily_closed_note || '',
@@ -370,5 +375,5 @@ export async function applySnapshotToDraft(
   // 8. provenance — one event, names only
   await writeChangeEvent({ siteId: site.id, entityType: 'restore', entityId: null, action: 'restore', summary, principal, provenance: 'human' });
 
-  return { ok: true, applied: { entities, hidden, dropped_media: gone.size, details }, safety_snapshot_id: safetyId };
+  return { ok: true, applied: { entities, hidden, dropped_media: gone.size, details, ...(zone ? { zone } : {}) }, safety_snapshot_id: safetyId };
 }

@@ -52,6 +52,19 @@ const same = (a, b) => [JSON.stringify(a) === JSON.stringify(b), JSON.stringify(
   POST.body_md = 'Leek, potato and thyme.';
   ok('979 with 773: its words changed: it waits', (await says())[1] === false);
   POST.body_md = 'Leek and potato.';
+  // builder item 749: the map the server draws of the address is no part of a draft's version, and it is a change: it is in the
+  // list, and goes up with the next publish
+  const MAP = '00000000-0000-4000-8000-0000000000f1', note = { id: '00000000-0000-4000-8000-0000000000f2', site_id: SITE, kind: 'proposal', name: '__place_map__', title: '', body: JSON.stringify({ address: '12 Sample St, Burbank, CA 91502', media_id: MAP }), deleted_at: null, created_at: LIVE, updated_at: LIVE };
+  db.tables.presence_locations.push({ id: '00000000-0000-4000-8000-0000000000f3', site_id: SITE, address_line1: '12 Sample St', city: 'Burbank', region: 'CA', postal_code: '91502', country: 'US', hours: [], holiday_exceptions: [], created_at: LIVE });
+  const goesUp = async () => Object.assign(kept, JSON.parse(JSON.stringify((await serializeDraft(SITE, getTemplate(site.template_slug, site.template_version).manifest, { templateSlug: site.template_slug, templateVersion: site.template_version, now: LIVE })).snapshot)), { id: SNAP });
+  await goesUp();
+  ok('979 with 749: an address, no map yet, all of it live', ...same(await says(), [false, true, false]));
+  db.tables.presence_media.push({ id: MAP, site_id: SITE, alt_text: 'Map', collection: 'map', storage_path: 'presence-media/x/map.png', mime: 'image/png', width: 768, height: 432, variants: {}, content_hash: 'abc', deleted_at: null, created_at: LIVE });
+  (db.tables.presence_sales_templates ??= []).push(note);
+  ok('979 with 749: its map is drawn: it waits, so the live site isn’t said to match', ...same(await says(), [true, false, false]));
+  await goesUp();
+  ok('979 with 749: published with its map: the live site has it all', ...same(await says(), [false, true, false]));
+  db.tables.presence_sales_templates.pop(); db.tables.presence_media.pop(); db.tables.presence_locations.pop(); await goesUp();
   // the live site is about to change, or shows another page: then what visitors have isn't this version, whatever it is
   const pubs = db.tables.presence_publishes, home = db.tables.presence_sites[0], next = (status) => ({ id: '00000000-0000-4000-8000-0000000000d2', site_id: SITE, status, snapshot_id: null, created_at: '2026-12-02T10:00:00Z', completed_at: null, actor_kind: 'client' });
   for (const [status, what] of [['queued', 'waiting to go up'], ['deploying', 'going up']]) {
@@ -86,6 +99,7 @@ const open = (waits = {}) => {
   const up = [], page = { waits: { count: 0, as_live: true, draft_hash: 'v2', ...waits }, gate: null };
   const S = { draftHash: 'v2', changes: null };
   const ctx = {
+    HB_BOOK: null, readHoursBooking: () => {},   // builder item 978: with booking on, the hours note is read again as well
     S, window: { ddsToast: (words, kind) => { const t = { words, kind, isConnected: true, remove() { t.isConnected = false; up.splice(up.indexOf(t), 1); } }; up.push(t); return t; } }, tabHeard: () => {},
     api: async () => { const answer = structuredClone(page.waits); await page.gate; if (page.refuse) throw new Error('No.'); return { data: answer }; }, $: () => ({ classList: { contains: () => false } }),
     ...Object.fromEntries(['renderPosts', 'renderPublishButton', 'renderBizWaiting', 'renderTodoLine', 'renderStageStatus', 'dcSyncPageSwitch'].map((n) => [n, () => {}])),

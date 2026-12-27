@@ -11,6 +11,7 @@ import { pinClock } from './helpers/clock';
 //   · the enquiry's phone goes to the check, the save and the details, and the box says so;
 //   · typed by hand, the box says whose email it is and offers to make them a customer;
 //   · when the server couldn't tell, nothing is saved and the box says to try again;
+//   · when the business name typed replaced the one their contact had, the box says so (sales item 492);
 //   · on the Inbox the name and business boxes look like the third.
 // Hermetic; every name is made up. The server's side is in tests/presence/make_customer_407_test.mjs.
 
@@ -23,14 +24,14 @@ const twin = (customer: boolean): Match => ({ id: 'dddddddd-4070-4407-8407-00000
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 /** A page with the check answering `matches` (a list per press, the last one kept), and every question and save written down. */
-async function world(page: Page, answers: Match[][], lead: Record<string, unknown> = {}): Promise<Call[]> {
+async function world(page: Page, answers: Match[][], lead: Record<string, unknown> = {}, said: Record<string, unknown> = {}): Promise<Call[]> {
   const calls: Call[] = []; let n = 0;
   await pinClock(page, '2026-12-22T18:00:00Z');
   const wrote = (at: string, data: unknown) => (body: Record<string, unknown>) => { calls.push({ at, body }); return { data }; };
   await installApp(page, { api: {
     '/studio/customers': { data: [] },
     '/forms/inbox': { data: { submissions: [{ id: 'l1', form_kind: 'contact', name: ERIN.name, email: ERIN.email, phone: ERIN.phone, message: 'Could you redo our menu page?', source_page: '/contact/', status: 'new', created_at: '2026-12-21T18:00:00Z', ...lead }], unread: 1 } },
-    'POST /sales/customers': wrote('save', { mode: 'save', saved: true, created: true, client_id: CID, email: ERIN.email }),
+    'POST /sales/customers': wrote('save', { mode: 'save', saved: true, created: true, client_id: CID, email: ERIN.email, ...said }),
     'POST /sales/contacts': wrote('contact', { id: ERIN.id }),
     'POST /sales/deals': wrote('deal', { id: DEAL }),
     [`POST /sales/customers/${CID}/invite`]: wrote('invite', { invited: true }),
@@ -170,6 +171,22 @@ test.describe('sales 407: Make customer, for somebody already in Contacts', () =
     await expect(box(page).locator('#cust-done')).toContainText('Underscore Books is on your Customers list.');
     expect(names(calls)).toEqual(['check', 'save']);
     expect(calls[1].body).toEqual({ mode: 'connect', save: true, name: 'erin  underscore', business_name: 'Underscore Books', email: ERIN.email });
+  });
+
+  // Sales item 492 (live check, Dec 27): the typed business name was promised and the contact's old one kept
+  test('the business name typed replaces their contact’s, and the box says which one', async ({ page }) => {
+    await world(page, [[her(false)]], {}, { replaced: 'Old Mill <Bakery>' });
+    await byHand(page, ERIN.name, 'Evening Blooms');
+    await save(page).click();
+    const done = box(page).locator('#cust-done');
+    await expect(done).toContainText('Evening Blooms is on your Customers list. That name replaces “Old Mill <Bakery>” on their contact. No website yet, and nothing was emailed.');
+    expect(await page.evaluate(() => { const d = document.querySelector('#custDlg')!; return d.scrollWidth - d.clientWidth; })).toBeLessThanOrEqual(1);
+  });
+  test('…and somebody who turned out to be a customer already is named as Customers names them', async ({ page }) => {
+    await world(page, [[]], {}, { created: false, already: true, name: 'Harbor Cafe' });
+    await byHand(page, ERIN.name, 'Evening Blooms');
+    await save(page).click();
+    await expect(box(page).locator('#cust-done')).toContainText('Harbor Cafe is already on your Customers list. Nothing new was made.');
   });
 
   test('typed by hand under another name, the box says whose email it is and can make them a customer', async ({ page }) => {

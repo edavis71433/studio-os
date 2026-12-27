@@ -172,6 +172,8 @@ db.reset(base());
   const c = await res(S.handleShopSearch(req('GET', '/domains/shop?q=maple'), siteRow(SITE), ownerWho, cors));
   check('a client sees the studio’s price alone', c.body.data.results.find((x) => x.domain === 'maple.com').price_cents === 1799 && c.body.data.results.every((x) => x.cost_cents === undefined));
   const exact = await res(S.handleShopSearch(req('GET', '/domains/shop?q=maple-lawn.com'), siteRow(SITE), studioWho(SITE), cors));
+  const typed = async (q) => (await res(S.handleShopSearch(req('GET', '/domains/shop?q=' + encodeURIComponent(q)), siteRow(SITE), studioWho(SITE), cors))).body.data.results.map((x) => x.domain);
+  check('a name typed with its accents is looked for without them, never with its letters gone (builder item 970)', (await typed('Café Niños'))[0] === 'cafeninos.com' && (await typed('café.com')).join() === 'cafe.com');
   check('a whole name is checked as it is', exact.body.data.results.length === 1 && exact.body.data.results[0].domain === 'maple-lawn.com' && W.nc.some((x) => x.startsWith('POST /core/v1/domains:checkAvailability')));
 }
 

@@ -6,9 +6,11 @@
 // Calendly link. No dependency, no network, a few KB per report.
 //
 // Text is set in WinAnsi encoding: curly quotes, dashes and accented letters
-// print correctly; anything outside it (emoji) becomes "?".
+// print correctly. What becomes of any other letter or sign (never a "?") is
+// ../pdf_letters.ts, the rule every PDF here follows (sales item 412).
 
 import type { publicReport } from './report_view.ts';
+import { LEFT_OUT, byteWidth, leftOutNote, printed, printedBytes } from '../pdf_letters.ts';
 
 type Report = ReturnType<typeof publicReport>;
 
@@ -17,24 +19,12 @@ const NAVY = [15, 20, 42], GOLD = [176, 141, 87], INK = [29, 34, 54], MUTED = [9
 const FIX = [180, 72, 58], WORK = [154, 113, 52], GOOD = [47, 107, 79];
 const rgb = (c: number[]) => c.map((v) => (v / 255).toFixed(3)).join(' ');
 
-// Helvetica advance widths (1/1000 em) for ASCII 32-126, from the standard AFM.
-const HELV = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
-const FONT_SCALE: Record<string, number> = { F1: 1, F2: 1.07, F3: 0.93, F4: 1 };   // Helvetica, -Bold, Times-Roman, Times-Bold (approx.)
+const FONT_SCALE: Record<string, number> = { F1: 1, F2: 1.07, F3: 0.93, F4: 1 };   // Helvetica, -Bold, Times-Roman, Times-Bold (approx., on Helvetica's widths)
 
-const WIN: Record<string, number> = { '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '…': 0x85, '€': 0x80, '™': 0x99 };
-function encodeChar(ch: string): number {
-  const c = ch.charCodeAt(0);
-  if (c >= 32 && c <= 126) return c;
-  if (WIN[ch] != null) return WIN[ch];
-  if (c >= 0xa0 && c <= 0xff) return c;
-  if (c === 0x0a || c === 0x09) return 32;
-  return 63; // ?
-}
 /** Text as a PDF string literal body: WinAnsi bytes, escaped, ASCII only. */
 export function pdfString(s: string): string {
   let out = '';
-  for (const ch of String(s).normalize('NFC')) {
-    const b = encodeChar(ch);
+  for (const b of printedBytes(printed(s))) {
     if (b === 0x28 || b === 0x29 || b === 0x5c) out += '\\' + String.fromCharCode(b);
     else if (b > 126) out += '\\' + b.toString(8).padStart(3, '0');
     else out += String.fromCharCode(b);
@@ -43,12 +33,12 @@ export function pdfString(s: string): string {
 }
 export function textWidth(s: string, font: string, size: number): number {
   let w = 0;
-  for (const ch of String(s)) { const b = encodeChar(ch); w += b >= 32 && b <= 126 ? HELV[b - 32] : 556; }
+  for (const b of printedBytes(printed(s))) w += byteWidth(b);
   return (w * size * (FONT_SCALE[font] || 1)) / 1000;
 }
 export function wrap(s: string, font: string, size: number, width: number): string[] {
   const lines: string[] = [];
-  for (const para of String(s || '').split(/\n/)) {
+  for (const para of printed(s || '').split(/\n/)) {
     let cur = '';
     for (const word of para.split(/\s+/).filter(Boolean)) {
       const next = cur ? `${cur} ${word}` : word;
@@ -71,11 +61,13 @@ export function wrap(s: string, font: string, size: number, width: number): stri
 class Doc {
   pages: { ops: string[]; links: { x: number; y: number; w: number; h: number; url: string }[] }[] = [];
   y = 0;
+  leftOut = false;   // words were left out: the fonts can't write their alphabet
   constructor() { this.newPage(); }
   get page() { return this.pages[this.pages.length - 1]; }
   newPage() { this.pages.push({ ops: [], links: [] }); this.y = H - M; }
   need(h: number) { if (this.y - h < M + 24) this.newPage(); }
   text(s: string, x: number, y: number, font: string, size: number, color = INK) {
+    if (printed(s).includes(LEFT_OUT)) this.leftOut = true;
     this.page.ops.push(`BT /${font} ${size} Tf ${rgb(color)} rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfString(s)}) Tj ET`);
   }
   rect(x: number, y: number, w: number, h: number, color: number[]) { this.page.ops.push(`${rgb(color)} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`); }
@@ -187,6 +179,7 @@ export function reportPdf(r: Report, reportLink: string): Uint8Array {
   d.para(r.closing.text, { font: 'F4', size: 13, color: [255, 255, 255], x: M + 18, width: W - 2 * M - 36, lead: 17 });
   d.link(r.closing.url.replace(/^https:\/\//, ''), r.closing.url, M + 18, 10.5, [201, 164, 100]);
   d.y = boxTop - 86;
+  if (d.leftOut) d.para(leftOutNote('in the online version below'), { size: 8.5, color: MUTED });
   d.para(`Online version: ${reportLink}`, { size: 8.5, color: MUTED });
 
   return assemble(d);

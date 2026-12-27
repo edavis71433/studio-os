@@ -22,7 +22,7 @@ picture{display:contents}
 body{font-family:var(--font-body,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif);background:var(--paper);color:var(--ink);line-height:1.65;font-size:1.02rem;-webkit-font-smoothing:antialiased}
 h1,h2,h3{font-family:var(--font-display,inherit);line-height:1.14;letter-spacing:-.015em;font-weight:700;color:var(--accent)}
 h1{font-size:clamp(2.1rem,5vw,3.15rem);font-weight:800}h2{font-size:clamp(1.45rem,3vw,1.9rem);margin-bottom:16px}h3{font-size:1.08rem}
-.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:40px;border-top:3px solid var(--accent);margin:0 0 14px}
+.block>.wrap>h1::before,.block>.wrap>h2::before,.block.wrap>h1::before,.block.wrap>h2::before{content:"";display:block;width:40px;border-top:3px solid var(--accent);margin:0 var(--mark-r,0) 14px var(--mark-l,0)}
 .skip{position:absolute;left:-9999px}.skip:focus{left:0;background:var(--accent);color:#fff;padding:10px 18px;z-index:99}
 .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
 .nav.centered{flex-direction:column;gap:8px;justify-content:center;text-align:center}
@@ -72,9 +72,9 @@ nav.primary a[aria-current="page"]{color:var(--accent);border-bottom-color:var(-
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--steel);border-bottom:2px solid var(--accent);border-radius:var(--radius,10px);padding:22px;transition:transform .12s,box-shadow .12s}
 .svc:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(27,42,74,.12)}
-.svc .nm{font-weight:700;font-size:1.06rem;color:var(--accent)}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--steel-dark);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
+:is(.svc,.card) .nm{font-weight:700;font-size:1.06rem;color:var(--accent)}
+:is(.svc,.card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.card) .pr{color:var(--steel-dark);font-weight:800;margin-top:10px;font-variant-numeric:tabular-nums}
 .svc img{width:100%;height:auto;border-radius:var(--radius,6px);margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:38px;border-left:3px solid var(--accent);padding-left:12px}
@@ -89,7 +89,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px;font-variant-num
 table.hours caption{text-align:left;font-weight:700;margin-bottom:10px;font-size:1.02rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:700;font-size:.94rem}
 :root{--field-radius:8px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}

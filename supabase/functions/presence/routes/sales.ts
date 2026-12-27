@@ -62,7 +62,7 @@ import {
   canTransition, undoLostAllowed, isStage, normalizeLineItems, canDecideProposal, contractHash,
   canSignContract, convertOutcome, clampLimit, type Stage,
   buildPaymentSchedule, depositBalanceStages, equalInstallmentStages, type StageInput,
-  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, dealWorth, DEAL_WORTH_INVOICES,
+  summarizePipeline, ALL_TIME_WINDOW_DAYS, nextStepStaleAfter, DEAL_WORTH_INVOICES,
   splitLineItems, packLineItems, normalizeProposalMeta, proposalTotals, computeProposalTotals, subtotalOf, type ProposalMeta, acceptedValueCents, agreedValue, agreedProposals, extraSentAt, proposalForAgreement, normalizeRecurring,
   currentProposal, linkedProposal, flowSignGate, stageAfterSignature, callerToday, callerOffsetMinutes,
 } from '../lib/sales_lifecycle.ts';
@@ -87,21 +87,26 @@ import { emailConfirmed } from '../../_shared/auth.ts';   // builder item 487: t
 import { UUID_RE } from '../lib/uuid.ts';
 import { teamOf, isMine, mineFilter, ownerToSet, type Team } from '../lib/team_owner.ts';   // item 37: owners and Mine
 import { readCloseDates, isWonDeal, closedLately, wonByMonth, recentWins } from '../lib/deal_closes.ts';
+import { dealsAtWorth } from '../lib/deal_worth.ts';   // sales item 493
 import { cleanRounds, roundsUsed, roundsLine } from '../lib/revision_rounds.ts';   // sales item 179
 import { reopenEnquiry } from '../lib/enquiry_state.ts';
 import { agreementOut, agreementTakenBack, agreementWentOut, saysItIsOut } from '../lib/accepted_notice.ts';   // sales item 399
 import { workDoneAt } from '../lib/parts_later.ts';   // sales item 400
 import { normEmail, emailMatch, isUniqueViolation } from '../lib/contact_email.ts';   // item 110 (K1): one person, one email, whatever its capitals
 import { contactMoreFrom, cleanTag, CONTACT_MORE_COLS } from '../lib/contact_fields.ts';   // item 89: address, job title, second phone, tags
+import { letterPattern } from '../../_shared/letters.ts';   // sales item 413
 import { phoneDigits } from '../lib/record_search.ts';   // sales item 192: a phone number by its digits in the Contacts box
 import { cleanNoteText, GOOD_TO_KNOW_MAX } from '../lib/sales_ai.ts';   // sales item 211: Good to know about them
 import { normalizeListFilters, quietCutoff, contactedContactIds, owingContactIds, keepIds, type ListFilters } from '../lib/list_filters.ts';   // item 90: field filters
-import { liveImport, importUpdate, noteImportRow } from './contacts_more.ts';   // item 86: imports that update and can be undone
+import { lazyRoutes } from '../lib/lazy.ts';
 import { CONTACT_FIELDS_NAME, loadContactFieldDefs, contactIn, newContactRow, importIncoming } from '../lib/contact_row.ts';   // item 122: one cleaning for the add form and a whole-file import
-import { addDetails } from '../lib/contact_merge.ts';   // sales item 268: the typed details join the person whose email it is
 import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales item 273: what a client reads for the work, never the deal's title
 import { publicBase } from '../../_shared/public_base.ts';
+import { asKept } from '../../_shared/half_emoji.ts';
 import { nextStep, planShort, type NextFacts, type NextStep } from '../lib/next_step.ts';   // round ten, builder items 807 and 812: a client's one next job
+// item 86: imports that update and can be undone. They load with the first row that carries an import's id, before anything is
+// written (builder item 761): the 15-minute job reads this file for its repeat invoices, and no chore imports anybody.
+const { liveImport, importUpdate, noteImportRow } = lazyRoutes(() => import('./contacts_more.ts'));
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;                       // expected_close: ISO date only
 const CONVERT_PLANS = new Set(['presence', 'cms_only', 'business_os_only', 'presence_monitor', 'presence_managed']);
@@ -240,11 +245,11 @@ async function flowDocuments(siteId: string, dealId: string, linkedId?: string, 
  *  inside it) and saved as PDF via the browser. 90-day exp: an emailed copy is a
  *  keepable record, so it outlives the 30-day accept/sign links. Null when no
  *  signing secret is configured. */
-async function docLink(kind: DocKind, id: string, siteId: string): Promise<string | null> {
+async function docLink(kind: DocKind, id: string, siteId: string, emailed = true): Promise<string | null> {
   const secret = linkSecret();
   if (!secret) return null;
   // e: 1 = this copy went out in an email, so opening it is the client opening it (item 69)
-  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, e: 1 }, secret);
+  const token = await signDocToken({ t: 'doc', k: kind, id, site_id: siteId, exp: Math.floor(Date.now() / 1000) + 90 * 86400, ...(emailed ? { e: 1 } : {}) }, secret);
   return docViewerUrl(token);
 }
 /** The same emailed-copy link, for the receipt a recorded payment sends (routes/invoice_payments.ts). */
@@ -592,7 +597,8 @@ export function contactSearchFilter(q: string): string {
   const like = `ilike.*${encodeURIComponent(q)}*`;
   const tag = cleanTag(q), digits = phoneDigits(q);
   const run = digits ? encodeURIComponent(digits.split('').join('[^0-9]*')) : '';
-  return `&or=(name.${like},email.${like},company.${like},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
+  const near = encodeURIComponent(letterPattern(q));   // sales item 413: José, for "jose"
+  return `&or=(name.${like},email.${like},company.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''},job_title.${like},address->>city.${like}${tag ? `,tags.cs.${encodeURIComponent(`{"${tag}"}`)}` : ''}${run ? `,phone.match.${run},phone2.match.${run}` : ''})`;
 }
 /** Builder item 503: the page size a picker's read (fields=pick: ids and names only) may ask for. */
 export const PICK_PAGE = 1000;
@@ -714,7 +720,7 @@ export async function handleSalesContacts(req: Request, site: SiteRow, principal
         if (!imp && b.same_email === 'ask') return json({ error: 'email_taken', match: hit, message: `This email belongs to ${hit.name || hit.email}.` }, 409, cors);
         if (!imp && b.same_email === 'add') {
           const full = rows(await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&deleted_at=is.null&select=id,name,email,phone,company,found_via,${CONTACT_MORE_COLS.join(',')}&limit=1`))[0] || hit;
-          const { patch, added, kept } = addDetails(full, importIncoming(c));
+          const { patch, added, kept } = (await import('../lib/contact_merge.ts')).addDetails(full, importIncoming(c));   // builder item 761: loads when asked for
           if (!Object.keys(patch).length) return json({ data: hit, deduped: true, added, kept }, 200, cors);
           const up = await svc(`presence_contacts?id=eq.${hit.id}&site_id=eq.${site.id}&select=id,name,email,phone,company`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) });
           if (!up.ok || !rows(up)[0]) return json({ error: 'write_failed', message: `Those details didn’t reach ${hit.name || 'them'} just now. Try again.` }, 502, cors);
@@ -1212,9 +1218,6 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // fabricated whole-set sum.
   const CAP = 2000;
   const moneyInP = readMoneyIn(site, nowIso()).catch(() => null);   // sales item 215: side by side with the reads below; a failed read sends none
-  const invoicedP = readAll(`presence_invoices?site_id=eq.${site.id}&deal_id=not.is.null&${DEAL_WORTH_INVOICES}&select=deal_id,amount_cents`, { order: 'created_at.asc', what: 'invoices' })
-    .then((x) => x.rows.reduce((m: Map<string, number>, i: any) => m.set(String(i.deal_id), (m.get(String(i.deal_id)) || 0) + (Number(i.amount_cents) || 0)), new Map<string, number>()))
-    .catch(() => null);   // builder item 812, used below
   const [r, invR] = await Promise.all([
     svc(`presence_deals?site_id=eq.${site.id}&deleted_at=is.null&select=id,title,stage,expected_value_cents,converted_client_id,converted_at,updated_at&limit=${CAP}`),
     // AR rollup — "who owes me money" across every deal, in one place (a Salesforce
@@ -1223,10 +1226,6 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
     (async () => { let q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&${SENT_INVOICE_FILTER}&select=amount_cents,due_date,processing_since&limit=1000`); /* sales item 141: an invoice nobody sent is not owed yet; before APPLY-0188 the plain reads */ if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date,processing_since&limit=1000`); if (!q.ok) q = await svc(`presence_invoices?site_id=eq.${site.id}&deleted_at=is.null&status=eq.open&select=amount_cents,due_date&limit=1000`); return q; })(),
   ]);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t total your pipeline just now.' }, 502, cors);
-  // builder item 812: a deal with no value is worth its invoices (lib/sales_lifecycle.ts dealWorth), as the list and its
-  // cards say; when they can't be read the totals keep each deal's own value, as before
-  const invoiced = await invoicedP;
-  const deals = rows(r).map((d: any) => (invoiced ? { ...d, expected_value_cents: dealWorth(d.expected_value_cents, invoiced.get(String(d.id))).cents } : d));
   // item 65: overdue against the page's local day (?today=), the UTC day without it
   const today = callerToday(new URL(req.url).searchParams.get('today'), nowIso());
   // Oct 2026 (item 2): the SAME formula as /sales/receivables' total — outstanding
@@ -1242,7 +1241,9 @@ export async function handleSalesSummary(req: Request, site: SiteRow, principal:
   // six-month line and Recent wins come from here too. 215 days covers those six months; when the days can't be read
   // they aren't sent, and neither is the goal: the pages say so, or leave them out
   const at = nowIso(), tzo = callerOffsetMinutes(new URL(req.url).searchParams.get('tzo'));
-  const closes = await readCloseDates(closedLately(deals, Date.parse(at), 215), `site_id=eq.${site.id}`);
+  // builder item 812, sales item 493: a deal with no value is worth its invoices, as the list, its cards and Analytics say
+  const mine = `site_id=eq.${site.id}`;
+  const [closes, deals] = await Promise.all([readCloseDates(closedLately(rows(r), Date.parse(at), 215), mine), dealsAtWorth(rows(r), mine)]);
   const sum = summarizePipeline(deals, at, ALL_TIME_WINDOW_DAYS, { today, offsetMinutes: tzo }, closes.closedAt);
   const names = await namesP;   // item 38: the studio's own stage names
   if (names) sum.by_stage = sum.by_stage.map((s) => ({ ...s, label: names[s.stage] || s.label }));
@@ -1490,15 +1491,19 @@ export async function handleSalesReports(_req: Request, site: SiteRow, _principa
   // Won or Not a fit — so a later edit can't pull an old deal into the window.
   // Chunks run side by side; a failed read marks the report partial, never wrong.
   // Bug hunt H1: one reader, shared with the dashboard's tiles (lib/deal_closes.ts)
-  const { closedAt } = await readCloseDates(deals, `site_id=eq.${site.id}`, async (path) => { const r = await svcPages(path, 'created_at').catch(() => null); if (!r) { failed.add('closes'); return null; } return r.rows.reverse(); });
+  // sales item 493: each deal at what Pipeline says it is worth
+  const [{ closedAt }, worth] = await Promise.all([
+    readCloseDates(deals, `site_id=eq.${site.id}`, async (path) => { const r = await svcPages(path, 'created_at').catch(() => null); if (!r) { failed.add('closes'); return null; } return r.rows.reverse(); }),
+    dealsAtWorth(deals, `site_id=eq.${site.id}`),
+  ]);
   const becameDeal = new Set<string>(deals.map((d: any) => String(d.source_submission_id || '')).filter(Boolean));
   const dealsOff = failed.has('deals');   // the pipeline and won/lost reports both stand on the deals read
   return json({ data: {
     generated_at: now,
     // sales item 152: months are cut on the studio's own day (its location's zone, Pacific without one)
     revenue: failed.has('revenue') ? { unavailable: true } : revenueByMonth(paid, now, retainerPayments(retainerEvents), returnedPayments(returnedRows), await studioZone(site.id)),
-    pipeline: dealsOff ? { unavailable: true } : { ...dealsByStage(deals, lastMoveInto, now, await labelsP, await chancesP), partial: failed.has('stages') },
-    outcomes: dealsOff ? { unavailable: true } : { ...wonAndLost(deals, now, 365, closedAt), partial: failed.has('closes') },
+    pipeline: dealsOff ? { unavailable: true } : { ...dealsByStage(worth, lastMoveInto, now, await labelsP, await chancesP), partial: failed.has('stages') },
+    outcomes: dealsOff ? { unavailable: true } : { ...wonAndLost(worth, now, 365, closedAt), partial: failed.has('closes') },
     enquiries: failed.has('enquiries') ? { unavailable: true } : enquiriesBySource(subs, becameDeal, now),
     overdue: failed.has('overdue') || !rcv ? { unavailable: true } : overdueInvoices((rcv as any).items || [], callerToday(new URL(_req.url).searchParams.get('today'), now)),   // sales item 345
   } }, 200, cors);
@@ -1573,13 +1578,14 @@ export async function handleSalesDeals(req: Request, site: SiteRow, principal: P
     // sales item 188: people=1 (Pipeline's search box) finds a deal by its person's name, email or
     // company too, the way the page's own filter matches what is loaded. Removed people count: their deals are still theirs.
     let who = '';
+    // sales item 413: "jose" finds José's deals, and "cafe luna" the deal called Café Luna
+    const like = encodeURIComponent(`*${q}*`), near = mine ? '' : encodeURIComponent(letterPattern(q)), titled = `title.ilike.${like}${near ? `,title.imatch.${near}` : ''}`;
     if (q && u.searchParams.get('people') === '1' && !mine) {
-      const like = encodeURIComponent(`*${q}*`);
-      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like})&select=id&limit=200`).catch(() => null);
+      const found = await svc(`presence_contacts?site_id=eq.${site.id}&or=(name.ilike.${like},email.ilike.${like},company.ilike.${like}${near ? `,name.imatch.${near},company.imatch.${near}` : ''})&select=id&limit=200`).catch(() => null);
       const ids = (found ? rows(found) : []).map((c: any) => String(c.id)).filter((x: string) => UUID_RE.test(x));
-      if (ids.length) who = `&or=(title.ilike.${like},contact_id.in.(${ids.join(',')}))`;
+      if (ids.length) who = `&or=(${ids.length > 100 ? `title.ilike.${like}` : titled},contact_id.in.(${ids.join(',')}))`;   // an address has only so much room
     }
-    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
+    const filters = `${openOnly ? `&stage=in.(${REPORT_OPEN_STAGES.join(',')})&converted_client_id=is.null` : stage && isStage(stage) ? `&stage=eq.${stage}` : ''}${who || (q ? near ? `&or=(${titled})` : `&title=ilike.*${encodeURIComponent(q)}*` : '')}${mine}`;
     // id breaks ties in the order, so offset pages never repeat or skip a deal (item 66's rule for contacts)
     const order = 'updated_at.desc,id.desc';
     // item 105: found_via (APPLY-0143) rides along for the list's "Where they came from" chart, then the same read without it.
@@ -3634,10 +3640,10 @@ export async function handleSalesContractCreate(req: Request, site: SiteRow, pri
     if (!t) return json({ error: 'not_found', message: 'That template isn’t here.' }, 404, cors);
     b = { ...b, body: await fillPlaceholders(site.id, deal, String(t.body || ''), covers), title: b.title || t.title || t.name };
   }
-  const body = clean(b.body, 50000);
+  const body = asKept(clean(b.body, 50000));
   if (!body) return json({ error: 'validation', message: 'A contract needs a body.' }, 422, cors);
   const { covers: _covers, ...given } = (b.terms_snapshot && typeof b.terms_snapshot === 'object') ? b.terms_snapshot : {} as any;
-  const terms = covers.length ? { ...given, covers } : given;
+  const terms = asKept(covers.length ? { ...given, covers } : given);   // the fingerprint is of what is stored
   const hash = await contractHash(body, terms);
   let proposalId: string | null = UUID_RE.test(b.proposal_id || '') ? b.proposal_id : null;
   if (proposalId) { const pp = await svc(`presence_proposals?id=eq.${proposalId}&site_id=eq.${site.id}&deal_id=eq.${dealId}&select=id&limit=1`); if (!rows(pp)[0]) proposalId = null; }
@@ -4383,7 +4389,7 @@ export async function handleSalesDocument(req: Request, token: string, cors: Rec
   const pdfName = pdfFileName(tok.k, row);
   // sales item 172: an unpaid invoice's page can say "Paid another way? Tell us", posted under its own token
   const said = tok.k === 'invoice' && row.status === 'open' && !row.processing_since && row.stripe_url ? { saidPaidUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}/said-paid`, saidPaid: row.client_says_paid && typeof row.client_says_paid === 'object' ? row.client_says_paid : null, saidPaidStops: (Number(row.said_paid_refused) || 0) >= 2 } : {};   // sales item 226
-  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, ...said });
+  const ctx = await docContextFor(tok.site_id, tok.k, row, { pdfUrl: `${fnBase()}/functions/v1/presence/sales/doc/${encodeURIComponent(token)}?format=pdf`, pdfName, pageUrl: docViewerUrl(token), ...said });
   const { deal_id: _deal, ...data } = row;
   if (asPdf) {
     return new Response(documentPdf(tok.k, data, brand, ctx), { status: 200, headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${pdfName}"`, 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });

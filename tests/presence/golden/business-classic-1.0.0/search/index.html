@@ -136,20 +136,24 @@ var KIND={page:'Page',service:'Service',update:'Update',faq:'Question'}
 function qparam(){try{return new URLSearchParams(location.search).get('q')||'';}
 catch(e){return '';}
 }
+var PLAIN={"ß":"ss","æ":"ae","œ":"oe","þ":"th","đ":"d","ð":"d","ł":"l","ø":"o","ħ":"h","ŧ":"t","ŋ":"n","ı":"i","ə":"e","ɛ":"e","ɔ":"o","ɓ":"b","ɗ":"d","ɖ":"d","ƙ":"k","ƴ":"y","ƶ":"z","ɣ":"g","ɩ":"i","ʋ":"v","ɠ":"g","ɲ":"n","ɨ":"i","ʉ":"u"}
+;
+function low(s){return String(s||'').normalize('NFC').toLowerCase();}
+function bare(s){return s.replace(/[‘’ʼ`´]/g,"'").normalize('NFKD').replace(/[\u0300-\u036f\u055b\u055c\u055e]/g,'').replace(/[^\x00-\x7f]/g,function(c){return PLAIN[c]||c;}
+).normalize('NFC');}
 function match(docs,query){
-  var q=String(query||'').toLowerCase().trim();if(!q)return [];
+  var q=low(query).trim(),bq=bare(q);if(!q)return [];
   var tokens=q.split(/\s+/).filter(Boolean);var scored=[];
   docs.forEach(function(d,i){
-    var title=String(d.t||'').toLowerCase();
-    var hay=(title+' '+String(d.s||'')+' '+((d.g||[]).join(' '))).toLowerCase();
+    var title=low(d.t),hay=title+' '+low(d.s)+' '+low((d.g||[]).join(' ')),bt=bare(title),bh=bare(hay);
     var score=0,ok=true;
-    tokens.forEach(function(tk){if(title.indexOf(tk)>=0)score+=3;else if(hay.indexOf(tk)>=0)score+=1;}
-);
-    if(score===0)return;
-    tokens.forEach(function(tk){if(hay.indexOf(tk)<0)ok=false;}
+    tokens.forEach(function(tk){var b=bare(tk);
+      if(hay.indexOf(tk)>=0)score+=title.indexOf(tk)>=0?103:101;
+      else if(b&&bh.indexOf(b)>=0)score+=bt.indexOf(b)>=0?3:1;
+      else ok=false;}
 );
     if(!ok)return;
-    if(title.indexOf(q)===0)score+=4;else if(hay.indexOf(q)>=0)score+=2;
+    if(bt.indexOf(bq)===0)score+=4;else if(bh.indexOf(bq)>=0)score+=2;
     scored.push({d:d,score:score,i:i}
 );
   }
@@ -199,7 +203,9 @@ render(inp.value.trim());load();
 <p>
 <a href="tel:8185550143">(818) 555-0143</a>
 <br>
-<a href="mailto:hello@larkspurtax.example">hello@larkspurtax.example</a>
+<a href="mailto:hello@larkspurtax.example">
+<span>hello@<wbr>larkspurtax.<wbr>example</span>
+</a>
 </p>
 <address class="place2">
 <strong>Glendale</strong>
@@ -246,7 +252,7 @@ render(inp.value.trim());load();
 </table>
 <div class="holiday" data-tz="America/Los_Angeles">
 <strong>Special hours</strong>
-<ul>
+<ul role="list">
 <li>
 <time datetime="2026-11-26">Thu Nov 26</time>: Closed<br>Thanksgiving</li>
 <li>

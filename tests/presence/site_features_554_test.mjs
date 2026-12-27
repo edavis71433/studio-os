@@ -17,7 +17,7 @@ const { sniffType, DOCX, DOC, isWordType } = await import(`${P}/lib/form_files.t
 const { FILE_FIELD, validateFormValues, renderForm, normalizeFormDefinition } = await import(`${P}/lib/forms.ts`);
 const { esc, attr, safeHref } = await import(`${P}/lib/markdown.ts`);
 const SB = await import(`${P}/lib/site_blocks.ts`);
-const { validateBlocks, resolveBlockMedia, unresolveBlockMedia, renderSiteBlocks, weekdayOf, followWords, TOOL_JS } = SB;
+const { validateBlocks, resolveBlockMedia, unresolveBlockMedia, renderSiteBlocks, weekdayOf, followWords } = SB;
 const T = await import(`${P}/lib/outside_tools.ts`);
 const F = await import(`${P}/lib/own_fonts.ts`);
 const { saveOwnFont } = await import(`${P}/lib/own_fonts_store.ts`);
@@ -114,13 +114,14 @@ const TOOLS = [{ name: 'Example Tables', url: 'https://tables.example.com/widget
   const named = resolveBlockMedia(stored, pic, { tools: T.normalizeTools(TOOLS) }), gone = resolveBlockMedia(stored, pic, { tools: [] });
   ok('it draws while the studio names its tool for the site, and not once they take it off', named.length === 1 && gone.length === 0);
   const out = renderSiteBlocks(named, ctx())[0].html;
-  ok('a button first, with what pressing it does and whose privacy rules apply', out.includes('<a class="btn" href="https://tables.example.com/widget?venue=42" rel="noopener" target="_blank" data-dds-field="button">Open Example Tables</a>') && out.includes('Pressing it shows Example Tables here, from Example Tables’s own website.') && out.includes('class="tool-box tool-l" data-tool="https://tables.example.com/widget?venue=42" data-tool-name="Example Tables"'));
+  ok('a button first, with what pressing it does and whose privacy rules apply', out.includes('<a class="btn" href="https://tables.example.com/widget?venue=42" rel="noopener" target="_blank" data-open="https://tables.example.com/widget?venue=42" data-from="Example Tables" data-dds-field="button">Open Example Tables</a>') && out.includes('Pressing it shows Example Tables here, from Example Tables’s own website.') && out.includes('<div class="tool-box tool-l">'));
   ok('…nothing of the tool loads before the press: no frame in the page', !out.includes('<iframe'));
-  ok('the press’s script names no address of its own (the box carries it), so the site’s rule can name it by its hash', out.includes(`<script>${TOOL_JS}</script>`) && !/https?:\/\//.test(TOOL_JS) && TOOL_JS.includes("sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'"));
-  const page = { 'index.html': `<!doctype html><html><head></head><body>${out}</body></html>` };
+  // builder item 290: one script a page does every press, whatever is on it (video_tools_290_test.mjs)
+  const page = T.injectPress({ 'index.html': `<!doctype html><html><head></head><body>${out}${out}</body></html>` });
+  ok('the press’s script names no address of its own (the button carries it), so the site’s rule can name it by its hash; one a page', page['index.html'].split(`<script>${T.PRESS_JS}</script>`).length === 2 && !/https?:\/\//.test(T.PRESS_JS) && T.PRESS_JS.includes("sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'"));
   const csp = await publishedCspFor([page], 'https://db.test', ['https://shop.example'], T.toolOrigins(TOOLS));
-  ok('the site’s safety rule stays strict and lets a frame load only from the tools the studio names', csp !== PUBLISHED_CSP_RESPONSE && csp.includes('frame-src https://gives.example.org https://tables.example.com') && csp.includes("script-src 'self' 'sha256-"));
-  ok('…and a site with none has no frame rule (frames stay its own)', !(await publishedCspFor([page], 'https://db.test', [])).includes('frame-src'));
+  ok('the site’s safety rule stays strict and lets a frame load only from a tool the studio names that a page here uses', csp !== PUBLISHED_CSP_RESPONSE && /frame-src https:\/\/tables\.example\.com(;|$)/.test(csp) && csp.includes("script-src 'self' 'sha256-"), csp);
+  ok('…and a site the studio names none for has no frame rule (frames stay its own)', !(await publishedCspFor([page], 'https://db.test', [])).includes('frame-src'));
   // the privacy page names the tools a page can show
   const fx = fixture('meadow');
   const [home] = [composeBlocks([{ type: 'tool', title: 'Book a table', name: 'Example Tables', url: TOOLS[0].url }], () => null, pic, { tools: T.normalizeTools(TOOLS) })];

@@ -56,9 +56,9 @@ nav.primary a[aria-current="page"]{color:var(--accent-dark);background:var(--was
 .svc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius,10px) + 4px);padding:20px 22px}
 .block.alt .svc{background:var(--paper)}
-.svc .nm{font-weight:700;font-size:1.05rem}
-.svc .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
-.svc .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
+:is(.svc,.card) .nm{font-weight:700;font-size:1.05rem}
+:is(.svc,.card) .ds{color:var(--soft);font-size:.95rem;margin-top:6px}
+:is(.svc,.card) .pr{color:var(--accent-dark);font-weight:700;margin-top:10px}
 .svc img{width:100%;height:auto;border-radius:10px;margin-top:12px}
 .block--bg-accent .svc,.block--bg-dark .svc{background:rgba(255,255,255,.10);border-color:rgba(255,255,255,.22)}
 .cat-h{margin-top:34px;padding-bottom:8px;border-bottom:2px solid var(--wash)}
@@ -73,7 +73,7 @@ table.hours{border-collapse:collapse;width:100%;max-width:420px}
 table.hours caption{text-align:left;font-weight:700;margin-bottom:10px;font-size:1.05rem}
 table.hours th{text-align:left;font-weight:600;padding:7px 14px 7px 0;color:var(--soft)}
 table.hours td{padding:7px 0}
-.holiday{margin-top:14px;font-size:.94rem}.holiday ul{margin:6px 0 0 18px}
+.holiday{margin-top:14px;font-size:.94rem}.holiday ul{list-style:none;margin:6px 0 0}.holiday li+li{margin-top:6px}
 address{font-style:normal}
 form.card label{font-weight:600;font-size:.94rem}
 :root{--field-radius:9px}form.card input,form.card textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:5px;background:var(--card,#fff);color:var(--ink)}

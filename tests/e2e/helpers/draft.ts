@@ -2,7 +2,7 @@ import { expect, Frame, Page, Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { installApp } from './app';
 import { API as EDITOR } from './editor';
-import { injectPreviewBadge } from '../../../supabase/functions/presence/lib/preview_env';
+import { injectPreviewBadge, signPreviewImages } from '../../../supabase/functions/presence/lib/preview_env';
 import { pageInOne, linksInside, onlyItsOwnScripts, type PageUse } from '../../../supabase/functions/presence/lib/page_in_one';
 
 // ── A website's draft, opened in each place that shows one, for the specs that press it (draft-looks-879,
@@ -31,9 +31,10 @@ let FILES: Record<string, string> | null = null;
 const files = () => (FILES ||= Object.fromEntries(KEPT.map((name) => [name, readFileSync('tests/e2e/fixtures/draft-looks-879/' + name, 'utf8')])));
 const fileOf = (page: string) => page.replace(/^\/|\/$/g, '').replace(/(.)$/, '$1/') + 'index.html';
 /** One page of the draft, as the server hands it over for that use (routes/preview.ts, routes/preview_env.ts): `nav` is
- *  what a link to another page starts with there, and `live` a site that has been published. */
-export function drawn(use: PageUse, page = '/', nav = '', live = false) {
-  const html = pageInOne(files()[fileOf(page)].replaceAll('https://preview.invalid', ''), files(), use, live);
+ *  what a link to another page starts with there, and `live` a site that has been published. `signed`: the addresses
+ *  that open for a few minutes, which the server puts in the place of the draft's own photos and files. */
+export function drawn(use: PageUse, page = '/', nav = '', live = false, signed: Record<string, string> = {}) {
+  const html = pageInOne(signPreviewImages(files()[fileOf(page)], signed).replaceAll('https://preview.invalid', ''), files(), use, live);
   return injectPreviewBadge(nav ? linksInside(html, nav, page) : html, 'Marlow');
 }
 export const asHtml = (r: Route, body: string) => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', headers: { 'access-control-allow-origin': '*' }, body });
@@ -46,27 +47,28 @@ export const frameOf = async (page: Page, sel: string): Promise<Frame> => {
   return (await (await page.locator(sel).elementHandle())!.contentFrame())!;
 };
 
-/** The website editor on an address, answering each ask for a page with that page. Returns what was asked for. */
-export async function editor(page: Page, address: string, over: Record<string, unknown> = {}) {
+/** The website editor on an address, answering each ask for a page with that page. Returns what was asked for.
+ *  `ready`: how far the page has come when this goes on (a test that holds one of its files can't wait for them all). */
+export async function editor(page: Page, address: string, over: Record<string, unknown> = {}, signed: Record<string, string> = {}, live = false, ready: 'load' | 'domcontentloaded' = 'load') {
   const asked: string[] = [];
   await installApp(page, { api: { ...EDITOR, '/settings': { data: { blocks: [], pages: [{ slug: 'our-work', title: 'Our work', blocks: [] }], section_meta: { blocks: [], pages: {} } } }, '/redirects': { data: [] }, ...over } as never });
   await page.route('**/functions/v1/presence/preview**', (r) => {
     const q = new URL(r.request().url()).searchParams, p = q.get('page') || '/';
     asked.push([...q].filter(([k]) => k !== 'page').map(([k, v]) => `${k}=${v}`).join('&') + ' ' + q.get('page'));
-    return asHtml(r, drawn('frame', KEPT.includes(fileOf(p)) ? p : '/'));
+    return asHtml(r, drawn('frame', KEPT.includes(fileOf(p)) ? p : '/', '', live, signed));
   });
-  await page.goto(address);
+  await page.goto(address, { waitUntil: ready });
   return asked;
 }
 
 /** A private link, the timed kind or the lasting one ("s=…" or "t=…"), each page drawn as it is asked for. Returns the pages asked for. */
-export async function privateLink(page: Page, baseURL: string | undefined, door: string, live = false) {
+export async function privateLink(page: Page, baseURL: string | undefined, door: string, live = false, signed: Record<string, string> = {}) {
   const asked: string[] = [], nav = `${new URL(baseURL!).origin}/draft.html?${door}&page=`;
   await page.unroute('**/functions/v1/presence/p/**');
   await page.route('**/functions/v1/presence/p/**', (r) => {
     const req = r.request(), lasting = req.method() === 'POST', p = String((lasting ? req.postDataJSON() : Object.fromEntries(new URL(req.url()).searchParams)).page || '/');
     asked.push(p);
-    return lasting ? asJson(r, { html: drawn('page', p, nav, live) }) : asHtml(r, drawn('page', p, nav, live));
+    return lasting ? asJson(r, { html: drawn('page', p, nav, live, signed) }) : asHtml(r, drawn('page', p, nav, live, signed));
   });
   await page.goto('/draft.html?' + door);
   await expect(page.locator('header.site')).toBeVisible();

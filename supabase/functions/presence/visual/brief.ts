@@ -12,7 +12,7 @@ import type { AssetSpec, BrandSnapshot } from './contract.ts';
 /** Claim words the fact law forbids a graphic from asserting. Scrubbed from the
  *  subject and always named in the negative brief. Plain, case-insensitive. */
 const CLAIM_PATTERNS: RegExp[] = [
-  /\b#?1\b|\bnumber one\b|\bbest\b|\btop[- ]rated\b|\bvoted\b|\baward[- ]?winning\b|\bawards?\b/i,
+  /(?:#\s?|\b(?:no\.?|number)\s?|\b)1\b|\bnumber one\b|\bbest\b|\btop[- ]rated\b|\bvoted\b|\baward[- ]?winning\b|\bawards?\b/i,
   /\b\d(?:\.\d)?\s*stars?\b|\brated\b|\brating\b|\breviews?\b|\btestimonials?\b/i,
   /\bcertified\b|\blicen[cs]ed\b|\bguarantee[ds]?\b|\bofficial\b|\bendorsed\b/i,
   /\$\s?\d|\d+\s*%\s*off\b|\bsale\b|\bdiscount\b|\bcheapest\b|\blowest price\b/i,

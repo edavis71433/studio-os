@@ -51,6 +51,9 @@ const GONE = { date: '2026-11-20', label: 'Staff day', closed: true, intervals: 
     [true, { ok: false, message: 'Special dates can be set up to a year ahead.' }]);
   ok('B4: something that isn’t a list of real dates is refused', ['soon', [{ date: '2026-11-31' }], [{ label: 'no date' }], [null]].every((v) => !SD.cleanSpecialDates(v, '2026-11-23').ok));
   const forty = (n) => Array.from({ length: n }, (_, i) => ({ date: SD.plusDays('2026-11-24', i), closed: true }));
+  // builder item 867: midnight to midnight is the whole day, as a weekday's hours are read; kept as closed, it told visitors the opposite
+  const day = (open, close) => SD.cleanSpecialDates([{ date: '2026-12-24', closed: false, intervals: [{ open, close }] }], '2026-11-23').list[0];
+  eq('B4b: open round the clock is kept open; the same time twice, that isn’t midnight, is no opening', [day('00:00', '00:00'), day('09:00', '09:00').closed], [{ date: '2026-12-24', label: '', closed: false, intervals: [{ open: '00:00', close: '00:00' }] }, true]);
   eq('B5: forty at most', [SD.cleanSpecialDates(forty(40), '2026-11-23').ok, SD.cleanSpecialDates(forty(41), '2026-11-23')], [true, { ok: false, message: 'You can keep up to 40 special dates.' }]);
   const content = { identity: { business_name: 'x' }, locations: [{ timezone: LA, hours: [], holiday_exceptions: [GONE, THANKSGIVING] }, { timezone: LA, hours: [], holiday_exceptions: [] }] };
   const asOf = SD.specialAsOf(content, '2026-11-23T18:00:00Z');
@@ -259,14 +262,11 @@ const SHOWN_AT = '2026-11-23T18:00:00Z';
   eq('F2: …a date with its own hours offers only the booking hours inside them (Thursday’s 10 to 12 and 1 to 6, inside 9 to 2)', slots('2026-12-24'), ['10:00', '11:00', '13:00']);
   eq('F3: …a special opening on a day with no booking hours takes no bookings; other days are as they were', [slots('2026-12-27'), slots('2026-12-23', cfg), slots('2026-12-23', own)], [[], ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00'], ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00']]);
   const R = await import('../../supabase/functions/presence/routes/booking.ts');
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify([{ hours: [{ day: 'thu', closed: false, intervals: [{ open: '08:00', close: '20:00' }] }], holiday_exceptions: [THANKSGIVING, XMAS_EVE] }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  try {
-    const mine = await R.withBusinessHours('s1', own);
-    const follows = await R.withBusinessHours('s1', B.normalizeBookingConfig({ slot_interval_min: 60, max_days_ahead: 60, timezone: LA }));
-    eq('F4: the site’s bookings read the business’s special dates over its own booking hours', [slots('2026-11-26', mine), slots('2026-12-24', mine)], [[], ['10:00', '11:00', '13:00']]);
-    eq('F5: bookings that follow the business hours keep a date’s own hours, and close a closed one', [slots('2026-11-26', follows), slots('2026-12-24', follows), slots('2026-12-03', follows).length], [[], ['09:00', '10:00', '11:00', '12:00', '13:00'], 12]);
-  } finally { globalThis.fetch = realFetch; }
+  const place = { hours: [{ day: 'thu', closed: false, intervals: [{ open: '08:00', close: '20:00' }] }], holiday_exceptions: [THANKSGIVING, XMAS_EVE] };
+  const mine = R.withHoursOf(place, own);
+  const follows = R.withHoursOf(place, B.normalizeBookingConfig({ slot_interval_min: 60, max_days_ahead: 60, timezone: LA }));
+  eq('F4: the site’s bookings read the business’s special dates over its own booking hours', [slots('2026-11-26', mine), slots('2026-12-24', mine)], [[], ['10:00', '11:00', '13:00']]);
+  eq('F5: bookings that follow the business hours keep a date’s own hours, and close a closed one', [slots('2026-11-26', follows), slots('2026-12-24', follows), slots('2026-12-03', follows).length], [[], ['09:00', '10:00', '11:00', '12:00', '13:00'], 12]);
 }
 
 // ═══ F. the Do next holiday line ═══

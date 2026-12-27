@@ -128,10 +128,9 @@
   // enquiry's sender); an email typed into Add a customer never ticks it. Its words say where the
   // link goes, as the email is typed.
   function inviteTick(p, known, keep) {
-    var t = $(p + '-inv'), why = $(p + '-inv-why'); if (!t) return;
-    var em = p === 'cu' ? (contactOf($('cu-email').value).email || '') : ($(p + '-email') ? String($(p + '-email').value || '').trim() : '');
-    if (!keep) t.checked = !!known;
-    if (why) why.textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
+    var em = p === 'cu' ? contactOf($('cu-email').value).email : $('st-email').value.trim();
+    if (!keep) $(p + '-inv').checked = !!known;
+    $(p + '-inv-why').textContent = em ? 'We email ' + em + ' a link to sign in to their portal, on your studio’s brand.' : (p === 'cu' ? 'Type their email above, and we email them a link to sign in to their portal.' : 'We email them a link to sign in to their portal.');
   }
   // sales item 407: the one box holds their email, so the phone their enquiry came with goes along by itself, to the
   // check, the save and the details (it was left out of all three); a line under the box says so
@@ -235,10 +234,8 @@
       }, function () { if (left()) return; SAME_OK = true; return submit(e); });
     }
     SAME_OK = false;
-    // The pages go live on merge and the server only with the deploy that follows. A server from
-    // before item 241 reads every mode but 'connect' as "set up their website and invite them",
-    // so the box asks for 'connect' with save: true. This server saves the customer; an older one
-    // only saves them to the contacts and emails nobody.
+    // 'connect' with save: true saves the customer and nothing else (builder item 241). In the minutes
+    // before that release, any other mode set up their website and invited them.
     var ticks = { deal: !!OPEN.enquiry && $('cu-deal').checked, web: $('cu-web').checked, inv: $('cu-inv').checked };
     if (ticks.inv && !email) { toastWith(O, 'Type their email, or untick Invite them to their portal.', true); $('cu-email').focus(); ready(); return; }
     var body = { mode: 'connect', save: true, name: name || undefined, business_name: business_name || undefined, email: email || undefined, phone: phone || undefined };
@@ -312,7 +309,8 @@
   function showDone(d, name, business_name, email, done) {
     done = done || {};
     var back = BACK && d.client_id === BACK.client_id ? BACK : null; BACK = null;
-    var who = esc(business_name || name || email);
+    // sales item 492: somebody who was a customer all along keeps their name, so they are named as Customers names them
+    var who = esc(d.already && d.name || business_name || name || email);
     var heading, line, openBtn = '';
     if (d.requested) {
       // final pass S1: an account that isn't yours yet is asked, never taken
@@ -333,13 +331,9 @@
     } else if (d.already) {
       heading = 'Already your customer';
       line = who + ' is already on your Customers list. Nothing new was made.';
-    } else if (d.mode === 'connect') {
-      // an older server's answer, in the minutes before the deploy: a contact, not a customer yet
-      heading = 'Saved to your contacts';
-      line = who + ' is in your contacts. No website yet, and nothing was emailed.';
     } else {
       heading = 'Saved to your customers';
-      line = who + ' is on your Customers list.' + (done.invited === true ? '' : done.web ? ' Nothing was emailed.' : ' No website yet, and nothing was emailed.');
+      line = who + ' is on your Customers list.' + (d.replaced ? ' That name replaces “' + esc(d.replaced) + '” on their contact.' : '') + (done.invited === true ? '' : done.web ? ' Nothing was emailed.' : ' No website yet, and nothing was emailed.');
     }
     // builder item 808: each tick, said as it went
     var items = [];

@@ -5,6 +5,7 @@
 // leave a placeholder; the guard enforces it either way.
 import { svc } from '../lib/db.ts';
 import type { SiteRow } from '../lib/site.ts';
+import { isAllDay } from '../lib/phone_bar.ts';
 
 export interface FactSheet {
   business_name: string;
@@ -58,7 +59,7 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
   const v = voice.json?.[0] ?? {};
   const hours = Array.isArray(l.hours)
     ? l.hours.filter((d: { closed: boolean; intervals: unknown[] }) => !d.closed && (d.intervals || []).length)
-        .map((d: { day: string; intervals: Array<{ open: string; close: string }> }) => `${DAYS[d.day] || d.day} ${d.intervals.map((x) => `${x.open}-${x.close}`).join(',')}`).join('; ')
+        .map((d: { day: string; intervals: Array<{ open: string; close: string }> }) => `${DAYS[d.day] || d.day} ${d.intervals.some(isAllDay) ? 'open 24 hours' : d.intervals.map((x) => `${x.open}-${x.close}`).join(',')}`).join('; ')   // builder item 867
     : '';
   return {
     business_name: i.business_name || '',

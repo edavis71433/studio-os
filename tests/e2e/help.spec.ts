@@ -59,6 +59,26 @@ test.describe('Help (ask in your own words)', () => {
     await expect(page.locator('#ans')).toHaveAttribute('aria-live', 'polite');
   });
 
+  // Builder item 1102: the email's subject is the question's first 80 letters. An emoji counts as two there, so one on the
+  // 80th was cut in half, no link can hold half of one, and the page stopped with Ask on "Asking…", for good.
+  for (const [who, helper] of [['Ask for help’s own link', true], ['the page’s own, when that script doesn’t arrive', false]] as const) {
+    test(`1102: an emoji on the 80th letter still makes Send my question, and Ask can be pressed again: ${who}`, async ({ page }) => {
+      const first = 'Can the opening hours show a smile on Saturday, right beside the time we open? '.padEnd(79, 'x'), q = `${first}\u{1F600} and one on Sunday`;
+      expect(first).toHaveLength(79);
+      await installApp(page, { api: { '/help/ask': { data: { matched: true, answer: 'Type it in the hours box.', links: [] } } } as never });
+      if (!helper) await page.route('**/ask-help.js*', (route) => route.abort());
+      await page.goto('/help.html');
+      await page.getByLabel('Ask a question').fill(q);
+      await page.locator('#ask').click();
+      await expect(page.locator('#ans')).toContainText('Type it in the hours box.');
+      const mail = new URL(String(await page.locator('#ans #sendQ').getAttribute('href')));
+      expect(mail.searchParams.get('subject')).toBe(`Studio OS question: ${first}\u{1F600}`);
+      expect(mail.searchParams.get('body')).toContain(`My question: ${q}`);
+      await expect(page.locator('#ask')).toBeEnabled();
+      await expect(page.locator('#ask')).toHaveText('Ask');
+    });
+  }
+
   // builder item 597: every answer carries the full Help's door, and the ? box has its own at its
   // foot, so it said "Open full Help" twice; on the full Help page the door led to itself
   const ANSWER = { data: { matched: true, id: 'deleted', question: 'How do I bring back a customer I deleted?',
