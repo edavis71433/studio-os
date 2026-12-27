@@ -95,10 +95,13 @@ for (const [kind, name] of [
 // What a visitor is offered goes by the live site's copy too (lib/live_hours.ts): the newest live publish, joined to its
 // saved version by the rule's own name (0016), with a few parts taken out of the version. The pretend database acts that out.
 // Items 1094 and 1095: with the business's name, phone and email in it, and which host the site is on, by a second rule's name.
+// The website is this block's own, with nothing on it but the versions made here: no launch or preview link holds on to one.
 {
   Deno.env.set('SUPABASE_URL', API); Deno.env.set('SERVICE_ROLE_KEY', SR);
   const { liveCopy } = await import('../../supabase/functions/presence/lib/live_hours.ts');
-  const site_id = one.site.id, real = globalThis.fetch;
+  const email = `rules-live-${RUN}@isolation.test`, real = globalThis.fetch;
+  const client = await made('clients', { name: 'Rules check, live copy', email, contact_email: email, tenant_id: TENANT }, 'customer record for the live copy');
+  const site_id = (await made('presence_sites', { client_id: client.id, status: 'ready' }, 'website for the live copy')).id;
   const version = async (status, hours_mode, industry) => {
     const snap = await made('presence_snapshots', { site_id, content: { identity: { business_name: 'Example Cuts', phone: '(555) 010-0147', email: 'hi@cuts.example' }, locations: [{ hours_mode }, { hours_mode: 'the second place' }], settings: { industry } }, template_slug: 'atelier', template_version: '1' }, `a version, ${status}`);
     await made('presence_publishes', { site_id, snapshot_id: snap.id, status }, `its publish, ${status}`);
@@ -108,15 +111,16 @@ for (const [kind, name] of [
     let asks = 0; globalThis.fetch = (...a) => { asks++; return real(...a); };
     try { const c = await liveCopy(site_id); return `${asks} asked: ${c ? [c.place?.hours_mode, c.kind, ...Object.values(c.who)].join(', ') : 'none'}`; } catch (e) { return `${asks} asked: ${e}`; } finally { globalThis.fetch = real; }
   };
+  await version('live', 'hours', 'florist');   // an older one, which must not answer for the newest, nor for a newest that was cleared
   const up = await version('live', 'always', 'dental'); await version('queued', 'appointment', 'salon');
   const said = await read();
   ok('booking: the newest live version’s main location, kind of business, name, phone and email come back in one question, one still going up aside', said === '1 asked: always, dental, Example Cuts, (555) 010-0147, hi@cuts.example', said);
   const elsewhere = await rest(`presence_sites?id=eq.${site_id}`, 'PATCH', { edition: 'monitor' }), hosted = await read();
   await rest(`presence_sites?id=eq.${site_id}`, 'PATCH', { edition: 'presence' });
   ok('booking: a site hosted elsewhere since has no live version here, told in the same one question', elsewhere.ok && hosted === '1 asked: none', `${elsewhere.status} ${hosted}`);
-  await rest(`presence_snapshots?id=eq.${up}`, 'DELETE');
-  const cleared = await read();
-  ok('booking: a live version whose copy was cleared reads as none, not as a failed read', cleared === '1 asked: none', cleared);
+  const copyGone = await rest(`presence_snapshots?id=eq.${up}`, 'DELETE'), cleared = await read();
+  ok('booking: a live version whose copy was cleared reads as none, not as a failed read, nor as the version before it', copyGone.ok && copyGone.json?.length === 1 && cleared === '1 asked: none', `${copyGone.status} ${copyGone.text.slice(0, 120)} ${cleared}`);
+  await rest(`clients?id=eq.${client.id}`, 'DELETE');
 }
 
 // ═══ 3. builder item 693 (0575): the old portal tables take no writes from a browser ═══
