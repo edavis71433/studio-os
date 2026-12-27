@@ -68,6 +68,26 @@ test.describe('985: a narrow phone', () => {
     }
     expect(wrong).toEqual([]);
   });
+  test('the Inbox’s choices stand on two or three lines, and the row’s round corners cut none of them', async ({ page }) => {
+    await open(page, PAGE_DATA['inbox.html'].at || '/inbox.html', STUDIO, PAGE_DATA['inbox.html'].api);
+    await expect(page.locator('#vseg button')).toHaveCount(7);
+    const wrong: string[] = [];
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await drawn(page);
+      for (const f of await page.locator('#vseg').evaluate((row) => {
+        const round = (el: Element, r: DOMRect) => Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
+        const R = row.getBoundingClientRect(), its = round(row, R);
+        return Array.from(row.querySelectorAll('button')).flatMap((b) => {
+          const r = b.getBoundingClientRect(), own = round(b, r), left = r.left - R.left, right = R.right - r.right, top = r.top - R.top, foot = R.bottom - r.bottom;
+          // how far the button's round end reaches past the row's, corner by corner
+          const past = Math.max(...[[left, top], [right, top], [left, foot], [right, foot]].map(([x, y]) => [its - own - x, its - own - y]).map(([x, y]) => (x > 0 && y > 0 ? Math.hypot(x, y) + own - its : 0)));
+          return past > 1 ? [`“${(b.textContent || '').trim()}” by ${past.toFixed(1)}`] : [];
+        });
+      })) wrong.push(`${width} wide: ${f}`);
+    }
+    expect(wrong).toEqual([]);
+  });
 });
 
 test.describe('985: the menu of views stays on the screen', () => {
@@ -197,8 +217,8 @@ test.describe('985: two notes at once', () => {
     // said a while apart: the older one goes
     await say(page, [['Cedar Garage archived.']]);
     await page.waitForFunction(() => (document.querySelector('.dds-toast') as Element & { old?: boolean }).old);
-    await page.evaluate(() => (window as unknown as { ddsToast: (m: string) => void }).ddsToast('Cedar Garage restored.'));
-    await expect(page.locator('.dds-toast .t')).toHaveText(['Cedar Garage restored.']);
+    // read in the same breath: waited for, the older one goes by itself after its 3.2 seconds
+    expect(await page.evaluate(() => { (window as unknown as { ddsToast: (m: string) => void }).ddsToast('Cedar Garage restored.'); return Array.from(document.querySelectorAll('.dds-toast .t')).map((t) => t.textContent); })).toEqual(['Cedar Garage restored.']);
     expect(await say(page, [['Cedar Garage archived.'], ['That didn’t save.', 'err']])).toEqual({ words: ['Cedar Garage archived.', 'That didn’t save.'], ...fine });
     // what went wrong stays to be read, above whatever is said after it: the newest note is always the lowest
     expect(await say(page, [['That didn’t save.', 'err'], ['Cedar Garage archived.'], ['Cedar Garage restored.']])).toEqual({ words: ['That didn’t save.', 'Cedar Garage archived.', 'Cedar Garage restored.'], ...fine });
