@@ -95,6 +95,7 @@ export const readsWell = (value: string, words = true): boolean => reads(value, 
 export function whichReads(here: string, file: string, words = true): { keep: 'same' | 'file' | 'here'; twin: boolean } {
   if (nfc(here) === nfc(file)) return { keep: 'same', twin: true };
   const h = plain(here), f = plain(file);
+  if (h === f) return { keep: 'file', twin: true };   // the same words, a space more or less
   if (!/[^\x00-\x7f]|\?/.test(h + f)) return { keep: 'file', twin: false };
   if (lost(h, f) || misread(h, f)) return { keep: 'here', twin: lost(h, f, true) || misread(h, f) };
   if (lost(f, h) || misread(f, h)) return { keep: 'file', twin: lost(f, h, true) || misread(f, h) };
