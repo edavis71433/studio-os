@@ -263,7 +263,8 @@ test.describe('the Pages card (the floating studio, part three)', () => {
   });
 
   test('off the menu: an FAQ whose first question waits for a publish is not live yet, and one with a question there is', async ({ page }) => {
-    const one = (waiting: boolean) => ({ ...LIVE, '/faqs': { data: [{ id: 'f1', question: 'Are you open on Sunday?', answer: 'Yes.', sort: 0, status: 'published' }] },
+    const site = { data: { ...LIVE['/site'].data, live: { published: true, is_live: true } } };   // without it no page stays live, and the first half passes by itself
+    const one = (waiting: boolean) => ({ '/site': site, '/faqs': { data: [{ id: 'f1', question: 'Are you open on Sunday?', answer: 'Yes.', sort: 0, status: 'published' }] },
       '/changes': { data: { count: 1, first_publish: false, changes: [{ section: 'faqs', sentence: 'New answer to “Are you open on Sunday?”.', entity_id: 'f1', ...(waiting ? { opened: true } : {}) }], blockers: 0, warnings: 0, draft_hash: 'h' } },
       '/settings': { data: { blocks: BLOCKS, section_meta: META, pages: [], nav: [{ label: 'Home', href: '/' }, { label: 'FAQ', href: '/faq/' }] } } });
     for (const waiting of [true, false]) {
