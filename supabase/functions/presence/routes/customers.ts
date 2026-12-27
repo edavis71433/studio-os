@@ -565,7 +565,7 @@ export async function deletedCustomers(studioSiteId: string): Promise<any[] | nu
  *  the Customers list import is left out and counted, and Add a customer asks, where Restore brings them back
  *  whole. A sign-in of theirs is one customer for good; somebody never invited can be saved as new (`anyway`).
  *  Null when they aren't there, or when a contact with that email or phone is live, since it's that one's now. */
-export async function inRecentlyDeleted(studioSiteId: string, o: { email: string; phone: string; anyway: boolean }, cors: Record<string, string>): Promise<Response | null> {
+export async function inRecentlyDeleted(studioSiteId: string, o: { email: string; phone: string; name: string; anyway: boolean }, cors: Record<string, string>): Promise<Response | null> {
   const list = await deletedCustomers(studioSiteId);
   if (!list) throw new ReadFailed('Recently deleted');   // never read as "not there"
   if (!list.length) return null;
@@ -574,7 +574,8 @@ export async function inRecentlyDeleted(studioSiteId: string, o: { email: string
   let who = account ? list.find((d) => d.id === account.id) : undefined;
   if (who && await worksElsewhere(studioSiteId, who.id)) return null;   // asked, as anybody else's customer is
   if (!who && !account && !o.anyway) {
-    const people = mustRows(await svc(`presence_contacts?site_id=eq.${studioSiteId}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(o.phone)}`}&select=id,deleted_at&limit=100`), 'their contact');
+    const people = mustRows(await svc(`presence_contacts?site_id=eq.${studioSiteId}&${email ? emailMatch(email) : `phone=eq.${encodeURIComponent(o.phone)}`}&select=id,name,deleted_at&limit=100`), 'their contact')
+      .filter((p) => email || !String(p.name || '').trim() || sameName(p.name, o.name));   // sales item 383: a couple or an office can share a phone
     if (people.every((p) => p.deleted_at)) who = list.find((d) => people.some((p) => d.person_ids.includes(String(p.id))));
   }
   if (!who) return null;

@@ -37,7 +37,7 @@ import { nc, namecomConfigured, namecomSandbox, centsOf, domainName, ownerContac
 import { amountSays, centsSent } from '../lib/amount.ts';   // builder item 996
 import { raiseNotice } from '../lib/notice.ts';
 import { todayIn } from '../lib/special_dates.ts';
-import { studioZone } from '../lib/studio_clock.ts';
+import { studioDay, studioZone } from '../lib/studio_clock.ts';
 import { seatFilter } from '../lib/workspace.ts';
 import type { NcRecord } from '../lib/registrar_namecom.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -153,11 +153,10 @@ async function tellStudio(site: SiteRow, buyer: { isStudio: boolean; who: string
     }).catch(() => false);
   }
   if (o.sandbox || o.costCents === null || o.costCents < 1 || studio === site.id || !UUID.test(String(site.client_id || ''))) return;
-  const zone = await studioZone(studio);   // the studio's own day (lib/studio_clock.ts), Pacific when it has none
   await svc('presence_customer_costs', { method: 'POST', body: JSON.stringify({
     site_id: studio, customer_client_id: site.client_id,
     label: `${o.kind === 'buy' ? 'Domain' : o.kind === 'renew' ? 'Domain renewal' : 'Domain move'}: ${o.domain}${o.kind === 'move' ? '' : `, ${o.years} year${o.years === 1 ? '' : 's'}`}`.slice(0, 200),
-    amount_cents: o.costCents, spent_on: todayIn(new Date().toISOString(), zone), bill: true, note: `Name.com, ${byStudio ? 'by the studio' : `by ${String(buyer.who || 'the client')}`}`.slice(0, 300), created_by: 'domain-shop',
+    amount_cents: o.costCents, spent_on: await studioDay(studio), bill: true, note: `Name.com, ${byStudio ? 'by the studio' : `by ${String(buyer.who || 'the client')}`}`.slice(0, 300), created_by: 'domain-shop',
   }) }).catch(() => null);
 }
 

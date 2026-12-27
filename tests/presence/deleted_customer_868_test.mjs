@@ -352,6 +352,16 @@ for (const [what, o, canAdd] of [['somebody never invited', {}, true], ['somebod
   const late = await add({ mode: 'connect', save: true, name: 'Bo', phone: '(818) 555-0142' });
   ok('…and after the 30 days, when Restore is over, they are simply a new customer', late.status === 201 && late.body?.data?.client_id !== id, JSON.stringify(late));
 }
+// a couple or an office shares a phone: the question is about the person by that name, never about somebody else on it
+{
+  db.reset(base());
+  const phone = '(818) 555-0142', s = await add({ mode: 'save', name: 'Bo', business_name: 'Bo Plumbing', phone }), id = s.body?.data?.client_id;
+  await route('POST', `/sales/customers/${id}/delete`, {});
+  const ann = await add({ mode: 'connect', save: true, name: 'Ann', phone });
+  ok('Ann, on the phone Bo had: she is a new customer, and nobody asks about Bo', ann.status === 201 && ann.body?.data?.client_id !== id, JSON.stringify(ann));
+  const bo = await add({ mode: 'connect', save: true, name: 'bo ', phone });
+  ok('…and Bo again, with Ann a customer on that phone, is still asked about, so there is never a second Bo', bo.status === 409 && bo.body?.customer?.client_id === id, JSON.stringify(bo));
+}
 {
   const { id } = await away('Harbor Yoga', 'lena@harbor.example', { signIn: true });
   for (const d of T().presence_deleted_customers) d.deleted_at = new Date(Date.now() - 31 * 86_400_000).toISOString();
