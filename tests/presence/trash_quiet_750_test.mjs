@@ -333,6 +333,9 @@ for (const job of JOBS) {
     { name: '…deleted, their website still in the Trash', trashed: true, deleted: true, says: TRASH },
     { name: '…deleted, on a new job not made into anyone yet', deleted: true, open: true, says: DELETED },
     { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, says: GOES, goes: true },
+    { name: 'a customer the studio deleted and brought back', deleted: true, kept: true, again: true, says: GOES, goes: true },
+    { name: '…brought back, and nothing links them to the studio any more but what they owe', deleted: true, again: 'only owes', says: GOES, goes: true },
+    { name: 'a customer the studio deleted, their website put away on Sites', deleted: true, kept: true, away: true, says: DELETED },
     { name: 'who was deleted can’t be read', unread: 'presence_deleted_customers?', says: null },
     { name: 'reminders switched off', off: true, says: OFF },
     { name: 'the Trash can’t be read', unread: 'status=eq.trashed', says: null },
@@ -353,6 +356,7 @@ for (const job of JOBS) {
     { name: '…with a second one a week later switched on, and that one gone too', open: true, due: 5, sent: 60, repeat: true, went: went(['due', 40], ['after', 38], ['again', 31]), says: GOES, goes: true },
     { name: 'no date on it: due a week after it went out, and the last one gone', open: true, due: null, sent: 30, went: went(['due', 23], ['after', 21]), says: LAST },
     { name: 'the date taken off after the last one had gone, a week after it went out not over yet', open: true, due: null, sent: 8, went: went(['after', 2]), says: GOES, goes: true },
+    { name: 'the last one gone, and the days in Settings made longer since: “was due” is still to come', due: -3, days: 5, sent: 40, went: went(['after', 1]), says: GOES, goes: true },
     { name: 'which ones went can’t be read', due: -30, went: went(['after', 28]), unread: 'invremind', says: null },
     { name: 'they say they paid it', claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
     { name: 'they say they paid it once more, after two that never came', claim: { method: 'zelle', on: day(-1), at: ago(1), pauses: false }, says: GOES, goes: true },
@@ -369,13 +373,15 @@ for (const job of JOBS) {
   for (const k of CASES) {
     world(NOW);
     T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
-    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2, invoice_overdue_repeat: !!k.repeat, ...(k.fee ? { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 } : {}) });
+    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: k.days || 2, invoice_overdue_repeat: !!k.repeat, ...(k.fee ? { late_fee_mode: 'flat', late_fee_value: 2500, late_fee_days: 7 } : {}) });
     for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_money_returns', 'presence_estimates', 'presence_proposals', 'presence_contracts', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
     const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example', trashed: !!k.trashed });
     if (k.two) { const other = '00000009-9000-4000-8000-000000000000'; T().presence_sites.push({ ...c.site(), id: other }); T().presence_agency_clients.push({ ...T().presence_agency_clients[0], site_id: other, status: 'active', trashed_at: null }); }
     if (k.deleted) {
       T().presence_service_links.find((l) => l.customer_client_id === c.cid).status = 'ended';
-      add('presence_deleted_customers', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, name: c.name, email: c.email, site_id: c.ws, site_to_trash: !k.kept, ended_links: [], deleted_projects: [], deleted_contacts: [], deleted_by: 'owner@studio.test', deleted_at: ago(92), restored_at: null, closed_at: ago(62) });
+      add('presence_deleted_customers', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, name: c.name, email: c.email, site_id: c.ws, site_to_trash: !k.kept, ended_links: [], deleted_projects: [], deleted_contacts: [], deleted_by: 'owner@studio.test', deleted_at: ago(92), restored_at: k.again ? ago(70) : null, closed_at: k.again ? null : ago(62) });
+      if (k.again === true) T().presence_service_links.find((l) => l.customer_client_id === c.cid).status = 'active';
+      if (k.away) T().presence_agency_clients.find((x) => x.site_id === c.ws).status = 'archived';
       if (!k.kept && !k.trashed) T().presence_agency_clients = T().presence_agency_clients.filter((x) => x.site_id !== c.ws);
     }
     // a job made into them, looked after each month; or a new one with an invoice and no paperwork yet

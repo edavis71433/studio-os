@@ -172,6 +172,18 @@ const deletion = () => T('presence_account_deletions')[0];
   ok('L02 #1: one failed write, then a second run: completed, and the person is not still on file', first === 'pending' && deletion().status === 'completed' && left.name === 'Deleted account' && left.email !== 'owner@bloom.example' && left.phone === null, JSON.stringify({ first, d: deletion(), left }));
 }
 {
+  // builder item 750: the row that says a studio deleted them stays and names nobody. A write that failed there isn't passed over
+  const row = { id: uuid('1', 5), site_id: SITE, studio_site_id: STUDIO, client_id: CLIENT, name: 'Bloom Salon', email: 'owner@bloom.example', closed_at: null };
+  seed({ presence_deleted_customers: [row] });
+  db.failMethod.set('presence_deleted_customers', 'PATCH');
+  await runDeletionSweep(5);
+  const first = deletion().status, still = T('presence_deleted_customers')[0]?.name;
+  db.failMethod.delete('presence_deleted_customers');
+  await runDeletionSweep(5);
+  const left = T('presence_deleted_customers')[0];
+  ok('750: the name on that row not taken off, then a second run: completed only when it is, and the row stays', first === 'pending' && still === 'Bloom Salon' && deletion().status === 'completed' && !!left && left.name === '' && left.email === '' && !!left.closed_at, JSON.stringify({ first, d: deletion(), left }));
+}
+{
   // L02 #9 (b): the sign-in lookup fails: never read as "no sign-in"
   seed();
   deletedSignIns.length = 0;
