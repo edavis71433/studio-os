@@ -80,7 +80,9 @@ const ENTRY = new URL('presence/index.ts', FN);
 const STATIC = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)from\s+['"](\.[^'"]+)['"]/gm;
 const BARE = /^\s*import\s+['"](\.[^'"]+)['"]/gm;
 // `const { x } = await import('./x.ts')` on a line of the file's own runs as the file loads, so it counts as an import; behind a function it waits
-const atOnce = (src) => src.split('\n').filter((l) => /^[^\s/*]/.test(l)).flatMap((l) => [...l.split(/=>|\bfunction\b|\btypeof\b/, 1)[0].matchAll(/\bimport\(\s*['"](\.[^'"]+)['"]/g)].map((m) => m[1]));
+// (a statement is a line of the file's own with the indented and closing lines under it: a list over several lines, an `if`, a `try`)
+const atOnce = (src) => src.split(/\n(?=[^\s)\]}])/).filter((s) => !/^(?:\/|(?:export )?(?:type|interface|declare)\b)/.test(s))
+  .flatMap((s) => [...s.replace(/^\s*(?:\/\/|\/?\*).*$/gm, '').split(/=>|\b(?:function|typeof|async|class)\b/, 1)[0].matchAll(/\bimport\(\s*['"](\.[^'"]+)['"]/g)].map((m) => m[1]));
 const text = (u) => { try { return Deno.readTextFileSync(u); } catch { return null; } };
 const bytes = (s) => new TextEncoder().encode(s.replace(/\r\n/g, '\n')).length;
 const exists = (href) => { try { return Deno.statSync(new URL(href)).isFile; } catch { return false; } };
@@ -115,8 +117,9 @@ const size = (map) => [...map.values()].reduce((a, b) => a + b, 0);
 const everyday = staticClosure(ENTRY, presence('lib/gates.ts'), ...EVERYDAY.map(presence));
 ok('the walk reads the function (guard against an empty walk)', everyday.size > 200 && closure.has(ENTRY.href) && EVERYDAY.every((m) => exists(presence(m).href)) && size(everyday) > 2_000_000, `${everyday.size} files`);
 const loadsAtOnce = atOnce(["const { a } = await import('./a.ts');", "await import('./b.ts');", "export const c = (await import('./c.ts')).c;", "const [d, e] = await Promise.all([import('./d.ts'), import('./e.ts')]);",
-  "const later = () => import('./no1.ts');", "const { x } = lazyRoutes(() => import('./no2.ts'));", "export async function f() { return await import('./no3.ts'); }", "  const { y } = await import('./no4.ts');", "type T = typeof import('./no5.ts');", "// await import('./no6.ts')"].join('\n')).join(' ');
-ok('…and a file asked for on a line of its own, outside any function, counts as loaded with the file that asks', loadsAtOnce === './a.ts ./b.ts ./c.ts ./d.ts ./e.ts', loadsAtOnce);
+  "const later = () => import('./no1.ts');", "const { x } = lazyRoutes(() => import('./no2.ts'));", "export async function f() { return await import('./no3.ts'); }", "  const { y } = await import('./no4.ts');", "type T = typeof import('./no5.ts');", "// await import('./no6.ts')", "export type U = import('./no7.ts').U;", "const { h } = lazyRoutes(\n  () => import('./no8.ts'));",
+  "const [f, g] = await Promise.all([\n  import('./f.ts'),\n  import('./g.ts'),\n]);", "const { h2 } =\n  await import('./h.ts');", "if (here) {\n  // import('./no9.ts')\n  await import('./i.ts');\n}", "try {\n  await import('./j.ts');\n} catch { /* */ }"].join('\n')).join(' ');
+ok('…and a file asked for on a line of its own, outside any function, counts as loaded with the file that asks', loadsAtOnce === 'abcdefghij'.split('').map((x) => `./${x}.ts`).join(' '), loadsAtOnce);
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
 // item 761: no route file loads at the start, however small. The figure alone let three through (routes/identity.ts,
 // routes/usable.ts and routes/knowledge.ts are 7 to 19 kB each, and it has 21 kB to spare), and one more is how it grew before
