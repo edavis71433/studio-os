@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV, STUDIO_NAV } from './helpers/app';
 import { pinClock } from './helpers/clock';
+import { say, smallTargets } from './helpers/tap-walk';
 
 // Builder item 944 (the Dec 22 grades): a domain about to end, for a website on somebody else's host. Home's Fix opened
 // the card for connecting a domain here, with records that would have taken the working website off its host. Home, the
@@ -54,6 +55,20 @@ test.describe('944: from Home’s Fix to the company the domain is with', () => 
     await panel.getByRole('button', { name: 'Close' }).click();
     await expect(page.locator(`tr[data-domain="${DOMAIN}"] button.dom`)).toBeFocused();
     await expect(panel).toBeHidden();
+  });
+
+  test('on a touch screen a finger can’t miss anything in the row, nor in the one at a time box @touch', async ({ page }) => {
+    test.skip(!test.info().project.use.hasTouch, 'touch screens only: a mouse keeps the compact sizes');
+    await pinClock(page, '2026-12-22T20:00:00Z');
+    await installApp(page, { api: { '/portal/context': context(), '/agency/needs-you': { data: { rows: [ROW], more: 0, rest: [], total: 1, empty_line: '', partial: false, own_site: true, next_by_site: {}, next_by_client: {} } } } } as never);
+    await page.goto('/agency.html');
+    await expect(page.locator('#needs').getByRole('link', { name: 'Sign in to GoDaddy ↗' })).toBeVisible();
+    const row = await smallTargets(page, '#needs');
+    expect(row, say(row)).toEqual([]);
+    await page.locator('#goThrough').click();
+    await expect(page.locator('#focusDlg').getByRole('link', { name: 'Sign in to GoDaddy ↗' })).toBeVisible();
+    const box = await smallTargets(page, '#focusDlg');
+    expect(box, say(box)).toEqual([]);
   });
 
   test('a domain hosted here, or one far from its day, says nothing new in its panel', async ({ page }) => {

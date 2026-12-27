@@ -423,6 +423,7 @@
   .ffoot button{font:inherit;font-size:13.5px;color:var(--soft);background:none;border:0;padding:6px 0;cursor:pointer}
   .ffoot button:hover{color:var(--ink)}
   .ffoot .fnext{margin-left:auto;color:var(--p);font-weight:600;text-align:right}
+  @media (pointer:coarse){.fx{width:44px;height:44px} .ffoot button{min-height:44px;min-width:44px}}   /* a finger's size: Close, Snooze, Skip for now, Next */
   .fpeek{width:min(640px,92%);box-sizing:border-box;background:rgba(255,255,255,.12);border-radius:18px;padding:18px 26px;font-size:14px;font-weight:500;color:rgba(255,255,255,.9);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .fswipe{display:none;text-align:center;font-size:13px;color:rgba(255,255,255,.75);margin:0}
   .fdone-all{text-align:center}
@@ -493,7 +494,7 @@
   .need .went .rowact[aria-disabled]{opacity:.6}
   .need .t a.tlink:hover b{color:var(--p)}
   .need .t a.nout{display:inline-block;margin-top:2px;font-size:13px;font-weight:600;color:var(--p)}   /* builder 944 */
-  @media (pointer:coarse){.need .t a.nout{padding:12px 0;margin:0}}
+  @media (pointer:coarse){.need .t a.nout{padding:14px 0;margin:0}}
   @media (max-width:1099px){.hgrid{grid-template-columns:1fr}}
   @media (max-width:760px){
     /* a phone (Figma 2:310): the greeting and the box, then Needs you; the suggestions wait for a bigger screen */
