@@ -219,6 +219,8 @@ for (const [name, n] of Object.entries(OTHER)) {
   ok('…another spelling, or the letters typed another way, is another fingerprint', new Set(await Promise.all([body, body.normalize('NFD'), 'Between Tran Studio and Nguyen Thi Hanh, Արամ Պետրոսյան and Lukasz.'].map((b) => contractHash(b, terms)))).size === 3);
   ok('a signed agreement whose letters lost an accent says the page has every one, with the link', words(file).includes('This PDF can’t show every accent, so some letters are plain here. The page online has it exactly as it was signed.') && links(file).includes(PAGE), words(file));
   ok('…only then, and only on a signed agreement', !words(documentPdf('contract', agreement(ACCENTS['Spanish and Filipino'][0]), brand(PLAIN), ctx(PLAIN))).includes('every accent') && !words(documentPdf('invoice', invoice(n), brand(n), ctx(n))).includes('every accent') && !words(documentPdf('contract', { ...row, status: 'sent' }, brand(n), ctx(n))).includes('every accent'));
+  const says = (over, who = {}) => words(documentPdf('contract', { ...agreement(PLAIN), ...over }, brand(PLAIN), { ...ctx(PLAIN), billTo: { ...ctx(PLAIN).billTo, ...who } })).includes('every accent');
+  eq('…each thing a signed copy prints counts: the business it was signed for, the title the studio signed with, the email', [says({}), says({}, { company: 'Żabka Ślusarz' }), says({}, { company: '', name: 'Nguyễn Thị Hạnh' }), says({ countersigned_title: 'Właścicielka' }), says({ signer_email: 'łukasz@example.com' })], [false, true, true, true, true]);
 }
 
 // ═══ 7. the file's own title, its links and its name ═══

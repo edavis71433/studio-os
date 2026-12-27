@@ -340,6 +340,7 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     f.gap(5);
   }
   f.gap(10);
+  let typed: unknown[] = [];   // sales item 412: what the signatures and the certificate print, for the note about accents
   if (signed) {
     // both signatures, side by side: the client's as they typed it, the studio's added at the same moment
     const tz = ctx?.tz || null;
@@ -368,6 +369,7 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     rows.push(`Signed at: ${signedWords(c?.signed_at || ev?.at, tz)}`);
     rows.push(`Document fingerprint (SHA-256): ${String(c?.content_hash || ev?.hash || '')}`);
     for (const [k, v] of signedFromLines(c?.sign_evidence)) rows.push(`${k}: ${v}`);   // sales item 184
+    typed = [...cols.flatMap((col) => [canPrint(col.k) ? col.k : '', col.name, ...col.who]), ...rows];
     // the certificate: a box in the studio's colour, a title, then its rows
     const cw = rows.flatMap((r) => wrapText(r, 'R', 9.5, W - 32));
     const ch = 40 + cw.length * 14 + 10;
@@ -382,7 +384,7 @@ export function contractPdf(c: any, brandIn?: Partial<DocBrand> | null, ctx?: Do
     f.para('This copy is not an executed agreement until it is signed.', { size: 9, color: SOFT });
   }
   fullNames(f, `on the page online${signed ? ', exactly as it was signed' : ''}`, ctx?.pageUrl, tn.deep,
-    signed && ctx?.pageUrl && [title, c?.body, c?.signer_name, c?.countersigned_name, brand.name].some(losesAccent) ? 'This PDF can’t show every accent, so some letters are plain here. The page online has it exactly as it was signed.' : '');
+    signed && ctx?.pageUrl && [title, c?.body, brand.name, ...typed].some(losesAccent) ? 'This PDF can’t show every accent, so some letters are plain here. The page online has it exactly as it was signed.' : '');
   feet(pdf, `${brand.name} · ${signed ? 'Signed agreement' : 'Agreement'}`, { name: brand.name, what: `${signed ? 'Signed agreement' : 'Agreement'} · ${title}`.slice(0, 70), color: tn.band });
   return pdf.bytes();
 }
