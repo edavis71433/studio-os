@@ -424,7 +424,7 @@ export interface SlotGenInput {
   config: BookingConfig;
   duration_min: number;                            // the chosen appointment type's length
   now_local: string;                               // "YYYY-MM-DDTHH:MM" business-local now
-  booked: Array<{ start: string; end: string }>;   // local "YYYY-MM-DDTHH:MM" ranges to avoid
+  booked: Array<{ start: string; end: string; only?: boolean }>;   // local "YYYY-MM-DDTHH:MM" ranges to avoid; `only`: nothing starts right then (item 1093)
 }
 export function generateSlots(input: SlotGenInput): string[] {
   const { date, config, duration_min } = input;
@@ -444,8 +444,8 @@ export function generateSlots(input: SlotGenInput): string[] {
 
   const buffer = config.buffer_min;
   const bookedAbs = input.booked
-    .map((b) => ({ a: localToMin(b.start), z: localToMin(b.end) }))
-    .filter((b): b is { a: number; z: number } => b.a != null && b.z != null);
+    .map((b) => ({ a: localToMin(b.start), z: localToMin(b.end), only: b.only }))
+    .filter((b): b is { a: number; z: number; only: boolean | undefined } => b.a != null && b.z != null);
 
   const out: string[] = [];
   // builder item 978: the times step from each opening's own start: the date's, and past midnight the evening before's.
@@ -468,7 +468,7 @@ export function generateSlots(input: SlotGenInput): string[] {
       if (startAbs < earliestMin) continue;                       // before lead-time
       const endAbs = startAbs + dur;
       // collide with any booked appointment (buffer separates the two intervals)
-      const clash = bookedAbs.some((b) => startAbs < b.z + buffer && b.a - buffer < endAbs);
+      const clash = bookedAbs.some((b) => b.only ? b.a === startAbs : startAbs < b.z + buffer && b.a - buffer < endAbs);
       if (clash) continue;
       out.push(`${date}T${minToHHMM(m)}`);
     }
@@ -482,7 +482,7 @@ export function generateSlots(input: SlotGenInput): string[] {
  *  end of the booking window. Today counts until its last open time has gone, in the
  *  business's own day. `taken` gives one day's booked and busy times. Pure. */
 export const DAYS_SPAN_MAX = 42;
-export function openDays(input: { from: string; to: string; config: BookingConfig; duration_min: number; now_local: string; taken: (date: string) => Array<{ start: string; end: string }> }): { today: string; last: string; open: string[]; next: string | null } {
+export function openDays(input: { from: string; to: string; config: BookingConfig; duration_min: number; now_local: string; taken: (date: string) => SlotGenInput['booked'] }): { today: string; last: string; open: string[]; next: string | null } {
   const today = LOCAL_DT_RE.test(input.now_local) ? input.now_local.split('T')[0] : '';
   if (!today || !DATE_RE.test(input.from) || !DATE_RE.test(input.to)) return { today, last: today, open: [], next: null };
   const last = addDays(today, input.config.max_days_ahead);

@@ -40,6 +40,7 @@ booking_hours_978_test.mjs
 booking_live_978_test.mjs
 booking_clock_977_test.mjs
 booking_closed_1092_test.mjs
+booking_own_hours_1093_test.mjs
 booking_review_asks_494_test.mjs
 hours_472_test.mjs
 openings_476_test.mjs

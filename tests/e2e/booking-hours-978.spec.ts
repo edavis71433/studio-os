@@ -221,3 +221,84 @@ test.describe('“Temporarily closed right now” and the bookings (builder item
     await expect(page.locator('#closedSwitch')).toBeInViewport();
   });
 });
+
+// Builder item 1093: Bookings' own hours are the rows Business details has, so a day can hold two openings or more. The form
+// held one, and the second was gone at the next save of anything on that card. What the server does with hours that open
+// nothing is in tests/presence/booking_own_hours_1093_test.mjs; here, that its words are read and the rows show what counts.
+test.describe('Bookings’ own hours lose nothing (builder item 1093)', () => {
+  const LUNCH = [{ start: '09:00', end: '12:00' }, { start: '14:00', end: '18:00' }], NINE = [{ start: '09:00', end: '17:00' }];
+  /** Bookings with a server that keeps the week it is sent, or refuses it in words. Every body it was sent, in order. */
+  async function hours(page: Page, settings: Record<string, unknown>, says: { unsaved?: string } = {}): Promise<Array<Record<string, any>>> {
+    const sent: Array<Record<string, any>> = [], kept: Record<string, unknown> = { hours_from: 'own', weekly: OFF, hours_note: '', ...settings };
+    await standIns(page, kept);
+    await page.route('**/functions/v1/presence/bookings/settings', (route: Route) => {
+      if (route.request().method() === 'GET') return route.fulfill(json({ data: { enabled: true, intro: '', closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: false, self_manage: false, review_asks: false, calendar: null, deposits: null, ...kept } }));
+      const b = route.request().postDataJSON(); sent.push(b);
+      if (!says.unsaved) kept.weekly = b.weekly;
+      kept.hours_note = says.unsaved || '';
+      return route.fulfill(json({ data: { ok: true, ...b, ...kept } }));
+    });
+    await page.goto('/presence.html#bookings');
+    await expect(page.locator('#bkHoursCard h3')).toBeVisible();
+    return sent;
+  }
+  const row = (page: Page, day: string) => page.locator(`#bkHoursCard .hrow[data-day=${day}]`);
+  const shown = (page: Page, day: string) => row(page, day).locator('input[type=time]').evaluateAll((a) => a.map((i) => (i as HTMLInputElement).value));
+  const last = async (page: Page, sent: Array<Record<string, any>>, n: number) => { await expect.poll(() => sent.length).toBe(n); await expect(page.locator('#topWhisper')).toHaveText('Saved just now'); return sent[n - 1]; };
+
+  test('a day kept with a lunch closure shows both openings, and a save of something else keeps them @layout', async ({ page }) => {
+    const sent = await hours(page, { weekly: [[], NINE, LUNCH, [], [], [], []] });
+    expect(await shown(page, 'tue')).toEqual(['09:00', '12:00', '14:00', '18:00']);
+    // on one line each, name first and Closed last, on a phone too
+    const at = (sel: string) => row(page, 'tue').locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+    const [name, opens, closes, closed] = [await at('.day'), await at('.hrow-iv input:nth-of-type(1)'), await at('.hrow-iv input:nth-of-type(2)'), await at('.closedlab')];
+    expect(Math.max(name, opens, closes, closed) - Math.min(name, opens, closes, closed), 'one line').toBeLessThan(8);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits the screen').toBe(true);
+    expect((await new AxeBuilder({ page }).include('#bkHoursCard').analyze()).violations.map((v) => v.id)).toEqual([]);
+    await page.locator('.bk-buffer').fill('15');
+    await page.locator('.bk-buffer').blur();
+    const b = await last(page, sent, 1);
+    expect(b.weekly).toEqual([[], NINE, LUNCH, [], [], [], []]);
+    expect([b.buffer_min, b.hours_from]).toEqual([15, 'own']);
+  });
+
+  test('a second opening is added, changed and taken away there, each saved by itself', async ({ page }) => {
+    const sent = await hours(page, { weekly: [[], NINE, [], [], [], [], []] });
+    await row(page, 'mon').getByRole('button', { name: 'Add another opening on Monday' }).click();
+    expect((await last(page, sent, 1)).weekly[1]).toEqual([...NINE, { start: '18:00', end: '22:00' }]);
+    await row(page, 'mon').getByLabel('Monday closes', { exact: true }).fill('13:00');
+    await expect.poll(() => sent.at(-1)!.weekly[1]).toEqual([{ start: '09:00', end: '13:00' }, { start: '18:00', end: '22:00' }]);
+    await row(page, 'mon').getByRole('button', { name: 'Remove Monday’s second opening' }).click();
+    await expect.poll(() => sent.at(-1)!.weekly[1]).toEqual([{ start: '09:00', end: '13:00' }]);
+    await row(page, 'thu').getByRole('checkbox', { name: 'Thursday closed' }).uncheck();
+    await expect.poll(() => sent.at(-1)!.weekly[4]).toEqual(NINE);
+  });
+
+  test('“Different hours” starts from every opening the business has', async ({ page }) => {
+    const sent = await hours(page, { hours_from: 'business', business_weekly: [[], LUNCH, NINE, [], [], [], []] });
+    await page.getByText('Different hours for bookings').click();
+    expect((await last(page, sent, 1)).weekly).toEqual([[], LUNCH, NINE, [], [], [], []]);
+    expect(await shown(page, 'mon')).toEqual(['09:00', '12:00', '14:00', '18:00']);
+  });
+
+  test('hours that open nothing: the line says which day, and the hours from before are there again after a reload', async ({ page }) => {
+    const SAYS = 'Monday: 9 AM to 9 AM is no time at all. No day here is open, so these hours weren’t saved. Bookings go on with the hours from before.';
+    const sent = await hours(page, { weekly: [[], NINE, [], [], [], [], []] }, { unsaved: SAYS });
+    await row(page, 'mon').getByLabel('Monday closes', { exact: true }).fill('09:00');
+    expect((await last(page, sent, 1)).weekly[1]).toEqual([{ start: '09:00', end: '09:00' }]);
+    await expect(page.locator('#bkHoursNote')).toHaveText(SAYS);
+    expect(await shown(page, 'mon'), 'what was typed stays in sight, to be put right').toEqual(['09:00', '09:00']);
+    await page.reload();
+    await expect(page.locator('#bkHoursCard h3')).toBeVisible();
+    expect(await shown(page, 'mon')).toEqual(['09:00', '17:00']);
+  });
+
+  test('a time box left empty shows the time that was saved for it', async ({ page }) => {
+    const sent = await hours(page, { weekly: [[], [{ start: '10:00', end: '16:00' }], [], [], [], [], []] });
+    const opens = row(page, 'mon').getByLabel('Monday opens', { exact: true });
+    await opens.fill('');
+    await opens.blur();
+    expect((await last(page, sent, 1)).weekly[1]).toEqual([{ start: '09:00', end: '16:00' }]);
+    await expect(opens).toHaveValue('09:00');
+  });
+});

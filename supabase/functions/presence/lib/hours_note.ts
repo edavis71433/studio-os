@@ -47,6 +47,7 @@ export interface HoursNoteInput {
   on: boolean;                              // online booking is switched on
   own: boolean;                             // bookings have hours of their own, so only the special dates follow the business
   week: unknown;                            // the week as it was typed, for its slips
+  only?: 'unsaved' | 'closed' | '';         // item 1093: nothing typed there opens anything, so the hours from before stay; or every day there is closed
   typed: BookingConfig;
   live: BookingConfig | null | undefined;   // null: never published; undefined: it couldn't be read
   goes: { typed: boolean; live: boolean };  // "We go to our customers"
@@ -54,7 +55,9 @@ export interface HoursNoteInput {
 }
 export function hoursNote(i: HoursNoteInput): string {
   const last = addDays(i.today, i.typed.max_days_ahead), out: string[] = [];
-  for (const x of byTime(slipsIn(i.week))) out.push(`${starting(daysSaid(x.days))}: ${x.at} to ${x.at} is no time at all, so it takes no bookings.`);
+  for (const x of byTime(slipsIn(i.week))) out.push(`${starting(daysSaid(x.days))}: ${x.at} to ${x.at} is no time at all${i.only === 'unsaved' ? '' : ', so it takes no bookings'}.`);
+  if (i.only === 'unsaved') out.push(`No day here is open, so these hours weren’t saved. ${i.own ? 'Bookings go on with the hours from before.' : 'Bookings still follow your business hours.'}`);
+  if (i.only === 'closed') out.push('Every day is closed here, so bookings follow your business hours. To take no bookings at all, switch off “Accept bookings on my website”.');
   for (const x of byTime(nightsIn(i.typed, i.today, last))) { const days = daysSaid(x.days); out.push(`${starting(days)} ${x.days.length === 1 || days === 'every day' ? 'runs' : 'run'} past midnight, to ${x.at}.`); }
   if (!i.on || i.live === null) return out.join(' ');
   if (!i.live) return [...out, UNREAD].join(' ');

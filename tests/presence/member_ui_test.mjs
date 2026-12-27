@@ -119,6 +119,7 @@ const CONTROLS = [
   ['POST /site/password', 'presence.html', `api("POST", "/site/password", { password: pw })`, ['pw.dataset.needs = "configure"']],   // list item 175
   ['POST /site/coming-soon', 'presence.html', `api("POST", "/site/coming-soon", {`, ['cs.dataset.needs = "configure"', 'go.dataset.needs = "configure"']],   // builder list item 158: the panel's button and the sheet's
   ['PUT /bookings/settings', 'presence.html', `api("PUT", "/bookings/settings", payload)`, ['c1.dataset.needs = "configure"', 'c2.dataset.needs = "configure"']],
+  ['PUT /bookings/settings', 'presence.html', `api("PUT", "/bookings/settings", { keep_when_closed: now })`, ['id="closedKeepRow" data-needs="configure"']],   // builder item 1092: beside "Temporarily closed right now"
   ['PUT /sales/contacts/fields', 'contacts.html', `api('/sales/contacts/fields','PUT',{fields})`, ['id="manageFields" data-needs="configure"']],
   ['PUT /sales/stages', 'settings.html', `api('/sales/stages', 'PUT', { names })`, ['id="automations" aria-labelledby="autoHead" hidden data-needs="configure"']],
   ['POST /sales/setup', 'agency.html', `apiSend('POST','/sales/setup',{hidden})`, ['id="setup" class="scard setup" aria-labelledby="setupHead" hidden data-needs="configure"', 'id="setupHide" data-needs="configure"']],   // sales item 105: Home's setup strip, and its Hide
@@ -242,7 +243,7 @@ const SOURCE = Object.fromEntries(PAGES.map((p) => [p, read(p)]));
     }
   }
   // builder list item 149: the Bookings view's own-calendar and change-or-cancel cards save through PUT /bookings/settings too
-  ok('tripwire: the configure scan found every call in the table', seen === 17, String(seen));   // item 525: the forwarding route   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
+  ok('tripwire: the configure scan found every call in the table', seen === 18, String(seen));   // builder item 1092: Keep taking bookings for later   // item 525: the forwarding route   // item 174: the www. switch and the two forward calls   // item 162, part two: the domain sheet's "More help" guides; item 163: change to a different domain
 }
 
 // ═══ 4. settings: one row, two kinds of field ═══

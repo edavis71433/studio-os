@@ -330,7 +330,7 @@ const save = (weekly, over = {}) => send(R.handleBookingSettingsPut, { ...PUTS, 
   const slip = await save(W(1, '09:00', '09:00')), late = await save(W(1, '09:00', '05:00')), fine = await save(W(1, '09:00', '17:00')), back = await save([[], [], [], [], [], [], []]);
   const SP = 'A special date you close stops taking bookings at once. One you open starts when you publish.';
   eq('C23: a save from Bookings answers with it: a slip, a late night, plain hours, and back to the business hours', [slip, late, fine, back].map((r) => [r.status, r.data.hours_note]),
-    [[200, `Monday: 9 AM to 9 AM is no time at all, so it takes no bookings. ${RULE}`], [200, `Monday runs past midnight, to 5 AM. ${SP}`], [200, SP], [200, RULE]]);
+    [[200, `Monday: 9 AM to 9 AM is no time at all. No day here is open, so these hours weren’t saved. Bookings still follow your business hours. ${RULE}`], [200, `Monday runs past midnight, to 5 AM. ${SP}`], [200, SP], [200, RULE]]);
   road = (p) => (p.startsWith('presence_publishes?') ? answer({ message: 'busy' }, 500) : null); const s1 = await save(W(2, '09:00', '17:00'));
   road = (p) => (p.startsWith('presence_locations?') ? answer({ message: 'busy' }, 500) : null); const s2 = await save(W(3, '09:00', '17:00'));
   eq('C24: a save goes through whatever can’t be read after it', [s1.status, s1.data.hours_note, s2.status, s2.data.hours_note, db.tables.presence_booking_settings[0].weekly[3]], [200, UNREAD, 200, UNREAD, [{ start: '09:00', end: '17:00' }]]);

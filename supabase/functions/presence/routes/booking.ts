@@ -191,14 +191,26 @@ const TAKEN_PAGE = 1000, TAKEN_PAGES_MAX = 20;
 async function takenRows(siteId: string, filter: string): Promise<any[] | null> {
   const got: any[] = [];
   for (let page = 0; page < TAKEN_PAGES_MAX; page++) {
-    const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN},completed)&${filter}&select=id,slot_start_local,duration_min&order=slot_start_local.asc,id.asc&limit=${TAKEN_PAGE}&offset=${page * TAKEN_PAGE}`).catch(() => null);
+    const r = await svc(`presence_appointments?site_id=eq.${siteId}&status=in.(${TAKEN},completed)&${filter}&select=id,slot_start,slot_start_local,duration_min,timezone&order=slot_start_local.asc,id.asc&limit=${TAKEN_PAGE}&offset=${page * TAKEN_PAGE}`).catch(() => null);
     if (!r || !r.ok || !Array.isArray(r.json)) return null;
     got.push(...r.json);
     if (r.json.length < TAKEN_PAGE) return got;
   }
   return null;
 }
-const takenRange = (a: any) => { const start = String(a.slot_start_local || ''); return { start, end: slotEndLocal(start, Number(a.duration_min) || 30) }; };
+/** When a booking starts, on the clock of `tz`. Builder item 1093: one made before the owner picked another time zone keeps its
+ *  moment, and its own clock shows another hour than the business's does now. */
+const startOn = (a: any, tz: string): string => {
+  const at = Date.parse(String(a.slot_start || '')), was = String(a.timezone || '');
+  return was && was !== tz && Number.isFinite(at) ? wallString(utcToWall(at, tz)) : String(a.slot_start_local || '');
+};
+/** What a booking takes, on that clock. The database keeps one booking for each start as it is written (0383), so an hour
+ *  written on another clock is no start for a new one either (`only`, lib/booking.ts). */
+type Taken = { start: string; end: string; only?: boolean };
+const takenBy = (a: any, tz: string): Taken[] => {
+  const start = startOn(a, tz), was = String(a.slot_start_local || ''), it = onClock({ start, end: slotEndLocal(start, Number(a.duration_min) || 30) }, tz);
+  return start === was ? [it] : [it, { start: was, end: was, only: true }];
+};
 /** Review Dec 13, 22 #1: what's taken couldn't be read, so no time is offered, booked or moved just now. */
 const CANT_CHECK = 'We couldn’t check the open times just now. Please try again in a minute.';
 const cantCheck = (cors: Record<string, string>, message = CANT_CHECK) => json({ error: 'unavailable', message }, 503, cors);
@@ -325,12 +337,12 @@ const bookedRows = (siteId: string, date: string) => takenRows(siteId, `slot_sta
 /** Booked and busy times on one day, for the slot engine, from those two reads; null when the bookings
  *  couldn't be read. `except` leaves out the booking a customer is moving, so its own time doesn't
  *  block the times beside it. */
-async function takenFrom(siteId: string, date: string, cfg: BookingConfig, booked: any[] | null, stored: Map<string, unknown>, except = ''): Promise<Array<{ start: string; end: string }> | null> {
+async function takenFrom(siteId: string, date: string, cfg: BookingConfig, booked: any[] | null, stored: Map<string, unknown>, except = ''): Promise<Taken[] | null> {
   if (!booked) return null;
-  return [...booked.filter((a) => a.slot_start_local && a.id !== except).map(takenRange).map((r) => onClock(r, cfg.timezone)), ...busyOnDate(await busyIn(siteId, stored, cfg), date, cfg.timezone)];
+  return [...booked.filter((a) => a.slot_start_local && a.id !== except).flatMap((a) => takenBy(a, cfg.timezone)), ...busyOnDate(await busyIn(siteId, stored, cfg), date, cfg.timezone)];
 }
 /** The same, reading both now; null when either couldn't be read. */
-async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Array<{ start: string; end: string }> | null> {
+async function takenOn(siteId: string, date: string, cfg: BookingConfig, except = ''): Promise<Taken[] | null> {
   const [booked, stored] = await Promise.all([bookedRows(siteId, date), storedFor(siteId).catch(() => null)]);
   return stored && await takenFrom(siteId, date, cfg, booked, stored, except);
 }
@@ -414,13 +426,12 @@ async function openSlots(siteId: string, typeId: string, date: string, cors: Rec
 /** Booked times from one local date to another (inclusive), by date; null when they couldn't all be
  *  read. A year of a busy diary is more than one read's 1,000 rows (review Dec 13, 22 #6): it once
  *  showed the later months open. */
-async function bookedBetween(siteId: string, from: string, to: string): Promise<Map<string, Array<{ start: string; end: string }>> | null> {
+async function bookedBetween(siteId: string, from: string, to: string, tz: string): Promise<Map<string, Taken[]> | null> {
   const got = await takenRows(siteId, `slot_start_local=gte.${from}T00:00&slot_start_local=lte.${to}T23:59`);
   if (!got) return null;
-  const out = new Map<string, Array<{ start: string; end: string }>>();
-  for (const a of got) {
-    if (!a.slot_start_local) continue;
-    const r = takenRange(a), d = r.start.slice(0, 10);
+  const out = new Map<string, Taken[]>();
+  for (const a of got) if (a.slot_start_local) for (const r of takenBy(a, tz)) {
+    const d = r.start.slice(0, 10);
     out.set(d, [...(out.get(d) || []), r]);
   }
   return out;
@@ -450,11 +461,10 @@ async function openDaysFor(siteId: string, typeId: string, from: string, to: str
   const now = nowLocal(cfg.timezone), today = now.slice(0, 10);
   const [booked, busy] = await Promise.all([
     // the days wait for the business's own "today"; a day either side comes along, for a booking that runs over midnight (978)
-    bookedBetween(siteId, addDays(today, -1), addDays(today, cfg.max_days_ahead + 1)),
+    bookedBetween(siteId, addDays(today, -1), addDays(today, cfg.max_days_ahead + 1), cfg.timezone),
     busyIn(siteId, stored, cfg),
   ]);
   if (!booked) return cantCheck(cors);
-  for (const [d, list] of booked) booked.set(d, list.map((r) => onClock(r, cfg.timezone)));
   const r = openDays({ from, to: to < addDays(from, DAYS_SPAN_MAX - 1) ? to : addDays(from, DAYS_SPAN_MAX - 1), config: cfg, duration_min: type.duration_min, now_local: now,
     taken: (d) => [...[addDays(d, -1), d, addDays(d, 1)].flatMap((x) => booked.get(x) || []), ...busyOnDate(busy, d, cfg.timezone)] });
   return json({ data: { today: r.today, last: r.last, open: r.open, next: r.next } }, 200, cors);
@@ -847,10 +857,10 @@ const typedPlace = (siteId: string) => svc(`presence_locations?site_id=eq.${site
 const liveNow = (siteId: string) => liveCopy(siteId).catch(() => undefined);
 /** The line for the Hours card and Bookings (lib/hours_note.ts). `week` is Bookings' own week as it was typed; with none in
  *  it, bookings follow the business hours. */
-function noteOf(on: boolean, own: BookingConfig, week: unknown, place: any, live: LiveCopy | null | undefined): string {
-  const typedOwn = Array.isArray(week) && week.some((d) => Array.isArray(d) && d.length);
+const typedIn = (week: unknown) => Array.isArray(week) && week.some((d) => Array.isArray(d) && d.length);
+function noteOf(on: boolean, own: BookingConfig, week: unknown, place: any, live: LiveCopy | null | undefined, only: 'unsaved' | 'closed' | '' = ''): string {
   return hoursNote({
-    on, own: !followsBusinessHours(own.weekly), week: typedOwn ? week : place?.hours_mode === 'always' ? [] : place?.hours,
+    on, own: !followsBusinessHours(own.weekly), only, week: typedIn(week) ? week : place?.hours_mode === 'always' ? [] : place?.hours,
     typed: withHoursOf(place, own), live: place === undefined ? undefined : live && withHoursOf(live.place, own),
     goes: { typed: place?.goes_to_customers === true, live: live?.place?.goes_to_customers === true }, today: nowLocal(own.timezone).slice(0, 10),
   });
@@ -887,6 +897,15 @@ export async function handleBookingSettingsPut(req: Request, site: SiteRow, prin
   // item 149: a save without the hours is the change-or-cancel switch or the calendar address
   if (b && typeof b === 'object' && !Array.isArray(b) && !('weekly' in b) && ('self_manage' in b || 'calendar_url' in b || 'review_asks' in b || 'keep_when_closed' in b)) return saveBookingOptions(b, site, principal, cors);   // builder item 494: review_asks
   const config = normalizeBookingConfig(b);
+  // Builder item 1093: hours typed there that open nothing at all (9 AM to 9 AM, say) were saved empty, and bookings went over
+  // to the business's hours without a word. The hours stay as they were, the rest is saved, and the owner reads why. Closing
+  // every day there still means the business's hours, and that is said too.
+  const only = !followsBusinessHours(config.weekly) ? '' : typedIn(b?.weekly) ? 'unsaved' : b?.hours_from === 'own' ? 'closed' : '';
+  if (only === 'unsaved') {
+    const was = await svc(`presence_booking_settings?site_id=eq.${site.id}&select=weekly&limit=1`);
+    if (!was.ok) return unavailable(cors, was);
+    config.weekly = normalizeBookingConfig(rows(was)[0] || {}).weekly;
+  }
   const intro = String(b?.intro ?? '').replace(/\s+/g, ' ').trim().slice(0, 400);
   const enabled = b?.enabled === true;
   const payload = {
@@ -904,7 +923,7 @@ export async function handleBookingSettingsPut(req: Request, site: SiteRow, prin
   // builder item 978: what these hours do now, and what waits for a publish; the save is in whatever these two reads find
   const [place, live, opts] = await Promise.all([typedPlace(site.id), liveNow(site.id), bookingOptions(site.id)]);
   const closed_note = await closedLine(site.id, enabled, opts.keep_when_closed === true, place, live);   // builder item 1092
-  return json({ data: { ok: true, enabled, intro, ...config, hours_note: noteOf(enabled, normalizeBookingConfig(b), b?.weekly, place, live), closed_note } }, 200, cors);
+  return json({ data: { ok: true, enabled, intro, ...config, hours_note: noteOf(enabled, config, b?.weekly, place, live, only), closed_note } }, 200, cors);
 }
 
 /** Item 149: let customers change or cancel (on or off), and the owner's own calendar:
@@ -1396,7 +1415,7 @@ export async function handleManageSlots(req: Request, cors: Record<string, strin
   const cfg = openInBoth(m.settings, m.live).config, taken = await takenOn(String(m.appt.site_id), date, cfg, String(m.appt.id));
   if (!taken) return cantCheck(cors);   // builder item 978: only what is open on the live site too
   const slots = generateSlots({ date, config: cfg, duration_min: Number(m.appt.duration_min) || 30, now_local: nowLocal(cfg.timezone), booked: taken });
-  return json({ data: { date, slots: slots.filter((x) => x !== m.appt.slot_start_local) } }, 200, cors);
+  return json({ data: { date, slots: slots.filter((x) => x !== startOn(m.appt, cfg.timezone)) } }, 200, cors);
 }
 
 /** PUBLIC — POST /book/manage { t, action: 'cancel' | 'move', slot }: the customer acts. */
@@ -1450,7 +1469,7 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
   if (!m.settings?.enabled) return json({ error: 'disabled', message: 'Online booking is off just now, so the time can’t be changed here. You can still cancel, or get in touch with the business.' }, 409, cors);
   if (m.closed) return json({ error: 'closed', message: m.closed }, 409, cors);   // builder item 1092
   if (!LOCAL_DT_RE.test(slot)) return json({ error: 'bad_slot', message: 'Please pick one of the open times.' }, 400, cors);
-  if (slot === a.slot_start_local) return json({ error: 'same_slot', message: 'That’s the time you have already.' }, 400, cors);
+  if (slot === startOn(a, m.settings.config.timezone)) return json({ error: 'same_slot', message: 'That’s the time you have already.' }, 400, cors);
   const dur = Number(a.duration_min) || 30, date = slot.slice(0, 10);
   // never trust the page: the time must be open right now, on the live site too (item 978), this booking's own time aside
   const cfg = openInBoth(m.settings, m.live ?? null).config, busy = m.live === undefined ? null : await takenOn(siteId, date, cfg, String(a.id));
@@ -1473,7 +1492,7 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
     // the reminders follow the new time: the ones the old time had sent are forgotten
     svc(`presence_plan_notices?kind=eq.booking_reminder&period=like.${encodeURIComponent(`remind:${a.id}:`)}*`, { method: 'DELETE' }),
     notifyCustomer(siteId, row, status, was),
-    notifyOwnerOfChange(siteId, row, String(a.slot_start_local)),
+    notifyOwnerOfChange(siteId, row, startOn(a, cfg.timezone)),   // both times on one clock (item 1093)
   ]).catch(() => {}));
   const when = humanSlot(slot, cfg.timezone) || slot;
   return json({ data: { ok: true, status, when, message: status === 'confirmed'
@@ -1537,8 +1556,8 @@ export async function notifyOwnerOfChange(siteId: string, appt: any, from: strin
 // same way. The customer is emailed only when the owner says so; the reminders follow the time.
 const OWNER_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Does [start, end) touch any range? Local "YYYY-MM-DDTHH:MM" times compare as text. Pure. */
-export function overlapsAny(start: string, end: string, ranges: Array<{ start: string; end: string }>): boolean {
-  return ranges.some((r) => start < r.end && r.start < end);
+export function overlapsAny(start: string, end: string, ranges: Taken[]): boolean {
+  return ranges.some((r) => r.only ? start === r.start : start < r.end && r.start < end);
 }
 const clash = (cors: Record<string, string>) => json({ error: 'slot_taken', message: 'That time overlaps another booking or a busy time on your calendar. Choose another time.' }, 409, cors);
 // a time already gone would email the customer a past date and drop out of the upcoming list
@@ -1621,7 +1640,7 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   const dur = Number(a.duration_min) || 30, tz = String(a.timezone || cfg.timezone), endLocal = endOf(slot, dur, tz);
   if (passed(slot, tz)) return past(cors);
   if (skipped(slot, tz)) return noSuchTime(slot, cors);
-  const taken = await takenOn(site.id, slot.slice(0, 10), cfg, String(a.id));
+  const taken = await takenOn(site.id, slot.slice(0, 10), { ...cfg, timezone: tz }, String(a.id));   // on the booking's own clock, as the new time is typed (item 1093)
   if (!taken) return cantCheck(cors, 'We couldn’t check the diary just now, so the booking hasn’t moved. Please try again in a minute.');
   if (overlapsAny(slot, endLocal, taken)) return clash(cors);
   // the booking keeps its status: a confirmed one stays confirmed
