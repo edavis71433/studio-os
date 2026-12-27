@@ -6,7 +6,8 @@
 //                    nobody has changed it again since the import
 //   mergeValues    — folding a duplicate into the record you keep: the values you
 //                    picked, tags and your own fields from both, notes from both
-import { normalizeTags, normalizeAddress, addressLine, ADDRESS_KEYS, MAX_TAGS } from './contact_fields.ts';
+import { normalizeTags, normalizeAddress, addressLine, ADDRESS_KEYS, MAX_TAGS, type ContactAddress } from './contact_fields.ts';
+import { whichReads, readsWell, copiesOf } from './broken_letters.ts';   // sales item 420: a list whose letters some program broke
 import { GOOD_TO_KNOW_MAX } from './sales_ai.ts';   // sales item 232: "Good to know" from both
 
 /** The fields an import can fill and a merge lets you pick between. */
@@ -15,56 +16,59 @@ export const MERGE_PICKS = ['name', 'email', 'phone', 'phone2', 'company', 'job_
 export type MergePick = typeof MERGE_PICKS[number];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
-// Sales item 420: letters lost before they came here show as "�", or as the "?" Excel writes in their place.
-const sameButLost = (was: string, now: string) => {
-  const w = was.normalize('NFC'), n = now.normalize('NFC');
-  if (w === n || !/[?\ufffd]/.test(n)) return w === n;
-  const a = [...w], b = [...n];
-  return a.length === b.length && b.every((c, i) => c === a[i] || c === '?' || c === '\ufffd');
-};
-// …or they were read as another program's: "Mar’a Garc’a" is a Mac's "María García" read as Windows' letters, "JosÃ©" and "Jos√©"
-// are what Windows and a Mac show for UTF-8's "José". So the name already here is misread in those ways too, and compared.
-const tidy = (s: string) => s.normalize('NFC').replace(/\s+/g, ' ').trim();
-const plainer = (s: string) => tidy(s.replace(/[\x80-\x9f\xad]/g, '')).toLowerCase();   // signs with no print get dropped on the way, and a tag is kept in small letters
-const above = (as: string) => [...new TextDecoder(as).decode(Uint8Array.from({ length: 128 }, (_, i) => i + 128))];
-const MAC = above('macintosh'), WIN = above('windows-1252');
-// The same two sets of letters misread the other way give "JosÈ" and "OíBrien": there the file has it right and takes their place.
-// So one letter here has to stand as letters do: a capital not right after a small one, or a small one beside a small one.
-const STANDS = /(?<!\p{Ll})(?![\x00-\x7f])\p{Lu}|(?![\x00-\x7fƒﬁﬂ])(?:\p{Ll}(?=\p{Ll})|(?<=\p{Ll})\p{Ll})/u;
-const misread = (was: string): string[] => {
-  if (!/[^\x00-\x7f]/.test(was)) return [];
-  const a = tidy(was), utf8 = new TextEncoder().encode(a), all = ['windows-1252', 'macintosh'].map((as) => new TextDecoder(as).decode(utf8));
-  if (STANDS.test(a)) all.push([...a].map((c) => c < '\x80' ? c : WIN[MAC.indexOf(c)] || '?').join(''));
-  return all.map(plainer);
-};
-/** What tells the broken copies of a value already here. Worked out once: a person has up to twelve tags, and so has a row of the file. */
-const brokenOf = (was: string) => { const read = misread(was); return (now: string): boolean => sameButLost(was, now) || (!!read.length && /[^\x00-\x7f]/.test(now) && ((n) => read.some((r) => sameButLost(r, n)))(plainer(now))); };
-/** A value that lost its letters ("Jos�", "Nguy?n", "Mu–oz") never takes the place of one there already, however it came to be read. Pure. */
-export const lostLetters = (was: unknown, now: unknown): boolean => { const a = String(was ?? '').trim(), b = String(now ?? '').trim(); return !!a && (b.includes('\ufffd') || brokenOf(a)(b)); };
 const empty = (v: unknown) => v == null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v as object).length);
+
+/** The address after an import. One address is one thing: the file's takes the place of the one here whole, as always, and never
+ *  half of each, which is where nobody lives. With a broken letter in it, its parts are taken only when its street is the very
+ *  street here; in every other case the address here stays as it is (`stays`), and the import says so. */
+function addressAfter(here: ContactAddress, file: ContactAddress): { address: ContactAddress; stays: boolean } {
+  if (empty(here)) return { address: file, stays: false };
+  const right: ContactAddress = {}; let broken = false, other = false;
+  for (const k of ADDRESS_KEYS) {
+    const f = file[k], h = here[k];
+    if (!f) continue;
+    const { keep, twin } = h ? whichReads(h, f) : { keep: 'file', twin: false };
+    right[k] = keep === 'here' && twin ? h : f;
+    if (keep === 'same' || (keep === 'file' && (twin || readsWell(f)))) continue;
+    broken = true; other ||= !!h && !twin;
+  }
+  if (!broken) return { address: file, stays: false };
+  if (other || !here.street || !file.street || !whichReads(here.street, file.street).twin) return { address: here, stays: true };
+  // the same street: what the file says of it, its broken letters as they are here. When nothing in it differs it is the same place,
+  // and what only one of the two has (a zip code) is kept
+  const moved = ADDRESS_KEYS.some((k) => here[k] && right[k] && !whichReads(here[k]!, right[k]!).twin);
+  const address = moved ? right : { ...here, ...right };
+  return { address, stays: same(address, here) };
+}
 
 /** What an import row changes on a contact already there: `patch` to write and
  *  `changes` ({ field: { before, after } }) to keep for Undo. A field the file
  *  leaves empty never blanks one that has a value; tags are added, not replaced;
- *  notes are added under the ones there; your own fields fill in key by key. */
-export function importChanges(existing: Record<string, any>, incoming: Record<string, any>): { patch: Record<string, unknown>; changes: Record<string, { before: unknown; after: unknown }>; noteCut: boolean } {
+ *  notes are added under the ones there; your own fields fill in key by key.
+ *  `unread` names what stays because the file's letters couldn't be read, for the import to say. */
+export function importChanges(existing: Record<string, any>, incoming: Record<string, any>): { patch: Record<string, unknown>; changes: Record<string, { before: unknown; after: unknown }>; noteCut: boolean; unread: string[] } {
   let noteCut = false;   // the file's note isn't all there: cut, or no room for it
-  const patch: Record<string, unknown> = {}, changes: Record<string, { before: unknown; after: unknown }> = {};
+  const patch: Record<string, unknown> = {}, changes: Record<string, { before: unknown; after: unknown }> = {}, unread: string[] = [];
   const put = (k: string, after: unknown) => { const before = existing[k] ?? (k === 'tags' ? [] : k === 'address' || k === 'custom' ? {} : ''); if (same(before, after)) return; patch[k] = after; changes[k] = { before, after }; };
+  /** Whether the file's value may take the place of the one here; when not, for its letters, that is said. */
+  const mayTake = (k: string, was: unknown, now: unknown, words: boolean): boolean => {
+    const a = String(was ?? '').trim(), keep = a ? whichReads(a, String(now).trim(), words).keep : 'file';
+    if (keep === 'here') unread.push(k);
+    return keep === 'file';
+  };
   for (const k of ['name', 'phone', 'company', 'job_title', 'phone2', 'found_via']) {
     const v = incoming[k];
-    if (typeof v === 'string' && v.trim() && !lostLetters(existing[k], v)) put(k, v.trim());
+    if (typeof v === 'string' && v.trim() && mayTake(k, existing[k], v, k === 'name' || k === 'company' || k === 'job_title')) put(k, v.trim());
   }
   if (incoming.address !== undefined) {
-    const a = normalizeAddress(incoming.address), here = normalizeAddress(existing.address);
-    for (const k of ADDRESS_KEYS) if (a[k] && lostLetters(here[k], a[k])) a[k] = here[k];   // its street may have lost a letter, and its zip code be new
-    if (!empty(a)) put('address', a);
+    const file = normalizeAddress(incoming.address);
+    if (!empty(file)) { const { address, stays } = addressAfter(normalizeAddress(existing.address), file); if (stays) unread.push('address'); else put('address', address); }
   }
   if (incoming.tags !== undefined) {
-    const here = normalizeTags(existing.tags).map(brokenOf), add = normalizeTags(incoming.tags).filter((t) => !here.some((broken) => broken(t)));
+    const here = normalizeTags(existing.tags).map((t) => copiesOf(t, true)), add = normalizeTags(incoming.tags).filter((t) => !here.some((copy) => copy(t)));
     if (add.length) put('tags', normalizeTags([...(Array.isArray(existing.tags) ? existing.tags : []), ...add]));
   }
-  if (typeof incoming.notes === 'string' && incoming.notes.trim() && !String(existing.notes || '').split('\n\n').some((p) => brokenOf(p.trim())(incoming.notes.trim()))) {
+  if (typeof incoming.notes === 'string' && incoming.notes.trim() && !String(existing.notes || '').split('\n\n').some((p) => copiesOf(p)(incoming.notes))) {
     const cur = String(existing.notes || '');
     const add = incoming.notes.trim();
     // sales item 382: only what fits is added, cut at a word and marked "…" as a merge does, so what was there is never cut
@@ -78,10 +82,20 @@ export function importChanges(existing: Record<string, any>, incoming: Record<st
   if (incoming.custom && typeof incoming.custom === 'object') {
     const cur = existing.custom && typeof existing.custom === 'object' ? existing.custom : {};
     const next: Record<string, unknown> = { ...cur };
-    for (const [k, v] of Object.entries(incoming.custom)) if (v != null && String(v).trim() !== '' && !lostLetters(cur[k], v)) next[k] = v;
+    for (const [k, v] of Object.entries(incoming.custom)) if (v != null && String(v).trim() !== '' && mayTake('custom', cur[k], v, false)) next[k] = v;
     put('custom', next);
   }
-  return { patch, changes, noteCut };
+  return { patch, changes, noteCut, unread };
+}
+
+/** What an import says about the details that stay because the file's letters couldn't be read: how many, and whose, so they can be
+ *  looked at. "2 names and 1 address had letters we couldn’t read for sure, so they stay as they were: Ana Bell and Marcus Hill." */
+export function unreadWords(people: Array<{ who: string; what: string[] }>): string {
+  const of = (...keys: string[]) => people.reduce((n, p) => n + p.what.filter((k) => keys.includes(k)).length, 0), and = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
+  const names = of('name', 'company'), addresses = of('address'), all = people.reduce((n, p) => n + p.what.length, 0), more = all - names - addresses, one = all === 1;
+  const counted = [[names, 'name', 'names'], [addresses, 'address', 'addresses'], [more, 'other detail', 'other details']].filter(([n]) => n).map(([n, a, b]) => `${n} ${n === 1 ? a : b}`);
+  const shown = people.slice(0, 3).map((p) => p.who), left = people.length - shown.length;
+  return `${and(counted)} had letters we couldn’t read for sure, so ${one ? 'it stays as it was' : 'they stay as they were'}: ${and(left ? [...shown, `${left} more`] : shown)}.`;
 }
 
 /** Sales item 268: Add a contact with an email someone already has, then "Add these details to

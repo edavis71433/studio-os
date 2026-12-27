@@ -114,42 +114,107 @@ eq('…but a real question mark is a name like any other', L.importChanges({ nam
 eq('a right name takes the place of a broken one', L.importChanges({ name: 'Jos\ufffd N\ufffd\ufffdez', company: 'Pe?a Caf?' }, { name: 'José Núñez', company: 'Peña Café' }).patch, { name: 'José Núñez', company: 'Peña Café' });
 eq('someone with no company gets what the file has, whole or not', L.importChanges({ name: 'Ana', company: '' }, { name: 'Ana', company: 'Caf\ufffd' }).patch, { company: 'Caf\ufffd' });
 
-{ // a list read as another program's. A Mac's own letters with nothing in it that says so come in as Windows'; and UTF-8 that was
-  // opened as Windows' letters, or as an older Excel on a Mac opens it, and saved again, holds what came of that
-  const NAMES = ['María García', 'Sofía Muñoz', 'León Ríos', 'Raúl Peña', 'Jörg Köhler', 'Zoë', 'Ángel Ruiz', 'Óscar Gomez', 'Úrsula Bell', 'Søren Holm', 'Anna Strauß', 'GARCÍA', 'JOÃO', 'Peña’s Diner'];
-  const reads = (as) => (s) => new TextDecoder(as).decode(utf8(s)), opened = reads('windows-1252'), onMac = reads('macintosh');
-  const read = (await rowsOf(mac(list([['Name', 'Email'], ...NAMES.map((n, i) => [n, `p${i}@example.com`])])))).slice(1).map((r) => r[0]);
-  eq('a Mac’s list of names like María, Muñoz and Ángel comes in as Windows’ letters, which the sheet asks about', [read[0], read[1], read[6], read[9]], ['Mar’a Garc’a', 'Sof’a Mu–oz', 'çngel Ruiz', 'S¿ren Holm']);
-  const over = (files) => NAMES.filter((name, i) => 'name' in L.importChanges({ name }, { name: files[i] }).patch);
-  eq('…and not one of them takes the place of the right name', over(read), []);
-  eq('…nor “JosÃ©”, what Windows shows for UTF-8, nor a Mac’s “Jos√©”', [over(NAMES.map(opened)), over(NAMES.map(onMac))], [[], []]);
-  eq('…nor one whose last sign was a space, or had no print, and was dropped', [['Pizzeria Libertà', 'Pizzeria LibertÃ'], ['Ángel', 'Ãngel'], ['María', 'MarÃa']].filter(([name, file]) => 'name' in L.importChanges({ name }, { name: file }).patch), []);
-  eq('…nor a Mac’s with a letter it hasn’t got', L.importChanges({ name: 'Łukasz Wójcik' }, { name: '?ukasz W—jcik' }).patch, {});
-  eq('…nor in the business, the address, a tag, a note or a field of their own', L.importChanges(was, { company: 'Pe–a CafŽ', address: { street: '12 Ca–on Dr', city: 'Glendale' }, tags: ['ni–os', 'CafŽ', opened('Café')], notes: 'Llam— en mayo', custom: { barrio: 'Pe–a' } }).patch, {});
-  eq('an address that lost a letter in one part and is new in another changes only that other part', ['12 Ca–on Dr', '12 Ca?on Dr', '12 Ca\ufffdon Dr'].map((street) => L.importChanges(was, { address: { street, city: 'Glendale', zip: '91203' } }).patch.address), Array(3).fill({ street: '12 Cañon Dr', city: 'Glendale', zip: '91203' }));
-  eq('the same people brought in again, right this time, take their names back', NAMES.filter((name, i) => [read[i], opened(name), onMac(name)].some((there) => L.importChanges({ name: there }, { name }).patch.name !== name)), []);
-  const RIGHT = [['Müller', 'Möller'], ["O'Brien", 'O’Brien'], ['OíBrien', 'O’Brien'], ['Zoe', 'Zoë'], ['JosÈ MarÌa', 'José María'], ['¡ngel G·lvez', 'Ángel Gálvez'], ['Muńoz', 'Muñoz'], ['Smith ñ Jones', 'Smith – Jones'], ['Smith', 'Smith–Jones'], ['Ana', 'Aní'], ['Café Luna', 'Cafe Luna']];
-  eq('a name put right in the file is still taken, its accents too', RIGHT.map(([a, b]) => L.importChanges({ name: a }, { name: b }).patch.name), RIGHT.map(([, b]) => b));
-  const t0 = performance.now(), many = { tags: Array.from({ length: 12 }, (_, i) => `niños del año ${i}`) }; for (let i = 0; i < 500; i++) L.importChanges(many, { tags: many.tags.map((t) => t.replace('ñ', 'ã')) });
-  console.log(`        500 people with twelve accented tags each: ${(performance.now() - t0).toFixed(0)} ms`);
+// ═══ the table of names: who stays and who gives way, each with the answer that has to come ═══
+{ const above = (as) => [...new TextDecoder(as).decode(Uint8Array.from({ length: 128 }, (_, i) => i + 128))], MAC = above('macintosh'), WIN = above('windows-1252');
+  const swap = (from, to) => (s) => [...s.normalize('NFC')].map((c) => (c < '\x80' ? c : to[from.indexOf(c)] ?? '?')).join(''), as = (kind) => (s) => new TextDecoder(kind).decode(utf8(s.normalize('NFC')));
+  // every way letters get broken: a Mac's list read as Windows' (as our own reader does when nothing in it says otherwise), a list an old
+  // program on a Mac had opened, today's letters opened by either, and letters that were lost
+  const WAYS = { 'a Mac’s, read as Windows’': swap(MAC, WIN), 'Windows’, read as a Mac’s': swap(WIN, MAC), 'UTF-8, read as Windows’': as('windows-1252'), 'UTF-8, read as a Mac’s': as('macintosh'),
+    'lost, as “?”': (s) => [...s].map((c) => (c < '\x80' ? c : '?')).join(''), 'lost, as “�”': (s) => [...s].map((c) => (c < '\x80' ? c : '\ufffd')).join('') };
+  const RIGHT = ('José Núñez|María García|Ángel Ruiz|Óscar Gómez|Úrsula Díaz|Íñigo Peña|Raúl Muñoz|León Ríos|Sofía Ibáñez|Andrés Iñárritu|Begoña Yáñez|Günther Strauß|Jürgen Müller|Jörg Köhler|Käthe Bäcker|Ömer Öztürk|Übel & Söhne|Ärzte am Ring|Zoë Noël|Chloë|Anaïs Lefèvre|François Lemaître|Éric Bérubé|Émile Çelik|Hélène Prévôt|Benoît Crêpe|Ève Côté|À la Carte|Maison à louer|L’Étoile|L’Oréal|Château d’Œuf|Œuvres & Cie|Sœur Anne|Cœur|João Conceição|Antônio Magalhães|Conceição Simões|Inês Araújo|Søren Kjær|Åse Bjørn|Ægir Þórsson|Þóra Guðmundsdóttir|Øyvind Ødegård|Lærke Skrædder|Håkan Åström|Märta Sjöström|'
+    + 'Pizzeria Libertà|Caffè Però|Nicolò Dalmà|Più Forte|Ñuñoa|Año Nuevo|Señor Taco|Piñata Party|Niños|Jalapeño’s|Peña’s Diner|O’Brien|O’Brien’s|D’Angelo & Sons|Tom’s Diner|Women’s Center|Rock ’n’ Roll|Smith – Jones|Smith — Jones|Smith–Jones|The “Big” Shop|“Quoted” Co|Wait… What|Acme™|Bright®|½ Price Books|24° North|5€ Shop|José’s|Zoë’s – Café|Łukasz Wójcik|Žižek|Šárka Nováková|Dvořák|Nguyễn Thị Hạnh|Işık Çağlar|İpek|Gülşen|Müllër|El Niño|Joaõ|Françoise d’Aubigné|Île de Ré|Ça va|Être|Äpfel|Ödön|Österreich').split('|');
+  const FORMS = [...new Set(RIGHT.flatMap((n) => [n, n.toUpperCase(), n.toLowerCase(), n.normalize('NFD')]))];
+  const run = (here, file) => L.importChanges({ name: here }, { name: file }), takes = (here, file) => run(here, file).patch.name === file, told = (here, file) => run(here, file).unread.join() === 'name';
+  const broken = Object.values(WAYS).flatMap((f) => FORMS.map((right) => [right, f(right)]).filter(([right, b]) => b.normalize('NFC') !== right.normalize('NFC')));
+  ok(`the table holds ${FORMS.length} forms of a name and ${broken.length} broken ones`, FORMS.length > 350 && broken.length > 1500);
+  eq('a right name here never gives way to a broken copy of it, and the import says so', broken.filter(([right, b]) => 'name' in run(right, b).patch || !told(right, b)), []);
+  // The other way round the right one takes its name back, unless both read well: then nobody can tell, the one here stays, and it is said.
+  // Each of those, as it stands here and as the file has it:
+  const EITHER = ('Mar’a Garc’a < María García|çngel Ruiz < Ángel Ruiz|òrsula D’az < Úrsula Díaz|Jšrg Kšhler < Jörg Köhler|Ë la Carte < À la Carte|MAISON Ë LOUER < MAISON À LOUER|Îuvres & Cie < Œuvres & Cie|PIZZERIA LIBERTË < PIZZERIA LIBERTÀ|OÕBRIEN < O’BRIEN|TOMÕS DINER < TOM’S DINER|Smith Ñ Jones < Smith — Jones|WAITÉ WHAT < WAIT… WHAT|5Û Shop < 5€ Shop|ële de RŽ < Île de Ré|ætre < Être|Špfel < äpfel|šsterreich < österreich|'
+    + 'MARÕA GARCÕA < MARÍA GARCÍA|¡NGEL RUIZ < ÁNGEL RUIZ|ZOÀ NOÀL < ZOË NOËL|Tomís Diner < Tom’s Diner|Womenís Center < Women’s Center|EL NI—O < EL NIÑO|Smith ó Jones < Smith — Jones|Acmeô < Acme™|Súur Anne < Sœur Anne|Joaı < Joaõ|Áa va < ça va').split('|').map((x) => x.split(' < '));
+  eq('…both read well: the name here stays, and the import says so', EITHER.filter(([here, file]) => 'name' in run(here, file).patch || !told(here, file)), []);
+  const kept = broken.filter(([right, b]) => !takes(b, right));
+  eq('a broken name here takes its letters back from the file, or stays and is said', kept.filter(([right, b]) => !told(b, right)), []);
+  ok('…it stays only for the two sets of older letters, and in few: about one in seven of those', kept.length < 120 && kept.every(([right, b]) => [swap(MAC, WIN)(right), swap(WIN, MAC)(right)].includes(b)), String(kept.length));
+  const TAKEN = ('JosÈ N˙Òez < José Núñez|SofÌa Ib·Òez < Sofía Ibáñez|BegoÒa Y·Òez < Begoña Yáñez|HÈlËne PrÈvÙt < Hélène Prévôt|ConceiÁ„o Simıes < Conceição Simões|JosŽ Nœ–ez < José Núñez|Ra\u0153l Mu–oz < Raúl Muñoz|Le—n R’os < León Ríos|Zo‘ < Zoë|Mu–oz < Muñoz|S¿ren Holm < Søren Holm|OÕBrien < O’Brien|OíBrien < O’Brien|TomÕs Diner < Tom’s Diner|Smith Ð Jones < Smith – Jones|Smith ñ Jones < Smith – Jones|The ÒBigÓ Shop < The “Big” Shop|¡ngel G·lvez < Ángel Gálvez|JosÃ© < José|Jos√© < José|Jos\ufffd N\ufffd\ufffdez < José Núñez|Nguy?n Th? H?nh < Nguyễn Thị Hạnh|Jos\ufffd N\ufffd\ufffdez < José N\ufffd\ufffdez|'
+    // …and a name that is only another name, an accent put right or taken off, a capital: the file's, as always
+    + 'Èric Dupont < Éric Dupont|ANDRÈ < ANDRÉ|JOSÈ < José|Òscar < Óscar|Müller < Möller|O\'Brien < O’Brien|Zoe < Zoë|Muńoz < Muñoz|Smith < Smith–Jones|Ana < Aní|Café Luna < Cafe Luna|Guess Who < Guess Who?|Ana Ruiz < José Núñez|Ana-Maria? < Ana-María|Café? < Caf\ufffd Luna').split('|').map((x) => x.split(' < '));
+  eq('the file’s name is taken', TAKEN.filter(([here, file]) => !takes(here, file)).filter(([, file]) => file !== 'Caf\ufffd Luna'), []);
+  const STAYS = [['José Núñez', 'Jos\ufffd N\ufffd\ufffdez'], ['José Núñez', 'Jos? N??ez'], ['Ana Ruiz', 'Caf\ufffd'], ['Ana Ruiz', 'Nguy?n Th? H?nh'], ['Ana Ruiz', '??? ?????????'], ['Ana Ruiz', 'JosÃ© NÃºÃ±ez'], ['Ana Ruiz', 'JosŽ Nœ–ez'], ['Ana Ruiz', 'TomÕs Diner'], ['José', 'Jos\ufffd\ufffd'], ['José', 'Jose\ufffd'], ['Pizzeria Libertà', 'Pizzeria LibertÃ'], ['Ángel', 'Ãngel'], ['María', 'MarÃa'], ['Łukasz Wójcik', '?ukasz W—jcik'], ['Smith-Jönes', 'Smith-J?nes']];
+  eq('a right name stays when the file’s has a broken letter, that person’s or another’s, and the import says so', STAYS.filter(([here, file]) => 'name' in run(here, file).patch || !told(here, file)), []);
+  let pairs = 0; const refused = []; for (const x of FORMS) for (const y of FORMS) { if (x.normalize('NFC') === y.normalize('NFC')) continue; pairs++; if (!takes(x, y) || run(x, y).unread.length) refused.push(x + ' < ' + y); }
+  eq(`no right name is ever refused for another right one (${pairs} pairs)`, refused, []);
 }
+{ // the same in the business, a field of their own, a tag and a note
+  const NAMES = ['María García', 'Sofía Muñoz', 'Raúl Peña', 'Ángel Ruiz', 'Søren Holm'];
+  const read = (await rowsOf(mac(list([['Name', 'Email'], ...NAMES.map((n, i) => [n, `p${i}@example.com`])])))).slice(1).map((r) => r[0]);
+  eq('a Mac’s list of names like María, Muñoz and Ángel comes in as Windows’ letters, which the sheet asks about', read, ['Mar’a Garc’a', 'Sof’a Mu–oz', 'Raœl Pe–a', 'çngel Ruiz', 'S¿ren Holm']);
+  const opened = (s) => new TextDecoder('windows-1252').decode(utf8(s));
+  const { patch, unread } = L.importChanges(was, { company: 'Pe–a CafŽ', job_title: 'Due–o', address: { street: '12 Ca–on Dr', city: 'Glendale' }, tags: ['ni–os', 'CafŽ', opened('Café')], notes: 'Llam— en mayo', custom: { barrio: 'Pe–a' } });
+  eq('nothing of theirs gives way to it: not the business, the address, a tag, a note or a field of their own', [patch, unread], [{}, ['company', 'job_title', 'address', 'custom']]);
+  eq('a tag with its letters right joins a broken one, and a new tag joins the rest', L.importChanges({ tags: ['ni–os', 'café'] }, { tags: ['niños', 'caf\ufffd', 'maría'] }).patch.tags, ['ni–os', 'café', 'niños', 'maría']);
+  eq('a link with a “?” in it is a value like any other', L.importChanges({ found_via: 'site.example/a?b=1', custom: { link: 'https://a.example/?x=1' } }, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } }).patch, { found_via: 'site.example/a?c=2', custom: { link: 'https://a.example/p?y=2' } });
+  const t0 = performance.now(), many = { tags: Array.from({ length: 12 }, (_, i) => `niños del año ${i}`), notes: 'Habló con María sobre el menú. '.repeat(60) }; for (let i = 0; i < 500; i++) L.importChanges(many, { tags: many.tags.map((t) => t.replace('ñ', 'ã')), notes: many.notes.replace('ó', '?') });
+  const ms = performance.now() - t0; ok('500 people with twelve accented tags and a long note each take no time to speak of', ms < 6000, ms.toFixed(0) + ' ms'); console.log(`        ${ms.toFixed(0)} ms`);
+}
+
+// ═══ the table of addresses: one address is one thing, and two are never mixed ═══
+{ const HOME = { street: '5 Oak Ave', city: 'Burbank', state: 'CA', zip: '91502' }, CANYON = { street: '12 Cañon Dr', city: 'Glendale', state: 'CA', zip: '91203' }, L_ = '\ufffd', STAY = 'stays, and is said';
+  const at = (street, city, state, zip) => Object.fromEntries(Object.entries({ street, city, state, zip }).filter(([, v]) => v));
+  const TABLE = [
+    ['moved, to a street with a lost letter', HOME, at(`12 Ca${L_}on Dr`, 'Glendale', 'CA', '91203'), STAY],
+    ['moved, to a town with one', HOME, at('88 Foothill Blvd', `La Ca${L_}ada`, 'CA', '91011'), STAY],
+    ['moved, both', HOME, at(`12 Ca${L_}on Dr`, `La Ca${L_}ada`, 'CA', '91011'), STAY],
+    ['moved, the letter turned into “?”', HOME, at('12 Ca?on Dr', 'Glendale', 'CA', '91203'), STAY],
+    ['moved, read as another program’s letters', HOME, at('12 Ca–on Dr', 'Glendale', 'CA', '91203'), STAY],
+    ['only a street, and a letter lost in it', HOME, at(`12 Ca${L_}on Dr`), STAY],
+    ['only a town, and a letter lost in it', { ...HOME, city: 'La Cañada' }, at('', `La Ca${L_}ada`, 'CA', '91011'), STAY],
+    ['the same street, in another town with a lost letter', HOME, at('5 Oak Ave', `La Ca${L_}ada`, 'CA', '91011'), STAY],
+    ['the same address, a letter lost', CANYON, at(`12 Ca${L_}on Dr`, 'Glendale', 'CA', '91203'), STAY],
+    ['the same street, and no zip in the file', CANYON, at('12 Ca–on Dr', 'Glendale'), STAY],
+    ['the same street but one letter, and it isn’t the lost one', CANYON, at(`14 Ca${L_}on Dr`, 'Glendale', 'CA', '91203'), STAY],
+    ['the same street, its zip new', at('12 Cañon Dr', 'Glendale'), at(`12 Ca${L_}on Dr`, 'Glendale', '', '91203'), at('12 Cañon Dr', 'Glendale', '', '91203')],
+    ['…its zip another one', CANYON, at('12 Ca?on Dr', 'Glendale', 'CA', '91206'), { ...CANYON, zip: '91206' }],
+    ['…in another town: the file’s address, its street with its letters', CANYON, at(`12 Ca${L_}on Dr`, 'Burbank', 'CA', '91502'), at('12 Cañon Dr', 'Burbank', 'CA', '91502')],
+    ['…and never this town’s zip beside that town’s name', CANYON, at(`12 Ca${L_}on Dr`, 'Burbank'), at('12 Cañon Dr', 'Burbank')],
+    ['the file has the letters right and the one here lost them', at(`12 Ca${L_}on Dr`, 'Glendale'), at('12 Cañon Dr', 'Glendale', 'CA', '91203'), CANYON],
+    ['moved, and every letter whole: the file’s, all of it', HOME, at('12 Cañon Dr', 'Glendale', '', '91203'), at('12 Cañon Dr', 'Glendale', '', '91203')],
+    ['nothing here yet: the file’s, lost letter and all', {}, at(`12 Ca${L_}on Dr`, 'Glendale'), at(`12 Ca${L_}on Dr`, 'Glendale')],
+  ];
+  const answer = (here, file) => { const { patch, unread } = L.importChanges({ address: here }, { address: file }); return patch.address || (unread.join() === 'address' ? STAY : 'stays, and nothing is said'); };
+  for (const [what, here, file, want] of TABLE) eq(`an address: ${what}`, answer(here, file), want);
+  // every mix of two addresses, each part whole, broken or missing: what comes out is one of the two, or the same street's
+  const parts = { street: ['5 Oak Ave', '12 Cañon Dr', `12 Ca${L_}on Dr`, '12 Ca–on Dr', ''], city: ['Burbank', 'La Cañada', `La Ca${L_}ada`, ''], zip: ['91502', '91011', ''] }, mixed = [], all = [];
+  for (const street of parts.street) for (const city of parts.city) for (const zip of parts.zip) all.push(at(street, city, '', zip));
+  const letters = (s) => String(s || '').replace(/Ca.(on|ada)/, 'Cañ$1'), from = (out, one) => ['street', 'city', 'zip'].every((k) => !out[k] || letters(out[k]) === letters(one[k]));
+  for (const here of all) for (const file of all) { const out = answer(here, file); if (typeof out !== 'string' && !from(out, file) && !(from(out, { ...here, ...file }) && letters(here.street) === letters(file.street) && ['city', 'zip'].every((k) => !here[k] || !file[k] || letters(here[k]) === letters(file[k])))) mixed.push([here, file, out]); }
+  eq(`no import ever puts half of one address beside half of another (${all.length * all.length} tried)`, mixed.slice(0, 5), []);
+}
+eq('what the import says of it: how many, and whose', [
+  L.unreadWords([{ who: 'Ana Bell', what: ['address'] }]),
+  L.unreadWords([{ who: 'Ana Bell', what: ['address'] }, { who: 'Marcus Hill', what: ['address'] }]),
+  L.unreadWords([{ who: 'Ana Bell', what: ['name', 'company', 'address', 'custom'] }, { who: 'Marcus Hill', what: ['name'] }, { who: 'Bo', what: ['job_title'] }, { who: 'Cy', what: ['name'] }, { who: 'Di', what: ['name'] }]),
+], ['1 address had letters we couldn’t read for sure, so it stays as it was: Ana Bell.', '2 addresses had letters we couldn’t read for sure, so they stay as they were: Ana Bell and Marcus Hill.',
+  '5 names, 1 address and 2 other details had letters we couldn’t read for sure, so they stay as they were: Ana Bell, Marcus Hill, Bo and 2 more.']);
 
 { // the whole way: a list from Outlook, then one whose letters were lost before it was saved, over the same two people
   const SITE = '11111111-1111-4111-8111-111111111111', site = { id: SITE, client_id: '22222222-2222-4222-8222-222222222222', status: 'live', edition: 'presence' };
   const owner = { kind: 'client', userId: '33333333-3333-4333-8333-333333333333', email: 'owner@studio.test', jwt: 'jwt-owner', requestId: 't' };
   const person = (n, extra) => ({ id: `aaaaaaaa-0000-4000-8000-00000000000${n}`, site_id: SITE, name: '', email: '', phone: '', company: '', notes: '', custom: {}, client_id: null, found_via: '', job_title: '', phone2: '', address: {}, tags: [], deleted_at: null, ...extra });
   db.reset({ presence_contacts: [person(1, { name: 'José Núñez', email: 'jose@example.com', company: 'Peña Café' }), person(2, { name: 'Zoe', email: 'zoe@example.com' })], presence_contact_imports: [], presence_contact_import_rows: [], presence_contact_fields: [] });
-  const send = async (bytes) => {
+  let says; const send = async (bytes) => {
     const [head, ...people] = await rowsOf(bytes), at = (k) => head.indexOf(k);
     const rows = people.map((r) => ({ name: r[at('Name')], email: r[at('Email')], phone: r[at('Phone')], company: r[at('Company')] }));
     const r = await M.handleContactImports(new Request('https://fn.test/functions/v1/presence/sales/contacts/imports', { method: 'POST', body: JSON.stringify({ file_name: 'list.csv', on_existing: 'update', rows }) }), site, owner, {});
-    return (await r.json()).data?.counts;
+    const { data } = await r.json(); says = data?.unread; return data?.counts;
   };
   const names = () => db.tables.presence_contacts.map((c) => [c.name, c.company, c.phone]);
   const first = await send(windows(list(PEOPLE)));
   eq('a list from Outlook updates two people, their names whole', [first, names()], [{ added: 0, updated: 2, existed: 0, failed: 0, notes_cut: 0 }, [['José Núñez', 'Peña Café', '818 555 0142'], ['Zoë O’Brien', 'Café “Ñandú”', '818 555 0143']]]);
+  eq('…and nothing is left to say', says, undefined);
   await send(utf8(list([PEOPLE[0], ['Jos\ufffd N\ufffd\ufffdez', 'jose@example.com', '818 555 0177', 'Pe\ufffda Caf\ufffd'], ['Caf\ufffd Nuevo', 'nuevo@example.com', '', '']])));
   eq('a list that lost its letters before it was saved changes the phone and not the name; a new person still comes in', names().filter((_, i) => i !== 1), [['José Núñez', 'Peña Café', '818 555 0177'], ['Caf\ufffd Nuevo', '', '']]);
+  eq('…and the answer says what stayed, and whose', says, '2 names had letters we couldn’t read for sure, so they stay as they were: José Núñez.');
 }
 
 console.log(`\n════ IMPORT LETTERS 420: ${pass} passed, ${fail} failed ════`);

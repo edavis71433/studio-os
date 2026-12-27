@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { installApp, ALL_FEATURES, STUDIO_LEVEL_NAV } from './helpers/app';
-import { pinClock } from './helpers/clock';
+import { pinClock, PINNED_NOW } from './helpers/clock';
 import { headerAction } from './helpers/page-header';
 
 // Sales item 420, by hand: a list saved by Outlook, by Excel's plain "CSV (Comma delimited)" or by its
@@ -83,6 +83,27 @@ test.describe('a list keeps its letters (sales item 420)', () => {
     await contacts(page);
     await pick(page, 'plain.csv', Buffer.from('Name,Email\r\nAna Ruiz,ana@example.com\r\n??? ?????????,ani@example.com\r\n'));
     await expect(said(page)).toHaveText('Some letters were already lost when this file was saved, as in “??? ?????????”. Save the list again as .xlsx and choose that one.');
+  });
+
+  test('Contacts: what stays as it was for its letters is said when the import lands, and above the list for as long as Undo is there @touch', async ({ page }) => {
+    const SAYS = '1 name and 2 addresses had letters we couldn’t read for sure, so they stay as they were: Ana Bell, Marcus Hill and Zoë <b>Noël</b>.';
+    let id = 'imp-1', unread: string | undefined = SAYS;
+    await installApp(page, { api: { '/portal/context': STUDIO_CTX, '/sales/contacts': { data: [], total: 0 }, '/sales/contacts/fields': { data: [] } } });
+    await page.route('**/functions/v1/presence/sales/contacts/imports', (route) => route.request().method() === 'POST'
+      ? route.fulfill(json({ data: { id, undo: true, counts: { added: 0, updated: 1, existed: 2, failed: 0 }, unread } }, 201))
+      : route.fulfill(json({ data: { id, created_at: PINNED_NOW, undone_at: null, added: 0, updated: 1 } })));
+    await page.goto('/contacts.html');
+    const strip = page.locator('.impstrip');
+    await expect(strip).toBeVisible(); await expect(strip).not.toContainText('letters');   // an import from before: nothing is known of its letters
+    await openSheet(page); await pick(page, 'list.csv', Buffer.from('Name,Email\nAna Bell,ana@example.com\nMarcus Hill,marcus@example.com\nZoe,zoe@example.com\n')); await importAll(page, 3);
+    await expect(page.locator('.dds-toast').last()).toContainText('0 added, 1 updated, 2 already here and left as they were. ' + SAYS);
+    await expect(strip.locator('.why')).toHaveText(SAYS);
+    const room = await strip.evaluate((el) => { const why = el.querySelector('.why')!.getBoundingClientRect(), all = el.getBoundingClientRect(), undo = el.querySelector('button')!.getBoundingClientRect(); return { inside: why.left >= all.left && why.right <= all.right && why.bottom <= all.bottom, under: why.top >= undo.bottom - 1, page: document.documentElement.scrollWidth - innerWidth }; });
+    expect(room).toEqual({ inside: true, under: true, page: 0 });
+    // the next import has nothing to say, and says nothing
+    id = 'imp-2'; unread = undefined;
+    await openSheet(page); await pick(page, 'list.csv', Buffer.from('Name,Email\nAna Bell,ana@example.com\n')); await importAll(page, 1);
+    await expect(strip).toBeVisible(); await expect(strip.locator('.why')).toHaveCount(0);
   });
 
   test('Contacts: a photo renamed to .csv is refused in a sentence, and the next file is read', async ({ page }) => {
