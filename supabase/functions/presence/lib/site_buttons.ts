@@ -61,25 +61,31 @@ function screenRules(css: string): Array<{ sels: string[]; decl: string }> {
   return [...s.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(',').map((x) => x.trim()), decl: m[2] }));
 }
 /** var(--x, fallback), innermost first, followed to a hex colour. */
-function resolve(value: string | undefined, vars: Record<string, string>): string | null {
+export function resolve(value: string | undefined, vars: Record<string, string>): string | null {
   let s = String(value ?? '');
   for (let n = 0, m: RegExpExecArray | null; n < 12 && (m = /var\(--([\w-]+)\s*(?:,\s*([^()]*))?\)/.exec(s)); n++) s = s.replace(m[0], vars[m[1]] ?? m[2] ?? '');
   const h = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/.exec(s);
   return h ? hex6(h[0]) : null;
 }
 
+/** A stylesheet's rules and its :root variables, with the owner's colour settings over them. Pure. */
+export function siteVars(css: string, tokens?: Record<string, string> | null) {
+  const rules = screenRules(css), vars: Record<string, string> = {};
+  for (const r of rules) if (r.sels.includes(':root')) for (const m of r.decl.matchAll(/--([\w-]+)\s*:\s*([^;]+)/g)) vars[m[1]] = m[2].trim();
+  for (const [k, v] of Object.entries(tokens || {})) {
+    // item 333: a dark look names its cards' colour and its accent sections' (lib/site_looks.ts)
+    if (!OWN_COLOURS.test(k) || !hex6(v)) continue;
+    vars[k] = String(v); vars[k.replace(/_/g, '-')] = String(v);
+  }
+  return { rules, vars };
+}
+/** The style settings that change a colour a page's words or grounds are drawn in. */
+export const OWN_COLOURS = /^(accent|accent_dark|ink|soft|bg|card|wash|accent_band)$/;
 /** The colours a page draws with: the template's :root variables from its stylesheet, with the
  *  owner's style settings over them (the dev layer writes the same variables later in the page),
  *  and the page background from the body rule where the template has no --paper. Pure. */
 export function siteColours(css: string, tokens?: Record<string, string> | null): SiteColours {
-  const rules = screenRules(css);
-  const vars: Record<string, string> = {};
-  for (const r of rules) if (r.sels.includes(':root')) for (const m of r.decl.matchAll(/--([\w-]+)\s*:\s*([^;]+)/g)) vars[m[1]] = m[2].trim();
-  for (const [k, v] of Object.entries(tokens || {})) {
-    // item 333: a dark look names its cards' colour and its accent sections' (lib/site_looks.ts)
-    if (!/^(accent|accent_dark|ink|soft|bg|card|accent_band)$/.test(k) || !hex6(v)) continue;
-    vars[k] = String(v); vars[k.replace(/_/g, '-')] = String(v);
-  }
+  const { rules, vars } = siteVars(css, tokens);
   const bodyBg = (() => {
     let v: string | undefined;
     for (const r of rules) if (r.sels.includes('body')) { const m = /(?:^|;)\s*background(?:-color)?\s*:\s*([^;]+)/.exec(r.decl); if (m) v = m[1].trim(); }
@@ -181,7 +187,7 @@ const FORMS: Record<FormStyle, string> = {
   soft: `${FIELD}{border:1.5px solid transparent;border-radius:12px;background:var(--dds-ff);color:var(--ink);box-shadow:none}${FIELD}::placeholder{color:var(--dds-fp);opacity:1}`,
   round: `${FIELD}{border:1.5px solid var(--dds-fb);border-radius:999px;background:var(--card,#fff);color:var(--ink);padding-left:18px;padding-right:18px;box-shadow:none}${R} textarea:not([hidden]){border-radius:20px}${FIELD}::placeholder{color:var(--dds-fp);opacity:1}`,
 };
-const FOCUS = `${FIELD}:focus-visible{outline:2px solid var(--dds-bl);outline-offset:2px}`;
+const FOCUS = `${FIELD}:focus-visible{outline:2px solid var(--dds-ring);outline-offset:2px}`;
 
 /** The style element for a site: its set, its form style, and the colours they use. Empty
  *  when neither is chosen. Pure. */

@@ -33,6 +33,8 @@ const TOKEN_RULES: Record<string, RegExp> = {
   header_scroll: /^(scroll|stay|hide|fade)$/,   // builder items 50 and 123: what the header does on scroll (lib/site_header.ts)
   phone_bar: /^(off|light|dark)$/,              // builder item 122: the phone-only Call, Directions, Hours and Email bar (lib/phone_bar.ts)
   motion: /^(gentle|slide|scale|zoom)$/,        // builder items 158 and 302: how sections come in as they scroll into view (lib/site_motion.ts)
+  motion_speed: /^(slow|quick)$/,               // builder item 942: how fast; none is Normal
+  motion_cards: /^on$/,                         // builder item 942: cards and photos come in one by one
   html_pages: /^(all|home|inner)$/,              // builder item 311: which pages carry the developer's HTML block (lib/render.ts)
   buttons: /^(filled|outline|pill|square|underline)$/,   // builder item 217: every button as one matched set (lib/site_buttons.ts)
   forms: /^(line|soft|round)$/,                 // builder item 217: every box people type into (lib/site_buttons.ts)

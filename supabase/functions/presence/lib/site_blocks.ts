@@ -1680,18 +1680,27 @@ function styleClasses(st: BlockStyle): string {
   if (st.align === 'left' || st.align === 'center' || st.align === 'right') c.push(`ov-align-${st.align}`);
   return c.join(' ');
 }
-/** The scoped custom properties, fixed order (ink, bg, accent, accent-dark).
+/** The scoped custom properties, fixed order (ink, bg, accent, accent-dark, ring).
  *  Values print ONLY when they re-verify as normalized 6-hex — belt-and-braces
  *  beneath parseStyle, so the style attribute is hex-only by construction (no
  *  escaping question can even arise). --ov-accent-dark is DERIVED here with the
  *  deterministic darken() — the same 0.16 step deriveBrandTokens uses for the
  *  site-wide accent_dark — never stored and never accepted from input. */
-function styleVars(st: BlockStyle): string {
+function styleVars(st: BlockStyle, onAccent = false): string {
   const p: string[] = [];
   if (st.text_color && OV_HEX.test(st.text_color)) p.push(`--ov-ink:${st.text_color}`);
   if (st.bg_color && OV_HEX.test(st.bg_color)) p.push(`--ov-bg:${st.bg_color}`);
   if (st.accent && OV_HEX.test(st.accent)) p.push(`--ov-accent:${st.accent}`, `--ov-accent-dark:${darken(st.accent, 0.16)}`);
+  // builder item 981: a ground of the section's own colour names what the keyboard's ring is drawn in on it
+  const own = st.bg_color ? ringOn(st.bg_color, st.text_color) : onAccent && st.accent ? ringOn(darken(st.accent, 0.16), '#ffffff') : '';
+  if (OV_HEX.test(own)) p.push(`--dds-ring:${own}`);
   return p.join(';');
+}
+/** The ring's colour on a ground: its words' where that shows, 3 to 1 or better, else whichever of
+ *  white and near-black shows more. Pure. */
+export function ringOn(ground: string, words?: string): string {
+  if (words && contrastRatio(words, ground) >= 3) return words;
+  return contrastRatio('#ffffff', ground) >= contrastRatio('#1a1622', ground) ? '#ffffff' : '#1a1622';
 }
 /** Inject the ov-* classes + scoped custom properties into a rendered block's
  *  root tag (first occurrence — the outer section; a nested cell block was
@@ -1702,7 +1711,7 @@ function applyStyle(html: string, style?: BlockStyle): string {
   let out = html;
   const cls = styleClasses(style);
   if (cls) out = out.replace('class="block ', () => `class="block ${cls} `);
-  const vars = styleVars(style);
+  const vars = styleVars(style, html.slice(0, html.indexOf('>')).includes(' block--bg-accent'));
   if (vars) out = out.replace(/<(section|nav|div) class="block /, (_m, tag) => `<${tag} style="${vars}" class="block `);
   return out;
 }
@@ -2658,7 +2667,7 @@ ${SP} a{color:var(--accent-dark,var(--accent))}
 .acc-item summary::after{content:"+";position:absolute;right:4px;top:50%;transform:translateY(-50%);font-weight:400;font-size:1.3rem;color:var(--accent)}
 .acc-item[open] summary::after{content:"–"}
 .acc-item .prose{padding:0 0 14px}
-.acc-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.acc-item summary:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 .btn-row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:8px}
 .btn-outline{background:transparent;color:var(--accent-dark,var(--accent));border:2px solid var(--accent)}
 .block-divider{padding-top:0;padding-bottom:0}
@@ -2692,11 +2701,11 @@ ${SP} a{color:var(--accent-dark,var(--accent))}
 .block-tabs .tab-panel .prose{max-width:none}
 .block-tabs .tab-radio:nth-of-type(1):checked~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-strip .tab-label:nth-of-type(6){color:var(--accent-dark,var(--accent));border-bottom-color:var(--accent)}
 .block-tabs .tab-radio:nth-of-type(1):checked~.tab-panels .tab-panel:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):checked~.tab-panels .tab-panel:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):checked~.tab-panels .tab-panel:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):checked~.tab-panels .tab-panel:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):checked~.tab-panels .tab-panel:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):checked~.tab-panels .tab-panel:nth-of-type(6){display:block}
-.block-tabs .tab-radio:nth-of-type(1):focus-visible~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):focus-visible~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):focus-visible~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):focus-visible~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):focus-visible~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):focus-visible~.tab-strip .tab-label:nth-of-type(6){outline:2px solid var(--accent);outline-offset:2px}
+.block-tabs .tab-radio:nth-of-type(1):focus-visible~.tab-strip .tab-label:nth-of-type(1),.block-tabs .tab-radio:nth-of-type(2):focus-visible~.tab-strip .tab-label:nth-of-type(2),.block-tabs .tab-radio:nth-of-type(3):focus-visible~.tab-strip .tab-label:nth-of-type(3),.block-tabs .tab-radio:nth-of-type(4):focus-visible~.tab-strip .tab-label:nth-of-type(4),.block-tabs .tab-radio:nth-of-type(5):focus-visible~.tab-strip .tab-label:nth-of-type(5),.block-tabs .tab-radio:nth-of-type(6):focus-visible~.tab-strip .tab-label:nth-of-type(6){outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 /* Carousel — ZERO-JS swipeable slideshow via CSS scroll-snap. The track is focusable
    (keyboard scroll) and each slide snaps to center; images stay responsive + lazy. */
 .block-carousel .carousel{margin-top:6px;border-radius:12px}
-.block-carousel .carousel:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.block-carousel .carousel:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:3px}
 .block-carousel .cr-track{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;padding-bottom:4px}
 .block-carousel .cr-slide{flex:0 0 100%;scroll-snap-align:center;margin:0}
 .block-carousel .cr-slide img{width:100%;height:auto;border-radius:12px;display:block}
@@ -2731,13 +2740,13 @@ a.teaser-card{text-decoration:none;color:inherit}
 .teaser-card .tc-title{font-weight:700;margin:0 0 4px}
 .teaser-card .tc-text{color:var(--soft);font-size:.95rem;margin:0}
 .teaser-card .tc-link{display:inline-block;margin-top:10px;font-weight:700;color:var(--accent-dark,var(--accent))}
-a.teaser-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a.teaser-card:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 ol.toc{margin:8px 0 0;padding-left:1.2em}
 ol.toc li{margin:.25em 0}
 ol.toc a{color:var(--accent-dark,var(--accent))}
 .block-download .dl-row{margin:8px 0 0}
 .block-download .dl{display:inline-flex;align-items:center;gap:10px;border:2px solid var(--accent);border-radius:12px;padding:12px 18px;text-decoration:none;color:var(--accent-dark,var(--accent));font-weight:700}
-.block-download .dl:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.block-download .dl:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 .block-download .dl svg{flex:0 0 auto}
 /* ── Item 259: an empty section's placeholder on the builder's canvas (never published) ── */
 .block-empty .empty-box{border:2px dashed var(--line,#ccc);border-radius:14px;padding:28px 20px;text-align:center;color:var(--soft)}
@@ -2750,7 +2759,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer}
 input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:max(16px,1em)}
 .nl-form .nl-row input,.presence-form input:not([type=checkbox]):not([type=radio]):not([type=file]),.presence-form select,.presence-form textarea,.bk-date{padding:12px;border:1px solid var(--line,#ddd);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit)}
-.nl-form .nl-row input:focus-visible,.presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible,.bk-date:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.nl-form .nl-row input:focus-visible,.presence-form input:focus-visible,.presence-form select:focus-visible,.presence-form textarea:focus-visible,.bk-date:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:1px}
 /* ── Phase BK · native booking widget (first-party stepper) ── */
 .booking-widget{max-width:560px;margin-top:8px}
 .bk-intro{color:var(--soft);margin:0 0 12px}
@@ -2759,7 +2768,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-services{display:grid;gap:10px}
 .bk-service{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--card,#fff);color:inherit;padding:12px 16px;cursor:pointer}
 .bk-service:hover{border-color:var(--accent)}
-.bk-service:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bk-service:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 .bk-svc-name{font-weight:700}
 .bk-svc-meta{color:var(--soft);font-size:.9rem}
 .bk-svc-desc{color:var(--soft);font-size:.9rem;margin-top:2px}
@@ -2768,7 +2777,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{fo
 .bk-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 .bk-slot{border:1px solid var(--line);border-radius:10px;background:var(--card,#fff);color:inherit;padding:10px 8px;cursor:pointer;font-weight:600}
 .bk-slot:hover{border-color:var(--accent)}
-.bk-slot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bk-slot:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 .bk-form{display:grid;gap:12px}
 .bk-field{display:flex;flex-direction:column;gap:4px;font-weight:600}
 .bk-field input,.bk-field textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius,10px));background:var(--card,#fff);color:var(--ink,inherit);font:inherit}
@@ -2822,6 +2831,13 @@ ${onBands(':is(.ba-lab,.v-play)')}{color:#fff}
 ${onBands('.svc-ic-line')}{color:inherit}
 ${onBands('.pgb-fill')}{background:currentColor}
 ${onBands('.pgb-track')}{background:rgba(255,255,255,.22)}
+/* builder item 981: the ring round what the keyboard is on. Each design draws it in --dds-ring, its accent on the
+   page; a ground of another colour names its own here, the colour of its words (the slideshow's dots are drawn
+   that way too), and everything inside follows it. The zoomed photo's screen is dark. */
+.block.block--bg-accent,.block.block--bg-photo.veil-dark,.lb{--dds-ring:#fff}
+.block.block--bg-dark{--dds-ring:#f2eef8}
+.block.block--bg-photo.veil-light{--dds-ring:#1a1622}
+.block-carousel .cr-nav :focus-visible{outline-color:var(--dds-ring,var(--accent))}
 /* item 292: a photo behind the section, under a dark veil (light words, as on the dark band) or a light one
    (the page's own ink). The photo is the section's first child, cropped to the band around its focal point. */
 .block.block--bg-photo{position:relative;isolation:isolate;overflow:hidden;border-top:0;border-bottom:0;background:#1a1622}
@@ -2922,7 +2938,7 @@ table.site-table tbody tr:last-child td{border-bottom:none}
    order, plus the entire backdrop is a close link. Motion only under
    prefers-reduced-motion:no-preference. */
 .block-gallery.v-zoom .ga-zoom{display:block;color:inherit;text-decoration:none;cursor:zoom-in;border-radius:10px}
-.block-gallery.v-zoom .ga-zoom:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.block-gallery.v-zoom .ga-zoom:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:3px}
 .lb{display:none;position:fixed;inset:0;z-index:9999;margin:0;padding:20px;background:rgba(12,10,16,.93);flex-direction:column;align-items:center;justify-content:center}
 .lb:target{display:flex}
 .lb-bg{position:absolute;inset:0;cursor:zoom-out}
@@ -2936,7 +2952,7 @@ table.site-table tbody tr:last-child td{border-bottom:none}
 .lb-prev,.lb-next{position:absolute;top:50%;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:1.7rem;line-height:1;text-decoration:none}
 .lb-prev{left:14px}.lb-next{right:14px}
 .lb-prev:hover,.lb-next:hover{background:rgba(255,255,255,.3)}
-.lb a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.lb a:focus-visible{outline:3px solid var(--dds-ring,var(--accent));outline-offset:2px}
 @media(max-width:640px){.lb{padding:12px}.lb-close{top:10px;right:10px}.lb-prev{left:6px}.lb-next{right:6px}}
 @media(prefers-reduced-motion:no-preference){.lb:target .lb-frame{animation:lb-zoom .16s ease-out}}
 @keyframes lb-zoom{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}
@@ -2959,9 +2975,12 @@ table.site-table tbody tr:last-child td{border-bottom:none}
    .block--bg-plain trick); border resets match block--bg-plain. Never stacks with a
    look band — validateBlocks drops look.background when style.bg_color arrives. */
 .block.ov-bg{background:var(--ov-bg);border-top:0;border-bottom:0}
+/* item 981: the section names its ring for its own background or accent (styleVars). A box inside it may keep a fill
+   of the design's (a form's card) or not, by the design, so the ring in one is white with near-black round it: one shows */
+${['.block.ov-bg', '.block.block--bg-accent.ov-accent', '.block.block--bg-photo.veil-light'].map((s) => `${s} :is(.card,.sp-inner,.iw-card,.cta-inner) :focus-visible`).join(',')}{outline-color:#fff;box-shadow:0 0 0 2px #1a1622,0 0 0 6px #1a1622}
 /* accent: re-map the token vocabulary INSIDE the section. Everything a block renders
    reads var(--accent)/var(--accent-dark,…) — buttons, links, stars, process counters,
-   progress fills, icons, focus rings — so one remap restyles them all, identically
+   progress fills, icons — so one remap restyles them all, identically
    across all 8 template families. Custom properties inherit downward, which is the
    point; a NESTED styled section always sets-or-resets its own --ov-* inline, so an
    inner override never leaks out and an outer one is cleanly shadowed. The accent
@@ -3162,7 +3181,7 @@ export const DESIGN_CSS = `/* IW-A 'overlap': the photo runs off the page's edge
 .block-accordion.v-side .qs-item summary::-webkit-details-marker{display:none}
 .block-accordion.v-side .qs-item summary::after{content:"";flex:0 0 14px;height:14px;background:${DS_PLUS},linear-gradient(currentColor,currentColor) center/2px 100% no-repeat;color:var(--accent-dark,var(--accent))}
 .block-accordion.v-side .qs-item[open] summary::after{background:${DS_PLUS}}
-.block-accordion.v-side .qs-item summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.block-accordion.v-side .qs-item summary:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}
 .block-accordion.v-side .qs-item .prose{padding:0 0 18px;color:var(--soft)}
 @media(min-width:760px){.block-accordion.v-side .qs-grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}}
 /* Q-B 'numbered': numbered questions, the answers showing, in two columns; its own theme is the tinted band */

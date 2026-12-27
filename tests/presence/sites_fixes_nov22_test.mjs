@@ -83,7 +83,7 @@ const ruleOf = (css, sel) => { const i = css.indexOf(sel + '{'); return i < 0 ? 
   const plainBg = draw([{ ...base[0], look: { background: 'plain' } }]);
   ok('276: "plain" (no band) is left as it was', rootClass(plainBg) === 'block block--bg-plain wrap block-features' && !innerWrap(plainBg));
   const custom = draw([{ ...base[0], style: { bg_color: '#ffeedd' } }]);
-  ok('276: a custom background colour moves to the band too', custom.includes('style="--ov-bg:#ffeedd"') && rootClass(custom) === 'block ov-bg block-features' && innerWrap(custom), rootClass(custom));
+  ok('276: a custom background colour moves to the band too', custom.includes('style="--ov-bg:#ffeedd;--dds-ring:') && rootClass(custom) === 'block ov-bg block-features' && innerWrap(custom), rootClass(custom));
   const alt = draw([{ type: 'stats', items: [{ value: '1', label: 'x' }], look: { background: 'dark' } }]);
   ok('276: a section already built as a band with an inner box is unchanged', rootClass(alt) === 'block block--bg-dark alt block-stats' && innerWrap(alt), rootClass(alt));
 }

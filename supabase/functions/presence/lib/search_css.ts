@@ -12,7 +12,7 @@ export const SEARCH_CSS = `
 .sitesearch input::placeholder{color:var(--soft,#5b6572)}
 .search-page .searchmain{margin:8px 0 6px}
 .search-page input[type=search]{width:100%;max-width:520px;font:inherit;font-size:1.05rem;padding:13px 16px;border:1px solid var(--line,#e2e4e1);border-radius:12px;background:var(--card,#fff);color:var(--ink,#1c2430)}
-.search-page input[type=search]:focus{outline:2px solid var(--accent);outline-offset:1px}
+.search-page input[type=search]:focus{outline:2px solid var(--dds-ring,var(--accent));outline-offset:1px}
 .search-status{color:var(--soft,#5b6572);font-size:.95rem;margin:6px 0 14px}
 .search-note{color:var(--soft,#5b6572)}
 .search-results{list-style:none;margin:0;padding:0;display:grid;gap:2px;max-width:640px}

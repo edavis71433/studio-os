@@ -63,7 +63,7 @@ const DARK_LAYER = `${R}{color-scheme:dark;--paper:var(--bg)}`
   + `${R} footer.site,${R} .strip{background:var(--card)}`
   + `${R} .annbar,${R} .skip:focus,${R} .bk-done-ic{background:var(--accent-band);color:#fff}`
   + `${R} ol.process li::before{background:var(--accent-band);color:#fff}`
-  + `${R} .annbar a{color:#fff}`
+  + `${R} .annbar{--dds-ring:#fff}${R} .annbar a{color:#fff}`
   + `${R} :where(a:not([class])){color:var(--accent-dark)}`;
 
 const TEMPLATE_DARK_LAYER: Record<string, string> = {

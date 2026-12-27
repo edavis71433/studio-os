@@ -10,7 +10,7 @@
 import { runAfterResponse } from '../lib/after_response.ts';
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
-import { getTemplate, renderForBuilder, latestTemplateVersion } from '../lib/render.ts';
+import { getTemplate, renderForBuilder, latestTemplateVersion, withoutMotion } from '../lib/render.ts';
 import { serializeDraft, draftSectionHtml } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
 import { previewUrlMap } from '../lib/media.ts';
@@ -117,6 +117,9 @@ export async function handlePreview(req: Request, site: SiteRow, cors: Record<st
     }
     snapshot = { ...snapshot, template_slug: tryTemplate, template_version: v! };
   }
+
+  // builder item 941: Preview asks for the site's motion (&motion=1); whatever doesn't, the canvas first, stays still
+  if (url.searchParams.get('motion') !== '1') snapshot = withoutMotion(snapshot);
 
   // M8: cache the deterministic render keyed by the M3 content hash of the FINAL
   // snapshot (captures content + template override + dev layer). Any draft edit

@@ -49,7 +49,7 @@ import { normalizeDomainNotes, saveDomainNotes, type DomainNotes } from '../lib/
 import { siteOrigin, hostedName, SITE_COLS } from '../lib/site.ts';
 import { readRecordedAddress, forgetRecordedAddress, moveRecordedAddress, recordedHost, recordedHostsFor } from '../lib/portal_address.ts';   // builder item 790
 import type { SiteRow } from '../lib/site.ts';
-import { getTemplate, renderForBuilder, latestTemplateVersion, listTemplates } from '../lib/render.ts';
+import { getTemplate, renderForBuilder, latestTemplateVersion, listTemplates, withoutMotion } from '../lib/render.ts';
 import { serializeDraft } from '../lib/serializer.ts';
 import type { MediaManifestEntry } from '../lib/serializer.ts';
 import { validateSnapshot } from '../lib/manifest_validate.ts';
@@ -557,6 +557,7 @@ export async function renderThumb(site: SiteRow, linkS = 600): Promise<{ html: s
     blockers = v.blockers.length; warnings = v.warnings.length;
     snapshot = withSampleWords(d.snapshot); mediaManifest = d.mediaManifest;
   }
+  snapshot = withoutMotion(snapshot);   // builder item 941: a card is a still picture
   const key = previewCacheKey(site.id, 'draft', await computeDraftHash(snapshot));
   const hit = previewCache.get(key);
   const fileMap = hit ? hit.fileMap : await renderForBuilder(snapshot);

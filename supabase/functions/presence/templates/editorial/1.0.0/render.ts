@@ -84,7 +84,7 @@ address{font-style:normal}
 form.card{border-top:2px solid var(--ink);padding-top:24px}
 form.card label{font-weight:600;font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}
 :root{--field-radius:2px}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
-form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+form.card input:focus,form.card textarea:focus{outline:2px solid var(--dds-ring);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .post-list article{padding:26px 0;border-top:1px solid var(--line)}
@@ -106,7 +106,8 @@ footer.site a{color:var(--accent)}
 footer.site h2{font-family:var(--font-display,Georgia,serif);font-size:1.3rem}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:34px}
 .credit{margin-top:34px;padding-top:20px;border-top:1px solid var(--line);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--soft);display:flex;gap:16px;flex-wrap:wrap}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:root{--dds-ring:var(--accent)}.annbar{--dds-ring:var(--paper)}
+:focus-visible{outline:2px solid var(--dds-ring);outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (max-width:640px){.hero{padding-top:56px;padding-bottom:40px}.block{padding-top:46px;padding-bottom:46px}}
 ${BLOCK_CSS}

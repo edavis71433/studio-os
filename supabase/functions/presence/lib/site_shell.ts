@@ -83,6 +83,8 @@ export function shellNoscript(fold = MENU_BREAK): string {
 export const SHELL_NOSCRIPT = shellNoscript();
 
 // (the rules below are explained at the top of this file; no comments ride to the site)
+// Builder item 981: --dds-ring is what the ring round the keyboard's place is drawn in (each template names its own);
+// the welcome photo and the cookie question are dark, with white words.
 // Item 470: .dds-row is the script's measuring pose, the header's row unwrapped for a moment so its
 // full width can be read (never painted: it is taken off in the same moment).
 export function shellCss(fold = MENU_BREAK): string {
@@ -104,7 +106,8 @@ html{scroll-padding-top:calc(var(--hdr-h,72px) + 12px)}
 .brandlogo{width:auto}
 .brand[style] .brandlogo{height:var(--logo-h)}
 .brand-logo-only .brandlogo{margin-right:0}
-.sitesearch:focus-within{outline:2px solid var(--accent,#333);outline-offset:2px}
+.hero-photo.veil-dark,#presence-consent{--dds-ring:#fff}
+.sitesearch:focus-within{outline:2px solid var(--dds-ring,var(--accent,#333));outline-offset:2px}
 :where(a:not([class])){color:var(--accent-dark,var(--accent))}
 .built>h1{margin:0 0 .45em}.built>p,.built>.prose{margin:0 0 1em}.built>h2{margin:1.6em 0 .5em}
 .sitesearch input{font-size:max(16px,.92rem)}

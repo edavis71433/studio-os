@@ -78,7 +78,7 @@ export function siteReach(c: ReachContent | null | undefined): SiteReach {
   return { tel: /\d/.test(tel) ? tel : '', mail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail) ? mail : '', dial: dialNumber(tel) };
 }
 
-const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err{border-left:3px solid #b42318;padding-left:10px}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--accent,#5b3fa0);outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
+const STYLE = `<style>.ps-note{margin:12px 0 0}.ps-note:empty{margin:0}.ps-note.is-err{border-left:3px solid #b42318;padding-left:10px}.ps-note a{color:inherit;text-decoration:underline}.ps-sent{padding:18px 20px;border:1px solid var(--line,#ddd);border-radius:10px;margin:24px 0 0}.ps-sent:focus{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0));outline-offset:2px}.ps-sent p{margin:0;font-weight:600}</style>`;
 
 /** The page's sender: one per page, for every form that posts to the site's address. */
 export function senderTag(endpoint: string): string {
@@ -177,7 +177,7 @@ const BOOKING_MONTH_CSS = '.bk-next{margin:0 0 12px;font-weight:600}'
   + '.bk-day{min-height:44px;border:1px solid transparent;border-radius:10px;background:none;color:inherit;font:inherit;opacity:.5}'
   + '.bk-day.bk-open{border-color:var(--accent);background:var(--card,#fff);font-weight:700;opacity:1;cursor:pointer}.bk-day.bk-open:hover{border-width:2px}'
   + '.bk-day.bk-today{text-decoration:underline;text-underline-offset:3px}'
-  + '.bk-day:focus-visible,.bk-mon:focus-visible,.bk-next-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}'
+  + '.bk-day:focus-visible,.bk-mon:focus-visible,.bk-next-btn:focus-visible{outline:2px solid var(--dds-ring,var(--accent));outline-offset:2px}'
   + '.bk-cal-key{margin:10px 0 0;font-size:.85rem;color:var(--soft)}'
   + `${BAND(':is(.bk-mon,.bk-next-btn)')}{background:var(--band-box,rgba(0,0,0,.08));border-color:rgba(255,255,255,.22)}`
   + `${BAND('.bk-day.bk-open')}{background:var(--band-box,rgba(0,0,0,.08));border-color:rgba(255,255,255,.6)}`;
@@ -371,7 +371,7 @@ function fnv(str: string): string {
 const jsData = (x: unknown) => JSON.stringify(x).replace(/</g, '\\u003c');
 const script = (js: string) => `<script>${js.replace(/<\//g, '<\\/')}</script>`;
 
-export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--card,var(--paper,#fff));color:var(--ink,#1c1b18);box-shadow:0 18px 48px rgba(0,0,0,.28)}.ps-pop::backdrop{background:rgba(0,0,0,.4)}.ps-pop-in{position:relative;padding:28px 24px 22px}.ps-pop h2{margin:0 32px 8px 0;font-size:1.35rem;line-height:1.25}.ps-pop-text{margin:0 0 14px}.ps-pop-x{position:absolute;top:8px;right:8px;margin:0}.ps-pop-close{width:40px;height:40px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:24px;line-height:1;cursor:pointer}.ps-pop-close:focus-visible{outline:2px solid var(--accent,#5b3fa0)}.ps-pop-btns{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0}.ps-pop .nl-form{margin:6px 0 0;box-shadow:none;border:0;padding:0;background:transparent}.ps-pop-form{width:min(560px,calc(100% - 32px))}.ps-pop-form .presence-form{border:0;box-shadow:none;padding:0;background:transparent}@media (max-width:640px){.ps-pop{width:calc(100% - 20px)}}</style>`;
+export const POPUP_STYLE = `<style>.ps-pop{width:min(420px,calc(100% - 32px));max-height:calc(100% - 32px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--card,var(--paper,#fff));color:var(--ink,#1c1b18);box-shadow:0 18px 48px rgba(0,0,0,.28)}.ps-pop::backdrop{background:rgba(0,0,0,.4)}.ps-pop-in{position:relative;padding:28px 24px 22px}.ps-pop h2{margin:0 32px 8px 0;font-size:1.35rem;line-height:1.25}.ps-pop-text{margin:0 0 14px}.ps-pop-x{position:absolute;top:8px;right:8px;margin:0}.ps-pop-close{width:40px;height:40px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:24px;line-height:1;cursor:pointer}.ps-pop-close:focus-visible{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0))}.ps-pop-btns{display:flex;flex-wrap:wrap;gap:10px;margin:6px 0 0}.ps-pop .nl-form{margin:6px 0 0;box-shadow:none;border:0;padding:0;background:transparent}.ps-pop-form{width:min(560px,calc(100% - 32px))}.ps-pop-form .presence-form{border:0;box-shadow:none;padding:0;background:transparent}@media (max-width:640px){.ps-pop{width:calc(100% - 20px)}}</style>`;
 export const POPUP_CLOSE = `<form method="dialog" class="ps-pop-x"><button type="submit" class="ps-pop-close" aria-label="Close">×</button></form>`;
 
 /** The pop-up's dialog and its timing script. */

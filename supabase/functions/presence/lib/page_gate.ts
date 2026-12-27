@@ -36,7 +36,7 @@ const GATE_CSS = `.dds-lock{max-width:440px;margin:clamp(40px,10vh,104px) auto;p
 .dds-lock input{display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:13px 14px;font:inherit;font-size:16px;color:var(--ink,#1c1b18);background:var(--card,#fff);border:1px solid var(--line,#d6d0c6);border-radius:10px}
 .dds-lock input[aria-invalid=true]{border-color:#b42318;outline-color:#b42318}
 .dds-lock button{display:block;width:100%;padding:14px;font:inherit;font-weight:600;color:#fff;background:var(--accent,#333);border:0;border-radius:10px;cursor:pointer}
-.dds-lock button:focus-visible,.dds-lock input:focus-visible,.dds-lock a:focus-visible{outline:2px solid var(--accent,#333);outline-offset:2px}
+.dds-lock button:focus-visible,.dds-lock input:focus-visible,.dds-lock a:focus-visible{outline:2px solid var(--dds-ring,var(--accent,#333));outline-offset:2px}
 .dds-lock .dds-lock-msg{min-height:1.4em;margin:0 0 12px;color:#b42318;font-weight:500}
 .dds-lock .dds-lock-msg:empty{margin:0}
 .dds-lock .dds-lock-back{display:inline-block;margin-top:16px;color:var(--ink,#1c1b18)}`;

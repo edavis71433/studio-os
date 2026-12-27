@@ -518,6 +518,7 @@ header.site.over{position:absolute;left:0;right:0;top:auto;background:linear-gra
 header.site.over .brand,header.site.over nav.primary a{color:#fff}
 header.site.over nav.primary a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.16);border-color:transparent}
 header.site.over+main .hero-photo{padding-top:96px}
+header.site.over{--dds-ring:#fff}header.site.over ul.subnav{--dds-ring:var(--ink)}
 }`;
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
