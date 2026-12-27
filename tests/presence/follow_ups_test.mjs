@@ -82,7 +82,7 @@ const ago = (d) => new Date(NOW - d * DAY).toISOString();
   ok('ack: the owner\'s words get their own line after the greeting', a.sentence === 'Hi Sam,\n\nWe read every message.' && a.subject === 'We got your message — Corner Café');
   ok('ack: no words → the standard sentence, unchanged', enquiryAckCopy({ name: 'Sam' }).sentence === 'Hi Sam — ' + ENQUIRY_ACK_SENTENCE.charAt(0).toLowerCase() + ENQUIRY_ACK_SENTENCE.slice(1));
   const commercial = read('supabase/functions/presence/routes/commercial.ts');
-  ok('ack: both form paths pass the message, and the email quotes it', /acknowledgeEnquiry\(siteId, \{ name: fv\.sub\.name, email: fv\.sub\.email, phone: fv\.sub\.phone, message: fv\.sub\.message \}\)/.test(commercial) && /quoteBlock\(sub\.message\)/.test(commercial) && /words: auto\.auto_ack_message/.test(commercial));
+  ok('ack: both form paths pass the message, and the email quotes it', /acknowledgeEnquiry\(siteId, \{ name: fv\.sub\.name, email: fv\.sub\.email, phone: fv\.sub\.phone, message: fv\.sub\.words \}\)/.test(commercial) && /quoteBlock\(sub\.message\)/.test(commercial) && /words: auto\.auto_ack_message/.test(commercial));
 }
 
 // ═══ 5. the second overdue reminder ═══

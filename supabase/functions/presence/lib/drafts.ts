@@ -38,6 +38,7 @@ import { wallToUtc } from './zoned_time.ts';
 import { invoiceNo } from './invoice_no.ts';
 import { greetingName } from './customer_names.ts';
 import { followupPlan, lastWord, FOLLOWUP_DEFAULT_DAYS, FOLLOWUP_STOP_STATUSES, QUOTE_EXPIRY_LEAD_DAYS, type FollowupSettings } from './follow_ups.ts';
+import { ownWords } from './form_answers.ts';   // builder item 1277
 
 export const REMIND_GAP_DAYS = 7;          // between two reminders about one invoice
 export const JUST_SENT_DAYS = 2;           // an invoice that only just went out isn't chased, however late its date
@@ -388,7 +389,7 @@ export function enquiryCase(e: EnquiryFacts, x: EnquiryContext, p: Person, busin
     subject: `Re: ${about}`,
     body: signed([hello(p.name), `${opening} If you’d still like a hand, just reply to this email and we’ll pick it up from there.`,
       'If now isn’t the right time, that’s fine too.'], business),
-    button: null, link: null, quote: String(e.message || '').trim() || null, href: base.href,
+    button: null, link: null, quote: ownWords(e.message, e.fields).trim() || null, href: base.href,
     ready_at: [startOf(plusDays(dayOf(iso(w.at), day.tz), quietAfter(w, auto.days[0])), day), iso(w.at + DAY_MS)].sort().pop()!,
   } };
 }

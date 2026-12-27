@@ -59,6 +59,7 @@ import { agreementRenewalWindow, agreementRenewalPeriod, agreementRenewalCopy, r
 import { planReminder, noShowNudgeDue, humanSlot, priceText, REMINDER_DAY_HRS } from '../lib/booking_words.ts';
 import { bookingMail, bookingBits } from '../lib/booking_links.ts';
 import { FOLLOWUP_DEFAULT_DAYS, followupDays, followupWords, followupStepDue, followupStopReason, followupAnswered, followupEmail, quoteExpiryDue, quoteExpiryCopy, type FollowupSettings } from '../lib/follow_ups.ts';
+import { ownWords } from '../lib/form_answers.ts';   // builder item 1277
 import { domainStillPointsHere } from '../lib/hosting_guard.ts';   // builder item 534: never under a domain that points here
 import { cutAtWord } from '../lib/cut_words.ts';   // sales item 482
 import { theTrash, leaveOut } from '../lib/trash_quiet.ts';   // builder item 750: nothing scheduled writes to a client in the Trash
@@ -982,7 +983,7 @@ export async function runEnquiryFollowups(limit = 20): Promise<{ sent: number; f
         loadEmailBrand(sub.site_id),
       ]);
       const business = String(ident.json?.[0]?.business_name || '').trim() || brand.name;
-      const mail = followupEmail(step, { name: sub.name, business, words: cfg.words[step - 1], message: sub.message });
+      const mail = followupEmail(step, { name: sub.name, business, words: cfg.words[step - 1], message: ownWords(sub.message, sub.fields) });
       // a follow-up is an ask, not a receipt: not critical, so it carries the unsubscribe and an unsubscribe stops it
       ok = await sendEmail(String(sub.email), mail.subject, mail.html, brand, { asBusiness: true, siteId: sub.site_id, result, key: `enqfollow-${sub.id}-${step}` });
     } catch { /* it never got as far as the email service */ }

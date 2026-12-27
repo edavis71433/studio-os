@@ -24,6 +24,7 @@
 import { esc, attr, safeHref } from './markdown.ts';
 import { cutAt } from './cut_at.ts';
 import { FORM_PRIVACY_LINE, CALL_BACK_ID, CALL_TIMES } from './health_practice.ts';
+import { answerLine, withAnswers } from './form_answers.ts';   // builder item 1277
 
 // ── field types ──────────────────────────────────────────────────────────────
 export type FormFieldType =
@@ -305,7 +306,9 @@ export function evaluateRules(def: { fields: FormField[]; rules?: FieldRule[] },
 // derived contact bits so the lead still reaches the inbox + CRM.
 export interface CleanFormSubmission {
   values: Record<string, string>;
-  name: string; email: string; phone: string; message: string;
+  name: string; email: string; phone: string;
+  message: string;   // their own words and every other answer with its question (builder item 1277): what the business reads
+  words: string;     // their own words alone: what the spam check judges, and what the automatic reply quotes back to them
 }
 export function validateFormValues(def: FormDefinition, raw: FormValues, files: Record<string, SentFile[]> = {}):
   { ok: true; sub: CleanFormSubmission } | { ok: false; error: string; field?: string } {
@@ -402,14 +405,18 @@ export function validateFormValues(def: FormDefinition, raw: FormValues, files: 
   const email = emailF ? out[emailF.key] : '';
   const phone = phoneF ? out[phoneF.key] : '';
   const name = nameF ? out[nameF.key] : '';
-  // a human-readable message: the long-text answer, else a compact digest of all answers.
-  const message = (msgF ? out[msgF.key] : '') ||
-    def.fields.filter((f) => visible.has(f.key) && out[f.key] && f.type !== 'consent')
-      .map((f) => `${f.label}: ${out[f.key]}`).join('\n');
+  // Builder item 1277: the message the business reads. The long text first, when there is one, and under it every other
+  // answer with its question; who wrote (their name, email and phone) stands beside it already. Without a long text it is
+  // the list of all the answers, and what they said themselves is that list without a tick of consent.
+  const lines = (list: FormField[]) => list.map((f) => answerLine(f.label, out[f.key]));
+  const answered = def.fields.filter((f) => out[f.key]);
+  const isWho = (f: FormField) => f === emailF || f === phoneF || (f === nameF && /name/.test(said(f)) && !OTHER_NAME.test(said(f)));
+  const words = msgF ? out[msgF.key] : lines(answered.filter((f) => f.type !== 'consent')).join('\n');
+  const message = msgF ? withAnswers(words, lines(answered.filter((f) => f !== msgF && !isWho(f)))) : lines(answered).join('\n');
 
   if (!email && !phone) return { ok: false, error: 'need_contact', field: emailF?.key || phoneF?.key };
   if (Object.keys(out).length === 0) return { ok: false, error: 'empty' };
-  return { ok: true, sub: { values: out, name, email, phone, message } };
+  return { ok: true, sub: { values: out, name, email, phone, message, words } };
 }
 
 // ═════════ renderForm — typed fields → accessible, responsive, safe HTML ═════════

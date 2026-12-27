@@ -31,6 +31,7 @@ import {
 } from '../lib/commercial.ts';
 import { SIGNUP_CONSENT } from '../lib/site_send.ts';
 import { cleanNotify } from '../lib/forms.ts';   // builder item 543
+import { ownWords, wholeMessages } from '../lib/form_answers.ts';   // builder item 1277
 import type { FormSent } from '../lib/live_forms.ts';
 import { notSentReason } from '../lib/not_sent.ts';
 import { enquiryState, customerEmails } from '../lib/enquiry_state.ts';
@@ -229,7 +230,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
       return json({ error: fv.error, field: fv.field, message: fv.error === 'need_contact' ? NEED_CONTACT : (fv.error === 'empty' ? 'Please fill in the form.' : fv.error) }, 400, cors);
     }
     // item 140: the time ticket, the words and the owner's marks (lib/form_check.ts)
-    const why2 = await judgeSend(siteId, { trap, ticket: (rawMap as any)?._tk, email: fv.sub.email, name: fv.sub.name, message: fv.sub.message });
+    const why2 = await judgeSend(siteId, { trap, ticket: (rawMap as any)?._tk, email: fv.sub.email, name: fv.sub.name, message: fv.sub.words });
     const spam = !!why2;
     const ipHash2 = await hashIp(req);
     const src = String((rawMap as any)?.source_page ?? '').slice(0, 300);
@@ -267,7 +268,7 @@ export async function handleFormSubmit(req: Request, siteId: string, cors: Recor
     // sales item 201: the edge runtime is told to finish the alert and the reply after the answer goes
     // builder item 543: a form with its own "send its alerts to" addresses tells those people
     if (!spam && !fv.sub.email && fv.sub.phone) runAfterResponse(ensurePhoneContact(siteId, String(fv.sub.phone), String(fv.sub.name || '')).catch(() => null));   // builder 832
-    if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length, notify: def.notify, form_title: def.title }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message }).catch(() => {})); }
+    if (!spam) { runAfterResponse(notifyOwnerOfLead(siteId, { id: String(ins2.json?.[0]?.id || ''), form_kind: def.kind, name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.message, files: keptFiles.length, notify: def.notify, form_title: def.title }).catch(() => {})); runAfterResponse(acknowledgeEnquiry(siteId, { name: fv.sub.name, email: fv.sub.email, phone: fv.sub.phone, message: fv.sub.words }).catch(() => {})); }
     if (toPage && siteOrigin) return redirectTo(def.redirect_url || '/thanks/');
     // the page's sender goes on to the owner's own thank-you address when the form has one
     return ok200(def.confirmation_text || FORM_THANKS, def.redirect_url ? { redirect: def.redirect_url } : {});
@@ -419,7 +420,7 @@ export async function handleFormInbox(site: SiteRow, cors: Record<string, string
   if (!r.ok || !Array.isArray(r.json)) return json({ error: 'read_failed', message: 'Your enquiries couldn’t load just now. Try again in a moment.' }, 502, cors);   // builder item 677 (F389)
   const all = r.json;
   const more = all.length > FORM_INBOX_PAGE;
-  const rows = all.slice(0, FORM_INBOX_PAGE);
+  const rows = await wholeMessages(all.slice(0, FORM_INBOX_PAGE), site.id);   // builder item 1277: an older one with every answer too
   // P2-F G1 — link each website enquiry to the CRM deal it became (if any), so the
   // inbox can show "converted → view deal" and disable a second conversion. One
   // bounded query over the deals already linked by source_submission_id.
@@ -515,7 +516,7 @@ export async function handleSpamList(site: SiteRow, cors: Record<string, string>
   const r = await svc(`presence_form_submissions?site_id=eq.${site.id}&spam=eq.true&created_at=gte.${since}&select=id,form_kind,name,email,phone,message,source_page,status,created_at,fields&order=created_at.desc&limit=${FORM_INBOX_PAGE + 1}`);
   if (!r.ok) return json({ error: 'read_failed', message: 'Your spam couldn’t load just now. Try again in a moment.' }, 502, cors);
   const all = Array.isArray(r.json) ? r.json : [];
-  const spam = all.slice(0, FORM_INBOX_PAGE).map(({ fields, ...row }: any) => ({ ...row, spam: true, spam_reason: SPAM_REASONS[String(fields?.__spam?.reason || '')] || SPAM_REASONS.owner }));
+  const spam = (await wholeMessages(all.slice(0, FORM_INBOX_PAGE), site.id)).map(({ fields, ...row }: any) => ({ ...row, spam: true, spam_reason: SPAM_REASONS[String(fields?.__spam?.reason || '')] || SPAM_REASONS.owner }));
   return json({ data: { spam, days: SPAM_DAYS, more: all.length > FORM_INBOX_PAGE } }, 200, cors);
 }
 
@@ -621,7 +622,7 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {}, had = leadReplies(fields);
   const words = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
   const key = `enqreply-${id}-${had.filter((r) => r.body === body && !r.unsure).length}-${words}-${tag(email)}`;
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result, key });
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, ownWords(sub.message, fields)), brand, { critical: !followup, asBusiness: true, siteId: site.id, result, key });
   const came = cameOf(sent, result), before = had.some((r) => r.unsure && r.body === body);
   if (came === 'unsure' || (before && came === 'not_now')) {
     // kept on the enquiry as it stands, which goes on waiting for an answer. When that can't be kept, the key still holds
