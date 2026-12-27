@@ -4189,12 +4189,13 @@ let FF_HELP_OPEN = false;   // item 571
 const FF_OPEN = new Set();
 function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
 // Safari won't focus inside a fold drawn open this instant, and on a busy phone not a moment later either: it's asked again at
-// each drawing until it does, a third of a second at most, and never over something pressed meanwhile.
-function ffRuleFocus(fi, ri, sel, left = 20) {
+// each drawing until it does, a third of a second at most, and never over something pressed meanwhile. Pressing the button
+// itself gives the focus to the page there, not to the button: what had it at the first asking (was) isn't something new.
+function ffRuleFocus(fi, ri, sel, left = 20, was = document.activeElement) {
   const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel), ae = document.activeElement;
-  if (!n || (left < 20 && ae && ae !== document.body)) return;
+  if (!n || (ae && ae !== was && ae !== document.body)) return;
   n.focus();
-  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1));
+  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1, was));
 }
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
