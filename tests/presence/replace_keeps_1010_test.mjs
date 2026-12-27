@@ -62,7 +62,7 @@ const world = (over = {}) => ({
   presence_settings: [{ site_id: SITE, logo_media_id: null, og_media_id: null, cover_media_id: null, icon_media_id: null, blocks: [], pages: [], page_seo: {}, brand_kit: {}, industry_key: 'bakery', post_authors: [], updated_at: day(3) }],
   presence_offerings: [], presence_posts: [], presence_deliverables: [], presence_content_library: [], presence_change_events: [], presence_publishes: [], presence_snapshots: [], presence_service_links: [],
   presence_entitlements: [{ client_id: hex(9, 1), product: 'presence', plan: 'presence', status: 'active' }], presence_sites: [{ id: SITE, client_id: hex(9, 1), status: 'live' }],
-  presence_customer_costs: [], presence_project_messages: [], presence_support_messages: [], presence_broadcasts: [], presence_broadcast_sends: [], presence_sales_templates: [], presence_proposals: [], presence_sent_emails: [], presence_contracts: [], presence_invoices: [], ...over });
+  presence_customer_costs: [], presence_project_messages: [], presence_support_messages: [], presence_broadcasts: [], presence_broadcast_sends: [], presence_sales_templates: [], presence_proposals: [], presence_sent_emails: [], presence_contracts: [], presence_invoices: [], presence_scheduled_publishes: [], presence_launches: [], ...over });
 const start = (over) => { db.reset(world(over)); db.fail.clear(); db.failMethod.clear(); db.refusedOnPurpose = false; gone = new Set(); storeBusy = false; before = null; refuse = null; absent = null; };
 const T = (t) => db.tables[t], row = (id) => T('presence_media').find((m) => m.id === id);
 const body = async (res) => ({ status: res.status, json: await res.json().catch(() => null) });
@@ -235,6 +235,20 @@ const picturesFor = async (text) => Object.keys((await loadUpdateExtras(SITE, te
   ok('1010: a photo the live site still shows stays until the next publish, as one in the Trash does, so Back online finds it', !gone.has(OLD) && !!row(OLD));
   live.media_manifest = [{ media_id: NEW }]; await askAgain();
   ok('1010: …and goes once the live site shows the new one', gone.has(OLD));
+}
+{
+  // a version that is still to go out: a publish set for later, and a staged launch
+  const waits = { id: hex(3, 7), site_id: SITE, content: {}, media_manifest: [{ media_id: OTHER }, { media_id: OLD }], created_at: day(9) }, gave = [];
+  for (const [t, status, stays] of [['presence_scheduled_publishes', 'pending', true], ['presence_launches', 'draft', true], ['presence_launches', 'approved', true], ['presence_launches', 'scheduled', true], ['presence_scheduled_publishes', 'canceled', false], ['presence_launches', 'canceled', false]]) {
+    start({ presence_snapshots: [waits], [t]: [{ id: hex(3, 6), site_id: SITE, snapshot_id: waits.id, status, created_at: day(9) }] });
+    await replace(); await eightDaysOn();
+    if (gone.has(OLD) === stays || !!row(OLD) !== stays) gave.push(`${t} ${status}: ${gone.has(OLD) ? 'gone' : 'kept'}`);
+    if (stays) { T(t)[0].status = 'done'; await askAgain(); if (!gone.has(OLD)) gave.push(`${t} ${status}, over: kept`); }
+  }
+  ok('1010: a photo in a publish set for later or a staged launch stays until that has gone out or is called off (was: gone, and the whole publish failed on its day)', !gave.length, gave.join('; '));
+  const lost = [];
+  for (const t of ['presence_scheduled_publishes', 'presence_launches']) { start(); await replace(); db.failMethod.set(t, 'GET'); await eightDaysOn(); if (gone.has(OLD)) lost.push(t); }
+  ok('1010: …and while those can’t be read, too', !lost.length, lost.join(', '));
 }
 {
   start(); const many = Array.from({ length: 6 }, (_, i) => hex('a', i + 1)), free = hex('a', 99);

@@ -78,9 +78,19 @@ function namedSomewhere(): (m: MediaRow) => Promise<boolean> {
       if (used === 'closed') return false;
       if (!used || used.has(m.id.toLowerCase())) return true;
       const { filePlaces } = await import('./file_places.ts');
-      return (await filePlaces(m.site_id, m.id)).length > 0;
+      return (await filePlaces(m.site_id, m.id)).length > 0 || await waitsToGoOut(m);
     } catch (e) { console.error('media clean-up: a file stays, where it is used could not be read:', m.id, (e as Error)?.message); return true; }
   };
+}
+/** A publish set for later and a staged launch go out with the photos they were kept with: with one of them gone, the whole
+ *  publish fails when its time comes. One that went out or was called off keeps nothing here. */
+async function waitsToGoOut(m: MediaRow): Promise<boolean> {
+  const [later, staged] = await Promise.all([
+    svc(`presence_scheduled_publishes?site_id=eq.${m.site_id}&status=eq.pending&snapshot_id=not.is.null&select=snapshot_id&limit=100`),
+    svc(`presence_launches?site_id=eq.${m.site_id}&status=in.(draft,approved,scheduled)&snapshot_id=not.is.null&select=snapshot_id&limit=100`),
+  ]);
+  const ids = new Set([...mustRows<{ snapshot_id: string }>(later, 'what is set to go out later'), ...mustRows<{ snapshot_id: string }>(staged, 'the staged launches')].map((r) => r.snapshot_id));
+  return ids.size > 0 && mustRows(await svc(`presence_snapshots?id=in.(${[...ids].join(',')})&media_manifest=cs.${encodeURIComponent(JSON.stringify([{ media_id: m.id }]))}&select=id&limit=1`), 'the versions that wait').length > 0;
 }
 const KEPT_WAITS_MS = 24 * 60 * 60_000;   // a kept file is asked about once a day
 const RUN_MS = 6_000;                     // the rest wait for the next run, so the other chores of this tick have theirs
