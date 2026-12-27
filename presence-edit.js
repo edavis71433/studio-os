@@ -477,7 +477,7 @@ function dcPatchTokens(tokens) {
 let TOKENS_SEQ = 0;
 // Item 333: what a ready-made look sets that the server draws (lib/site_looks.ts), so the canvas is drawn again;
 // and the openings' own settings, which change what the welcome section draws (lib/template_kit.ts).
-const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now", "font_display", "font_scale"];   // builder item 620: open_now changes what the server draws; item 968: so do the headline's font and size, which say how a long word fits
+const LOOK_DRAWN = ["look", "scheme", "heading_case", "heading_weight", "button_radius", "button_shadow", "hero_card", "hero_photo", "hero_band", "open_now", "font_display", "font_body", "font_scale"];   // builder item 620: open_now changes what the server draws; item 968: so do the headline's font and size, which say how a long word fits
 async function saveTokens(change, msg) {
   if (DESIGN_TOKENS && DESIGN_TOKENS.scheme && !("scheme" in change) && ["accent", "accent_dark", "ink", "soft", "bg"].some((k) => k in change)) change = { ...DARK_LOOK_CLEAR, ...change };   // item 333
   const before = DESIGN_TOKENS, next = { ...DESIGN_TOKENS };

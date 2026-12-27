@@ -20,6 +20,8 @@ const DESIGN: Record<string, [track: number, fonts: string]> = {
 };
 /** The designs whose headline is heavier than bold. Only a system's own font has such a face; the rest draw their bold one. */
 const HEAVY = new Set(['aurora', 'harbor', 'slate']);
+/** The designs that name no font for their headings: they are drawn in the text's own, the one a studio picks under Body text. */
+const AS_TEXT = new Set(['aurora', 'business-classic', 'harbor', 'slate']);
 /** The fonts a visitor's device may have. Which one of a list it draws, only the device knows. Arial stands for every system's font but Apple's. */
 const DEVICE: Array<[RegExp, string[]]> = [[/^georgia/, ['georgia']], [/^iowan/, ['iowan']], [/^palatino/, ['palatino']], [/^trebuchet/, ['trebuchet']], [/^avenir/, []],
   [/^(system-ui|-apple-system|segoe|roboto|helvetica|arial|sans-serif)/, ['system', 'arial']], [/^(courier|ui-monospace|monospace)/, ['ibm-plex-mono']]];   // every fixed-width face gives each letter .6 em
@@ -27,7 +29,7 @@ const DEVICE: Array<[RegExp, string[]]> = [[/^georgia/, ['georgia']], [/^iowan/,
 /** The face a site's headline is drawn in, from its design, its style settings and how its home page opens. Pure. */
 export function headFace(slug = '', tokens: Record<string, unknown> = {}, opening = '', ownCss = ''): HeadFace {
   const [track, usual] = DESIGN[slug] || [0, 'Georgia,system-ui'], weight = headingFace(slug, tokens);
-  const list = (String(tokens.font_display ?? '').trim() || usual).split(',').map((f) => f.replace(/['"]/g, '').trim().toLowerCase());
+  const list = (String(tokens.font_display ?? '').trim() || (AS_TEXT.has(slug) && String(tokens.font_body ?? '').trim()) || usual).split(',').map((f) => f.replace(/['"]/g, '').trim().toLowerCase());
   const lib = FONT_LIBRARY.find((f) => f.css.toLowerCase() === list[0]), known = list.map((f) => DEVICE.find(([re]) => re.test(f))?.[1]);
   const names = lib ? [lib.id] : known[0] ? [...new Set(known.flatMap((k) => k || []))] : [], sure = names.length > 0;
   const rows = (sure ? names : ['georgia', 'system', 'arial']).map((n) => `${n}-${lib && !lib.weights.includes(weight) ? lib.weights[0] : n === 'system' && weight === 700 && HEAVY.has(slug) ? 800 : weight}`).filter((r) => WIDTHS[r]);
@@ -61,7 +63,9 @@ export const LONG_HEADLINE = 60;
  *    there than it need be. A wider one may take 20 px of the page's margin, which is 24, and is drawn smaller beyond that. */
 export function fitHeadline(text: string, safe: string, face: HeadFace = headFace()): { on: string; words: string } {
   const t = face.caps ? text.toUpperCase() : text, any = longest(t, face, face.rows), first = face.sure ? longest(t, face, face.rows.slice(0, 1)) : any;
-  if (any * Math.max(1, face.scale) <= ROOM) return { on: '', words: safe };
+  // the color panel's line is 13 figures long (lib/template_openings.ts), and a narrow hand's figures hold less than some words in capitals do
+  const panel = 13 * Math.min(...face.rows.map((row) => wide(row, '0')));
+  if (any * Math.max(1, face.scale) <= ROOM) return { on: any > panel ? ` style="--e:${any}em"` : '', words: safe };
   return {
     on: ` style="--e:${any}em;width:100%;min-width:min(100%,var(--e));container-type:inline-size;contain-intrinsic-inline-size:min(${any > first ? `max(${first}em,${any}em - 20px)` : `${any}em`},64vw,700px)"`,
     words: `<span style="display:block;${face.sure ? 'overflow-wrap:normal;' : ''}${face.track ? `letter-spacing:${face.track}em;` : ''}font-size:min(1em,calc(100cqw / ${first})${any > first ? `,calc((100cqw + 20px) / ${any})` : ''})">${safe}</span>`,

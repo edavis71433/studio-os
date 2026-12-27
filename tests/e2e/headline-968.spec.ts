@@ -12,7 +12,7 @@ import { esc } from '../../supabase/functions/presence/lib/markdown';
 // that was missing: ordinary business names, with words of 9 to 14 letters, in every design and every opening, under the design's
 // own fonts, "Hard hat" (capitals) and one more look each, so all twelve are drawn. The sites are real ones, drawn by the renderer.
 const NAMES = ['Golden Hour Photography', 'Linden Landscaping', 'Copper Construction', 'Main Street Bookkeeping', 'Woodworking by Hand', 'Refrigeration Repair', 'Coastal Waterproofing', 'Valley Transportation',
-  'Sunrise Chiropractic', 'McGillicuddy’s Pharmacy', 'Air-Conditioning Experts', 'Smith & Daughters Upholstery', 'BurbankPipePros.example'];
+  'Sunrise Chiropractic', 'McGillicuddy’s Pharmacy', 'Air-Conditioning Experts', 'Smith & Daughters Upholstery', 'Kern River TRANSMISSION', 'BurbankPipePros.example'];   // the capitals: beside a panel the hand lettered look's line is 13 narrow letters, less than that word
 const DESIGNS = ['atelier', 'aurora', 'business-classic', 'editorial', 'harbor', 'meadow', 'restaurant-classic', 'slate'];
 /** Every way a home page can open: the setting, and the style settings that turn it. */
 const OPENINGS: Array<[name: string, layout: string, style: Record<string, string>]> = [

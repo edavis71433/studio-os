@@ -137,6 +137,12 @@ for (const [name, line] of [['Japanese', '東京ラーメン横丁と季節の�
     const list = fonts.split(',').map((f) => f.replace(/['"]/g, '').trim().toLowerCase()), row = `${FAMILY[list[0]]}-${weight >= 800 && FAMILY[list[0]] === 'system' ? 800 : weight >= 600 ? 700 : 400}`;
     ok(`${t}${hero_layout && ', words only'}: the room between a headline's letters, its weight and its fonts are its style sheet's`, face.track === track && face.rows[0] === row && face.sure && list.includes('georgia') === face.rows.some((r) => r.startsWith('georgia')), `${JSON.stringify(face)} ${track} ${row} ${fonts}`);
   }
+  // Four designs name no font for their headings, so with only a text font chosen the headline is drawn in that one: Libre Baskerville is a quarter wider than what was counted
+  for (const t of TEMPLATES) {
+    const only = async (theme_tokens) => { const snap = fullFixture(t); snap.dev_customization = { theme_tokens }; const css = rulesOf(styles(await renderSnapshot(snap, SITE))); return css.filter((r) => !r.at && r.names.includes('h1')).flatMap((r) => r.body.split(';')).filter((d) => d.startsWith('font-family:')).pop(); };
+    const tokens = { font_body: fontStack(FONT_LIBRARY.find((f) => f.id === 'libre-baskerville')) }, asText = (await only(tokens)) === 'font-family:var(--font-display,inherit)';
+    ok(`${t}: with only the text's font chosen, a headline is counted in the font it is drawn in`, headFace(t, tokens).rows[0].startsWith('libre-baskerville') === asText && headFace(t, { ...tokens, font_display: 'Georgia, serif' }).rows[0].startsWith('georgia'), JSON.stringify(headFace(t, tokens).rows));
+  }
   const hard = fullFixture('harbor'); hard.dev_customization = { theme_tokens: { heading_case: 'upper' } };
   ok('a look in capitals has its own room between the letters', /text-transform:uppercase;letter-spacing:\.01em/.test(Object.values(await renderSnapshot(hard, SITE)).join('')) && headFace('harbor', { heading_case: 'upper' }).track === .01);
   // every font a site can pick has its widths, in each weight there is, and a letter for each place
@@ -153,6 +159,13 @@ for (const [name, line] of [['Japanese', '東京ラーメン横丁と季節の�
   ok('a font nobody measured: the widest of the usual ones, and a word may still break', !other.sure && other.rows.length === 3 && !/overflow-wrap/.test(fitHeadline('Transportation', '', other).words), JSON.stringify(other));
   ok('…and so for one that is only named', !headFace('harbor', { font_display: 'Avenir Next' }).sure && headFace('harbor', { font_display: 'Avenir Next' }).rows.length === 3);
   ok('the site’s own CSS for the room between letters is left to it', !/letter-spacing/.test(fitHeadline('Transportation', '', headFace('slate', {}, '', 'h1{letter-spacing:0}')).words) && /letter-spacing/.test(fitHeadline('Transportation', '', headFace('slate')).words));
+  // beside the color panel a line is 13 figures long: a narrow hand's figures hold less than "TRANSMISSION", which was cut there though it has the room
+  const hand = headFace('meadow', { font_display: fontStack(FONT_LIBRARY.find((f) => f.id === 'caveat')) }), one = fitHeadline('TRANSMISSION', 'TRANSMISSION', hand);
+  ok('a word wider than the panel’s line says how wide it is, and keeps its size', /^ style="--e:6[\d.]*em"$/.test(one.on) && one.words === 'TRANSMISSION' && fitHeadline('Transmission', '', hand).on === '', JSON.stringify(one));
+  // three parts of the rule that no other check sees taken away
+  ok('a word in a known font is never cut, not even while that font still loads', /overflow-wrap:normal/.test(fitHeadline('Transportation', '', headFace('harbor')).words));
+  ok('…but one in a font the site’s own CSS names may be', !headFace('harbor', {}, '', "h1{font-family:'Somebody Else'}").sure);
+  ok('a larger size of text leaves a word less room', !fitHeadline('Refrigeration', '', headFace('harbor')).on && !!fitHeadline('Refrigeration', '', headFace('harbor', { font_scale: '1.08' })).on);
   // a word no wider than any column is drawn as it always was, in every design and look
   const touched = TEMPLATES.flatMap((t) => STYLE_LOOKS.flatMap((l) => ['Harbor & Pine Studio', 'Smith Dental', 'Green Garden Care'].filter((n) => fitHeadline(n, n, headFace(t, l.tokens)).on).map((n) => `${t} ${l.key} ${n}`)));
   ok('a name of short words is never touched', touched.length === 0, touched.slice(0, 5).join('; '));
