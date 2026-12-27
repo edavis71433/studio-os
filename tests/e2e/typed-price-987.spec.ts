@@ -341,3 +341,150 @@ test.describe('A price typed and closed at once, one over the limit, and a depos
     await expect(services(page).locator('[data-type="t1"] .bk-dep-over')).toHaveCount(1);
   });
 });
+
+// Finds of the readers of Dec 22: a change to a booking's length or price that didn't reach the server.
+test.describe('A service’s booking change that hasn’t saved', () => {
+  const OFF = [{ id: 'o2', name: 'Water heaters', category: 'Services', price_text: 'From $400', description: '', is_visible: true, sort_order: 0 },
+    { id: 'o3', name: 'Bath refit', category: 'Services', price_text: 'From $900', description: '', is_visible: true, sort_order: 1 }];
+  const heaters = () => service('t9', 'Water heaters', { duration_min: 60, price_cents: 40000, price_text: '$400', offering_id: 'o2' });
+  const card = (page: Page, id: string) => page.locator(`[data-offering="${id}"] .editor`);
+  const long = (page: Page) => card(page, 'o2').getByLabel('How long Water heaters takes'), price = (page: Page) => card(page, 'o2').getByLabel('Price to book Water heaters online');
+  const leavingAsks = (page: Page) => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; });
+  /** The card of a service booked at $400 for an hour, open. `away`: saves don't reach the server; `blind`: nor can bookings be read. */
+  async function opened(page: Page) {
+    const { sent, types } = await open(page, '#offerings', [heaters()], OFF.map((o) => ({ ...o })));
+    const line = { away: false, blind: false };
+    await page.route(/\/offerings\/o2\/booking$/, (route) => (line.away ? route.abort() : route.fallback()));
+    await page.route(/\/bookings\/types$/, (route) => (line.blind ? route.abort() : route.fallback()));
+    await page.route(/\/offerings\/o[23]$/, (route) => { const id = route.request().url().split('/').pop(), o = OFF.find((x) => x.id === id)!; return route.fulfill(json({ ...o, ...(route.request().postDataJSON() as Body) })); });
+    await page.locator('[data-offering="o2"] .dish').click();
+    await expect(price(page)).toHaveValue('400');
+    return { sent, types, line };
+  }
+
+  test('stays on its card when the list is drawn again: Done on another service, and a move', async ({ page }) => {
+    const { sent, types, line } = await opened(page);
+    expect(await leavingAsks(page)).toBe(false);
+    line.away = true;
+    await long(page).selectOption('45');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'isn’t saved yet' }).first()).toBeVisible();
+    await page.locator('[data-offering="o3"] .dish').click();
+    await card(page, 'o3').getByLabel('Description').fill('Tiles and all.');
+    await press(page, card(page, 'o3').getByRole('button', { name: 'Done' }));
+    await expect(card(page, 'o3')).toHaveCount(0);
+    await expect(page.locator('[data-offering="o3"] .dd')).toHaveText('Tiles and all.');   // the list is drawn again
+    await expect(long(page)).toHaveValue('45');
+    await expect(price(page)).toHaveValue('400');
+    await press(page, page.getByRole('button', { name: 'Move Water heaters down' }));
+    await expect(page.locator('#offeringsWrap [data-offering]').first()).toHaveAttribute('data-offering', 'o3');
+    await expect(long(page)).toHaveValue('45');
+    expect(await leavingAsks(page), 'leaving the page asks while it holds a change').toBe(true);
+    expect(sent).toEqual([]);
+    line.away = false;
+    await press(page, card(page, 'o2').getByRole('button', { name: 'Done' }));
+    await expect(card(page, 'o2')).toHaveCount(0);
+    expect([types[0].duration_min, types[0].price_cents]).toEqual([45, 40000]);
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
+  test('goes again when the connection is back, and a price half typed never does', async ({ page }) => {
+    const { sent, types, line } = await opened(page);
+    line.away = true;
+    await long(page).selectOption('45');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'isn’t saved yet' }).first()).toBeVisible();
+    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
+    line.away = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => types[0].duration_min).toBe(45);
+    await expect(page.locator('#topWhisper')).not.toHaveText('Not saved · Try again');
+    expect(sent).toHaveLength(1);
+    // put back as it was, nothing waits any more, and the bar doesn't go on saying so
+    line.away = true;
+    await long(page).selectOption('30');
+    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
+    await long(page).selectOption('45');
+    await expect(page.locator('#topWhisper')).toHaveText('Everything saved');
+    expect(await leavingAsks(page)).toBe(false);
+    // $6 on the way to $600 would be what visitors pay, at once
+    line.away = true;
+    await long(page).selectOption('90');
+    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
+    line.away = false;
+    await price(page).click();
+    await price(page).press('ControlOrMeta+a');
+    await page.keyboard.type('6');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForTimeout(900);   // the page sends what waits 0.4 s after the connection is back
+    expect(sent).toHaveLength(1);
+    await page.keyboard.type('00');
+    await price(page).press('Tab');
+    await expect.poll(() => [types[0].duration_min, types[0].price_cents]).toEqual([90, 60000]);
+    expect(sent).toHaveLength(2);
+  });
+
+  /** "6" is in the price box, on its way to 600, and the cursor with it. */
+  const halfTyped = async (page: Page) => { await price(page).click(); await price(page).press('ControlOrMeta+a'); await page.keyboard.type('6'); await expect(price(page)).toHaveValue('6'); };
+  /** What just came in by itself left the box alone: nothing was sent, and the typing goes on where it was. */
+  async function goesOn(page: Page, sent: unknown[], types: Row[]) {
+    await expect(price(page)).toHaveValue('6');
+    await expect(price(page)).toBeFocused();
+    expect(sent).toEqual([]);
+    await page.keyboard.type('00');
+    await price(page).press('Tab');
+    await expect.poll(() => types[0].price_cents).toBe(60000);
+    expect(sent).toHaveLength(1);
+  }
+
+  test('a price half typed stays put when its photograph’s save comes back', async ({ page }) => {
+    const { sent, types } = await opened(page);
+    let saved = () => {}; const slow = new Promise<void>((ok) => { saved = ok; });
+    await page.route(/\/offerings\/o2$/, async (route) => { await slow; return route.fallback(); });
+    const asked = page.waitForRequest((r) => r.method() === 'PATCH' && /\/offerings\/o2$/.test(r.url()));
+    await press(page, card(page, 'o2').getByRole('button', { name: 'Choose one' }));
+    await page.locator('#btnPickNone').click();
+    await asked;
+    await halfTyped(page);
+    const answer = page.waitForResponse(/\/offerings\/o2$/); saved(); await answer;
+    await page.waitForTimeout(300);
+    await goesOn(page, sent, types);
+  });
+
+  test('a price half typed stays put when another service’s words go through at last', async ({ page }) => {
+    const { sent, types } = await opened(page);
+    await press(page, card(page, 'o2').getByRole('button', { name: 'Done' }));
+    let away = true;
+    await page.route(/\/offerings\/o3$/, (route) => (away && 'description' in (route.request().postDataJSON() as Body) ? route.abort() : route.fallback()));
+    await page.locator('[data-offering="o3"] .dish').click();
+    await card(page, 'o3').getByLabel('Description').fill('Tiles and all.');
+    await press(page, card(page, 'o3').getByRole('button', { name: 'Done' }));
+    await expect(page.locator('#topWhisper')).toHaveText('Not saved · Try again');
+    await press(page, page.getByRole('button', { name: 'Move Water heaters down' }));   // the list is drawn again: that card is gone, its words still wait
+    await expect(card(page, 'o3')).toHaveCount(0);
+    await page.locator('[data-offering="o2"] .dish').click();
+    await halfTyped(page);
+    away = false;
+    const answer = page.waitForResponse((r) => r.request().method() === 'PATCH' && /\/offerings\/o3$/.test(r.url()));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await answer;
+    await page.waitForTimeout(300);
+    await goesOn(page, sent, types);
+  });
+
+  test('a price taken away is gone for visitors too, whatever couldn’t be read meanwhile', async ({ page }) => {
+    const { types, line } = await opened(page);
+    line.away = line.blind = true;
+    await price(page).fill('');
+    await price(page).press('Tab');
+    await expect(page.locator('.dds-toast').filter({ hasText: 'isn’t saved yet' }).first()).toBeVisible();
+    const read = page.waitForRequest(/\/bookings\/types$/);
+    await page.evaluate(() => { location.hash = '#business'; });
+    await expect(page.locator('#view-business')).toBeVisible();
+    await page.evaluate(() => { location.hash = '#offerings'; });
+    await read;
+    await expect(price(page)).toHaveValue('');
+    line.away = false;
+    await press(page, card(page, 'o2').getByRole('button', { name: 'Done' }));
+    await expect(card(page, 'o2')).toHaveCount(0);
+    expect(types[0].price_cents).toBeNull();
+  });
+});

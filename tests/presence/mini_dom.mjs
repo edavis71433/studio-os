@@ -29,6 +29,7 @@ export class El {
   get className() { return this.attrs.class || ''; } set className(v) { this.attrs.class = v; } get id() { return this.attrs.id || ''; } set id(v) { this.attrs.id = v; }
   get hidden() { return 'hidden' in this.attrs; } set hidden(v) { if (v) this.attrs.hidden = ''; else delete this.attrs.hidden; } get disabled() { return 'disabled' in this.attrs; } set disabled(v) { if (v) this.attrs.disabled = ''; else delete this.attrs.disabled; }
   get checked() { return this._c ?? 'checked' in this.attrs; } set checked(v) { this._c = !!v; }
+  get defaultValue() { return this.attrs.value ?? ''; } set defaultValue(v) { this.attrs.value = String(v); }
   get value() { if (this._v !== undefined) return this._v; if (this.tagName === 'select') { const o = this.querySelectorAll('option'); const s = o.find((x) => 'selected' in x.attrs) || o[0]; return s ? s.attrs.value ?? s.textContent : ''; } if (this.tagName === 'textarea') return this.textContent; return this.attrs.value || ''; } set value(v) { this._v = String(v); }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === doc.body; } get offsetParent() { if (!this.isConnected) return null; for (let n = this; n; n = n.parentNode) if (n.hidden) return null; return doc.body; }
   get textContent() { return this.nodeType === 3 ? this.data : this.childNodes.map((n) => n.textContent).join(''); } set textContent(t) { [...this.childNodes].forEach((n) => n.remove()); if (t) this.append(String(t)); }

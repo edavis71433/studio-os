@@ -17,7 +17,7 @@ const grab = (name) => {
   const c = SRC.match(new RegExp(`^(?:const|let) ${name} = .*$`, 'm')); if (!c) throw new Error('presence-core.js has no ' + name); return c[0];
 };
 const NEEDS = ['el', 'editorAutosave', 'closeEditorSaved', 'dishEditor', 'svcBookHtml', 'svcBook', 'readSvcBook', 'SVC_MINUTES', 'svcPlainPrice', 'bkPriceCents', 'typedCents', 'boxWhy', 'priceRefused', 'svcBookTag', 'fieldRefused',
-  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen'].map(grab).join('\n');
+  'svcBookInto', 'svcBookShow', 'svcBookMark', 'svcBookNote', 'svcBooked', 'svcOpen', 'svcHeld'].map(grab).join('\n');
 const amount = {}; new Function('window', read('amount.js'))(amount);
 const tick = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 const CUT = { offering_id: 'svc-cut', duration_min: 30, price_cents: 4500, active: true }, COLOR = { offering_id: 'svc-color', duration_min: 90, price_cents: 9000, active: true };
@@ -27,7 +27,7 @@ function page(book) {
   doc.body = new El('body'); doc.activeElement = doc.body; const wrap = new El('div'); wrap.id = 'offeringsWrap'; const view = new El('div'); view.id = 'view-offerings'; view.className = 'on'; doc.body.append(wrap, view);
   const held = [], sent = [], said = [], S = { site: { id: 's' }, offerings: [{ id: 'svc-cut', name: 'Haircut', price_text: 'From $40', category: 'Cuts', description: '', is_visible: true }, { id: 'svc-color', name: 'Color', price_text: 'From $90', category: 'Cuts', description: '', is_visible: true }] };
   const env = { S, window: amount, ddsAmount: amount.ddsAmount, CSS: { escape: (x) => x }, setTimeout: () => 0, clearTimeout() {}, document: { get activeElement() { return doc.activeElement; }, querySelector: (s) => doc.body.querySelector(s), querySelectorAll: (s) => doc.body.querySelectorAll(s), createElement: (t) => new El(t) },
-    $: (id) => doc.body.querySelector('#' + id), esc: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), nice: (e) => e.message, toast: (m, bad) => said.push((bad ? '! ' : '') + m), whisper() {}, saveLanded() {}, saveWaits() {}, scheduleChangesRefresh() {}, dcRowWords() {}, armDelete() {}, openPicker() {}, uiIcon: () => '', vocabCap: (s) => s, VOCAB: { one: 'service', many: 'services', label: 'Services', pricePh: '$', takeOff: 'Take off', putBack: 'Put back', catHint: '' },
+    $: (id) => doc.body.querySelector('#' + id), esc: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'), nice: (e) => e.message, toast: (m, bad) => said.push((bad ? '! ' : '') + m), whisper() {}, unsavedLeft: () => false, saveLanded() {}, saveWaits() {}, scheduleChangesRefresh() {}, dcRowWords() {}, armDelete() {}, openPicker() {}, uiIcon: () => '', vocabCap: (s) => s, VOCAB: { one: 'service', many: 'services', label: 'Services', pricePh: '$', takeOff: 'Take off', putBack: 'Put back', catHint: '' },
     svcCardFollows: async () => {}, bkCardsFollow: async () => ({ said: '', failed: false }), bkCardMove: () => null,
     api: (m, route, b) => new Promise((yes, no) => { sent.push({ m, route, b }); held.push({ m, route, b, yes, no }); }),
     renderOfferings: () => { wrap.innerHTML = ''; for (const o of S.offerings) { const h = new El('div'); h.setAttribute('data-offering', o.id); h.innerHTML = '<div class="dish"><span class="dn">x</span></div>'; wrap.append(h); } } };
@@ -46,6 +46,8 @@ function page(book) {
     done: async (ed) => { press(ed.querySelector('[data-act="save"]')); await tick(); },
     /** Each booking save, in order: whose, how long, at what price. */
     sent: () => sent.filter((s) => s.m === 'PUT').map((s) => [s.route.split('/')[2], s.b.bookable, s.b.duration_min, s.b.price_cents ?? null]),
+    /** The price the last save named, or that it named none: then the server keeps the one it has. */
+    priceNamed: () => { const b = sent.filter((s) => s.m === 'PUT').at(-1).b; return 'price_cents' in b ? b.price_cents : 'not named'; },
     /** What the first open card says about booking: ticked, minutes, price. */
     card: () => { const ed = doc.body.querySelector('.editor'), b = ed && ed.querySelector('.svc-book'); return !ed ? 'closed' : !b ? 'no booking part' : b.matches('.wait') ? 'waiting' : [b.querySelector('[data-book]').checked, +b.querySelector('[data-book-min]').value, (b.querySelector('[data-book-price]') || {}).value ?? null]; },
   };
@@ -94,6 +96,34 @@ function page(book) {
   is('a wrong price keeps the card open and is never drawn over', [p.card(), p.sent()], [[true, 30, 'abc'], []]);
   type(ed.querySelector('[data-book-price]'), '60'); await p.done(ed); await p.saved();
   is('…put right, Done sends it', [p.sent(), p.card()], [[['svc-cut', true, 30, 6000]], 'closed']);
+}
+{ // a price taken away: the box is empty, and only a price this card has shown can have been taken away
+  const p = page([CUT]), ed = p.open('svc-cut'), box = () => ed.querySelector('[data-book-price]');
+  type(box(), ''); await p.done(ed); is('an emptied price is taken away', p.priceNamed(), null);
+  await p.saveFails(); await p.services(); await p.readFails(); await p.done(ed);
+  is('…also when that save failed and bookings couldn’t be read after it', p.priceNamed(), null);
+  await p.saved(); is('…and the card closes once it took', p.card(), 'closed');
+}
+{ // a price given on this card, and then taken away
+  const p = page([{ ...CUT, price_cents: null }]), ed = p.open('svc-cut'), box = () => ed.querySelector('[data-book-price]');
+  await p.set(ed, 45); is('with no price here, a new length says nothing of one: Bookings may have been given one meanwhile', p.priceNamed(), 'not named'); await p.saved();
+  type(box(), '60'); await p.set(ed, 90); await p.saved(); is('a price given here is saved', p.priceNamed(), 6000);
+  await p.services(); await p.comes([{ ...CUT, duration_min: 90, price_cents: 6000 }]);
+  type(box(), ''); await p.set(ed, 30); await p.saveFails(); await p.services(); await p.readFails(); await p.done(ed);
+  is('…and taken away again, whatever couldn’t be read', p.priceNamed(), null);
+}
+{ // given and emptied in one go, the first save still on its way
+  const p = page([{ ...CUT, price_cents: null }]), ed = p.open('svc-cut'), box = () => ed.querySelector('[data-book-price]'), len = (m) => p.set(ed, m);
+  type(box(), '60'); await len(45); type(box(), ''); await len(60);
+  is('a price emptied while the save that gave it is still on its way: taken away', p.priceNamed(), null);
+  for (const _ of p.sent()) await p.saved();
+  await len(90); is('…and once they all took, a new length says nothing of a price', [p.sent().length, p.priceNamed()], [5, 'not named']);
+}
+{ // unticked with the box emptied: the price stays with the booking service, so ticked again it is still taken away
+  const p = page([CUT]), ed = p.open('svc-cut'), box = () => ed.querySelector('[data-book-price]'), tick = async () => { press(ed.querySelector('[data-book]')); await tickOver(); };
+  const tickOver = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
+  box().value = ''; await tick(); await p.saved(); await tick();
+  is('emptied, unticked and ticked again: the price is taken away', p.priceNamed(), null);
 }
 
 console.log(`\n${pass} passed, ${failed.length} failed`);

@@ -2134,7 +2134,11 @@ function listIsFull(key, n, many) {
   return true;
 }
 function renderOfferings() {
-  const wrap = $("offeringsWrap"); wrap.innerHTML = "";
+  // a card whose booking change hasn't saved stays as it is, in its row: drawn again without it, the change was lost. While
+  // somebody types in one, the list waits for that card to close: a price taken off the page half typed went to visitors, $6 for $600
+  const wrap = $("offeringsWrap"), held = svcHeld().map((n) => [n.parentNode.dataset.offering, n]).filter(([id]) => S.offerings.some((o) => o.id === id));
+  if (held.some(([, n]) => n.contains(document.activeElement))) return;
+  wrap.innerHTML = "";
   // builder item 740 (review of PR 720, M1): what a draft change does to the live booking form, said once
   svcBookNote(wrap);
   const cats = categoriesInOrder();
@@ -2168,6 +2172,7 @@ function renderOfferings() {
     add.addEventListener("click", () => addDishLine(add, cat));
     wrap.appendChild(add);
   });
+  held.forEach(([id, n]) => wrap.querySelector(`[data-offering="${CSS.escape(id)}"]`)?.appendChild(n));
   const ns = $("newSectionWrap"); ns.innerHTML = "";
   if (S.offerings.length) {
     const b = el("button", "addline", VOCAB.addLine);
@@ -2346,8 +2351,9 @@ async function svcBook(o, want, ed) {
   if (pb) boxWhy(pb, "");
   const cents = want && pb && !svcPlainPrice(o.price_text) ? typedCents(pb) : null;
   if (cents === undefined) return false;
-  // an emptied box takes the price away: left out, the old one stayed, with nothing to say so
-  const body = { bookable: want, duration_min: min, ...(cents != null || (want && pb && was && was.price_cents != null) ? { price_cents: cents } : {}) };
+  // an emptied box takes away the price this card has shown or sent (its defaultValue): left out, the old one stayed, with nothing to say so
+  const body = { bookable: want, duration_min: min, ...(cents != null || (want && pb && pb.defaultValue) ? { price_cents: cents } : {}) };
+  if (cents != null) pb.defaultValue = pb.value;
   try {
     SVC_TICKS++;
     const r = await api("PUT", "/offerings/" + o.id + "/booking", body);
@@ -2453,8 +2459,10 @@ function dishEditor(o) {
       <span class="spacer"></span>
       <button class="danger" data-act="del" data-needs="delete">Remove for good</button>
     </div>`;
-  ed.querySelector('[data-act="photo"]').addEventListener("click", () => openPicker(async (mediaId) => {
-    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); if (await ed._flush()) renderOfferings(); }
+  const photo = ed.querySelector('[data-act="photo"]');
+  photo.addEventListener("click", () => openPicker(async (mediaId) => {
+    try { const r = await api("PATCH", `/offerings/${o.id}`, { media_id: mediaId }); Object.assign(o, r.data); scheduleChangesRefresh(); photo.textContent = o.media_id ? "Change photograph" : "Choose one";
+      if (await (ed._words || ed._flush)()) renderOfferings(); }   // its words alone: nobody pressed Done, and the booking price beside them may be half typed
     catch (err) { toast(nice(err), true); }
   }));
   ed.querySelector('[data-act="vis"]').addEventListener("click", async () => {
@@ -2479,6 +2487,10 @@ function dishEditor(o) {
   });
   return ed;
 }
+// The cards with a booking change that hasn't saved; `send`: those that may be sent again, so not one whose price is marked
+// wrong. They wait like the other saves: the bar says so, Try again and the connection's return send them, leaving asks first.
+const svcHeld = (send) => [...document.querySelectorAll("#offeringsWrap .editor")].filter((n) => n._bookHeld && n._bookHeld() && !(send && n.querySelector("[aria-invalid]")));
+SAVE_PARTS.push({ pending: () => svcHeld(true).length > 0, retry: () => Promise.all(svcHeld(true).map((n) => n._bookAgain())) });
 // Its booking part: greyed until bookings answer, so nothing moves under a finger when they do, and put right by a later
 // answer unless it is in use, or holds a change that hasn't saved: drawn over or taken away, that was lost, and Done sent
 // 60 minutes and no price in its place.
@@ -2492,10 +2504,23 @@ function svcBookInto(ed, o) {
   const bk = ed.querySelector("[data-book]"), more = ed.querySelector(".svc-book-more"), min = ed.querySelector("[data-book-min]"), pb = ed.querySelector("[data-book-price]"), words = ed._words || (ed._words = ed._flush);
   bk.indeterminate = SVC_BOOK === undefined;
   const at = () => min.value + "|" + (pb ? pb.value : "");
-  let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes)
-  const bookSave = (want) => { const s = sent = { at: at() }; return s.out = svcBook(o, want, ed).then((ok) => { s.out = null; if (ok) booked = s.at; return ok; }); };
-  const bookDone = () => (!bk.checked || at() === (sent.out ? sent.at : booked) ? sent.out || true : bookSave(true));
+  let booked = at(), sent = {};   // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take)
+  const bookSave = (want) => {
+    const s = sent = { at: at(), price: pb ? pb.value : "" };
+    return s.out = svcBook(o, want, ed).then((ok) => {
+      s.out = null;
+      if (ok) { booked = s.at; if (want && pb && s === sent) pb.defaultValue = s.price; whisper("topWhisper", "saved"); }
+      else if (svcHeld(true).includes(ed)) { s.no = true; whisper("topWhisper", "failed"); }   // a tick that failed goes back, and a price marked wrong says it itself
+      return ok;
+    });
+  };
+  const bookDone = () => {
+    if (bk.checked && at() !== (sent.out ? sent.at : booked)) return bookSave(true);
+    if (sent.no && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
+    return sent.out || true;
+  };
   ed._bookHeld = () => !!sent.out || (bk.checked && at() !== booked);
+  ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
   bk.addEventListener("change", async () => { bk.disabled = true; const done = await bookSave(bk.checked); if (!done) bk.checked = !bk.checked; more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
   [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
   ed._flush = async () => {
