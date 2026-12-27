@@ -193,7 +193,8 @@ test.describe('“Temporarily closed right now” and the bookings (builder item
     const { says, sent } = await shop(page, '#business', { closed: true });
     await expect(box(page)).toBeVisible();
     says.fail = '/bookings/settings';
-    await box(page).check();
+    await box(page).click();   // not check(): the box is back the way it was as soon as the save has failed
+    await expect(page.locator('#save-hours')).toContainText('didn’t save');
     await expect(box(page)).not.toBeChecked();
     says.fail = '';
     await page.locator('#topWhisper').click();
@@ -219,6 +220,7 @@ test.describe('“Temporarily closed right now” and the bookings (builder item
     await said.getByRole('button', { name: 'Change it in Business details' }).click();
     await expect(page.locator('#closedSwitch')).toBeChecked();
     await expect(page.locator('#closedSwitch')).toBeInViewport();
+    await expect(page.locator('#closedSwitch')).toBeFocused();
   });
 });
 

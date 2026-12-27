@@ -4481,7 +4481,7 @@ function readHoursBooking() {
 }
 const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
 // Bookings' own two lines, as the settings now stand
-function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", goBusinessHours); }
+function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", () => goBusinessHours("closedSwitch")); }
 // Bookings, at one of its cards: its first control has the keyboard, or the card itself
 function goBookings(id) {
   go("bookings");
@@ -4489,9 +4489,10 @@ function goBookings(id) {
   (function look() { const c = $(id); if (c) { c.scrollIntoView({ behavior: "smooth", block: c.offsetHeight < innerHeight ? "center" : "start" }); (c.querySelector(".bk-hours-from:checked") || c.querySelector("input") || c).focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
 }
 const goBookingHours = () => goBookings("bkHoursCard");
-function goBusinessHours() {
+// The Hours card's week, or (item 1092) its "Temporarily closed right now"
+function goBusinessHours(at) {
   go("business");
-  setTimeout(() => { const c = $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
+  setTimeout(() => { const sw = at === "closedSwitch" && $(at), c = sw || $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = sw || $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
 }
 function renderHoursBooking() {
   const p = $("hoursBooking"); if (!p) return;

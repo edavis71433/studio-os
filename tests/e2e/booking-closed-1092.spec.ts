@@ -57,6 +57,7 @@ test.describe('the booking form while the business is temporarily closed (builde
   test('says the notice’s own words in place of the services, with no line above them that asks to pick a time @layout', async ({ page }) => {
     await visit(page, { shut: 'types' });
     await closedNow(page);
+    await page.clock.resume();   // axe waits by the page's clock
     expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
   });
 
@@ -65,6 +66,9 @@ test.describe('the booking form while the business is temporarily closed (builde
     await expect.poll(v.waiting).toBeGreaterThan(0);
     await page.clock.runFor(ASK_FIRST_MS);
     await closedNow(page);
+    await v.late(OFFER);   // and an answer that comes after all, from a business that is open again
+    await expect(page.getByRole('button', { name: /Yard check-up visit/ })).toBeVisible();
+    await expect(page.locator('.bk-intro')).toHaveText('Pick a visit and a time that suits you.');
   });
 
   test('open again after that publish: the services come as soon as the server has said so', async ({ page }) => {
@@ -103,16 +107,17 @@ test.describe('the booking form while the business is temporarily closed (builde
     await page.locator('input[name=name]').fill('Dana');
     await page.locator('input[name=email]').fill('dana@example.com');
     await page.getByRole('button', { name: 'Confirm booking' }).click();
+    await expect.poll(async () => { await page.clock.runFor(500); return v.booked.length; }).toBe(1);   // the form lets a new ticket settle first
     await closedNow(page);
-    expect(v.booked).toHaveLength(1);
     await page.clock.runFor(5000);
     await closedNow(page);
+    expect(v.booked).toHaveLength(1);
   });
 });
 
 test.describe('a booking made before the business closed (builder item 1092)', () => {
   const PROD = 'https://qksstlqzbhesadrrofgn.supabase.co/functions/v1/presence/book/manage', T = 'b1000000-0000-4000-8000-000000000001.' + 'a'.repeat(32);
-  const BOOKING = { business: 'Marlow Salon', service: 'Haircut', when: 'Tuesday, Jan 5 at 10:00 AM Pacific time', status: 'confirmed', state: 'open', can_move: true, date: '2027-01-05', today: '2026-12-21', max_days_ahead: 60, duration_min: 60, price: '$40', phone: '(818) 555-0142', calendar: {} };
+  const BOOKING = { business: 'Marlow Salon', service: 'Haircut', when: 'Tuesday, Jan 5 at 10:00 AM Pacific time', status: 'confirmed', state: 'open', can_move: true, date: '2027-01-05', today: '2026-12-21', max_days_ahead: 60, duration_min: 60, price: '$40', reach: { tel: '(818) 555-0142', mail: '' }, calendar: {} };
   async function mine(page: Page, view: Record<string, unknown>, slots: unknown = { slots: ['2027-01-06T09:00'] }) {
     const posts: any[] = [];
     await page.route(`${PROD}?**`, (r) => r.fulfill(json({ ...BOOKING, ...view })));

@@ -275,7 +275,7 @@ function off(){var p=msg('Online booking is off right now.'),n=p.childNodes.leng
 function shut(t){var ip=W.querySelector('.bk-intro');if(ip)W.removeChild(ip);msg(t);}
 function use(d){if(d.closed){shut(d.closed);return false;}if(!d.enabled||!d.types||!d.types.length){off();return false;}S.types=d.types;S.cfg=d;if(d.intro){var ip=W.querySelector('.bk-intro');if(!ip){ip=el('p','bk-intro');W.insertBefore(ip,stage);}ip.textContent=d.intro;}return true;}
 var IN=W.querySelector('script.bk-data'),D0=null;try{D0=IN&&JSON.parse(IN.textContent);}catch(e){D0=null;}
-if(D0&&D0.enabled){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
+if(D0&&(D0.enabled||D0.closed)){try{D0.today=new Date().toLocaleDateString('sv',{timeZone:D0.timezone});}catch(e){}
 var own=0,early=setTimeout(function(){if(own)return;own=1;if(use(D0))services();},${ASK_FIRST_MS});
 function late(d){if(!use(d))return;if(!S.type){services();return;}if(!d.types.some(function(t){return t.id===S.type.id;})){S.type=null;services();stage.insertBefore(el('p','bk-msg','That service has just changed. Please pick again.'),stage.firstChild);}}
 getj(EP+'/types').then(function(res){var d=(res&&res.data)||{};if(d.enabled&&!d.today)d.today=D0.today;if(own){late(d);return;}own=1;clearTimeout(early);if(use(d))services();},function(){if(own)return;own=1;clearTimeout(early);if(use(D0))services();});
