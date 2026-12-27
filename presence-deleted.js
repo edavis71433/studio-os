@@ -30,8 +30,8 @@ async function show() {
   card.appendChild(el("label", null, "Recently deleted" + (some(true) && some(false) ? " pages and posts" : some(true) ? " posts" : some(false) ? " pages" : "")));
   if (rows.length) card.appendChild(el("div", "hint", "Kept for 30 days. Putting one back brings it back as it was; nothing else changes, and your live site waits until you publish."));
   if (missed) card.appendChild(el("div", "hint", "Deleted " + missed + " couldn’t load just now. Open Versions again in a moment."));
-  rows.forEach((p) => {
-    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line,#e5e5e5);padding:10px 0;margin-top:8px";
+  rows.forEach((p, i) => {
+    const row = el("div"); row.dataset.gone = p.id; row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line,#e5e5e5);padding:10px 0;margin-top:8px";
     const words = el("div"); words.style.cssText = "flex:1;min-width:0";
     words.appendChild(Object.assign(el("strong", null, p.title || p.slug), { style: "display:block;font-size:13.5px" }));
     const d = new Date(p.deleted_at);
@@ -42,6 +42,7 @@ async function show() {
     const back = el("button", null, "Put back"); back.type = "button";
     back.setAttribute("aria-label", "Put back the " + (p.post ? "post " : "page ") + (p.title || p.slug));
     back.style.cssText = "font:inherit;font-size:12px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer;min-height:36px";
+    const next = async () => { await refreshAll(); await show(); rowFocus("gone", rows.slice(i + 1).map((x) => x.id)); };   // the keyboard goes on to the one after it
     back.addEventListener("click", async () => {
       if (back.disabled) return;
       back.disabled = true; back.textContent = "Putting back…";
@@ -52,14 +53,14 @@ async function show() {
         if (p.post) {
           toast(postBackSays((await api("POST", `/posts/${p.id}/restore`, {})).data || p));
           DC_UNDO = DC_UNDO.filter((r) => !(r.kind === "remove" && r.col === "posts" && r.id === p.id)); updateUndoButtons();   // it's back: Undo has nothing left to do for it
-          await refreshAll(); show(); return;
+          await next(); return;
         }
         const r = (await settingsTurn(() => api("POST", `/pages/deleted/${p.id}/restore`, {}))).data || {};
         const href = "/" + (r.slug || p.slug) + "/", nav = (S.settings && S.settings.nav) || [];
         const listed = !pgHasCustomNav() || nav.some((it) => it && (it.href === href || (it.children || []).some((k) => k && k.href === href)));
         toast("“" + (r.title || p.title) + "” is back in your pages" + (r.moved ? " as /" + r.slug + "/" : "") + (listed ? "" : ". It isn’t in your menu yet: add it from Pages."));
-        await refreshAll(); show();
-      } catch (err) { toast(nice(err), true); back.disabled = false; back.textContent = "Put back"; }
+        await next();
+      } catch (err) { toast(nice(err), true); back.disabled = false; back.textContent = "Put back"; rowFocus("gone", [p.id]); }
     });
     row.appendChild(back);
     card.appendChild(row);

@@ -2530,14 +2530,27 @@ async function moveCategory(cat, dir) {
 function removedSays(col, id, words) {
   const say = words || "Removed", step = DC_UNDO.find((r) => r.kind === "remove" && r.col === col && r.id === id);
   if (!step) { toast(say); return; }
+  rowFocus(col, step.next);
   const back = async () => {
     step.fail = (why) => window.ddsToast(why, "err", { label: "Undo", onClick: back, ms: 20000 });   // the reason stays up, with the way back beside it
     const done = await undoRun(step, "undo"); delete step.fail;
     if (!done) return;
-    DC_UNDO = DC_UNDO.filter((r) => r !== step); updateUndoButtons();
+    DC_UNDO = DC_UNDO.filter((r) => r !== step); updateUndoButtons(); rowFocus(col, [id]);
     toast(col === "posts" ? postBackSays(step.came) : `“${UNDO_ROW[col][1](step.came)}” is back.`);
   };
   toastAction(say, "Undo", back);
+}
+/** …and the keyboard keeps its place: on the first of these rows that is there, else on the last one, else on the button
+ *  that adds one. Only when it has no place any more, and never on a list behind the writing screen or a question. */
+const ROW_LISTS = { posts: ["#postList .bl-card", "#btnAddPost"], offerings: ["#offeringsWrap [data-offering]", "#view-offerings button"], faqs: ["#faqList .artifact", "#btnAddFaq"], testimonials: ["#tesList .artifact", "#btnAddTes"], gone: ["#deletedPagesBox [data-gone]", "#versionMore summary"] };
+function rowFocus(col, ids) {
+  setTimeout(() => {
+    const a = document.activeElement; if ((a && !a.matches("body, main, .dds-toast *")) || document.querySelector(".bs[role=dialog], dialog[open]")) return;   // main: where a tap on an iPhone leaves it
+    const [list, add] = ROW_LISTS[col], rows = [...document.querySelectorAll(list)];
+    const row = ids.map((x) => rows.find((r) => Object.values(r.dataset).includes(x))).find(Boolean) || rows[rows.length - 1];
+    const b = row ? row.querySelector("button") : document.querySelector(add);
+    if (b && b.getClientRects().length) b.focus({ preventScroll: true });
+  });
 }
 
 /* two-tap destructive confirm, in words */
@@ -7292,7 +7305,7 @@ async function readChanges() {
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
     try { const c = await readChanges(), waiting = () => (S.posts || []).filter(postWaits).map((p) => p.id).join(), were = waiting();
-      S.changes = c.data; (S.posts || []).forEach((p) => { if (p.on_live === false && !postNew(p)) delete p.on_live; }); if (waiting() !== were) renderPosts();   // builder item 921: a card's word follows the publish list
+      S.changes = c.data; (S.posts || []).forEach((p) => { if (p.on_live === false && !postNew(p)) delete p.on_live; }); if (waiting() !== were) { const on = document.activeElement.closest(".bl-card"); renderPosts(); if (on) rowFocus("posts", [on.dataset.post]); }   // builder item 921: a card's word follows the publish list
       LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true

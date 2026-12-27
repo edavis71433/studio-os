@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { installApp } from './helpers/app';
+import { installApp, settled } from './helpers/app';
 import { pinClock, daysFrom } from './helpers/clock';
 
 // ── Builder item 921: a removed post comes back (Dec 22 2026) ───────────────
@@ -322,6 +322,79 @@ test.describe('builder 921: removed posts in Versions', () => {
     await expect(page.locator('.bs-done')).toContainText('Your post is live');
     await expect(page.locator('.bs-state')).toHaveText('Live');
     expect(wrote(w)).toEqual([`POST /posts/${PATIO}/restore`, `POST /posts/${PATIO}/publish`]);
+  });
+});
+
+test.describe('builder 921: the keyboard keeps its place', () => {
+  /** What the keyboard is on: its words, or its label where the words repeat on every row. */
+  const on = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement; return a === document.body ? 'nothing' : (a.getAttribute('aria-label') || a.textContent || '').trim(); });
+  const press = async (page: Page, what: ReturnType<Page['locator']>, times = 1) => { await what.focus(); for (let i = 0; i < times; i++) await page.keyboard.press('Enter'); };
+
+  test('a post that goes hands it to the next one, and Undo to the one that is back', async ({ page }) => {
+    const w = await open(page);
+    await press(page, card(page, 'Wine dinner').locator('[data-act="del"]'), 2);
+    await expect(page.locator('.bl-card')).toHaveCount(2);
+    await expect.poll(() => on(page)).toBe('Our autumn squash soup');
+    await press(page, toast(page, 'Removed').getByRole('button', { name: 'Undo' }));
+    await expect.poll(() => on(page)).toBe('Wine dinner');
+    // the last of the list hands it to the one before
+    await press(page, card(page, 'Our autumn squash soup').locator('[data-act="del"]'), 2);
+    await expect.poll(() => on(page)).toBe('Wine dinner');
+    // over the writing screen it stays in the writing screen
+    await card(page, 'Wine dinner').locator('.bl-title button').click();
+    await expect(page.locator('.bs-body')).toBeVisible();
+    await toast(page, 'Removed').getByRole('button', { name: 'Undo' }).last().click();
+    await expect.poll(() => wrote(w).at(-1)).toBe(`POST /posts/${SOUP}/restore`);
+    await settled(page);
+    expect(await page.evaluate(() => !!document.activeElement!.closest('.bl-card'))).toBe(false);
+    await page.getByRole('button', { name: 'All posts' }).click();
+    // none left to show under this button: the one that adds a post
+    await page.locator('#blFilters [data-show="sched"]').click();
+    await press(page, card(page, 'Wine dinner').locator('[data-act="del"]'), 2);
+    await expect(page.locator('.bl-card')).toHaveCount(0);
+    await expect.poll(() => on(page)).toBe('+ New post');
+  });
+
+  test('after a click or a tap it is there too, on an iPhone and an iPad as well', async ({ page }) => {
+    await open(page);
+    await removeFromCard(page, 'Wine dinner');
+    await expect(page.locator('.bl-card')).toHaveCount(2);
+    await expect.poll(() => on(page)).toBe('Our autumn squash soup');
+  });
+
+  test('a card drawn again because another one’s word changed keeps it', async ({ page }) => {
+    const w = await open(page, '#history', (x) => { x.gone[PATIO] = { col: 'posts', at: 0, row: { ...x.rows.posts[0], deleted_at: daysFrom(NOW, -1) } }; x.rows.posts = x.rows.posts.slice(1); x.onSite.clear(); });
+    await page.locator('#deletedPagesBox').getByRole('button', { name: /Put back the post/ }).click();
+    await page.evaluate(() => (window as unknown as { go: (v: string) => void }).go('updates'));
+    await expect(card(page, 'Summer patio is open').locator('.bl-chip')).toHaveText('Ready to publish');
+    await settled(page);   // the read after Put back
+    w.onSite.add(PATIO);   // somebody published meanwhile
+    await card(page, 'Wine dinner').locator('.bl-title button').focus();
+    await page.evaluate(() => (window as unknown as { scheduleChangesRefresh: () => void }).scheduleChangesRefresh());
+    await expect(card(page, 'Summer patio is open').locator('.bl-chip')).toHaveText('Live');
+    await expect.poll(() => on(page)).toBe('Wine dinner');
+  });
+
+  test('a service, and Put back in Versions down to the last one', async ({ page }) => {
+    const w = await open(page, '#offerings', (x) => { x.gone[PATIO] = { col: 'posts', at: 0, row: { ...x.rows.posts[0], deleted_at: daysFrom(NOW, -1) } }; x.gone[SOUP] = { col: 'posts', at: 1, row: { ...x.rows.posts[2], deleted_at: daysFrom(NOW, -5) } }; x.rows.posts = [x.rows.posts[1]]; });
+    const rows = page.locator('#view-offerings [data-offering]');
+    await rows.nth(1).locator('button.dish').click();
+    await press(page, rows.nth(1).locator('[data-act="del"]'), 2);
+    await expect(rows).toHaveCount(2);
+    await expect.poll(() => on(page)).toContain('Cake');
+    await press(page, toast(page, 'Removed').getByRole('button', { name: 'Undo' }));
+    await expect.poll(() => on(page)).toContain('Pasta');
+    await page.evaluate(() => (window as unknown as { go: (v: string) => void }).go('history'));
+    const back = (name: string) => page.locator('#deletedPagesBox').getByRole('button', { name: `Put back the post ${name}` });
+    w.refuse[`POST /posts/${PATIO}/restore`] = 500;
+    await press(page, back('Summer patio is open'));
+    await expect(toast(page, 'The database blinked.')).toBeVisible();
+    await expect.poll(() => on(page)).toBe('Put back the post Summer patio is open');   // it didn't work: it is still on the button
+    w.refuse = {};
+    await page.keyboard.press('Enter');
+    await expect.poll(() => on(page)).toBe('Put back the post Our autumn squash soup');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => on(page)).toBe('Share a private preview');   // nothing is left to put back: what comes after the list
   });
 });
 
