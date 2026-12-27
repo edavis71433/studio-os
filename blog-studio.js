@@ -107,6 +107,7 @@
 .bs-tools{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:3;align-items:center;gap:2px;padding:6px 8px;border-radius:999px;background:var(--dds-card,#fff);box-shadow:var(--dds-shadow-pop,0 20px 48px -12px rgba(23,21,34,.24));font:600 13px/1 var(--dds-sans,Inter,sans-serif)}
 .bs-tools button{font:inherit;color:var(--dds-ink,#171522);background:none;border:0;border-radius:999px;min-width:44px;min-height:44px;cursor:pointer}
 .bs-tools .bs-set{margin-left:auto;background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p,#6d3fd4);padding:0 14px}
+html.bs-open .dds-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}   /* builder item 921: above the tools, as on a phone: one that says to pick another address lay over Settings, where that is done */
 .bs-post{padding:30px 18px 120px}.bs-bar{top:10px;margin-top:10px}}
 @media (prefers-reduced-motion:no-preference){.bs-card,.bs-menu,.bs-done{transition:opacity .2s ease-out}}
 `;
