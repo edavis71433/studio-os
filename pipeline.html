@@ -2488,7 +2488,7 @@ document.addEventListener('click',(e)=>{const x=e.target&&e.target.closest?e.tar
 // sales item 153: the stage list (your own stage names) and the How-they-found-you list, drawn when the box opens
 // reset() rather than value='' on each field: iPhone Safari keeps a cleared date field invalid after value='', which
 // silently blocks the next submit (the form just focuses the date). A form reset clears that state.
-function clearNewDeal(){ $('dealForm').reset(); ddsAmount.beside($('f-value'),''); $('f-stage').innerHTML=OPEN_STAGES_LIST.map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join(''); $('f-via').innerHTML=foundOpts(''); }
+function clearNewDeal(){ $('dealForm').reset(); for(const b of [$('f-value'),$('f-close')]){ddsAmount.beside(b,'');b.ddsHalf=null;} $('f-stage').innerHTML=OPEN_STAGES_LIST.map(s=>`<option value="${s}">${esc(stageLabel(s))}</option>`).join(''); $('f-via').innerHTML=foundOpts(''); }
 function openNewDeal(){ ND_CONTACT=null; clearNewDeal(); $('formDlg').showModal(); $('f-title').focus(); }
 // sales item 223 (Nov 29 2026 review): a deal saved with only a phone number kept no contact and no
 // phone, and New deal never asked whether this was someone already here. Phone leads are the common
@@ -3241,7 +3241,7 @@ async function openDeal(id,opts){
     let qlKind='call';
     const qlKinds=$('qlKinds'); if(qlKinds) qlKinds.querySelectorAll('.kb').forEach(btn=>btn.onclick=()=>{qlKind=btn.dataset.k;const sv=$('qlSave');if(sv)sv.textContent=logLabel(qlKind);qlKinds.querySelectorAll('.kb').forEach(x=>{x.classList.toggle('on',x===btn);x.setAttribute('aria-pressed',x===btn?'true':'false');});const ta=$('qlBody');if(ta)ta.placeholder=qlKind==='note'?'What do you want to remember about this deal?':'What happened? (optional for a call, email, or meeting)';});
     // sales item 85: "Follow up on [day]" adds a to-do on the deal in the same step (Tomorrow and Next week fill the day)
-    $('detailInner').querySelectorAll('[data-fu]').forEach(b=>b.onclick=()=>{const f=$('qlFollow');if(f){f.value=localYmd(Date.now()+Number(b.dataset.fu)*86400000);f.focus();}});
+    $('detailInner').querySelectorAll('[data-fu]').forEach(b=>b.onclick=()=>{const f=$('qlFollow');if(f){f.value=localYmd(Date.now()+Number(b.dataset.fu)*86400000);ddsAmount.beside(f,'');f.focus();}});
     const qlSave=$('qlSave'); if(qlSave) qlSave.onclick=async()=>{const ta=$('qlBody');const body=(ta&&ta.value.trim())||'';if(qlKind==='note'&&!body){toast('Write a short note.',true);if(ta)ta.focus();return;}
       if(!wholeDates(qlSave.closest('.qlog')))return;
       const fu=($('qlFollow')&&$('qlFollow').value)||'',who=(c&&(c.name||c.email))||'';

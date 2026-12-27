@@ -65,6 +65,11 @@ async function saidBeside(box: Locator) {
   expect(n.y, 'under the box').toBeGreaterThanOrEqual(b.y + b.height - 1);
   expect(n.y - (b.y + b.height), 'close to it').toBeLessThan(24);
 }
+/** Nothing said, and the box isn't marked. */
+async function startsClean(page: Page, box: Locator) {
+  await expect(box).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.dds-why').filter({ hasText: WHOLE, visible: true })).toHaveCount(0);
+}
 
 /** The words said make no page wider than its screen. */
 async function nothingWider(page: Page) {
@@ -76,6 +81,7 @@ async function nothingWider(page: Page) {
   expect(wider, 'the words push nothing off the side').toBe(0);
 }
 
+const WITHOUT_DUE = { '/sales/invoices': { data: { today: '2026-11-22', partial: false, items: [...INVOICES, inv('43300000-0000-4000-8000-000000000007', 14, { title: 'Extra page', due_date: null })] } } };
 const BILLING = `/pipeline.html?deal=${DEAL}&dtab=billing`, RECORD = `/crm.html?client=${CLIENT}`;
 type Form = { box: Locator; go: Locator };
 type Case = {
@@ -200,7 +206,7 @@ const CASES: Case[] = [
     open: async (page) => { await invoiceMenu(page, '#0013', 'Record a payment'); await page.locator('#payHow').selectOption('check'); return { box: page.locator('#payOn'), go: page.locator('#payGo') }; } },
   { name: 'Invoices: the day money was given back', where: '/invoices.html', date: '11202026', how: 'POST /sales/invoices/:id/money-back', want: { amount_cents: 10000, on: '2026-11-20' }, own: true,
     open: async (page) => { await invoiceMenu(page, '#0012', 'Give money back'); await page.locator('#backHow').selectOption('check'); await page.locator('#backAmt').fill('100'); return { box: page.locator('#backOn'), go: page.locator('#backGo') }; } },
-  { name: 'Invoices: the bookkeeper’s own days', where: '/invoices.html', date: '02012026', how: 'GET /sales/export/accounting', want: { from: '2026-02-01', to: '2026-11-22' }, own: true,
+  { name: 'Invoices: the bookkeeper’s own days', where: '/invoices.html', date: '02012026', how: 'GET /sales/export/accounting', want: { from: '2026-02-01', to: '2026-11-22' },
     open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="pick"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
 
   // ── a domain's notes ──
@@ -290,6 +296,100 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
     await expect.poll(() => sent.map((s) => s.how)).toContain('POST /projects/p1/deliverables');
     await expect(page.locator('.dds-toast').filter({ hasText: 'Shared' }).first()).toBeVisible();
     expect(sent.map((s) => s.how), 'and asks for nothing').not.toContain('POST /projects/p1/asks');
+  });
+
+  test('Invoices: half a day put away with its chip doesn’t hold the bookkeeper’s download back', async ({ page }) => {
+    const c = CASES.find((x) => x.name === 'Invoices: the bookkeeper’s own days')!, sent = await studio(page, c.where), { box, go } = await c.open(page);
+    await box.focus();
+    for (const key of ['ArrowRight', 'ArrowRight', 'Backspace']) await page.keyboard.press(key);
+    await page.locator('#expDlg [data-per="month"]').click();
+    await expect(box).toBeHidden();
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => [s.how, s.body.from])).toEqual([['GET /sales/export/accounting', '2026-11-01']]);
+  });
+
+  for (const [name, chip] of [['the record: the day to follow up', '#composer [data-fu="1"]'], ['Pipeline: the day to follow up', '#detailInner [data-fu="1"]']]) test(`${name}, filled in by Tomorrow: the words go`, async ({ page }) => {
+    const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
+    await box.focus();
+    await typed(page, '1201');
+    await press(page, go);
+    await saidBeside(box);
+    await page.locator(chip).click();
+    await expect(box).toHaveValue('2026-11-23');
+    await startsClean(page, box);
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.body.follow_up)).toEqual(['2026-11-23']);
+  });
+
+  test('To-dos: a day in the words fills Due in, and what was said of it goes', async ({ page }) => {
+    const c = CASES.find((x) => x.name === 'To-dos: a new to-do’s Due')!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
+    await box.focus();
+    await typed(page, '1201');
+    await press(page, go);
+    await saidBeside(box);
+    await page.locator('#addTitle').fill('Call Sam tomorrow');
+    await expect(box).toHaveValue('2026-11-23');
+    await startsClean(page, box);
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.body.due_date)).toEqual(['2026-11-23']);
+  });
+
+  test('Invoices: Change says nothing of the invoice it was open for before', async ({ page }) => {
+    const sent = await studio(page, '/invoices.html', {}, WITHOUT_DUE), box = page.locator('#editDue'), go = page.locator('#editGo');
+    for (const said of [true, false]) {   // a year of three digits, said and then cancelled; and cancelled at once
+      await invoiceMenu(page, '#0013', 'Change it');
+      await box.focus();
+      await typed(page, '0201202');
+      if (said) { await press(page, go); await saidBeside(box); }
+      await page.locator('#editCancel').click();
+      await invoiceMenu(page, '#0014', 'Change it');
+      await expect(box).toHaveValue('');
+      await startsClean(page, box);
+      if (said) await page.locator('#editCancel').click();
+    }
+    await page.locator('#editTitle').fill('Extra page, with photos');
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => s.body.title), 'the first press saves').toEqual(['Extra page, with photos']);
+  });
+
+  for (const [name, no, day] of [['Pipeline: a new deal’s Expected close', '#f-cancel', ''], ['Projects: a new project’s Target date', '#np-cancel', ''],
+    ['Invoices: the day a payment came', '#payCancel', '2026-11-22'], ['Invoices: the day money was given back', '#backCancel', '2026-11-22']]) test(`${name}: the form starts clean when it opens again`, async ({ page }) => {
+    const c = CASES.find((x) => x.name === name)!;
+    await studio(page, c.where);
+    let { box, go } = await c.open(page);
+    await box.focus();
+    await typed(page, '0115202');
+    await press(page, go);
+    await saidBeside(box);
+    await page.locator(no).click();
+    ({ box, go } = await c.open(page));
+    await expect(box).toHaveValue(day);
+    await startsClean(page, box);
+  });
+});
+
+// Safari goes on taking a date box for a wrong one after the page emptied it with value='', and holds the whole form back without
+// a word: Save changes and Create project did nothing. The phone and the tablet here run Safari's engine.
+test.describe('a day left over from the time before holds nothing back', () => {
+  test('Invoices: Change on an invoice with no Due, after one that has it', async ({ page }) => {
+    await pinClock(page);
+    const sent = await studio(page, '/invoices.html', {}, WITHOUT_DUE);
+    await invoiceMenu(page, '#0013', 'Change it');
+    await expect(page.locator('#editDue')).toHaveValue('2027-01-15');
+    await page.locator('#editCancel').click();
+    await invoiceMenu(page, '#0014', 'Change it');
+    await page.locator('#editTitle').fill('Extra page, with photos');
+    await press(page, page.locator('#editGo'));
+    await expect.poll(() => sent.map((s) => s.body.title)).toEqual(['Extra page, with photos']);
+  });
+  test('Projects: a new project with only a name, after one with a Target date was cancelled', async ({ page }) => {
+    await pinClock(page);
+    const c = CASES.find((x) => x.name === 'Projects: a new project’s Target date')!, sent = await studio(page, c.where), first = await c.open(page);
+    await first.box.fill('2027-01-15');
+    await page.locator('#np-cancel').click();
+    const { go } = await c.open(page);
+    await press(page, go);
+    await expect.poll(() => sent.map((s) => [s.how, s.body.name, s.body.target_date])).toEqual([['POST /projects', 'Sunrise Yoga website', undefined]]);
   });
 });
 

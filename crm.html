@@ -3163,7 +3163,7 @@ function renderComposer(){
   host.querySelectorAll('[data-lk]').forEach(b=>b.addEventListener('click',()=>{LOGKIND=b.getAttribute('data-lk');host.querySelectorAll('[data-lk]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const g=$('logGo');if(g)g.textContent=logLabel(LOGKIND);}));
   const lg=$('logGo'); if(lg)lg.addEventListener('click',logActivity);
   const la=$('logAi'); if(la)tidyInto(la);   // sales item 250
-  host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());DRAFTS.logFollow=f.value;f.focus();}}));
+  host.querySelectorAll('[data-fu]').forEach(b=>b.addEventListener('click',()=>{const f=$('logFollow');if(f){const d=new Date(Date.now()+Number(b.getAttribute('data-fu'))*86400000);f.value=recTodayYmd(d.getTime());ddsAmount.beside(f,'');DRAFTS.logFollow=f.value;f.focus();}}));
   const tg=$('taskGo'); if(tg)tg.addEventListener('click',addTask);
   host.querySelectorAll('[data-aud]').forEach(b=>b.addEventListener('click',()=>{NEWAUD=b.getAttribute('data-aud');host.querySelectorAll('[data-aud]').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',on?'true':'false');});const hh=$('notehint');if(hh)hh.textContent=NEWAUD==='shared'?'The client will see this note.':'Internal notes stay with your studio.';}));
   const ng=$('noteGo'); if(ng)ng.addEventListener('click',addNote);
@@ -3189,7 +3189,7 @@ function tidyInto(row){
 function suggestFollow(t){
   const f=$('logFollow'),w=$('logFollowWhat'),rowW=w&&w.closest('.fu-what');if(!f||!w||!t||!t.title)return null;
   const was={on:f.value,what:w.value,shown:!!(rowW&&!rowW.hidden)};
-  f.value=t.due||recTodayYmd(Date.now()+86400000);w.value=t.title;if(rowW)rowW.hidden=false;
+  f.value=t.due||recTodayYmd(Date.now()+86400000);ddsAmount.beside(f,'');w.value=t.title;if(rowW)rowW.hidden=false;
   DRAFTS.logFollow=f.value;DRAFTS.logFollowWhat=w.value;storeDrafts();
   return()=>{if(!f.isConnected)return;f.value=was.on;w.value=was.what;if(rowW)rowW.hidden=!was.shown;DRAFTS.logFollow=was.on;DRAFTS.logFollowWhat=was.what;storeDrafts();};
 }

@@ -1081,7 +1081,8 @@ async function loadCustomerOptions(){
   sel.innerHTML='<option value="">Just my studio (internal)</option>'+rows.map(c=>`<option value="${esc(c.client_id)}">${esc(c.name||'Customer')}</option>`).join('');
   if(keep&&rows.some(c=>String(c.client_id)===keep))sel.value=keep;
 }
-function openNew(){ $('np-name').value='';$('np-desc').value='';$('np-target').value='';if($('np-customer'))$('np-customer').value='';if($('np-template'))$('np-template').value=''; inviteOffer(); $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
+// reset(), never value='': Safari goes on taking a date box emptied that way for a wrong one, and Create project did nothing
+function openNew(){ $('newForm').reset();const t=$('np-target');ddsAmount.beside(t,'');t.ddsHalf=null; inviteOffer(); $('newDlg').showModal(); loadCustomerOptions(); loadTemplateOptions(); $('np-name').focus(); }
 // Builder item 810: New project picked a customer but couldn't invite them, and only afterwards said they
 // couldn't see their project. A customer with an email on file and no portal yet is offered "Invite them to
 // their portal now", never ticked for them (round ten's rule 6). Read from their profile (GET

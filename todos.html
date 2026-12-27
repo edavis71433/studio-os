@@ -489,7 +489,7 @@ function wire(){
     // DRAFT.auto keeps the day it filled, so the row drawn again still knows the words put it there
     if(!keeping(ti.value))DRAFT.keep='';   // sales item 244: new words read their day again
     const got=DRAFT.keep?null:dueFromWords(ti.value,Date.now()),auto=du&&du.dataset.auto;
-    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
+    if(du&&got&&(!du.value||du.value===auto)){du.value=got.due;ddsAmount.beside(du,'');du.dataset.auto=got.due;DRAFT.due=DRAFT.auto=got.due;}
     else if(du&&!got&&auto&&du.value===auto){du.value='';du.dataset.auto='';DRAFT.due=DRAFT.auto='';}
     paintSays();
   });ti.addEventListener('focus',loadPick,{once:true});}
