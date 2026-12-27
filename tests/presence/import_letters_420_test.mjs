@@ -97,6 +97,7 @@ eq('“O’Brien™ Bakery” alone doesn’t make a Windows list a Mac’s', (a
   ok('…and so does a list of names', /^Only one column was found/.test(names.say) && names.guess[0] === 'name', JSON.stringify(names));
   const old = await look([['Name', 'Email'], ['Ana Ruiz', 'ana@example.com'], ['José Núñez', 'jose@example.com']], ['name', 'email'], true);
   ok('older letters: it asks to check one name that has some', /^This file was saved in an older way\. Check that this reads right: “José Núñez”/.test(old.say) && old.guess.join() === 'name,email', JSON.stringify(old));
+  const cut = await window.ddsCsv.read(new File([new TextEncoder().encode(`Name,Email\n${'a'.repeat(58)}\ufffd🌸 Flowers,a@example.com\n`)], 'l.csv')); ok('…and a long one is never cut in the middle of an emoji', cut.look(['name', 'email']).say.isWellFormed() && cut.look(['name', 'email']).say.includes('🌸'), cut.look(['name', 'email']).say);
   ok('…and says nothing about a list without any', (await look([['Name'], ['Ana']].map((r) => [...r, 'x']), ['name', null], true)).say === '');
   const lost = await look([['Name', 'Email', 'Notes'], ['Ana', 'ana@example.com', 'really??'], ['Nguy?n Th? H?nh', 'hanh@example.com', '']], ['name', 'email', 'notes'], false);
   ok('letters Excel had already turned into “?” are said, with the name they are in', /already lost/.test(lost.say) && /“Nguy\?n Th\? H\?nh”/.test(lost.say), JSON.stringify(lost));

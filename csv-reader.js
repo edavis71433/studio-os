@@ -56,7 +56,7 @@
   // One column is said, never guessed to be the email ("name;email;phone" was, whole). Letters read as older ones are
   // shown once, to check
   function look(rows, guess, older) {
-    var one = rows[0].length < 2, lost = '', odd = '', q = function (c) { return '“' + c.trim().slice(0, 60) + '”'; };
+    var one = rows[0].length < 2, lost = '', odd = '', q = function (c) { return '“' + [...c.trim()].slice(0, 60).join('') + '”'; };
     if (one && !(guess[0] === 'email' ? /^[\w.+'-]+@[\w.-]+$/.test(rows[1][0].trim()) : /^[\w .-]+$/.test(rows[0][0]))) guess = [null];
     rows.slice(1).forEach(function (r) {
       r.forEach(function (c, i) {
