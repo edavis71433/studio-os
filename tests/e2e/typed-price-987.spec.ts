@@ -450,6 +450,65 @@ test.describe('A service’s booking change that hasn’t saved', () => {
     expect(sent).toHaveLength(1);
   }
 
+  // The browsers tell a page that a box was changed and left when another tab or window comes in front, with the cursor still in it
+  // (seen in Chrome with a real second tab, Dec 2026). $6, on its way to $600, was what visitors paid until the owner came back
+  const inFront = (page: Page, other: boolean) => page.evaluate((away) => {
+    document.hasFocus = () => !away;
+    if (away) for (const e of ['change', 'blur']) document.activeElement!.dispatchEvent(new Event(e, { bubbles: e === 'change' }));
+  }, other);
+  /** The box is left. Its "change" came when the other tab did, so now there is only this. */
+  const left = (page: Page) => page.evaluate(() => { document.activeElement!.dispatchEvent(new Event('blur')); });
+
+  test('another tab in front isn’t leaving the box: what is half typed waits, and the bar says so', async ({ page }) => {
+    const { sent, types } = await opened(page);
+    await halfTyped(page);
+    await inFront(page, true);
+    await settled(page);
+    expect(sent).toEqual([]);
+    await expect(bar(page)).toHaveText('Unsaved changes');
+    expect(await leavingAsks(page)).toBe(true);
+    await inFront(page, false);
+    await goesOn(page, sent, types);
+    // a whole price, looked up in the other tab and left as it is: it goes when the box is left
+    await price(page).fill('700');
+    await inFront(page, true);
+    await inFront(page, false);
+    await settled(page);
+    expect(sent).toHaveLength(1);
+    await left(page);
+    await expect.poll(() => types[0].price_cents).toBe(70000);
+    expect(sent).toHaveLength(2);
+    await expect(bar(page)).toHaveText('Everything saved');
+    // put back to what it was, there is nothing to send and nothing unsaved
+    await price(page).fill('7');
+    await inFront(page, true);
+    await expect(bar(page)).toHaveText('Unsaved changes');
+    await inFront(page, false);
+    await price(page).fill('700');
+    await price(page).press('Tab');
+    await expect(bar(page)).toHaveText('Everything saved');
+    expect(sent).toHaveLength(2);
+    expect(await leavingAsks(page)).toBe(false);
+  });
+
+  for (const what of ['booking change', 'words'] as const) test(`${what} not saved: another save that takes doesn’t say that everything is`, async ({ page }) => {
+    const { line, list } = await opened(page);
+    if (what === 'words') await page.route(/\/offerings\/o2$/, (route) => route.abort());
+    line.away = true;
+    if (what === 'words') { await card(page, 'o2').getByLabel('Description').fill('Fitted the same day.'); await card(page, 'o2').getByLabel('Description').press('Tab'); }
+    else await long(page).selectOption('45');
+    await expect(bar(page)).toHaveText('Not saved · Try again');
+    const said = page.evaluate(() => new Promise<string[]>((done) => {
+      const b = document.getElementById('topWhisper')!, seen: string[] = [];
+      new MutationObserver(() => { const now = b.textContent || ''; if (now !== seen.at(-1)) seen.push(now); if (seen.includes('Saved just now') && now !== 'Saved just now') done(seen); }).observe(b, { childList: true, characterData: true, subtree: true });
+    }));
+    await row(page, 'o3').click();
+    await card(page, 'o3').getByLabel('Description').fill('Tiles and all.');
+    await card(page, 'o3').getByLabel('Description').press('Tab');
+    await expect.poll(() => list.find((o) => o.id === 'o3')!.description).toBe('Tiles and all.');
+    expect(await said).toEqual(['Saving…', 'Saved just now', 'Not saved · Try again']);
+  });
+
   test('a price half typed stays put when its photograph’s save comes back', async ({ page }) => {
     const { sent, types } = await opened(page);
     let saved = () => {}; const slow = new Promise<void>((ok) => { saved = ok; });

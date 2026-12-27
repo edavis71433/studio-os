@@ -1216,6 +1216,7 @@ function whisper(id, state) {
   w.classList.toggle("bad", state === "failed" || state === "notsent");
   w.classList.toggle("idle", !state);   // the resting line can step aside when the bar is short of room
   const idle = id === "topWhisper" || id === "dcWhisper" ? "Everything saved" : "";
+  if (idle && state === "failed") whisper.no = true;
   // builder item 442: "notsent" is a failed change with nothing left to send again (make it again)
   w.textContent = state === "saving" ? "Saving…" : state === "saved" ? "Saved just now" : state === "failed" ? "Not saved · Try again" : state === "notsent" ? "Not saved" : state === "unsaved" ? "Unsaved changes" : state || idle;
   // Builder item 250: "Not saved" was plain words with nothing to press. While it's failed, the
@@ -1230,7 +1231,13 @@ function whisper(id, state) {
     w.addEventListener("click", go);
     w.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
   }
-  if (state === "saved") setTimeout(() => { if (w.textContent === "Saved just now") { w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle"); } }, 2600);
+  if (state === "saved") setTimeout(() => {
+    if (w.textContent !== "Saved just now") return;
+    // that one is saved; one that failed before it, or is still being typed, isn't, so the bar doesn't say that everything is
+    if (idle && unsavedLeft()) { whisper("topWhisper", whisper.no ? "failed" : "unsaved"); return; }
+    if (idle) whisper.no = false;
+    w.textContent = idle; w.classList.remove("ok"); w.classList.add("idle");
+  }, 2600);
 }
 document.querySelectorAll("[data-sing]").forEach((inp) => {
   inp.addEventListener("input", () => {
@@ -2554,7 +2561,7 @@ function svcBookInto(ed, o) {
   // what the last save that took held, and the last one sent (`out`: its answer, until it comes; `no`: it didn't take). One that got no
   // answer may have taken or not, so then nothing is known, and what the card shows goes again: put back to what it was, the price
   // visitors had been given by that save stayed, under "Everything saved"
-  let booked = at(), sent = {};
+  let booked = at(), sent = {}, away = false;
   const bookSave = (tick) => {
     const want = bk.checked, s = sent = { at: at(), price: pb ? pb.value : "" };
     return s.out = svcBook(o, want, ed).then((ok) => {
@@ -2565,15 +2572,22 @@ function svcBookInto(ed, o) {
       return ok;
     });
   };
+  const moved = () => at() !== (sent.out ? sent.at : booked);
   const bookDone = () => {
-    if (at() !== (sent.out ? sent.at : booked)) return bookSave();
-    if (sent.no && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
+    if (moved()) return bookSave();
+    if ((sent.no || away) && !unsavedLeft()) { sent.no = false; whisper("topWhisper", ""); }   // put back as it was: nothing waits any more
     return sent.out || true;
   };
   ed._bookHeld = () => !!sent.out || at() !== booked;
   ed._bookAgain = () => at() === sent.at && bookDone();   // only what was sent before: a price half typed since then counts at once for visitors, so it never goes by itself
   bk.addEventListener("change", async () => { bk.disabled = true; await bookSave(true); more.hidden = !bk.checked && !more.querySelector("[aria-invalid]"); bk.disabled = false; });
-  [min, pb].forEach((n) => n && n.addEventListener("change", bookDone));
+  if (min) min.addEventListener("change", bookDone);
+  // Another tab or window in front ends the browser's wait for what is typed as well, with the cursor still in the box: $6, on its way
+  // to $600, went to visitors. Only a box that was really left counts, and until then the bar says there is something unsaved
+  if (pb) ["change", "blur"].forEach((e) => pb.addEventListener(e, () => {
+    if (!document.hasFocus()) { if (moved()) { away = true; whisper("topWhisper", "unsaved"); } }
+    else if (away || e === "change") { bookDone(); away = false; }
+  }));
   ed._flush = async () => {
     const ok = await bookDone(), kept = await words(), bad = ed.querySelector("[aria-invalid]");
     if (bad) bad.focus();
