@@ -25,14 +25,16 @@ const OTHERS = STYLE_LOOKS.filter((l) => l.key && l.key !== 'hard_hat');
 const COVER = { alt: 'The shop front', variants: { w400: '/img/cover-400.webp', w800: '/img/cover-800.webp', w1600: '/img/cover-1600.webp' }, width: 1600, height: 1067 };
 const WIDTHS: Record<string, number[]> = { 'desktop-chromium': [1440, 1280, 1024, 768, 390, 320], tablet: [1080, 900, 768], mobile: [430, 390, 360, 320] };
 
-interface Seen { size: number; lines: number; cut: string[]; out: number; slides: number; widest: number; room: number }
+interface Seen { size: number; lines: number; cut: string[]; out: number; slides: number; widest: number }
 /** Each name's headline as it is drawn now, and as it would be with nothing done to it: how large its letters are, on how many lines, which
- *  words are in two pieces, how far one stands out of its column, and how wide the widest is against the room there. */
-function measure(names: Array<{ on: string; words: string; safe: string }>): Array<[now: Seen, plain: Seen]> {
+ *  words are in two pieces, how far one stands out of its column, and how wide the widest is. And how wide its column is with nothing in it, and
+ *  at most. */
+function measure(names: Array<{ on: string; words: string; safe: string }>): { empty: number; most: number; heads: Array<[now: Seen, plain: Seen]> } {
   const h = document.querySelector('h1')!, column = h.parentElement!, page = document.documentElement;
   const inner = () => { const r = column.getBoundingClientRect(), s = getComputedStyle(column); return { left: r.left + parseFloat(s.paddingLeft), right: r.right - parseFloat(s.paddingRight) }; };
-  h.setAttribute('style', ''); h.innerHTML = '';
-  const bare = inner(), empty = bare.right - bare.left;   // the column with no headline in it
+  const holds = (style: string) => { h.setAttribute('style', style); h.innerHTML = ''; const box = inner(); return box.right - box.left; };
+  // beside a photo the column is made wider for a long word, up to 700 px or 64% of the screen; anywhere else it stays as it is
+  const empty = holds(''), most = Math.max(empty, holds('width:100%;max-width:none;container-type:inline-size;contain-intrinsic-inline-size:min(64vw,700px)'));
   const see = (on: string, words: string): Seen => {
     h.setAttribute('style', on); h.innerHTML = words;
     const cut: string[] = [], box = inner(), walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT), tops = new Set<number>(); let widest = 0, out = 0;
@@ -43,12 +45,12 @@ function measure(names: Array<{ on: string; words: string; safe: string }>): Arr
       rows.forEach((q) => tops.add(Math.round(q.top)));
       widest = Math.max(widest, rows.reduce((n, q) => n + q.width, 0)); out = Math.max(out, ...rows.map((q) => Math.max(q.right - box.right, box.left - q.left)));
     }
-    // beside a photo the column is made wider for a long word, up to 700 px or 64% of the screen; anywhere else it stays as it is
-    const room = Math.max(empty, Math.min(box.right - box.left, 700, innerWidth * .64));
-    return { size: parseFloat(getComputedStyle(h.querySelector('span') || h).fontSize), lines: tops.size, cut, out, slides: page.scrollWidth - page.clientWidth, widest, room };
+    return { size: parseFloat(getComputedStyle(h.querySelector('span') || h).fontSize), lines: tops.size, cut, out, slides: page.scrollWidth - page.clientWidth, widest };
   };
-  return names.map((n) => [see(n.on, n.words), see('', n.safe)]);
+  return { empty, most, heads: names.map((n) => [see(n.on, n.words), see('', n.safe)]) };
 }
+/** How wide a headline's longest word was counted, in ems: in the first font of its list, and in the widest one. 0 when nothing is done to it. */
+const counted = (words: string) => ({ first: Number(/100cqw \/ ([\d.]+)/.exec(words)?.[1] || 0), any: Number(/20px\) \/ ([\d.]+)/.exec(words)?.[1] || 0) });
 
 test.describe('builder 968: ordinary names keep their size, and no word is cut', { tag: '@layout' }, () => {
   DESIGNS.forEach((design, i) => {
@@ -70,26 +72,29 @@ test.describe('builder 968: ordinary names keep their size, and no word is cut',
         await page.evaluate(() => document.fonts.ready);
         for (const width of WIDTHS[info.project.name] || WIDTHS['desktop-chromium']) {
           await page.setViewportSize({ width, height: 900 });
-          const seen = await page.evaluate(measure, heads.map((h) => ({ on: h.on.replace(/^ style="|"$/g, ''), words: h.words, safe: h.safe })));
+          const { empty, most, heads: seen } = await page.evaluate(measure, heads.map((h) => ({ on: h.on.replace(/^ style="|"$/g, ''), words: h.words, safe: h.safe })));
           seen.forEach(([now, plain], n) => {
-            const at = `${opening}, ${width} wide, ${NAMES[n]}: `;
+            const at = `${opening}, ${width} wide, ${NAMES[n]}: `, { first, any } = counted(heads[n].words), px = (v: number) => v.toFixed(1);
             if (now.cut.length) wrong.push(`${at}cut inside ${now.cut.join(', ')}`);
             if (now.slides > 0 && now.slides >= plain.slides) wrong.push(`${at}the page is ${now.slides} px wider than the screen`);
-            if (now.size > plain.size + .1) wrong.push(`${at}larger than it was, ${plain.size} to ${now.size}`);
+            if (now.size > plain.size + .1) wrong.push(`${at}larger than it was, ${px(plain.size)} to ${px(now.size)}`);
+            // A word that has the room keeps its size, and one that hasn't loses no more than it must. Beside a photo a design's own line
+            // length counts too: Editorial's, 16 letters, takes up to 4% off the longest words in capitals, and a web address leaves the photo more
+            const room = NAMES[n].includes('.') ? empty : most;
+            const should = Math.min(plain.size, first ? room / first : Infinity, any ? (room + 20) / any : Infinity);
+            if (now.size < should * .96 - .3) wrong.push(`${at}${px(plain.size)} px became ${px(now.size)}, and ${px(should)} has room in ${Math.round(room)}`);
+            if (now.size > plain.size - .1) kept++;
             if (!look.key) return;   // the visitor's own fonts, which differ from one machine to the next: how wide they are is checked where the table is made
-            // GitHub's machines draw each letter on a whole pixel, so a long word there may be a pixel or two wider than its letters are
             if (now.size > plain.size - .1 && now.lines > plain.lines) wrong.push(`${at}on ${now.lines} lines, not ${plain.lines}`);
+            // GitHub's machines draw each letter on a whole pixel, so a long word there may be a pixel or two wider than its letters are
             if (now.out > 2) wrong.push(`${at}a word stands ${Math.round(now.out)} px out of its column`);
-            // a word that has the room keeps its size, and one that hasn't loses no more than it must. Letters a font sets closer
-            // together, "AT" or "WA", are counted at their own widths, so a word may be taken for up to 6% wider than it is
-            const should = Math.min(1, plain.room / (plain.widest * 1.06));
-            if (now.size < plain.size * should - .1) wrong.push(`${at}${plain.size.toFixed(1)} px became ${now.size.toFixed(1)}; its longest word is ${Math.round(plain.widest)} px and has ${Math.round(plain.room)}`);
-            else if (now.size > plain.size - .1) kept++;
+            // letters a font sets closer together, "AT" or "WA", are counted at their own widths, so a word may be taken for up to 6% wider than it is
+            if (first * plain.size > plain.widest * 1.06 + 2) wrong.push(`${at}its longest word is ${Math.round(plain.widest)} px and was taken for ${Math.round(first * plain.size)}`);
           });
         }
       }
       expect(wrong.length ? `${wrong.length} wrong:\n${wrong.slice(0, 25).join('\n')}` : '').toBe('');
-      if (look.key) expect(kept, 'headlines that keep their size (guard)').toBeGreaterThan(100);
+      expect(kept, 'headlines that keep their size (guard)').toBeGreaterThan(100);
     });
   });
 });
