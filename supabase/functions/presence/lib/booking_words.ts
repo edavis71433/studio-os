@@ -19,8 +19,24 @@ export const HOLD_MINUTES = 30;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-/** "2026-07-20T14:30" → "Monday, Jul 20 at 2:30 PM" (null when malformed). */
-export function humanSlot(local: string): string | null {
+// Builder item 977: whose clock a time is on. The names are the ones the owner picks from in Bookings (presence-core.js
+// BK_TZ_WORDS); any other zone goes by its clock's own name, the same in winter and summer ("Eastern time"), and never by
+// the state, as some have two. Arizona is the exception: its clock's name is "Mountain Standard Time", which somebody in
+// Denver would take for their own in July.
+const CLOCKS: Record<string, string> = { 'America/Phoenix': 'Arizona time', 'Pacific/Honolulu': 'Hawaii time', 'Europe/London': 'UK time', 'Australia/Sydney': 'Sydney time' };
+/** "America/Los_Angeles" → "Pacific time"; '' for none. */
+export function zoneWords(tz?: string | null): string {
+  const z = String(tz || '').trim();
+  if (!z || CLOCKS[z]) return CLOCKS[z] || '';
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || '';
+    if (/^[A-Za-z ]+ Time$/.test(name)) return name.replace(/ Time$/, ' time');
+  } catch { /* a zone this server doesn't know: by its town, below */ }
+  return `${z.split('/').pop()!.replace(/_/g, ' ')} time`;
+}
+/** "2026-07-20T14:30" → "Monday, Jul 20 at 2:30 PM" (null when malformed). With the business's zone, as a customer
+ *  reads it: "… at 2:30 PM Pacific time" (builder item 977); the owner's own lists and alerts go without. */
+export function humanSlot(local: string, tz?: string | null): string | null {
   if (!LOCAL_DT_RE.test(local)) return null;
   const [date, time] = local.split('T');
   const dow = dayOfWeek(date); if (dow == null) return null;
@@ -28,7 +44,8 @@ export function humanSlot(local: string): string | null {
   const [hh, mm] = time.split(':').map(Number);
   const ampm = hh < 12 ? 'AM' : 'PM';
   const h12 = hh % 12 === 0 ? 12 : hh % 12;
-  return `${DAYS[dow]}, ${MONTHS[mo - 1]} ${d} at ${h12}:${String(mm).padStart(2, '0')} ${ampm}`;
+  const zone = zoneWords(tz);
+  return `${DAYS[dow]}, ${MONTHS[mo - 1]} ${d} at ${h12}:${String(mm).padStart(2, '0')} ${ampm}${zone ? ` ${zone}` : ''}`;
 }
 /** cents → "$40" / "$39.50" (null when no price). Pure. */
 export function priceText(cents?: number | null): string | null {

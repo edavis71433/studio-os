@@ -28,7 +28,7 @@ import { UUID_RE } from './uuid.ts';   // pure, like this file
 import { isWallTime, tzOffsetMin, wallEnd, wallString } from './zoned_time.ts';   // builder item 978; pure too
 import { DATE_RE, dayOfWeek, LOCAL_DT_RE } from './booking_words.ts';
 // the words, the hold and the reminder rules have a small file of their own (item 978); the same names from here still
-export { dayOfWeek, dueReminderBand, HOLD_MINUTES, humanSlot, noShowNudgeDue, planReminder, priceText, REMINDER_DAY_HRS, REMINDER_SAMEDAY_HRS } from './booking_words.ts';
+export { dayOfWeek, dueReminderBand, HOLD_MINUTES, humanSlot, noShowNudgeDue, planReminder, priceText, REMINDER_DAY_HRS, REMINDER_SAMEDAY_HRS, zoneWords } from './booking_words.ts';
 export type { ReminderBand, ReminderPlanInput } from './booking_words.ts';
 
 // ── appointment types ────────────────────────────────────────────────────────

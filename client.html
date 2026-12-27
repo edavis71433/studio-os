@@ -3298,7 +3298,7 @@ async function openServices(){
 // The #1 forgotten portal gap. Resolves the studio site (/client/book), lists
 // services, reads open slots for a chosen day, and books — all grounded on the
 // existing public booking flow. The slot string is passed straight back as slot_start.
-let BOOK={site:'',type:null,slot:'',maxDays:30,today:'',tz:'',month:'',day:''};
+let BOOK={site:'',type:null,slot:'',maxDays:30,today:'',tz:'',zone:'',month:'',day:''};
 // Slot-read token (the REQ_SEQ pattern): VIEW_SEQ distinguishes VIEWS only, so
 // two slot reads in the SAME view (a date-picker switch) shared a token and a
 // delayed day-A response could paint its slots over day B's. Each bookLoadSlots
@@ -3309,8 +3309,8 @@ const bkInput='style="width:100%;box-sizing:border-box;font:inherit;padding:9px;
 // builder item 450 (Nov 29 2026 review): the public booking page's time words ("2:30 PM", as
 // lib/site_send.ts ftime says them) off the slot's own clock, the studio's day, never the browser's
 function bookLabel(s){s=String(s);const t=s.indexOf('T')>=0?s.slice(s.indexOf('T')+1):s;const m=/^(\d{1,2}):(\d{2})/.exec(t);if(!m)return t.slice(0,5);const h=+m[1];return (h%12===0?12:h%12)+':'+m[2]+' '+(h<12?'AM':'PM');}
-// …and whose clock that is: "Pacific time", from the zone the studio's booking keeps (the types answer's timezone)
-function bookZoneWords(tz){tz=String(tz||'America/Los_Angeles');try{const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(x=>x.type==='timeZoneName');const w=String((p&&p.value)||'');if(/^[A-Za-z ]+ Time$/.test(w))return w.replace(/ Time$/,' time');}catch(_){}return tz==='America/Los_Angeles'?'Pacific time':tz.split('/').pop().replace(/_/g,' ')+' time';}
+// …and whose clock that is: "Pacific time", in the server's words, as the email that follows says it (item 977); an answer without them, from the zone
+function bookZoneWords(tz){if(BOOK.zone)return BOOK.zone;tz=String(tz||'America/Los_Angeles');try{const p=new Intl.DateTimeFormat('en-US',{timeZone:tz,timeZoneName:'longGeneric'}).formatToParts(new Date()).find(x=>x.type==='timeZoneName');const w=String((p&&p.value)||'');if(/^[A-Za-z ]+ Time$/.test(w))return w.replace(/ Time$/,' time');}catch(_){}return tz==='America/Los_Angeles'?'Pacific time':tz.split('/').pop().replace(/_/g,' ')+' time';}
 // ── item 450: the door says what it does. Book a call ended at "Your studio hasn't opened any
 // times" for a studio with none, so one read a load (started where a door is drawn) asks the server
 // first: with none, the door reads "Ask for a call" and goes straight to a message asking for one.
@@ -3389,7 +3389,7 @@ async function openBooking(){
   if(!(typesRes&&typesRes.ok)){failCard();return;}
   const d=(typesRes.body&&typesRes.body.data)||{};
   let types=[],intro='';
-  if(d.enabled){types=d.types||[];intro=d.intro||'';BOOK={site,type:null,slot:'',maxDays:d.max_days_ahead||30,today:/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))?String(d.today):'',tz:String(d.timezone||''),month:'',day:''};}
+  if(d.enabled){types=d.types||[];intro=d.intro||'';BOOK={site,type:null,slot:'',maxDays:d.max_days_ahead||30,today:/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))?String(d.today):'',tz:String(d.timezone||''),zone:String(d.zone||''),month:'',day:''};}
   // an OK read with the engine off / no services is genuine absence — calm copy
   if(!types.length){BOOK_OPEN=false;askCall('Your studio hasn’t opened any times for booking yet — ask for a call and they’ll find a slot with you.');return;}
   BOOK_OPEN=true;bookTicket();   // item 450: the ticket, asked for now so it's ready by Book it

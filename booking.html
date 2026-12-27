@@ -207,6 +207,7 @@
       var sl=(o.r.ok&&o.j&&o.j.data&&o.j.data.slots)||null;
       if(!sl){ err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; return; }
       if(!sl.length){ list.appendChild(node('p','muted','No open times that day — try another.')); return; }
+      if(B.times_zone) list.appendChild(node('p','muted','Times are '+B.times_zone+'.'));   // builder item 977
       var grid=node('div','slots');
       sl.forEach(function(s){ grid.appendChild(btn(hm(s),'',function(){ askMove(s); })); });
       list.appendChild(grid);
@@ -214,7 +215,7 @@
   }
   function askMove(slot){
     head('Move your booking?');
-    line('p','muted','From '+B.when+' to '+human(slot)+'.');
+    line('p','muted','From '+B.when+' to '+human(slot)+(B.times_zone?' '+B.times_zone:'')+'.');
     var err=node('p','err','');
     var row=line('div','row','');
     var yes=btn('Move my booking','',function(){

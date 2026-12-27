@@ -144,7 +144,7 @@ await seed();
 {
   const r = await R.handleManageGet(get(`/book/manage?t=${encodeURIComponent(T)}`), {});
   const d = (await out(r))?.data || {};
-  ok('read: the booking as the page shows it', r.status === 200 && d.business === 'Marlow Salon' && d.service === 'Haircut' && d.when === humanSlot(`${D3}T10:00`) && d.status === 'confirmed' && d.state === 'open' && d.can_move === true && d.date === D3 && d.max_days_ahead === 60 && d.price === '$40', JSON.stringify(d));
+  ok('read: the booking as the page shows it', r.status === 200 && d.business === 'Marlow Salon' && d.service === 'Haircut' && d.when === humanSlot(`${D3}T10:00`, LA) && d.status === 'confirmed' && d.state === 'open' && d.can_move === true && d.date === D3 && d.max_days_ahead === 60 && d.price === '$40', JSON.stringify(d));
   ok('read: the business’s phone and email, its site, and the calendar links', d.reach?.tel === '(555) 123-4567' && d.reach?.mail === 'hello@salon.example' && d.site_url === 'https://salon.example' && d.calendar?.google?.startsWith('https://calendar.google.com/') && d.calendar?.ics === `${FN}/book/manage/calendar.ics?t=${encodeURIComponent(T)}`);
   ok('read: reading changed nothing', row().status === 'confirmed' && row().slot_start_local === `${D3}T10:00` && db.writes('presence_appointments').length === 0);
   for (const bad of ['', 'junk', T.slice(0, -2) + 'ff', await BL.manageToken('b1000000-0000-4000-8000-0000000000ff')]) {
@@ -170,7 +170,7 @@ await seed();
   const r = await R.handleManagePost(post('/book/manage', { t: T, action: 'move', slot: `${D4}T11:00` }), {});
   const d = (await out(r))?.data || {};
   const a = row();
-  ok('move: to an open time — moved, still confirmed (the owner confirms automatically)', r.status === 200 && d.ok && d.status === 'confirmed' && d.message === `Your booking has moved to ${humanSlot(`${D4}T11:00`)}. A new confirmation is on its way.`, JSON.stringify(d));
+  ok('move: to an open time — moved, still confirmed (the owner confirms automatically)', r.status === 200 && d.ok && d.status === 'confirmed' && d.message === `Your booking has moved to ${humanSlot(`${D4}T11:00`, LA)}. A new confirmation is on its way.`, JSON.stringify(d));
   ok('move: the stored times follow, in the business’s zone', a.slot_start_local === `${D4}T11:00` && a.slot_start === instant(`${D4}T11:00`) && a.slot_end === instant(`${D4}T12:00`) && a.status === 'confirmed');
   await settle(() => emails.length >= 2 && !notice(`remind:${APPT}:day_before`));
   ok('move: the reminders follow the new time (the old one’s are forgotten, nobody else’s)', !notice(`remind:${APPT}:day_before`) && !!notice(`remind:${KIM}:day_before`));

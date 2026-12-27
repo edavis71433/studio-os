@@ -2465,10 +2465,10 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
   // Sales item 351 (review L03 #6c): every confirmed booking in the window, a page at a time. It read the next 50
   // across every site, so on a busy day the 51st booking got no day-before note; the ones already reminded held
   // their places. `limit` is now how many reminders one run sends (the next run, 15 minutes on, sends the rest).
-  type Appt = { id: string; site_id: string; type_name?: string; slot_start: string; slot_end?: string; slot_start_local?: string; duration_min?: number; status?: string; updated_at?: string; price_cents?: number | null; customer_name?: string; customer_email?: string; customer_address?: string };
+  type Appt = { id: string; site_id: string; type_name?: string; slot_start: string; slot_end?: string; slot_start_local?: string; duration_min?: number; status?: string; updated_at?: string; price_cents?: number | null; customer_name?: string; customer_email?: string; customer_address?: string; timezone?: string };
   const appts: Appt[] = [];
   for (let page = 0; page < 5; page++) {
-    const q = await svc(`presence_appointments?status=eq.confirmed&slot_start=gt.${encodeURIComponent(nowIso)}&slot_start=lte.${encodeURIComponent(horizon)}&select=id,site_id,type_name,slot_start,slot_end,slot_start_local,duration_min,status,updated_at,price_cents,customer_name,customer_email,customer_address&order=slot_start.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);
+    const q = await svc(`presence_appointments?status=eq.confirmed&slot_start=gt.${encodeURIComponent(nowIso)}&slot_start=lte.${encodeURIComponent(horizon)}&select=id,site_id,type_name,slot_start,slot_end,slot_start_local,duration_min,status,updated_at,price_cents,customer_name,customer_email,customer_address,timezone&order=slot_start.asc,id.asc&limit=200&offset=${page * 200}`).catch(() => null);
     if (!q || !q.ok || !Array.isArray(q.json)) { if (page === 0) return { reminded: 0 }; break; }   // pre-0099 → clean no-op
     appts.push(...(q.json as Appt[]));
     if (q.json.length < 200) break;
@@ -2531,7 +2531,7 @@ export async function runBookingReminders(limit = 50): Promise<{ reminded: numbe
       const mail = await bookingMail(a, now, bits);
       const biz = mail.biz.name || 'the team';
       const brand = await loadEmailBrand(a.site_id);
-      const when = humanSlot(String(a.slot_start_local || '')) || String(a.slot_start_local || '');
+      const when = humanSlot(String(a.slot_start_local || ''), a.timezone) || String(a.slot_start_local || '');   // builder item 977: with whose clock it is
       const price = priceText(a.price_cents);
       const lead = plan.band === 'same_day'
         ? `Just a quick reminder — your appointment with ${esc(biz)} is coming up soon.`

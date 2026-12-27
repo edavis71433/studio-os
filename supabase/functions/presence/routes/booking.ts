@@ -46,7 +46,7 @@ import { siteOrigin, SITE_COLS, type SiteRow } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import {
   normalizeAppointmentType, normalizeBookingConfig, generateSlots, validateBookingInput,
-  slotEndLocal, onClock, humanSlot, priceText, type BookingConfig, type AppointmentType,
+  slotEndLocal, onClock, humanSlot, zoneWords, priceText, type BookingConfig, type AppointmentType,
   followsBusinessHours, bookingHoursFromBusiness, withSpecialDates, openDays, addDays, DAYS_SPAN_MAX,
   payLinkCheck, depositChoice, depositRuleText, depositRefundable, HOLD_MINUTES, DEPOSIT_SAY,
 } from '../lib/booking.ts';
@@ -365,6 +365,7 @@ export async function bookingTypesData(siteId: string, going?: unknown): Promise
   return {
     enabled: true, intro: settings.intro,
     timezone: settings.config.timezone,
+    zone: zoneWords(settings.config.timezone),   // builder item 977: whose clock the times are on, for a visitor whose own reads differently
     today: nowLocal(settings.config.timezone).slice(0, 10),   // item 291: the business's own day, not the visitor's
     max_days_ahead: settings.config.max_days_ahead,
     ...(health ? { no_note: true } : {}),
@@ -574,7 +575,7 @@ async function placeBooking(req: Request, siteId: string, b: any, save: { sent: 
 
   if (dep) {
     // item 312: Stripe's payment page; nothing goes to the customer or the owner until it's paid
-    const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
+    const when = humanSlot(v.booking.slot_start, tz) || v.booking.slot_start;
     const page = await openDepositPage(appt, { service: type.name, when, email: v.booking.email });
     if (!page.ok) {
       await svc(`presence_appointments?id=eq.${appt.id}&status=eq.held`, { method: 'DELETE' }).catch(() => {});   // never booked: the time is free again
@@ -604,8 +605,8 @@ async function placeBooking(req: Request, siteId: string, b: any, save: { sent: 
     notifyOwnerOfBooking(siteId, appt, status, verdict === 'site_ceiling').catch(() => {}),
   ]));
 
-  const when = humanSlot(v.booking.slot_start) || v.booking.slot_start;
-  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking), { status, when, service: type.name, links, pay: payFor(type, status) });
+  const when = humanSlot(v.booking.slot_start, tz) || v.booking.slot_start;
+  return calmOk(bookedMessage(status, type.name, v.booking.slot_start, mailed, !!type.pay_url, v.booking, tz), { status, when, service: type.name, links, pay: payFor(type, status) });
 }
 const NOT_CHECKED = 'We couldn’t check that time just now, so nothing is booked yet. Please try again in a minute.';
 /** Item 765: everything a visitor's booking is judged on, read together. Nothing here writes. Each is
@@ -648,22 +649,22 @@ export function payFor(type: { pay_url?: string }, status: string): { url: strin
 /** Item 312: the words for a time held while its deposit is paid: how much, until when (in the
  *  business's own time), what happens if it isn't paid, and the service's refund rule. */
 export function heldMessage(service: string, when: string, cents: number, refundHours: number | null, payByMs: number, tz: string): string {
-  const until = humanSlot(wallString(utcToWall(payByMs, tz)))?.split(' at ')[1] || '';
+  const until = humanSlot(wallString(utcToWall(payByMs, tz)), tz)?.split(' at ')[1] || '';
   return `One more step: pay the ${priceText(cents)} deposit to book ${service} on ${when}. The time is held for you${until ? ` until ${until}` : ` for ${HOLD_MINUTES} minutes`}. If it isn’t paid by then, the time goes back and nothing is charged. ${depositRuleText(refundHours)}`;
 }
 /** The same person sending the same time again (a slow first try): a booking hears it went
  *  through; a time still held hears its own payment page again while it's open. */
 async function againAnswer(mine: any, type: any, slot: string, tz: string, calmOk: (m: string, x?: Record<string, unknown>) => Response, cors: Record<string, string>): Promise<Response> {
-  const when = humanSlot(slot) || slot;
+  const clock = String(mine.timezone || tz), when = humanSlot(slot, clock) || slot;
   if (mine.status === 'held') {
     const payBy = (Date.parse(String(mine.hold_until || '')) || 0) - HOLD_GRACE_MS;
     if (/^https:\/\//.test(String(mine.deposit_url || '')) && payBy > Date.now()) {
-      return calmOk(heldMessage(type.name, when, Number(mine.deposit_cents), mine.deposit_refund_hours ?? null, payBy, tz), { status: 'held', when, service: type.name, hold_until: mine.hold_until, pay: { url: mine.deposit_url, label: `Pay the ${priceText(mine.deposit_cents)} deposit`, host: 'checkout.stripe.com' } });
+      return calmOk(heldMessage(type.name, when, Number(mine.deposit_cents), mine.deposit_refund_hours ?? null, payBy, clock), { status: 'held', when, service: type.name, hold_until: mine.hold_until, pay: { url: mine.deposit_url, label: `Pay the ${priceText(mine.deposit_cents)} deposit`, host: 'checkout.stripe.com' } });
     }
     return json({ error: 'slot_taken', message: 'Sorry — that time was just taken. Please pick another.' }, 409, cors);
   }
   // builder item 580: the same words as the first answer, with how they'll hear back (mailed when there's an email)
-  return calmOk(bookedMessage(mine.status, type.name, slot, !!mine.customer_email, !!type.pay_url, { email: mine.customer_email, phone: mine.customer_phone }), { status: mine.status, when, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
+  return calmOk(bookedMessage(mine.status, type.name, slot, !!mine.customer_email, !!type.pay_url, { email: mine.customer_email, phone: mine.customer_phone }, clock), { status: mine.status, when, service: type.name, links: await linksForPage(mine, false), pay: payFor(type, mine.status) });
 }
 const HOLD_GRACE_MS = 120_000;   // commerce/deposits.ts HOLD_GRACE_S: the hold ends this long after the page closes
 
@@ -692,8 +693,9 @@ async function linksForPage(appt: any, madeNow = true, known?: ReturnType<typeof
 
 // Builder item 580: the thank-you names the day and the time booked and how the visitor will hear back:
 // by email when they left one, else by a call to the number they left (a phone-only booking gets no email).
-export function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false, to: { email?: string; phone?: string } = {}): string {
-  const when = humanSlot(slotLocal) || slotLocal;
+// Item 977: and whose clock the time is on (`tz`), as everything a customer reads does.
+export function bookedMessage(status: string, service: string, slotLocal: string, mailed = true, pays = false, to: { email?: string; phone?: string } = {}, tz = ''): string {
+  const when = humanSlot(slotLocal, tz) || slotLocal;
   const email = String(to.email || '').trim(), phone = String(to.phone || '').trim();
   if (status === 'confirmed') {
     const hear = mailed ? ` A confirmation is on its way to ${email || 'your email'}.` : email ? '' : phone ? ` No email was left, so none will come: note the day and time. They’ll call ${phone} if anything changes.` : '';
@@ -745,7 +747,7 @@ async function notifyCustomer(siteId: string, appt: any, status: string, moved =
     moved ? undefined : servicePay(siteId, appt.type_id, status),
   ]);
   const biz = mail.biz.name || 'the team';
-  const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
+  const when = humanSlot(String(appt.slot_start_local || ''), appt.timezone) || String(appt.slot_start_local || '');
   const price = priceText(appt.price_cents);
   const head = moved ? 'Your booking has moved' : status === 'confirmed' ? 'Your booking is confirmed' : 'We got your booking request';
   const lead = moved
@@ -1240,7 +1242,7 @@ async function notifyCustomerCanceled(siteId: string, appt: any, reason: string,
     ownerReplyTo(siteId),
   ]);
   const biz = rows(identR)[0]?.business_name || 'the team';
-  const when = humanSlot(String(appt.slot_start_local || '')) || String(appt.slot_start_local || '');
+  const when = humanSlot(String(appt.slot_start_local || ''), appt.timezone) || String(appt.slot_start_local || '');
   const body =
     `<p>${byCustomer ? `You canceled your booking with ${esc(biz)}, and they’ve been told.` : `Your booking with ${esc(biz)} has been canceled.`}</p>` +
     `<p><b>${esc(appt.type_name)}</b> — ${esc(when)}</p>` +
@@ -1291,7 +1293,8 @@ async function manageView(m: Managed): Promise<Record<string, unknown>> {
     upcoming ? servicePay(String(appt.site_id), appt.type_id, String(appt.status)) : undefined,   // item 312
   ]);
   return {
-    business: bits.biz.name, service: String(appt.type_name || ''), when: humanSlot(String(appt.slot_start_local || '')) || '',
+    business: bits.biz.name, service: String(appt.type_name || ''), when: humanSlot(String(appt.slot_start_local || ''), tz) || '',
+    times_zone: zoneWords(cfg.timezone),   // builder item 977: the times to move to are on the business's clock as it is now
     status: String(appt.status), state, can_move: state === 'open' && !!settings?.enabled,
     date: String(appt.slot_start_local || '').slice(0, 10), today: nowLocal(cfg.timezone).slice(0, 10), max_days_ahead: cfg.max_days_ahead,
     duration_min: Number(appt.duration_min) || 30, price: priceText(appt.price_cents),
@@ -1315,7 +1318,7 @@ function depositView(appt: any, state: string, tz: string): Record<string, unkno
   if (!appt.deposit_cents || !appt.deposit_state) return {};
   const d = priceText(appt.deposit_cents), hours = appt.deposit_refund_hours ?? null;
   const payBy = (Date.parse(String(appt.hold_until || '')) || 0) - HOLD_GRACE_MS;
-  const until = state === 'held' && payBy > 0 ? humanSlot(wallString(utcToWall(payBy, tz)))?.split(' at ')[1] || '' : '';
+  const until = state === 'held' && payBy > 0 ? humanSlot(wallString(utcToWall(payBy, tz)), tz)?.split(' at ')[1] || '' : '';
   const refundNow = depositRefundable(hours, Date.parse(String(appt.slot_start || '')), Date.now());
   return { deposit: {
     amount: d, state: appt.deposit_state, rule: depositRuleText(hours), held_until: until,
@@ -1436,14 +1439,14 @@ async function moveByCustomer(m: Managed, slot: string, cors: Record<string, str
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t go through — please try again.' }, 502, cors);
   const row = rows(up)[0];
   if (!row) return changedMeanwhile(cors);
-  const was = humanSlot(String(a.slot_start_local)) || String(a.slot_start_local);
+  const was = humanSlot(String(a.slot_start_local), a.timezone || cfg.timezone) || String(a.slot_start_local);
   runAfterResponse(Promise.all([
     // the reminders follow the new time: the ones the old time had sent are forgotten
     svc(`presence_plan_notices?kind=eq.booking_reminder&period=like.${encodeURIComponent(`remind:${a.id}:`)}*`, { method: 'DELETE' }),
     notifyCustomer(siteId, row, status, was),
     notifyOwnerOfChange(siteId, row, String(a.slot_start_local)),
   ]).catch(() => {}));
-  const when = humanSlot(slot) || slot;
+  const when = humanSlot(slot, cfg.timezone) || slot;
   return json({ data: { ok: true, status, when, message: status === 'confirmed'
     ? `Your booking has moved to ${when}. A new confirmation is on its way.`
     : `Your booking has moved to ${when}. ${m.bits.biz.name || 'The business'} will confirm the new time shortly.` } }, 200, cors);
@@ -1601,7 +1604,7 @@ export async function handleOwnerBookingMove(req: Request, site: SiteRow, id: st
   if (!up.ok) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
   const row = rows(up)[0];
   if (!row) return changedMeanwhile(cors);
-  const was = humanSlot(String(a.slot_start_local)) || String(a.slot_start_local);
+  const was = humanSlot(String(a.slot_start_local), tz) || String(a.slot_start_local);   // for the customer's email
   const tell = b?.tell !== false && OWNER_EMAIL_RE.test(String(a.customer_email || ''));
   runAfterResponse(Promise.all([
     // the reminders follow the new time: the ones the old time had sent are forgotten
