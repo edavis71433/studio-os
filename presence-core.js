@@ -4912,6 +4912,7 @@ function bkApptInfo(a, past) {
   if (a.customer_address) info.appendChild(el("div", "hint bk-where", "Where: " + a.customer_address)).style.margin = "2px 0 0";   // builder item 471: where to come
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  if (a.told_text) info.appendChild(el("div", "hint bk-dep-line bk-dep-bad", a.told_text));   // builder item 678: our email about a cancel didn't go
   return info;
 }
 function bkApptRow(a) {
@@ -4937,7 +4938,7 @@ function bkApptRow(a) {
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
     : a.deposit_state === "paid" ? (noMail ? "Cancel this booking? Their deposit is refunded in full. They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed, and their deposit refunded in full.")
     : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
-  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); bkPut("appt", bkGiven(r), row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}), now = bkGiven(r); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed"), !!now.told_text || now.deposit_state === "refund_failed"); bkPut("appt", now, row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
   if (/^(pending|confirmed|held)$/.test(a.status)) acts.appendChild(canc); else row.tabIndex = -1;   // it's over: said, with nothing left to press
   row.append(info, badge, acts); return row;
 }

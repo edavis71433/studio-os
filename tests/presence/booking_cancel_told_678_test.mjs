@@ -9,6 +9,7 @@
 //   D  no answer from the email service, or none soon: nobody can tell, and it says so without holding up the press
 //   E  the refund, taken or refused by Stripe, is said right beside each
 //   F  a booking without a deposit is told the same way
+//   G  what the studio has to do about it stays on the booking's row, since the message goes away by itself
 // What the page asks first (presence-core.js) is in tests/e2e/booking-deposits-312.spec.ts.
 // The real route on the stand-in database; Stripe and the email service are pretend, and every name is made up.
 import { installFakePostgrest } from './fake_pgrst.mjs';
@@ -69,7 +70,7 @@ const cancel = async () => {
   const from = performance.now();
   const r = await quiet(() => handleBookingCancel(new Request('https://fn.test/x', { method: 'POST', body: '{}' }), SITE, APPT, { kind: 'client', userId: 'u', email: 'owner@salon.example', jwt: 'x' }, {}));
   const b = await r.json();
-  return { status: r.status, said: String(b?.data?.message || ''), ms: performance.now() - from, canceled: db.tables.presence_appointments[0].status === 'canceled' };
+  return { status: r.status, said: String(b?.data?.message || ''), stays: String(b?.data?.appointment?.told_text || ''), ms: performance.now() - from, canceled: db.tables.presence_appointments[0].status === 'canceled' };
 };
 const EMAILED = /was emailed/;
 const NONE = { deposit_cents: null, deposit_state: null, deposit_payment: null, deposit_account: null, deposit_session: null };
@@ -124,6 +125,22 @@ const NONE = { deposit_cents: null, deposit_state: null, deposit_payment: null, 
   world(NONE); mail.how = 'refuse';
   const s = await cancel();
   ok('F: no deposit and an email that didn’t go: the page can’t say it did', !!s.said && !EMAILED.test(s.said) && /didn’t go/.test(s.said) && !/deposit|refund/.test(s.said), s.said || '(nothing said, so the page says it was emailed)');
+}
+// ═══ G. it stays on the row ═══
+{
+  const LET = ', so let them know yourself.';
+  world(); mail.how = 'refuse';
+  const c = await cancel();
+  ok('G: an email that didn’t go: the booking goes on saying it once the message has gone', c.stays === `Our email to them didn’t go${LET}` && c.said.includes(c.stays), JSON.stringify(c.stays));
+  world(NONE); mail.how = 'drop';
+  const d = await cancel();
+  ok('G: …and one nobody can tell about', d.stays === `We can’t tell whether our email to them went${LET}` && d.said.includes(d.stays), JSON.stringify(d.stays));
+  world();
+  const a = await cancel();
+  ok('G: one that went leaves nothing to do, so nothing stays', a.stays === '' && EMAILED.test(a.said), JSON.stringify(a.stays));
+  world({ customer_email: '' });
+  const b = await cancel();
+  ok('G: a booking with no email says so on its row already (presence-core.js bkApptInfo), so it isn’t said twice', b.stays === '', JSON.stringify(b.stays));
 }
 
 restore();

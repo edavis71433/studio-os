@@ -130,6 +130,24 @@ test.describe('deposits in the owner’s Bookings view (item 312)', () => {
     await expect(page.locator('.dds-toast, .toast').filter({ hasText: said }).first()).toBeVisible();
     expect((await askedSoFar(page))[0]).toBe('Cancel this booking? Their deposit is refunded in full. They left no email, so let them know yourself.');
   });
+
+  // Both are things the studio has to do. They were said as a success, green and gone in three seconds, and the row kept only the refund.
+  test('678: an email that didn’t go and a refund Stripe didn’t take: said as failures, and the booking’s row goes on saying both', async ({ page }) => {
+    await installApp(page, { api: editor(ON, [PAID]) as never });
+    await answerAsks(page, true);
+    const told_text = 'Our email to them didn’t go, so let them know yourself.', deposit_text = '$20 deposit: refund it in your Stripe';
+    const said = `Canceled. ${told_text} Stripe didn’t take the refund of their $20 deposit: refund it in your Stripe.`;
+    await page.route('**/functions/v1/presence/bookings/appointments/a2/cancel', (route: Route) => route.fulfill(json({ ok: true, status: 'canceled', deposit: 'refund_failed', message: said, appointment: { ...PAID, status: 'canceled', deposit_state: 'refund_failed', deposit_text, told_text } })));
+    await page.goto('/presence.html#bookings');
+    const row = page.locator('#view-bookings .card').filter({ hasText: 'Upcoming appointments' }).locator('> div > div').filter({ hasText: 'Sam Rivera' });
+    await row.getByRole('button', { name: 'Cancel' }).click();
+    const toast = page.locator('.dds-toast').filter({ hasText: said });
+    await expect(toast).toHaveClass(/\berr\b/);
+    await expect(toast).toHaveCount(0, { timeout: 15_000 });
+    await expect(row.getByText(told_text)).toBeVisible();
+    await expect(row.getByText(deposit_text)).toBeVisible();
+    await expect(row.getByText('Canceled', { exact: true })).toBeVisible();
+  });
 });
 
 // ── the site's booking widget ────────────────────────────────────────────────

@@ -1124,7 +1124,9 @@ export async function handleBookingCancel(req: Request, site: SiteRow, id: strin
   const d = priceText(appt.deposit_cents), came = await within(4000, told);   // builder item 678 (F264): said once we know, and only what is so
   const message = came !== 'sent' ? canceledNotTold(came, deposit, d) : deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
     : deposit === 'refund_failed' ? `Canceled, and the customer was emailed. Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : undefined;
-  return json({ data: { ok: true, status: 'canceled', deposit, appointment: ownerAppt(deposit === 'none' ? appt : { ...appt, deposit_state: deposit }), ...(message ? { message } : {}) } }, 200, cors);
+  // told_text: what the owner has to do about it stays on the booking's row, since the message goes away by itself. One with no email says so there already
+  const appointment = { ...ownerAppt(deposit === 'none' ? appt : { ...appt, deposit_state: deposit }), ...(came === 'not_sent' || came === 'unsure' ? { told_text: notTold(came) } : {}) };
+  return json({ data: { ok: true, status: 'canceled', deposit, appointment, ...(message ? { message } : {}) } }, 200, cors);
 }
 
 /** Dismiss any active bell nudges tied to ONE appointment (the "new booking" alert
@@ -1193,11 +1195,10 @@ async function within(ms: number, told: Promise<Told>): Promise<Told> {
   clearTimeout(late);
   return first;
 }
-/** What the owner reads after canceling, when the customer's email didn't surely go. Pure. */
-function canceledNotTold(came: Exclude<Told, 'sent'>, deposit: DepositOnCancel, d: string | null): string {
-  const why = { no_email: 'They left no email', not_sent: 'Our email to them didn’t go', unsure: 'We can’t tell whether our email to them went' }[came];
-  return `Canceled${deposit === 'refunded' ? `, and their ${d} deposit was refunded` : ''}. ${why}, so let them know yourself.${deposit === 'refund_failed' ? ` Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : ''}`;
-}
+/** What the owner reads when the customer's email didn't surely go, and after canceling. Pure. */
+const notTold = (came: Exclude<Told, 'sent'>): string => `${{ no_email: 'They left no email', not_sent: 'Our email to them didn’t go', unsure: 'We can’t tell whether our email to them went' }[came]}, so let them know yourself.`;
+const canceledNotTold = (came: Exclude<Told, 'sent'>, deposit: DepositOnCancel, d: string | null): string =>
+  `Canceled${deposit === 'refunded' ? `, and their ${d} deposit was refunded` : ''}. ${notTold(came)}${deposit === 'refund_failed' ? ` Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : ''}`;
 
 async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false, deposit: DepositOnCancel = 'none'): Promise<Told> {
   const to = String(appt.customer_email || '').trim();
