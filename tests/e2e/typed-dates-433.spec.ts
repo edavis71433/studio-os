@@ -563,6 +563,25 @@ for (const [what, box, words, before] of [['the bar’s last day', '#ann-until',
   await settled(page);
   await saysWhatIsSaved(page, kept);
 });
+// Words that didn't save stay in their boxes and still go out when what is taken back is something else (builder item 442)
+for (const [what, box, words, before] of [['the pop-up’s words', '#pop-text', 'Join our list', '#ann-text'], ['the bar’s words', '#ann-text', 'Open again on Monday', '#pop-heading']]) test(`Undo of something else keeps what didn’t save: ${what}`, async ({ page }) => {
+  await pinClock(page);
+  await page.addInitScript(() => { (window as unknown as { DDS_AUTO_RETRY_MS: number }).DDS_AUTO_RETRY_MS = 1200; });
+  const { puts, kept, how } = await cards(page);
+  await page.locator(before).fill('Another line'); await page.locator(before).blur();
+  await expect.poll(() => puts.length).toBe(1);
+  await settled(page);
+  how.no = () => true;
+  await page.locator(box).fill(words); await page.locator(box).blur();
+  await expect(page.locator('#topWhisper')).toContainText('Not saved');
+  how.no = () => false;
+  await page.locator('#btnUndoTop').click();
+  await expect(page.locator(before)).not.toHaveValue('Another line');
+  await expect(page.locator(box), 'what they typed is still there').toHaveValue(words);
+  await expect.poll(() => JSON.stringify(kept()), { message: 'and it is saved' }).toContain(words);
+  await settled(page);
+  await saysWhatIsSaved(page, kept);
+});
 test('typed or ticked in those cards while an Undo is on its way: each says what is saved', async ({ page }) => {
   await pinClock(page);
   const { puts, kept, how } = await cards(page, { announcement_expires_at: '2026-12-24T23:59:59Z' }), undo = page.locator('#btnUndoTop');

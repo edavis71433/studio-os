@@ -12125,10 +12125,11 @@ async function undoSync(rec, vals, r) {
     remountSectionsCard();
     if (EDIT_CARDS) remountInPlace("designCard", () => mountDesignCard(false), true);
     fillSingles();
-    // the bar's card, the pop-up's and "Message us" under it, all from what is saved now. What of theirs didn't save goes with
-    // the boxes that held it: sent again a while later, it was saved behind a card that said something else
-    ["announcement", "popup", "message_bubble"].forEach((k) => saveLanded("settings:" + k));
-    remountInPlace("annCard", mountAnnouncementCard, true);
+    // the bar's card, the pop-up's and "Message us" under it, from what is saved now. What didn't save of the card this step is
+    // about goes with the boxes that held it: sent again a while later, it was saved behind a card that said something else.
+    // What didn't save of another card stays in its boxes, and is sent again
+    ["announcement", "popup", "message_bubble"].forEach((k) => { if (Object.keys(vals).some((v) => v.startsWith(k))) saveLanded("settings:" + k); });
+    if (SAVE_WAITING.has("settings:announcement")) mountUnderAnn(); else remountInPlace("annCard", mountAnnouncementCard, true);
   }
 }
 // Item 320: a section step taken on another page opens that page first, then runs again.
@@ -12709,8 +12710,6 @@ function mountAnnouncementCard() {
   $("ann-url").value = S.settings.announcement_url || "";
   $("ann-until").value = (S.settings.announcement_expires_at || "").slice(0, 10);
   const annDay = cardDay($("ann-until"), () => annSave());
-  // a card an Undo drew again while a save of its was still out: the new one says what that saved
-  const landed = (from) => { scheduleChangesRefresh(); if (from && !from.isConnected) remountInPlace("annCard", mountAnnouncementCard); };
   const annBody = () => {
     const until = annDay();
     return { announcement_text: $("ann-text").value.trim(), announcement_url: $("ann-url").value.trim(), announcement_expires_at: until ? until + "T23:59:59Z" : null };
@@ -12720,23 +12719,29 @@ function mountAnnouncementCard() {
     const body = annBody(), sig = JSON.stringify(body);
     if (sig === annSaved) return;
     whisper("topWhisper", "saving");
-    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); landed(card); }
+    try { await settingsPut(body); annSaved = sig; saveLanded("settings:announcement"); whisper("topWhisper", "saved"); annLanded(card); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("settings:announcement", annSave); }   // builder item 442: the fields keep the words, Try again sends them
   };
   ["ann-text", "ann-url", "ann-until"].forEach((id) => $(id).addEventListener("change", annSave));
+  mountUnderAnn();
+}
+// a card an Undo drew again while a save of its was still out: the new one says what that saved
+function annLanded(from) { scheduleChangesRefresh(); if (from && !from.isConnected) remountInPlace("annCard", mountAnnouncementCard); }
+function mountUnderAnn() {
   // Builder list item 148: the pop-up's card sits under this one (popup-card.js, loaded on first use),
   // drawn again from what's loaded like this one, never while someone types in it
-  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither)
-  const oldPop = $("popCard"), oldMu = $("muCard");
+  // (builder item 514: and the "Message us" button's card under it, the same way, both or neither), nor over what didn't save
+  const host = $("view-updates"), oldPop = $("popCard"), oldMu = $("muCard");
   if ([oldPop, oldMu].some((c) => c && c.contains(document.activeElement))) return;
-  if (oldPop) oldPop.remove();
-  if (oldMu) oldMu.remove();
+  if (oldPop && !SAVE_WAITING.has("settings:popup")) oldPop.remove();
+  if (oldMu && !SAVE_WAITING.has("settings:message_bubble")) oldMu.remove();
   loadPopupCard().then((m) => {
     const pop = m.mount(host, { popup: S.settings.popup || null, pages: dcPageList().filter((p) => p.slug), offeringLabel: VOCAB.label, day: cardDay,
-      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => landed(pop) });
+      save: savePopup, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(pop) });
+    if (pop && $("muCard")) $("muCard").before(pop);
     // builder item 514: the "Message us" button's card, under the pop-up's
     const mu = m.mountBubble && m.mountBubble(host, { bubble: S.settings.message_bubble || null, health: !!S.settings.health_practice,
-      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: () => landed(mu) });
+      save: saveBubble, whisper: (st) => whisper("topWhisper", st), toast, changed: () => annLanded(mu) });
   }).catch(() => {});
 }
 // Builder item 514: the "Message us" button's save, waiting for Try again the same way as the pop-up's
