@@ -278,7 +278,7 @@ function hoursTable(c: SnapshotContent, caption: string): string {
     : loc.hours_mode === 'always' ? `<div class="hours hours-line"${pr('location.hours')}><p><strong>${esc(caption)}</strong></p><p>Open 24 hours, every day.</p></div>`
     : `<table class="hours"${pr('location.hours')}><caption>${esc(caption)}</caption><tbody>${rows}</tbody></table>`;
   return table +
-    (special ? `<div class="holiday" data-tz="${attr(loc.timezone || 'America/Los_Angeles')}"><strong>Special hours</strong><ul>${special}</ul></div>` : '');
+    (special ? `<div class="holiday" data-tz="${attr(loc.timezone || 'America/Los_Angeles')}"><strong>Special hours</strong><ul role="list">${special}</ul></div>` : '');
 }
 // Item 432: a special date on a page published before it was over goes away once the day is over in
 // the business's own time zone, and the list goes with its last date. Kept small, since every page

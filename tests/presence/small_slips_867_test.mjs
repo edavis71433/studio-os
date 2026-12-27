@@ -86,6 +86,7 @@ const lds = (html) => [...String(html).matchAll(/<script type="application\/ld\+
     const css = sheets + String(files['index.html']);
     const rule = (css.match(/(?:^|[}\n])\.holiday ul\{([^}]*)\}/) || [])[1] || '';
     ok(`B1 [${slug}]: the list of special hours has no bullets, and no space kept for them`, /list-style:none/.test(rule) && !/18px/.test(rule), rule || 'no rule');
+    ok(`B1 [${slug}]: …and it is still a list to a screen reader: Safari says so of one without bullets only when asked`, /<strong>Special hours<\/strong><ul role="list">/.test(String(files['contact/index.html'])));
     ok(`B2 [${slug}]: a second date has a little room above it`, /\.holiday li\+li\{margin-top:\d+px\}/.test(css));
   }
   const css = String(Object.entries(await draw('restaurant-classic', { dates: DATES })).filter(([k]) => k.endsWith('.css') || k === 'index.html').map(([, v]) => v).join('\n'));
