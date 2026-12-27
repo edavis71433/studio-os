@@ -2,8 +2,8 @@
 //   deno run --allow-read --allow-env --allow-net tests/presence/typed_dates_433_test.mjs
 // A new invoice with Due typed as 01/15 went out with no due date and the form said nothing: a date box answers "no date"
 // until its year is whole. Now a form reads its date boxes as it reads its amounts (amount.js, ddsAmount.read with
-// { date: true }) before it saves: on Customers, Pipeline, Invoices, Projects and To-dos, in + Create, and where a logged
-// line is changed. This holds:
+// { date: true }) before it saves: on Customers, Pipeline, Invoices, Projects, To-dos, Prospects and Domains, in + Create,
+// and where a logged line is changed. This holds:
 //   A  the question itself: which boxes it stops at, what it says, and where the keyboard goes
 //   B  the date rule every page has (shell-kit.js): a year left half typed is remembered on its box, a whole one isn't
 //   C  every date box of those places has a browser test that types half a date into its form and sees nothing saved
@@ -15,7 +15,7 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ROOT = new URL('../../', import.meta.url);
 const read = (f) => Deno.readTextFile(new URL(f, ROOT));
-const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js', 'presence-core.js', 'popup-card.js'].map(async (f) => [f, await read(f)])));
+const PAGES = Object.fromEntries(await Promise.all(['crm.html', 'customer-time.js', 'pipeline.html', 'invoices.html', 'projects.html', 'todos.html', 'create.js', 'shell.js', 'presence-core.js', 'popup-card.js', 'domains.html', 'prospects.html'].map(async (f) => [f, await read(f)])));
 
 // ═══ A. the question ═══
 // The real amount.js on a page of stand-in boxes, each on a line of its own.
@@ -74,7 +74,7 @@ const beside = (b) => (b.words && !b.words.hidden ? b.words.textContent : ''), m
 }
 
 // ═══ C. every date box ═══
-// Each one by its id, name or class, with the browser test that types into that very form. A new box fails here: its form
+// Each one by its id, name, class or data- mark, with the browser test that types into that very form. A new box fails here: its form
 // reads it with ddsAmount.read(box, { date: true }), or asks wholeDates(form), before it saves; a browser test types a date
 // without its year into it, and then it is listed. The shell's box for several rows at once has a test of its own, in
 // tests/e2e/typed-dates-992.spec.ts.
@@ -101,13 +101,15 @@ const BOXES = {
   },
   'presence-core.js': { 'ann-until': 'the announcement bar: its last day' },
   'popup-card.js': { 'pop-from': 'the pop-up: its first day', 'pop-until': 'the pop-up: its last day' },
+  'domains.html': { dpConf: 'Domains: the day its renewal was confirmed' },
+  'prospects.html': { pcb: 'Prospects: the day to call back' },
 };
 const typedInto = (await Promise.all(['typed-dates-433', 'customer-ending-262'].map((f) => read(`tests/e2e/${f}.spec.ts`)))).join('\n');
 const boxesOf = (s) => {
   const out = [];
   for (const m of s.matchAll(/(?<!\[)\btype(?:=(["']?)date\b\1|:'date'|==='date'\?'date')/g)) {   // [type=date] in a style or a query is no box
     if (!m[0].startsWith('type=') || m[0].startsWith('type===')) { out.push(m[0].startsWith('type:') ? 'mf-' + (/name:'([\w-]+)'[^{]*$/.exec(s.slice(m.index - 200, m.index)) || [])[1] : 'ec-*'); continue; }
-    const from = s.lastIndexOf('<input', m.index), tag = s.slice(from, s.indexOf('>', m.index)), named = /\bid="([^"$']+)(\$\{|')?/.exec(tag) || /\bname="([^"$]+)/.exec(tag) || /\bclass="([^"$ ]+)/.exec(tag);
+    const from = s.lastIndexOf('<input', m.index), tag = s.slice(from, s.indexOf('>', m.index)), named = /\bid="([^"$']+)(\$\{|')?/.exec(tag) || /\bname="([^"$]+)/.exec(tag) || /\bclass="([^"$ ]+)/.exec(tag) || /\bdata-(\w+)="\$/.exec(tag);
     out.push(named ? named[1] + (named[2] ? '*' : '') : 'ced');
   }
   return [...new Set(out)].sort();

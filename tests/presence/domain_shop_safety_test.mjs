@@ -380,6 +380,11 @@ async function call(jwt, method, route, body) {
   ok('…the studio sees its mark-up and its limit for clients', ours.body?.data?.markup_cents === 500 && ours.body?.data?.client_limit_cents === 6000, JSON.stringify(ours.body));
   const lim = await res(S.handleShopPrice(req('PUT', '/domains/shop/price', { client_limit_cents: 2500 }), 'PUT', siteRow(), studioWho, {}));
   ok('the studio can set its own limit; the mark-up stays as it was', lim.status === 200 && lim.body?.data?.client_limit_cents === 2500 && lim.body?.data?.markup_cents === 500, JSON.stringify(lim.body));
+  // builder item 1064: a price of $1,000 or more reads as the rest of the app writes one
+  await res(S.handleShopPrice(req('PUT', '/domains/shop/price', { markup_cents: 100000 }), 'PUT', siteRow(), studioWho, {}));
+  T().presence_agency_clients[0].client_runs_site = true;
+  const says = []; for (const b of [{ expect_cents: 1299 }, { expect_cents: 101299, years: 5 }]) says.push((await buy({ domain: 'bakery-fresh.com', owner: OWNER, ...b }, clientWho)).body?.message || '');
+  ok('a price of $1,000 or more has its comma: the price now, and what five years cost', says[0].includes('it is $1,012.99 a year now') && says[1].includes('for 5 years costs $5,064.95,') && says[1].includes('($25.00)') && !W.orders.length, JSON.stringify(says));
 }
 
 // ═══ 7. L08 #4: every call to Name.com has a time limit ═══

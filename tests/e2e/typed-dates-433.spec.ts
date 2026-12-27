@@ -5,8 +5,8 @@ import { pinClock } from './helpers/clock';
 // Sales items 433 and 442, Dec 2026: a new invoice with Due typed as 01/15 went out with no due date, and the form said nothing.
 // A date box answers "no date" until its year is whole, so every form that takes one now asks before it saves: the words
 // come beside the box, the keyboard goes back there and nothing is sent. Every date is typed with real keys, on every form
-// of Customers, Pipeline, Invoices, Projects and To-dos, and in + Create; tests/presence/typed_dates_433_test.mjs fails
-// when a date box has no test here. Every name is made up.
+// of Customers, Pipeline, Invoices, Projects, To-dos, Prospects and Domains, and in + Create; typed_dates_433_test.mjs, in
+// tests/presence, fails when a date box has no test here. Every name is made up.
 
 type Body = Record<string, any>;
 const WHOLE = 'Type the whole date, with the year.';
@@ -37,13 +37,13 @@ const STUDIO = { '/portal/context': { data: {
   is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'use_developer_mode', 'view_all'],
   landing: '/agency.html', attention_count: 0, nav: STUDIO_LEVEL_NAV, plan_key: 'presence', upsell: null, scope: null,
 } } };
-/** A page of the studio's. What it saves under /sales and /projects, and the two downloads made for chosen days, is kept in `sent`. */
+/** A page of the studio's. What it saves under /sales and /projects and as a domain's notes, and the two downloads made for chosen days, is kept in `sent`. */
 async function studio(page: Page, where: string, over: Body = {}, api: Body = {}) {
   const sent: Array<{ how: string; body: Body }> = [];
   await installApp(page, { api: { ...READS(over), ...api } as never });
   await page.addInitScript(() => { try { localStorage.setItem('dds-hints', JSON.stringify({ 'crm-notes': 1 })); } catch { /* storage may be denied */ } });
   await page.route('https://storage.example/**', (route) => route.fulfill({ status: 200, body: '' }));   // a shared file goes up here
-  await page.route(/\/functions\/v1\/presence\/(sales\/|projects)/, (route) => {
+  await page.route(/\/functions\/v1\/presence\/(sales\/|projects|agency\/domains\/\w+\/notes)/, (route) => {
     const r = route.request(), u = new URL(r.url()), path = u.pathname.split('/presence')[1].replace(/[0-9a-f-]{36}/g, ':id'), download = ['/sales/export/accounting', '/sales/statement'].includes(path);
     if (r.method() === 'GET' && !download) return route.fallback();
     sent.push({ how: `${r.method()} ${path}`, body: download ? Object.fromEntries(u.searchParams) : (r.postDataJSON() || {}) });
@@ -92,6 +92,13 @@ const FILE = { name: 'Menu draft.pdf', mimeType: 'application/pdf', buffer: Buff
 const shareAFile = async (page: Page) => { await page.locator('#addFile').click(); const f = page.locator('#dlForm'); await f.locator('#mf-file').setInputFiles(FILE); await f.locator('#mf-ask').check(); return { box: f.locator('#mf-due_date'), go: f.locator('button[type=submit]') }; };
 const onRecord = (page: Page, id: string) => page.locator(`#tabbody tr[data-inv-row="${id}"]`);
 const invoiceMenu = async (page: Page, n: string, item: string) => { await page.getByRole('button', { name: `More for invoice ${n}` }).locator('visible=true').click(); await page.getByRole('menuitem', { name: item }).click(); };
+
+// Domains and Prospects (builder item 1064, sales item 447)
+const DOMAIN = { domain: 'corner.example', site_id: 's1', name: 'Corner Café', own: false, status: 'connected', status_words: 'Connected', tone: 'good', days_left: 200, provider: 'Registrar A', expires_at: '2027-06-19T00:00:00Z', checked_at: at, record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: true, warnings: [], registered_at: null, renews: 'yes', renews_confirmed_at: null, access: null, hosted: true };
+const DOMAINS = { '/agency/domains': { data: { domains: [DOMAIN], builtin: [] }, partial: false }, '/agency/domains/s1': { data: {
+  ...DOMAIN, dns_host_full: '', statuses: ['active'], records: [], all_checks: [], history: [], forwards: [], mail: { words: '' }, access_companies: [], access_invite: '',
+  where: { registrar: 'Registrar A', dns_host: '', records_at: null, renew_at: null }, notes: { account: '', renews: 'yes', renews_confirmed_at: null, note: '', updated_by: null, updated_at: null } } } };
+const PROSPECT = { id: SIGNED, business_name: 'Fresh Fades Barbershop', phone: '(818) 555-0102', website: null, address: '2 Main St, Burbank, CA 91501', industry: 'Barber shop', site_health: 'no_website', score: 95, status: 'New', search_query: 'barbers in Burbank', source: 'Google Maps', notes: null, deal_id: null, created_at: at, updated_at: at, health_word: 'No website' };
 
 const CASES: Case[] = [
   // ── a customer's record ──
@@ -195,6 +202,10 @@ const CASES: Case[] = [
     open: async (page) => { await invoiceMenu(page, '#0012', 'Give money back'); await page.locator('#backHow').selectOption('check'); await page.locator('#backAmt').fill('100'); return { box: page.locator('#backOn'), go: page.locator('#backGo') }; } },
   { name: 'Invoices: the bookkeeper’s own days', where: '/invoices.html', date: '02012026', how: 'GET /sales/export/accounting', want: { from: '2026-02-01', to: '2026-11-22' }, own: true,
     open: async (page) => { await page.getByRole('button', { name: /bookkeeper|Export/ }).locator('visible=true').first().click(); await page.locator('#expDlg [data-per="pick"]').click(); return { box: page.locator('#expFrom'), go: page.locator('#expGo') }; } },
+
+  // ── a domain's notes ──
+  { name: 'Domains: the day its renewal was confirmed', where: '/domains.html', api: { ...STUDIO, ...DOMAINS }, date: '11202026', how: 'PUT /agency/domains/s1/notes', want: { renews: 'yes', renews_confirmed_at: '2026-11-20' }, own: true,
+    open: async (page) => { await page.getByRole('button', { name: 'Details for corner.example' }).click(); return { box: page.locator('#dpConf'), go: page.getByRole('button', { name: 'Save notes' }) }; } },
 ];
 
 // many of these end on the save they look for, while the page reads its record again
@@ -231,6 +242,28 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
     expect(sent.find((s) => s.how === c.how)!.body).toMatchObject(c.want);
   });
 
+  // This box has no button: a day is put on the To-dos as it is typed, so half of one is said as the box is left
+  test('Prospects: the day to call back', async ({ page }) => {
+    const sent = await studio(page, '/prospects.html', {}, { ...STUDIO, '/sales/prospects': { data: [PROSPECT] } });
+    const box = page.locator('[data-pcb]'), note = page.getByLabel('Notes on Fresh Fades Barbershop');
+    await expect(box).toBeVisible();
+    for (const [digits, what] of [['0115', 'without its year'], ['0115202', 'with 202 for its year']]) {
+      await box.focus();
+      await typed(page, digits);
+      await note.click();
+      await saidBeside(box);
+      await expect(note, 'the keyboard goes on').toBeFocused();
+      await settled(page);
+      expect(sent, what).toEqual([]);
+    }
+    await box.focus();
+    await typed(page, '01152027');
+    await expect.poll(() => sent.map((s) => s.how)).toContain('POST /sales/tasks');
+    expect(sent[0].body).toMatchObject({ title: 'Call back Fresh Fades Barbershop on (818) 555-0102', due_date: '2027-01-15' });
+    await expect(page.locator('.dds-toast').filter({ hasText: 'On your To-dos for Fri, Jan 15' }).first()).toBeVisible();
+    await expect(page.locator('.dds-why:visible')).toHaveCount(0);
+  });
+
   test('a Due left empty is no date on purpose: the invoice goes as before', async ({ page }) => {
     const sent = await studio(page, `${RECORD}&tab=billing`);
     await page.locator('#act-invoice').click();
@@ -263,12 +296,21 @@ test.describe('a date without its whole year is said, and nothing is saved (sale
 // On a phone and a tablet a date is picked from a wheel, which has no half years. The words themselves are drawn here as
 // the date rule leaves the box (shell-kit.js), to see that they fit on every device.
 test.describe('the words fit', () => {
-  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'the record: the day of logged time', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call']) test(name, async ({ page }) => {
+  for (const name of ['the record: a new invoice’s Due', 'the record: the day to follow up', 'the record: the day of logged time', 'Pipeline: the day of its next step', 'Pipeline: a proposal’s dated part', 'Pipeline: the day of a logged call', 'Invoices: a sent invoice’s Due', 'Projects: a new project’s Target date', 'Projects: a step’s Due', 'Projects: the day to answer by', 'To-dos: a new to-do’s Due', 'To-dos: a to-do’s Due', '+ Create: the day of a call', 'Domains: the day its renewal was confirmed']) test(name, async ({ page }) => {
     await pinClock(page);
     const c = CASES.find((x) => x.name === name)!, sent = await studio(page, c.where, c.over, c.api), { box, go } = await c.open(page);
     await expect(box).toBeVisible();
     await box.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.ddsHalf = e.value; });
     await press(page, go);
+    await saidBeside(box);
+    expect(sent).toEqual([]);
+    await nothingWider(page);
+  });
+  test('Prospects: a day to call back', async ({ page }) => {
+    await pinClock(page);
+    const sent = await studio(page, '/prospects.html', {}, { ...STUDIO, '/sales/prospects': { data: [PROSPECT] } }), box = page.locator('[data-pcb]');
+    await expect(box).toBeVisible();
+    await box.evaluate((e: HTMLInputElement & { ddsHalf?: string }) => { e.focus(); e.ddsHalf = e.value; e.blur(); });
     await saidBeside(box);
     expect(sent).toEqual([]);
     await nothingWider(page);

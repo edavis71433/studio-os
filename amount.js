@@ -1,5 +1,5 @@
 /* ── Studio OS — an amount or a date typed by hand (builder item 996, sales item 442, Dec 2026) ─────────
-   The one reading of a box for money, a percent or a date. The eight pages that have such boxes load it right after
+   The one reading of a box for money, a percent or a date. The pages that have such boxes load it right after
    shell-kit.js, whose ddsMoney writes the amounts; shell.js loads it before + Create on every other page. */
 (function () {
   'use strict';

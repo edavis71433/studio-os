@@ -561,6 +561,8 @@ async function saveNotice(e){
   const t=$('pnText'),m=$('pnMsg'),u=$('pnUntil'); if(!t||!m) return;
   const text=t.value.trim();
   if(!text){ m.className='dt msg-bad'; m.textContent='Write the notice first.'; t.focus(); return; }
+  // builder item 1064: a box half typed answers "no date", so the notice went up with no end
+  if(u&&(u.validity.badInput||!/^([1-9]\d{3}-|$)/.test(u.value))){ m.className='dt msg-bad'; m.textContent='Type the whole date and time it should end, with the year, or empty that box.'; u.focus(); return; }
   const until=u&&u.value?new Date(u.value).toISOString():null;
   m.className='dt'; m.textContent='Saving…';
   const r=await ddsApi('/admin/portal-notice',{scope:'',method:'PUT',body:{text,tone:$('pnTone').value,until}});

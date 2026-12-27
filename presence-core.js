@@ -3350,7 +3350,7 @@ let DESK_DOMAIN_NAME = "";   // builder item 522: the move's old domain, typed i
 // Builder item 519: find and buy a domain, and look after one bought or moved in here, at Name.com on
 // the studio's account (routes/domain_shop.ts). Until the studio's account is set up, the "I need to get
 // one" panel stays as it was: check a name here, buy it at a domain company.
-const usd = (c) => "$" + (Number(c || 0) / 100).toFixed(2);
+const usd = (c) => ddsMoney(c || 0, { cents: true });
 const shopLine = (t) => { const p = el("p", "aihint", t); p.classList.add("shop-line"); return p; };
 const OWNER_FIELDS = [["firstName", "First name"], ["lastName", "Last name"], ["companyName", "Business name"], ["address1", "Street address"], ["city", "Town or city"], ["state", "State"], ["zip", "ZIP code"], ["email", "Email"], ["phone", "Phone"]];
 function ownerForm(prefill) {
