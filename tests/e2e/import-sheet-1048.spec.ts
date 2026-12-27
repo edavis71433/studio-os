@@ -320,17 +320,16 @@ test.describe('item 1048: Contacts reads your own fields first', () => {
     await works(page, p);
   });
 
-  test('Import pressed again leaves an open sheet with its file until the new one is there', async ({ page }) => {
+  test('Import pressed again on a sheet with a file in it says so at once, then opens an empty one', async ({ page }) => {
     await visit(page, p);
     await press(page, p.button);
     await works(page, p);
-    let come!: () => void;
-    const line = new Promise<void>((r) => { come = r; });
-    await page.route('**/functions/v1/presence/sales/contacts/fields*', async (r) => { await line; await r.fulfill({ status: 200, contentType: 'application/json', body: '{"data":[]}' }); });
+    const later = gate();
+    await page.route(FIELDS, async (r) => { await later.wait; await r.fulfill(answer([])); });
     await press(page, p.button);
-    await expect(zone(page)).toContainText(p.says);
-    come();
-    await expect(zone(page)).not.toContainText(p.says);
+    await expect(zone(page)).toHaveText('Opening the import…');
+    later.open();
     await expect(box(page)).toBeVisible();
+    await expect(zone(page)).not.toContainText(p.says);
   });
 });
