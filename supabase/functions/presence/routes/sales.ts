@@ -32,7 +32,7 @@ import { missingColumnSignal } from '../lib/inbound_email.ts';   // sales item 2
 import { moneyState, moneyBuckets, invoiceNotSent, SENT_INVOICE_FILTER, partsCentsById } from '../lib/money_state.ts';
 import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 152
 import { signedFacts, signedWords } from '../lib/signed_time.ts';
-import { dealInTrash, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
+import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 import { todayIn } from '../lib/special_dates.ts';   // Dec 13 2026 review: the studio's day, the one helper
 import { ownStripeRefused, OWN_STRIPE_MESSAGE } from '../commerce/own_stripe.ts';   // sales item 149
 import { buildMyTasks, MY_TASKS_MAX } from '../lib/my_tasks.ts';
@@ -2010,12 +2010,14 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     const askReply = String(deal?.stage || '') === 'lead' && !parts.last_contacted_at && UUID_RE.test(sub);
     const converted = UUID_RE.test(String(deal?.converted_client_id || ''));
     const projectId = String(deal?.created_project_id || '');
-    const [enq, reminders, website, project, inTrash] = await Promise.all([
+    const owed = parts.invoices.filter((i: any) => i?.status === 'open').map((i: any) => ({ id: i.id, deal_id: deal.id, client_says_paid: i.client_says_paid }));
+    const [enq, reminders, website, project, inTrash, held] = await Promise.all([
       askReply ? svc(`presence_form_submissions?id=eq.${sub}&site_id=eq.${site.id}&select=status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
       remindersOn(site.id),
       converted ? import('./customers.ts').then((m) => m.websiteFactsFor(String(deal.converted_client_id), principal)).catch(() => null) : Promise.resolve(null),
       converted && UUID_RE.test(projectId) ? svc(`presence_projects?id=eq.${projectId}&site_id=eq.${site.id}&deleted_at=is.null&select=id,status&limit=1`).then((r) => (r.ok ? rows(r)[0] || null : null)).catch(() => null) : Promise.resolve(null),
-      parts.invoices.some((i: any) => i?.status === 'open') ? dealInTrash(deal) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
+      owed.length ? dealInTrash(deal) : Promise.resolve(false),   // what the card says of their reminders is what the job does (builder item 750)
+      heldReminders(site.id, owed),
     ]);
     // sales item 375: the deal's own project was put away, and they have another still going: the path is that one's
     const going = converted && String(project?.status || '') === 'archived' ? (await import('./customers.ts').then((m) => m.customerProject(site.id, String(deal.converted_client_id))).catch(() => null)) || project : project;
@@ -2025,7 +2027,7 @@ export async function dealNextJob(site: SiteRow, principal: Principal, deal: any
     const facts: NextFacts = {
       leaving, deal, proposals: parts.proposals, contracts: parts.contracts, invoices: parts.invoices, recurring: parts.recurring,
       awaiting_reply: !!enq && (enq.status === 'new' || enq.status === 'read'),
-      invoice_reminders: reminders, in_trash: inTrash,
+      invoice_reminders: reminders, in_trash: inTrash, reminders_held: held,
       today,
       ...(converted ? { customer: website ? { client_id: deal.converted_client_id, website } : null, project: going } : {}),
     };

@@ -213,7 +213,10 @@ for (const job of JOBS) {
   const { handleSalesDeal } = await import(`${P}/routes/sales.ts`);
   const { handleCustomerEnding } = await import(`${P}/routes/customer_ending.ts`);
   const { handleInvoiceNotPaid } = await import(`${P}/routes/invoice_changes.ts`);
-  const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so nothing goes to them unless you press Remind now/;
+  const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so nothing goes to them unless you press Remind now/,
+    LAST = /No more reminders are planned, so nothing goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./;
+  /** the reminders that went already: the leg, and how many days ago */
+  const went = (...legs) => legs.map(([leg, days]) => ({ leg, days }));
   const CASES = [
     { name: 'a customer in use', says: GOES, goes: true },
     { name: 'a customer in the Trash', trashed: true, says: TRASH },
@@ -221,32 +224,87 @@ for (const job of JOBS) {
     { name: 'a customer in use, on a job made into them, whose person is with one in the Trash', person: true, says: GOES, goes: true },
     { name: 'a customer with two websites, one of them in the Trash', trashed: true, two: true, says: GOES, goes: true },
     { name: 'reminders switched off', off: true, says: OFF },
-    { name: 'the Trash can’t be read', unread: true, says: null },
+    { name: 'the Trash can’t be read', unread: 'status=eq.trashed', says: null },
+    // builder item 750 again: said of every overdue invoice for good, though the last one goes two days after the due day
+    { name: 'overdue for a month, the last reminder gone', due: -30, went: went(['before', 37], ['due', 30], ['after', 28]), says: LAST },
+    { name: '…with a second one a week later switched on, not gone yet', due: -10, repeat: true, went: went(['due', 10], ['after', 8]), says: GOES, goes: true },
+    { name: '…and that one gone as well', due: -30, repeat: true, went: went(['after', 28], ['again', 21]), says: LAST },
+    { name: 'overdue for a month from before reminders were switched on, so none has gone', due: -30, says: GOES, goes: true },
+    { name: 'the one reminder of long ago has gone', due: -30, went: went(['', 28]), says: LAST },
+    { name: 'which ones went can’t be read', due: -30, went: went(['after', 28]), unread: 'invremind', says: null },
+    { name: 'they say they paid it', claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
+    { name: 'they say they paid it once more, after two that never came', claim: { method: 'zelle', on: day(-1), at: ago(1), pauses: false }, says: GOES, goes: true },
+    { name: 'no email address for them', email: '', says: NOBODY },
+    { name: 'nobody on the deal', nobody: true, says: NOBODY },
+    // the same words on the cards of an invoice that isn't late
+    { name: 'a first invoice, not due yet', open: true, due: 3, says: GOES, goes: true },
+    { name: '…they say they paid it', open: true, due: 3, claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
+    { name: '…no email address for them', open: true, due: 3, email: '', says: NOBODY },
+    { name: 'the deposit, not due yet', open: true, deposit: true, due: 3, says: GOES, goes: true },
+    { name: '…they say they paid it', open: true, deposit: true, due: 3, claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
+    { name: '…no email address for them', open: true, deposit: true, due: 3, email: '', says: NOBODY },
   ];
   for (const k of CASES) {
     world(NOW);
     T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
-    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2 });
+    settings(STUDIO, { invoice_reminders: !k.off, invoice_remind_after_days: 2, invoice_overdue_repeat: !!k.repeat });
     for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_money_returns', 'presence_estimates', 'presence_proposals', 'presence_contracts', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
     const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example', trashed: !!k.trashed });
     if (k.two) { const other = '00000009-9000-4000-8000-000000000000'; T().presence_sites.push({ ...c.site(), id: other }); T().presence_agency_clients.push({ ...T().presence_agency_clients[0], site_id: other, status: 'active', trashed_at: null }); }
     // a job made into them, looked after each month; or a new one with an invoice and no paperwork yet
-    const d = k.open ? deal(c, { stage: 'qualified', converted_client_id: null }) : deal(c, { retainer: { status: 'active', interval: 'month', amount_cents: 15000 } });
-    T().presence_contacts.find((p) => p.id === d.contact_id).client_id = k.person ? client({ name: 'Trashed Bakery', trashed: true }).cid : c.cid;
-    const inv = invoice(c, d, { due_date: day(-2), client_says_paid: null, said_paid_refused: 0 });
-    if (k.unread) out.refuse.push({ has: 'status=eq.trashed' });
+    const d = k.open ? deal(c, { stage: k.deposit ? 'contract' : 'qualified', converted_client_id: null }) : deal(c, { retainer: { status: 'active', interval: 'month', amount_cents: 15000 } });
+    const their = T().presence_contacts.find((p) => p.id === d.contact_id);
+    their.client_id = k.person ? client({ name: 'Trashed Bakery', trashed: true }).cid : c.cid;
+    if (k.email === '') their.email = '';
+    if (k.nobody) d.contact_id = null;
+    if (k.deposit) add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, proposal_id: null, title: 'Agreement', body: 'A deposit is due at signing.', status: 'signed', signer_name: 'Ana Bell', signed_at: ago(38), version: 1, terms_snapshot: null, created_at: ago(39), deleted_at: null });
+    const inv = invoice(c, d, { purpose: k.deposit ? 'deposit' : 'service', due_date: day(k.due ?? -2), ...(k.due ? { created_at: ago(40 - k.due), first_sent_at: ago(40 - k.due) } : {}), client_says_paid: k.claim || null, said_paid_refused: 0 });
+    for (const w of k.went || []) add('presence_plan_notices', { id: uid(), client_id: STUDIO_CLIENT, site_id: STUDIO, kind: 'deal_followup', period: `invremind:${inv.id}${w.leg ? ':' + w.leg : ''}`, headline: '', body: '', status: 'dismissed', created_at: ago(w.days) });
+    if (k.unread) out.refuse.push({ has: k.unread });
     const card = await front(() => handleSalesDeal(req('GET', `/sales/deals/${d.id}`), site, owner, d.id, {}));
+    const claim = inv.client_says_paid;   // Not received takes it off, and the list is read as it was before that press
     const notPaid = await front(() => handleInvoiceNotPaid(req('POST', `/sales/invoices/${inv.id}/not-paid`), site, owner, inv.id, {}));
+    T().presence_invoices.find((x) => x.id === inv.id).client_says_paid = claim;
     add('presence_customer_endings', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, last_day: day(10), portal_until: null, steps: {}, started_at: ago(1), started_by: 'owner@studio.test', done_at: null, stopped_at: null });
     const route = `/sales/customers/${c.cid}/ending`, list = await front(() => handleCustomerEnding(req('GET', route), route, 'GET', site, owner, {}));
     const said = { card: String(card.body?.data?.next_job?.words || ''), list: String(list.body?.data?.steps?.find((s) => s.key === 'invoice')?.words || ''), not_received: String(notPaid.body?.data?.words || '') };
     await quiet(() => L.runInvoiceReminders()); await settled(() => !k.goes || out.mails.length > 0);
     ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}`, out.mails.some((m) => m.to.includes(c.email)) === !!k.goes, JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
     for (const [where, words] of Object.entries(said)) {
-      const whole = { card: /\$500 (was due|is waiting to be paid)/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
-      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, OFF].every((w) => w.test(words) === (w === k.says)), JSON.stringify(said));
+      if (where === 'list' && k.open && k.email === '') continue;   // a job not made into anyone yet is theirs by that address, so without one it isn't on their list
+      const whole = { card: /\$500 (was due|is waiting to be paid)|^It’s for \$500,/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
+      const want = where === 'not_received' && k.back ? k.not_received : k.says;
+      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, OFF, LAST, PAID, NOBODY].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
     }
+    // nobody to remind, or their word waits for an answer: the card opens the invoice, and never offers to remind them
+    const late = !k.open || (k.due ?? -2) < 0, press = card.body?.data?.next_job?.button;
+    ok(`${k.name}: the card’s button fits its words`, press?.act === (late && ![PAID, NOBODY].includes(k.says) ? 'remind_invoice' : 'see_invoice') && press.id === inv.id, JSON.stringify(press));
   }
+  // two invoices on one leaving list: a promise is made only for as many as it holds for
+  for (const k of [
+    { name: 'one to come, one with its last reminder gone', other: {}, says: /still waiting to be paid, \$1,000\. Reminders go to them on their own for 1 of these\./, goes: 1 },
+    { name: 'one whose last reminder has gone, one they say they paid', other: { client_says_paid: { method: 'zelle', on: day(-1), at: ago(1) } }, says: /still waiting to be paid, \$1,000\. Nothing goes to them about these unless you press Remind now\./, goes: 0 },
+  ]) {
+    world(NOW);
+    T().presence_locations[0].created_at = '2026-01-01T00:00:00+00:00';
+    settings(STUDIO, { invoice_reminders: true, invoice_remind_after_days: 2, invoice_overdue_repeat: false });
+    for (const t of ['presence_customer_endings', 'presence_recurring_invoices', 'presence_change_events', 'presence_deal_tasks', 'presence_deal_events']) T()[t] ||= [];
+    const c = client({ name: 'Harbor Bakery', domain: 'harbor-bakery.example' }), d = deal(c);
+    T().presence_contacts.find((p) => p.id === d.contact_id).client_id = c.cid;
+    const old = invoice(c, d, { due_date: day(-30), created_at: ago(70), first_sent_at: ago(70), client_says_paid: null });
+    add('presence_plan_notices', { id: uid(), client_id: STUDIO_CLIENT, site_id: STUDIO, kind: 'deal_followup', period: `invremind:${old.id}:after`, headline: '', body: '', status: 'dismissed', created_at: ago(28) });
+    invoice(c, d, { due_date: day(3), client_says_paid: null, ...k.other });
+    add('presence_customer_endings', { id: uid(), studio_site_id: STUDIO, client_id: c.cid, last_day: day(10), portal_until: null, steps: {}, started_at: ago(1), started_by: 'owner@studio.test', done_at: null, stopped_at: null });
+    const route = `/sales/customers/${c.cid}/ending`, list = await front(() => handleCustomerEnding(req('GET', route), route, 'GET', site, owner, {}));
+    const words = String(list.body?.data?.steps?.find((s) => s.key === 'invoice')?.words || '');
+    await quiet(() => L.runInvoiceReminders()); await settled(() => out.mails.length >= k.goes);
+    ok(`the leaving list, ${k.name}: ${k.goes} reminder goes, and it says so`, out.mails.length === k.goes && k.says.test(words), JSON.stringify([words, out.mails.map((m) => m.subject)]));
+  }
+  // what is said when several hold at once
+  const { remindWords } = await import(`${P}/lib/next_step.ts`), any = [true, false, null];
+  ok('no address comes first, whatever the switch and the Trash say', any.every((on) => any.every((away) => NOBODY.test(remindWords(on, away, 'nobody')))));
+  ok('then the switch, then the Trash, also when the rest couldn’t be read', ['', 'done', 'claim', null].every((held) => any.every((away) => OFF.test(remindWords(false, away, held))) && TRASH.test(remindWords(true, true, held))));
+  ok('nothing is said when the switch, the Trash or the reminders that went couldn’t be read', [remindWords(null), remindWords(true, null), remindWords(true, false, null)].every((w) => w === ''));
 }
 
 // ═══ what the studio reads for a payment plan's part that waits ═══

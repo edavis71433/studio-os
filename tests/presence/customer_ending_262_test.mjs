@@ -83,6 +83,7 @@ const stepOf = (r, k) => (r.body?.data?.steps || []).find((s) => s.key === k);
 const report = (siteId) => { const row = (T().presence_sales_templates || []).find((t) => t.site_id === siteId && t.name === '__monthly_report__' && !t.deleted_at); try { return row ? JSON.parse(row.body) : null; } catch { return null; } };
 const portalSettings = () => { const row = (T().presence_sales_templates || []).find((t) => t.site_id === STUDIO && t.name === '__portal_settings__' && !t.deleted_at); try { return row ? JSON.parse(row.body) : {}; } catch { return {}; } };
 const reserved = (siteId, name, value) => ({ id: crypto.randomUUID(), site_id: siteId, kind: 'proposal', name, body: JSON.stringify(value), deleted_at: null, updated_at: '2026-11-01T00:00:00Z', created_at: '2026-11-01T00:00:00Z' });
+const ROSA = '99999999-9999-4999-8999-999999999991';
 const base = () => ({
   presence_sites: [
     { id: STUDIO, client_id: STUDIO_CLIENT, edition: 'presence', status: 'live' },
@@ -106,7 +107,7 @@ const base = () => ({
   ],
   presence_projects: [{ id: P1, site_id: STUDIO, name: 'Oak Street Bakery', status: 'active', client_id: C1 }, { id: P2, site_id: STUDIO, name: 'Lone Tutor', status: 'active', client_id: C2 }, { id: P3, site_id: STUDIO, name: 'Pine Florist', status: 'active', client_id: C3 }],
   presence_deals: [
-    { id: D1, site_id: STUDIO, title: 'Oak care plan', stage: 'won', converted_client_id: C1, converted_site_id: WS1, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
+    { id: D1, site_id: STUDIO, title: 'Oak care plan', stage: 'won', contact_id: ROSA, converted_client_id: C1, converted_site_id: WS1, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
       retainer: { status: 'active', amount_cents: 30000, interval: 'month', stripe_subscription_id: 'sub_oak', stripe_customer_id: 'cus_oak', stripe_payment_link_id: 'plink_oak', current_period_end: '2027-01-05T00:00:00.000Z', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', canceled_at: null, change: { amount_cents: 35000, starts_on: '2027-02-01' } } },
     { id: D3, site_id: STUDIO, title: 'Pine retainer', stage: 'won', converted_client_id: C3, converted_site_id: null, deleted_at: null, updated_at: '2026-11-20T00:00:00Z',
       retainer: { status: 'pending', amount_cents: 9900, interval: 'month', stripe_subscription_id: null, stripe_payment_link_id: 'plink_pine', checkout_url: 'https://buy.stripe.test/pine', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', canceled_at: null } },
@@ -117,7 +118,8 @@ const base = () => ({
   ],
   presence_recurring_invoices: [{ id: REC1, site_id: STUDIO, deal_id: D1, title: 'Hosting', amount_cents: 2500, currency: 'usd', every: 'month', anchor_day: 1, next_on: day(25), due_days: 14, times: null, sent_count: 3, status: 'active', paused_reason: '', created_by: 'owner@studio.test', deleted_at: null }],
   presence_sales_templates: [reserved(WS1, '__monthly_report__', { enabled: true })],
-  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_contacts: [], presence_settings: [{ site_id: STUDIO, invoice_reminders: true }],
+  presence_customer_endings: [], presence_change_events: [], presence_deal_events: [], presence_plan_notices: [], presence_settings: [{ site_id: STUDIO, invoice_reminders: true }],
+  presence_contacts: [{ id: ROSA, site_id: STUDIO, client_id: C1, name: 'Rosa Oak', email: 'rosa@oak.example', deleted_at: null }],   // whom the open invoice's reminders go to
   contacts: [],
 });
 db.reset(base());
