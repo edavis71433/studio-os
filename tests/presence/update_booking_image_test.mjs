@@ -82,7 +82,8 @@ const tokens = { firstName: 'Ivy', businessName: 'Brightline Studio', bookingUrl
     { id: 'ffffffff-0000-4111-8222-333333333333', mime: 'image/jpeg' },
   ] }]]);
   x = await M.loadUpdateExtras(SITE, [P1, P2, P3, P4, P5].map((p) => `![p](media:${p})`).join('\n'), { read: f.read, imageUrl });
-  ok('photos: one read, the site’s own live rows for exactly the named ids', f.seen.length === 1 && f.seen[0].startsWith(`presence_media?site_id=eq.${SITE}&id=in.(${[P1, P2, P3, P4, P5].join(',')})&deleted_at=is.null&select=id,mime,asset_status,client_private`));
+  // builder item 1010: or put away by Replace or its Undo, since an email that went out keeps its photo; never one in the Trash
+  ok('photos: one read, the site’s own rows for exactly the named ids, in Files or replaced since', f.seen.length === 1 && f.seen[0].startsWith(`presence_media?site_id=eq.${SITE}&id=in.(${[P1, P2, P3, P4, P5].join(',')})&or=(deleted_at.is.null,metadata->>replaced_by.not.is.null,metadata->>rolled_back_to.not.is.null)&select=id,mime,asset_status,client_private`), f.seen[0]);
   ok('…only a shared, live image gets a link (not archived, private, a document, or one it didn’t name)', JSON.stringify(x.images) === JSON.stringify({ [P1]: `https://u.example/${P1}` }), JSON.stringify(x.images));
   let n = 0;
   f = mk([['presence_media', (p) => (++n === 1 ? { ok: false, json: { code: '42703', message: 'column presence_media.client_private does not exist' } } : { ok: true, json: [{ id: P1, mime: 'image/jpeg' }] })]]);

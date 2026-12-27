@@ -311,7 +311,7 @@ export async function readHealthCounts(now = Date.now()): Promise<HealthCounts |
   }
   if (r && !r.ok && r.status !== 404) return null;
   // before 0247 (404), or an answer that isn't the counts: one wave, side by side, nothing read twice
-  const period = nowIso.slice(0, 7);
+  const period = (await import('../lib/studio_clock.ts')).aiMonth(new Date(now));   // builder item 1013; read here only, so the alarm check starts without it
   const soon = new Date(now + 30 * 86400_000).toISOString();
   const since7 = new Date(now - 7 * 86400_000).toISOString();
   const since24 = new Date(now - 24 * 3600_000).toISOString();

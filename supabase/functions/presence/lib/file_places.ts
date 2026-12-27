@@ -1,0 +1,160 @@
+// ── Everywhere a file is used beside the website's own pages (builder item 1010, Dec 22 2026) ──
+// Files' Replace moved the website's own uses (routes/assets.ts repointSite) and said every place showed the new
+// file. These stayed on the old one, which opens nowhere once it is put away, and which the clean-up deleted for good
+// eight days later (lib/media_gc.ts): an email waiting to go out, the client portal's cover, a proposal's cover, a
+// cost's receipt, and the files on project and support messages. So did a file on a portal page or in a hand-over
+// kit, the map drawn of the address, the welcome email, the files sent with an email and what a client sent on the
+// content form.
+//
+// Two kinds of place:
+//   · one the studio can still change moves to the new file (movePlaces);
+//   · one that went out keeps the file it went out with: a message, an email some people have, a proposal the client
+//     was sent. That file stays stored and still opens for them (lib/media.ts STILL_OPENS) for as long as one names it.
+// Agreements and invoices name no file. A sent proposal is never written here.
+//
+// Replace, its Undo and an approved replacement ask this list, and so do Delete, the file's own panel and the
+// clean-up, so none can know a place the others don't. A place that can't be read is never "not used here": the read
+// throws, and the caller changes nothing. Loaded only when one of them asks.
+import { svc, mustRows } from './db.ts';
+import { tableMissing } from './table_missing.ts';
+import { RESERVED_NAMES } from './reserved_store.ts';
+import { swapPostImage } from './blog.ts';
+
+export interface FilePlace {
+  surface: string;    // what kind of place, for the link on the file's panel
+  label: string;      // the place as its owner knows it
+  sent: boolean;      // it went out with this file, so it keeps it
+  site: boolean;      // it shows on the website: a change there goes live at the next publish
+  holds: boolean;     // Delete is refused while it names the file
+  hidden: boolean;    // in Recently deleted: moved or kept like the others, and never named to anyone
+  at?: string;        // the proposal, deal, project or request it is on, for that link
+}
+/** A place with its row, and the write that moves it (none: it keeps the file). */
+interface Found extends FilePlace { key: string; move?: (toId: string) => { path: string; patch: Record<string, unknown> } }
+
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const enc = encodeURIComponent;
+const swap = (text: unknown, fromId: string, toId: string) => String(text ?? '').replace(new RegExp(fromId, 'gi'), toId);
+const named = (what: string, name: unknown, none = 'Untitled') => `${what} “${String(name || '').trim() || none}”`;
+
+/** What each saved setting that names a file is called, and how it takes a new one. A setting that isn't here is kept
+ *  as it is and keeps its file, rather than losing it. */
+const SETTINGS: Record<string, { surface: string; label: string; site?: boolean; sent?: boolean; holds?: boolean }> = {
+  [RESERVED_NAMES.portalSettings]: { surface: 'portal', label: 'the cover of your client portal' },
+  [RESERVED_NAMES.portalPages]: { surface: 'portal', label: 'a page in your client portal' },
+  [RESERVED_NAMES.handoverKit]: { surface: 'handover', label: 'the hand-over kit' },
+  // on the website's own pages; deleting the drawn map in Files is how it is taken off, so it holds nothing back
+  [RESERVED_NAMES.placeMap]: { surface: 'map', label: 'the map of your address', site: true, holds: false },
+  // what a client sent stays what they sent, and they can still take it back
+  [RESERVED_NAMES.intakeAnswers]: { surface: 'intake', label: 'what was sent on the content form', sent: true, holds: false },
+};
+/** Notes on which photos a new site came with (lib/copied_record.ts): not places. Moved, the studio's own new photo
+ *  would be called a leftover of the copied site. */
+const ONLY_NOTES: ReadonlySet<string> = new Set([RESERVED_NAMES.copiedFrom, RESERVED_NAMES.fromTemplate]);
+
+const EMAIL_WAITS: Record<string, string> = { draft: 'draft', scheduled: 'scheduled', canceled: 'canceled' };
+const PROPOSAL_WORDS: Record<string, string> = { sent: 'already sent', accepted: 'accepted', declined: 'declined', withdrawn: 'withdrawn' };
+
+/** Every place of this site that names the file, each with the write that would move it. Throws ReadFailed when one
+ *  can't be read; a table its migration hasn't made yet holds nothing. */
+async function find(siteId: string, id: string): Promise<Found[]> {
+  const ask = async (path: string, what: string) => { const r = await svc(path); return !r.ok && tableMissing(r) ? [] : mustRows<any>(r, `where the file is used (${what})`); };
+  // an email or a proposal not sent yet comes first, so many that were can't hide it. A message in Recently deleted comes last
+  const first = '&order=deleted_at.asc.nullsfirst&limit=1';
+  const says = (text: unknown, what: string) => String(text ?? '').toLowerCase().includes(what);   // the row itself says it, not only the search that found it
+  const [emails, settings, proposals, costs, mailed, projectMsgs, supportMsgs] = await Promise.all([
+    ask(`presence_broadcasts?site_id=eq.${siteId}&body=ilike.*media:${id}*&select=id,subject,status,body,updated_at&order=sent_at.desc.nullsfirst&limit=500`, 'emails').then((r) => r.filter((b) => says(b.body, `media:${id}`))),
+    ask(`presence_sales_templates?site_id=eq.${siteId}&body=ilike.*${id}*&deleted_at=is.null&select=id,name,body,updated_at&limit=100`, 'saved settings').then((r) => r.filter((t) => says(t.body, id))),
+    ask(`presence_proposals?site_id=eq.${siteId}&page->cover->>photo_id=eq.${id}&select=id,title,status,page,updated_at,deleted_at&order=sent_at.desc.nullsfirst&limit=500`, 'proposals'),
+    ask(`presence_customer_costs?site_id=eq.${siteId}&receipt_media_id=eq.${id}&select=id,label,deal_id,deleted_at&limit=500`, 'costs'),
+    ask(`presence_sent_emails?site_id=eq.${siteId}&files=cs.${enc(JSON.stringify([{ media_id: id }]))}&select=id,subject,files&order=created_at.desc&limit=500`, 'files sent with an email').then((r) => r.filter((m) => says(JSON.stringify(m.files), id))),
+    ask(`presence_project_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,project_id,deleted_at${first}`, 'project messages'),
+    ask(`presence_support_messages?site_id=eq.${siteId}&attachment_media_id=eq.${id}&select=id,request_id,deleted_at${first}`, 'support messages'),
+  ]);
+  const out: Found[] = [];
+  const add = (f: Partial<Found> & Pick<Found, 'key' | 'surface' | 'label'>) => out.push({ sent: false, site: false, holds: true, hidden: false, ...f });
+
+  // an email: a long send goes back to "scheduled" between batches and a broken one to "draft" (lib/broadcast.ts), so
+  // one that waits may be with some people already. They keep the photo they got, and the rest get the same email
+  const begun = new Set(await Promise.all(emails.filter((b) => EMAIL_WAITS[b.status]).map(async (b) =>
+    (await ask(`presence_broadcast_sends?site_id=eq.${siteId}&broadcast_id=eq.${b.id}&select=id&limit=1`, 'who an email went to')).length ? b.id : '')));
+  for (const b of emails) {
+    const waits = EMAIL_WAITS[b.status], partly = begun.has(b.id);
+    add({
+      key: `email ${b.id}`, surface: 'email', sent: !waits || partly, holds: b.status !== 'sent' && b.status !== 'canceled',
+      label: `${named('the email', b.subject)} (${partly ? 'partly sent' : waits || 'already sent'})`,
+      ...(waits && !partly ? { move: (to: string) => ({ path: `presence_broadcasts?id=eq.${b.id}&site_id=eq.${siteId}&status=eq.${b.status}&updated_at=eq.${enc(String(b.updated_at))}`, patch: { body: swapPostImage(b.body, id, to), updated_at: new Date().toISOString() } }) } : {}),
+    });
+  }
+
+  for (const t of settings) {
+    const name = String(t.name || '');
+    if (ONLY_NOTES.has(name)) continue;
+    const write = (body: (to: string) => string) => (to: string) => ({ path: `presence_sales_templates?id=eq.${t.id}&site_id=eq.${siteId}&updated_at=eq.${enc(String(t.updated_at))}`, patch: { body: body(to), updated_at: new Date().toISOString() } });
+    if (name === RESERVED_NAMES.joinWelcome) {
+      // the welcome email's words move; the ones that went out keep their photo, and the setting says which (past_photos)
+      const { pastPhotos } = await import('./join_welcome.ts');
+      let w: Record<string, unknown> = {}; try { w = JSON.parse(String(t.body)) || {}; } catch { /* it names nothing we can move */ }
+      const now = says(w.body, `media:${id}`);
+      if (now) add({ key: `setting ${t.id}`, surface: 'welcome', label: 'the welcome email', move: write((to) => { const next = { ...w, body: swapPostImage(w.body, id, to) }; return JSON.stringify({ ...next, ...pastPhotos(w, next) }); }) });
+      if (!now || Number(w.sent) > 0) add({ key: `welcomed ${t.id}`, surface: 'welcome', label: 'the welcome emails already sent', sent: true, holds: false });
+      continue;
+    }
+    const known = SETTINGS[name];
+    add({ key: `setting ${t.id}`, surface: known?.surface || 'other', label: known?.label || 'a saved setting', sent: known ? !!known.sent : true, site: !!known?.site, holds: known ? known.holds !== false : false,
+      ...(known && !known.sent ? { move: write((to) => swap(t.body, id, to)) } : {}) });
+  }
+
+  for (const p of proposals) {
+    const draft = p.status === 'draft';
+    add({
+      key: `proposal ${p.id}`, surface: 'proposal', at: p.id, sent: !draft, holds: draft || p.status === 'sent' || p.status === 'accepted', hidden: !!p.deleted_at,
+      label: `${named('the cover of the proposal', p.title)} (${draft ? 'draft' : PROPOSAL_WORDS[p.status] || 'already sent'})`,
+      ...(draft ? { move: (to: string) => ({ path: `presence_proposals?id=eq.${p.id}&site_id=eq.${siteId}&status=eq.draft&updated_at=eq.${enc(String(p.updated_at))}`, patch: { page: { ...p.page, cover: { ...p.page?.cover, photo_id: to } } } }) } : {}),
+    });
+  }
+  for (const c of costs) add({ key: `cost ${c.id}`, surface: 'cost', ...(c.deal_id ? { at: c.deal_id } : {}), label: named('the receipt on the cost', c.label, 'a cost'), hidden: !!c.deleted_at, move: (to) => ({ path: `presence_customer_costs?id=eq.${c.id}&site_id=eq.${siteId}&receipt_media_id=eq.${id}`, patch: { receipt_media_id: to } }) });
+  for (const m of mailed) add({ key: `sent ${m.id}`, surface: 'sent_email', label: named('a file sent with the email', m.subject), sent: true, holds: false });
+  for (const m of projectMsgs) add({ key: 'project messages', surface: 'message', at: m.project_id, label: 'an attachment in a project message', sent: true, hidden: !!m.deleted_at });
+  for (const m of supportMsgs) add({ key: 'support messages', surface: 'request', at: m.request_id, label: 'an attachment in a support request', sent: true, hidden: !!m.deleted_at });
+  return out;
+}
+
+const plain = ({ key: _k, move: _m, ...p }: Found): FilePlace => p;
+
+/** Every place of this site that names the file. Throws ReadFailed when one can't be read. */
+export async function filePlaces(siteId: string, mediaId: string): Promise<FilePlace[]> {
+  const id = String(mediaId || '').toLowerCase();
+  return ID_RE.test(id) ? (await find(siteId, id)).map(plain) : [];
+}
+
+/** What a seat may read of the places. A Designer's or a Developer's sees the website and never the business, and a
+ *  client's reviewer only what was shared with them (lib/site_roles.ts): what is off the website is one line for them,
+ *  with no name in it. Pure. */
+export function placesFor(places: FilePlace[], websiteSeat: boolean): FilePlace[] {
+  const off = websiteSeat ? places.filter((p) => !p.site) : [];
+  return off.length ? [...places.filter((p) => p.site), { surface: 'business', label: OFF_WEBSITE, sent: off.every((p) => p.sent), site: false, holds: off.some((p) => p.holds), hidden: false }] : places;
+}
+export const OFF_WEBSITE = 'something outside the website';
+
+const ROUNDS = 4;   // a place saved again while it moves is read again and kept; one that never stops changing is said
+/** Move every place the studio can still change to the new file. `moved` and `keeps` are what the answer names; `why` is
+ *  the place that wouldn't change, or the read that failed: then the old file stays, and pressing again finishes it. */
+export async function movePlaces(siteId: string, fromId: string, toId: string): Promise<{ ok: true; moved: FilePlace[]; keeps: FilePlace[] } | { ok: false; why: string }> {
+  const from = String(fromId || '').toLowerCase(), to = String(toId || '').toLowerCase();
+  if (!ID_RE.test(from) || !ID_RE.test(to) || from === to) return { ok: true, moved: [], keeps: [] };
+  const moved = new Map<string, FilePlace>();
+  for (let round = 0; ; round++) {
+    let found: Found[];
+    try { found = await find(siteId, from); } catch (e) { console.error('file places: read failed', siteId, (e as Error)?.message); return { ok: false, why: 'the read of where it is used' }; }
+    const next = found.filter((f) => f.move);
+    if (!next.length) return { ok: true, moved: [...moved.values()].filter((p) => !p.hidden), keeps: found.filter((f) => !f.hidden).map(plain) };
+    if (round >= ROUNDS) return { ok: false, why: `${next[0].label}, which kept changing,` };
+    for (const f of next) {
+      const { path, patch } = f.move!(to);
+      const w = await svc(path, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(patch) }).catch(() => null);
+      if (!w || !w.ok || !Array.isArray(w.json)) return { ok: false, why: f.label };
+      if (w.json.length) moved.set(f.key, plain(f));   // none: it changed just before, so it is read again
+    }
+  }
+}

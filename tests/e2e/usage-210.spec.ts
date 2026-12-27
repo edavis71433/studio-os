@@ -45,13 +45,13 @@ const USAGE_NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [
 const studioContext = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: USAGE_NAV, plan_key: 'agency', upsell: null } };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-async function openUsage(page: Page, o: { usage?: unknown; status?: number } = {}) {
+async function openUsage(page: Page, o: { usage?: unknown; status?: number; now?: string } = {}) {
   const errors: string[] = [];
   const asked: string[] = [];
   const ctl = { status: o.status ?? 200, usage: o.usage ?? (USAGE as unknown) };   // a test may change the answer later
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await pinClock(page, NOW);
+  await pinClock(page, o.now ?? NOW);
   await installApp(page, { api: { '/portal/context': studioContext, '/agency/sites': { data: SITES, partial: false, can_open: true, can_create: true, trash: [], trash_days: 90 } } as never });
   await page.route(/\/functions\/v1\/presence\/agency\/usage(\?.*)?$/, (route: Route) => {
     const m = new URL(route.request().url()).searchParams.get('month') || '';
@@ -169,6 +169,14 @@ test.describe('Usage (builder list item 210)', () => {
     await page.getByRole('button', { name: 'This month' }).click();
     await expect(page.getByRole('button', { name: 'Last month' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.uband .big')).toHaveText('4 publishes');
+  });
+
+  // builder item 1013: by world time it was December already, so "Last month" showed November, the month still running
+  test('last month, on the evening of the last day: still October, though it is December in London', async ({ page }) => {
+    const { asked } = await openUsage(page, { now: '2026-12-01T01:30:00Z' });   // Nov 30, 5:30 PM Pacific
+    await page.getByRole('button', { name: 'Last month' }).click();
+    await expect(page.locator('.uband .eyebrow')).toHaveText('October · 1–31');
+    expect(asked).toEqual(['', '2026-10']);
   });
 
   test('a read that fails says so, with Try again', async ({ page }) => {

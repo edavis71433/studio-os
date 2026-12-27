@@ -182,7 +182,9 @@ export function installFakePostgrest(opts = {}) {
     const m = /^(not\.)?(eq|neq|is|in|like|ilike|match|imatch|gte|lte|gt|lt|cs)\.(.*)$/s.exec(expr);
     if (!m) return true;
     // a JSON path (detail->>message_id) reads inside a jsonb column, as text, like PostgREST
-    const [, not, op, raw] = m; const jp = /^(\w+)->>(\w+)$/.exec(col); const v = jp ? (row[jp[1]] && typeof row[jp[1]] === 'object' && row[jp[1]][jp[2]] != null ? String(row[jp[1]][jp[2]]) : null) : row[col]; let r;
+    const [, not, op, raw] = m; const jp = /^(\w+)((?:->\w+)*)->>(\w+)$/.exec(col);   // and one deeper: page->cover->>photo_id (builder item 1010)
+    const inside = jp ? jp[2].split('->').filter(Boolean).reduce((o, k) => (o && typeof o === 'object' ? o[k] : null), row[jp[1]]) : null;
+    const v = jp ? (inside && typeof inside === 'object' && inside[jp[3]] != null ? (typeof inside[jp[3]] === 'object' ? JSON.stringify(inside[jp[3]]) : String(inside[jp[3]])) : null) : row[col]; let r;
     if (op === 'eq') r = v !== null && v !== undefined && String(v) === unq(raw);
     else if (op === 'neq') r = String(v ?? '') !== unq(raw);
     else if (op === 'is') r = raw === 'null' ? (v === null || v === undefined) : String(v) === raw;
@@ -192,6 +194,8 @@ export function installFakePostgrest(opts = {}) {
     // match / imatch: a POSIX regular expression (~ / ~*), read here as a JavaScript one (sales item 192)
     else if (op === 'match' || op === 'imatch') r = v != null && new RegExp(unq(raw), op === 'imatch' ? 'si' : 's').test(String(v));
     // cs.{a,"b c"}: an array column holding every one of those values (tags @> '{a,b c}')
+    // cs.[{"a":1}]: a jsonb column that contains that JSON (files @> '[{"media_id":"…"}]'; builder item 1010)
+    else if (op === 'cs' && /^\[/.test(raw)) { const holds = (have, want) => (Array.isArray(want) ? Array.isArray(have) && want.every((w) => have.some((h) => holds(h, w))) : want && typeof want === 'object' ? !!have && typeof have === 'object' && !Array.isArray(have) && Object.keys(want).every((k) => holds(have[k], want[k])) : have === want); r = v != null && holds(v, JSON.parse(raw)); }
     else if (op === 'cs') { const want = splitTop(raw.replace(/^\{|\}$/g, '')).map(unq).filter((x) => x !== ''); r = Array.isArray(v) && want.every((w) => v.map(String).includes(w)); }
     else if (op === 'gte') r = String(v ?? '') >= unq(raw); else if (op === 'lte') r = String(v ?? '') <= unq(raw);
     else if (op === 'gt') r = String(v ?? '') > unq(raw); else r = String(v ?? '') < unq(raw);

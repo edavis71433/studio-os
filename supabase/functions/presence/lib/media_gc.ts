@@ -2,12 +2,16 @@
 // Deterministic, bounded cleanup of media the site no longer needs. TWO safe
 // classes only — no destructive heuristics:
 //
-//  1. Soft-deleted rows past a retention window. These already passed
-//     deleteMedia's reference check when the user removed them, and live sites
-//     ship BAKED variants inside the Netlify deploy (they never read storage),
-//     so removing the stored original can't break a published site.
+//  1. Soft-deleted rows past a retention window: an upload that didn't finish or was
+//     refused, a copy nobody kept, and a file Replace or its Undo put away.
 //     Not a file in the Trash (trashed_at, item 218): those wait their 30 days and
 //     are emptied by ops/file_trash.ts, which keeps one the live site still shows.
+//     Builder item 1010 (Dec 22): this said such a file had passed a check that nothing
+//     uses it. One put away by Replace never had, and a cost's receipt and the files on
+//     messages were deleted for good eight days later. Now everything that can name one
+//     is asked first (namedSomewhere). While something names it, or that can't be read,
+//     it stays; it is stamped (trash_looked_at, as the Trash does) and asked about again
+//     a day later, so the files behind it have their turn. So is one the database won't let go.
 //  2. Orphaned never-uploaded rows: createUpload issued a row + signed URL but
 //     the object was never PUT (client abandoned). A storage HEAD proves the
 //     object is absent (404) — a row pointing at nothing, safe to drop. Round eight
@@ -20,7 +24,7 @@
 // Referenced media (deleted_at IS NULL with a real object) is NEVER a candidate
 // in either class. Reaping is idempotent, per-row isolated, and bounded per tick.
 
-import { svc } from './db.ts';
+import { svc, mustRows } from './db.ts';
 import { BUCKET } from './media.ts';
 import { deleteStoredFile } from './media_trash.ts';
 
@@ -39,7 +43,7 @@ export function agedPast(ts: string | null | undefined, nowMs: number, graceMs: 
   return Number.isFinite(t) && nowMs - t >= graceMs;
 }
 
-export interface MediaRow { id: string; site_id: string; storage_path: string; deleted_at: string | null; created_at: string; }
+export interface MediaRow { id: string; site_id: string; storage_path: string; deleted_at: string | null; created_at: string; metadata?: Record<string, unknown> | null; }
 
 function objectPathOf(storagePath: string): string { return storagePath.replace(`${BUCKET}/`, ''); }
 
@@ -55,10 +59,35 @@ async function objectMissing(storagePath: string): Promise<boolean> {
   } catch { return false; } // couldn't verify → treat as present (do not reap)
 }
 
+/** Builder item 1010: does anything still name a file Replace or its Undo put away? The site's draft and its live version,
+ *  as the Trash asks (ops/file_trash.ts), and every place off the website's pages (lib/file_places.ts). A read that failed
+ *  is a yes. A closed account's stored files went with it (commerce/erase.ts), so nothing of it is asked. */
+function namedSomewhere(): (m: MediaRow) => Promise<boolean> {
+  const sites = new Map<string, Promise<Set<string> | 'closed' | null>>();   // each site's own part is read once a run
+  const usedOn = async (siteId: string): Promise<Set<string> | 'closed' | null> => {
+    const s = mustRows<{ status?: string }>(await svc(`presence_sites?id=eq.${siteId}&select=status&limit=1`), 'the site')[0];
+    if (!s || s.status === 'deleting') return 'closed';
+    const { liveMediaIdsIfRead, draftUses } = await import('../routes/assets.ts');   // the Files routes' own reads, only when a file is due
+    const [live, draft] = await Promise.all([liveMediaIdsIfRead({ id: siteId }), draftUses({ id: siteId })]);
+    return live && draft.complete ? new Set([...live, ...draft.ids].map((x) => String(x).toLowerCase())) : null;
+  };
+  return async (m) => {
+    try {
+      if (!sites.has(m.site_id)) sites.set(m.site_id, usedOn(m.site_id));
+      const used = await sites.get(m.site_id);
+      if (used === 'closed') return false;
+      if (!used || used.has(m.id.toLowerCase())) return true;
+      const { filePlaces } = await import('./file_places.ts');
+      return (await filePlaces(m.site_id, m.id)).length > 0;
+    } catch (e) { console.error('media clean-up: a file stays, where it is used could not be read:', m.id, (e as Error)?.message); return true; }
+  };
+}
+const KEPT_WAITS_MS = 24 * 60 * 60_000;   // a kept file is asked about once a day
+const RUN_MS = 6_000;                     // the rest wait for the next run, so the other chores of this tick have theirs
 
 export interface MediaGcResult {
   ok: true; run_type: 'media_gc';
-  soft_scanned: number; soft_reaped: number;
+  soft_scanned: number; soft_reaped: number; soft_kept: number;
   orphan_scanned: number; orphan_reaped: number;
 }
 
@@ -77,24 +106,31 @@ export async function reapMedia(limit = 100, opts: { orphans?: boolean } = {}): 
   const now = Date.now();
   const orphans = opts.orphans ?? true;   // round eight: every run; the read below names only files never found in storage
   const lim = Math.max(1, Math.min(500, limit));
-  const res: MediaGcResult = { ok: true, run_type: 'media_gc', soft_scanned: 0, soft_reaped: 0, orphan_scanned: 0, orphan_reaped: 0 };
+  const res: MediaGcResult = { ok: true, run_type: 'media_gc', soft_scanned: 0, soft_reaped: 0, soft_kept: 0, orphan_scanned: 0, orphan_reaped: 0 };
 
   // ── Class 1: soft-deleted past the retention window ──
   const softBefore = new Date(now - gcRetentionMs()).toISOString();
-  const soft = await svc(`presence_media?deleted_at=not.is.null&deleted_at=lte.${encodeURIComponent(softBefore)}&trashed_at=is.null&select=id,site_id,storage_path,deleted_at,created_at&order=deleted_at.asc&limit=${lim}`);
+  const askedBefore = new Date(now - KEPT_WAITS_MS).toISOString();
+  const soft = await svc(`presence_media?deleted_at=not.is.null&deleted_at=lte.${encodeURIComponent(softBefore)}&trashed_at=is.null&or=(trash_looked_at.is.null,trash_looked_at.lte.${encodeURIComponent(askedBefore)})&select=id,site_id,storage_path,deleted_at,created_at,metadata&order=deleted_at.asc&limit=${lim}`);
   const softRows: MediaRow[] = Array.isArray(soft.json) ? soft.json : [];
   res.soft_scanned = softRows.length;
+  const named = namedSomewhere(), kept: string[] = [];
   for (const m of softRows) {
     if (!agedPast(m.deleted_at, now, gcRetentionMs())) continue; // belt-and-suspenders vs the SQL filter
+    if (Date.now() - now > RUN_MS) break;
     try {
+      // builder item 1010: only Replace and its Undo put away a file something may still name
+      if ((m.metadata?.replaced_by || m.metadata?.rolled_back_to) && await named(m)) { kept.push(m.id); continue; }
       // round eight (report L07, small finding 16a): the row goes only once the stored file is gone
       // (already gone counts). A storage delete that failed was swallowed and the row deleted anyway,
       // so the file stayed in storage for good with nothing left pointing at it.
       if (m.storage_path && !(await deleteStoredFile(m.storage_path))) continue;
       const del = await svc(`presence_media?id=eq.${m.id}&deleted_at=not.is.null&trashed_at=is.null`, { method: 'DELETE' });
-      if (del.ok) res.soft_reaped += 1;
+      if (del.ok) res.soft_reaped += 1; else kept.push(m.id);   // a project's file once taken out of it, say (0076)
     } catch { /* isolated: skip this row */ }
   }
+  res.soft_kept = kept.length;
+  if (kept.length) await svc(`presence_media?id=in.(${kept.join(',')})&deleted_at=not.is.null&trashed_at=is.null`, { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ trash_looked_at: new Date(now).toISOString() }) }).catch(() => null);
 
   // ── Class 2: never-uploaded orphans (row present, object absent, aged out) ──
   const orphanBefore = new Date(now - gcOrphanMs()).toISOString();

@@ -42,6 +42,11 @@ export function monthIn(iso: unknown, tz: string | null | undefined): string {
   if (tz === null) return new Date(t).toISOString().slice(0, 7);
   return localClock(tz || undefined, t).ymd.slice(0, 7);
 }
+/** The month a call to the AI is counted in, and read back by. Builder item 1013: by world time it turned at 4 PM Pacific on
+ *  the last day, so what was made that evening stood in the next month's Usage and the limit began again. Now it turns at
+ *  midnight on the default clock: the counter knows the client, not the studio, so a studio in another zone is off by the
+ *  hours between them. */
+export const aiMonth = (now: Date): string => monthIn(now.toISOString(), RECURRING_DEFAULT_TZ);
 /** Is it the studio's morning yet (9 or later, its time)? Reminders go out then, not at
  *  the first tick after midnight. Pure. */
 export function morningYet(local: { hour: number }): boolean { return local.hour >= RECURRING_SEND_HOUR; }

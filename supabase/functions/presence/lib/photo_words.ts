@@ -194,6 +194,7 @@ export const wordsRules = (a: Pick<About, 'health'>): string => [
   'Only what can be seen. No “image of” or “photo of” at the start, no selling words, no emoji, no quotation marks.',
   'Say “person” or “people”, or the job someone can be seen doing, such as “barber” or “cook”.',
   'Never say or guess who a person is, or their age, race, health or feelings.',
+  'Nothing unkind about how someone looks or what they seem to be like, such as “scruffy”, “balding”, “suspicious” or “an addict”.',
   'Name the business or its town only when that name can be read in the photo itself.',
   'If a photo is unclear, say plainly what can be made out.',
   ...(a.health ? [HEALTH_RULE] : []),
@@ -268,12 +269,14 @@ const MORE_JOBS = new RegExp(`\\b(?:${[
 /** The sentence with its stand-ins, and what puts the words back. */
 function stoodIn(s: string): [string, (t: string) => string] {
   const words: string[] = [];
-  const out = s.replace(MORE_JOBS, (word: string) => {
+  const stand = (word: string, kind: 'q' | 'u', many = ''): string => {
     let i = words.findIndex((w) => w.toLowerCase() === word.toLowerCase());
     if (i < 0) i = words.push(word) - 1;
-    return i > 25 ? word : `${/^[aeiou]/i.test(word) ? 'a' : ''}xq${String.fromCharCode(97 + i)}q${/(?:[^s]s|sses|men)$/i.test(word) ? 's' : ''}`;
-  });
-  return [out, (t) => t.replace(/a?xq([a-z])qs?/g, (_hit, at: string) => words[at.charCodeAt(0) - 97] ?? '')];
+    return i > 25 ? word : `${/^[aeiou]/i.test(word) ? 'a' : ''}x${kind}${String.fromCharCode(97 + i)}q${many}`;
+  };
+  const out = s.replace(MORE_JOBS, (word: string) => stand(word, 'q', /(?:[^s]s|sses|men)$/i.test(word) ? 's' : '')).replace(UNKIND, (word: string) => stand(word, 'u'))
+    .replace(ROUGH_WORD, (word: string, at: number, all: string) => (SAID_AHEAD.test(all.slice(at + word.length)) || SAID_BEHIND.test(all.slice(0, at)) ? stand(word, 'u') : word));
+  return [out, (t) => t.replace(/a?x[qu]([a-z])qs?/g, (_hit, at: string) => words[at.charCodeAt(0) - 97] ?? '')];
 }
 const DOES = 'smiles?|works?|cuts?|trims?|holds?|stands?|sits?|pours?|serves?|cooks?|helps?|talks?|checks?|uses?|looks?|waits?|prepares?|shows?|plates?|sweeps?|wash(?:es)?|cleans?|paints?|builds?|writes?|reads?|drives?|walks?|greets?|measures?|mix(?:es)?|slices?|combs?|shaves?|sprays?|fix(?:es)?|repairs?|installs?|lifts?|leans?|laughs?|waves?|poses?|wears?|gives?|gets?|has|have|teach(?:es)?|leads?|explains?|points?|arranges?|ties?|plays?|picks?|rides?|jumps?|carr(?:y|ies)|folds?|speaks?|hands?|signs?|reviews?|kneels?|appears?|seems?|feels?';
 const AFTER_A_PERSON = `(?=\\s*(?:$|[,.;:]|(?:in|at|on|of|with|by|beside|behind|near|next|and|or|who|that|is|are|from|under|over|inside|outside|aged?|about|around|likely|probably|possibly|perhaps|apparently|${DOES})\\b|[a-z]+ing\\b))`;
@@ -289,7 +292,7 @@ const TENS = '(?:\\d\\d|(?:twen|thir|for|fif|six|seven|eigh|nine)ty(?:-\\w+)?|\\
 const AGE = `${NUMBER}[- ](?:year|month|week|day)s?[- ]old|${TENS}-something|(?:pre-?school|school|college|kindergarten)[- ]aged?|young|younger|youngest|youngish|old|older|oldest|oldish|eldest|elderly|mature|aged|aging|middle[- ]aged?|senior|retired|tween|teen(?:aged?)?|adolescent|preteen|youthful`;
 const RACE = '(?:(?:african|asian|mexican|latin|native|korean|chinese|japanese|arab|cuban)[- ]american|(?:east|south)[- ]asian|asian|caucasian|hispanic|latin[oax]|african|american|european|indian|arab|arabic|middle[- ]eastern|indigenous|biracial|interracial|multiracial|mixed[- ]race|(?:racially|ethnically)\\s+mixed|ethnic|multi-?ethnic|multicultural|diverse|(?:dark|light|fair|pale|brown|black|white|tan|olive)[- ](?:skinned|toned|complexioned)|(?:chinese|japanese|korean|mexican|filipino|vietnamese|thai|italian|irish|french|german|greek|spanish|portuguese|polish|russian|ukrainian|turkish|persian|iranian|israeli|pakistani|brazilian|colombian|cuban|dominican|jamaican|haitian|puerto\\s+rican|nigerian|ethiopian|egyptian|hawaiian|polynesian|pacific\\s+islander|british|english|dutch|swedish|australian|canadian|christian|catholic|jewish|muslim|hindu|sikh|buddhist)(?!\\s+(?:shepherd|bulldog|terrier|setter|spaniel|mastiff|retriever|greyhound|shorthair|pointer|poodle|cattle|water)\\b))';
 const HEALTH = 'sick|ill|unwell|injured|disabled|handicapped|overweight|obese|fat|pregnant|healthy|blind|deaf|autistic|frail|(?:visually|hearing|physically|mentally)[- ](?:impaired|challenged)|hard[- ]of[- ]hearing|special[- ]needs';
-const GUESS = `(?:${AGE}|${RACE}|${HEALTH}|${FEELING}|plus-?sized?|chubby|skinny|heavy-?set|stout|portly|full-figured|curvy|homeless|drunk|same-sex|gay|lesbian|queer|transgender|interfaith|(?:multi-?|inter)generational)`;
+const GUESS = `(?:${AGE}|${RACE}|${HEALTH}|${FEELING}|plus-?sized?|chubby|skinny|heavy-?set|stout|portly|full-figured|curvy|homeless|drunk|same-sex|gay|lesbian|queer|transgender|interfaith|(?:multi-?|inter)generational|a?xu[a-z]q)`;   // the last: a stand-in, see UNKIND
 const VERY = '(?:(?:very|so|quite|rather|really|somewhat|much|(?!(?:family|only|early)\\b)[a-z]+ly)\\s+)?';
 const GUESSES = `${VERY}${GUESS}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${VERY}${GUESS})*`;
 
@@ -298,14 +301,64 @@ const GUESSES = `${VERY}${GUESS}(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${VERY}$
 const BETWEEN = '(?:(?!(?:with|of|and|in|on|at|by|for|from|to|near|beside|behind|under|over|the|an?|or|where|while|next|is|are|his|her|their|its|two|three|four|five|six|some|several|many|each|every|other|another)\\b)[a-z][a-z-]*,?\\s+){0,2}';
 const RUN_OF_GUESSES = `(?:${VERY}${GUESS}(?:-looking)?(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s+))+`;
 const BEFORE_A_PERSON = new RegExp(`(\\ban?\\s+)?(?<![\\w-])${RUN_OF_GUESSES}(?=${BETWEEN}(?:${PERSON}|(?<!\\b(?:wooden|brass|metal|steel|iron|plastic|clock)\\s+)hands\\b(?!\\s+(?:an?|the|out|over|off|back|him|her|them|his|their|one|two|three|some|it)\\b)))|(?:(\\ban?\\s+)|(?<=\\ban?\\s+(?:[a-z-]+,?\\s+){1,2}))${RUN_OF_GUESSES}(?=${BETWEEN}${ONE_AT_WORK})`, 'gi');
+
+// Builder item 1013: words that judge how somebody looks or what they are like. The AI is told to use none, and none should
+// reach the person who reads the drafts. Said of somebody, a word goes the way a guess does; said of a dog or a shed, it stays.
+/** Said of people or animals. Read once, like MORE_JOBS: each gets a stand-in the rules know as a guess ("xuaq"). */
+const ODDLY = '(?:poorly|badly|shabbily|sloppily|cheaply|scantily|suspiciously|oddly|strangely|weirdly)';
+const UNKIND = new RegExp(`(?<![\\w-])(?:${[
+  'scruffy|unkempt|dishevell?ed|slovenly|haggard|gaunt|unattractive|homely|frumpy|dowdy|scrawny|stocky|lanky|pudgy|tubby|flabby|gangly|crippled|hunchbacked|balding|toothless|pimply|pockmarked|unwashed|sexy|seductive|busty|disgusting|repulsive|grotesque',
+  'suspicious|shifty|creepy|sleazy|sinister|menacing|threatening|aggressive|hostile|unfriendly|unpleasant|lazy|stupid|idiotic|ignorant|clueless|incompetent|uneducated|illiterate|arrogant|smug|snobb(?:y|ish)|snooty|bossy|pathetic|pitiful|worthless|deranged|unhinged|psychotic|demented|retarded|perverted|effeminate|mannish|nerdy|geeky|dorky|grumpy|grouchy|surly|cranky|sullen|hung-?over|stoned|intoxicated|tipsy|immigrant|refugee',
+  `(?:odd|strange|weird|funny|rough|tough|mean|poor|plain|shady|scary|evil|dumb|sickly|cheap|dirty|shabby|seedy|sketchy|ugly)-looking|${ODDLY}[- ](?:dressed|clad)`,
+].join('|')})(?:-looking)?(?![\\w-]|\\s+susans?\\b)`, 'gi');
+/** Said of things just as often ("dirty hands", "a shady patio", "an ugly sweater"): these go only right before somebody, or
+ *  after "the man looks". */
+const ROUGH = '(?:ugly|dirty|filthy|grimy|shabby|ragged|shady|sketchy|seedy|trashy|sloppy|poor|strange|weird|odd|rude|crazy|insane|smelly|greasy|rough|wrinkled|wrinkly|hideous|bony|saggy)', AND_NEXT = '(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s+)';
+const ROUGH_WORD = new RegExp(`(?<![\\w-])${ROUGH}(?![\\w-])`, 'gi');
+const SAID_AHEAD = new RegExp(`^${AND_NEXT}(?:(?:${ROUGH}|${VERY}${GUESS})${AND_NEXT})*${PERSON}`, 'i'), SAID_BEHIND = new RegExp(`\\b(?:${PEOPLE}|${JOBS})\\s+(?:(?:who|that)\\s+)?(?:is|are|was|were|looks?|appears?|seems?|looking|appearing|seeming)\\s+(?:to\\s+be\\s+)?${VERY}$`, 'i');
+/** "An addict", "two thugs": the word for the person is the judgment, or a guess at where they come from. */
+const ONES = 'addict|junkie|crackhead|druggie|drunkard|wino|hobo|vagrant|beggar|panhandler|thug|goon|gangster|gangbanger|hoodlum|hooligan|thie(?:f|ve)|burglar|robber|felon|delinquent|pervert|weirdo|loser|liar|slob|snob|nerd|dork|redneck|hillbill(?:y|ie)|idiot|moron|lunatic|psycho|maniac|midget|prostitute|hooker|whore|slut|bimbo|hag|immigrant|refugee|foreigner';
+const A_DEED_TOO = 'creep|jerk|tramp|bum|freak|geek|cripple', A_KIND_TOO = 'criminal|alcoholic|convict|drunk';   // "ivy creeps over a wall"; "a criminal lawyer", "an alcoholic drink"
+const UNKIND_ONE = new RegExp(`(\\ban?\\s+)?(?<![\\w-])(?:(?:recovering|reformed|former|known|suspected|convicted|petty|violent|illegal|drug|heroin|meth|crack)\\s+){0,2}(?:(${A_DEED_TOO})|(${A_KIND_TOO})|${ONES})(s)?(?![\\w'’-]|\\s+(?:[a-z]+\\s+)?(?:sign|posters?|costumes?|masks?|movies?|films?|figurines?|dolls?|toys?|bags?|hats?|oils?|markets?)\\b)`, 'gi');
+const COUNTED = /(?:^|\b(?:two|three|four|five|six|some|several|many|few|the|these|those|of|other|more)\s+)$/i, RIGHT_AFTER_THE = /\b(?:the|this|that|one|another)\s+$/i;
+const ONE_BEFORE = new RegExp(`\\b(?:an?|the|this|that|one|another|his|her|their)\\s+(?:(?!(?:bit|little|lot|half|tad|and|or|is|are|was|were|looks?|gets?|${PEOPLE}|${JOBS})\\b)[a-z-]+,?\\s+){0,2}$`, 'i');
+const DOES_SOMETHING = new RegExp(`^(?:${AFTER_A_PERSON}|(?=\\s+(?:sleeps?|lies?|begs?|smokes?|steals?|runs?|climbs?|sit|stand)\\b))`, 'i');
+const LIKE_ONE = new RegExp(`(?:\\s+(?:dressed|dressing|acting|behaving)|\\b(looks?|looking|seems?|seeming))\\s+(?:just\\s+)?like\\s+(?:an?\\s+)?(?:[a-z]+\\s+)?(?:${ONES}|${A_DEED_TOO}|${A_KIND_TOO})s?(?![\\w-])`, 'gi');
+/** The unkind words that are no plain adjective, put kindly, or as an adjective the rules know what to do with. */
+const kindly = (said: string): string => said.replace(LIKE_ONE, (_hit, looks: string | undefined) => (looks ? `${looks} suspicious` : ''))
+  .replace(new RegExp(`(\\b(?:is|are|was|were))?\\s+dressed\\s+(?:(?:very|rather|quite)\\s+)?${ODDLY}(?![\\w-])`, 'gi'), (_hit, is: string | undefined) => (is ? `${is} unkempt` : ''))
+  .replace(UNKIND_ONE, (hit: string, art: string | undefined, deed: string | undefined, kind: string | undefined, many: string | undefined, at: number, all: string) => {
+    const before = all.slice(0, at), after = all.slice(at + hit.length);
+    if (/\bas\s+$/i.test(before)) return hit;                                             // a boy dressed as a gangster
+    if (many) return deed && !COUNTED.test(before) ? hit : 'people';
+    if (!art && !(deed ? RIGHT_AFTER_THE : ONE_BEFORE).test(before)) return hit;          // "vines creep", "hobo bags"
+    return DOES_SOMETHING.test(after) || (!kind && /^\s+[a-z]+s\b/i.test(after)) ? `${art ? 'a ' : ''}person` : hit;
+  });
+/** "with crooked teeth", "in shabby clothes": nobody needs that said of them. A comb may have missing teeth. */
+const BAD = '(?:a?xu[a-z]q|ugly|hideous|shabby|ragged|tattered|sloppy|trashy|tacky|cheap|mean|strange|weird|odd)', BADS = `${BAD}(?:${AND_NEXT}${BAD})*`;
+const FLAW = `(?:(?:an?|his|her|their|some|several|very|visibly|badly|rather)\\s+){0,2}(?:(?:crooked|missing|rott(?:en|ing)|yellow(?:ed|ing)?|bad|stained|broken|chipped|buck|decay(?:ed|ing)|discolou?red|few|no)\\s+(?:(?:front|top|upper|bottom|lower)\\s+)?(?:teeth|tooth)|(?:thinning|receding|greasy|dirty|matted|unwashed|stringy)\\s+(?:hair(?:line)?|beard)|double\\s+chin|(?:beer|pot|big|large|fat|round)[\\s-]*belly|paunch|unibrow|acne|pimples|bad\\s+skin|(?:big|large|crooked|hooked)\\s+(?:nose|ears)|wrinkles|wrinkled\\s+(?:skin|face)|(?:dark\\s+circles|bags)\\s+under\\s+(?:his|her|their)\\s+eyes|too\\s+much\\s+make-?up|${BADS}\\s+(?:hair|face|skin|eyes|clothes|clothing|scars?))(?![\\w-])`;
+const NOT_A_BODYS = '(?<!\\b(?:gear|saw|blade|comb|zipper|cog|sprocket|rake|pumpkin|lantern|mask|costume|model|cast|mou?ld|statue|dog|shark)s?)', HAS_ON = '(?:with|in|wearing|dressed\\s+in)';
+const FLAW_AND_MORE = new RegExp(`${NOT_A_BODYS}(\\s+${HAS_ON}\\s+)${FLAW}(?:\\s+and\\s+(?!(?:${DOES}|sit|stand|[a-z]+ing|(?!glasses|braces|tattoos|freckles)[a-z]+s)\\b)|\\s*,\\s*(?:and\\s+)?(?=(?:an?|his|her|their|two)\\b))`, 'gi');
+const AND_A_FLAW = new RegExp(`(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)${FLAW}`, 'gi'), WITH_A_FLAW = new RegExp(`${NOT_A_BODYS}\\s+${HAS_ON}\\s+${FLAW}`, 'gi');
+/** "a scruffy beard", "a cheap suit": what they have on may stay. And how a thing is done: "lies lazily on a couch". */
+const THEIR_LOOKS = new RegExp(`(\\ban?\\s+)?(?<![\\w-])${BADS}\\s+(?=(?:beard|mustache|moustache|smile|grin|outfit|coat|jacket|suit|dress|shirt|tie|hat|shoes|haircut|hairstyle|tattoos?)\\b)`, 'gi');
+const DONE_BADLY = /\s+(?:lazily|creepily|suspiciously|menacingly|threateningly|aggressively|stupidly|drunkenly|rudely|arrogantly|smugly|sloppily|seductively)(?![\w-])/gi;
+const withoutFlaws = (s: string): string => takeOut(s.replace(FLAW_AND_MORE, '$1').replace(AND_A_FLAW, '').replace(WITH_A_FLAW, ''), THEIR_LOOKS).replace(DONE_BADLY, '');
+/** Does a caption or a tag judge somebody? Pure. */
+export function unkindly(said: string): boolean {
+  const s = plain(said), [t] = stoodIn(s), someone = ANYONE.test(t), tag = s.split(' ').length < 3 ? `a ${s}` : s;   // a tag says "addict", with no "an" before it
+  return kindly(tag) !== tag || (/xu[a-z]q/.test(t) && (someone || /^a?xu[a-z]q$/.test(t))) || (someone && withoutFlaws(t) !== t);
+}
 /** Only the living are young or elderly, so that is somebody's age whatever the word for them, but for an animal's or a
  *  plant's: "a young quilter". Young's, with its capital, is a name. */
 const ANIMALS = 'dogs?|cats?|pupp(?:y|ies)|kittens?|horses?|pon(?:y|ies)|pets?|animals?|birds?|parrots?|rabbits?|bunn(?:y|ies)|goats?|sheep|lambs?|cows?|bulls?|pigs?|chickens?|hens?|roosters?|ducks?|goose|geese|fish|crabs?|lobsters?|turtles?|frogs?|llamas?|alpacas?|donkeys?|bears?|lions?|tigers?|elephants?|monkeys?|giraffes?|wol(?:f|ves)|fox(?:es)?|deer|eagles?|owls?|bees?|butterfl(?:y|ies)|dragons?|dinosaurs?|unicorns?';
 const BREEDS = 'retrievers?|labradors?|shepherds?|terriers?|bulldogs?|spaniels?|poodles?|\\w*doodles?|beagles?|collies?|corgis?|pugs?|husk(?:y|ies)|dachshunds?|chihuahuas?|dalmatians?|rottweilers?|greyhounds?|hounds?|mastiffs?|schnauzers?|yorkies?|tabb(?:y|ies)|colts?|foals?|fill(?:y|ies)|fawns?|cubs?|pups?|chicks?|ducklings?|piglets?|calf|calves|gorillas?|seals?|zebras?|camels?|squirrels?|hamsters?|hawks?|swans?|penguins?';
 const PLANTS = 'trees?|saplings?|seedlings?|sprouts?|shoots?|plants?|vines?|vineyards?|palms?|pines?|oaks?|maples?|firs?|birch(?:es)?|willows?|bamboo|cact(?:us|i)|succulents?|orchards?|forests?|hedges?|shrubs?|crops?|corn|wheat|lettuce|greens|leaves|grass|coconuts?|herbs?';
-const SOMEBODYS_AGE = new RegExp(`(\\b[Aa]n?\\s+)?(?:(?<![\\w-]|\\b(?:[Tt]he|is|are|was|were|be|looks?|looking|appears?|appearing|seems?|seeming)\\s+(?:[a-z]+ly\\s+|very\\s+|quite\\s+)?)(?:young(?:er|est|ish)?|elderly|middle[- ]aged|teenaged?|preteen)|(?<=\\b[Tt]he\\s+)(?:young(?:er|est|ish)?|elderly|middle[- ]aged|teenaged?)(?!\\s+(?:${DOES}|sit|stand|is|are|have|has)\\b)|^(?:Young(?:er|est|ish)?|Elderly|Middle[- ]aged|Teenaged?))(?:-looking)?\\s+(?=[a-z])(?!${BETWEEN}(?:${ANIMALS}|${BREEDS}|${PLANTS})\\b(?!\\s+(?:${JOBS}|owners?)\\b)|adults?\\s+(?:${THINGS})\\b|(?:and|or|at|to|of|in|on|with|enough|than|who|that|as)\\b)`, 'g');
+/** What "the elderly" do. A verb of their own reads the same as a thing's name, so "the young dance teacher" isn't one. */
+const THEY_DO = `(?:${DOES}|sit|stand|is|are|have|has|(?:exercise|dance|swim|stretch|gather|eat|sing|knit|learn|listen|watch|enjoy|share|rest|relax|chat|march|practi[cs]e|sleep|take|visit|receive|join|make|meet)(?!\\s+(?:(?!(?:with|in|on|at|for|by|to|and|near|beside)\\b)[\\w-]+\\s+)?${PERSON}))`;
+const SOMEBODYS_AGE = new RegExp(`(\\b[Aa]n?\\s+)?(?:(?<![\\w-]|\\b(?:[Tt]he|is|are|was|were|be|looks?|looking|appears?|appearing|seems?|seeming)\\s+(?:[a-z]+ly\\s+|very\\s+|quite\\s+)?)(?:young(?:er|est|ish)?|elderly|middle[- ]aged|teenaged?|preteen)|(?<=\\b[Tt]he\\s+)(?:young(?:er|est|ish)?|elderly|middle[- ]aged|teenaged?)(?!\\s+${THEY_DO}\\b)|^(?:Young(?:er|est|ish)?|Elderly|Middle[- ]aged|Teenaged?))(?:-looking)?\\s+(?=[a-z])(?!${BETWEEN}(?:${ANIMALS}|${BREEDS}|${PLANTS})\\b(?!\\s+(?:${JOBS}|owners?)\\b)|adults?\\s+(?:${THINGS})\\b|(?:and|or|at|to|of|in|on|with|enough|than|who|that|as)\\b)`, 'g');
 /** "The elderly sit on benches": people do. But the blind on a window is only that, and "the young and old" is no guess. */
-const THE_ELDERLY = new RegExp(`\\bthe\\s+(?:(?:elderly|young|aged|disabled|deaf|homeless)(?=\\s+(?:${DOES}|sit|stand|are|have|in|at|on|who|and)\\b)(?!\\s+and\\s+(?:the\\s+)?(?:young|old|elderly)\\b)|blind(?=\\s+(?:sit|stand|walk|wait|read|cross|are|have|who)\\b))`, 'gi');
+const THE_ELDERLY = new RegExp(`\\bthe\\s+(?:(?:elderly|young|aged|disabled|deaf|homeless)(?=\\s+(?:${THEY_DO}|in|at|on|who|and)\\b)(?!\\s+and\\s+(?:the\\s+)?(?:young|old|elderly)\\b)|blind(?=\\s+(?:sit|stand|walk|wait|read|cross|are|have|who)\\b))`, 'gi');
 // a colour is a guess only right before a person, or before the word that says which kind of job is theirs. "Black
 // women's shoes" are shoes: a plural with an apostrophe names what is sold, not who is there
 const KIND_OF_JOB = '(?:(?:hair|nail|lash|makeup|beauty|massage|tattoo|pastry|sous|head|line|security|crossing|personal|fitness|gym|yoga|pilates|dance|ballet|swim|music|piano|art|math|science|preschool|kindergarten|high[- ]school|middle[- ]school|college|university|nursing|medical|dental|vet|veterinary|lab|physical|real[- ]estate|sales|store|shop|retail|office|bank|business|restaurant|construction|factory|farm|warehouse|postal|delivery|truck|bus|taxi|flight|police|fire|army|navy|basketball|baseball|soccer|football|tennis|volleyball|hockey|golf|street|dog|horse|tree|fast[- ]food)\\s+)?';
@@ -383,7 +436,7 @@ const unjoined = (hit: string, before: string, after: string | undefined, at: nu
 };
 /** The guesses about people cut, or null when one can't be without breaking the sentence. */
 function withoutGuesses(said: string): string | null {
-  const [raw, back] = stoodIn(said), out = guessesCut(raw);
+  const [raw, back] = stoodIn(kindly(said)), out = guessesCut(raw);
   return out === null ? null : back(out);
 }
 function guessesCut(raw: string): string | null {
@@ -395,6 +448,7 @@ function guessesCut(raw: string): string | null {
   s = s.replace(A_TEENS, 'a person').replace(OF_AN_AGE, (_hit, art: string | undefined, school: string | undefined, who: string) => (/s$/i.test(who) ? (school ? 'students' : 'people') : `${art ? 'a ' : ''}${school ? 'student' : 'person'}`));
   if (!ANYONE.test(s)) return s.replace(GLADLY, '');
   s = takeOut(s, A_SMILE).replace(AGED_ABOUT, (hit: string) => (/^[^,]*,$/.test(hit) ? ',' : ''));
+  s = withoutFlaws(s);
   s = s.replace(TONE_AND_MORE, 'with ').replace(AND_TONE, '');
   for (const re of CLAUSES) s = s.replace(re, unjoined);
   s = s.replace(FEELING_AFTER, '$1').replace(GLADLY, '');
@@ -428,7 +482,7 @@ const EVERYBODY_ELSE = new RegExp(`\\b(?:${[
   '(?:business|sales|crafts|trades|fire|police|fisher|handy|repair|mail|camera)(?:m[ae]n|wom[ae]n|people|persons?)|step(?:mothers?|fathers?|sons?|daughters?|child(?:ren)?)|school(?:child(?:ren)?|kids?)|kindergart(?:e)?ners?|aunts?|uncles?|cousins?|nieces?|nephews?|relatives?|spouses?|partners?|teammates?|elders?|youths?|pensioners?|retirees?|octogenarians?',
   'blondes?|brunettes?|redheads?|everyone|everybody|anyone|(?:trio|duo)s?(?!\\s+of\\b)|users?|donors?|amputees?|survivors?|boxers?|campers?|the\\s+(?:elderly|disabled|deaf|homeless|injured|wounded|sick)', JOBS,
 ].join('|')})\\b`, 'gi');
-const A_THING = /^\s+(?:green|lights?|jets?|racks?|kni(?:fe|ves)|poles?|tape|stoves?|rails?|walls?|cent(?:er|re)s?|programs?|camps?|care|manuals?|guides?)\b/i, A_TOY = /\b(?:toy|wooden|plastic|tin|clay|paper|stuffed|cartoon|painted|carved|bronze|stone)\s+$/i;
+const A_THING = /^\s+(?:green|lights?|jets?|racks?|kni(?:fe|ves)|poles?|tape|stoves?|rails?|walls?|cent(?:er|re)s?|programs?|camps?|care|manuals?|guides?|frames?(?!\s+(?:an?|the|his|her|their|one|two)\b)|(?:sun)?glasses|eyewear|blocks?)\b/i, A_TOY = /\b(?:toy|wooden|plastic|tin|clay|paper|stuffed|cartoon|painted|carved|bronze|stone)\s+$/i;
 const somebodyElse = (s: string): string => [MORE_JOBS, EVERYBODY_ELSE].reduce((t, re) => t.replace(re, (word: string, ...m: unknown[]) => {
   const all = m.at(-1) as string, at = m.at(-2) as number, before = all.slice(0, at), after = all.slice(at + word.length);
   const ofTheirs = /^members?$/i.test(word) && (/\b(?:staff|team|crew)\s+$/i.test(before) || /^\s+of\s+(?:[\w-]+\s+){0,3}(?:staff|team|crew)\b/i.test(after));

@@ -19,7 +19,7 @@ import { splitLineItems, packLineItems, subtotalOf, normalizeProposalMeta, type 
 import { pricingSays } from '../lib/amount.ts';
 import { normalizeSchedule } from '../lib/proposal_schedule.ts';
 import { normalizePage, readPage, seedPage, pickServices, pageFromLines, defaultChoice, lineItemsFor, DESIGN_INFO, SECTION_NAMES, type ProposalPage, type SeedInput } from '../lib/proposal_page.ts';
-import { signThumb, signOriginal } from '../lib/media.ts';
+import { signThumb, signOriginal, STILL_OPENS } from '../lib/media.ts';
 import { missingColumnSignal } from '../lib/inbound_email.ts';
 import { studioZone } from '../lib/studio_clock.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
@@ -29,10 +29,11 @@ const SERVICES_CATALOG_NAME = '__services_catalog__';   // the reserved row rout
 const NEEDS_UPDATE = { error: 'needs_update', message: 'Proposal pages need a quick database update first. Your words are still on this screen.' };
 
 /** A short-lived signed link for a cover photo from the studio's own photos, wide enough
- *  for a cover. Null when it isn't one of this studio's images. */
+ *  for a cover. Null when it isn't one of this studio's images. A proposal that went out
+ *  keeps the photo it went out with, replaced in Files since or not (builder item 1010). */
 export async function photoUrlFor(siteId: string, photoId: string, width = 1800): Promise<string | null> {
   if (!UUID_RE.test(String(photoId || ''))) return null;
-  const r = await svc(`presence_media?id=eq.${photoId}&site_id=eq.${siteId}&deleted_at=is.null&select=storage_path,mime&limit=1`).catch(() => null);
+  const r = await svc(`presence_media?id=eq.${photoId}&site_id=eq.${siteId}&${STILL_OPENS}&select=storage_path,mime&limit=1`).catch(() => null);
   const m = rows(r)[0];
   if (!m || !/^image\//i.test(String(m.mime || ''))) return null;
   return (await signThumb(String(m.storage_path), String(m.mime), width).catch(() => null)) || (await signOriginal(String(m.storage_path)).catch(() => null));

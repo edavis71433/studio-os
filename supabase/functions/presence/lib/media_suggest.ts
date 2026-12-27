@@ -10,7 +10,7 @@
 // scrubbed before it can reach a field the owner sees. The model call is injected
 // (VisionFn) so the whole flow is testable with no network.
 import type { VisionFn } from '../writer/vision.ts';
-import { checkDraft, hintsAtHealth, NOBODY, PHOTO_WORDS_MAX, wordsRules, type About } from './photo_words.ts';   // builder item 776: one set of rules for the words
+import { checkDraft, hintsAtHealth, NOBODY, PHOTO_WORDS_MAX, unkindly, wordsRules, type About } from './photo_words.ts';   // builder item 776: one set of rules for the words
 
 export const SUGGEST_MAX_ALT = PHOTO_WORDS_MAX;      // alt text is short by law of good a11y
 export const SUGGEST_MAX_CAPTION = 160;  // one calm line
@@ -57,7 +57,7 @@ function cleanTags(v: unknown): string[] {
     let tag = String(t ?? '').toLowerCase();
     tag = tag.replace(/<[^>]*>/g, ' ').replace(/[^a-z0-9 -]+/g, ' ').replace(/\s+/g, ' ').trim();
     tag = tag.replace(/^-+|-+$/g, '').slice(0, 30).trim();
-    if (tag.length < 2 || seen.has(tag)) continue;
+    if (tag.length < 2 || seen.has(tag) || unkindly(tag)) continue;   // builder item 1013
     seen.add(tag); out.push(tag);
     if (out.length >= SUGGEST_MAX_TAGS) break;
   }
@@ -73,7 +73,7 @@ export function sanitizeSuggestion(raw: unknown, about: About = NOBODY): Suggest
   const alt = words.words;
   const tags = cleanTags(r.tags);
   let caption = cleanLine(r.caption, SUGGEST_MAX_CAPTION);
-  if (hintsAtHealth(caption, about.health)) caption = '';
+  if (hintsAtHealth(caption, about.health) || unkindly(caption)) caption = '';
   // Don't echo the alt verbatim as the caption — that's noise, not a caption.
   if (caption && caption.toLowerCase() === alt.toLowerCase()) caption = '';
   return { alt, tags, caption };
