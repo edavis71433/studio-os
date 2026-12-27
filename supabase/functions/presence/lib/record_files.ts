@@ -3,10 +3,11 @@
 // computer (it goes into Files first, as every upload does). The email carries a link per file, never
 // the file itself: a link that names the sent email, which file of it, and a signature
 // (_shared/email_infra.ts fileToken). Opening it answers with a ten-minute link to that file, while the
-// file is still in Files; a file deleted since shows a short page saying so. The library stays private.
+// file is still in Files; a file deleted since shows a short page saying so, and one replaced since still opens
+// as it was sent (builder item 1010). The library stays private.
 import { svc } from './db.ts';
 import { displayName } from './dam.ts';
-import { signOriginal } from './media.ts';
+import { signOriginal, STILL_OPENS } from './media.ts';
 import { fileToken, fileTokenOk } from '../../_shared/email_infra.ts';
 import { UUID_RE } from './uuid.ts';
 import type { FileRow } from './file_owners.ts';
@@ -66,7 +67,7 @@ export async function handleEmailFile(sentId: string, n: number, sig: string): P
   const sent = rows(await svc(`presence_sent_emails?id=eq.${sentId.toLowerCase()}&select=site_id,files&limit=1`).catch(() => null))[0];
   const f = sent && Array.isArray(sent.files) ? sent.files[n] : null;
   if (!f || !UUID_RE.test(String(f.media_id || ''))) return page(404, 'This file isn’t there any more. Ask the person who sent it for it again.');
-  const m = rows(await svc(`presence_media?id=eq.${String(f.media_id)}&site_id=eq.${sent.site_id}&deleted_at=is.null&select=storage_path,client_private&limit=1`).catch(() => null))[0];
+  const m = rows(await svc(`presence_media?id=eq.${String(f.media_id)}&site_id=eq.${sent.site_id}&${STILL_OPENS}&select=storage_path,client_private&limit=1`).catch(() => null))[0];
   if (!m || m.client_private === true) return page(404, 'This file isn’t there any more. Ask the person who sent it for it again.');
   const url = await signOriginal(String(m.storage_path), 600);
   if (!url) return page(502, 'That file couldn’t be opened just now. Try the link again in a moment.');

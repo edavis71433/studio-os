@@ -21,7 +21,7 @@ export interface FactSheet {
   offerings: Array<{ id: string; name: string; category: string; price_text: string; description: string; visible: boolean }>;
   faq_questions: string[];
   faqs_full: Array<{ id: string; question: string; answer: string; visible: boolean }>;   // M9.5B: the editor's before-text
-  posts_full: Array<{ id: string; title: string; body_md: string; excerpt: string; shown: boolean }>;
+  posts_full: Array<{ id: string; title: string; body_md: string; excerpt: string; shown: boolean; /** body_md is only its first part */ cut?: true }>;
   post_titles: string[];
   testimonial_count: number;
   voice: { tone_notes: string; preferred_vocabulary: string; never_claim: string };
@@ -30,6 +30,9 @@ export interface FactSheet {
   industry: string;
 }
 
+/** How much of a post the AI reads. A longer one says it is cut, and is never rewritten (builder item 1017): its draft takes
+ *  the place of the whole post, so the part it didn't read would be gone. */
+export const POST_READ = 4000;
 const DAYS: Record<string, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 
 export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
@@ -74,7 +77,8 @@ export async function buildFactSheet(site: SiteRow): Promise<FactSheet> {
       id: f.id, question: f.question, answer: f.answer || '', visible: f.is_visible !== false,
     })) as FactSheet['faqs_full'],
     posts_full: (posts.json ?? []).map((p: Record<string, unknown>) => ({
-      id: p.id, title: p.title, body_md: String(p.body_md || '').slice(0, 4000), excerpt: p.excerpt || '', shown: p.status === 'published',
+      id: p.id, title: p.title, body_md: String(p.body_md || '').slice(0, POST_READ), excerpt: p.excerpt || '', shown: p.status === 'published',
+      ...(String(p.body_md || '').length > POST_READ ? { cut: true } : {}),
     })) as FactSheet['posts_full'],
     post_titles: (posts.json ?? []).map((p: { title: string }) => p.title),
     testimonial_count: (tes.json ?? []).length,

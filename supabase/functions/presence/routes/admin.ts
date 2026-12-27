@@ -46,6 +46,7 @@ import { hostedName, SITE_COLS as SITE_ROW_COLS } from '../lib/site.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import type { Snapshot } from '../lib/render_types.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
+import { aiMonth } from '../lib/studio_clock.ts';
 import { requireFresh } from '../lib/fresh_code.ts';   // builder item 191
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
@@ -688,7 +689,7 @@ async function handleScopedAccessAudit(req: Request, cors: Record<string, string
 // Customers never see this (Law 13); it exists so the owner can watch AI spend.
 async function handleAiUsage(req: Request, cors: Record<string, string>) {
   const url = new URL(req.url);
-  const period = /^\d{4}-\d{2}$/.test(url.searchParams.get('period') || '') ? url.searchParams.get('period')! : new Date().toISOString().slice(0, 7);
+  const period = /^\d{4}-\d{2}$/.test(url.searchParams.get('period') || '') ? url.searchParams.get('period')! : aiMonth(new Date());
   const r = await svc(`presence_ai_usage?period=eq.${period}&select=client_id,generative_ops,assistive_ops,input_tokens,output_tokens,images,last_at&order=output_tokens.desc.nullslast&limit=1000`);
   const rows = Array.isArray(r.json) ? r.json : [];
   const clients = rows.map((x: any) => ({

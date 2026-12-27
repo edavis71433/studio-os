@@ -36,6 +36,7 @@ import { loadContactFieldDefs } from '../lib/contact_row.ts';
 import { isActivityRow } from '../crm/deal_activity.ts';
 import { CONNECT_INTENT_TAG } from './sales.ts';
 import { leadReplies, leadNote } from './commercial.ts';
+import { maybeArrived } from '../lib/email_log.ts';
 import { studioZone, localClock } from '../lib/studio_clock.ts';   // sales item 233: the studio's own day
 import { invoiceNo } from '../lib/documents.ts';
 import { readCloseDates, isWonDeal } from '../lib/deal_closes.ts';   // sales item 360: Won on
@@ -151,7 +152,7 @@ export function messageRows(i: { projectMsgs: any[] | null; supportMsgs: any[] |
   const out: Array<{ at: string; row: unknown[] }> = [];
   for (const m of i.projectMsgs) out.push({ at: s(m.created_at), row: [day(m.created_at), `Project: ${i.projectName(m.project_id) || 'a project'}`, from(m), m.body, m.audience === 'internal' ? 'yes' : ''] });
   for (const m of i.supportMsgs) out.push({ at: s(m.created_at), row: [day(m.created_at), `Support: ${i.requestSubject(m.request_id) || 'a request'}`, from(m), m.body, ''] });
-  for (const q of i.enquiries) for (const r of leadReplies(q.fields)) out.push({ at: r.at || s(q.created_at), row: [day(r.at || q.created_at), `Enquiry: ${s(q.name || q.email) || 'someone'}`, 'Your studio', r.body, ''] });
+  for (const q of i.enquiries) for (const r of leadReplies(q.fields)) out.push({ at: r.at || s(q.created_at), row: [day(r.at || q.created_at), `Enquiry: ${s(q.name || q.email) || 'someone'}`, 'Your studio', maybeArrived(r.body, !!r.unsure), ''] });
   return out.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map((x) => x.row);
 }
 

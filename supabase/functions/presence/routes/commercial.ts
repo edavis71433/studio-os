@@ -19,6 +19,7 @@ import { loadEmailBrand, visitorBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_
 import { ownerReplyTo, siteAlertRecipient, alertForStudio } from '../lib/service_bridge.ts';   // builder item 515: one rule for every site alert
 import { ensureLeadContact, ensurePhoneContact } from '../lib/lead_contact.ts';   // sales item 142: one helper, shared with the automatic emails
 import { isStudioSide, studioDenied } from './projects.ts';
+import { cameOf, tag } from '../lib/reminder_once.ts';   // sales item 422
 import type { SendResult } from '../commerce/account.ts';   // sales item 210: a reply can say why its email didn’t go
 import { buildActivityDetail } from '../crm/deal_activity.ts';
 import { decideWritePlan } from '../connected/writestore.ts';
@@ -575,9 +576,10 @@ async function setSpam(siteId: string, row: { id: string; email?: string; fields
 //     an email activity, so the customer record's timeline shows the answer.
 const LEAD_REPLY_MAX = 4000;
 const LEAD_REPLIES_KEPT = 20;
-export function leadReplies(fields: unknown): Array<{ body: string; at: string }> {
+/** `unsure` (sales item 422): the email service gave no clear answer about this one, so it may not have arrived. */
+export function leadReplies(fields: unknown): Array<{ body: string; at: string; unsure?: true }> {
   const list = fields && typeof fields === 'object' ? (fields as any).__studio_replies : null;
-  return Array.isArray(list) ? list.filter((r: any) => r && typeof r.body === 'string').map((r: any) => ({ body: String(r.body), at: String(r.at || '') })) : [];
+  return Array.isArray(list) ? list.filter((r: any) => r && typeof r.body === 'string').map((r: any) => ({ body: String(r.body), at: String(r.at || ''), ...(r.unsure === true ? { unsure: true as const } : {}) })) : [];
 }
 // Sales review item 28 (Nov 2026): the studio's own note on an enquiry, before
 // it is a deal ("called back, wants a quote in March"). Kept on the submission
@@ -595,7 +597,7 @@ export function leadReplyHtml(body: string, original: string): string {
 }
 /** `followup` (sales item 210): the one Drafts for your OK sends. Like the automatic follow-ups it is an ask, not an answer, so it
  *  carries the unsubscribe and an unsubscribe stops it. An answer somebody types in the Inbox always arrives. */
-export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result?: SendResult, followup = false) {
+export async function handleFormReply(req: Request, jwt: string, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>, result: SendResult = {}, followup = false) {
   if (!(await isStudioSide(jwt, site, principal))) return studioDenied(cors);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   const body = typeof b?.body === 'string' ? b.body.trim() : '';
@@ -611,11 +613,21 @@ export async function handleFormReply(req: Request, jwt: string, site: SiteRow, 
   await ensureLeadContact(site.id, email, String(sub.name || ''), String(sub.phone || '')).catch(() => {});
   const kind = sub.form_kind === 'quote' ? 'quote request' : sub.form_kind === 'booking' ? 'booking request' : 'message';
   const brand = await loadEmailBrand(site.id);
-  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result });
-  if (!sent) return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
+  // Sales item 422: after a lost answer this said nothing went out, and the next press sent it again. Its key is the enquiry, its
+  // words and how often those went before for sure, so the same reply sent again sends nothing more when the first one arrived
+  const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {}, had = leadReplies(fields);
+  const words = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)))].slice(0, 12).map((x) => x.toString(16).padStart(2, '0')).join('');
+  const key = `enqreply-${id}-${had.filter((r) => r.body === body && !r.unsure).length}-${words}-${tag(email)}`;
+  const sent = await sendEmail(email, `Re: your ${kind}`, leadReplyHtml(body, String(sub.message || '')), brand, { critical: !followup, asBusiness: true, siteId: site.id, result, key });
+  const came = cameOf(sent, result), before = had.some((r) => r.unsure && r.body === body);
+  if (came === 'unsure' || (before && came === 'not_now')) {
+    // kept on the enquiry as it stands, which goes on waiting for an answer. When that can't be kept, the key still holds
+    if (!before) await svc(`presence_form_submissions?id=eq.${id}&site_id=eq.${site.id}`, { method: 'PATCH', body: JSON.stringify({ fields: { ...fields, __studio_replies: had.concat([{ body, at: new Date().toISOString(), unsure: true }]).slice(-LEAD_REPLIES_KEPT) } }) }).catch(() => null);
+    return json({ error: 'may_have_gone', message: 'The email service gave no clear answer, so your reply may have gone. Press Send again to make sure: the same reply never reaches them twice.' }, 502, cors);
+  }
+  if (came !== 'sent') return json({ error: 'not_sent', message: 'We couldn’t send that just now — nothing went out. Try again in a moment, or use your email app.' }, 503, cors);
   const at = new Date().toISOString();
-  const fields = sub.fields && typeof sub.fields === 'object' ? sub.fields : {};
-  const replies = leadReplies(fields).concat([{ body, at }]).slice(-LEAD_REPLIES_KEPT);
+  const replies = had.filter((r) => !(r.unsure && r.body === body)).concat([{ body, at }]).slice(-LEAD_REPLIES_KEPT);
   const patch: Record<string, unknown> = { fields: { ...fields, __studio_replies: replies } };
   if (sub.status === 'new' || sub.status === 'read') patch.status = 'replied';
   // sales item 346: the email has gone, so keeping it on the enquiry is tried twice, and a failure is

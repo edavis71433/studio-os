@@ -16,7 +16,7 @@
 import { centsSent, amountSays } from './amount.ts';
 export type RecurringEvery = 'month' | 'quarter' | 'year';
 export type RecurringStatus = 'active' | 'paused' | 'stopped' | 'finished';
-export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'no_stripe' | 'no_tax_rate';
+export type PauseReason = 'manual' | 'unpaid' | 'no_email' | 'removed' | 'no_stripe' | 'no_tax_rate';
 
 export const RECURRING_EVERY: readonly RecurringEvery[] = ['month', 'quarter', 'year'];
 const MONTHS_OF: Record<RecurringEvery, number> = { month: 1, quarter: 3, year: 12 };
@@ -222,26 +222,32 @@ export function recurringEventLine(d: Record<string, unknown> | null | undefined
 export function pauseWords(reason: PauseReason | string | null | undefined): string {
   if (reason === 'unpaid') return 'the last two invoices are still unpaid';
   if (reason === 'no_email') return 'there’s no client email on this deal';
+  if (reason === 'removed') return 'they’re off your contact list';   // sales item 417
   if (reason === 'no_stripe') return 'Stripe isn’t connected';
   if (reason === 'no_tax_rate') return 'there’s no tax rate in Settings';   // builder item 839
   return 'you paused it';
 }
-/** The Needs-you notice when it pauses itself. */
-export function pauseNoticeCopy(reason: PauseReason, dealTitle: string): { headline: string; body: string } {
+/** The Needs-you notice when it pauses itself. `back`: how to have somebody taken off the contact list on the deal again
+ *  (lib/goes_by_itself.ts comesBack). */
+export function pauseNoticeCopy(reason: PauseReason, dealTitle: string, back = ''): { headline: string; body: string } {
   const t = clean(dealTitle, 120) || 'a deal';
   const fix = reason === 'no_email' ? 'Add their email to the contact, then resume it on the deal.'
+    : reason === 'removed' ? `To go on with it, ${back || 'bring them back and resume it on the deal.'} Or stop it there.`
     : reason === 'no_stripe' ? 'Connect Stripe, then resume it on the deal.'
     : reason === 'no_tax_rate' ? 'Put your rate back in Settings, or take tax off it on the deal, then resume it.'
       : 'Resume it on the deal when you’re ready, or stop it.';
   const why = reason === 'unpaid' ? 'The last two invoices are still unpaid, so the next one didn’t go out.'
     : reason === 'no_email' ? 'There’s no client email on this deal, so the invoice couldn’t go out.'
+    : reason === 'removed' ? 'They’re off your contact list, and nothing goes by itself to somebody you took off it, so the invoice didn’t go out.'
     : reason === 'no_tax_rate' ? 'It adds tax, and there’s no tax rate in Settings now, so the invoice didn’t go out.'
       : 'Stripe isn’t connected, so the invoice couldn’t go out.';
   return { headline: `Recurring invoice paused — ${t}`, body: `${why} ${fix}` };
 }
-/** The Needs-you notice when its payment link can't be made, or can't be saved, for the second time. */
-export function noLinkCopy(invoiceTitle: string, who: string): { headline: string; body: string } {
-  return { headline: `${clean(invoiceTitle, 120)} hasn’t gone out to ${clean(who, 120) || 'the client'}`, body: 'Its payment link couldn’t be made, so nothing was sent. It’s tried again every hour. To send it now, open the deal and press Send on the invoice.' };
+/** The Needs-you notice when it couldn't go out for the second time: its payment link can't be made or saved, or its email
+ *  got no answer (sales item 423), so nobody can say it went. */
+export function notOutCopy(invoiceTitle: string, who: string, why: 'link' | 'email'): { headline: string; body: string } {
+  const what = why === 'link' ? 'Its payment link couldn’t be made, so nothing was sent.' : 'We couldn’t send its email.';
+  return { headline: `${clean(invoiceTitle, 120)} hasn’t gone out to ${clean(who, 120) || 'the client'}`, body: `${what} It’s tried again every hour. To send it now, open the deal and press Send on the invoice.` };
 }
 /** The Updates line three days before one goes out. */
 export function headsUpCopy(o: { title: string; on: string; amount_cents: number; who: string; no_rate?: boolean }): { headline: string; body: string } {

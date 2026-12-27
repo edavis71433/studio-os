@@ -208,11 +208,13 @@ const SORTS={pub:'most publishes first',cost:'most cost first',store:'most stora
 let SITES=[],U=null,META={},WHICH='this',SORT='pub',SHOW_ALL=false,BUSY=false,LOADED_AT=0;   // LOADED_AT: when these numbers were read
 try{const s=localStorage.getItem('dds-usage-sort');if(SORTS[s])SORT=s;}catch(_){}
 
-// the month asked for: this one (the server's default) or the one before, on the server's clock (UTC)
+// the month asked for: this one (the server's default) or the one before it. Builder item 1013: before the one the server
+// called this month, on the studio's clock. By world time "last" was the month still running, after 4 PM on its last day
+let NOW_MONTH='';
 function monthOf(which){
   if(which!=='last')return'';
-  const d=new Date();const p=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1));
-  return p.getUTCFullYear()+'-'+String(p.getUTCMonth()+1).padStart(2,'0');
+  const [y,m]=(NOW_MONTH||new Date().toLocaleDateString('en-CA').slice(0,7)).split('-').map(Number);
+  return m>1?y+'-'+String(m-1).padStart(2,'0'):(y-1)+'-12';
 }
 // a percent change on the month before; a first month is "New"; both empty says nothing (as Sites draws it)
 function pctChip(v,p){
@@ -469,7 +471,7 @@ async function load(soft){
   }
   SITES=Array.isArray(s.body.data)?s.body.data:[];
   META={can_create:!!s.body.can_create};
-  U=u.body||{};LOADED_AT=Date.now();
+  U=u.body||{};LOADED_AT=Date.now();if(!m&&U.month)NOW_MONTH=U.month;
   if(!soft)render();
   return true;
 }

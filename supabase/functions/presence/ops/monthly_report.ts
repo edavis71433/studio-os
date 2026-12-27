@@ -22,6 +22,7 @@ import { svc, svcCount, svcPages, svcPaged, ReadFailed } from '../lib/db.ts';
 import { aggregateVisits, reportSpeed, speedWords } from '../lib/visits.ts';
 import { reportScore, speedReportLine, type SpeedScore } from '../lib/speed_score.ts';   // builder item 380
 import type { VisitRow, SpeedRow, ReportSpeed } from '../lib/visits.ts';
+import { localClock, morningYet } from '../lib/studio_clock.ts';
 import { loadEmailBrand, EMAIL_BRAND_DEFAULT } from '../lib/email_brand.ts';
 import type { EmailBrand } from '../lib/email_brand.ts';
 import { sendEmail, type SendResult } from '../commerce/account.ts';
@@ -385,11 +386,12 @@ export function googleMonthIn(storedAt: string | null | undefined, month: string
 export interface GoogleGate { connected: boolean; stored_at: string | null }
 
 /** Is it time to send last month's report to this site? Pure: the 4th to 6th of a month on
- *  the site's clock, the switch on, last month not sent yet, and (item 266) for a site with
+ *  the site's clock, from nine in the morning there, the switch on, last month not sent yet, and (item 266) for a site with
  *  Google connected, its month read whole, or the 6th come. With no `google` given, the
  *  date alone decides (the first read of the loop; the claim reads it again with it). */
 export function reportDueNow(setting: ReportSetting, nowIso: string, tz = 'UTC', google?: GoogleGate | null): boolean {
   if (!setting.enabled) return false;
+  if (!morningYet(localClock(reportZone(tz, 'UTC'), Date.parse(nowIso)))) return false;   // builder item 751 (F273): it went in the first minutes of the 4th, while its reader slept
   const day = zoneClock(Date.parse(nowIso), reportZone(tz, 'UTC')).d;
   const month = lastMonth(nowIso, tz).month;
   // builder item 701: a month whose run was cut off is due again; one tried and not finished has a day more
@@ -399,11 +401,12 @@ export function reportDueNow(setting: ReportSetting, nowIso: string, tz = 'UTC',
   if (google && google.connected && day < REPORT_SEND_TO && !googleMonthIn(google.stored_at, month)) return false;
   return true;
 }
-/** Can it be a send day anywhere? Zones run from 12 hours behind UTC to 14 ahead, so on any
- *  other day the monthly job reads nothing at all. Pure. */
+/** Can it be a send day anywhere, or the day after, when a month that was tried and not finished may still go (builder item
+ *  701), from nine in the morning (751)? Zones run from 12 hours behind UTC to 14 ahead, so on any other day the monthly job
+ *  reads nothing at all. Pure. */
 export function anyZoneInSendDays(nowIso: string): boolean {
   const ms = Date.parse(nowIso);
-  return [-12, 14].some((h) => { const d = new Date(ms + h * 3_600_000).getUTCDate(); return d >= REPORT_SEND_FROM && d <= REPORT_SEND_TO; });
+  return [-12, 14].some((h) => { const d = new Date(ms + h * 3_600_000).getUTCDate(); return d >= REPORT_SEND_FROM && d <= REPORT_SEND_TO + 1; });
 }
 
 /** Fold the month's reads into the report's numbers. Pure. */
@@ -413,7 +416,9 @@ export function foldReport(i: { month: string; label: string; startMs: number; e
   let contacts: ReportData['contacts'] = null;
   if (i.visits) {
     const rows = i.visits.filter((v) => inMonth(String(v.ts)));
-    const days = Math.round((i.endMs - i.startMs) / 86_400_000);
+    // builder item 955 (F512): these are the month's own rows already, so the days only have to reach back past its start.
+    // Rounded, November came to 30, though the clocks go back in it: its first hour was in no report
+    const days = Math.ceil((i.endMs - i.startMs) / 86_400_000) + 1;
     const agg = aggregateVisits(rows, i.endMs, days);
     visitors = agg.visitors; pageviews = agg.pageviews; topPages = agg.topPages.slice(0, 5); truncated = i.visits.length >= i.visitsCap;
     contacts = { calls: agg.events.phone || 0, emails: agg.events.email || 0, prior: null };   // item 219

@@ -25,7 +25,7 @@ let resendDown = false;
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   if (u.hostname === 'api.resend.com') {
-    if (resendDown) return new Response(JSON.stringify({ message: 'down' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    if (resendDown) return new Response(JSON.stringify({ message: 'Invalid `to` field' }), { status: 422, headers: { 'Content-Type': 'application/json' } });
     mail.push(JSON.parse(String(init.body || '{}')));
     return new Response(JSON.stringify({ id: 'em_' + mail.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }

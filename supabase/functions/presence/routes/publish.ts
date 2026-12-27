@@ -250,7 +250,10 @@ export async function runPipeline(site: SiteRow, principal: Principal, kind: 'pu
   // is drawn for the live site changes. A password page whose key can't be read stays off too.
   const locks = await readPageLocks(site.id, lockIdsIn(snapshotArg.snapshot.content));
   const { content: liveC, sealed } = liveContent(snapshotArg.snapshot.content, new Set(locks.keys()));
-  const liveSnap = liveC === snapshotArg.snapshot.content ? snapshotArg.snapshot : { ...snapshotArg.snapshot, content: liveC };
+  // Builder item 1007: drawn as of now, whatever day the version was kept. Put back up on its own day's clock (Publish
+  // again, Back online, a new address, a rollback), a bar, a timed section or a special day that had ended was on the site
+  // again, and the job that takes them down (ops/scheduler.ts) goes by when the publish began, so it never looked.
+  const liveSnap = { ...snapshotArg.snapshot, content: liveC, created_at: new Date().toISOString() };
   try {
     fileMap = await renderSnapshot(liveSnap, siteCfg);
     // builder item 309: with no domain of its own yet, its pages at the built-in address ask search engines to wait

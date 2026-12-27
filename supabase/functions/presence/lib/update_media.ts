@@ -14,7 +14,8 @@
 // /email/img/<id>.<signature> answers with a short-lived signed link to a 1200px
 // copy. Only the site's own shared photos render (not deleted, not archived, not a
 // client's private file); anything else renders nothing, and a photo deleted later
-// shows a blank pixel rather than a broken image.
+// shows a blank pixel rather than a broken image. A photo replaced later still shows in
+// the emails that went out with it (builder item 1010).
 import { svc } from './db.ts';
 import { attr, esc, safeHref } from './markdown.ts';
 import { imageToken, imageTokenOk } from '../../_shared/email_infra.ts';
@@ -99,7 +100,7 @@ export async function loadUpdateExtras(siteId: string, body: unknown, deps: Extr
   const ids = mediaIdsIn(text);
   const wantsBooking = /\{\{\s*booking_link\s*\}\}/i.test(text);
   const photos = async () => {
-    const path = (cols: string) => `presence_media?site_id=eq.${siteId}&id=in.(${ids.join(',')})&deleted_at=is.null&select=${cols}`;
+    const path = (cols: string) => `presence_media?site_id=eq.${siteId}&id=in.(${ids.join(',')})&${STILL_OPENS}&select=${cols}`;
     let r = await read(path('id,mime,asset_status,client_private'));
     // 0131 adds client_private: before it, nothing is private (routes/assets.ts readMedia)
     if (!r.ok && missingColumnSignal(r.json, r.text, 'client_private')) r = await read(path('id,mime,asset_status'));
@@ -135,7 +136,7 @@ export async function handleEmailImage(mediaId: string, sig: string, deps: Image
   try {
     // builder item 394: its own key, and a photo in an older email still shows (a test hands its own token)
     if (!UUID_RE.test(mediaId) || !(deps.token ? sig === await deps.token(mediaId.toLowerCase()) : await imageTokenOk(mediaId.toLowerCase(), sig))) return BLANK();
-    const r = await read(`presence_media?id=eq.${mediaId.toLowerCase()}&deleted_at=is.null&select=storage_path,mime,asset_status&limit=1`);
+    const r = await read(`presence_media?id=eq.${mediaId.toLowerCase()}&${STILL_OPENS}&select=storage_path,mime,asset_status&limit=1`);
     const row = r.ok && Array.isArray(r.json) ? (r.json[0] as any) : null;
     if (!row || !isImageMime(String(row.mime || '')) || row.asset_status === 'archived') return BLANK();
     const url = await sign(String(row.storage_path || ''), String(row.mime || ''), EMAIL_IMAGE_WIDTH);

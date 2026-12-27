@@ -1,0 +1,175 @@
+// ── WHAT GOES BY ITSELF, AND TO WHOM (sales item 417) ─────────────────────────────────────
+// 1. Nothing goes by itself to somebody the studio took off its contact list: not an invoice's reminder, the note about a late
+//    fee, a payment part, a document's reminder or the note that it has a week left, nor a recurring invoice, which pauses
+//    (routes/recurring_invoices.ts). What they owe stays owed, so the studio is
+//    told once, with both ways on: send it yourself, or bring them back. What a person presses Send on still goes, and so does a
+//    booking's own reminder. Somebody who can't be read is never "removed" and never "no email": the next run asks again.
+// 2. A claim in the notice ledger is written before its email goes, so it already says the email went. When it didn't, the claim
+//    comes off and the next run tries again; when it never will, or nobody can say, the claim stays and says that.
+// Called by commerce/lifecycle.ts, and loaded only when one of these is due.
+import { svc, mustRows } from './db.ts';
+import { raiseNotice, clearNotice } from './notice.ts';
+import { DELETED_KEEP_DAYS } from './deleted_rows.ts';
+import { studioZone, localClock } from './studio_clock.ts';
+import { byEmails, byId, byIds, chunks, ids, ms, type Row } from './read_many.ts';
+import { normEmail } from './contact_email.ts';
+import type { SendResult } from '../commerce/account.ts';
+
+/** Who a deal's emails go to. `none`: the deal has nobody on it. `removed`: off the contact list since `at`, and not on it
+ *  again under a new record. `unread`: that couldn't be read, so nobody can say. `work` is the deal's title. */
+export interface Who { kind: 'here' | 'none' | 'removed' | 'unread'; id: string; name: string; email: string; at: string; work: string }
+interface OnDeal { site_id: string; deal_id?: string | null }
+const nobody = (kind: 'none' | 'unread', work = ''): Who => ({ kind, id: '', name: '', email: '', at: '', work });
+const keys = (list: unknown[]): string[] => [...new Set(list.map((x) => String(x || '')).filter(Boolean))];
+/** Who some deals go to, read together. A record merged into another is that one. */
+export async function peopleOn(list: OnDeal[]): Promise<(x: OnDeal) => Who> {
+  const read = async (table: string, cols: string, want: string[]) => (await Promise.all(chunks(want).map(async (c) => mustRows<Row>(await svc(`${table}?id=in.(${c.join(',')})&select=${cols}&limit=${c.length}`), table)))).flat();
+  const people = new Map<string, Row>(), HOPS = 6, here = new Set<string>(), onList = (p: Row): string => `${p.site_id} ${normEmail(p.email)}`;
+  let deals: Map<string, Row>;
+  try {
+    deals = byId(await read('presence_deals', 'id,site_id,contact_id,title', keys(list.map((x) => x.deal_id))));
+    let next = keys([...deals.values()].map((d) => d.contact_id));
+    for (let i = 0; next.length && i < HOPS; i++) {
+      const got = await read('presence_contacts', 'id,site_id,name,email,deleted_at,merged_into', next);
+      for (const p of got) people.set(String(p.id), p);
+      next = keys(got.map((p) => p.merged_into)).filter((id) => !people.has(id));
+    }
+    // taken off, and on the list again since (they wrote, or somebody added them): the deal keeps the old record. An address is one person's there
+    const off = [...people.values()].filter((p) => p.deleted_at && !p.merged_into && normEmail(p.email));
+    if (off.length) for (const p of await byEmails(`presence_contacts?site_id=in.(${ids(off.map((o) => o.site_id)).join(',')})&deleted_at=is.null&select=id,site_id,email`, 'email', keys(off.map((o) => normEmail(o.email))))) here.add(onList(p));
+  } catch { return () => nobody('unread'); }
+  return (x) => {
+    const d = deals.get(String(x.deal_id || '')), work = String(d?.title || '').trim();
+    let p = d && String(d.site_id) === String(x.site_id) ? people.get(String(d.contact_id || '')) : undefined;
+    for (let i = 0; p?.merged_into && i < HOPS; i++) p = people.get(String(p.merged_into));
+    if (!p || String(p.site_id) !== String(x.site_id)) return nobody('none', work);
+    return { kind: p.deleted_at && !here.has(onList(p)) ? 'removed' : 'here', id: String(p.id), name: String(p.name || '').trim(), email: String(p.email || '').trim(), at: String(p.deleted_at || ''), work };
+  };
+}
+export const whoOn = async (x: OnDeal): Promise<Who> => (await peopleOn([x]))(x);
+
+// ── what the studio is told ──
+type About = 'money' | 'agreement' | 'proposal' | 'estimate';
+interface Stopped extends OnDeal { who: Who; about: About }
+const called = (who: Who): string => who.name || who.email || 'your client';
+/** One line for a person and a deal each time they are taken off, so its key names that moment. */
+const removedPeriod = (dealId: unknown, who: Who): string => `removed:${dealId}:${who.id}:${who.at.replace(/\D/g, '').slice(0, 14)}`;
+export const heldPartPeriod = (invoiceId: string): string => `invremind:${invoiceId}:byitself:off`;
+/** How to have them back, on the studio's own clock: Recently deleted holds somebody for a month. */
+export async function comesBack(siteId: string, who: Who, then: string): Promise<string> {
+  const end = ms(who.at) + DELETED_KEEP_DAYS * 86_400_000;
+  if (end <= Date.now()) return `put their name and email on the deal again and ${then}.`;
+  const last = localClock(await studioZone(siteId).catch(() => ''), end).ymd;
+  return `bring them back and ${then}: Recently deleted keeps them until ${new Date(`${last}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}.`;
+}
+/** Say once that reminders stopped, for each person and deal. */
+async function tellRemoved(list: Stopped[]): Promise<void> {
+  const by = new Map(list.map((x) => [removedPeriod(x.deal_id, x.who), x]));
+  if (!by.size) return;
+  try {
+    const told = new Set<string>(), site = new Map<string, string>();
+    for (const c of chunks([...by.keys()])) for (const r of mustRows<Row>(await svc(`presence_plan_notices?kind=eq.deal_followup&period=in.(${c.map((p) => `"${p}"`).join(',')})&select=period&limit=${c.length}`), 'what the studio was told')) told.add(String(r.period));
+    for (const [key, { who, about, site_id, deal_id }] of by) {
+      if (told.has(key)) continue;
+      if (!site.has(site_id)) site.set(site_id, String(mustRows<Row>(await svc(`presence_sites?id=eq.${site_id}&select=client_id&limit=1`), 'the studio')[0]?.client_id || ''));
+      const clientId = site.get(site_id);
+      if (!clientId || !deal_id) continue;
+      await raiseNotice({ siteId: site_id, clientId, kind: 'deal_followup', period: removedPeriod(deal_id, who), headline: `Reminders to ${called(who)} have stopped`, push: false,
+        body: `They’re off your contact list, so our reminders about ${who.work || 'their deal'} have stopped. ${about === 'money' ? 'What they owe is still owed.' : `The ${about} is still waiting for them.`} Send it yourself from the deal, or ${await comesBack(site_id, who, 'the reminders go on')}` });
+    }
+  } catch { /* the next run says it */ }
+}
+/** Say once that a payment part didn't go by itself. */
+export async function tellHeldPart(inv: { id: string; site_id: string }, title: string, clientId: string, who: Who): Promise<void> {
+  if (clientId) await raiseNotice({ siteId: inv.site_id, clientId, kind: 'deal_followup', period: heldPartPeriod(inv.id), headline: `${title} didn’t go by itself`, push: false,
+    body: `It was set to go a few days before its date, but ${called(who)} is off your contact list. Press Send on it on the deal, or ${await comesBack(inv.site_id, who, 'it goes by itself')}` });
+}
+
+// ── who a reminder goes to ──
+/** The reminders to send now, each with who it goes to, until `room` of them are found. Somebody taken off the list gets none, and
+ *  the studio is told. Somebody who can't be read waits for the next run, and a leg with no email to go to for the overdue one,
+ *  which the studio hears. None of those takes one of the run's places. */
+export async function mayRemind<I extends OnDeal, S extends string>(list: Array<{ inv: I; slot: S }>, room: number): Promise<Array<{ inv: I; slot: S; to: Who }>> {
+  const go: Array<{ inv: I; slot: S; to: Who }> = [], off: Stopped[] = [];
+  for (const part of chunks(list)) {
+    if (go.length >= room) break;
+    const on = await peopleOn(part.map((x) => x.inv));
+    for (const x of part) {
+      const to = on(x.inv);
+      if (to.kind === 'removed') off.push({ site_id: x.inv.site_id, deal_id: x.inv.deal_id, who: to, about: 'money' });
+      else if (to.kind !== 'unread' && (to.email || x.slot === 'after') && go.length < room) go.push({ ...x, to });
+    }
+  }
+  await tellRemoved(off);
+  return go;
+}
+/** Where a document's reminder goes: their address, '' when the deal has none, or null when it mustn't go now. */
+export async function documentTo(doc: { site_id: string; deal_id: string }, about: string): Promise<string | null> {
+  const who = await whoOn(doc);
+  if (who.kind === 'removed') await tellRemoved([{ site_id: doc.site_id, deal_id: doc.deal_id, who, about: about as About }]);
+  return who.kind === 'removed' || who.kind === 'unread' ? null : who.email;
+}
+
+/** Take those lines down once they aren't so: the person is back, the deal has somebody else or is gone, nothing waits for them
+ *  any more, or the part went. A read that fails leaves them all. */
+export async function tidyRemoved(): Promise<void> {
+  try {
+    const lines = mustRows<Row>(await svc(`presence_plan_notices?kind=eq.deal_followup&status=eq.active&or=(period.like.${encodeURIComponent('"removed:*"')},period.like.${encodeURIComponent('"invremind:*:byitself:off"')})&select=id,site_id,client_id,period&order=created_at.asc&limit=500`), 'the lines about people taken off');
+    if (!lines.length) return;
+    const of = (n: Row): string => String(n.period).split(':')[1];
+    const people = lines.filter((n) => String(n.period).startsWith('removed:')), parts = lines.filter((n) => !people.includes(n));
+    const waits = (table: string, status: string) => byIds(`${table}?status=eq.${status}&deleted_at=is.null&select=id,deal_id`, 'deal_id', ids(people.map(of)));
+    const [invoices, ...rest] = await Promise.all([
+      byIds('presence_invoices?select=id,site_id,deal_id,status,deleted_at,first_sent_at,stripe_url', 'id', ids(parts.map(of))),
+      waits('presence_invoices', 'open'), waits('presence_contracts', 'sent'), waits('presence_proposals', 'sent'), waits('presence_estimates', 'sent'),
+    ]);
+    const waiting = new Set(rest.flat().map((r) => String(r.deal_id))), part = byId(invoices);
+    const on = await peopleOn([...people.map((n) => ({ site_id: n.site_id, deal_id: of(n) })), ...invoices.map((v) => ({ site_id: v.site_id, deal_id: v.deal_id }))]);
+    for (const n of lines) {
+      const inv = part.get(of(n)), who = people.includes(n) ? on({ site_id: n.site_id, deal_id: of(n) }) : inv ? on({ site_id: inv.site_id, deal_id: inv.deal_id }) : nobody('none');
+      const so = people.includes(n) ? waiting.has(of(n)) && String(n.period) === removedPeriod(of(n), who) : !!inv && inv.status === 'open' && !inv.deleted_at && !inv.first_sent_at && !inv.stripe_url;
+      if (who.kind !== 'unread' && !(who.kind === 'removed' && so)) await clearNotice(String(n.client_id), 'deal_followup', String(n.period));
+    }
+  } catch { /* a line too many for an hour, never one too few */ }
+}
+
+// ── an email that went under a claim, and what became of it ──
+/** `again`: it surely didn't go, and may later. `bad`: this one is never taken. `stopped`: nothing may go to them. `unsure`: no
+ *  answer, so it may have gone. Pure. */
+export function becameOf(ok: boolean, r: SendResult): 'sent' | 'again' | 'bad' | 'stopped' | 'unsure' {
+  if (ok) return 'sent';
+  if (r.why === 'no_answer') return 'unsure';
+  if (r.why === 'service') {
+    // this very email went before, with words a little different: the service remembers its key for a day
+    if (r.status === 409) return /invalid_idempotent_request/.test(r.said || '') ? 'sent' : 'unsure';
+    return r.status === 400 || r.status === 413 || r.status === 422 ? 'bad' : 'again';
+  }
+  return r.state ? 'stopped' : 'again';   // unsubscribed, or no email is set up here; with no answer at all, it never got as far as the service
+}
+/** What an automatic email's own line says became of it, read back from its headline (settleClaim's words, and those of a document's
+ *  reminder): 'missed' never reached them. 'ran' is all a line from before sales item 417 can say: it says it went either way. Pure. */
+export function claimSays(headline: unknown): 'ran' | 'maybe' | 'missed' {
+  const said = /^(?:Follow-up \d|Reminder) (didn’t send|wasn’t emailed|may have gone)\b/.exec(String(headline ?? ''))?.[1];
+  return !said ? 'ran' : said === 'may have gone' ? 'maybe' : 'missed';
+}
+/** What the claim is about: its own key and the key of the studio's line, "Follow-up 1", "Lena Ortiz", "Our follow-up email to them",
+ *  and where their address is kept. */
+export interface Claim { siteId: string; clientId: string; kind: 'lead_followup' | 'deal_followup'; period: string; failed: string; name: string; about: string; it: string; where: string }
+/** After the send. 'again' is what the 15-minute job should hear as failed, so it comes back for it. */
+export async function settleClaim(c: Claim, ok: boolean, r: SendResult): Promise<ReturnType<typeof becameOf>> {
+  const came = becameOf(ok, r), claim = `presence_plan_notices?client_id=eq.${encodeURIComponent(c.clientId)}&kind=eq.${c.kind}&period=eq.${encodeURIComponent(c.period)}`;
+  const note = (headline: string, body: string) => svc(claim, { method: 'PATCH', body: JSON.stringify({ headline: headline.slice(0, 200), body }) }).catch(() => null);
+  const { siteId, clientId } = c, headline = `${c.name} didn’t send: ${c.about}`;
+  const tell = (body: string) => c.kind === 'lead_followup' ? raiseNotice({ siteId, clientId, kind: 'lead_followup', period: c.failed, headline, body, push: false })
+    : raiseNotice({ siteId, clientId, kind: 'deal_followup', period: c.failed, headline, body, push: false });
+  if (came === 'sent') await clearNotice(c.clientId, c.kind, c.failed);   // an earlier try that failed is history now
+  else if (came === 'again') {
+    await svc(claim, { method: 'DELETE' }).catch(() => null);
+    await tell(`${c.it} didn’t go out. We’ll try again soon. If this stays here, write to them yourself.`);
+  } else if (came === 'bad') {
+    await note(headline, `${c.it} was refused by the email service, so it never reached them.`);
+    await tell(`${c.it} was refused by the email service. Check their email address ${c.where}, or write to them yourself.`);
+  } else if (came === 'stopped') await note(`${c.name} wasn’t emailed: ${c.about}`, r.why === 'suppressed' ? 'They unsubscribed, or their address doesn’t take our email.' : 'Email isn’t set up here.');
+  else await note(`${c.name} may have gone: ${c.about}`, 'The email service gave no answer, so it may have reached them. It isn’t tried again, so they never get it twice.');
+  return came;
+}

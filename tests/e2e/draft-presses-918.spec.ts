@@ -120,16 +120,16 @@ for (const width of WIDTHS) test.describe(width === PHONE ? 'at a phone’s widt
     expect(out).toEqual([]);
     await pick(f, width, 'Prices');
     await opensAt(page.frameLocator('#previewFrame').locator('#prices'));
-    expect(asked).toEqual(['version=draft /our-work/']);
+    expect(asked).toEqual(['version=draft&motion=1 /our-work/']);   // as a visitor will see it, so with its motion (item 941)
     f = await frameOf(page, '#previewFrame');
     await pressTheBox(f);
     await f.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     await pick(f, width, 'Prices');
     await opensAt(f.locator('#prices'));
-    expect(asked).toEqual(['version=draft /our-work/']);   // the page it is on: it isn't asked for again
+    expect(asked).toEqual(['version=draft&motion=1 /our-work/']);   // the page it is on: it isn't asked for again
     await f.getByRole('link', { name: 'See the slides' }).click();
     await opensAt(page.frameLocator('#previewFrame').locator('#slides h2'));
-    expect(asked).toEqual(['version=draft /our-work/', 'version=draft /']);
+    expect(asked).toEqual(['version=draft&motion=1 /our-work/', 'version=draft&motion=1 /']);
     expect(page.url()).toBe(home);
     if (width === PHONE) return;   // the pages by name are a computer's
     await page.locator('#pageWords').getByRole('button', { name: 'Our work' }).click();   // a page picked by name opens at its top

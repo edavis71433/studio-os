@@ -1834,6 +1834,8 @@ button.rg-cell:hover .rg-dot{transform:scale(1.08)} button.rg-cell:focus-visible
 .rg-table button{font:inherit;font-weight:500;border:0;background:none;padding:0;color:var(--plum);cursor:pointer;text-align:left}
 @media (max-width:1180px){.rg-body{grid-template-columns:minmax(0,1fr)}.rg-map{max-width:560px}}
 @media (max-width:760px){.rg-hist{grid-template-columns:minmax(0,1fr)}.rg-big b{font-size:34px}.rg-off{flex-direction:column;align-items:flex-start}.rg-dot{font-size:12.5px}.rg-dot.out{font-size:10px}}
+/* a press whose box is still loading (ddsBox in presence-core.js) */
+button[aria-busy="true"]{opacity:.6;cursor:progress}
 @media (max-width:1180px){.sv-ai{grid-template-columns:1fr}}
 @media (max-width:1180px){.sv-fol{grid-template-columns:1fr}}
 @media (max-width:1100px){.sv-tools{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -2791,7 +2793,7 @@ html.bs-open .scrim{z-index:96}   /* Files and the categories card open over the
 .bl-acts{display:flex;align-items:center;gap:var(--dds-s3,12px);border-top:1px solid var(--hair);padding-top:10px;margin-top:auto}
 .bl-act{display:inline-flex;align-items:center;gap:6px;font:600 13px/1 var(--sans);color:var(--plum);background:none;border:0;padding:0;min-height:36px;cursor:pointer;text-decoration:none}
 .bl-rm{margin-left:auto;font:500 12.5px/1 var(--sans);color:var(--soft);background:none;border:0;min-height:36px;cursor:pointer}
-.bl-rm.armed{color:var(--clay)}
+.bl-rm.armed{color:var(--clay);line-height:1.25;text-align:right;text-wrap:balance}
 .bl-none{color:var(--soft);font-size:14px}
 .bl-lbl{font:600 11.5px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--soft);margin:var(--dds-s4,16px) 0 var(--dds-s2,8px)}
 .bl-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--soft-bg);margin-bottom:8px}

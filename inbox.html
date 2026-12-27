@@ -1270,7 +1270,7 @@ function siteEnquiryCard(it){
   return `${contact?`<div style="font-size:13.5px;color:var(--soft)">${contact}</div>`:''}
     ${l.message?`<div class="body">${esc(l.message)}</div>`:'<div class="body muted">No message. They just left their details.</div>'}
     ${files?`<div class="body muted">${files===1?'A file':files+' files'} came with it. ${files===1?'It opens':'They open'} in ${esc(it.customer||'their')}’s own Inbox.</div>`:''}
-    ${sent.map(x=>`<div class="lreply"><div class="muted" style="font-size:12.5px">Replied${x.at?' · '+esc(when(x.at)):''}</div><div class="body">${esc(x.body)}</div></div>`).join('')}
+    ${sent.map(x=>`<div class="lreply"><div class="muted" style="font-size:12.5px">${x.unsure?'May not have arrived':'Replied'}${x.at?' · '+esc(when(x.at)):''}</div><div class="body">${esc(x.body)}</div></div>`).join('')}
     <p class="muted" id="siteEnqWaits" style="font-size:12.5px;margin:10px 0 0">${waits?'It waits for a reply until someone answers it.':'It has been answered.'}</p>`;
 }
 // Builder item 568: and answered here. Reading and replying meant Open and reply, a second page, in a view
@@ -1309,7 +1309,7 @@ function paneSiteEnquiry(host,it){
     ta.value='';dropDraft(it,'leadBody');   // sales item 272: a sent reply's words don't come back
     // sales item 346: it went, but the enquiry kept no copy: said, and the enquiry isn't marked Replied
     if(r.body&&r.body.data&&r.body.data.saved===false){btn.disabled=false;btn.textContent='Send reply';toast(r.body.message||'Your reply went, but no copy was kept on the enquiry.','err');return;}
-    l.replies=(Array.isArray(l.replies)?l.replies:[]).concat([{body,at:new Date().toISOString()}]);
+    l.replies=(Array.isArray(l.replies)?l.replies:[]).filter(x=>!(x.unsure&&x.body===body)).concat([{body,at:new Date().toISOString()}]);
     toast('Sent to '+l.email+'. Their answer comes back to '+(it.customer||'their')+'’s Messages.');
     siteEnquiryMarked(it,'replied');
   };
@@ -1807,7 +1807,7 @@ function followupHtml(l){
   const fu=l.followups;if(!fu)return'';
   const day=(iso)=>{const t=Date.parse(iso||'');return isFinite(t)?new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'';};
   const sent=(fu.sent||[]).map(x=>`<div class="lfu"><b>Follow-up ${esc(x.n)} sent</b>${x.at?' · '+esc(when(x.at)):''} — automatic, in your words</div>`).join('');
-  const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book or you mark this enquiry.</div>`:'';
+  const next=(fu.next&&!fu.off)?`<div class="lfu">Follow-up ${esc(fu.next.n)} goes ${Date.parse(fu.next.at)<=Date.now()+3600000?'soon':'on '+esc(day(fu.next.at))}, unless they write back, book, have a deal with you, or you mark this enquiry.</div>`:'';
   const off=fu.off?'<div class="lfu">Follow-ups stopped by you.</div>':fu.answered?'<div class="lfu">Follow-ups stopped: you answered them.</div>':'';   // sales item 245
   return sent+(fu.answered?'':next)+off;
 }
@@ -1828,7 +1828,7 @@ function paneLead(host,it){
       ${l.message?`<div class="body">${esc(l.message)}${l.message_cut?'…':''}</div>${l.message_cut?'<p class="muted" style="font-size:12.5px;margin:6px 0 0">This is the start of a longer message. Refresh to see all of it.</p>':''}`:'<div class="body muted">No message — they just left their details.</div>'}
       ${leadFilesHtml(l)}
       ${visitHtml(l)}
-      ${sent.map(r=>`<div class="lreply"><div class="muted" style="font-size:12.5px">You replied${r.at?' · '+esc(when(r.at)):''}</div><div class="body">${esc(r.body)}</div></div>`).join('')}
+      ${sent.map(r=>`<div class="lreply"><div class="muted" style="font-size:12.5px">${r.unsure?'Your reply may not have arrived':'You replied'}${r.at?' · '+esc(when(r.at)):''}</div><div class="body">${esc(r.body)}</div></div>`).join('')}
       ${followupHtml(l)}
       ${foundHtml(l,settled)}
       <div class="lnote"><label for="leadNote">Your note <span class="muted">— never sent to them</span></label>
@@ -1885,7 +1885,7 @@ function paneLead(host,it){
       }
       if(r.ok){
         ta.value='';dropDraft(it,'leadBody');
-        l.replies=sent.concat([{body,at:new Date().toISOString()}]);
+        l.replies=sent.filter(x=>!(x.unsure&&x.body===body)).concat([{body,at:new Date().toISOString()}]);
         toast(`Sent to ${l.email} — their reply comes back here.`);
         leadMarked(it,'replied');   // the server marked it Replied; every row that shows it agrees
         clearLeadNudge(it.lead_id);   // …and its "waiting for a reply" nudge leaves now, not on the next load

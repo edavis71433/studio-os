@@ -96,7 +96,7 @@ globalThis.fetch = async (input, init) => {
     if (method === 'POST' && u.pathname === '/v1/prices') return jres(200, { id: `price_${++n}` });
     return jres(200, { id: 'x', active: false });
   }
-  if (u.hostname === 'api.resend.com') { const b = JSON.parse(init.body); world.mail.push({ to: String(b.to), subject: b.subject, html: b.html }); return emailOk ? jres(200, { id: 'm' }) : jres(500, { message: 'down' }); }
+  if (u.hostname === 'api.resend.com') { const b = JSON.parse(init.body); world.mail.push({ to: String(b.to), subject: b.subject, html: b.html }); return emailOk ? jres(200, { id: 'm' }) : jres(422, { message: 'refused' }); }   // a sure no; one that may have gone is sales item 422's (may_have_gone_422_test.mjs)
   if (u.hostname !== 'example.supabase.co') { world.escaped.push(u.href); return jres(500, {}); }
   if (u.pathname === '/functions/v1/presence/commerce/invoice-bounced') {
     world.hops.push('bounced');
@@ -372,8 +372,8 @@ const subEvent = (id, over = {}) => ({ id, object: 'subscription', status: 'acti
   const c = invoiceReminderCopy('due', 'invoice', '$100.00', 'Invoice', true);
   ok('no due date: the reminder never says "due today"', !/due today/i.test(c.subject + c.line) && /still open/.test(c.line) && /due today/i.test(invoiceReminderCopy('due', 'invoice', '$100.00', 'Invoice').subject));
   const sales = read('supabase/functions/presence/routes/sales.ts');
-  ok('sending stamps the day: + Invoice, a plan’s first stage, Send, the agreement’s deposit, a recurring invoice', (sales.match(/await stampFirstSent\(/g) || []).length === 4 && /if \(emailed\) await stampFirstSent\(inv\.id, s\.site_id/.test(read('supabase/functions/presence/routes/recurring_invoices.ts')));
-  ok('the stamp is set once: a resend never moves it', /first_sent_at=is\.null`, \{ method: 'PATCH', body: JSON\.stringify\(\{ first_sent_at: nowIso \}\)/.test(read('supabase/functions/presence/lib/pay_link.ts')));
+  ok('sending stamps the day: + Invoice, a plan’s first stage, Send, the agreement’s deposit, a recurring invoice', (sales.match(/await stampFirstSent\(/g) || []).length === 4 && /emailed && await stampFirstSent\(inv\.id, s\.site_id/.test(read('supabase/functions/presence/routes/recurring_invoices.ts')));
+  ok('the stamp is set once: a resend never moves it', /first_sent_at=is\.null&select=id`, \{ method: 'PATCH', headers: \{ Prefer: 'return=representation' \}, body: JSON\.stringify\(\{ first_sent_at: nowIso \}\)/.test(read('supabase/functions/presence/lib/pay_link.ts')));
 }
 
 // ═══ 118 · "Payment on its way" while a bank payment settles (finding 10) ═══

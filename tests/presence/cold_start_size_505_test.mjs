@@ -79,6 +79,10 @@ const FN = new URL('../../supabase/functions/', import.meta.url);
 const ENTRY = new URL('presence/index.ts', FN);
 const STATIC = /^\s*(?:import|export)\s+(type\s+)?([^;]*?)from\s+['"](\.[^'"]+)['"]/gm;
 const BARE = /^\s*import\s+['"](\.[^'"]+)['"]/gm;
+// `const { x } = await import('./x.ts')` on a line of the file's own runs as the file loads, so it counts as an import; behind a function it waits
+// (a statement is a line of the file's own with the indented and closing lines under it: a list over several lines, an `if`, a `try`)
+const atOnce = (src) => src.split(/\n(?=[^\s)\]}])/).filter((s) => !/^(?:\/|(?:export )?(?:type|interface|declare)\b)/.test(s))
+  .flatMap((s) => [...s.replace(/^\s*(?:\/\/|\/?\*).*$/gm, '').split(/=>|\b(?:function|typeof|async|class)\b/, 1)[0].matchAll(/\bimport\(\s*['"](\.[^'"]+)['"]/g)].map((m) => m[1]));
 const text = (u) => { try { return Deno.readTextFileSync(u); } catch { return null; } };
 const bytes = (s) => new TextEncoder().encode(s.replace(/\r\n/g, '\n')).length;
 const exists = (href) => { try { return Deno.statSync(new URL(href)).isFile; } catch { return false; } };
@@ -94,7 +98,7 @@ function staticClosure(...entries) {
     if (src === null) continue;
     seen.set(u.href, bytes(src));
     for (const m of src.matchAll(STATIC)) if (!m[1]) stack.push(new URL(m[3], u));
-    for (const m of src.matchAll(BARE)) stack.push(new URL(m[1], u));
+    for (const to of [...[...src.matchAll(BARE)].map((m) => m[1]), ...atOnce(src)]) stack.push(new URL(to, u));
   }
   return seen;
 }
@@ -112,12 +116,17 @@ const presence = (m) => new URL(`presence/${m}`, FN);
 const size = (map) => [...map.values()].reduce((a, b) => a + b, 0);
 const everyday = staticClosure(ENTRY, presence('lib/gates.ts'), ...EVERYDAY.map(presence));
 ok('the walk reads the function (guard against an empty walk)', everyday.size > 200 && closure.has(ENTRY.href) && EVERYDAY.every((m) => exists(presence(m).href)) && size(everyday) > 2_000_000, `${everyday.size} files`);
+const loadsAtOnce = atOnce(["const { a } = await import('./a.ts');", "await import('./b.ts');", "export const c = (await import('./c.ts')).c;", "const [d, e] = await Promise.all([import('./d.ts'), import('./e.ts')]);",
+  "const later = () => import('./no1.ts');", "const { x } = lazyRoutes(() => import('./no2.ts'));", "export async function f() { return await import('./no3.ts'); }", "  const { y } = await import('./no4.ts');", "type T = typeof import('./no5.ts');", "// await import('./no6.ts')", "export type U = import('./no7.ts').U;", "const { h } = lazyRoutes(\n  () => import('./no8.ts'));",
+  "const [f, g] = await Promise.all([\n  import('./f.ts'),\n  import('./g.ts'),\n]);", "const { h2 } =\n  await import('./h.ts');", "if (here) {\n  // import('./no9.ts')\n  await import('./i.ts');\n}", "try {\n  await import('./j.ts');\n} catch { /* */ }"].join('\n')).join(' ');
+ok('…and a file asked for on a line of its own, outside any function, counts as loaded with the file that asks', loadsAtOnce === 'abcdefghij'.split('').map((x) => `./${x}.ts`).join(' '), loadsAtOnce);
 ok(`what loads at every wake stays under ${(MAX_COLD_START_BYTES / 1e6).toFixed(2)} MB`, total <= MAX_COLD_START_BYTES, `${(total / 1e6).toFixed(2)} MB in ${closure.size} files; biggest: ${biggest}`);
 // item 761: no route file loads at the start, however small. The figure alone let three through (routes/identity.ts,
 // routes/usable.ts and routes/knowledge.ts are 7 to 19 kB each, and it has 21 kB to spare), and one more is how it grew before
 const routeFiles = (files) => [...files.keys()].map(rel).filter((m) => /(?:^|\/)routes(?:\/|\.ts$)/.test(m));
 ok('no route file loads at the start: each is asked for with lazyRoutes', routeFiles(closure).length === 0, `loaded at every wake: ${routeFiles(closure).join(', ')}`);
 // builder item 852 (Dec 21): the store of a site's own fonts too; a site that has some needs it, or someone managing them
+LOADED_WHEN_NEEDED.push('lib/site_motion.ts', 'lib/site_ring.ts');   // builder items 940 and 981: read only for a site that has a motion, or colours of its own
 for (const m of [...LOADED_WHEN_NEEDED, 'lib/own_fonts_store.ts']) {
   const href = new URL(`presence/${m}`, FN).href;
   ok(`${m} loads when first needed, not at every wake`, exists(href) && !closure.has(href) && !everyday.has(href));
@@ -168,7 +177,7 @@ ok('each chore loads when its turn comes', steps.every((s) => s.file || light.in
 const due = (cadences) => staticClosure(ENTRY, presence('routes/system.ts'), ...steps.filter((s) => s.file && cadences.includes(CHORE_CADENCE[s.name])).map((s) => s.file));
 call('the 15-minute job, with only what runs every time and nothing to do', due(['tick']), 2_140_000);
 ok('the emails about a domain load once one is looked at, not with every round', exists(presence('lib/domain_notify.ts').href) && !due(['tick']).has(presence('lib/domain_notify.ts').href));   // Dec 22: 19 kB
-call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 4_050_000);
+call('the 15-minute job, with every chore due', due(['tick', 'hour', 'day']), 3_100_000);
 const SCAN = new URL('_shared/tools/ai_visibility/scan.ts', FN);
 ok('…and the AI check\'s scan only once a client is due one', exists(SCAN.href) && !due(['tick', 'hour', 'day']).has(SCAN.href));
 // Dec 22, builder item 984: once the seven engines and that scan loaded late, 36 of their files, 471 kB, were in no figure
@@ -181,6 +190,16 @@ ok('…nor, with every chore due, all a template\'s set-up for the words of what
 // left. It loaded all of the media library, 70 kB with what that loads, for the store's name and what a photo is; those have a
 // file of their own now, and an email's photo asks for the library when somebody opens it.
 ok('…nor, with nothing to do, the media library for the store\'s name and what a photo is (lib/media_facts.ts)', exists(presence('lib/media.ts').href) && !due(['tick']).has(presence('lib/media.ts').href));
+// The same day: with the small-faults set joined, the job with every chore due came 6 kB over its figure. It loaded the drawing
+// of a document as a PDF, 30 kB, with the sales routes; those ask for it at the moment a PDF is made.
+ok('…nor, with every chore due, the drawing of a document as a PDF (lib/doc_pdf.ts)', exists(presence('lib/doc_pdf.ts').href) && !due(['tick', 'hour', 'day']).has(presence('lib/doc_pdf.ts').href));
+// Dec 27: the job with every chore due had 50 kB left on main, and the five sets above take 42 of them. The monthly invoice's file
+// loaded all of the sales code, 1.05 MB with routes/estimates.ts, on every round. A date that has come asks for it now, or a press
+// (recurring_sales_late_505_test.mjs takes it away): 2.99 MB with today's main, and the figure goes from 4.05 to 3.10. What
+// such a round loads over the job has a figure of its own, so it can't grow unseen (item 984): 1.01 MB today.
+const wholeJob = due(['tick', 'hour', 'day']);
+ok('…nor, with every chore due and no invoice to send, the sales code (routes/sales.ts)', ['routes/sales.ts', 'routes/estimates.ts', 'lib/documents.ts'].every((m) => exists(presence(m).href) && !wholeJob.has(presence(m).href)));
+call('the sales code, on a round with a monthly invoice to send', new Map([...staticClosure(presence('routes/sales.ts'))].filter(([h]) => !wholeJob.has(h))), 1_080_000);
 
 // ── Builder item 761: a list one file keeps and another fills as it loads ────────────────
 // industry/compose.ts puts the kinds of business on industry/registry.ts's list as it loads. While every file loaded at
@@ -229,7 +248,7 @@ const everyFile = [], loadedBy = new Map(), askedLate = new Set();   // who load
 (function gather(dir) { for (const e of Deno.readDirSync(dir)) { if (e.isDirectory) gather(new URL(`${e.name}/`, dir)); else if (e.name.endsWith('.ts')) everyFile.push(new URL(e.name, dir)); } })(FN);
 const source = new Map(everyFile.map((u) => [u.href, text(u) || '']));
 for (const u of everyFile) {
-  const src = source.get(u.href), loads = [...[...src.matchAll(STATIC)].filter((m) => !m[1]).map((m) => m[3]), ...[...src.matchAll(BARE)].map((m) => m[1])];
+  const src = source.get(u.href), loads = [...[...src.matchAll(STATIC)].filter((m) => !m[1]).map((m) => m[3]), ...[...src.matchAll(BARE)].map((m) => m[1]), ...atOnce(src)];
   for (const to of loads) { const h = new URL(to, u).href; loadedBy.set(h, [...(loadedBy.get(h) || []), u.href]); }
   for (const m of src.matchAll(/import\(\s*['"](\.[^'"]+)['"]\s*\)/g)) { const h = new URL(m[1], u).href; if (source.has(h)) askedLate.add(h); }
 }

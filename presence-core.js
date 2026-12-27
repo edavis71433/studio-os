@@ -13,7 +13,7 @@
 // replaces every stand-in with its own function, so a stand-in only answers in the first moments.
 // tests/presence/editor_parts_test.mjs holds this together: nothing here reaches into a part
 // except through a stand-in, and a stand-in's answer is never used straight away.
-const DDS_PART_SRC = {"edit":"/presence-edit.js?v=12","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
+const DDS_PART_SRC = {"edit":"/presence-edit.js?v=13","elsewhere":"/elsewhere-card.js?v=1","pages":"/presence-pages.js?v=1"};
 const DDS_PART_AT = {};
 // The Reviews page's own script (loadReviews). Bump ?v= whenever presence-reviews.js changes.
 DDS_PART_SRC.reviews = "/presence-reviews.js?v=2";
@@ -2532,7 +2532,7 @@ function dishEditor(o) {
   // now, sends what was never sent, and stays while the price is wrong or wasn't taken
   svcBookInto(ed, o);
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
-    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); ed._gone(); renderOfferings(); toast("Removed"); scheduleChangesRefresh(); }
+    try { await api("DELETE", `/offerings/${o.id}`); S.offerings = S.offerings.filter((x) => x.id !== o.id); ed._gone(); renderOfferings(); removedSays("offerings", o.id); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
@@ -2636,12 +2636,40 @@ async function moveCategory(cat, dir) {
   catch (err) { toast(nice(err), true); }
 }
 
+/* builder item 921: a removed service, review, question or post comes back from the message that says it's gone. It is the
+   editor's own Undo step (undoStep), so the two never bring it back twice; a post also waits 30 days in Versions. */
+function removedSays(col, id, words) {
+  const say = words || "Removed", step = DC_UNDO.find((r) => r.kind === "remove" && r.col === col && r.id === id);
+  if (!step) { toast(say); return; }
+  rowFocus(col, step.next);
+  const back = async () => {
+    step.fail = (why) => window.ddsToast(why, "err", { label: "Undo", onClick: back, ms: 20000 });   // the reason stays up, with the way back beside it
+    const done = await undoRun(step, "undo"); delete step.fail;
+    if (!done) return;
+    DC_UNDO = DC_UNDO.filter((r) => r !== step); updateUndoButtons(); rowFocus(col, [id]);
+    toast(col === "posts" ? postBackSays(step.came) : `“${UNDO_ROW[col][1](step.came)}” is back.`);
+  };
+  toastAction(say, "Undo", back);
+}
+/** …and the keyboard keeps its place: on the first of these rows that is there, else on the last one, else on the button
+ *  that adds one. Only when it has no place any more, and never on a list behind the writing screen or a question. */
+const ROW_LISTS = { posts: ["#postList .bl-card", "#btnAddPost"], offerings: ["#offeringsWrap [data-offering]", "#view-offerings button"], faqs: ["#faqList .artifact", "#btnAddFaq"], testimonials: ["#tesList .artifact", "#btnAddTes"], gone: ["#deletedPagesBox [data-gone]", "#versionMore summary"] };
+function rowFocus(col, ids) {
+  setTimeout(() => {
+    const a = document.activeElement; if ((a && !a.matches("body, main, .dds-toast *")) || document.querySelector(".bs[role=dialog], dialog[open]")) return;   // main: where a tap on an iPhone leaves it
+    const [list, add] = ROW_LISTS[col], rows = [...document.querySelectorAll(list)];
+    const row = ids.map((x) => rows.find((r) => Object.values(r.dataset).includes(x))).find(Boolean) || rows[rows.length - 1];
+    const b = row ? row.querySelector("button") : document.querySelector(add);
+    if (b && b.getClientRects().length) b.focus({ preventScroll: true });
+  });
+}
+
 /* two-tap destructive confirm, in words */
-function armDelete(btn, fn) {
+function armDelete(btn, fn, ask) {
   btn.addEventListener("click", () => {
     if (btn.dataset.armed) { fn(); return; }
     btn.dataset.armed = "1"; btn.classList.add("armed");
-    const was = btn.textContent; btn.textContent = "Are you sure? This one really goes.";
+    const was = btn.textContent; btn.textContent = ask || "Are you sure? This one really goes.";
     setTimeout(() => { delete btn.dataset.armed; btn.classList.remove("armed"); btn.textContent = was; }, 3400);
   });
 }
@@ -2681,7 +2709,7 @@ function simpleEditor(entity, collection, fields, rerender, words) {
   });
   armDelete(ed.querySelector('[data-act="del"]'), async () => {
     try { await api("DELETE", `/${collection}/${entity.id}`);
-      S[collection] = S[collection].filter((x) => x.id !== entity.id); rerender(); toast("Removed"); scheduleChangesRefresh(); }
+      S[collection] = S[collection].filter((x) => x.id !== entity.id); rerender(); removedSays(collection, entity.id); scheduleChangesRefresh(); }
     catch (err) { toast(nice(err), true); }
   });
   return ed;
@@ -2768,6 +2796,12 @@ const postState = (p) => (p.status === "published" ? "live" : p.status === "sche
 // builder item 458: the one live rule's "has it gone live once" (GET /site's live.published), so a site
 // published once and then taken offline still has its posts on it; the status word is the fallback
 const siteIsLive = () => (S.live && typeof S.live.published === "boolean") ? S.live.published : !!(S.site && S.site.status === "live");
+// builder item 921: a post put back after a publish went without it, or brought by an older version, is on the site from the
+// next publish. The server says so as it comes back (on_live), the publish list from then on. One dated after the last
+// publish is on its way there
+const postNew = (p) => ((S.changes && S.changes.changes) || []).some((c) => c.new_post && c.entity_id === p.id);
+const postWaits = (p) => p.status === "published" && p.on_live !== true && (p.on_live === false || (postNew(p) && Date.parse(p.published_at) < Date.parse(S.site && S.site.last_published_at)));
+const postOnSite = (p) => p.status === "published" && siteIsLive() && !postWaits(p);
 function paintBlogFilters() {
   const host = $("blFilters"); if (!host) return;
   const n = { all: S.posts.length, live: 0, sched: 0, draft: 0 };
@@ -2813,9 +2847,9 @@ function renderPosts() {
     const st = postState(p), cat = lists.categories.find((c) => c.id === p.category), au = lists.authors.find((a) => a.id === p.author);
     const card = el("article", "bl-card"); card.dataset.post = p.id;
     const m = p.hero_media_id ? (S.media || []).find((x) => x.id === p.hero_media_id) : null;
-    const chip = st === "live" ? (siteIsLive() ? "Live" : "Ready to publish") : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";   // 11 #10
+    const chip = st === "live" ? (postOnSite(p) ? "Live" : "Ready to publish") : st === "sched" ? "Goes out " + blogWhen(p.published_at) : "Draft";   // 11 #10
     const when = st === "live" && p.published_at ? fmtDate(p.published_at) : st === "sched" ? "scheduled" : "edited " + fmtDate(p.updated_at || p.published_at || new Date().toISOString());
-    const action = st === "live" && siteIsLive() ? `<a class="bl-act" href="${esc(withClient("/broadcasts.html?post=" + p.id))}">${uiIcon("mail", 15)} Email it to your list</a>`
+    const action = postOnSite(p) ? `<a class="bl-act" href="${esc(withClient("/broadcasts.html?post=" + p.id))}">${uiIcon("mail", 15)} Email it to your list</a>`
       : `<button type="button" class="bl-act" data-open>${st === "sched" ? "Change the time" : st === "live" ? "Edit" : "Keep writing"}</button>`;
     card.innerHTML = `<div class="bl-photo${m && m.thumb ? "" : " none"}">${m && m.thumb ? `<img src="${esc(m.thumb)}" alt="" loading="lazy">` : ""}</div>
       <div class="bl-body">
@@ -2826,7 +2860,7 @@ function renderPosts() {
       </div>`;
     card.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => openPost(p)));
     card.querySelector(".bl-photo").addEventListener("click", () => openPost(p));
-    armDelete(card.querySelector('[data-act="del"]'), async () => { if (await deletePost(p)) renderPosts(); });
+    armDelete(card.querySelector('[data-act="del"]'), async () => { if (await deletePost(p)) renderPosts(); }, "Remove it? You can put it back.");
     list.appendChild(card);
   });
 }
@@ -3031,17 +3065,27 @@ async function paintStylesView() {
   STYLES_FRESH = read;   // a failed or refused read is asked again next time
 }
 document.addEventListener("click", (e) => { if (e.target && e.target.closest && e.target.closest("#btnStylesEdit")) { go("design"); setTimeout(() => { if (typeof openSettingsPanel === "function") openSettingsPanel("styles"); }, 60); } });
-// The one place a post is removed: the card's Remove, and the writing screen's.
+// The one place a post is removed: the card's Remove, and the writing screen's. One on the live site stays there until the
+// next publish, and the words say so (builder item 921).
 async function deletePost(p) {
-  try { await api("DELETE", `/posts/${p.id}`); S.posts = S.posts.filter((x) => x.id !== p.id); toast("Removed"); scheduleChangesRefresh(); return true; }
+  const says = postOnSite(p) ? "Removed. It comes off your site with your next publish." : "Removed";
+  try { await api("DELETE", `/posts/${p.id}`); S.posts = S.posts.filter((x) => x.id !== p.id); removedSays("posts", p.id, says); scheduleChangesRefresh(); return true; }
   catch (err) { toast(nice(err), true); return false; }
+}
+/** builder item 921: what a post that is back does next, from the server's own answer. */
+function postBackSays(p) {
+  const name = "“" + (p.title || "Untitled post") + "” is back";
+  return p.time_passed ? name + " as a draft: its time to go out has passed."
+    : p.status === "scheduled" ? name + ". It goes out " + blogWhen(p.published_at) + "."
+    : p.status === "published" && p.on_live === false && siteIsLive() ? name + ". It goes on your site with your next publish."
+    : name + ".";
 }
 let BLOG_STUDIO = null;
 function loadBlogStudio() {
   if (window.DDSBlogStudio) return Promise.resolve(window.DDSBlogStudio);
   // Bump ?v= whenever blog-studio.js changes: browsers keep a .js file for a day.
   if (!BLOG_STUDIO) BLOG_STUDIO = new Promise((res, rej) => {
-    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=5";
+    const sc = document.createElement("script"); sc.src = "/blog-studio.js?v=6";
     sc.onload = () => window.DDSBlogStudio ? res(window.DDSBlogStudio) : rej(new Error("missing"));
     sc.onerror = () => rej(new Error("load"));
     document.head.appendChild(sc);
@@ -3075,7 +3119,8 @@ function blogHost() {
     emailHref: (p) => withClient("/broadcasts.html?post=" + p.id),
     // the writing screen offers Remove only to someone who may delete (a role without it isn't shown it)
     canDelete: () => !(window.ddsLacks && window.ddsLacks("delete")),
-    removePost: async (p) => (await askYes(`Remove “${p.title || "this post"}”? It comes off your site with your next publish.`, { ok: "Remove it", danger: true })) && deletePost(p),
+    removePost: async (p) => (await askYes(`Remove “${p.title || "this post"}”? ${postOnSite(p) ? "It comes off your site with your next publish. " : p.status === "scheduled" ? "It won’t go out. " : ""}You can put it back for 30 days, from Versions.`, { ok: "Remove it", danger: true })) && deletePost(p),
+    waits: postWaits,
     onSaved: (p) => { const { _slugDraft, _slugTouched, ...clean } = p; const i = S.posts.findIndex((x) => x.id === p.id); if (i >= 0) S.posts[i] = { ...S.posts[i], ...clean }; scheduleChangesRefresh(); },
     onClose: () => { renderPosts(); const c = document.querySelector(`.bl-card[data-post] .bl-title button`); if (c) c.focus(); },
   };
@@ -4947,6 +4992,7 @@ function bkApptInfo(a, past) {
   if (a.customer_address) info.appendChild(el("div", "hint bk-where", "Where: " + a.customer_address)).style.margin = "2px 0 0";   // builder item 471: where to come
   if (a.note) info.appendChild(el("div", "hint", "“" + a.note + "”")).style.margin = "2px 0 0";
   if (a.deposit_text) info.appendChild(el("div", "hint bk-dep-line" + (a.deposit_state === "refund_failed" ? " bk-dep-bad" : ""), a.deposit_text));   // builder item 312
+  if (a.told_text) info.appendChild(el("div", "hint bk-dep-line bk-dep-bad", a.told_text));   // builder item 678: our email about a cancel didn't go
   return info;
 }
 function bkApptRow(a) {
@@ -4970,9 +5016,9 @@ function bkApptRow(a) {
   const canc = el("button", null, "Cancel"); canc.style.cssText = BK_BTN + ";color:var(--clay,#b42318)";
   // builder item 312: a time held for its deposit is let go; a paid deposit goes back in full when the business cancels
   const askWords = a.status === "held" ? "Let this held time go? Their deposit isn’t paid yet, so nothing is charged, and the time is free again."
-    : a.deposit_state === "paid" ? "Cancel this booking? The customer will be emailed, and their deposit refunded in full."
+    : a.deposit_state === "paid" ? (noMail ? "Cancel this booking? Their deposit is refunded in full. They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed, and their deposit refunded in full.")
     : noMail ? "Cancel this booking? They left no email, so let them know yourself." : "Cancel this booking? The customer will be emailed.";
-  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed")); bkPut("appt", bkGiven(r), row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
+  canc.addEventListener("click", async () => { if (!(await askYes(askWords, { ok: a.status === "held" ? "Let it go" : "Cancel booking", cancel: "Keep it", danger: true }))) return; canc.disabled = true; try { const r = await api("POST", "/bookings/appointments/" + a.id + "/cancel", {}), now = bkGiven(r); toast((r && r.data && r.data.message) || (noMail ? "Canceled. They left no email, so let them know yourself." : "Canceled — the customer was emailed"), !!now.told_text || now.deposit_state === "refund_failed"); bkPut("appt", now, row); } catch (err) { if (bkTold(err, row)) return; toast(nice(err), true); canc.disabled = false; canc.focus(); } });
   if (/^(pending|confirmed|held)$/.test(a.status)) acts.appendChild(canc); else row.tabIndex = -1;   // it's over: said, with nothing left to press
   row.append(info, badge, acts); return row;
 }
@@ -7326,7 +7372,9 @@ async function readChanges() {
 }
 function scheduleChangesRefresh() {
   debounce("changes", async () => {
-    try { const c = await readChanges(); S.changes = c.data; LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
+    try { const c = await readChanges(), waiting = () => (S.posts || []).filter(postWaits).map((p) => p.id).join(), were = waiting();
+      S.changes = c.data; (S.posts || []).forEach((p) => { if (p.on_live === false && !postNew(p)) delete p.on_live; }); if (waiting() !== were) { const on = document.activeElement.closest(".bl-card"); renderPosts(); if (on) rowFocus("posts", [on.dataset.post]); }   // builder item 921: a card's word follows the publish list
+      LEFT_FAILED = false; saidPublish(); renderPublishButton(); renderBizWaiting(); renderTodoLine(); renderStageStatus(); dcSyncPageSwitch();
       if ($("view-pages").classList.contains("on")) { renderRecent(); renderPagesList(); } }
     catch { LEFT_FAILED = true; renderTodoLine(); }   // review of PR 720 (S1): the list says it couldn't check, never shows its old ticks as true
   }, 1200);
@@ -7542,7 +7590,7 @@ async function loadPreview(part) {
   pvWrite(`<div style="font-family:Georgia,serif;font-style:italic;color:#8a8172;padding:48px;text-align:center">Loading your ${PV.publishId || PV.scheduledId ? "saved version" : PV.ver === "live" ? "live site" : "draft"}…</div>`);
   try {
     const q = (PV.scheduledId ? `scheduled_id=${PV.scheduledId}&page=${encodeURIComponent(PV.page)}` : PV.launchId ? `launch_id=${PV.launchId}&page=${encodeURIComponent(PV.page)}` : PV.publishId ? `publish_id=${PV.publishId}&page=${encodeURIComponent(PV.page)}` : `version=${PV.ver}&page=${encodeURIComponent(PV.page)}`) + (PV.template ? `&template=${encodeURIComponent(PV.template)}` : "");
-    let html = await apiHtml(`/preview?${q}`);
+    let html = await apiHtml(`/preview?${q}&motion=1`);   // builder item 941: a visitor's view moves as the site will; the canvas never asks
     if (seq !== PV_SEQ) return;
     html = html.replace("</body>", () => `<script>var ddsAt=${here};if(ddsAt[1])location.replace("about:srcdoc"+ddsAt[1]);document.addEventListener("click",function(e){if(e.defaultPrevented)return;var a=e.target.closest("a");if(!a)return;var h=a.getAttribute("href")||"";if(h.indexOf("/")===0){e.preventDefault();var p=h.split(/[?#]/)[0],t=(/#.+/.exec(h)||[""])[0];if(p.slice(-1)!=="/"&&p.indexOf(".")<0)p+="/";if(t&&p===ddsAt[0])location.replace("about:srcdoc"+t);else parent.postMessage({presenceNav:p,part:t},"*")}else if(h.indexOf("http")===0){e.preventDefault();window.open(h,"_blank","noopener")}});<\/script></body>`);
     pvWrite(html);
@@ -8563,56 +8611,9 @@ async function siteBringOnline() {
 // Reuses the named-snapshot substrate (checkpoints are stored like launches);
 // preview reuses the launch-preview door, "bring into draft" reuses the shared
 // restore-to-draft engine. The live site is never touched.
-// ── Recently deleted pages (builder list item 154) ──────────────────────────
-// Restoring a version or a checkpoint never brings a page back (the draft writer
-// leaves pages alone), so every deleted page is kept 30 days on the server, exactly
-// as it was. Put back adds that one page to the draft; nothing else changes, and the
-// live site waits for a publish. Shown only when there is something to put back.
-async function renderDeletedPages() {
-  // its own box, just above "More tools", so it never touches the view's static markup
-  let box = $("deletedPagesBox");
-  if (!box) {
-    const more = $("versionMore"); if (!more || !more.parentNode) return;
-    box = document.createElement("div"); box.id = "deletedPagesBox";
-    more.parentNode.insertBefore(box, more);
-  }
-  let rows = [];
-  try { const d = (await api("GET", "/pages/deleted")).data; rows = Array.isArray(d) ? d : []; } catch (_) { box.innerHTML = ""; return; }
-  box.innerHTML = "";
-  if (!rows.length) return;
-  const card = el("div", "field"); card.style.margin = "18px 0";
-  card.appendChild(el("label", null, "Recently deleted pages"));
-  card.appendChild(el("div", "hint", "Kept for 30 days. Putting one back adds it to your pages as it was; nothing else changes, and your live site waits until you publish."));
-  rows.forEach((p) => {
-    const row = el("div"); row.style.cssText = "display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line,#e5e5e5);padding:10px 0;margin-top:8px";
-    const words = el("div"); words.style.cssText = "flex:1;min-width:0";
-    words.appendChild(Object.assign(el("strong", null, p.title || p.slug), { style: "display:block;font-size:13.5px" }));
-    const d = new Date(p.deleted_at);
-    const left = p.days_left === 1 ? "1 day left" : (p.days_left || 0) + " days left";
-    words.appendChild(Object.assign(el("span", null, "Deleted " + d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " + (p.sections === 1 ? "1 section" : (p.sections || 0) + " sections") + " · " + left), { style: "font-size:12px;color:var(--soft,#666)" }));
-    row.appendChild(words);
-    const back = el("button", null, "Put back"); back.type = "button";
-    back.setAttribute("aria-label", "Put back the page " + (p.title || p.slug));
-    back.style.cssText = "font:inherit;font-size:12px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer;min-height:36px";
-    back.addEventListener("click", async () => {
-      if (back.disabled) return;
-      back.disabled = true; back.textContent = "Putting back…";
-      try {
-        // Item 197 (review finding 40): it ran beside the editor's saves, so it could cross one still
-        // waiting. It goes after them now, in the same line, and says when the menu doesn't show it.
-        if (!(await dcSavePendingEdits())) { back.disabled = false; back.textContent = "Put back"; return; }
-        const r = (await settingsTurn(() => api("POST", `/pages/deleted/${p.id}/restore`, {}))).data || {};
-        const href = "/" + (r.slug || p.slug) + "/", nav = (S.settings && S.settings.nav) || [];
-        const listed = !pgHasCustomNav() || nav.some((it) => it && (it.href === href || (it.children || []).some((k) => k && k.href === href)));
-        toast("“" + (r.title || p.title) + "” is back in your pages" + (r.moved ? " as /" + r.slug + "/" : "") + (listed ? "" : ". It isn’t in your menu yet: add it from Pages."));
-        await refreshAll(); renderDeletedPages();
-      } catch (err) { toast(nice(err), true); back.disabled = false; back.textContent = "Put back"; }
-    });
-    row.appendChild(back);
-    card.appendChild(row);
-  });
-  box.appendChild(card);
-}
+// ── Recently deleted pages and posts, in Versions (builder list items 154 and 921): presence-deleted.js, which
+// comes the first time the tab is opened (loadHistory). Bump ?v= whenever it changes.
+DDS_PART_SRC.deleted = "/presence-deleted.js?v=1";
 // Saved checkpoints: named copies of the draft that were never live. Item 125 put them in the
 // Versions list with the publishes; item 321 reads them 30 at a time. The studio's Save a
 // checkpoint and Stage a launch sit above the list (a client's list just shows them).
@@ -9138,7 +9139,7 @@ async function verReloadWaiting() {
 async function loadHistory() {
   readPublishLock();      // item 214: the lock switch at the top, and whether Publish again can go
   renderPreviewPanel();   // FD-T20/T21: the private preview, under Share a private preview
-  renderDeletedPages();   // item 154: pages deleted in the last 30 days, one at a time back
+  ddsWith("deleted", () => ddsDeleted.show());   // items 154 and 921: pages and posts deleted in the last 30 days, one at a time back
   const more = $("versionMore");
   if (more && !more.dataset.set) { more.dataset.set = "1"; more.open = false; }
   const stage = $("btnStageLaunch"), save = $("btnSaveCheckpoint");
@@ -10562,7 +10563,7 @@ function openSiteImport() {
       // builder item 645: where each kind went, said only for the kinds that came in (it promised posts when none did)
       const wentWhere = (x) => { const w = [x.page ? (x.page === 1 ? "the page waits under Not in the menu" : "the pages wait under Not in the menu") : "", x.home ? "the old home page’s words are under Old home page, for Home" : "", x.post ? (x.post === 1 ? "the post goes up with your next publish" : "the posts go up with your next publish") : ""].filter(Boolean).join("; "); return w ? w.charAt(0).toUpperCase() + w.slice(1) + "." : ""; };
       const came = [t.home ? "the home page" : "", t.page || !t.home ? n(t.page, t.home ? "other page" : "page", t.home ? "other pages" : "pages") : "", t.post || !(t.home || t.page) ? n(t.post, "post", "posts") : ""].filter(Boolean);
-      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut at 19,000 characters; add the rest by hand.` : ""} ${wentWhere(t)}`;
+      prog.textContent = `Brought in ${came.length > 1 ? `${came.slice(0, -1).join(", ")} and ${came[came.length - 1]}` : came[0]}, with ${n(t.photos, "photo", "photos")} in Files${t.forwards ? ` and ${n(t.forwards, "forward", "forwards")} from old addresses` : ""}.${t.full ? ` ${n(t.full, "didn’t fit", "didn’t fit")}: the site is full.` : ""}${t.failed ? ` ${n(t.failed, "didn’t come in", "didn’t come in")}; try ${t.failed === 1 ? "it" : "them"} again.` : ""}${t.leftOut ? ` ${n(t.leftOut, "part of a page", "parts of pages")} didn’t fit on ${t.leftOut === 1 ? "its page" : "their pages"}.` : ""}${t.cut ? ` ${n(t.cut, "long post", "long posts")} came in cut: add the rest as a second post.` : ""} ${wentWhere(t)}`;
       if (t.page || t.home || t.post) { scheduleChangesRefresh(); try { await loadLatest(); } catch (_) { /* the editor's own toast says so */ } }
     });
   }
@@ -11177,6 +11178,31 @@ function svOpenAiQuestions() {
 // are never stored; this page keeps them only while it is open.
 let RG = null, RG_PICK = null, RG_SHOW = null, RG_BUSY = false;   // the data; the search shown; a past scan shown instead
 const RG_NAMES = new Map();   // place id → { name, address, maps }, for this visit only
+// The boxes a press opens here (a spot's top 3, every scan, the settings, finding the business on Google) are in
+// presence-rank.js, reached only through window.ddsRank. Bump ?v= whenever that file changes.
+DDS_PART_SRC.rank = "/presence-rank.js?v=1";
+const rgSet = (e) => ddsBox("rank", e.currentTarget, () => ddsRank.settings(), $("rgCard"));
+// A press that opens a box out of a part that may not be in yet. Until it is, the button says it is at work and keeps the
+// keyboard's place, and the last button pressed is the one that counts. A part that is refused, or not here after ten
+// seconds, is said so, and the next press tries again. A box never opens by itself where it isn't wanted any more: its
+// button gone or on a tab that was left, or another box open. `by` stands for a button that goes when its card is read again
+// and drawn new, which is no reason to lose the press.
+let DDS_BOX_FOR = null;   // the button whose box is on its way
+function ddsBox(part, b, open, by = b) {
+  if (ddsPartIn(part)) return open();
+  if (DDS_BOX_FOR === b) return;
+  if (DDS_BOX_FOR) DDS_BOX_FOR.removeAttribute("aria-busy");
+  DDS_BOX_FOR = b; b.setAttribute("aria-busy", "true");
+  const end = (came) => {
+    clearTimeout(late);
+    if (DDS_BOX_FOR !== b) return;
+    DDS_BOX_FOR = null; b.removeAttribute("aria-busy");
+    if (came !== true) toast("Part of the editor didn’t load. Check your connection and try again.", true);
+    else if (by.offsetParent && !document.querySelector("dialog[open]")) open();
+  };
+  const late = setTimeout(end, 10000);
+  ddsPart(part).then(() => end(true), end);
+}
 async function loadRankGrid() {
   try { RG = (await api("GET", "/visibility/maps")).data; } catch (_) { RG = null; }
   if (RG && RG_PICK && !(RG.phrases || []).includes(RG_PICK)) RG_PICK = null;
@@ -11225,7 +11251,7 @@ function rgMap(scan, studio, past) {
     const word = `${rgSpotWords(i, n, scan.spacing)}: ${rgPlace(v)}`, open = studio && !past;
     const cell = el(open ? "button" : "div", "rg-cell");
     const dot = el("span", `rg-dot ${rgBand(v)}${i === mid ? " home" : ""}`, v == null ? "?" : v === 0 ? "20+" : String(v));
-    if (open) { cell.type = "button"; cell.dataset.spot = String(i); cell.setAttribute("aria-label", word); cell.title = word; dot.setAttribute("aria-hidden", "true"); cell.addEventListener("click", () => rgOpenSpot(scan, i)); }
+    if (open) { cell.type = "button"; cell.dataset.spot = String(i); cell.setAttribute("aria-label", word); cell.title = word; dot.setAttribute("aria-hidden", "true"); cell.addEventListener("click", () => ddsBox("rank", cell, () => { if (cell.isConnected || (!RG_SHOW && RG.latest?.[RG_PICK]?.id === scan.id)) ddsRank.spot(scan, i); }, $("rgCard"))); }
     else { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", word); dot.title = word; }
     cell.appendChild(dot); dots.appendChild(cell);
   });
@@ -11253,7 +11279,7 @@ function renderRankGrid() {
   card.hidden = !g || (!studio && (!g.enabled || !g.ready));
   if (card.hidden) return;
   const meta = $("rgMeta"), left = $("rgLeft"), bSet = $("btnRgSettings"), bScan = $("btnRgScan");
-  bSet.hidden = !studio; bSet.onclick = rgOpenSettings;
+  bSet.hidden = !studio; bSet.onclick = rgSet;
   bScan.hidden = !studio || !g.enabled; bScan.onclick = rgScanNow;
   left.textContent = ""; meta.textContent = "";
   body.innerHTML = "";
@@ -11264,7 +11290,7 @@ function renderRankGrid() {
     const tx = el("div");
     tx.appendChild(el("p", null, `See where ${rgName()} comes up on Google Maps from 49 spots around the business, once a month, so you can show the client the streets where they win and where they don’t.`));
     const acts = el("div", "acts");
-    const go2 = el("button", "pillbtn inked", "Set it up"); go2.type = "button"; go2.addEventListener("click", rgOpenSettings); acts.appendChild(go2);
+    const go2 = el("button", "pillbtn inked", "Set it up"); go2.type = "button"; go2.addEventListener("click", rgSet); acts.appendChild(go2);
     acts.appendChild(el("span", "hint", g.key ? `About ${g.prices ? g.prices.scan_words : "half a cent"} a scan. Only you see the cost; the client sees nothing while it is off.` : "Google isn’t connected for the platform yet: it needs the Places key first."));
     tx.appendChild(acts); off.appendChild(tx); body.appendChild(off);
     meta.textContent = "Off";
@@ -11293,7 +11319,7 @@ function renderRankGrid() {
       b.addEventListener("click", () => { RG_PICK = p; RG_SHOW = null; renderRankGrid(); const nb = body.querySelector(`.rg-tab[aria-pressed="true"]`); if (nb) nb.focus(); });
       tabs.appendChild(b);
     });
-    if (studio && phrases.length < 3) { const add = el("button", "rg-tab", "+ Add a search"); add.type = "button"; add.addEventListener("click", rgOpenSettings); tabs.appendChild(add); }
+    if (studio && phrases.length < 3) { const add = el("button", "rg-tab", "+ Add a search"); add.type = "button"; add.addEventListener("click", rgSet); tabs.appendChild(add); }
     body.appendChild(tabs);
   }
   if (!scan) {
@@ -11356,7 +11382,7 @@ function renderRankGrid() {
     hist.appendChild(c);
     const m = el("div");
     const mh = el("div", "rg-hist-h"); mh.appendChild(el("h4", null, `Earlier scans of “${scan.phrase}”`));
-    if (studio) { const all = el("button", "sv-linkbtn", "Every scan ›"); all.type = "button"; all.addEventListener("click", rgOpenHistory); mh.appendChild(all); }
+    if (studio) { const all = el("button", "sv-linkbtn", "Every scan ›"); all.type = "button"; all.addEventListener("click", () => ddsBox("rank", all, () => ddsRank.history(), card)); mh.appendChild(all); }
     m.appendChild(mh);
     const row = el("div", "rg-minis");
     before.forEach((h) => {
@@ -11393,165 +11419,6 @@ async function rgScanNow() {
   } catch (err) { meta.textContent = was; toast(nice(err), true); }
   RG_BUSY = false;
   await loadRankGrid();
-}
-function rgOpenSpot(scan, i) {
-  const v = scan.ranks[i], ids = (scan.tops && scan.tops[i]) || [];
-  const d = svDialog(rgSpotWords(i, scan.size, scan.spacing), `Searching “${scan.phrase}” here, ${rgName()} is ${v === 0 ? "not in the top 20" : v == null ? "unknown: Google didn’t answer here" : rgOrd(v)}.`);
-  const ul = el("ul", "rg-spot"); d.body.appendChild(el("b", "hint", "The top 3 from here")); d.body.appendChild(ul);
-  const paint = () => {
-    ul.innerHTML = "";
-    if (!ids.length) ul.appendChild(el("li", null, "Google didn’t answer for this spot."));
-    ids.slice(0, 3).forEach((id, k) => {
-      const li = el("li"); li.appendChild(el("span", "rg-dot top3", String(k + 1)));
-      li.appendChild(el("span", "t", id === scan.place_id ? `${rgName()} (this business)` : rgNameOf(id)));
-      const a = el("a", "rg-maps", "Maps ↗"); a.href = rgMapsOf(id); a.target = "_blank"; a.rel = "noopener"; a.setAttribute("aria-label", `${id === scan.place_id ? rgName() : rgNameOf(id)} on Google Maps`); li.appendChild(a);
-      ul.appendChild(li);
-    });
-  };
-  paint(); rgNames(ids.filter((id) => id !== scan.place_id)).then(paint);
-  if (scan.center) {
-    const at = rgSpotAt(scan.center, i, scan.size, scan.spacing);
-    const a = el("a", "pillbtn sm", "Open this spot in Google Maps ↗"); a.href = `https://www.google.com/maps/search/${encodeURIComponent(scan.phrase)}/@${at.lat},${at.lng},14z`; a.target = "_blank"; a.rel = "noopener";
-    const acts = el("div", "acts"); acts.appendChild(a); d.body.appendChild(acts);
-  }
-  d.body.appendChild(el("p", "hint", "Names from Google Maps, as you open this. A real phone here can differ a little: Google also weighs the person’s own searches."));
-}
-function rgOpenHistory() {
-  const g = RG || {}, rows = g.history || [];
-  const d = svDialog(`Every scan · ${rgName()}`, "Kept for good. Spot locations are cleared after 30 days, as Google asks.");
-  const t = el("table", "rg-table");
-  t.innerHTML = `<caption class="sr-only">Every scan of the map rank grid</caption><thead><tr><th scope="col">When</th><th scope="col">Search</th><th scope="col">How</th><th scope="col">Top 3</th><th scope="col">Average</th><th scope="col">Cost</th></tr></thead><tbody>${rows.map((h, i) => `<tr><td><button type="button" data-h="${i}">${esc(svWhen(h.scanned_at))}</button></td><td>${esc(h.phrase)}</td><td>${h.kind === "now" ? "Scan now" : "Monthly"}</td><td>${h.top3} of ${h.total}</td><td>${h.avg == null ? "–" : esc(String(h.avg))}</td><td>${esc(h.cost_words || "")}</td></tr>`).join("")}</tbody>`;
-  d.body.appendChild(t);
-  t.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => {
-    const h = rows[Number(b.dataset.h)]; RG_PICK = h.phrase;
-    const latest = g.latest && g.latest[h.phrase];
-    RG_SHOW = latest && latest.id === h.id ? null : { ...h, spacing: h.spacing || g.spacing, read: h.ranks.filter((v) => v != null).length, out: h.ranks.filter((v) => v === 0).length, change: null };
-    d.close(); renderRankGrid();
-  }));
-  const month = ddsDate.ymd().slice(0, 7), mine = rows.filter((h) => ddsDate.ymd(h.scanned_at).slice(0, 7) === month);
-  d.body.appendChild(el("p", "hint", `This month: ${mine.length} scan${mine.length === 1 ? "" : "s"}, ${rgCost(mine.reduce((a, h) => a + (h.cost_usd || 0), 0))} at Google’s prices. Pick a date to show that scan on the card.`));
-}
-function rgBizBox(host, g, onChange) {
-  host.innerHTML = "";
-  const src = { listing: "From their Google listing", pasted: "From the place id pasted for reviews", search: "Found by name and address" };
-  const box = el("div", "rg-biz"); host.appendChild(box);
-  const show = (id) => { const n = RG_NAMES.get(id); box.querySelector("b").textContent = (n && n.name) || "A business on Google"; box.querySelector(".addr").textContent = (n && n.address) || ""; };
-  if (g.place || g.suggested) {
-    const p = g.place || g.suggested;
-    box.appendChild(el("b", null, "…")); box.appendChild(el("span", "addr", "")); box.appendChild(el("span", "hint", "From Google Maps"));
-    const row = el("div", "row"); box.appendChild(row);
-    row.appendChild(el("span", "rg-src", (g.place ? "✓ " : "") + (src[p.source] || "On Google")));
-    const a = el("a", "rg-maps", "Google Maps ↗"); a.href = p.maps; a.target = "_blank"; a.rel = "noopener"; row.appendChild(a);
-    if (g.place) { const nb = el("button", "sv-linkbtn", "Not this one?"); nb.type = "button"; nb.addEventListener("click", () => rgOpenFind(onChange)); row.appendChild(nb); }
-    else {
-      const yes = el("button", "pillbtn sm inked", "Yes, that’s them"); yes.type = "button";
-      yes.addEventListener("click", async () => { yes.disabled = true; try { await api("PUT", "/visibility/maps/place", { place_id: p.id, source: p.source }); toast("Matched on Google."); onChange(); } catch (err) { yes.disabled = false; toast(nice(err), true); } });
-      const other = el("button", "sv-linkbtn", "Find it another way"); other.type = "button"; other.addEventListener("click", () => rgOpenFind(onChange));
-      row.appendChild(yes); row.appendChild(other);
-    }
-    if (g.place && RG_HIDDEN()) box.appendChild(el("span", "hint", "Google hides this business’s address, so the grid centres on the address in its business details."));
-    rgNames([p.id]).then(() => show(p.id));
-  } else {
-    box.appendChild(el("span", null, "Not matched yet. Find the business on Google by its name and address, once."));
-    const f = el("button", "pillbtn sm inked", "Find the business on Google"); f.type = "button"; f.addEventListener("click", () => rgOpenFind(onChange));
-    const row = el("div", "row"); row.appendChild(f); box.appendChild(row);
-  }
-}
-function rgOpenSettings() {
-  const g = RG || {};
-  if (!g.studio) return;
-  const draft = { enabled: !!g.enabled, phrases: (g.phrases || []).slice(), size: g.size || 7, spacing: g.spacing || 1 };
-  const d = svDialog(`Map rank grid · ${rgName()}`, "Only the studio sees and changes this. The client sees the grid, never the cost.", () => loadRankGrid());
-  const sw = el("label", "sv-switch"); const cb = el("input"); cb.type = "checkbox"; cb.id = "rgSwitch"; cb.checked = draft.enabled;
-  const swt = el("span"); swt.appendChild(el("b", null, "Scan every month")); swt.appendChild(el("span", "hint", ` On the 1st, every search below. Off: nothing runs and nothing is spent.`));
-  sw.append(cb, swt); d.body.appendChild(sw);
-  cb.addEventListener("change", () => { draft.enabled = cb.checked; });
-  const bizSec = el("div", "rg-dlg-sec"); bizSec.appendChild(el("b", null, "The business on Google"));
-  const bizHost = el("div"); bizSec.appendChild(bizHost); d.body.appendChild(bizSec);
-  const refreshBiz = async () => { try { RG = (await api("GET", "/visibility/maps")).data; } catch (_) {} rgBizBox(bizHost, RG || {}, refreshBiz); };
-  rgBizBox(bizHost, g, refreshBiz);
-  const phSec = el("div", "rg-dlg-sec"); d.body.appendChild(phSec);
-  const phHead = el("b"); phSec.appendChild(phHead);
-  const chips = el("div", "rg-chips"); phSec.appendChild(chips);
-  const add = el("div", "rg-add"); const inp = el("input"); inp.type = "text"; inp.maxLength = 60; inp.placeholder = "plumber"; inp.setAttribute("aria-label", "A search to scan, the way a customer would type it");
-  const addB = el("button", "pillbtn sm", "Add"); addB.type = "button"; add.append(inp, addB); phSec.appendChild(add);
-  phSec.appendChild(el("p", "hint", "The way a customer would type it. A town in the search pins it to that town, as it would for them."));
-  const paintPh = () => {
-    phHead.textContent = `Searches to scan · ${draft.phrases.length} of 3`;
-    chips.innerHTML = "";
-    draft.phrases.forEach((p, i) => { const c = el("span", "rg-chip", p); const x = el("button", null, "✕"); x.type = "button"; x.setAttribute("aria-label", `Take “${p}” off`); x.addEventListener("click", () => { draft.phrases.splice(i, 1); paintPh(); paintCost(); }); c.appendChild(x); chips.appendChild(c); });
-    add.hidden = draft.phrases.length >= 3;
-  };
-  const addIt = () => { const v = inp.value.replace(/\s+/g, " ").trim(); if (v.length < 2) { inp.focus(); return; } if (!draft.phrases.some((p) => p.toLowerCase() === v.toLowerCase())) draft.phrases.push(v); inp.value = ""; paintPh(); paintCost(); inp.focus(); };
-  addB.addEventListener("click", addIt); inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addIt(); } });
-  const gridSec = el("div", "rg-dlg-sec"); gridSec.appendChild(el("b", null, "The grid")); d.body.appendChild(gridSec);
-  const seg = (label, opts, key) => {
-    const row = el("div", "rg-segrow"); if (label) row.appendChild(el("span", null, label));
-    const s = el("div", "rg-seg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", label || "Grid size");
-    opts.forEach(([v, w]) => { const b = el("button", null, w); b.type = "button"; b.dataset.v = String(v); b.setAttribute("aria-pressed", draft[key] === v ? "true" : "false"); b.addEventListener("click", () => { draft[key] = v; s.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.dataset.v === String(v) ? "true" : "false")); paintCost(); }); s.appendChild(b); });
-    row.appendChild(s); return row;
-  };
-  gridSec.appendChild(seg("", [[5, "5 × 5 · 25 spots"], [7, "7 × 7 · 49 spots"]], "size"));
-  gridSec.appendChild(seg("Between spots", [[0.5, "½ mile"], [1, "1 mile"], [2, "2 miles"]], "spacing"));
-  const across = el("p", "hint"); gridSec.appendChild(across);
-  const costBox = el("div", "rg-costbox"); d.body.appendChild(costBox);
-  const paintCost = () => {
-    across.textContent = `Covers ${(draft.size - 1) * draft.spacing} miles across, centred on the business.`;
-    const one = g.prices ? g.prices.scan_usd : 0.005, n = Math.max(1, draft.phrases.length);
-    const hiddenUsd = g.prices && typeof g.prices.hidden_usd === "number" ? g.prices.hidden_usd : null;
-    const each = RG_HIDDEN() && hiddenUsd != null ? hiddenUsd : one;
-    costBox.innerHTML = `<b>What it costs</b>Each scan: ${draft.size * draft.size} searches that only list places, free, and one look-up of where the business is, ${esc(rgCost(one))}${hiddenUsd != null ? `, or ${esc(rgCost(hiddenUsd))} for a business that hides its address on Google` : ""}. ${n === 1 ? "One search" : n + " searches"} a month: ${esc(rgCost(each * n))}. Google’s price list, read ${esc(g.prices ? svWhen(g.prices.as_of + "T12:00:00Z") : "Nov 12, 2026")}.`;
-  };
-  paintPh(); paintCost();
-  if (!g.key) d.body.appendChild(el("p", "sv-problem", "Google isn’t connected for the platform yet: the Places key is needed before anything can scan."));
-  const acts = el("div", "acts"); const save = el("button", "pillbtn sm inked", "Save"); save.type = "button"; const cancel = el("button", "pillbtn sm", "Cancel"); cancel.type = "button";
-  acts.append(save, cancel); d.body.appendChild(acts);
-  cancel.addEventListener("click", () => d.close());
-  save.addEventListener("click", async () => {
-    save.disabled = true;
-    try { await api("PUT", "/visibility/maps", draft); toast(draft.enabled && !g.enabled ? "Saved. The grid is on; its first scan usually runs within 15 minutes." : "Saved."); d.close(); }
-    catch (err) { save.disabled = false; toast(nice(err), true); }
-  });
-}
-function rgOpenFind(onDone) {
-  const d = svDialog(`Which one is ${rgName()}?`, "We search Google for the name and address. Pick the business; we keep only Google’s id for it.");
-  const row = el("div", "rg-add"); const inp = el("input"); inp.type = "text"; inp.maxLength = 160; inp.placeholder = "Business name, street, town"; inp.setAttribute("aria-label", "The business’s name and address");
-  const go2 = el("button", "pillbtn sm", "Search"); go2.type = "button"; row.append(inp, go2); d.body.appendChild(row);
-  const list = el("div", "rg-dlg-sec"); list.setAttribute("role", "group"); list.setAttribute("aria-label", "What Google found"); d.body.appendChild(list);
-  const note = el("p", "hint"); note.setAttribute("role", "status"); d.body.appendChild(note);
-  const acts = el("div", "acts"); const use = el("button", "pillbtn sm inked", "Use this one"); use.type = "button"; use.disabled = true;
-  const none = el("button", "pillbtn sm", "None of these"); none.type = "button"; acts.append(use, none); d.body.appendChild(acts);
-  const paste = el("details"); paste.appendChild(el("summary", "hint", "Have a place id from Google? Paste it instead"));
-  const pin = el("input"); pin.type = "text"; pin.maxLength = 600; pin.placeholder = "ChIJ…"; pin.setAttribute("aria-label", "A Google place id");
-  const pgo = el("button", "pillbtn sm", "Use this id"); pgo.type = "button"; const prow = el("div", "rg-add"); prow.append(pin, pgo); paste.appendChild(prow); d.body.appendChild(paste);
-  let picked = null;
-  const usePlace = async (place_id, source, btn) => {
-    btn.disabled = true;
-    try { await api("PUT", "/visibility/maps/place", { place_id, source }); toast("Matched on Google."); d.close(); if (onDone) onDone(); }
-    catch (err) { btn.disabled = false; toast(nice(err), true); }
-  };
-  const search = async () => {
-    go2.disabled = true; note.textContent = "Searching Google…"; list.innerHTML = ""; picked = null; use.disabled = true;
-    try {
-      const r = (await api("POST", "/visibility/maps/find", { query: inp.value.trim() })).data;
-      if (!inp.value.trim()) inp.value = r.query;
-      (r.found || []).forEach((f) => {
-        f.address && RG_NAMES.set(f.id, { id: f.id, name: f.name, address: f.address, maps: f.maps });
-        const b = el("button", "rg-cand"); b.type = "button"; b.setAttribute("aria-pressed", "false");
-        const t = el("span", "t"); t.appendChild(el("b", null, f.name)); t.appendChild(el("span", null, [f.address, f.kind].filter(Boolean).join(" · "))); b.appendChild(t);
-        b.addEventListener("click", () => { picked = f.id; list.querySelectorAll(".rg-cand").forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); use.disabled = false; });
-        const a = el("a", "rg-maps", "Maps ↗"); a.href = f.maps; a.target = "_blank"; a.rel = "noopener"; a.setAttribute("aria-label", `${f.name} on Google Maps`); a.addEventListener("click", (e) => e.stopPropagation());
-        const line = el("div", "rg-segrow"); line.append(b, a); list.appendChild(line);
-      });
-      note.textContent = (r.found || []).length ? `From Google Maps. This search cost about ${r.cost_words} at Google’s prices.` : "Google found nothing for that. Try the name and the town only.";
-    } catch (err) { note.textContent = ""; toast(nice(err), true); }
-    go2.disabled = false;
-  };
-  go2.addEventListener("click", search); inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); search(); } });
-  use.addEventListener("click", () => { if (picked) usePlace(picked, "search", use); });
-  none.addEventListener("click", () => d.close());
-  pgo.addEventListener("click", () => { const v = pin.value.trim(); if (v) usePlace(v, "pasted", pgo); else pin.focus(); });
-  search();
 }
 // ── Phase UX (FD-R2): the workspace speaks the business's language ──
 // A plumber's SITE says "Services" (T3 vocabulary) — the workspace must too.
@@ -11938,6 +11805,8 @@ function undoRecWord(rec) {
   const it = nm ? "“" + nm + "”" : one;
   return rec.kind === "patch" ? "the change to " + it : rec.kind === "create" ? "adding " + it : "removing " + it;
 }
+// builder item 921: the rows a removed one stood before, so it comes back to its place among them
+const undoNext = (col, id) => { const rows = S[col] || [], at = rows.findIndex((x) => x.id === id); return at < 0 ? [] : rows.slice(at + 1).map((x) => x.id); };
 function undoPlan(method, route, body) {
   const rec = undoPlanOf(method, route, body);
   if (rec && !rec.word) { try { rec.word = undoRecWord(rec); } catch (_) { /* a step without its name still undoes */ } }
@@ -11969,7 +11838,7 @@ function undoPlanOf(method, route, body) {
   if (method === "PATCH" && row) return { kind: "patch", col, id, before: undoPick(row, Object.keys(body || {})), after: undoClone(body) };
   // Undoing an add removes the row, which a role without delete can't do: no step beats an Undo that gets refused.
   if (method === "POST" && !id) return window.ddsLacks && window.ddsLacks("delete") ? null : { kind: "create", col, id: null, row: undoClone(body) };
-  if (method === "DELETE" && row) return { kind: "remove", col, id, row: undoPick(row, UNDO_LIST_FIELDS[col]) };
+  if (method === "DELETE" && row) return { kind: "remove", col, id, row: undoPick(row, UNDO_LIST_FIELDS[col]), next: undoNext(col, id) };
   return null;
 }
 function undoCommit(rec, j) {
@@ -11993,8 +11862,8 @@ function undoCommit(rec, j) {
   DC_REDO = []; updateUndoButtons();
 }
 const UNDO_RENDER = { offerings: () => renderOfferings(), faqs: () => renderFaqs(), testimonials: () => renderTes(), posts: () => renderPosts() };
-// One at a time, in order: quick presses must not cross on the wire, and a restored
-// row's new id has to land before the next step uses it.
+// One at a time, in order: quick presses must not cross on the wire, and a row has to be back
+// (or gone) before the next step uses it.
 let UNDO_CHAIN = Promise.resolve();
 function undoRun(rec, dir) {
   const step = UNDO_CHAIN.then(() => undoStep(rec, dir));
@@ -12025,7 +11894,9 @@ async function undoStep(rec, dir) {
       let call;
       if (rec.kind === "patch") call = api("PATCH", `/${rec.col}/${rec.id}`, back ? rec.before : rec.after);
       else if ((rec.kind === "create") === back) call = api("DELETE", `/${rec.col}/${rec.id}`);   // undoing an add, or redoing a removal
-      else call = api("POST", `/${rec.col}`, rec.row);
+      // builder item 921: the row itself comes back, not a copy with another id at the end of the list, which lost its online
+      // booking (and for a post was refused, since the removed one still had the address)
+      else call = api("POST", `/${rec.col}/${rec.id}/restore`, { is_visible: (rec.row || {}).is_visible !== false });
       UNDO_QUIET--;
       const r = await call;
       const rows = S[rec.col] || (S[rec.col] = []);
@@ -12034,13 +11905,17 @@ async function undoStep(rec, dir) {
         if (row) Object.assign(row, r.data || (back ? rec.before : rec.after));
         if (rec.col === "offerings") await svcCardFollows(row, was);   // builder item 859
       }
-      else if ((rec.kind === "create") === back) S[rec.col] = rows.filter((x) => x.id !== rec.id);
-      else { if (r.data) { rows.push(r.data); rec.id = r.data.id; } }
+      else if ((rec.kind === "create") === back) { rec.next = undoNext(rec.col, rec.id); S[rec.col] = rows.filter((x) => x.id !== rec.id); }
+      else {
+        rec.came = r.data || rec.row;
+        const { time_passed: _, ...row } = rec.came, at = rows.findIndex((x) => (rec.next || []).includes(x.id));
+        if (r.data && !rows.some((x) => x.id === rec.id)) rows.splice(at < 0 ? rows.length : at, 0, row);
+      }
       UNDO_RENDER[rec.col]();
     }
     whisper("topWhisper", "saved"); scheduleChangesRefresh(); refreshDesignPreview();
     return true;
-  } catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); return false; }
+  } catch (err) { whisper("topWhisper", "failed"); (rec.fail || ((why) => toast(why, true)))(nice(err)); return false; }
 }
 async function undoSync(rec, vals, r) {
   if (rec.route === "/identity") { S.identity = { ...(S.identity || {}), ...vals }; fillSingles(); }

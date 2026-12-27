@@ -1336,9 +1336,16 @@ function renderDetail(){
   // Item 115: every place, in two groups — on your website, then elsewhere (the
   // Brand Kit's email logo, a saved section no page shows yet, a project file).
   const surfaceHash={brand:'#design',cover:'#design',section:'#design',library:'#design',brand_kit:'#design',seo:'#business',page_share:'#search',services:'#offerings',blog:'#updates'};
-  const hrefOf=(u)=>u.surface==='project'?'/projects.html'+(scope()?'?client='+encodeURIComponent(scope()):''):siteHref(surfaceHash[u.surface]||'');
+  // builder item 1010: each of those on its own page, and on its own record where it has one. The hand-over kit opens from
+  // the studio's Sites; what a Designer's seat reads of the business has no link
+  const offPage=(u)=>({project:'/projects.html',message:'/projects.html?project=',request:'/projects.html?support=',email:'/broadcasts.html',welcome:'/broadcasts.html',portal:'/client-portal.html',proposal:'/proposal.html?id=',cost:u.at?'/crm.html?tab=deal&deal=':'/customers.html'})[u.surface];
+  const hrefOf=(u)=>{const c=scope(),p=offPage(u);
+    if(u.surface==='business')return '';
+    if(u.surface==='handover')return c?'/sites.html#kit='+encodeURIComponent(c):'';
+    if(!p)return siteHref(surfaceHash[u.surface]||'');
+    const to=p.endsWith('=')?p+encodeURIComponent(u.at||''):p;return to+(c?(to.includes('?')?'&':'?')+'client='+encodeURIComponent(c):'');};
   const cap=(t)=>{t=String(t||'');return t.charAt(0).toUpperCase()+t.slice(1);};
-  const useLi=(u)=>`<li><span class="dot ${u.live?'live':'used'}"></span><a href="${esc(hrefOf(u))}" class="ulink">${u.live?'Live — ':''}${esc(cap(u.label))}</a></li>`;
+  const useLi=(u)=>{const to=hrefOf(u);return `<li><span class="dot ${u.live?'live':'used'}"></span>${to?`<a href="${esc(to)}" class="ulink"${u.surface==='handover'?' data-noscope="1"':''}>${u.live?'Live — ':''}${esc(cap(u.label))}</a>`:esc(cap(u.label))}</li>`;};
   const onSite=(d.usage||[]).filter(u=>u.site!==false),offSite=(d.usage||[]).filter(u=>u.site===false);
   const inProject=offSite.some(u=>u.surface==='project');
   const usage=(onSite.length||offSite.length)
@@ -1367,6 +1374,7 @@ function renderDetail(){
     <h2 class="ptitle">${esc(a.name)}</h2>
     <div style="font-size:12.5px;color:var(--faint)">${esc(a.kind==='document'?'PDF document':'Photo')} · ${bytes(a.bytes)}${a.width?` · ${a.width}×${a.height}`:''}${a.client_id?` · ${esc(clientLabel(a))}’s work`:''}${a.collection?' · In '+esc(folderLabel(a.collection)):''}</div>
     <div>${stateBadge}</div>${approvedLine}${approveCtrls}
+    ${ed&&S.stays&&S.stays.id===a.id?`<div class="vrow info" id="staysWords">${esc(S.stays.words)}</div>`:''}
     ${ed&&S.kept&&S.kept.id===a.id?`<div class="vrow info" id="keptWords">It kept the old file’s ${esc(S.kept.what)}. If it shows something else now, change ${S.kept.what==='name'?'it':'them'} here.</div>`:''}
     ${edited}
     ${ed&&a.kind==='image'?`<div class="pacts"><button class="btn primary" id="editPhoto">Edit photo</button>${a.client_private||a.asset_status==='archived'?'':`<a class="btn" id="useUpdate" href="/broadcasts.html?photo=${esc(a.id)}">Use in an update</a>`}</div>`:''}
@@ -1658,7 +1666,9 @@ async function duplicate(id){if(DUPLICATING)return;DUPLICATING=true;
   try{const r=await api('/assets/'+id+'/duplicate','POST');if(r.ok){toast('Duplicated');closeDetail();load();}else toast((r.body&&r.body.message)||'Could not duplicate','err');}
   finally{DUPLICATING=false;}}
 async function download(id){const r=await api('/assets/'+id+'/download');if(r.ok&&r.body.data&&r.body.data.url)window.open(r.body.data.url,'_blank','noopener');else toast('Could not prepare download','err');}
-async function rollback(id){const v=S.current&&S.current.versions,prior=v&&v.prior&&v.prior.id;if(!(await ddsConfirm('Restore the previous version?','This puts the earlier file back everywhere it was used.','Restore',{danger:true})))return;const r=await api('/assets/'+id+'/rollback','POST');if(r.ok){toast('Previous version restored'+(r.body.data.requires_publish?' — publish to go live':''));await followFile(prior).catch(()=>{});}else toast((r.body&&r.body.message)||'Nothing to undo','err');}
+async function rollback(id){const v=S.current&&S.current.versions,prior=v&&v.prior&&v.prior.id;if(!(await ddsConfirm('Restore the previous version?','This puts the earlier file back everywhere this one is used. What already went out stays as it was sent.','Restore',{danger:true})))return;const r=await api('/assets/'+id+'/rollback','POST');if(r.ok){toast('Previous version restored'+(r.body.data.requires_publish?' — publish to go live':''));S.stays=stays(prior,r.body.data.keeps,'newer');await followFile(prior).catch(()=>{});}else toast((r.body&&r.body.message)||'Nothing to undo','err');}
+// builder item 1010: a message, an email some people have or a proposal the client was sent keeps the file it went out with
+const stays=(id,keeps,which)=>keeps&&keeps.length?{id,words:`What already went out keeps the ${which} file: ${keeps.slice(0,3).join(', ')}${keeps.length>3?' and '+(keeps.length-3)+' more':''}.`}:null;
 // builder item 854: Replace and its undo each leave another row in the file's place. The panel used to shut, with no
 // outline left and the keyboard back at the top of the page: it stays open, on the file as it is now.
 async function followFile(id){
@@ -1672,7 +1682,7 @@ const when=(iso)=>ddsDate.ago(iso);   // calendar days (the shell's): it counted
 async function decideFile(id,action){
   if(action==='reject'&&!(await ddsConfirm('Ask for changes?','This keeps the current version live and sets the proposed replacement aside.','Ask for changes')))return;
   const r=await api('/assets/'+id+'/status','POST',{action});
-  if(r.ok){toast(action==='approve'?('Approved'+(r.body.data&&r.body.data.requires_publish?' — publish to go live':'')):'Sent back for changes');closeDetail();load();}
+  if(r.ok){toast(action==='approve'?('Approved'+(r.body.data&&r.body.data.requires_publish?' — publish to go live':'')+(r.body.data&&(r.body.data.keeps||[]).length?'. What already went out keeps the earlier file':'')):'Sent back for changes');closeDetail();load();}
   else toast((r.body&&r.body.message)||'Could not do that','err');
 }
 async function del(id){
@@ -1977,8 +1987,8 @@ let REPLACING=false;
 $('replacer').onchange=async(e)=>{
   const file=e.target.files[0];e.target.value='';if(!file||!S.current||REPLACING)return;
   const old=S.current.asset;
-  const _n=(S.current.usage||[]).length;   // every place where-used lists is repointed (item 115)
-  const _extra=_n?` This updates it in ${_n} place${_n===1?'':'s'}.`:'';
+  const _uses=S.current.usage||[],_n=_uses.filter(u=>!u.sent).length;   // every place where-used lists is repointed (item 115), but one that went out (1010)
+  const _extra=(_n?` This updates it in ${_n} place${_n===1?'':'s'}.`:'')+(_uses.length>_n?' What already went out keeps the file it was sent with.':'');
   if(!(await ddsConfirm('Replace this file?',`Replace “${old.name}” with ${file.name}.`+_extra,'Replace',{danger:true})))return;
   REPLACING=true;toast('Replacing '+file.name+'…');
   try{await replaceWith(old,file);}
@@ -1998,7 +2008,7 @@ async function replaceWith(old,file){
   const now=up.body.data.media_id;
   if(rename)await api('/assets/'+now,'PATCH',{name:fresh}).catch(()=>{});   // before the swap, which gives an unnamed file the old one's name
   const r=await api('/assets/'+old.id+'/replace','POST',{with:now});
-  if(r.ok){toast(r.body.data&&r.body.data.pending?'Sent for approval — it goes live once approved':('Replaced'+(r.body.data.requires_publish?' — publish to go live':'')));S.kept=rename?null:{id:now,what:isDoc||describe?'name':'name and description'};await followFile(now).catch(()=>{});}else toast((r.body&&r.body.message)||'Replace failed','err');
+  if(r.ok){toast(r.body.data&&r.body.data.pending?'Sent for approval — it goes live once approved':('Replaced'+(r.body.data.requires_publish?' — publish to go live':'')));S.stays=stays(now,r.body.data.keeps,'earlier');S.kept=rename?null:{id:now,what:isDoc||describe?'name':'name and description'};await followFile(now).catch(()=>{});}else toast((r.body&&r.body.message)||'Replace failed','err');
 }
 // drag & drop
 ['dragenter','dragover'].forEach(ev=>document.addEventListener(ev,(e)=>{if(!S.canEdit)return;e.preventDefault();const d=$('drop');if(d)d.classList.add('on');}));

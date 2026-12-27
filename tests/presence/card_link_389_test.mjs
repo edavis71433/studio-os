@@ -7,11 +7,12 @@ Deno.env.set('STRIPE_SECRET', 'sk_test_fake_389'); Deno.env.set('RESEND_KEY', 't
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
 pinClock('2026-12-21T20:00:00Z', { ticking: true });
-const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']] } });
-let mails = 0, off = [], prices = {}, meanwhile = null, n = 0; const byKey = {}, inner = globalThis.fetch;
+const db = installFakePostgrest({ unique: { presence_plan_notices: [['client_id', 'kind', 'period']], email_outbox: [['id']] } });   // email_outbox: its primary key
+let refuse = false, mails = 0, off = [], prices = {}, meanwhile = null, n = 0; const byKey = {}, inner = globalThis.fetch;
 const jres = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (input, init = {}) => {
   const u = new URL(typeof input === 'string' ? input : input.url);
+  if (u.hostname === 'api.resend.com' && refuse) return jres({ name: 'validation_error', message: 'Invalid `to` field.' }, 422);
   if (u.hostname === 'api.resend.com') { mails++; return jres({ id: 'm' }); }
   if (u.pathname.endsWith('/rpc/rate_hit')) return jres(true);
   if (u.hostname !== 'api.stripe.com') return inner(input, init);
@@ -74,6 +75,25 @@ ok('paid by check while it was sent, then that undone: the link that goes out wo
 
 seed(); const both = await Promise.all([send(), send()]);
 ok('two Sends at once share one link and it stays on', both.every((x) => x.status === 200) && off.length === 0 && linkCents() === 100000, [both.map((x) => x.status), off]);
+// sales item 423: its first email goes one time only, whoever writes it
+const told = (x) => [x.body.emailed, x.body.double_tap], sentLines = () => db.tables.presence_deal_events.filter((e) => e.kind === 'invoice_sent').length;
+ok('…and one email: the second press hears it was sent a moment ago', mails === 1 && both.filter((x) => x.body.emailed === true && !x.body.double_tap).length === 1 && both.filter((x) => x.body.emailed === false && x.body.double_tap === true).length === 1 && sentLines() === 1, [mails, both.map(told), sentLines()]);
+row().updated_at = new Date().toISOString(); r = await send();   // as Send wrote it (the stand-in's own clock stands in November)
+ok('…a third press right after is a double tap, as it was', mails === 1 && r.body.double_tap === true, [mails, told(r)]);
+row().updated_at = '2026-12-21T19:00:00Z'; r = await send();
+ok('…an hour later a press sends it again, on purpose', mails === 2 && r.body.emailed === true && r.body.resent === true, [mails, r.body]);
+// its first email was refused for good (a typing mistake in the address): the studio puts the address right and presses Send
+seed(); refuse = true; r = await send(); refuse = false; const refusedFirst = [r.body.emailed, mails]; Object.assign(row(), { first_sent_at: null, updated_at: '2026-12-21T19:00:00Z' }); r = await send();
+ok('its first email was refused, the address is put right: Send sends it', refusedFirst[0] === false && mails === 1 && r.body.emailed === true, [refusedFirst, mails, r.body]);
+// it went, and whoever sent it stopped before writing that down: the press says when, writes it down and sends nothing. A second press is on purpose
+seed(); await send(); const outbox = () => db.tables.email_outbox; Object.assign(row(), { first_sent_at: null, updated_at: '2026-12-21T18:20:00Z' }); outbox()[0].created_at = '2026-12-21T18:20:00Z'; db.tables.presence_deal_events = []; r = await send();
+ok('it went at 10:20 and nobody wrote it down: Send says so and sends nothing more', r.status === 409 && r.body.error === 'already_sent' && r.body.message === 'This already went out at 10:20 AM, so nothing more was sent. Press Send again if they need another copy.' && mails === 1, [mails, r]);
+ok('…it is written down now, from the time it went, with its line in the history', Date.parse(row().first_sent_at) === Date.parse('2026-12-21T18:20:00Z') && sentLines() === 1, [row().first_sent_at, sentLines()]);
+row().updated_at = '2026-12-21T18:20:00Z'; r = await send();
+ok('…and pressed again it sends another copy, with no second line', r.status === 200 && r.body.emailed === true && mails === 2 && sentLines() === 1, [mails, r.body, sentLines()]);
+// its link was saved and nothing went, two seconds ago: that is no double tap
+seed(); Object.assign(row(), { stripe_url: 'https://pay.example/0', stripe_payment_link_id: 'plink_0', updated_at: new Date().toISOString() }); r = await send();
+ok('its link was made a moment ago and nothing went yet: Send sends it, and never says "already sent"', mails === 1 && r.body.emailed === true && r.body.double_tap === false && sentLines() === 1, [mails, r.body, sentLines()]);
 
 // the other order: the link was saved after Record payment read the invoice
 for (const [what, press] of [['a part payment', () => record(400)], ['a payment in full', () => record(1000)], ['a change of amount', () => call(CH.handleInvoiceChange || CH.handleInvoiceEdit, { amount_cents: 80000 }, 'PATCH')], ['a void', () => voidIt()]]) {

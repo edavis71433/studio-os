@@ -76,6 +76,15 @@ seed({ presence_deals: [deal(1, 5)] }); db.fail.add('presence_proposals');
 await run(); db.fail.delete('presence_proposals');
 ok('its papers can’t be read: the plain sentence, never a guess', nudges()[0]?.body === 'This deal has had no next step for 3 days — a quick follow-up keeps it moving.', nudges()[0]?.body);
 
+// sales item 400: a payment plan's later payment. Two days before its date the studio is told to send it, unless it goes by itself
+const day = (n) => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10), made = ago(9);
+const pay = (n, x = {}) => ({ id: id('99999999', n), site_id: SITE, deal_id: D1, title: `Payment ${n} of 3`, amount_cents: 50000, status: 'open', purpose: 'service', due_date: day(2), created_at: made, created_by: 'owner@north.example', stripe_url: null, first_sent_at: null, link_gen: 0, processing_since: null, payment_for: null, recurring_id: null, send_on_due: false, deleted_at: null, ...x });
+const plan = (x) => ({ presence_deals: [deal(1, 5)], presence_invoices: [pay(1, { due_date: day(1), stripe_url: 'https://pay.example.test/1', first_sent_at: ago(9) }), pay(2, x)] });
+seed(plan({ send_on_due: true })); await run();
+ok('its next payment goes by itself: the nudge never says to send it', nudges().length === 1 && /An invoice is with them\./.test(nudges()[0].body) && !/not sent yet/.test(nudges()[0].body), nudges()[0]?.body);
+seed(plan({})); await run();
+ok('…and when it waits for the studio’s Send, the nudge does', /is written and not sent yet\./.test(nudges()[0]?.body), nudges()[0]?.body);
+
 // (d) the reminder about a document, and its switch
 const site = { id: SITE, client_id: CL }, owner = { kind: 'client', userId: id('77777777', 1), email: 'owner@north.example' };
 const call = async (method, body) => { const r = await R.handleAutoReminders(new Request('https://fn.test/functions/v1/presence/sales/auto-reminders', method === 'GET' ? {} : { method, body: JSON.stringify(body) }), site, owner, {}); return { status: r.status, body: await r.json() }; };

@@ -58,6 +58,16 @@ export function proposalsToAgree<T extends Prop>(list: T[] | null | undefined, a
   return agreed.filter((p) => !done.has(String(p.id))).sort(newestFirst);
 }
 
+/** Sales item 399: what they accepted, split by whether an agreement for it is out: `out` has one that is with them or
+ *  signed, `left` still waits for the studio to send one. An unsigned one that names no proposal goes with the only
+ *  proposal they accepted, whichever was drafted first, as the deal's own page has it. Pure. */
+export function agreementsOut<T extends Prop>(list: T[] | null | undefined, agreements: Agreement[] | null | undefined): { out: T[]; left: T[] } {
+  const live = (agreements || []).filter((k) => !!k && !k.deleted_at), all = proposalsToAgree(list, []);
+  const left = proposalsToAgree(list, live.filter((k) => k.status === 'sent' || k.status === 'signed').map((k) => ({ ...k, status: 'signed' })));
+  if (all.length === 1 && live.some((k) => k.status === 'sent' && !k.proposal_id && !recordedCovers(k).length)) return { out: all, left: [] };
+  return { out: all.filter((p) => !left.includes(p)), left };
+}
+
 export interface AgreementPlan { label: string; cents: number; every: 'month' | 'year'; also?: { cents: number; every: 'year' } }
 export interface AgreementFigures { ids: string[]; count: number; total_cents: number; value_cents: number; parts: SchedulePart[] | null; plan: AgreementPlan | null }
 
@@ -103,6 +113,8 @@ function billsSince<T extends Prop>(all: T[], p: T, invoices: Invoice[]): Invoic
   const said = Math.min(...all.filter((x) => ids.has(String(x.id)) && x.status === 'accepted').map((x) => time(x.decided_at || x.created_at)).filter(Number.isFinite));
   return invoices.filter((v) => !!v && !v.deleted_at && v.status !== 'void' && v.purpose !== 'deposit' && !v.payment_for && time(v.created_at) > said);
 }
+/** Of these accepted proposals, the ones no invoice bills yet (sales item 399). */
+export const notBilled = <T extends Prop>(all: T[], some: T[], invoices: Invoice[]): T[] => some.filter((p) => !billsSince(all, p, invoices).length);
 const billedWords = (list: Invoice[], after: string): string => {
   const cents = list.reduce((n, v) => n + (Math.round(Number(v.amount_cents)) || 0), 0);
   return !list.length ? '' : list.length === 1 ? `An invoice for ${formatMoney(cents)} was made after ${after}.` : `${list.length} invoices, ${formatMoney(cents)} in all, were made after ${after}.`;

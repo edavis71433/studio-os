@@ -148,14 +148,12 @@ const account = await import('../../supabase/functions/presence/commerce/account
 
 // ═══ PART E — the wiring ═══
 {
-  const pj = read('supabase/functions/presence/routes/projects.ts');
-  const si = read('supabase/functions/presence/routes/service_intake.ts');
   const sys = read('supabase/functions/presence/routes/system.ts');
   const idx = read('supabase/functions/presence/index.ts');
   const mig = read('supabase/migrations/0252_client_reminders.sql');
   const pack = read('docs/presence/APPLY-0252-prod.sql');
-  ok('E1: a to-do put to the client is emailed on create and on the flag', /emailClientAsk\(site\.id, projectId, 'todo', title\)/.test(pj) && /emailClientAsk\(site\.id, projectId, 'todo', String\(rows\(up\)\[0\]\.title/.test(pj));
-  ok('E2: a questionnaire posted to the client is emailed', /emailClientAsk\(site\.id, projectId, 'questionnaire', title\)/.test(si));
+  // E1 and E2 read the source for the two calls that email a client about a to-do or a questionnaire put to them. Builder item 678
+  // changed what they are given; client_ask_turn_678_test.mjs drives the real routes instead (its A and L for to-dos, E for questions)
   ok('E3: the daily tick has the step, after the approval reminders', /\['client_reminders', \(\) => runClientReminders\(50\)\]/.test(sys) && sys.indexOf("['client_reminders'") > sys.indexOf("['approval_reminders'"));
   ok('E4: migration 0252 adds the column to both tables, with the APPLY pack to match', /presence_tasks add column if not exists last_reminded_at timestamptz/.test(mig) && /presence_surveys add column if not exists last_reminded_at timestamptz/.test(mig) && /presence_tasks add column if not exists last_reminded_at/.test(pack) && /presence_surveys add column if not exists last_reminded_at/.test(pack));
   ok('E5: the public routes: the logo’s lasting address and the default studio for a bare /portal', idx.includes('([0-9a-f-]{36})\\/logo$/') && idx.includes("'/public/studio/default/brand'"));

@@ -1,6 +1,6 @@
 import { test, expect, Page, Route } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installApp, settled } from './helpers/app';
@@ -79,6 +79,21 @@ test.describe('the packed site (item 142)', () => {
       expect(html, `${f} points at the fingerprinted frame styles`).toMatch(/href="\/v\/[0-9a-f]{12}\/public-frame\.css"/);
       expect(html, `${f}: public-frame.js fingerprinted`).toMatch(/src="\/v\/[0-9a-f]{12}\/public-frame\.js"/);
       expect(html, `${f}: no plain frame files`).not.toMatch(/["']\/public-frame\.(css|js)["']/);
+    }
+  });
+
+  // The editor's core loads the rest of the editor later, by addresses it holds itself. A part whose address the packer
+  // doesn't see would stay plain, and one that isn't copied would answer "not found" at the first press for it.
+  test('every part the editor loads later is in the build, at the fingerprinted address the core names', async () => {
+    const at = readFileSync(join(OUT, 'presence.html'), 'utf8').match(/src="(\/v\/[0-9a-f]{12}\/presence-core\.js)"/);
+    expect(at, 'the editor loads a fingerprinted core').not.toBeNull();
+    const core = readFileSync(join(OUT, at![1]), 'utf8'), named = [...core.matchAll(/["'`](\/[\w./?=-]*presence-\w+\.js[\w.?=-]*)["'`]/g)].map((m) => m[1]);
+    const parts = readdirSync(ROOT).filter((f) => /^presence-\w+\.js$/.test(f) && f !== 'presence-core.js');
+    expect(parts).toContain('presence-rank.js');
+    expect(named.map((a) => a.replace(/^.*\//, '').replace(/\?.*/, '')).sort(), 'the core names each of them once').toEqual(parts.sort());
+    for (const a of named) {
+      expect(a).toMatch(/^\/v\/[0-9a-f]{12}\/presence-\w+\.js$/);
+      expect(existsSync(join(OUT, a)), `${a} is there`).toBe(true);
     }
   });
 

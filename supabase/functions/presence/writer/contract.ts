@@ -5,6 +5,8 @@
 // Draft Writer; the publish ritual still stands between everything and the
 // world. The Fact Law is enforced by a deterministic guard, not by trust.
 
+import { POST_BODY_MAX } from '../lib/blog.ts';
+
 /** What each kind is, and where its content can legally live. */
 export type WriterKind =
   | 'identity_copy'            // tagline/description/story/service_area/seo — the homepage & about voice
@@ -78,7 +80,7 @@ export const FIELD_CAPS: Record<string, number> = {
   seo_title: 70, seo_description: 170,
   question: 200, answer: 2000,
   offering_description: 500,
-  post_title: 160, post_body: 20000, post_excerpt: 300,
+  post_title: 160, post_body: POST_BODY_MAX, post_excerpt: 300,
   document_body: 12000,
 };
 

@@ -19,17 +19,28 @@ import { installFakePostgrest } from './fake_pgrst.mjs';
 const uuid = (c) => `${c.repeat(8)}-${c.repeat(4)}-4${c.repeat(3)}-8${c.repeat(3)}-${c.repeat(12)}`;
 const SITE = uuid('1'), OWNER = uuid('2'), U = uuid('3'), CT = uuid('4'), DEAL = uuid('5'), S1 = uuid('6'), S2 = uuid('7'), CUST = uuid('8'), CUST_SITE = uuid('9'), OTHER = uuid('a');
 const db = installFakePostgrest({ users: { 'jwt-owner': { id: U, email: 'owner@example.com' } }, ownSite: { 'jwt-owner': SITE },
-  unique: { presence_invoices: [{ cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }] } });
+  unique: { presence_invoices: [{ cols: ['recurring_id', 'recurring_on'], where: (r) => !!r.recurring_id }], email_outbox: [['id']] } });   // email_outbox: its primary key
 // the outside world: Resend and Stripe answer, and keep what they were given
 const pg = globalThis.fetch;
 const mail = [], stripe = [];
 let stripeDown = false, mailDown = false, onLink = null, linkRefused = false;   // onLink: something else that happens while Stripe is making the link
+// sales item 423: lost(url, init) picks a write that is done but whose answer never comes (or says it failed); away: the database answers nothing
+// from now on, as when it is gone or the run is stopped there; onMail: what happens right after the service took an email; seen: its memory of keys
+let lost = null, lostSays = 0, away = false, onMail = null;
+const seen = new Map(), keys = [];
+const savesLink = (url, init) => init.method === 'PATCH' && String(url).includes('/presence_invoices?') && String(init.body).includes('"stripe_url":"');
 globalThis.fetch = async (url, init = {}) => {
   const u = new URL(String(url));
   const j = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } });
   // builder item 393: a refusal for good (422) is "not sent", as it always was; a service having a bad hour (500) keeps the email in the outbox
   if (u.hostname === 'api.resend.com' && mailDown) return mailDown === 'hour' ? j({ message: 'Resend is having a moment' }, 500) : j({ name: 'validation_error', message: 'Invalid `to` field.' }, 422);
-  if (u.hostname === 'api.resend.com') { mail.push(JSON.parse(String(init.body || '{}'))); return j({ id: `em_${mail.length}` }); }
+  if (u.hostname === 'api.resend.com') {   // a key it has seen gets the first answer again, and nothing more is sent
+    const key = new Headers(init.headers).get('Idempotency-Key') || ''; keys.push(key);
+    if (key && seen.has(key)) return seen.get(key).body === String(init.body) ? j({ id: seen.get(key).id }) : j({ statusCode: 409, name: 'invalid_idempotent_request', message: 'Same idempotency key used with a different request payload.' }, 409);
+    mail.push(JSON.parse(String(init.body || '{}'))); if (key) seen.set(key, { id: `em_${mail.length}`, body: String(init.body) });
+    if (onMail) onMail();
+    return j({ id: `em_${mail.length}` });
+  }
   if (u.hostname === 'api.stripe.com') {
     const p = Object.fromEntries(new URLSearchParams(String(init.body || '')));
     stripe.push({ path: u.pathname, params: p, idem: new Headers(init.headers).get('Idempotency-Key') });
@@ -40,6 +51,8 @@ globalThis.fetch = async (url, init = {}) => {
     return j({});
   }
   if (linkRefused && init.method === 'PATCH' && String(url).includes('/presence_invoices?') && String(init.body).includes('stripe_url')) return new Response('{"message":"no"}', { status: 500 });   // the database refuses to save the link
+  if (away) throw new TypeError('connection refused');
+  if (lost && lost(url, init)) { await pg(url, init); if (lostSays) return j({ message: 'upstream request timeout' }, lostSays); throw new TypeError('connection closed before message completed'); }
   return pg(url, init);
 };
 const RI = await import('../../supabase/functions/presence/routes/recurring_invoices.ts');
@@ -68,7 +81,7 @@ const world = (extra = {}) => {
     presence_contacts: [{ id: CT, site_id: SITE, name: 'Riley Park', email: 'riley@example.org', company: 'Blue Finch Café' }],
     ...extra,
   });
-  mail.length = 0; stripe.length = 0; stripeDown = false;
+  mail.length = 0; stripe.length = 0; stripeDown = false; keys.length = 0; seen.clear();
 };
 const before0145 = (fn) => async (...a) => {
   const fake = globalThis.fetch;
@@ -155,7 +168,7 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
   await RI.runRecurringInvoices(20);
   ok('4a: it finishes THAT invoice — link, one email — and moves on', invoices().length === 1 && invoices()[0].stripe_url && mail.length === 1 && sched().next_on > TODAY && sched().sent_count === 1);
   // b: it was sent but the schedule didn't move: only the move happens
-  world({ presence_recurring_invoices: [schedule()], presence_invoices: [{ id: uuid('b'), site_id: SITE, deal_id: DEAL, title: 'Website care — X', amount_cents: 50000, status: 'open', purpose: 'service', recurring_id: S1, recurring_on: day(-1), due_date: day(13), stripe_url: 'https://pay.example.test/b' }] });
+  world({ presence_recurring_invoices: [schedule()], presence_invoices: [{ id: uuid('b'), site_id: SITE, deal_id: DEAL, title: 'Website care — X', amount_cents: 50000, status: 'open', purpose: 'service', recurring_id: S1, recurring_on: day(-1), due_date: day(13), stripe_url: 'https://pay.example.test/b', first_sent_at: new Date().toISOString() }] });
   await RI.runRecurringInvoices(20);
   ok('4b: already sent → no second email, no second link, just the next date', mail.length === 0 && stripe.length === 0 && invoices().length === 1 && sched().next_on > TODAY);
   // c: two ticks race: one's read misses the invoice the other just made
@@ -332,12 +345,100 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
   // the studio's own Send on that invoice: the schedule moves on, nothing goes twice, and the line goes
   world({ presence_recurring_invoices: [schedule()] });
   linkRefused = true; await run(); await run(); linkRefused = false;
-  Object.assign(invoices()[0], { stripe_url: 'https://pay.example.test/own', stripe_payment_link_id: 'plink_own' }); await run();
+  Object.assign(invoices()[0], { stripe_url: 'https://pay.example.test/own', stripe_payment_link_id: 'plink_own', first_sent_at: new Date().toISOString() }); await run();
   ok('10: sent by hand meanwhile: no second email, the schedule moves on and the line goes', mail.length === 0 && invoices().length === 1 && sched().next_on > TODAY && told().length === 0);
   ok('10: an invoice email that didn’t go out opens that deal’s Billing too, where Send is', WS.noticeHrefFor({ kind: 'deal_followup', period: `recuremail:${DEAL}:${S1}:${day(-1)}` }) === `/pipeline.html?deal=${DEAL}&dtab=billing`);
 }
 
-// ═══ 11. sales item 441: what the client reads never holds the deal's own title ═══
+// ═══ 11. sales item 423: the link was saved, and the database's answer never came ═══
+// That month was taken for done: no email went and nobody was told. A date is done only when its invoice went out, or
+// needs no sending, or its address refused it for good. Whoever finds one that never went sends it, and only one can.
+{
+  const S = await import('../../supabase/functions/presence/routes/sales.ts');
+  const run = () => RI.runRecurringInvoices();
+  const press = () => S.handleSalesInvoiceSend(req('POST', `/sales/invoices/${inv().id}/send`, {}), site, owner, inv().id, cors).then(res);
+  const inv = () => invoices()[0];
+  const outbox = () => db.tables.email_outbox || [];
+  const iso = (min) => new Date(Date.now() - min * 60_000).toISOString();
+  const later = (min = 61) => { for (const x of [...invoices(), ...outbox()]) Object.assign(x, { created_at: iso(min), ...(x.updated_at ? { updated_at: iso(min) } : {}) }); };
+  const stays = () => sched().next_on === day(-1) && (sched().sent_count || 0) === 0;
+  const movedOn = () => sched().next_on > TODAY && sched().sent_count === 1;
+  const wentOnce = (cents = '$500.00') => invoices().length === 1 && mail.length === 1 && mail[0].subject.includes(cents) && mail[0].html.includes(inv().stripe_url) && events('invoice_sent').length === 1 && !!inv().first_sent_at;
+  const once = (cents) => wentOnce(cents) && movedOn();
+  const say = () => JSON.stringify([mail.length, keys, events('invoice_sent').length, sched(), inv(), outbox().map((o) => [o.id, o.status])]);
+  const noLinkYet = async () => { world({ presence_recurring_invoices: [schedule()] }); stripeDown = true; await run(); stripeDown = false; later(); };
+  const thenAway = (url, init) => { if (savesLink(url, init)) { away = true; return true; } return false; };   // saved, and then nothing answers any more
+
+  for (const [what, says] of [['no answer comes', 0], ['the answer says it failed', 504]]) {
+    world({ presence_recurring_invoices: [schedule()] }); lostSays = says; let n = 0; lost = (u, i) => savesLink(u, i) && !n++;
+    const r = await run(); lost = null; lostSays = 0;
+    ok(`11: the link is saved and ${what}: the run looks again and sends it, once`, r.sent === 1 && once(), say());
+    later(); await run(); await run();
+    ok(`11: ${what}: and nothing more after that`, once(), say());
+  }
+  const lose = async () => { world({ presence_recurring_invoices: [schedule()] }); lost = thenAway; const r = await run(); lost = null; away = false; return r; };
+  const r0 = await lose();
+  ok('11: the link is saved and the database is gone: nobody was emailed, so that date stays', !!inv().stripe_url && mail.length === 0 && r0.sent === 0 && r0.failed === 1 && stays(), say());
+  later(); const next = await run();
+  ok('11: …the next run sends that same invoice, once, and the schedule moves on', next.sent === 1 && once(), say());
+  later(); await run(); await run();
+  ok('11: …and nothing more after that', once(), say());
+
+  // two runs, or a run and a press on Send, at the very same moment
+  await lose(); later(); await Promise.all([run(), run()]);
+  ok('11: two next runs at the same moment: one email, one line in the history, the schedule moves once', once(), say());
+  world({ presence_recurring_invoices: [schedule()] }); await Promise.all([run(), run(), run()]);
+  ok('11: three runs at the same moment with nothing made yet: one invoice, one email, one line', once(), say());
+  world({ presence_recurring_invoices: [schedule()] }); { let n = 0; lost = (u, i) => savesLink(u, i) && !n++; } await Promise.all([run(), run()]); lost = null;
+  ok('11: two at once, and the one that saved the link never hears so: one email all the same', once(), say());
+  for (const [what, make] of [['has no link yet', noLinkYet], ['has its link and never went', lose]]) for (const first of ['the run', 'the press']) {
+    await make(); later(); const both = first === 'the run' ? [run(), press()] : [press(), run()]; const r = (await Promise.all(both))[first === 'the run' ? 1 : 0];
+    ok(`11: Send is pressed on one that ${what} in the second the job runs (${first} first): one email, one line, and the press is answered`, wentOnce() && r.status === 200 && (r.body.emailed === true || r.body.double_tap === true), JSON.stringify(r.body) + say());
+    later(); await run(); await run();
+    ok('11: …the schedule moves on once, and nothing more goes', once(), say());
+  }
+  await noLinkYet(); Object.assign(inv(), { stripe_url: `https://pay.example.test/${inv().id}`, stripe_payment_link_id: `plink_${inv().id}` }); await run();
+  ok('11: a press on Send that stopped between its link and its email: the next run sends it, once', once(), say());
+
+  // the run is stopped right after the email went: written down by the next one, never sent again
+  world({ presence_recurring_invoices: [schedule()] }); onMail = () => { away = true; }; await run(); away = false; onMail = null;
+  ok('11: stopped right after the email went: nothing is written down yet', mail.length === 1 && stays() && !inv().first_sent_at && events('invoice_sent').length === 0, say());
+  await run();
+  ok('11: …a run a moment later leaves it, in case the first is still at it', stays() && mail.length === 1, say());
+  later(90); await Promise.all([run(), run()]);
+  ok('11: …the next runs write it down, from the time it went, and send nothing', once() && Math.abs(Date.parse(inv().first_sent_at) - Date.parse(iso(90))) < 60_000, say());
+
+  // it is changed and sent again before the next run finds it: that was its email
+  const C = await import('../../supabase/functions/presence/routes/invoice_changes.ts');
+  await lose(); later(); { const r = await C.handleInvoiceEdit(req('PATCH', `/sales/invoices/${inv().id}`, { title: 'Website care, December' }), site, owner, inv().id, cors).then(res);
+    ok('11: changed, and sent again as corrected, before the next run: that is written down as its first day', r.status === 200 && r.body.resent === true && mail.length === 1 && !!inv().first_sent_at, JSON.stringify(r.body) + say()); }
+  later(); await run(); await run();
+  ok('11: …so the next runs send nothing more, and the schedule moves on once', mail.length === 1 && movedOn(), say());
+
+  // whatever else became of it meanwhile
+  for (const [what, over] of [['the studio sent it by hand', { first_sent_at: iso(30) }], ['it was paid', { status: 'paid' }], ['it was withdrawn', { status: 'void' }], ['their bank payment is on its way', { processing_since: iso(20) }]]) {
+    await lose(); later(); Object.assign(inv(), over); await run();
+    ok(`11: ${what} meanwhile: no email, and the schedule moves on`, mail.length === 0 && movedOn(), say());
+  }
+  // its amount changes while the email is being written: the next run sends it for what it asks now
+  world({ presence_recurring_invoices: [schedule()] }); { const was = globalThis.fetch; let n = 0; globalThis.fetch = async (u, i = {}) => { const r = await was(u, i); if (savesLink(u, i) && !n++) Object.assign(inv(), { amount_cents: 30000, stripe_url: null, stripe_payment_link_id: null, link_gen: 1 }); return r; }; await run(); globalThis.fetch = was; }
+  ok('11: changed to $300.00 while its email was being written: that date stays, and nobody is told to send it again', mail.length === 0 && stays() && !notices('deal_followup').length, say() + JSON.stringify(notices('deal_followup')));
+  later(); await run();
+  ok('11: …and the next run sends it for $300.00, once', once('$300.00'), say());
+
+  // neither the outbox nor the service answers: nobody can tell, so it is tried again under the same key, and said the second time
+  world({ presence_recurring_invoices: [schedule()] });
+  { const was = globalThis.fetch; let on = true;
+    globalThis.fetch = async (u, i = {}) => { if (on && i.method === 'POST' && String(u).includes('/email_outbox')) throw new TypeError('no answer'); if (on && String(u).includes('api.resend.com')) { keys.push(new Headers(i.headers).get('Idempotency-Key') || ''); throw new TypeError('no answer'); } return was(u, i); };
+    await run(); const first = [stays(), notices('deal_followup').length]; later(); await run(); const told = notices('deal_followup').map((n) => [n.period, n.headline, n.body]);
+    ok('11: nobody can tell whether it went: that date stays, and nobody is told anything yet', first[0] && first[1] === 0 && mail.length === 0, JSON.stringify(first) + say());
+    ok('11: …the second time it is said once in Needs you, and the words are about the email', stays() && told.length === 1 && told[0][0] === `recurlink:${DEAL}:${S1}:${day(-1)}` && /hasn’t gone out to Blue Finch Café/.test(told[0][1]) && /email/.test(told[0][2]) && !/payment link/.test(told[0][2]), JSON.stringify(told) + say());
+    on = false; later(); await run(); globalThis.fetch = was;
+    ok('11: …then it works: it goes once, under the same key as the tries before it, and the line goes', once() && keys.length === 3 && !!keys[0] && new Set(keys).size === 1 && !notices('deal_followup').length, say() + JSON.stringify(notices('deal_followup')));
+  }
+}
+
+// ═══ 12. sales item 441: what the client reads never holds the deal's own title ═══
 // The deal's title is the studio's private label ("likes to haggle"). The client reads the invoice's name and the work's own
 // name, the headline of their proposal, as on every other invoice (sales item 273).
 {
@@ -353,21 +454,21 @@ const change = (id, body) => RI.handleRecurringChange(req('PATCH', `/sales/recur
     world({ presence_deals: deals, presence_proposals: proposals, presence_recurring_invoices: [schedule()] });
     await RI.runRecurringInvoices(20);
     const v = invoices()[0], reads = { paper: paper(v), 'Stripe’s page': JSON.stringify(stripe), email: JSON.stringify(mail), portal: await portal() };
-    ok(`11: ${what}: the invoice is kept under "${words}"`, v?.title === month && v.description === words, JSON.stringify(v));
-    ok(`11: ${what}: Stripe's page and the paper say that too`, atStripe().join() === words && reads.paper.includes(words), JSON.stringify(atStripe()));
-    ok(`11: ${what}: the deal's own title is on nothing the client gets`, mail.length === 1 && reads.portal.includes(month) && !Object.values(reads).some((x) => x.includes('haggle')), Object.keys(reads).filter((k) => reads[k].includes('haggle')).join(', '));
+    ok(`12: ${what}: the invoice is kept under "${words}"`, v?.title === month && v.description === words, JSON.stringify(v));
+    ok(`12: ${what}: Stripe's page and the paper say that too`, atStripe().join() === words && reads.paper.includes(words), JSON.stringify(atStripe()));
+    ok(`12: ${what}: the deal's own title is on nothing the client gets`, mail.length === 1 && reads.portal.includes(month) && !Object.values(reads).some((x) => x.includes('haggle')), Object.keys(reads).filter((k) => reads[k].includes('haggle')).join(', '));
   }
   // one that went out under the old words stays as the client has it; the next one is right by itself
   const sent = { id: uuid('b'), site_id: SITE, deal_id: DEAL, title: 'Website care — X', description: `Website care — X — ${PRIVATE}`, amount_cents: 50000, status: 'paid', purpose: 'service', recurring_id: S1, recurring_on: day(-31), due_date: day(-17), stripe_url: 'https://pay.example.test/b', stripe_payment_link_id: 'plink_b', deleted_at: null };
   world({ presence_deals: deals, presence_proposals: [accepted], presence_recurring_invoices: [schedule()], presence_invoices: [{ ...sent }] });
   await RI.runRecurringInvoices(20);
   const was = invoices().find((v) => v.id === sent.id), next = invoices().find((v) => v.id !== sent.id);
-  ok('11: one sent before keeps its words and its link, and the next one has the client’s name for the work', Object.keys(sent).every((k) => was[k] === sent[k]) && next?.description === `${month} — ${WORK}` && atStripe().join() === next.description, JSON.stringify([was, next?.description, atStripe()]));
+  ok('12: one sent before keeps its words and its link, and the next one has the client’s name for the work', Object.keys(sent).every((k) => was[k] === sent[k]) && next?.description === `${month} — ${WORK}` && atStripe().join() === next.description, JSON.stringify([was, next?.description, atStripe()]));
   // asked for twice, it is asked for in the same words: Stripe refuses a key it has seen with others
   world({ presence_deals: deals, presence_recurring_invoices: [schedule()] });
   stripeDown = true; await RI.runRecurringInvoices(20); stripeDown = false;
   db.tables.presence_proposals = [{ ...accepted }]; await RI.runRecurringInvoices(20);
-  ok('11: Stripe down, a proposal accepted meanwhile, then it works: the same words both times', invoices().length === 1 && mail.length === 1 && atStripe().length === 2 && atStripe().every((x) => x === month), JSON.stringify(atStripe()));
+  ok('12: Stripe down, a proposal accepted meanwhile, then it works: the same words both times', invoices().length === 1 && mail.length === 1 && atStripe().length === 2 && atStripe().every((x) => x === month), JSON.stringify(atStripe()));
 }
 
 console.log(`\n════ RECURRING INVOICES (routes + sweep): ${pass}/${pass + fail} ${fail ? 'FAILED' : 'PASSED'} ════`);

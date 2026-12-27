@@ -47,15 +47,16 @@ ok('starring a version is edit, like naming one', memberWriteNeeds('/publishes/s
   ok('a page with no <main> is left alone, and a page is never done twice', applyMotion({ 'x.html': '<body>no main</body>' }, 'gentle')['x.html'] === '<body>no main</body>' && applyMotion(on, 'gentle')['index.html'] === on['index.html']);
   // item 302: four choices now; every one is kind the same way
   ok('only visitors whose device allows motion see it', Object.values(MOTION_CSS).every((css) => css.startsWith('@media screen and (prefers-reduced-motion:no-preference)')) && /prefers-reduced-motion: reduce/.test(MOTION_JS));
-  ok('a section fades only as it rises, never out first', /section\.dds-rise\{opacity:0;transform:translateY\(18px\)\}/.test(MOTION_CSS.gentle) && Object.values(MOTION_CSS).every((css) => /\.dds-up\{opacity:1;transform:none;transition:opacity/.test(css)));
-  ok('nothing hides until the script runs, the first section never waits, and what’s on screen shows at once', Object.values(MOTION_CSS).every((css) => !/main>section\{opacity:0/.test(css)) && /\.slice\(1\)/.test(MOTION_JS) && /getBoundingClientRect\(\)\.top<h\)return/.test(MOTION_JS));
-  ok('slide, scale and zoom: sections slide in from a side, grow from a touch smaller, or the welcome photo zooms slowly', /translateX\(-40px\)/.test(MOTION_CSS.slide) && /dds-alt\{transform:translateX\(40px\)/.test(MOTION_CSS.slide) && /scale\(\.94\)/.test(MOTION_CSS.scale) && /@keyframes dds-zoom/.test(MOTION_CSS.zoom) && Object.values(MOTION_CSS).every((css) => /\.btn:hover/.test(css)));
+  // builder item 940: while it waits a section is only see-through, in its own place; site_motion_940_test.mjs holds the rest
+  ok('a section fades only as it rises, never out first', /@keyframes dds-in\{from\{opacity:0;translate:0 18px\}\}/.test(MOTION_CSS.gentle) && Object.values(MOTION_CSS).every((css) => /\.dds-rise:not\(:focus-within\)\{opacity:0\}\.dds-up\{animation:dds-in /.test(css) && !/transition:opacity/.test(css)));
+  ok('nothing hides until the script runs, the first section never waits, and what’s on screen shows at once', Object.values(MOTION_CSS).every((css) => !/main>section\{opacity:0/.test(css)) && /q\("main>section~section,\[data-dds-each\]>\*"\)/.test(MOTION_JS) && /t\|\|y<innerHeight\|\|c\.add\(r\)/.test(MOTION_JS));
+  ok('slide, scale and zoom: sections slide in from a side, grow from a touch smaller, or the welcome photo zooms slowly', /--dds-x:-40px/.test(MOTION_CSS.slide) && /nth-of-type\(2n\+3\)\{--dds-x:40px\}/.test(MOTION_CSS.slide) && /scale:\.94/.test(MOTION_CSS.scale) && /@keyframes dds-zoom/.test(MOTION_CSS.zoom) && Object.values(MOTION_CSS).every((css) => /\.btn:hover/.test(css)));
   ok('every choice is a setting; anything else is none', ['gentle', 'slide', 'scale', 'zoom'].every((m) => motionOf(m) === m) && motionOf('bounce') === null && motionOf('') === null);
   let parses = true; try { new Function(MOTION_JS); } catch (e) { parses = String(e); }
   ok('the script parses, and has no inline handlers', parses === true && !/\bon[a-z]+=/.test(MOTION_JS), String(parses));
   ok('the style setting takes "gentle" and nothing else', validateThemeTokens({ motion: 'gentle' }).tokens.motion === 'gentle' && validateThemeTokens({ motion: 'wild' }).rejected.includes('motion'));
   const render = read('supabase/functions/presence/lib/render.ts');
-  ok('published pages get it; the builder’s canvas never moves', /const moved = applySiteIcon\(opts\.allSectionStyles \? drawn : applyMotion\(drawn, tokens\?\.motion\)/.test(render));
+  ok('published pages get it; the builder’s canvas never moves', /const motioned = !tokens\?\.motion \? drawn\s+: \(await import\('\.\/site_motion\.ts'\)\)\.applyMotion\(drawn, tokens\.motion/.test(render) && /const moved = applySiteIcon\(motioned,/.test(render));
 }
 
 // ── the site's own small icon ──

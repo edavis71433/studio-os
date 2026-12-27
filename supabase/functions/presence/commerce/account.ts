@@ -364,8 +364,8 @@ export type EmailKeep = 'money' | 'sign_in' | 'agreement' | 'proposal';   // sal
 /** Sales item 350 (review L02 #19f): what became of a send, for a caller whose words depend on it. `true`
  *  from a kept email means taken OR waiting to be tried again; `state` tells them apart: 'sent' (the sending
  *  service took it), 'queued' (kept, tried again every 15 minutes for a day), 'refused' (it didn't go). */
-export type SendResult = { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service'; status?: number; said?: string };   // why: PR 712 review M3, for a refused one; status and said: the service's own answer (builder item 697)
-export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; result?: SendResult; key?: string }): Promise<boolean> {
+export type SendResult = { state?: 'sent' | 'queued' | 'refused'; why?: 'suppressed' | 'no_answer' | 'service'; status?: number; said?: string; before?: string };   // why: PR 712 review M3, for a refused one; status and said: the service's own answer (builder item 697); before: a `once` email another run wrote then (sales item 423)
+export async function sendEmail(to: string, subject: string, html: string, brand?: EmailBrand, opts?: { critical?: boolean; asBusiness?: boolean; siteId?: string; replyTo?: string; headers?: Record<string, string>; attachments?: Array<{ filename: string; content: Uint8Array }>; keep?: EmailKeep; about?: OutboxAbout | null; once?: string; result?: SendResult; key?: string }): Promise<boolean> {
   const said = (ok: boolean): boolean => { if (opts?.result && !opts.result.state) opts.result.state = ok ? 'sent' : 'refused'; return ok; };
   if (!RESEND_KEY) { console.warn('[commerce] RESEND_KEY unset — skipping email'); return said(false); }
   try {
@@ -437,8 +437,8 @@ export async function sendEmail(to: string, subject: string, html: string, brand
     if (opts?.keep) {
       const { sendKept, OUTBOX_KINDS } = await import('../lib/email_outbox.ts');
       if (OUTBOX_KINDS.has(opts.keep)) {
-        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null, about: opts.about || null, result: opts.result });   // sales item 237: what it says about an invoice; 350: and what became of it
-        if (kept) await countEmailSent(kind, countSite);   // item 533: taken, or waiting to be tried again; item 373: and the website's
+        const kept = await sendKept(opts.keep, payload, { to, subject, siteId: opts.siteId || null, about: opts.about || null, once: opts.once, result: opts.result });   // sales item 237: what it says about an invoice; 350: and what became of it
+        if (kept && !opts.result?.before) await countEmailSent(kind, countSite);   // item 533: taken, or waiting to be tried again; item 373: and the website's
         return said(kept);
       }
     }

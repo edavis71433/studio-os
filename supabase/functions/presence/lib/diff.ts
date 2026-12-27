@@ -17,6 +17,8 @@ export interface Change {
   page?: string;
   /** builder item 858: that page isn't on the live site yet, so its status says so. */
   new_page?: true;
+  /** builder item 921: the same for a blog post: its card never says Live before it is. */
+  new_post?: true;
   /** That page is private, and was: a publish takes nothing of it to the live site, so nothing on it waits. */
   kept?: true;
 }
@@ -234,7 +236,7 @@ export function describeChanges(draftC: SnapshotContent, liveC: SnapshotContent 
   const lP = new Map(l.posts.map((p) => [p.id, p])), dP = new Map(d.posts.map((p) => [p.id, p]));
   for (const p of d.posts) {
     const prev = lP.get(p.id);
-    if (!prev) out.push({ section: 'updates', sentence: `New blog post: ${q(p.title)}.`, entity_id: p.id });
+    if (!prev) out.push({ section: 'updates', sentence: `New blog post: ${q(p.title)}.`, entity_id: p.id, new_post: true });
     // builder list item 40: a post's category, author and photos count as edits too
     else if (prev.title !== p.title || prev.body_md !== p.body_md || (prev.excerpt || '') !== (p.excerpt || '') || !jeq(prev.hero, p.hero)
       || !jeq(prev.category ?? null, p.category ?? null) || !jeq(prev.author ?? null, p.author ?? null) || !jeq(prev.images ?? null, p.images ?? null)) {

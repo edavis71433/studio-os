@@ -32,29 +32,33 @@ export async function dealInTrash(deal: { converted_client_id?: unknown; contact
   } catch { return null; }
 }
 /** What else keeps an open invoice's reminders from going by themselves, as the job has it (commerce/lifecycle.ts
- *  runInvoiceReminders): no address on its deal, the last one gone already, or their word that they paid. A due date moved
- *  after the last one had gone brings back those that go by the date. One answer for each invoice, by its id: '' when
- *  nothing does, null when it couldn't be read. */
+ *  runInvoiceReminders): no address on its deal, the last one gone already, their word that they paid, that they're off the
+ *  studio's contact list (lib/goes_by_itself.ts), or an agreement its deposit waits for (lib/deposit_agreement.ts). A due
+ *  date moved after the last one had gone brings back those that go by the date. One answer for each invoice, by its id: ''
+ *  when nothing does, null when it couldn't be read. */
 export async function heldReminders(studioSiteId: string, invoices: Array<{ id?: unknown; deal_id?: unknown; client_says_paid?: unknown; due_date: unknown; first_sent_at: unknown; created_at: unknown }>): Promise<Record<string, RemindersHeld | null>> {
   const out: Record<string, RemindersHeld | null> = Object.fromEntries(invoices.map((i) => [String(i.id), null]));
   const of = ids(Object.keys(out)), LEGS = ['', ':before', ':due', ':after', ':again'];   // '' is the one reminder an invoice had before there were four
   if (!of.length) return out;
   try {
     const parts = Array.from({ length: Math.ceil(of.length / 20) }, (_, n) => of.slice(n * 20, n * 20 + 20));
-    const [settings, zone, marks, deals] = await Promise.all([
+    const onDeal = (i: { deal_id?: unknown }) => ({ site_id: studioSiteId, deal_id: String(i.deal_id || '') });
+    const [settings, zone, marks, who, waits] = await Promise.all([
       svc(`presence_settings?site_id=eq.${studioSiteId}&select=invoice_overdue_repeat,invoice_remind_after_days&limit=1`).then((r) => mustRows(r, 'your settings')),
       studioZone(studioSiteId),
       Promise.all(parts.map((some) => readAll(`presence_plan_notices?kind=eq.deal_followup&period=in.(${some.flatMap((id) => LEGS.map((leg) => `"invremind:${id}${leg}"`)).join(',')})&select=id,period`, { order: 'id.asc' }))),
-      rowsOf('presence_deals', 'id', ids(invoices.map((i) => i.deal_id)), 'id,contact_id'),
+      import('./goes_by_itself.ts').then((m) => m.peopleOn(invoices.map(onDeal))),
+      import('./deposit_agreement.ts').then((m) => m.depositsWait(of)),
     ]);
-    const people = new Map((await rowsOf('presence_contacts', 'id', ids(deals.map((d) => d.contact_id)), 'id,email')).map((p) => [String(p.id), String(p.email || '').trim()]));
-    const address = new Map(deals.map((d) => [String(d.id), people.get(String(d.contact_id || '')) || '']));
     const gone = new Set(marks.flatMap((m) => m.rows.map((r) => String(r.period)))), again = settings[0]?.invoice_overdue_repeat === true;
     const went = (i: { id?: unknown }, leg: string) => gone.has(`invremind:${i.id}${leg}`), last = (i: { id?: unknown }) => (again ? went(i, ':again') : went(i, ':after') || went(i, ''));
     const job = invoices.some((i) => i.client_says_paid || last(i)) ? await import('../commerce/lifecycle.ts') : null, today = localClock(zone, Date.now()).ymd;
     for (const i of invoices) {
+      const to = who(onDeal(i)), wait = waits.get(String(i.id));
+      if (to.kind === 'unread') continue;
       const over = last(i) && !job!.remindersByDate(i, today, settings[0]?.invoice_remind_after_days, zone).some((leg) => !went(i, ':' + leg));
-      out[String(i.id)] = !address.get(String(i.deal_id || '')) ? 'nobody' : over ? 'done' : job?.saidPaidPauses(i.client_says_paid) ? 'claim' : '';
+      out[String(i.id)] = !to.email ? 'nobody' : over ? 'done' : job?.saidPaidPauses(i.client_says_paid) ? 'claim'
+        : to.kind === 'removed' ? 'removed' : wait === 'signing' ? 'unsigned' : wait === 'off' ? 'agreement_off' : '';
     }
   } catch { /* not read: every one of them stays null */ }
   return out;

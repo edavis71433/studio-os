@@ -24,7 +24,7 @@ export const HERO_CARD_CSS = `
 .hero-photo .hc-words{min-width:0;text-align:left}
 .hero-photo .hc-words .cta-row{justify-content:flex-start}
 .hero-photo .hc-words .kicker::after{margin-left:0}
-.hero-card{background:var(--card,#fff);color:var(--ink,#1c1c1c);border-radius:var(--radius,12px);padding:clamp(20px,2.4vw,28px);box-shadow:0 18px 48px rgba(0,0,0,.28);text-align:left}
+.hero-card{--dds-ring:var(--ink,#1c1c1c);background:var(--card,#fff);color:var(--ink,#1c1c1c);border-radius:var(--radius,12px);padding:clamp(20px,2.4vw,28px);box-shadow:0 18px 48px rgba(0,0,0,.28);text-align:left}
 .hero-card .hc-h{margin:0 0 6px;font-size:1.45rem;line-height:1.2}
 .hero-card .hc-sub{margin:0 0 14px;color:var(--soft)}
 .hero-card form p{margin:0 0 12px}

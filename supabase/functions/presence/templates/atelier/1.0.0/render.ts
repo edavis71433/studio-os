@@ -92,7 +92,7 @@ address{font-style:normal}
 form.card{margin-top:28px}
 form.card label{font-weight:600;font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
 :root{--field-radius:0}form.card input,form.card textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:var(--radius,var(--field-radius));font:inherit;margin-top:6px;background:var(--card,#fff);color:var(--ink)}
-form.card input:focus,form.card textarea:focus{outline:2px solid var(--accent-ink);outline-offset:1px}
+form.card input:focus,form.card textarea:focus{outline:2px solid var(--dds-ring);outline-offset:1px}
 form.card p{margin-bottom:16px}
 .hp{position:absolute;left:-9999px;height:1px;overflow:hidden}
 .post-list article{padding:26px 0;border-top:1px solid var(--line)}
@@ -118,7 +118,8 @@ footer.site h2::after{content:"";display:block;width:36px;border-top:1px solid v
 .cols table.hours{margin:0 auto}
 .cols table.hours caption{text-align:center}
 .credit{margin-top:36px;padding-top:22px;border-top:1px solid var(--line);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;color:var(--soft);display:flex;gap:16px;flex-wrap:wrap;justify-content:center}
-:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}
+:root{--dds-ring:var(--accent-ink)}.annbar{--dds-ring:#f6f2ea}
+:focus-visible{outline:2px solid var(--dds-ring);outline-offset:2px}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
 @media print{body{background:#fff;color:#000}.annbar,.skip{display:none}header.site{position:static}}

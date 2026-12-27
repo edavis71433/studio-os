@@ -22,7 +22,7 @@ export function enquiryState(status: unknown, dealId: string | null, isCustomer:
  *  Replied when the studio had answered it from the Inbox, else Read. */
 export function reopenedStatus(fields: unknown): 'read' | 'replied' {
   const list = fields && typeof fields === 'object' ? (fields as { __studio_replies?: unknown }).__studio_replies : null;
-  return Array.isArray(list) && list.some((r) => r && typeof (r as { body?: unknown }).body === 'string') ? 'replied' : 'read';
+  return Array.isArray(list) && list.some((r) => r && typeof (r as { body?: unknown }).body === 'string' && (r as { unsure?: unknown }).unsure !== true) ? 'replied' : 'read';   // sales item 422: not one that may not have arrived
 }
 
 /** Of these email addresses, the ones (lowercased) that belong to one of the studio's

@@ -1116,14 +1116,17 @@ export async function handleBookingCancel(req: Request, site: SiteRow, id: strin
   if (!appt) return asItIs(site.id, id, cors);
   // item 312: the business cancelling gives the whole deposit back
   const deposit = await depositOnCancel(appt, true);
+  const told = notifyCustomerCanceled(site.id, appt, String(b?.reason || ''), false, deposit).catch((): Told => 'not_sent');
   runAfterResponse(Promise.all([   // review Dec 13, 22 #3
-    notifyCustomerCanceled(site.id, appt, String(b?.reason || ''), false, deposit).catch(() => {}),
+    told,
     clearBookingNotices(site.id, id).catch(() => {}),
   ]));
-  const d = priceText(appt.deposit_cents);
-  const message = deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
+  const d = priceText(appt.deposit_cents), came = await within(4000, told);   // builder item 678 (F264): said once we know, and only what is so
+  const message = came !== 'sent' ? canceledNotTold(came, deposit, d) : deposit === 'refunded' ? `Canceled. The customer was emailed, and their ${d} deposit was refunded.`
     : deposit === 'refund_failed' ? `Canceled, and the customer was emailed. Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : undefined;
-  return json({ data: { ok: true, status: 'canceled', deposit, appointment: ownerAppt(deposit === 'none' ? appt : { ...appt, deposit_state: deposit }), ...(message ? { message } : {}) } }, 200, cors);
+  // told_text: what the owner has to do about it stays on the booking's row, since the message goes away by itself. One with no email says so there already
+  const appointment = { ...ownerAppt(deposit === 'none' ? appt : { ...appt, deposit_state: deposit }), ...(came === 'not_sent' || came === 'unsure' ? { told_text: notTold(came) } : {}) };
+  return json({ data: { ok: true, status: 'canceled', deposit, appointment, ...(message ? { message } : {}) } }, 200, cors);
 }
 
 /** Dismiss any active bell nudges tied to ONE appointment (the "new booking" alert
@@ -1183,9 +1186,23 @@ function depositLine(appt: any, deposit: DepositOnCancel, biz: string): string {
   return '';
 }
 
-async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false, deposit: DepositOnCancel = 'none'): Promise<void> {
-  const to = String(appt.customer_email || '');
-  if (!to) return;
+/** Builder item 678 (F264): what became of the customer's email. 'unsure': no answer yet, so it may have gone. */
+type Told = 'sent' | 'no_email' | 'not_sent' | 'unsure';
+/** The answer, or 'unsure' when it takes longer than `ms`: a slow email service never holds up the owner's press. */
+async function within(ms: number, told: Promise<Told>): Promise<Told> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const first = await Promise.race([told, new Promise<Told>((r) => { late = setTimeout(() => r('unsure'), ms); })]);
+  clearTimeout(late);
+  return first;
+}
+/** What the owner reads when the customer's email didn't surely go, and after canceling. Pure. */
+const notTold = (came: Exclude<Told, 'sent'>): string => `${{ no_email: 'They left no email', not_sent: 'Our email to them didn’t go', unsure: 'We can’t tell whether our email to them went' }[came]}, so let them know yourself.`;
+const canceledNotTold = (came: Exclude<Told, 'sent'>, deposit: DepositOnCancel, d: string | null): string =>
+  `Canceled${deposit === 'refunded' ? `, and their ${d} deposit was refunded` : ''}. ${notTold(came)}${deposit === 'refund_failed' ? ` Stripe didn’t take the refund of their ${d} deposit: refund it in your Stripe.` : ''}`;
+
+async function notifyCustomerCanceled(siteId: string, appt: any, reason: string, byCustomer = false, deposit: DepositOnCancel = 'none'): Promise<Told> {
+  const to = String(appt.customer_email || '').trim();
+  if (!to) return 'no_email';
   const [identR, brand, replyTo] = await Promise.all([   // a reply reaches the business (item 72)
     svc(`presence_identity?site_id=eq.${siteId}&select=business_name&limit=1`),
     loadEmailBrand(siteId),
@@ -1200,7 +1217,9 @@ async function notifyCustomerCanceled(siteId: string, appt: any, reason: string,
     (deposit !== 'none' ? `<p>${esc(depositLine(appt, deposit, biz))}</p>` : '') +
     `<p style="color:#666;font-size:.9rem">You’re welcome to book another time whenever it suits you. If it’s in your calendar, you can delete it there.</p>`;
   // sales item 78: from the business, like the confirmation
-  await sendEmail(to, `Booking canceled — ${appt.type_name}`, body, brand, { critical: true, asBusiness: true, replyTo });
+  const result: import('../commerce/account.ts').SendResult = {};
+  if (await sendEmail(to, `Booking canceled — ${appt.type_name}`, body, brand, { critical: true, asBusiness: true, replyTo, result })) return 'sent';
+  return result.why === 'no_answer' ? 'unsure' : 'not_sent';
 }
 
 // ═════════ PUBLIC: the customer's own change-or-cancel link (builder list item 149) ═════════

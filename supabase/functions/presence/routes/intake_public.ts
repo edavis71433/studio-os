@@ -16,7 +16,7 @@ import { json } from '../../_shared/http.ts';
 import { readReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { parseToken, sameSecret, normalizeForm, normalizeAnswers, progressOf, cleanTextAnswers, withText, withIntakeFile, fileName, INTAKE_MIME, FILES_PER_QUESTION, FILES_PER_FORM, NOTIFY_GAP_MS, TEXT_MAX } from '../lib/intake_form.ts';
 import type { IntakeForm, IntakeAnswers } from '../lib/intake_form.ts';
-import { importImage, deleteMedia, signThumb, isImageMime } from '../lib/media.ts';
+import { importImage, deleteMedia, signThumb, isImageMime, STILL_OPENS } from '../lib/media.ts';
 import { svc } from '../lib/db.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
 import { linkStudioOf } from './studio_brand.ts';
@@ -44,10 +44,11 @@ function saveProgress(siteId: string, form: IntakeForm, answers: IntakeAnswers, 
   }, 'content form');
 }
 
-/** The answers with each file's small picture, for the page. */
+/** The answers with each file's small picture, for the page. What they sent stays what they sent, replaced in Files
+ *  since or not (builder item 1010). */
 async function answersForPage(siteId: string, form: IntakeForm, answers: IntakeAnswers) {
   const ids = [...new Set(Object.values(answers).flatMap((a) => (a.files || []).map((f) => f.id)))];
-  const media = ids.length ? ((await svc(`presence_media?id=in.(${ids.join(',')})&site_id=eq.${siteId}&deleted_at=is.null&select=id,storage_path,mime`).catch(() => null))?.json || []) as Array<{ id: string; storage_path: string; mime: string }> : [];
+  const media = ids.length ? ((await svc(`presence_media?id=in.(${ids.join(',')})&site_id=eq.${siteId}&${STILL_OPENS}&select=id,storage_path,mime`).catch(() => null))?.json || []) as Array<{ id: string; storage_path: string; mime: string }> : [];
   const byId = new Map(media.map((m) => [m.id, m]));
   const thumbs = new Map(await Promise.all(media.map(async (m) => [m.id, isImageMime(m.mime) ? await signThumb(m.storage_path, m.mime, 240).catch(() => null) : null] as const)));
   const out: Record<string, { text: string; files: Array<{ id: string; name: string; mime: string; thumb_url: string | null }> }> = {};

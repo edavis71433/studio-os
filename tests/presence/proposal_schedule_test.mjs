@@ -55,7 +55,7 @@ const ok = (n, p, note = '') => { results.push({ n, p }); console.log(`${p ? 'PA
   ok('the proposal it goes with: accepted, else the newest sent or drafted (not superseded)', /list\.find\(\(x: any\) => x\.status === 'accepted'\) \|\| \(acceptedOnly \? null : \(list\.find\(\(x: any\) => x\.status === 'sent'\) \|\| list\.find\(\(x: any\) => x\.status === 'draft'\)\)\)/.test(sales) && /\.filter\(\(x: any\) => !splitLineItems\(x\.line_items\)\.meta\.superseded_by\)/.test(sales));
   ok('signing makes the rest, at most once, from the accepted proposal and the deposit on the deal', /await mintLaterParts\(tok\.site_id, dealId, [^;]*signedAt[^;]*, c\)/.test(sales) && /const plan = await proposalSchedule\(siteId, dealId, true, agreement\);/.test(sales) && /const stages = partsAtSigning\(plan\.parts, plan\.total_cents, signedYmd, deposits\);/.test(sales) && /const isDeposit = \(i: any\) => i\.purpose === 'deposit' && i\.status !== 'void';/.test(sales) && /purpose: st\.purpose \|\| 'service'/.test(sales));
   ok('an agreement drafted from a saved template follows the parts too', /if \(plan\) text = partsIntoAgreement\(text, plan\.parts, plan\.total_cents\)\.text;\s*(if \(price\?\.plan\) text = planIntoAgreement\(text, price\.plan, price\.cents\)\.text;[^\n]*\n\s*)?return applyPlaceholders\(text, buildPlaceholderValues/.test(sales));
-  ok('the client\'s page gets the parts', /proposal: proposal \? \{ \.\.\.proposal, expired, schedule \} : null/.test(sales) && /\.\.\.p, schedule, ask:/.test(sales));
+  ok('the client\'s page gets the parts', /proposal: proposal \? \{ \.\.\.proposal, expired, expires_on, schedule \} : null/.test(sales) && /\.\.\.p, schedule, ask:/.test(sales));
 }
 
 // ═══ 3. the documents ═══

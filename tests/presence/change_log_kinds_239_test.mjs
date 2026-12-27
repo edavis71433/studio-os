@@ -60,7 +60,7 @@ const literals = (expr) => [...String(expr).matchAll(/'([a-z_]+)'/g)].map((x) =>
       // the kinds a call can name: its literals, or, for the few that pass one along, every value
       // that can reach it (the content routes' tables, a publish's own kind, an edit's verb)
       const types = literals(et).length ? literals(et)
-        : /^(spec|cfg)\.entityType$/.test(et) && f.endsWith('routes/content.ts') ? [...src.matchAll(/entityType: '([a-z_]+)'/g)].map((x) => x[1])
+        : /^(spec|cfg)\.entityType$/.test(et) && /routes\/(content|deleted_pages)\.ts$/.test(f) ? [...read(`${FN}presence/routes/content.ts`).matchAll(/entityType: '([a-z_]+)'/g)].map((x) => x[1])   // builder item 921: a removed row put back is one of those lists too
         : et === 'kind' && f.endsWith('routes/publish.ts') ? ['publish', 'restore'] : null;
       const actions = literals(ac).length ? literals(ac)
         : ac === 'kind' && f.endsWith('routes/publish.ts') ? ['publish', 'restore']

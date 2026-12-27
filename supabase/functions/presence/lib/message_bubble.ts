@@ -59,9 +59,10 @@ function fnv(s: string): string {
 const ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12z"/></svg>';
 /** The button's rules, on every page it shows on. It takes the site's own button colours (.btn), sits
  *  above the phone bar where there is one (lib/phone_bar.ts: 64px, on a screen up to 720px wide),
- *  under the page's header and its menu, and never on paper. */
+ *  under the page's header and its menu, and never on paper. Any section can be under it, so the ring
+ *  for somebody on the keyboard is white with near-black round it: one of them shows (builder item 981). */
 export const BUBBLE_CSS = 'a.btn.mu-b{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:19;display:inline-flex;align-items:center;gap:8px;min-height:48px;margin:0;padding:0 18px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.22);font-size:15px;line-height:1;text-decoration:none;white-space:nowrap}'
-  + 'a.btn.mu-b svg{flex:none}@media screen and (max-width:720px){.dds-phonebar~a.btn.mu-b{bottom:calc(76px + env(safe-area-inset-bottom,0px))}}@media print{a.btn.mu-b{display:none}}';
+  + 'a.btn.mu-b:focus-visible{outline:2px solid #fff;outline-offset:0;box-shadow:0 0 0 4px #1a1622}a.btn.mu-b svg{flex:none}@media screen and (max-width:720px){.dds-phonebar~a.btn.mu-b{bottom:calc(76px + env(safe-area-inset-bottom,0px))}}@media print{a.btn.mu-b{display:none}}';
 // The press: the first one fetches the site's file and opens the form; with no script, or no file, the link goes to Contact.
 const LOADER = "(function(){var b=document.getElementById('mu-b'),u=b&&b.getAttribute('data-mu'),s;if(!u||!window.fetch)return;"
   + "b.addEventListener('click',function(e){e.preventDefault();if(window.ddsMu)return window.ddsMu(b);if(s)return;s=document.createElement('script');s.src=u;"
@@ -77,7 +78,7 @@ export function bubbleTags(b: MessageBubble, file: string | null): string {
 // The dialog's own rules, put in the page by the file when the button is first pressed.
 const DIALOG_CSS = '.mu-d{width:min(420px,calc(100% - 24px));max-height:calc(100% - 24px);margin:auto;padding:0;border:0;border-radius:16px;background:var(--card,var(--paper,#fff));color:var(--ink,#1c1b18);box-shadow:0 18px 48px rgba(0,0,0,.28)}'
   + '.mu-d::backdrop{background:rgba(0,0,0,.4)}.mu-in{position:relative;padding:24px 22px 20px}.mu-d h2{margin:0 44px 6px 0;font-size:1.3rem;line-height:1.25}.mu-sub{margin:0 0 14px}'
-  + '.mu-x{position:absolute;top:6px;right:6px;margin:0}.mu-close{width:44px;height:44px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:26px;line-height:1;cursor:pointer}.mu-close:focus-visible{outline:2px solid var(--accent,#5b3fa0)}'
+  + '.mu-x{position:absolute;top:6px;right:6px;margin:0}.mu-close{width:44px;height:44px;border:0;border-radius:999px;background:transparent;color:inherit;font-size:26px;line-height:1;cursor:pointer}.mu-close:focus-visible{outline:2px solid var(--dds-ring,var(--accent,#5b3fa0))}'
   + '.mu-f p{margin:0 0 12px}.mu-f label,.mu-f legend{display:block;font-weight:600;font-size:.95rem;padding:0}'
   + '.mu-f input:not([type=radio]),.mu-f textarea{display:block;box-sizing:border-box;width:100%;margin-top:5px;padding:11px 12px;border:1px solid var(--line,#ccc);border-radius:9px;font:inherit;font-size:16px;background:var(--paper,#fff);color:inherit}'
   + '.mu-f textarea{min-height:96px;resize:vertical}.mu-f fieldset{border:0;padding:0;margin:0 0 12px}.mu-f .mu-opt{display:inline-flex;align-items:center;gap:6px;margin:8px 14px 0 0;min-height:32px;font-weight:400}.mu-f .mu-opt input{width:auto;margin:0}'

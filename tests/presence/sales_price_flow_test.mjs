@@ -503,7 +503,7 @@ async function main() {
     ok('ONE email, "Your proposal and agreement from Bright Studio", to the client, carrying the one link', mailBoth.length === 1 && mailBoth[0].to === 'riley@example.com' && mailBoth[0].subject === 'Your proposal and agreement from Bright Studio' && mailBoth[0].html.includes(r.body?.url), JSON.stringify(mailBoth.map((m) => m.subject)));
     ok('the deposit minted with it is not emailed either', r.body?.data?.deposit?.minted === true && invs(DEAL).length === 1 && !JSON.stringify(mailBoth).includes('pay.example.test'), JSON.stringify(r.body?.data?.deposit));
     const pr1 = row('presence_proposals', PROP), cr1 = row('presence_contracts', CON);
-    ok('the proposal is sent with a date and a 30-day expiry; the agreement is sent', pr1.status === 'sent' && !!pr1.sent_at && Math.abs(Date.parse(pr1.expires_at) - Date.now() - 30 * 86400_000) < 120_000 && cr1.status === 'sent' && !!cr1.sent_at, JSON.stringify([pr1.status, pr1.expires_at, cr1.status]));
+    ok('the proposal is sent with a date and a 30-day expiry; the agreement is sent', pr1.status === 'sent' && !!pr1.sent_at && Date.parse(pr1.expires_at) - Date.now() > 30 * 86400_000 - 120_000 && Date.parse(pr1.expires_at) - Date.now() < 31 * 86400_000 + 3600_000 /* sales item 422: to the end of the studio's 30th day */ && cr1.status === 'sent' && !!cr1.sent_at, JSON.stringify([pr1.status, pr1.expires_at, cr1.status]));
     // the twin deal goes out the old way, one document at a time
     const pOne = await asA('POST', `/sales/proposals/${PROP_T}/send`), cOne = await asA('POST', `/sales/contracts/${CON_T}/send`);
     const mailEach = mail.splice(0);

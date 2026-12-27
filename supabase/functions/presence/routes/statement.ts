@@ -136,7 +136,7 @@ export async function handleStatement(req: Request, site: SiteRow, _principal: P
   return new Response(built.pdf, { status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Disposition', 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${built.name}"`, 'Cache-Control': 'no-store' } });
 }
 
-export async function handleStatementEmail(req: Request, site: SiteRow, _principal: Principal, cors: Record<string, string>): Promise<Response> {
+export async function handleStatementEmail(req: Request, site: SiteRow, principal: Principal, cors: Record<string, string>): Promise<Response> {
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const built = await buildStatement(req, site, String(b.deal || ''), b.from, b.to);
   if ('error' in built) return json({ error: built.error, message: built.message }, built.status, cors);
@@ -149,5 +149,7 @@ export async function handleStatementEmail(req: Request, site: SiteRow, _princip
     emailFacts([['Owed now', money(Math.max(0, built.sum.owed_now))], ...(built.sum.on_its_way > 0 ? [['On its way', money(built.sum.on_its_way)] as [string, string]] : [])], { big: true }) + `<p>It is attached as a PDF. Have a question about it? Just reply to this email.</p>`,
     brand, { critical: true, asBusiness: true, siteId: site.id, keep: 'money', attachments: [{ filename: built.name, content: built.pdf }] }).catch(() => false);
   if (!sent) return json({ error: 'send_failed', message: 'The statement didn’t send. Try again, or download it.' }, 502, cors);
+  // sales item 422: the deal's history keeps it, with its days
+  await (await import('./sales.ts')).dealEvent(site.id, String(b.deal), 'note', principal, { detail: { change: 'statement', from: built.p.from, to: built.p.to } });
   return json({ data: { sent: true, to_first: built.who } }, 200, cors);
 }

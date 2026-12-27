@@ -34,6 +34,8 @@
 .bs-bar b{font-weight:700}.bs-bar i{font-family:Georgia,serif;font-style:italic;font-size:15px}
 .bs-post{max-width:700px;margin:0 auto;padding:44px 24px 140px;padding-right:24px}
 .bs.has-card .bs-post{margin-right:max(24px,calc(50% - 350px + 190px));margin-left:max(24px,calc(50% - 350px - 190px))}
+.bs-long{position:sticky;top:72px;z-index:2;margin:0 0 20px;padding:12px 16px;border-radius:14px;background:var(--dds-warn-soft,#fbf1e2);color:var(--dds-ink,#171522);box-shadow:var(--dds-shadow,0 8px 24px -8px rgba(23,21,34,.18));font:14px/1.45 var(--dds-sans,Inter,system-ui,sans-serif)}
+.bs-long[hidden]{display:none}
 .bs-kicker{color:var(--bs-accent);font:700 12px/1.2 var(--bs-body);letter-spacing:.12em;text-transform:uppercase;margin:0 0 12px;min-height:14px}
 .bs-title{display:block;width:100%;border:0;background:transparent;color:var(--bs-ink);font:700 clamp(30px,5vw,46px)/1.15 var(--bs-display);resize:none;padding:0;margin:0;overflow:hidden}
 .bs-title::placeholder{color:var(--bs-soft);opacity:.7}
@@ -98,13 +100,14 @@
 .bs-done .out{background:var(--dds-card,#fff);color:var(--dds-ink,#171522);border:1px solid var(--dds-line-strong,#d6d4e2)}
 .bs-done .x{position:absolute;top:10px;right:10px;background:none;border:0;color:var(--dds-soft,#55526a);padding:8px;min-height:36px}
 .bs-tools{display:none}
-.bs.previewing .bs-card,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
+.bs.previewing .bs-card,.bs.previewing .bs-long,.bs.previewing .bs-tools,.bs.previewing .bs-cover .bs-pill,.bs.previewing .bs-bar>:not(.bs-back):not(.bs-endpv){display:none!important}
 .bs.previewing .bs-post{margin:0 auto!important}
 .bs-bar .bs-endpv{background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p,#6d3fd4);font-weight:600}
 @media (max-width:900px){.bs.has-card .bs-post{margin:0 auto}.bs-card{left:0;right:0;top:auto;bottom:0;width:auto;max-height:78vh;border-radius:24px 24px 0 0}.bs-bar .bs-fmt,.bs-bar .bs-photo,.bs-bar .bs-preview,.bs-bar .bs-sep{display:none}
 .bs-tools{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:3;align-items:center;gap:2px;padding:6px 8px;border-radius:999px;background:var(--dds-card,#fff);box-shadow:var(--dds-shadow-pop,0 20px 48px -12px rgba(23,21,34,.24));font:600 13px/1 var(--dds-sans,Inter,sans-serif)}
 .bs-tools button{font:inherit;color:var(--dds-ink,#171522);background:none;border:0;border-radius:999px;min-width:44px;min-height:44px;cursor:pointer}
 .bs-tools .bs-set{margin-left:auto;background:var(--dds-p-soft,#f0ebfd);color:var(--dds-p,#6d3fd4);padding:0 14px}
+html.bs-open .dds-toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}   /* builder item 921: above the tools, as on a phone: one that says to pick another address lay over Settings, where that is done */
 .bs-post{padding:30px 18px 120px}.bs-bar{top:10px;margin-top:10px}}
 @media (prefers-reduced-motion:no-preference){.bs-card,.bs-menu,.bs-done{transition:opacity .2s ease-out}}
 `;
@@ -164,8 +167,11 @@
     flush();
     return out.join("") || "<p><br></p>";
   }
+  /** The most characters a post holds: lib/blog.ts POST_BODY_MAX, the same number (builder item 1017). */
+  const POST_MAX = 200000;
   /** The editor's blocks as the post's markdown. Anything pasted or typed that isn't one of
-   *  the post's own kinds of block comes back as plain words. */
+   *  the post's own kinds of block comes back as plain words. It is never cut: a post past POST_MAX
+   *  isn't saved, and says so (the end of a post over 20,000 characters used to be dropped here). */
   function htmlToMd(root) {
     const inline = (node) => {
       let s = "";
@@ -201,7 +207,7 @@
       const ls = lines(inline(n)); if (ls.length) blocks.push(ls.join("\n"));
     });
     walk(root);
-    return blocks.join("\n\n").slice(0, 20000);
+    return blocks.join("\n\n");
   }
 
   /* ── the site's clock ── */
@@ -216,7 +222,7 @@
   }
   /** The instant as the site's day and time: { day: "2026-11-18", time: "09:00" }. */
   function utcToZoned(iso, tz) { const p = PART(new Date(iso), tz); return { day: `${p.year}-${p.month}-${p.day}`, time: `${String(+p.hour % 24).padStart(2, "0")}:${p.minute}` }; }
-  const whenWords = (iso, tz) => new Date(iso).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(",", "").replace(/ (\d{1,2}:\d{2}) (AM|PM)$/, (_m, t, ap) => ` at ${t} ${ap.toLowerCase()}`);
+  const whenWords = (iso, tz) => new Date(iso).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).replace(",", "").replace(/,?(?: at)?\s(\d{1,2}:\d{2})\s(AM|PM)$/, (_m, t, ap) => ` at ${t} ${ap.toLowerCase()}`);   // Safari joins the day and the time with "at" itself, Chrome with a comma
   const clockName = (tz) => { try { const n = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "long" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName"); return n ? n.value.replace(/ (Standard|Daylight) Time$/, " time") : tz; } catch (_) { return tz; } };
   const slugify = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
   const initials = (name) => String(name || "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
@@ -249,13 +255,14 @@
 
     // the post, as it will look
     const art = h("article", "bs-post");
+    const long = h("p", "bs-long"); long.id = "bsLong"; long.hidden = true;
     const kicker = h("p", "bs-kicker");
     const title = h("textarea", "bs-title"); title.rows = 1; title.maxLength = 160; title.placeholder = "Give it a title"; title.setAttribute("aria-label", "Title"); title.value = p.title === "Untitled post" ? "" : (p.title || "");
     const byline = h("p", "bs-byline");
     const cover = h("div", "bs-cover");
     const body = h("div", "bs-body"); body.contentEditable = "true"; body.setAttribute("role", "textbox"); body.setAttribute("aria-multiline", "true"); body.setAttribute("aria-label", "The post"); body.dataset.placeholder = "Start writing. Add a photo from the bar above.";
     body.innerHTML = mdToHtml(p.body_md, host.mediaOf);
-    art.append(kicker, title, byline, cover, body);
+    art.append(long, kicker, title, byline, cover, body);
     scroll.appendChild(art);
 
     // phone tools
@@ -276,26 +283,58 @@
     if (phone()) { card.hidden = true; root.classList.remove("has-card"); }
 
     /* saving: one PATCH at a time, the latest words win */
-    let saving = false, again = null, failed = false, liveDirty = false, closed = false;
+    let saving = false, again = null, failed = false, liveDirty = false, closed = false, over = 0;   // over: characters past the most a post holds
+    let waits = !!(host.waits && host.waits(p));   // builder item 921: published, but not on the site until the next publish
     const label = () => {
       const dot = (cls) => `<span class="bs-dot${cls ? " " + cls : ""}"></span>`;
-      const tail = failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
-      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot("sched") + escH(`Scheduled · ${whenWords(p.published_at, tz)}`);
-      // builder item 458: a post published before the site's first publish isn't on anything yet
-      else if (p.status === "published" && !host.siteLive) state.innerHTML = dot("sched") + escH(`Goes out with your first publish · ${tail}`);
-      else if (p.status === "published") state.innerHTML = dot(liveDirty ? "warn" : "") + escH(liveDirty ? `Live · ${tail === "Saved" ? "Edits not on your site yet" : tail}` : "Live");
-      else state.innerHTML = dot(failed ? "warn" : "") + escH(`Draft · ${tail}`);
+      // item 1017: every post says it when its words aren't saved (a live one said only "Live", a scheduled one its day)
+      const wrong = !!over || failed, tail = over ? "Too long to save" : failed ? "Not saved, try again" : saving || again ? "Saving…" : "Saved";
+      if (p.status === "scheduled" && p.published_at) state.innerHTML = dot(wrong ? "warn" : "sched") + escH(`Scheduled · ${wrong ? tail : whenWords(p.published_at, tz)}`);
+      // builder items 458 and 921: published before the site's first publish, or put back after a publish without it, it isn't on anything yet
+      else if (p.status === "published" && (waits || !host.siteLive)) state.innerHTML = dot(wrong ? "warn" : "sched") + escH(`Goes out with your ${host.siteLive ? "next" : "first"} publish · ${tail}`);
+      else if (p.status === "published") { const more = tail !== "Saved" ? tail : liveDirty ? "Edits not on your site yet" : ""; state.innerHTML = dot(more ? "warn" : "") + escH(more ? `Live · ${more}` : "Live"); }
+      else state.innerHTML = dot(wrong ? "warn" : "") + escH(`Draft · ${tail}`);
     };
+    // builder item 921: an address typed by hand that another post has, a removed one's too, is the only thing refused. The box
+    // goes back to the address this post has, and the rest is saved: kept in line, it held back everything typed after it
+    let refused = false, ownAddress = false;
+    function addressBack(bad) {
+      refused = true; if (!ownAddress) p._slugTouched = false;
+      const box = card.querySelector("#bsSlug"); if (box && box.value === bad) box.value = (!p._slugTouched && p._slugDraft) || p.slug || "";
+    }
     async function flush() {
       if (!again || saving) return;
       const patch = again; again = null; saving = true; failed = false; label();
-      try { const r = await host.api("PATCH", `/posts/${p.id}`, patch); Object.assign(p, r.data || patch); if (p.status === "published" && Object.keys(patch).some((k) => k !== "status" && k !== "published_at")) liveDirty = true; host.onSaved(p); }
-      catch (err) { failed = true; again = { ...patch, ...(again || {}) }; host.toast(host.nice(err), true); }
+      try { const r = await host.api("PATCH", `/posts/${p.id}`, patch); Object.assign(p, r.data || patch); if (p.status === "published" && Object.keys(patch).some((k) => k !== "status" && k !== "published_at")) liveDirty = true; if (patch.slug) ownAddress = true; host.onSaved(p); }
+      catch (err) {
+        const bad = err && err.body && err.body.error === "address_taken" ? patch.slug : ""; if (bad) { delete patch.slug; addressBack(bad); }
+        failed = !bad; again = { ...patch, ...(again || {}) }; if (!Object.keys(again).length) again = null;
+        host.toast(host.nice(err), true);
+      }
       saving = false; label(); paintByline();
       if (again && !failed) flush();
     }
     let timer = null;
-    const queue = (patch, now) => { again = { ...(again || {}), ...patch }; label(); clearTimeout(timer); timer = setTimeout(flush, now ? 0 : 700); };
+    /* Builder item 1017: a post past the most one holds stays whole on the screen and isn't sent; its title and settings
+       still save. It says how much is over until it fits, and then saves by itself. */
+    const nfmt = (n) => n.toLocaleString("en-US");
+    const tooLong = () => `${nfmt(over)} character${over === 1 ? "" : "s"} too long to save. A post holds ${nfmt(POST_MAX)}, about 33,000 words.`;
+    function fits(md) {
+      over = Math.max(0, md.length - POST_MAX);
+      long.hidden = !over; long.textContent = over ? `This post is ${tooLong()} Everything you wrote is still here. Move the end to a second post, and this one saves by itself.` : "";
+      if (over) body.setAttribute("aria-describedby", "bsLong"); else body.removeAttribute("aria-describedby");
+      return !over;
+    }
+    const queue = (patch, now) => {
+      if (typeof patch.body_md === "string" && !fits(patch.body_md)) { const { body_md: _kept, ...rest } = patch; patch = rest; }
+      if (Object.keys(patch).length) again = { ...(again || {}), ...patch };
+      label(); clearTimeout(timer); timer = setTimeout(flush, now ? 0 : 700);
+    };
+    /** Words that aren't saved don't go out: the site would get the post as it was before them. True when there are some. */
+    const unsaved = () => {
+      if (over) host.toast(`This post can’t go out yet: it is ${tooLong()}`, true);
+      return !!over || !!(failed && again);   // a save that failed has said why
+    };
     const settle = async () => { clearTimeout(timer); await flush(); while (saving) await new Promise((r) => setTimeout(r, 60)); if (again && !failed) await flush(); };
     const grow = () => { title.style.height = "auto"; title.style.height = title.scrollHeight + "px"; };
     title.addEventListener("input", () => { grow(); queue({ title: title.value.trim() || "Untitled post" }); if (!p.published_at && !p._slugTouched) { const s = slugify(title.value); if (s) { p._slugDraft = s; const a = card.querySelector("#bsSlug"); if (a) a.value = s; } } });
@@ -339,8 +378,8 @@
     body.addEventListener("click", (e) => { const f = e.target.closest(".bs-fig"); if (f && !e.target.closest(".bs-figtools")) selectFig(f); else if (!f) selectFig(null); });
     const refreshFig = (f) => { const n = h("div"); n.innerHTML = figureHtml(f.dataset.media, f.dataset.alt, f.dataset.caption, host.mediaOf); const nf = n.firstChild; f.replaceWith(nf); selectFig(nf); queue({ body_md: htmlToMd(body) }); };
     fReplace.addEventListener("click", () => host.openPicker((id) => { if (!id || !figOn) return; const m = host.mediaOf(id) || {}; figOn.dataset.media = id; figOn.dataset.alt = m.alt_text || figOn.dataset.alt || ""; refreshFig(figOn); }));
-    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google.", value: f.dataset.alt || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
-    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Leave it empty for none.", value: f.dataset.caption || "", ok: "Save" }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
+    fDesc.addEventListener("click", () => { const f = figOn; host.askText("Describe this photo", { hint: "For people who can’t see it, and for Google. Up to 200 characters.", value: f.dataset.alt || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.alt = v.trim().slice(0, 200); refreshFig(f); }); });
+    fCap.addEventListener("click", () => { const f = figOn; host.askText("A caption under the photo", { hint: "Up to 200 characters. Leave it empty for none.", value: f.dataset.caption || "", ok: "Save", max: 200 }).then((v) => { if (v == null) return; f.dataset.caption = v.trim().slice(0, 200); refreshFig(f); }); });
     fRm.addEventListener("click", () => { const f = figOn; selectFig(null); if (f) f.remove(); queue({ body_md: htmlToMd(body) }); });
     let lastRange = null;
     document.addEventListener("selectionchange", () => { const s = window.getSelection(); if (s && s.rangeCount && body.contains(s.anchorNode)) lastRange = s.getRangeAt(0).cloneRange(); });
@@ -387,7 +426,7 @@
       const sum = String(p.excerpt || "");
       card.innerHTML = `
 <div class="bs-head"><h2>Post settings</h2><button type="button" class="bs-quiet" data-k="hide">${phone() ? "Done" : "Hide"}</button></div>
-${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your site’s first publish. Until then nobody can see it.</p></div>` : live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
+${live && !host.siteLive ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your site’s first publish. Until then nobody can see it.</p></div>` : live && waits ? `<div><span class="bs-lbl">When it goes out</span><p class="bs-hint" style="margin:0">With your next publish. Publish in the bar puts it on your site now.</p></div>` : live ? `<div><span class="bs-lbl">It went out</span><p class="bs-hint" style="margin:0">${escH(p.published_at ? new Date(p.published_at).toLocaleString("en-US", { timeZone: tz, dateStyle: "medium", timeStyle: "short" }) : "")}. Publish again from the bar to put your edits on your site.</p></div>` : `
 <div><span class="bs-lbl" id="bsWhenL">When it goes out</span>
 <div class="bs-seg" role="group" aria-labelledby="bsWhenL"><button type="button" data-k="now" aria-pressed="${!pickTime}">Now</button><button type="button" data-k="pick" aria-pressed="${pickTime}">Pick a day and time</button></div>
 <div class="bs-row" style="margin-top:8px"${pickTime ? "" : " hidden"} data-k="whenrow"><input type="date" id="bsDay" aria-label="Day" value="${sched.day}"><input type="time" id="bsTime" aria-label="Time" value="${sched.time}" step="900"></div>
@@ -448,7 +487,10 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     function openMenu() {
       const items = [];
       const when = chosenTime();
-      if (p.status === "published") {
+      if (p.status === "published" && host.siteLive && waits) {
+        items.push(["now", "Publish now", "It goes on your site in about a minute. Nothing else in your draft goes with it.", true]);
+        items.push(["draft", "Make it a draft", "It stays off your site until you publish it again.", false]);
+      } else if (p.status === "published") {
         items.push(["update", "Publish my edits", "Your site gets this post as it is now, in about a minute. Nothing else in your draft goes with it.", true]);
         items.push(["unpublish", "Take it off your site", "It goes back to your drafts. You can publish it again any time.", false]);
       } else if (p.status === "scheduled") {
@@ -462,7 +504,7 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         items.push(["now", "Publish now", "It goes on your site in about a minute. Nothing else in your draft goes with it.", true]);
         items.push(["pick", "Pick a day and time", "We put it on your site then, even if nobody is signed in.", false]);
       }
-      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? (host.siteLive ? "This post is live" : "Waiting for your site’s first publish") : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
+      menu.innerHTML = `<div class="bs-mlbl">${p.status === "published" ? (!host.siteLive ? "Waiting for your site’s first publish" : waits ? "Not on your site yet" : "This post is live") : "Publish"}</div>` + items.map(([k, t, s, lead, off]) => `<button type="button" role="menuitem" data-m="${k}"${lead ? ' class="lead"' : ""}${off ? " disabled" : ""}><strong>${escH(t)}</strong><span>${escH(s)}</span></button>`).join("")
         + (host.siteLive ? "" : `<div class="bs-mnote">Your site isn’t live yet, so the post waits and goes out with your first publish.</div>`);
       const r = pub.getBoundingClientRect();
       menu.style.top = Math.min(window.innerHeight - 40, r.bottom + 8) + "px";
@@ -480,17 +522,24 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     menu.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-m]"); if (!b || b.disabled) return;
       const k = b.dataset.m; closeMenu();
+      if (/^(now|update|sched|resched)$/.test(k)) { refused = false; await settle(); if (refused || failed) return; }   // builder item 921: it just said what wasn't saved, and why; nothing goes out without it
       if (k === "pick") { pickTime = true; toggleCard(true); paintCard(); setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "resched") { pickTime = true; toggleCard(true); const when = chosenTime(); if (when && when !== p.published_at) await schedule(when); else setTimeout(() => { const d = card.querySelector("#bsDay"); if (d) d.focus(); }, 0); return; }
       if (k === "sched") { const when = chosenTime(); if (when) await schedule(when); return; }
-      if (k === "cancel") { await settle(); try { const r = await host.api("PATCH", `/posts/${p.id}`, { status: "draft" }); Object.assign(p, r.data); pickTime = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast("Not scheduled any more. It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
+      if (k === "cancel" || k === "draft") { await settle(); try { const r = await host.api("PATCH", `/posts/${p.id}`, { status: "draft" }); Object.assign(p, r.data); pickTime = false; host.onSaved(p); paintCard(); paintByline(); label(); host.toast(k === "draft" ? "It’s a draft again." : "Not scheduled any more. It’s a draft again."); } catch (err) { host.toast(host.nice(err), true); } return; }
       if (k === "unpublish") { await takeOff(); return; }
       if (k === "now" || k === "update") await publishNow(k === "update");
     });
+    /* builder item 921: the address made from the title may be another post's, a removed one's too: the next free one is taken.
+       One typed by hand is the writer's choice, so there the answer's own sentence is shown */
+    async function patch(body) {
+      try { return await host.api("PATCH", `/posts/${p.id}`, body); }
+      catch (err) { const free = body.slug && !p._slugTouched && err && err.body && err.body.free; if (!free) throw err; return host.api("PATCH", `/posts/${p.id}`, { ...body, slug: free }); }
+    }
     async function schedule(when) {
-      await settle();
+      await settle(); if (unsaved()) return;
       try {
-        const r = await host.api("PATCH", `/posts/${p.id}`, { status: "scheduled", published_at: when, ...(p._slugDraft && !p.published_at && !p._slugTouched ? { slug: p._slugDraft } : {}) });
+        const r = await patch({ status: "scheduled", published_at: when, ...(p._slugDraft && !p.published_at && !p._slugTouched ? { slug: p._slugDraft } : {}) });
         Object.assign(p, r.data); host.onSaved(p); paintCard(); paintByline(); label();
         done("Scheduled", `“${p.title}” goes on your site ${whenWords(p.published_at, tz)}. Once it’s live, Email it to your list appears on its card.`, null);
       } catch (err) { host.toast(host.nice(err), true); }
@@ -511,14 +560,15 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
       if (off) { paintCard(); paintByline(); label(); }
     }
     async function publishNow(update) {
-      await settle();
+      await settle(); if (unsaved()) return;
       if (!p.title || p.title === "Untitled post" || !htmlToMd(body).trim()) { host.toast("Give it a title and write something first.", true); return; }
       pub.disabled = true; const was = pub.innerHTML; pub.innerHTML = "<span>Publishing…</span>";
       try {
-        if (!p.published_at && p._slugDraft && !p._slugTouched && p._slugDraft !== p.slug) { const s = await host.api("PATCH", `/posts/${p.id}`, { slug: p._slugDraft }); Object.assign(p, s.data); }
+        if (!p.published_at && p._slugDraft && !p._slugTouched && p._slugDraft !== p.slug) { const s = await patch({ slug: p._slugDraft }); Object.assign(p, s.data); }
         const r = await host.api("POST", `/posts/${p.id}/publish`);
         const d = r.data || {};
         p.status = "published"; if (!p.published_at) p.published_at = new Date().toISOString();
+        if (d.live || !update) { waits = !d.live; p.on_live = !!d.live; }   // builder item 921: saved while another publish is on its way, it isn't on the site yet
         liveDirty = false; host.onSaved(p); paintCard(); paintByline(); label();
         if (d.live && d.status === "publishing") done(update ? "Your edits are going live" : "Your post is going live", "This usually takes under a minute.", null);   // item 701: not live yet, so no link to it yet
         else if (d.live) done(update ? "Your edits are live" : "Your post is live", `“${p.title}” is on your Updates page.${update ? "" : " Want your customers to hear about it?"}`, d.url || null);
@@ -558,7 +608,9 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
         await settle();
         // Builder item 251: the screen used to close after one failed save and the words went with
         // it. It stays open: Try again sends them once more; Leave anyway is the writer's own choice.
-        if (failed && again) {
+        if (over) {
+          if (!window.ddsConfirm || !(await window.ddsConfirm({ title: "This post is too long to save", text: `It is ${tooLong()} What you wrote since the last save is only here. Keep it open and move the end to a second post, or leave and lose it.`, yes: "Leave anyway", no: "Keep it open", danger: true }))) return;
+        } else if (failed && again) {
           const leave = window.ddsConfirm ? await window.ddsConfirm({ title: "This post isn’t saved yet", text: "The last save didn’t go through, so the words you wrote since are only here. Try again, or leave and lose them.", yes: "Leave anyway", no: "Try again", danger: true }) : false;
           if (!leave) { await settle(); if (failed && again) { label(); return; } }
         }
@@ -582,8 +634,8 @@ ${host.canDelete && !host.canDelete() ? "" : `<button type="button" class="bs-da
     paintCover(); paintByline(); paintCard(); label();
     setTimeout(() => { grow(); (title.value ? body : title).focus(); }, 0);
     // retry: send what failed (the Try again line, `online`); dirty: words not on the server yet
-    OPEN = { close, post: p, flush: settle, retry: () => { if (again && !saving) { clearTimeout(timer); flush(); } }, dirty: () => !!(again || saving) };
+    OPEN = { close, post: p, flush: settle, retry: () => { if (again && !saving) { clearTimeout(timer); flush(); } }, dirty: () => !!(again || saving || over) };
     return OPEN;
   }
-  window.DDSBlogStudio = { open, mdToHtml, htmlToMd, zonedToUtc, utcToZoned, whenWords, slugify, current: () => OPEN };
+  window.DDSBlogStudio = { open, mdToHtml, htmlToMd, bodyMax: POST_MAX, zonedToUtc, utcToZoned, whenWords, slugify, current: () => OPEN };
 })();

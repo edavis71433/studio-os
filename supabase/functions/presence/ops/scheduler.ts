@@ -319,14 +319,16 @@ export async function runWindowExpiries(limit = 40): Promise<{ ok: true; run_typ
   let enqueued = 0; const siteIds: string[] = [];
   for (const s of sites) {
     try {
-      // the current live publish → its snapshot content + the clock the live bytes
-      // were rendered at (the publish record's completed/created time IS that clock —
-      // for a normal publish ≈ snapshot.created_at, for a prior rewindow = its fire time,
-      // so an already-flipped section never re-fires).
+      // the current live publish → its snapshot content + the clock the live bytes were rendered at: runPipeline
+      // (routes/publish.ts) draws the pages as it makes the publish record, so the record's created time is that clock, a
+      // minute earlier in case the database's clock and the server's differ. Never when the host was done: pages drawn a
+      // moment before midnight and up a moment after it kept what had ended (item 1007). Sent once more for nothing, the
+      // files are the same and nothing goes to the host.
       const pub = (await svc(`presence_publishes?site_id=eq.${s.id}&status=eq.live&snapshot_id=not.is.null&select=snapshot_id,created_at,completed_at&order=created_at.desc&limit=1`)).json?.[0];
       if (!pub?.snapshot_id) { await setNext(s.id, null); continue; }   // nothing live to re-emit until the next publish
-      const liveIso = String(pub.completed_at || pub.created_at || '');
-      if (!liveIso) { await setNext(s.id, null); continue; }
+      const drawn = Date.parse(String(pub.created_at || pub.completed_at || ''));
+      if (!Number.isFinite(drawn)) { await setNext(s.id, null); continue; }
+      const liveIso = new Date(drawn - 60_000).toISOString();
       const snap = (await svc(`presence_snapshots?id=eq.${pub.snapshot_id}&select=content&limit=1`)).json?.[0];
       const blocks = windowedBlocks(snap?.content?.settings, snap?.content?.locations);   // builder item 475: and each special date's end
       const tz = siteZone(snap?.content?.locations);   // builder item 851: a section's days, and an event's, are the business's own

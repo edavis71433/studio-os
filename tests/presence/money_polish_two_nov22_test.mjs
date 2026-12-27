@@ -227,6 +227,8 @@ const notices = (pred = () => true) => db.tables.presence_plan_notices.filter(pr
   ok('171: …and as a PDF download', pdfRes.status === 200 && /application\/pdf/.test(pdfRes.headers.get('Content-Type')) && /Statement-2026-10-01-to-2026-10-31\.pdf/.test(pdfRes.headers.get('Content-Disposition')), `${pdfRes.status} ${pdfRes.headers.get('Content-Type')} ${pdfRes.headers.get('Content-Disposition')} ${await pdfRes.text().catch(() => '')}`.slice(0, 300));
   r = await res(await ST.handleStatementEmail(req('POST', `/sales/statement/email?today=${TODAY}`, { deal: DEAL, from: '2026-11-01', to: '2026-11-30' }), site, owner, cors));
   ok('171: emailed to the customer with the PDF attached', r.status === 200 && world.mail.length === 1 && /Your statement from Test Studio/.test(world.mail[0].subject) && world.mail[0].attachments.length === 1, JSON.stringify(r.body));
+  const kept = events('note').filter((e) => e.detail?.change === 'statement'), said = (await import('../../supabase/functions/presence/crm/deal_activity.ts')).describeSystemEvent;
+  ok('sales 422: …and the deal’s history keeps it, with its days', kept.length === 1 && said({ ...kept[0], created_at: '2026-11-20T18:00:00Z' }) === 'Statement emailed, Nov 1 to Nov 30', JSON.stringify(events('note')));
   ok('171: bad days are refused', (await res(await ST.handleStatement(req('GET', `/sales/statement?deal=${DEAL}&from=2026-13-01&to=2026-11-30`), site, owner, cors))).status === 422);
 }
 

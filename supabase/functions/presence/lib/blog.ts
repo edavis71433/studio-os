@@ -13,7 +13,7 @@
 // quotes after the id. The description is the photo's alt text.
 //
 // Everything here is pure: the serializer, the templates and the routes share it.
-import { esc, renderMarkdown } from './markdown.ts';
+import { esc, renderMarkdown, SHORT_FROM } from './markdown.ts';
 import type { MediaRef } from './render_types.ts';
 
 export const MAX_CATEGORIES = 30;
@@ -22,6 +22,9 @@ export const CATEGORY_NAME_MAX = 40;
 export const AUTHOR_NAME_MAX = 60;
 export const AUTHOR_BIO_MAX = 160;
 export const SUMMARY_MAX = 160;   // the editor's counter; the column itself takes 300
+/** Builder item 1017: the most characters a post's text holds, about 33,000 words. The writing screen keeps the same number
+ *  (blog-studio.js POST_MAX), and nothing is ever cut to fit it: a longer post is refused, and says so. */
+export const POST_BODY_MAX = 200_000;
 /** How far ahead a post can be scheduled. */
 export const SCHEDULE_MAX_DAYS = 400;
 
@@ -34,6 +37,12 @@ function plain(s: unknown, max: number): string {
   let out = '';
   for (const ch of String(s ?? '')) { const c = ch.codePointAt(0)!; if (c >= 32 && c !== 127) out += ch; }
   return out.replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+/** The sentence that refuses a post's text of `n` characters, too many for one post. Pure. */
+export function postTooLong(n: number): string {
+  const over = n - POST_BODY_MAX, c = (x: number) => x.toLocaleString('en-US');
+  return `This post is ${c(over)} character${over === 1 ? '' : 's'} too long to save. A post holds ${c(POST_BODY_MAX)}, about 33,000 words. Nothing was changed.`;
 }
 
 /** "Wine & Events!" → "wine-events"; '' when nothing is left. Pure. */
@@ -144,7 +153,7 @@ export function postSummary(p: { excerpt?: unknown; body_md?: unknown }, max = 2
   const own = plain(p.excerpt, 300);
   if (own) return own.length > max ? own.slice(0, max - 1).replace(/\s+\S*$/, '') + '…' : own;
   const lines: string[] = [];
-  for (const raw of String(p.body_md ?? '').split('\n')) {
+  for (const raw of String(p.body_md ?? '').slice(0, SHORT_FROM).split('\n')) {
     const t = raw.trim();
     if (!t) { if (lines.length) break; continue; }
     if (POST_IMAGE_LINE_RE.test(t) || /^#{1,3}\s/.test(t)) { if (lines.length) break; continue; }

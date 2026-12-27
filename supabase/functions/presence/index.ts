@@ -56,7 +56,7 @@ const { handleVisualKinds, handleVisualGenerate, handleVisualList, handleVisualG
 const { handleAdmin, handleDomain, handleDomainLookup, handleDomainForward, handleClientDomain } = lazyRoutes(() => import('./routes/admin.ts'));
 const { handleCollection, handleLocation, handleSettings, handleBlockSuggestions, handlePageDuplicate, handlePageRefs } = lazyRoutes(() => import('./routes/content.ts'));
 const { handlePostPublish, handlePostUnpublish, handlePostEmailDraft } = lazyRoutes(() => import('./routes/blog.ts'));
-const { handleDeletedPages, handleDeletedPageRestore } = lazyRoutes(() => import('./routes/deleted_pages.ts'));
+const { handleDeletedPages, handleDeletedPageRestore, handleDeletedPosts, handleItemRestore } = lazyRoutes(() => import('./routes/deleted_pages.ts'));
 const { handlePageLockCreate, handlePageLockList } = lazyRoutes(() => import('./routes/page_locks.ts'));
 const { handleHealth, handleChanges, handleContentTree, handleRestoreToDraft, handleMediaList } = lazyRoutes(() => import('./routes/room.ts'));
 const { handlePublishLockGet, handlePublishLockPut } = lazyRoutes(() => import('./routes/publish_lock.ts'));
@@ -858,9 +858,9 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const mdl = route.match(/^\/assets\/([0-9a-f-]{36})\/download$/);
     if (mdl && method === 'GET') return handleAssetDownload(site, mdl[1], cors);
     const mr = route.match(/^\/assets\/([0-9a-f-]{36})\/replace$/);
-    if (mr && method === 'POST') return handleAssetReplace(req, site, principal, mr[1], cors);
+    if (mr && method === 'POST') return handleAssetReplace(req, site, principal, mr[1], cors, websiteOnly(siteRole));   // builder item 1010: what the seat may read of where a file is used
     const mb = route.match(/^\/assets\/([0-9a-f-]{36})\/rollback$/);
-    if (mb && method === 'POST') return handleAssetRollback(site, principal, mb[1], cors);
+    if (mb && method === 'POST') return handleAssetRollback(site, principal, mb[1], cors, websiteOnly(siteRole));
     const mdup = route.match(/^\/assets\/([0-9a-f-]{36})\/duplicate$/);
     if (mdup && method === 'POST') return handleAssetDuplicate(site, principal, mdup[1], cors);
     // AI-proposed alt text + tags + caption (propose-then-approve; never auto-applied)
@@ -882,7 +882,7 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
     const mfg = route.match(/^\/assets\/([0-9a-f-]{36})\/forever$/);
     if (mfg && method === 'DELETE') return handleAssetDeleteForGood(site, principal, mfg[1], cors);
     const m = route.match(/^\/assets\/([0-9a-f-]{36})$/);
-    if (m && method === 'GET') return handleAssetDetail(site, m[1], cors);
+    if (m && method === 'GET') return handleAssetDetail(site, m[1], cors, websiteOnly(siteRole));
     if (m && method === 'PATCH') return handleAssetUpdate(req, site, principal, m[1], cors);
     if (m && method === 'DELETE') return handleAssetDelete(site, principal, m[1], cors);
   }
@@ -1731,6 +1731,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   if (route === '/pages/refs' && method === 'GET') return handlePageRefs(req, site, cors);
   if (route === '/pages/deleted' && method === 'GET') return handleDeletedPages(site, cors);   // item 154: pages deleted in the last 30 days
   { const dm = route.match(/^\/pages\/deleted\/([0-9a-f-]{36})\/restore$/); if (dm && method === 'POST') return handleDeletedPageRestore(req, db, site, principal, dm[1], cors); }
+  if (route === '/posts/deleted' && method === 'GET') return handleDeletedPosts(site, cors);   // builder item 921: the same for posts, and one row of any list back
+  { const im = route.match(/^\/(offerings|testimonials|faqs|posts)\/([0-9a-f-]{36})\/restore$/); if (im && method === 'POST') return handleItemRestore(req, db, site, principal, im[1], im[2], cors); }
   // items 48 and 120: a page's password (only the key made from it is kept)
   if (route === '/page-locks' && method === 'POST') return handlePageLockCreate(req, site, principal, cors);
   if (route === '/page-locks' && method === 'GET') return handlePageLockList(site, cors);

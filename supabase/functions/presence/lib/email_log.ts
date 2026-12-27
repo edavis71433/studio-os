@@ -32,8 +32,12 @@ export function logTokenIn(addresses: unknown[], inboundDomain: string): string 
   }
   return '';
 }
-/** What the activity says: the subject on the first line, then what was written. */
-export function loggedEmailBody(subject: unknown, text: unknown, max = 2000): string {
+const MAYBE = '\n\n(The email service gave no clear answer, so this one may not have arrived.)';
+/** Sales item 422: the words of a kept email, and after them that nobody can say whether it arrived. */
+export const maybeArrived = (words: string, unsure: boolean): string => (unsure ? words + MAYBE : words);
+/** What the activity says: the subject on the first line, then what was written. A long one is cut to 2,000 characters, which is
+ *  all that an edit of it keeps; one that may not have arrived still ends by saying so. */
+export function loggedEmailBody(subject: unknown, text: unknown, unsure = false): string {
   const s = String(subject ?? '').trim(), t = String(text ?? '').trim();
-  return (s && t ? `${s}\n\n${t}` : s || t).slice(0, max);
+  return maybeArrived((s && t ? `${s}\n\n${t}` : s || t).slice(0, unsure ? 2000 - MAYBE.length : 2000), unsure);
 }

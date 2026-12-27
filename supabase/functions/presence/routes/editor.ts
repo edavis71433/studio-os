@@ -8,6 +8,7 @@
 import { json } from '../../_shared/http.ts';
 import { generateEdit, EDIT_ACTIONS } from '../writer/editor.ts';
 import { anthropicModel } from '../writer/model.ts';
+import { tooLongForAi } from '../writer/rewrite.ts';
 import type { EditRequest } from '../writer/editor.ts';
 import type { EditorKind } from '../writer/contract.ts';
 import type { SiteRow } from '../lib/site.ts';
@@ -34,11 +35,13 @@ export async function handleEditorImprove(req: Request, site: SiteRow, cors: Rec
   const kind = KINDS.includes(body.kind as EditorKind) ? body.kind as EditorKind : null;
   if (!kind) return json({ error: 'bad_kind', message: 'Choose what you’d like improved first.' }, 400, cors);
   const action = typeof body.action === 'string' && EDIT_ACTIONS[body.action] ? body.action : 'rewrite';
+  const text = typeof body.text === 'string' ? body.text.trim() : undefined, long = tooLongForAi(text?.length || 0);
+  if (long) return json({ error: 'text_too_long', message: long }, 422, cors);
 
   const summary = await generateEdit(site, {
     kind, action,
     target_id: typeof body.target_id === 'string' && /^[0-9a-f-]{36}$/.test(body.target_id) ? body.target_id : undefined,
-    text: typeof body.text === 'string' ? body.text.slice(0, 8000) : undefined,
+    text,
     instructions: String(body.instructions || '').slice(0, 400),
     tones: Array.isArray(body.tones) ? body.tones.slice(0, 3).map((t) => String(t).slice(0, 30)) : undefined,
     recommendation_hash: typeof body.recommendation_hash === 'string' ? body.recommendation_hash.slice(0, 40) : undefined,
@@ -49,9 +52,10 @@ export async function handleEditorImprove(req: Request, site: SiteRow, cors: Rec
       nothing_to_edit: 'There isn’t any written content there to improve yet — write a first draft (by hand or with help) and come back.',
       target_not_found: 'That item isn’t here to improve — it may have been removed.',
       text_too_short: 'Paste in a little more text to work with.',
+      post_too_long: 'That post is too long for the AI to rewrite: it reads 4,000 characters, about 650 words. Nothing was changed. Edit it by hand in Blog.',
       all_options_failed_fact_guard: 'The edit came back wanting to change facts, so it was set aside. Your original text is untouched.',
     };
-    return json({ error: 'improve_failed', message: msgs[summary.error || ''] || 'The editing didn’t come through — nothing was changed. Try again in a moment.', missing_facts: summary.missing_facts }, summary.error === 'target_not_found' ? 404 : 502, cors);
+    return json({ error: 'improve_failed', message: msgs[summary.error || ''] || 'The editing didn’t come through — nothing was changed. Try again in a moment.', missing_facts: summary.missing_facts }, summary.error === 'target_not_found' ? 404 : summary.error === 'post_too_long' ? 422 : 502, cors);
   }
   return json({ data: summary }, 200, cors);
 }

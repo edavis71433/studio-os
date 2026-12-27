@@ -28,17 +28,17 @@ import { UUID_RE } from '../lib/uuid.ts';
 import { callerToday } from '../lib/sales_lifecycle.ts';
 import { validateInvoiceEdit, changeWords, validateMoneyBack, remindNowSlot } from '../lib/invoice_changes.ts';
 import { deactivatePaymentLink } from '../commerce/stripe.ts';
-import { mintPayLink, sameLink } from '../lib/pay_link.ts';
+import { mintPayLink, sameLink, stampFirstSent } from '../lib/pay_link.ts';
 import { typedNote } from '../lib/invoice_note.ts';
 import { invoiceNo } from '../lib/documents.ts';
-import { raiseNotice } from '../lib/notice.ts';
+import { raiseNotice, raiseNoticeDetailed } from '../lib/notice.ts';
 import { loadEmailBrand } from '../lib/email_brand.ts';
-import { sendEmail } from '../commerce/account.ts';
+import { sendEmail, type SendResult } from '../commerce/account.ts';
 import { missingInsertColumns } from '../lib/inbound_email.ts';
 import { paidAtOf, PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from '../lib/invoice_billing.ts';
 import { readDocToken, saidPaidWords } from '../lib/documents.ts';
 import { rateAllow, clientIp, tooMany } from '../lib/ratelimit.ts';
-import { studioDay, studioZone } from '../lib/studio_clock.ts';   // sales item 345
+import { studioZone } from '../lib/studio_clock.ts';   // sales item 345
 import { dealInTrash, heldReminders, remindersOn } from '../lib/reminders_go.ts';   // builder item 750
 import { remindWords } from '../lib/next_step.ts';
 import { todayIn } from '../lib/special_dates.ts';
@@ -252,6 +252,7 @@ export async function handleInvoiceEdit(req: Request, site: SiteRow, principal: 
     const { emailInvoice } = await import('./sales.ts');
     const note = `This replaces the earlier copy of ${inv.purpose === 'deposit' ? 'deposit request' : 'invoice'}${no ? ' ' + no : ''}: ${words.join('; ')}. The number is the same; please use this one.`;
     resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), Math.round(Number(updated.amount_cents) || 0), id, note).catch(() => false);
+    if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423: the monthly job sends one that never went
   }
   return json({ data: updated, changed: true, changes: v.changes, words: told, resent, sent_before: wasSent(inv), link_deactivated: linkDeactivated, fresh_link: freshLink, costs_freed: costsFreed.length }, 200, cors);
 }
@@ -269,34 +270,60 @@ export async function handleInvoiceRemindNow(req: Request, site: SiteRow, princi
   if (!site.client_id) return json({ error: 'bad_state', message: 'This workspace can’t send reminders.' }, 409, cors);
   const who = await dealContact(site.id, inv.deal_id);
   if (!who.email) return json({ error: 'no_email', message: 'There’s no email on this deal’s contact, so nothing can be sent. Add their email on the contact first.' }, 409, cors);
-  const today = await studioDay(site.id);   // sales item 396: the studio's own day, whatever the page sends (it sent London's)
-  // the ledger row is the once-a-day gate: the same key as the automatic reminders, so paying
-  // or voiding the invoice takes it down with them
-  const created = await raiseNotice({ siteId: site.id, clientId: String(site.client_id), kind: 'deal_followup', period: `invremind:${id}:now:${today}`, headline: `Reminder sent — ${inv.title || 'invoice'}`, body: 'You sent a reminder by hand.', status: 'dismissed' });
-  if (!created) return json({ error: 'already_today', message: 'A reminder already went to them today. Give it a day before the next.' }, 409, cors);
-  const { invoiceReminderCopy, invoiceReminderMore, automationSettingsFor } = await import('../commerce/lifecycle.ts');
-  const { docLinkFor } = await import('./sales.ts');
+  // Sales item 425: the automatic reminder of the same day is this one. The press takes its line in the ledger, on the
+  // studio's own day (the page sent London's), so only one of the two goes (commerce/lifecycle.ts reminderByHand)
+  const { invoiceReminderCopy, invoiceReminderMore, reminderByHand, byHandOperatorBody, invoiceReminderPeriod, invoiceReminderFailedPeriod, reminderKey, BY_HAND_GOING, BY_HAND_UNSURE } = await import('../commerce/lifecycle.ts');
+  const { cameOf, MAYBE } = await import('../lib/reminder_once.ts');
+  const clientId = String(site.client_id), line = (period: string) => `presence_plan_notices?client_id=eq.${encodeURIComponent(clientId)}&kind=eq.deal_followup&period=eq.${encodeURIComponent(period)}`;
+  const plan = await reminderByHand(inv, clientId).catch(() => null);
+  if (!plan) return json({ error: 'read_failed', message: 'We couldn’t check what they were already sent, so nothing was sent. Try again in a moment.' }, 502, cors);
   const amount = '$' + ((Number(inv.amount_cents) || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
   const what: 'deposit' | 'invoice' = inv.purpose === 'deposit' ? 'deposit' : 'invoice';
-  const slot = remindNowSlot(inv.due_date, today);
+  // the ledger row is the once-a-day gate, under the automatic reminders' own prefix, so paying or voiding the invoice takes it
+  // down with them. In place of the overdue one it is the studio's "Still unpaid" line, as the job writes it
+  const late = plan.leg === 'after', byHand = byHandOperatorBody(plan.auto.invoice_overdue_repeat);
+  // Sales item 422: the line says that it may have gone until the email service has taken it, so a press that gets no answer, or
+  // stops in the middle, never says that nothing went. One from today that stands like that is tried again under its own key, which
+  // tells whether it had. `note` changes only a line that says so, and is true when it did
+  const period = plan.open?.period || plan.period;
+  const note = async (body: string): Promise<boolean> => rows(await svc(`${line(period)}&body=like.${encodeURIComponent(`${MAYBE}*`)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ body }) }).catch(() => ({}))).length > 0;
+  const off = () => svc(`${line(period)}&body=like.${encodeURIComponent(`${MAYBE}*`)}`, { method: 'DELETE' }).catch(() => {});
+  const claim = plan.open ? 'created' : plan.went ? 'exists' : await raiseNoticeDetailed({ siteId: site.id, clientId, kind: 'deal_followup', period: plan.period, headline: late ? `Still unpaid — ${inv.title || what} (${amount})` : `Reminder sent — ${inv.title || 'invoice'}`, body: BY_HAND_GOING, status: late ? 'active' : 'dismissed', push: false });
+  if (claim === 'exists') return json({ error: 'already_today', message: plan.maybe ? 'A reminder about this may already have gone to them today, so nothing more was sent. Give it a day before the next.' : 'A reminder already went to them today. Give it a day before the next.' }, 409, cors);
+  if (claim === 'failed') await off();   // it may have been written all the same
+  if (claim === 'failed') return json({ error: 'write_failed', message: 'We couldn’t write this reminder down, so nothing was sent. Try again in a moment.' }, 502, cors);
+  const { docLinkFor } = await import('./sales.ts');
+  const slot = remindNowSlot(inv.due_date, plan.today);
   let sent = false;
+  const result: SendResult = {};
   try {
     const brand = await loadEmailBrand(site.id);
     // sales item 239: the studio's own words for this reminder, and a late fee said as the automatic ones say it
-    const words = (await automationSettingsFor(site.id).catch(() => null))?.invoice_reminder_words || null;
-    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date, Number(inv.late_fee_cents) || 0, words);
+    const copy = invoiceReminderCopy(slot, what, amount, String(inv.title || ''), !inv.due_date, Number(inv.late_fee_cents) || 0, plan.auto.invoice_reminder_words);
     const btn = `<a href="${inv.stripe_url}" style="display:inline-block;margin-top:6px;background:${brand.accent};color:#fff;padding:9px 16px;border-radius:999px;text-decoration:none">Pay ${amount} securely →</a>`;
     const doc = await docLinkFor('invoice', id, site.id).catch(() => null);
     // sales item 237: a reminder is not kept in the outbox; one that doesn't go says so, and can be pressed again
-    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id }).catch(() => false);
+    sent = await sendEmail(who.email, copy.subject, `<p>${copy.line}</p><p class="cta">${btn}</p>${invoiceReminderMore(doc, brand.accentDark)}`, brand, { critical: true, asBusiness: true, siteId: site.id, result, key: reminderKey(period, who.email) }).catch(() => false);
   } catch { sent = false; }
-  if (!sent) {
+  const came = cameOf(sent, result), { dealEvent } = await import('./sales.ts');
+  const detail = { invoice_id: id, number: inv.number ?? null, amount_cents: Math.round(Number(inv.amount_cents) || 0), purpose: String(inv.purpose || 'service'), slot };
+  if (came === 'unsure' || (plan.open && came === 'not_now')) {
+    const first = !plan.open || plan.open.unsaid;
+    if (await note(BY_HAND_UNSURE) && first && inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_reminded', principal, { detail: { ...detail, unsure: true } });
+    return json({ error: 'may_have_gone', message: 'The email service gave no clear answer, so this reminder may have gone. Press Remind now again to make sure: they never get it twice.' }, 502, cors);
+  }
+  if (came !== 'sent') {
     // the claim comes off, so it can be tried again
-    await svc(`presence_plan_notices?client_id=eq.${encodeURIComponent(String(site.client_id))}&kind=eq.deal_followup&period=eq.${encodeURIComponent(`invremind:${id}:now:${today}`)}`, { method: 'DELETE' }).catch(() => {});
+    await off();
     return json({ error: 'send_failed', message: 'The reminder didn’t go out. Nothing changed. Try again in a moment.' }, 502, cors);
   }
-  const { dealEvent } = await import('./sales.ts');
-  if (inv.deal_id) await dealEvent(site.id, inv.deal_id, 'invoice_reminded', principal, { detail: { invoice_id: id, number: inv.number ?? null, amount_cents: Math.round(Number(inv.amount_cents) || 0), purpose: String(inv.purpose || 'service'), slot } });
+  // the job's "Reminder didn’t send, we’ll try again" about the one this stands for is history now, and so is "no client email"
+  if (plan.leg) await clearNotice(clientId, 'deal_followup', invoiceReminderFailedPeriod(id, plan.leg));
+  if (plan.nobody) await svc(line(invoiceReminderPeriod(id, 'after')), { method: 'PATCH', body: JSON.stringify({ body: byHand }) }).catch(() => {});
+  const mine = await note(period === invoiceReminderPeriod(id, 'after') ? byHand : 'You sent a reminder by hand.');
+  // of two presses about the one that may have gone, only the first writes it down, and in the place of "may have gone"
+  const cleared = plan.open && mine && inv.deal_id ? rows(await svc(`presence_deal_events?site_id=eq.${site.id}&deal_id=eq.${inv.deal_id}&kind=eq.invoice_reminded&detail->>invoice_id=eq.${id}&detail->>unsure=eq.true&created_at=gte.${encodeURIComponent(plan.open.at)}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ detail }) }).catch(() => ({}))).length : 0;
+  if (inv.deal_id && !cleared && (mine || !plan.open)) await dealEvent(site.id, inv.deal_id, 'invoice_reminded', principal, { detail });
   return json({ data: { sent: true, slot, to_first: String(who.name || '').trim().split(/\s+/)[0] || '' } }, 200, cors);
 }
 
@@ -428,6 +455,7 @@ export async function handleInvoiceWaiveLateFee(req: Request, site: SiteRow, pri
   let resent = false;
   if (b.resend !== false && updated.stripe_url && inv.deal_id) {
     resent = await emailInvoice(site.id, String(inv.deal_id), String(updated.title || inv.title || 'Invoice'), String(updated.stripe_url), now, id, waiveNote(no, inv.purpose, fee, now)).catch(() => false);
+    if (resent && !inv.first_sent_at) await stampFirstSent(id, site.id, nowIso());   // sales item 423
   }
   return json({ data: updated, waived_cents: fee, amount_cents: now, resent, link_deactivated: linkDeactivated, fresh_link: freshLink }, 200, cors);
 }

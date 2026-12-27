@@ -13,10 +13,10 @@
 // tag filter and the Open now line. Every interpolation is escaped, markdown goes
 // through the sanitizer, links through safeHref. The site's kind of business picks
 // the words, paths and schema.org types (lib/industry_vocab.ts).
-import { siteZone, dayEndIn } from './content_window.ts';   // builder items 851, 735
+import { siteZone, barEnd } from './content_window.ts';   // builder items 851, 735, 1007
 import { todayIn } from './special_dates.ts';
 import { withinLimits } from './site_limits.ts';   // builder item 527: lists drawn to their limits
-import { esc, attr, safeHref, renderMarkdown } from './markdown.ts';
+import { esc, attr, safeHref, renderMarkdown, SHORT_FROM } from './markdown.ts';
 import { siteLink } from './section_links.ts';
 // review Dec 13 (report 11 #6): the booking and ordering buttons may go to a page of this site ("/book-a-visit/"), as a
 // section's buttons may (item 225); everything else is still safeHref's call
@@ -447,7 +447,7 @@ const ldSite = (c: SnapshotContent, site: SiteConfig) => ({ '@context': 'https:/
 const ENTITY: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ' };
 /** Plain words from the owner's text (written with formatting or not), cut at a word near 155 characters. */
 export function plainWords(md: string | undefined, max = 155): string {
-  const text = renderMarkdown(String(md || '')).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
+  const text = renderMarkdown(String(md || '').slice(0, SHORT_FROM)).replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39|#x27|nbsp);/g, (_m, e: string) => ENTITY[e])
     .replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replace(/[<>]/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.;:!?])/g, '$1').trim();   // builder item 475: "**rumbles**," was "rumbles ,"; plain words carry no markup, even decoded
   if (text.length <= max) return text;
   const cut = text.slice(0, max + 1), sp = cut.lastIndexOf(' ');
@@ -518,6 +518,7 @@ header.site.over{position:absolute;left:0;right:0;top:auto;background:linear-gra
 header.site.over .brand,header.site.over nav.primary a{color:#fff}
 header.site.over nav.primary a[aria-current="page"]{color:#fff;background:rgba(255,255,255,.16);border-color:transparent}
 header.site.over+main .hero-photo{padding-top:96px}
+header.site.over{--dds-ring:#fff}header.site.over ul.subnav{--dds-ring:var(--ink)}
 }`;
 
 interface PageOpts { path: string; title: string; description: string; ld: object[]; ogImage?: string; ogImageSize?: [number, number]; shareTitle?: string; shareDescription?: string; shareImage?: string; active: string; body: string; ogType?: 'article'; published?: string; feed?: boolean }
@@ -1173,9 +1174,8 @@ export function makeRender(look: TemplateLook): RenderFn {
 
     // The announcement bar, with its expiry read against the snapshot's own time
     // …and up through the whole of its last day where the business is (builder item 735: it came off at 4 PM in Burbank)
-    const bar = c.settings?.announcement, last = /^\d{4}-\d\d-\d\d/.exec(String(bar?.expires_at || ''))?.[0];
-    const ann = bar && last ? { ...bar, expires_at: dayEndIn(last, siteZone(c.locations)) } : bar;
-    const annLive = ann && ann.text && (!ann.expires_at || String(ann.expires_at) > snapshot.created_at);
+    const ann = c.settings?.announcement, annEnds = barEnd(ann, c.locations);   // item 1007: the job that sends a site again reads the same moment
+    const annLive = ann && ann.text && (!annEnds || annEnds > snapshot.created_at);
     const annHref = annLive && ann!.url ? safeHref(ann!.url) : '';
     const announce = annLive
       ? `<div class="annbar" role="status">${annHref ? `<a href="${attr(annHref)}">${esc(ann!.text)}</a>` : esc(ann!.text)}</div>` : '';

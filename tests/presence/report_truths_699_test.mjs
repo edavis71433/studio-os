@@ -89,7 +89,7 @@ globalThis.fetch = async (url, init = {}) => {
 const P = '../../supabase/functions/presence';
 const MR = await import(`${P}/ops/monthly_report.ts`);
 const quiet = async (fn) => { const e = console.error, w = console.warn; console.error = () => {}; console.warn = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; } };
-const DEC5 = '2026-12-05T09:00:00.000Z';   // November's report is due (the 4th to 6th)
+const DEC5 = '2026-12-05T18:00:00.000Z';   // November's report is due (the 4th to 6th; ten in the morning in Los Angeles)
 const text = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/g, ' ').replace(/\s+/g, ' ');
 const GBP = { rating: 4.8, review_count: 47, new_reviews: 5, unreplied_reviews: 2 };
 

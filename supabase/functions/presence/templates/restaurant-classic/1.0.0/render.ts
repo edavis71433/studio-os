@@ -23,7 +23,8 @@ body{font-family:var(--font-body,system-ui,-apple-system,"Segoe UI",sans-serif);
 h1,h2,h3,.brand{font-family:var(--font-display,Georgia,'Iowan Old Style','Times New Roman',serif);font-weight:400;line-height:1.2;text-wrap:balance}
 h1{font-size:clamp(2rem,5.5vw,3.2rem)}h2{font-size:clamp(1.5rem,3.5vw,2rem);margin-bottom:.6em}h3{font-size:1.15rem}
 a{color:var(--accent)}a:hover{color:var(--accent-dark)}
-:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:2px}
+:root{--dds-ring:var(--accent)}.annbar,.strip,footer.site{--dds-ring:#fff}
+:focus-visible{outline:3px solid var(--dds-ring);outline-offset:2px;border-radius:2px}
 .skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:99;border-radius:0 0 8px 0}
 .skip:focus{left:0}
 .wrap{max-width:960px;margin:0 auto;padding:0 20px}

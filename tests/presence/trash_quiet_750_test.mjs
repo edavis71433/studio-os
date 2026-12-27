@@ -226,11 +226,14 @@ for (const job of JOBS) {
     // their website is on another studio's list, or they are its customer: that says nothing about the one that deleted them
     { name: 'deleted, and a customer of another studio now', other: ['link', 'list'] },
     { name: 'deleted, and their website is on another studio’s Sites', other: ['list'] },
-    // these four are no different from before
-    { name: 'deleted, their website kept on Sites', site: 'keep', hears: true },
-    { name: 'deleted, and never had a website here', none: true, hears: true },
+    // the Trash has nothing to say of these. Deleted, they went off the contact list too, so nothing goes to them by itself all
+    // the same (sales item 417), and here the studio is told: what they owe is still owed
+    { name: 'deleted, their website kept on Sites', site: 'keep', told: true },
+    { name: 'deleted, and never had a website here', none: true, told: true },
+    { name: 'deleted, and on Customers again after the Trash was emptied, nobody on their page yet', again: true, told: true },
+    // back on the list, whole or as somebody new with the same address: as before
     { name: 'deleted, and restored within the 30 days', restored: true, hears: true },
-    { name: 'deleted, and added again after the Trash was emptied', again: true, hears: true },
+    { name: 'deleted, and added again after the Trash was emptied', again: true, person: true, hears: true },
   ];
   // the closing also asks the file store and the sign-in service, which have nothing of theirs
   const rest = globalThis.fetch, nothing = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -266,6 +269,7 @@ for (const job of JOBS) {
       T().presence_agency_clients.push({ agency_id: oak, site_id: gone.ws, status: 'active', portal_only: false, tags: [], owner_email: '', assigned: [], notes: '' });
     }
     if (k.again) T().presence_service_links.push({ id: uid(), agency_site_id: STUDIO, customer_client_id: gone.cid, customer_site_id: null, project_id: uid(), status: 'active', created_at: NOW });
+    if (k.person) T().presence_contacts.push({ ...T().presence_contacts.find((p) => p.email === gone.email), id: uid(), client_id: gone.cid, deleted_at: null, created_at: NOW });
     out.mails.length = 0;   // the owner's word that the studio let go of their website
     const kept = k.site === 'keep' && !k.already || k.restored, listed = T().presence_agency_clients.some((x) => x.site_id === gone.ws);
     return { used, gone, whole: press.body?.data?.deleted === true && listed === !!(kept || k.other) && closed, press };
@@ -274,8 +278,9 @@ for (const job of JOBS) {
   for (const k of STORIES) for (const job of WORK) {
     const { used, gone, whole, press } = await story(k, job);
     await quiet(job.run); await settled(() => hears(used) && (!k.hears || hears(gone)));
-    ok(`${k.name}: ${job.name}: ${k.hears ? 'they hear as before' : 'nothing goes to them and nothing is marked'}, and one in use hears`,
-      whole && hears(used) && hears(gone) === !!k.hears && (!!k.hears || !job.marked?.(gone)), JSON.stringify({ whole, press, mails: out.mails.map((m) => [m.to, m.subject]) }));
+    const lines = T().presence_plan_notices.filter((n) => n.client_id === STUDIO_CLIENT && n.status === 'active' && /off your contact list/.test(n.body));
+    ok(`${k.name}: ${job.name}: ${k.hears ? 'they hear as before' : k.told ? 'nothing goes to them, and the studio is told why' : 'nothing goes to them and nothing is marked'}, and one in use hears`,
+      whole && hears(used) && hears(gone) === !!k.hears && (!!k.hears || !!k.told || !job.marked?.(gone)) && lines.length === (k.told ? 1 : 0), JSON.stringify({ whole, lines: lines.map((n) => n.headline), mails: out.mails.map((m) => [m.to, m.subject]), press }));
   }
   // …and the other studio's own work with them goes on: the first one's Delete says nothing about it
   {
@@ -320,7 +325,8 @@ for (const job of JOBS) {
   const { handleInvoiceNotPaid } = await import(`${P}/routes/invoice_changes.ts`);
   const GOES = /Reminders go to them on their own\./, TRASH = /Their website is in the Trash, so nothing goes to them unless you press Remind now\./, OFF = /Reminders are off, so none goes to them unless you press Remind now/,
     LAST = /No more reminders are planned, so none goes to them unless you press Remind now\./, PAID = /They say they paid, so no reminder goes until you press Confirm or Not received\./, NOBODY = /There’s no email address on the deal, so no reminder can go\./,
-    DELETED = /You deleted this customer, so nothing goes to them unless you press Remind now\./;
+    DELETED = /You deleted this customer, so nothing goes to them unless you press Remind now\./, REMOVED = /They’re off your contact list, so nothing goes to them unless you press Remind now\./,
+    UNSIGNED = /They haven’t signed the agreement it goes with yet, so no reminder goes until they do\./, TAKEN_BACK = /The agreement it came with isn’t out any more, so nothing goes to them unless you press Remind now\./;
   /** the reminders that went already: the leg, and how many days ago */
   const went = (...legs) => legs.map(([leg, days]) => ({ leg, days }));
   const CASES = [
@@ -332,7 +338,7 @@ for (const job of JOBS) {
     { name: 'a customer the studio deleted, their website let go from the Trash', deleted: true, says: DELETED },
     { name: '…deleted, their website still in the Trash', trashed: true, deleted: true, says: TRASH },
     { name: '…deleted, on a new job not made into anyone yet', deleted: true, open: true, says: DELETED },
-    { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, says: GOES, goes: true },
+    { name: 'a customer the studio deleted, their website kept on Sites', deleted: true, kept: true, off_list: true, says: REMOVED },
     { name: 'a customer the studio deleted and brought back', deleted: true, kept: true, again: true, says: GOES, goes: true },
     { name: '…brought back, and nothing links them to the studio any more but what they owe', deleted: true, again: 'only owes', says: GOES, goes: true },
     { name: 'a customer the studio deleted, their website put away on Sites', deleted: true, kept: true, away: true, says: DELETED },
@@ -362,13 +368,25 @@ for (const job of JOBS) {
     { name: 'they say they paid it once more, after two that never came', claim: { method: 'zelle', on: day(-1), at: ago(1), pauses: false }, says: GOES, goes: true },
     { name: 'no email address for them', email: '', says: NOBODY },
     { name: 'nobody on the deal', nobody: true, says: NOBODY },
+    // sales item 417: nothing goes by itself to somebody the studio took off its contact list
+    { name: 'somebody taken off the contact list', off_list: true, says: REMOVED },
+    { name: '…on it again under a new record', off_list: true, again: true, says: GOES, goes: true },
+    { name: '…the last reminder gone before they were', off_list: true, due: -30, went: went(['after', 28]), says: LAST },
+    { name: '…they say they paid it', off_list: true, claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: REMOVED, back: true },
+    { name: '…in the Trash as well', off_list: true, trashed: true, says: TRASH },
+    { name: '…and that can’t be read', off_list: true, unread: 'presence_contacts?id=in.', says: null },
     // the same words on the cards of an invoice that isn't late
     { name: 'a first invoice, not due yet', open: true, due: 3, says: GOES, goes: true },
     { name: '…they say they paid it', open: true, due: 3, claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
     { name: '…no email address for them', open: true, due: 3, email: '', says: NOBODY },
+    { name: '…to somebody taken off the contact list', open: true, due: 3, off_list: true, says: REMOVED },
     { name: 'the deposit, not due yet', open: true, deposit: true, due: 3, says: GOES, goes: true },
     { name: '…they say they paid it', open: true, deposit: true, due: 3, claim: { method: 'zelle', on: day(-1), at: ago(1) }, says: PAID, not_received: GOES, back: true },
     { name: '…no email address for them', open: true, deposit: true, due: 3, email: '', says: NOBODY },
+    // sales item 417: the app makes a deposit as its agreement goes out, and it is theirs to pay once they've signed
+    { name: 'the deposit of an agreement not signed yet, past the day it was due', open: true, deposit: true, unsigned: true, due: -2, says: UNSIGNED },
+    { name: '…that agreement was taken back, and no other is out', open: true, deposit: true, unsigned: 'voided', due: -2, says: TAKEN_BACK },
+    { name: '…and whether they signed can’t be read', open: true, deposit: true, unsigned: true, due: -2, unread: 'presence_contracts?deleted_at=is.null&select=id,deal_id,status', says: null },
   ];
   for (const k of CASES) {
     world(NOW);
@@ -389,9 +407,11 @@ for (const job of JOBS) {
     const their = T().presence_contacts.find((p) => p.id === d.contact_id);
     their.client_id = k.person ? client({ name: 'Trashed Bakery', trashed: true }).cid : c.cid;
     if (k.email === '') their.email = '';
+    if (k.off_list) their.deleted_at = ago(5);
+    if (k.off_list && k.again) T().presence_contacts.push({ ...their, id: uid(), deleted_at: null, created_at: ago(1) });
     if (k.nobody) d.contact_id = null;
-    if (k.deposit) add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, proposal_id: null, title: 'Agreement', body: 'A deposit is due at signing.', status: 'signed', signer_name: 'Ana Bell', signed_at: ago(38), version: 1, terms_snapshot: null, created_at: ago(39), deleted_at: null });
-    const inv = invoice(c, d, { purpose: k.deposit ? 'deposit' : 'service', due_date: k.due === null ? null : day(k.due ?? -2), ...(k.sent || k.due ? { created_at: ago(k.sent ?? 40 - k.due), first_sent_at: ago(k.sent ?? 40 - k.due) } : {}), client_says_paid: k.claim || null, said_paid_refused: 0 });
+    if (k.deposit) add('presence_contracts', { id: uid(), site_id: STUDIO, deal_id: d.id, proposal_id: null, title: 'Agreement', body: 'A deposit is due at signing.', status: k.unsigned ? (k.unsigned === true ? 'sent' : k.unsigned) : 'signed', signer_name: k.unsigned ? null : 'Ana Bell', signed_at: k.unsigned ? null : ago(38), sent_at: ago(39), version: 1, terms_snapshot: null, created_at: ago(39), deleted_at: null });
+    const inv = invoice(c, d, { purpose: k.deposit ? 'deposit' : 'service', due_date: k.due === null ? null : day(k.due ?? -2), ...(k.sent || k.due ? { created_at: ago(k.sent ?? 40 - k.due), first_sent_at: ago(k.sent ?? 40 - k.due) } : {}), client_says_paid: k.claim || null, said_paid_refused: 0, ...(k.unsigned ? { mint_key: `agreement-deposit:${T().presence_contracts.at(-1).id}` } : {}) });
     for (const w of k.went || []) add('presence_plan_notices', { id: uid(), client_id: STUDIO_CLIENT, site_id: STUDIO, kind: 'deal_followup', period: `invremind:${inv.id}${w.leg ? ':' + w.leg : ''}`, headline: '', body: '', status: 'dismissed', created_at: ago(w.days) });
     if (k.unread) out.refuse.push({ has: k.unread });
     const card = await front(() => handleSalesDeal(req('GET', `/sales/deals/${d.id}`), site, owner, d.id, {}));
@@ -405,15 +425,15 @@ for (const job of JOBS) {
     const theirs = out.mails.filter((m) => m.to.includes(c.email)), fees = theirs.filter((m) => /^A late fee was added/.test(m.subject)).length;
     ok(`${k.name}: ${k.goes ? 'the reminder goes' : 'no reminder goes'}${k.fee ? `, and ${k.no_fee ? 'no' : 'the'} late fee’s email` : ''}`, (theirs.length > fees) === !!k.goes && fees === (k.fee && !k.no_fee ? 1 : 0), JSON.stringify(out.mails.map((m) => [m.to, m.subject])));
     for (const [where, words] of Object.entries(said)) {
-      if (where === 'list' && k.open && k.email === '') continue;   // a job not made into anyone yet is theirs by that address, so without one it isn't on their list
+      if (where === 'list' && k.open && (k.email === '' || k.off_list)) continue;   // a job not made into anyone yet is theirs by the person on it, so without them it isn't on their list
       if (where === 'list' && k.deleted) continue;   // nobody deleted has a leaving list
       const whole = { card: /\$500 (was due|is waiting to be paid|is due)|^It’s for \$500,/, list: /1 invoice is still waiting to be paid, \$500/, not_received: /^Noted: not received\./ }[where].test(words);
       const want = where === 'not_received' && k.back ? k.not_received : k.says;
-      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, DELETED, OFF, LAST, PAID, NOBODY].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
+      ok(`${k.name}: the ${where.replace('_', ' ')} says so`, whole && [GOES, TRASH, DELETED, OFF, LAST, PAID, NOBODY, REMOVED, UNSIGNED, TAKEN_BACK].every((w) => w.test(words) === (w === want)), JSON.stringify(said));
     }
     // nobody to remind, or their word waits for an answer: the card opens the invoice, and never offers to remind them
     const late = !k.open || (k.due === undefined ? -2 : k.due ?? 0) < 0, press = card.body?.data?.next_job?.button;
-    ok(`${k.name}: the card’s button fits its words`, press?.act === (late && ![PAID, NOBODY].includes(k.says) ? 'remind_invoice' : 'see_invoice') && press.id === inv.id, JSON.stringify(press));
+    ok(`${k.name}: the card’s button fits its words`, press?.act === (late && ![PAID, NOBODY, UNSIGNED, TAKEN_BACK].includes(k.says) ? 'remind_invoice' : 'see_invoice') && press.id === inv.id, JSON.stringify(press));
   }
   // two invoices on one leaving list: a promise is made only for as many as it holds for
   for (const k of [

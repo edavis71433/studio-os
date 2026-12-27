@@ -11,6 +11,7 @@
 import { installFakePostgrest } from './fake_pgrst.mjs';
 const db = installFakePostgrest({ unique: { presence_redirects: [['site_id', 'from_path']], presence_posts: [['site_id', 'slug']] } });
 const L = await import('../../supabase/functions/presence/lib/site_import.ts');
+const { POST_BODY_MAX } = await import('../../supabase/functions/presence/lib/blog.ts');
 const R = await import('../../supabase/functions/presence/routes/site_import.ts');
 const { RESERVED_NAMES } = await import('../../supabase/functions/presence/lib/reserved_store.ts');
 const { PAGE_SLUG_RE } = await import('../../supabase/functions/presence/lib/page_ops.ts');
@@ -73,9 +74,10 @@ const ok = (n, p, note = '') => { results.push({ n, p: !!p }); console.log(`${p 
   const text = JSON.stringify(made.sections);
   const kept = Array.from({ length: 80 }, (_, i) => text.includes(`item ${i + 1} ends here.`)).filter(Boolean).length;
   ok('L09 #9: a terms page with an 80-item list keeps all 80, or says what was left out', kept === 80 || made.leftOut > 0, `${kept} kept, leftOut ${made.leftOut}`);
-  const paras = Array.from({ length: 60 }, (_, i) => ({ kind: 'p', text: `Paragraph ${i + 1}. ${'Words that go on for a while to make a long post. '.repeat(8)}` }));
+  // (builder item 1017: the most a post holds is the post editor's own limit; it was 19,000 here)
+  const paras = Array.from({ length: 600 }, (_, i) => ({ kind: 'p', text: `Paragraph ${i + 1}. ${'Words that go on for a while to make a long post. '.repeat(8)}` }));
   const post = L.oldPostText(paras, 'A long post');
-  ok('L09 #9: a post cut at the most a post holds says so', post.cut === true && post.body.length <= 19_000, JSON.stringify({ cut: post.cut, len: post.body.length }));
+  ok('L09 #9: a post cut at the most a post holds says so', post.cut === true && post.body.length <= POST_BODY_MAX && post.body.length > POST_BODY_MAX - 500, JSON.stringify({ cut: post.cut, len: post.body.length }));
   ok('L09 #9: a short post is not marked cut', L.oldPostText(paras.slice(0, 3), 'Short').cut === false);
 }
 

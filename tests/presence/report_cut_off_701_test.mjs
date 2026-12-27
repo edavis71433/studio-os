@@ -108,11 +108,13 @@ const SAVES_RESULT = { method: 'PATCH', has: 'presence_sales_templates', body: '
   const c = bakery();
   await cutOff(() => M.runMonthlyReports(20, LATE), { has: 'presence_uptime_days' });
   ok('cut off late on the last send day: nothing more is said yet, a try is still to come', (await card(c)).last_result === null);
-  const r = await run(after(45, LATE));
-  ok('…it goes after midnight', r.sent === 1 && mailsTo(c.email) === 1 && stored(c.ws).last_result?.status === 'sent', JSON.stringify({ r, s: stored(c.ws) }));
+  await run(after(45, LATE));
+  ok('…not after midnight, while they sleep (builder item 751)', mailsTo(c.email) === 0);
+  const r = await run(after(9 * 60 + 20, LATE));
+  ok('…it goes at nine in the morning of the 7th', r.sent === 1 && mailsTo(c.email) === 1 && stored(c.ws).last_result?.status === 'sent', JSON.stringify({ r, s: stored(c.ws) }));
   // a client whose month was never tried in its days doesn't get it on the 7th
   const other = bakery({ client: { name: 'Late Bakery', domain: 'latebakery.example' } });
-  await run(after(60, LATE));
+  await run(after(9 * 60 + 40, LATE));
   ok('…and on the 7th no month is started that wasn’t', mailsTo(other.email) === 0);
 }
 {

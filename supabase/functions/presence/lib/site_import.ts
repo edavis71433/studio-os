@@ -19,10 +19,12 @@
 // holds (read from its HTML with a small tag reader, no outside package); and how those words and
 // photos become this site's own sections, or a post's text. routes/site_import.ts fetches and saves.
 import { RESERVED_PAGE_SLUGS, PAGE_SLUG_RE } from './page_ops.ts';
+import { POST_BODY_MAX } from './blog.ts';
 
 export const IMPORT_BATCH = 3;          // old pages read in one press, so a request stays short
 export const PHOTOS_PER_PAGE = 6;       // photos brought in from one old page at most
 export const SECTIONS_PER_PAGE = 16;    // sections one imported page holds at most (words beyond are put together)
+const NODES_MAX = 4000;                 // lines and photos read from one old page at most
 const SLUG_MAX = 40, POST_SLUG_MAX = 80;
 export const PAGE_TITLE_MAX = 80;       // a page's title as the site keeps it (lib/serializer.ts)
 
@@ -52,7 +54,7 @@ export function isOldHome(path: string): boolean { return HOME.test(String(path 
  *  where a button, or a heading that is all one link, goes; `label` is the small line that sat
  *  on a heading (set while making sections). */
 export interface OldNode { kind: 'h' | 'p' | 'li' | 'img' | 'a'; text?: string; md?: string; level?: number; src?: string; alt?: string; href?: string; label?: string }
-export interface OldPage { title: string; seoTitle: string; seoDescription: string; isPost: boolean; date: string | null; nodes: OldNode[] }
+export interface OldPage { title: string; seoTitle: string; seoDescription: string; isPost: boolean; date: string | null; nodes: OldNode[]; /** it has more than NODES_MAX lines, and the rest isn't here */ cut?: true }
 const DROP = new Set(['script', 'style', 'noscript', 'svg', 'nav', 'header', 'footer', 'form', 'iframe', 'template', 'aside', 'button', 'select', 'textarea', 'canvas', 'video', 'audio', 'object']);
 const VOID = new Set(['img', 'br', 'hr', 'meta', 'link', 'input', 'source', 'col', 'area', 'base', 'wbr', 'embed', 'param', 'track']);
 // other named characters old sites write (an arrow after "Read more", ©, ×…); one not listed stays as written
@@ -229,7 +231,8 @@ export function readOldPage(html: string, url: string): OldPage {
   for (const n of nodes) { const last = out[out.length - 1]; if (last && last.kind === n.kind && last.text && last.text === n.text) continue; if (n.text && n.text.length < 2) continue; out.push(n); }
   const h1 = out.find((n) => n.kind === 'h' && n.level === 1)?.text || '';
   const title = cutWords(h1 || metaOf(s, /^og:title$/i) || seoTitle.split(/\s+[|·•–—-]\s+/)[0] || '', PAGE_TITLE_MAX);
-  return { title, seoTitle: seoTitle.slice(0, 120), seoDescription: seoDescription.slice(0, 320), isPost, date, nodes: out.slice(0, 400) };
+  // item 1017: a page past NODES_MAX lines says so; it used to stop at the 400th without a word
+  return { title, seoTitle: seoTitle.slice(0, 120), seoDescription: seoDescription.slice(0, 320), isPost, date, nodes: out.slice(0, NODES_MAX), ...(out.length > NODES_MAX ? { cut: true } : {}) };
 }
 
 /** Words cut to fit, at the last whole word (never in the middle of one). Pure. */
@@ -657,9 +660,16 @@ export function oldPostText(nodes: OldNode[], title: string): { body: string; ex
     if (n.kind === 'a') { lines.push(n.href && keepLink(n.href) ? `[${n.text}](${n.href})` : n.text || ''); continue; }
     lines.push(n.kind === 'h' ? `${(n.level || 2) <= 2 ? '##' : '###'} ${n.text}` : words(n));
   }
-  let body = '', cut = false;
+  let body = '', cut = false, inList = false;
   // builder item 731 (review Dec 13, L09 #9): a post past the most one holds stops there and says so
-  for (const w of lines) { if (!w) continue; const next = body ? body + (w.startsWith('- ') && body.split('\n').pop()?.startsWith('- ') ? '\n' : '\n\n') + w : w; if (next.length > 19_000) { cut = true; break; } body = next; }
+  // (item 1017: the most is what the post editor holds; one block of words past it, an old page written with line
+  // breaks alone, comes in as far as it fits, where the post was only its title)
+  for (const w of lines) {
+    if (!w) continue;
+    const item = w.startsWith('- '), next = body ? body + (item && inList ? '\n' : '\n\n') + w : w;
+    if (next.length > POST_BODY_MAX) { cut = true; if (!body) body = cutWords(w, POST_BODY_MAX); break; }
+    body = next; inList = item;
+  }
   const first = nodes.find((n) => n.kind === 'p' && (n.text || '').length > 40)?.text || '';
   return { body: body.trim(), excerpt: first.slice(0, 280), firstPhoto, cut };
 }

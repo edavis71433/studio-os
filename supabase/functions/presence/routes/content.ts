@@ -20,7 +20,7 @@ import { REALIZED_BLOCK_TYPES, validateBlocksWithMap, type SectionMapEntry } fro
 import { componentsForIndustry } from '../lib/site_components.ts';
 import { listStarterLayouts, starterKeyFor } from '../lib/starter_layouts.ts';
 import { normalizeTags } from '../lib/search_index.ts';
-import { normalizeAuthors, normalizeCategories, scheduleProblem } from '../lib/blog.ts';
+import { normalizeAuthors, normalizeCategories, POST_BODY_MAX, postTooLong, scheduleProblem } from '../lib/blog.ts';
 import { normalizeSecondLocation } from '../lib/second_location.ts';
 import { cleanSpecialDates, todayIn } from '../lib/special_dates.ts';
 import { detectPageRenames, duplicatePageInSettings, pageRefs, PAGE_SLUG_RE, type PageRename } from '../lib/page_ops.ts';
@@ -81,7 +81,7 @@ function clean(s: string): string {
   return out.trim();
 }
 
-type FieldRule = { max?: number; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true; say?: string };
+type FieldRule = { max?: number; /** the sentence for a text over `max` */ long?: (n: number) => string; min?: number; required?: boolean; kind?: 'text' | 'bool' | 'int' | 'rate' | 'uuid' | 'date' | 'slug' | 'json' | 'tags' | 'stage_days' | 'google_tag' | 'meta_pixel' | 'ref' | 'post_status' | 'hero_layout' | 'mailing'; json?: JsonShape; blog?: 'categories' | 'authors'; place?: true; say?: string };
 // Item 72: a JSON field's limits. Without them a 40 MB pages list was stored and then re-read
 // on every load, preview, publish, hash and sweep. The size is the saved text's length; the
 // shape checks only what every reader assumes (a list of objects, an object), never a
@@ -143,7 +143,7 @@ export const SPECS: Record<string, EntitySpec> = {
     table: 'presence_posts', entityType: 'post', noun: 'post',   // builder item 583: "Updated a update"
     fields: {
       title: { max: 160, required: true }, slug: { kind: 'slug', max: 80 },
-      body_md: { max: 20000 }, excerpt: { max: 300 },
+      body_md: { max: POST_BODY_MAX, long: postTooLong }, excerpt: { max: 300 },   // builder item 1017
       hero_media_id: { kind: 'uuid' }, status: { kind: 'post_status' }, published_at: { kind: 'date' },
       noindex: { kind: 'bool' },   // Phase SD: 'Show this update on Google?'
       tags: { kind: 'tags' },      // Phase SEARCH: flat, normalized update tags
@@ -318,7 +318,7 @@ function validateFields(payload: Record<string, unknown>, spec: Record<string, F
     if (rule.kind === 'date') { if (v === null || v === '') { cleanBody[key] = null; fields.push(key); continue; } cleanBody[key] = String(v); fields.push(key); continue; }
     if (rule.kind === 'slug') { const s = clean(String(v ?? '')).toLowerCase(); if (s && !SLUG_RE.test(s)) { errors.push({ field: key, message: 'Links use lowercase letters, numbers, and dashes.' }); continue; } cleanBody[key] = s; fields.push(key); continue; }
     const s = clean(String(v ?? ''));
-    if (rule.max && s.length > rule.max) { errors.push({ field: key, message: `${key} is too long (max ${rule.max} characters).` }); continue; }
+    if (rule.max && s.length > rule.max) { errors.push(rule.long ? { field: key, message: rule.long(s.length), plain: true } : { field: key, message: `${key} is too long (max ${rule.max} characters).` }); continue; }
     cleanBody[key] = s; fields.push(key);
   }
   if (requireRequired) {
@@ -368,6 +368,25 @@ export async function listFull(site: SiteRow, entity: string, shown: boolean): P
   return fullSentence(max, many);
 }
 
+/** Builder item 921: the post that has the address another asks for, and the first free one after it. A removed post keeps
+ *  its address: it can be brought back, it is on the live site until the next publish, and older versions name it.
+ *  Null when no post has it, or the posts couldn't be read: the write failed for another reason. */
+async function takenAddress(site: SiteRow, slug: string, id: string | null): Promise<{ free: string; removed: boolean } | null> {
+  const [h, u] = await Promise.all([
+    svc(`presence_posts?site_id=eq.${site.id}&slug=eq.${slug}&select=id,deleted_at&limit=1`).catch(() => null),
+    svc(`presence_posts?site_id=eq.${site.id}&slug=like.${slug.slice(0, 70)}*&select=slug&limit=1000`).catch(() => null),
+  ]);
+  const holder = h && h.ok && h.json?.[0];
+  if (!holder || holder.id === id || !u || !u.ok || !Array.isArray(u.json)) return null;
+  const used = new Set(u.json.map((p: { slug: string }) => p.slug));
+  for (let n = 2; n < 1000; n++) {
+    const free = `${slug.slice(0, 79 - String(n).length).replace(/-+$/, '')}-${n}`;
+    if (!used.has(free)) return { free, removed: !!holder.deleted_at };
+  }
+  return null;
+}
+const addressTaken = (t: { free: string; removed: boolean }, cors: Record<string, string>) => json({ error: 'address_taken', message: `${t.removed ? 'A post you removed had' : 'Another post already has'} that web address. Pick a different one.`, free: t.free }, 409, cors);
+
 // ═══ collections ═══
 export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, principal: Principal, entity: string, id: string | null, cors: Record<string, string>) {
   const spec = SPECS[entity];
@@ -414,11 +433,17 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
       }
       if (v.cleanBody.status === 'published' && !v.cleanBody.published_at) v.cleanBody.published_at = new Date().toISOString();
     }
-    const w = await stepDown((select) => db(`${spec.table}?select=${select}`, {
+    const add = () => stepDown((select) => db(`${spec.table}?select=${select}`, {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ site_id: site.id, ...v.cleanBody }),
     }));
-    if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.', detail: w.status === 409 ? 'That link is already used by another update.' : undefined }, w.status === 409 ? 409 : 502, cors);
+    let w = await add();
+    if (w.status === 409 && entity === 'posts') {
+      const t = await takenAddress(site, String(v.cleanBody.slug), null);
+      if (t && payload.slug) return addressTaken(t, cors);
+      if (t) { v.cleanBody.slug = t.free; w = await add(); }   // made from the title: the next free one will do
+    }
+    if (!w.ok || !w.json?.[0]) return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.' }, 502, cors);
     await writeChangeEvent({ siteId: site.id, entityType: spec.entityType, entityId: w.json[0].id, action: 'create', summary: `Added ${aNoun(spec.noun)}`, principal, provenance: 'human', fields: v.fields });
     return json({ data: w.json[0] }, 201, cors);
   }
@@ -459,6 +484,10 @@ export async function handleCollection(req: Request, db: SiteDb, site: SiteRow, 
     const w = await stepDown((select) => db(`${spec.table}?id=eq.${id}&site_id=eq.${site.id}&deleted_at=is.null&select=${select}`, {
       method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(v.cleanBody),
     }));
+    if (w.status === 409 && entity === 'posts' && v.cleanBody.slug) {
+      const t = await takenAddress(site, String(v.cleanBody.slug), id);
+      if (t) return addressTaken(t, cors);
+    }
     if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t save — nothing was changed. Please try again.' }, 502, cors);
     if (!w.json?.[0]) return json({ error: 'not_found', message: `We couldn’t find that ${spec.noun}.` }, 404, cors);
     const action = v.fields.length === 1 && v.fields[0] === 'is_visible' ? (v.cleanBody.is_visible ? 'show' : 'hide')

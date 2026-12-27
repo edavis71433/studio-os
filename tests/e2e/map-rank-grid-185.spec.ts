@@ -281,6 +281,223 @@ test.describe('The map rank grid (builder list item 185)', () => {
   });
 });
 
+// ── The boxes a press opens on this card come in a file of their own, presence-rank.js, so a first visit to the builder
+// doesn't carry them. These hold that file back, refuse it, take it away or let it hang. The card never waits for it, and a
+// box is never opened twice, nor where it isn't wanted any more. (The door's own rules, one by one: rank_part_185_test.mjs.)
+const BOXES = /\/presence-rank\.js(\?|$)/;
+type Way = 'slow' | 'refused' | 'gone' | 'here';
+/** Answer the boxes' file `way` until it is changed; let() sends what was held back. */
+async function boxesFile(page: Page, way: Way) {
+  let go = () => {};
+  const held = new Promise<void>((r) => { go = r; });
+  const file = { way, asked: 0, let: () => go() };
+  await page.route(BOXES, async (route: Route) => {
+    file.asked++;
+    if (file.way === 'refused') return route.abort('failed');
+    if (file.way === 'gone') return route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>Not found</title>' });
+    if (file.way === 'slow') await held;
+    return route.fallback().catch(() => {});   // the test may be over
+  });
+  return file;
+}
+const boxIn = (page: Page) => page.evaluate(() => !!((window as unknown as { __ddsParts?: Record<string, boolean> }).__ddsParts || {}).rank);
+const go = (page: Page, tab: string) => page.evaluate((t) => (window as unknown as { go: (v: string) => void }).go(t), tab);
+const boxes = (page: Page) => page.locator('dialog.sv-dlg');
+const said = (page: Page) => page.locator('.dds-toast, #toast').filter({ hasText: 'Part of the editor didn’t load' });
+
+test.describe('The rank map’s boxes come when one is opened', () => {
+  test('the card doesn’t wait for them: with their file gone, the map, its numbers, an earlier scan and Scan now all work', async ({ page }) => {
+    const file = await boxesFile(page, 'gone');
+    const { errors, sent } = await openGrid(page, STUDIO(), { after: STUDIO({ today: { used: 2, cap: 3 } }) }); await closeTip(page);
+    const card = page.locator('#rgCard');
+    await expect(card.locator('.rg-dots .rg-dot')).toHaveCount(49);
+    await expect(card.locator('.rg-big b')).toHaveText('15 of 49');
+    await expect(card.locator('.rg-rivals li').first()).toContainText('Rivera Rooter & Drain');
+    await card.locator('.rg-mini').nth(1).click();
+    await expect(card.locator('.rg-past')).toContainText('Showing the scan of Oct 1, 2026.');
+    await card.getByRole('button', { name: 'Back to the newest' }).click();
+    await card.locator('.rg-tab', { hasText: 'emergency plumber' }).click();
+    await expect(card.locator('.rg-big b')).toHaveText(`${top3(worse(4))} of 49`);
+    await page.locator('#btnRgScan').click();
+    await expect(page.locator('.dds-toast, #toast').first()).toContainText('Scanned “emergency plumber”');
+    await expect(page.locator('#rgLeft')).toHaveText('1 of 3 scans left today');
+    expect(sent.find((s) => s.path === '/visibility/maps/scan')?.body).toEqual({ phrase: 'emergency plumber' });
+    expect(file.asked, 'only a press for a box asks for the file').toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test('a slow file: the button says it is at work and keeps the keyboard’s place, two presses open one box, and closing it goes back there', async ({ page }) => {
+    const file = await boxesFile(page, 'slow');
+    try {
+      const { errors } = await openGrid(page, STUDIO()); await closeTip(page);
+      const set = page.locator('#btnRgSettings');
+      await set.focus();
+      await page.keyboard.press('Enter');
+      await expect(set).toHaveAttribute('aria-busy', 'true');
+      await expect(set).toBeEnabled();
+      await page.keyboard.press('Enter');
+      await expect(set).toBeFocused();
+      await expect(boxes(page)).toHaveCount(0);
+      expect(file.asked).toBe(1);
+      file.let();
+      await expect(boxes(page).locator('h2')).toHaveText('Map rank grid · Copperline Plumbing');
+      await expect(boxes(page)).toHaveCount(1);
+      await expect(set).not.toHaveAttribute('aria-busy');
+      await page.keyboard.press('Escape');
+      await expect(boxes(page)).toHaveCount(0);
+      await expect(set).toBeFocused();
+      await expect(said(page)).toHaveCount(0);
+      // in by now: the next press opens it with the press itself
+      await page.keyboard.press('Enter');
+      await expect(boxes(page)).toHaveCount(1);
+      expect(file.asked).toBe(1);
+      expect(errors).toEqual([]);
+    } finally { file.let(); }
+  });
+
+  test('every door brings the box it was pressed for', async ({ page }) => {
+    const file = await boxesFile(page, 'slow');
+    try {
+      await openGrid(page, STUDIO()); await closeTip(page);
+      const card = page.locator('#rgCard');
+      // two spots pressed while the file is on its way: the last one's box
+      await card.locator('.rg-dots button.rg-cell').nth(0).click();
+      await card.locator('.rg-dots button.rg-cell').nth(42).click();
+      await expect(card.locator('[aria-busy="true"]')).toHaveCount(1);
+      file.let();
+      await expect(boxes(page)).toHaveCount(1);
+      await expect(boxes(page).locator('h2')).toHaveText('3 miles south, 3 miles west');
+      await expect(boxes(page).locator('.rg-spot li').first()).toContainText('Rivera Rooter & Drain');
+      await expect(card.locator('[aria-busy]')).toHaveCount(0);
+      await boxes(page).getByRole('button', { name: 'Close' }).click();
+      await card.getByRole('button', { name: 'Every scan ›' }).click();
+      await expect(boxes(page).locator('tbody tr')).toHaveCount(5);
+      await boxes(page).getByRole('button', { name: 'Close' }).click();
+      await card.getByRole('button', { name: '+ Add a search' }).click();
+      await expect(boxes(page).locator('.rg-chip')).toHaveCount(2);
+    } finally { file.let(); }
+  });
+
+  for (const [way, words] of [['refused', 'that is refused, as with no connection'], ['gone', 'that isn’t there any more']] as Array<[Way, string]>) {
+    test(`a file ${words}: the editor says so, nothing opens, and the next press opens the box`, async ({ page }) => {
+      const file = await boxesFile(page, way);
+      await openGrid(page, STUDIO()); await closeTip(page);
+      const set = page.locator('#btnRgSettings');
+      await set.click();
+      await expect(said(page).first()).toBeVisible();
+      await expect(set).not.toHaveAttribute('aria-busy');
+      await expect(boxes(page)).toHaveCount(0);
+      await expect(page.locator('#rgCard .rg-dots .rg-dot')).toHaveCount(49);
+      file.way = 'here';
+      await set.click();
+      await expect(boxes(page).locator('h2')).toHaveText('Map rank grid · Copperline Plumbing');
+      await expect(boxes(page)).toHaveCount(1);
+      expect(file.asked).toBe(2);
+    });
+  }
+
+  test('a file that hangs: the editor says so after ten seconds, no box opens by itself later, and the next press opens it', async ({ page }) => {
+    await page.clock.install();
+    const file = await boxesFile(page, 'slow');
+    try {
+      await openGrid(page, STUDIO()); await closeTip(page);
+      const set = page.locator('#btnRgSettings');
+      await set.click();
+      await expect(set).toHaveAttribute('aria-busy', 'true');
+      await expect(said(page)).toHaveCount(0);
+      await page.clock.fastForward(10_000);
+      await expect(said(page).first()).toBeVisible();
+      await expect(set).not.toHaveAttribute('aria-busy');
+      file.let();
+      await expect.poll(() => boxIn(page)).toBe(true);
+      await expect(boxes(page)).toHaveCount(0);
+      await set.click();
+      await expect(boxes(page)).toHaveCount(1);
+    } finally { file.let(); }
+  });
+
+  for (const [left, words] of [['tab', 'on a tab that was left'], ['map', 'for a spot of a map drawn again'], ['box', 'over another box']] as const) {
+    test(`a box that comes late doesn’t open by itself ${words}`, async ({ page }) => {
+      const file = await boxesFile(page, 'slow');
+      try {
+        await openGrid(page, STUDIO()); await closeTip(page);
+        const card = page.locator('#rgCard'), set = page.locator('#btnRgSettings');
+        await (left === 'map' ? card.locator('.rg-dots button.rg-cell').nth(42) : set).click();
+        await expect(card.locator('[aria-busy="true"]')).toHaveCount(1);
+        if (left === 'tab') { await go(page, 'business'); await expect(page.locator('#view-search')).toBeHidden(); }
+        if (left === 'map') { await card.locator('.rg-tab', { hasText: 'emergency plumber' }).click(); await expect(card.locator('[aria-busy]')).toHaveCount(0); }
+        if (left === 'box') await page.evaluate(() => { (window as unknown as { svDialog: (t: string) => unknown }).svDialog('Another box'); });
+        file.let();
+        await expect.poll(() => boxIn(page)).toBe(true);
+        await expect(card.locator('[aria-busy]')).toHaveCount(0);
+        await expect(boxes(page)).toHaveCount(left === 'box' ? 1 : 0);
+        if (left === 'box') { await expect(boxes(page).locator('h2')).toHaveText('Another box'); await boxes(page).getByRole('button', { name: 'Close' }).click(); }
+        if (left === 'tab') await go(page, 'search');
+        await set.click();   // asked for again, it opens
+        await expect(boxes(page).locator('h2')).toHaveText('Map rank grid · Copperline Plumbing');
+        await expect(said(page)).toHaveCount(0);
+      } finally { file.let(); }
+    });
+  }
+
+  for (const [door, title] of [['+ Add a search', 'Map rank grid · Copperline Plumbing'], ['Every scan ›', 'Every scan · Copperline Plumbing'], ['a spot', '3 miles south, 3 miles west']] as const) {
+    test(`the card is read again while the file is on its way, and draws itself new: ${door} still opens its box`, async ({ page }) => {
+      const file = await boxesFile(page, 'slow');
+      let answer = () => {}, waits = false;
+      try {
+        await openGrid(page, STUDIO()); await closeTip(page);
+        const card = page.locator('#rgCard');
+        await expect(card.locator('.rg-dots .rg-dot')).toHaveCount(49);
+        // back on the tab: the card of before stands there while it is read again
+        await page.route(/\/functions\/v1\/presence\/visibility\/maps(\?.*)?$/, async (route: Route) => { waits = true; await new Promise<void>((r) => { answer = r; }); return route.fallback().catch(() => {}); });
+        await go(page, 'business'); await go(page, 'search');
+        await expect.poll(() => waits).toBe(true);
+        const b = door === 'a spot' ? card.locator('.rg-dots button.rg-cell').nth(42) : card.getByRole('button', { name: door });
+        const was = await b.elementHandle();
+        await b.click();
+        await expect(b).toHaveAttribute('aria-busy', 'true');
+        answer();
+        await expect.poll(() => was!.evaluate((n) => n.isConnected), 'the card is drawn again, by itself').toBe(false);
+        file.let();
+        await expect(boxes(page).locator('h2')).toHaveText(title);
+        await expect(boxes(page)).toHaveCount(1);
+      } finally { answer(); file.let(); }
+    });
+  }
+
+  test('a box that came late fits the screen, and its buttons can be reached', { tag: '@layout' }, async ({ page }) => {
+    const file = await boxesFile(page, 'slow');
+    try {
+      await openGrid(page, STUDIO()); await closeTip(page);
+      const vw = page.viewportSize()!.width, vh = page.viewportSize()!.height;
+      for (const open of [page.locator('#btnRgSettings'), page.locator('#rgCard .rg-dots button.rg-cell').nth(42), page.getByRole('button', { name: 'Every scan ›' })]) {
+        await open.click();
+        file.let();
+        await expect(boxes(page)).toHaveCount(1);
+        const at = (await boxes(page).boundingBox())!;
+        expect(at.x).toBeGreaterThanOrEqual(0);
+        expect(at.x + at.width).toBeLessThanOrEqual(vw + 1);
+        expect(at.y).toBeGreaterThanOrEqual(0);
+        expect(at.y + at.height).toBeLessThanOrEqual(vh + 1);
+        await noSideScroll(page);
+        const save = boxes(page).getByRole('button', { name: 'Save' });
+        if (await save.count()) { await save.scrollIntoViewIfNeeded(); await expect(save).toBeInViewport({ ratio: 1 }); }
+        await boxes(page).getByRole('button', { name: 'Close' }).click();
+        await expect(boxes(page)).toHaveCount(0);
+      }
+    } finally { file.let(); }
+  });
+
+  test('a client’s own view never asks for the studio’s boxes', async ({ page }) => {
+    const file = await boxesFile(page, 'here');
+    await openGrid(page, CLIENT()); await closeTip(page);
+    await expect(page.locator('#rgCard .rg-dots .rg-dot')).toHaveCount(49);
+    await page.locator('#rgCard .rg-mini').nth(1).click();
+    await expect(page.locator('#rgCard .rg-past')).toBeVisible();
+    expect(file.asked).toBe(0);
+  });
+});
+
 // ── follow-up (approved Nov 12): the grid in the monthly report. Settings › Monthly report gets an
 // "On Google Maps" part, which waits (", off") until the grid is switched on, like AI answers.
 const RCLIENT = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';

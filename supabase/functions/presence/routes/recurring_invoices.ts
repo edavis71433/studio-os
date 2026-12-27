@@ -30,13 +30,18 @@ import { clientWorkName, withWork } from '../lib/client_words.ts';   // sales it
 import {
   localClock, sendDue, headsUpDue, twoUnpaidInARow, afterSend, resumeOn, nextOccurrence,
   validateRecurringStart, validateRecurringChange, recurringInvoiceTitle, monthLabel, dayLabel, addDays,
-  pauseNoticeCopy, noLinkCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
+  pauseNoticeCopy, notOutCopy, headsUpCopy, everyLabel, type PauseReason, type RecurringEvery,
 } from '../lib/recurring_invoices.ts';
-import { dealEvent, loadDeal, emailInvoice } from './sales.ts';
-import { tableMissing } from './estimates.ts';
+import { tableMissing } from '../lib/table_missing.ts';
 import type { SiteRow } from '../lib/site.ts';
+import type { SendResult } from '../commerce/account.ts';
+import { whatCame, wroteJustNow } from '../lib/reminder_once.ts';
 import type { Principal } from '../../_shared/auth.ts';
 import { UUID_RE } from '../lib/uuid.ts';
+// Builder item 505: routes/sales.ts, most of 1 MB with what it loads, is asked for by a press, or by a date that has come, and
+// before either saves anything. This file is the 15-minute job's too, and most rounds have no invoice to send. When it can't
+// load, the press fails with nothing changed, and so does the chore, which is tried again: never "nothing to do".
+const salesCode = () => import('./sales.ts');
 
 const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 const nowIso = () => new Date().toISOString();
@@ -73,6 +78,25 @@ async function contactOf(siteId: string, deal: any): Promise<{ email: string; wh
     return { email: String(c?.email || ''), who: String(c?.company || c?.name || deal?.title || '') };
   } catch { return { email: '', who: String(deal?.title || '') }; }
 }
+/** The deal a schedule is on: null when it was removed, undefined when that couldn't be read just now. One refused read must
+ *  never end a schedule for good. */
+async function dealOf(siteId: string, dealId: string): Promise<any | null | undefined> {
+  const r = await svc(`presence_deals?id=eq.${dealId}&site_id=eq.${siteId}&deleted_at=is.null&select=*&limit=1`).catch(() => null);
+  return r?.ok && Array.isArray(r.json) ? r.json[0] || null : undefined;
+}
+/** Whether a schedule can send to whoever its deal is with (lib/goes_by_itself.ts): 'removed' is off the contact list, and
+ *  'unread' couldn't be read just now, so nobody can say. */
+const billedTo = async (siteId: string, dealId: string) => (await import('../lib/goes_by_itself.ts')).whoOn({ site_id: siteId, deal_id: dealId });
+const back = async (siteId: string, to: Awaited<ReturnType<typeof billedTo>>, then: string) => (await import('../lib/goes_by_itself.ts')).comesBack(siteId, to, then);
+const cantRead = (cors: Record<string, string>) => json({ error: 'read_failed', message: 'We couldn’t read who this deal is with, so nothing changed. Try again.' }, 502, cors);
+const noDeal = (deal: null | undefined, cors: Record<string, string>) => deal === undefined ? cantRead(cors) : json({ error: 'not_found', message: 'That deal is no longer here.' }, 404, cors);
+/** The same for a press: why it can't start or go on now, or null. Never "add their email" when they couldn't be read. */
+async function cantBill(siteId: string, dealId: string, noEmail: string, then: string, cors: Record<string, string>): Promise<Response | null> {
+  const to = await billedTo(siteId, dealId);
+  if (to.kind === 'unread') return cantRead(cors);
+  if (to.kind === 'removed') return json({ error: 'removed', message: `${to.name || to.email || 'Your client'} is off your contact list, and nothing goes by itself to somebody you took off it. First ${await back(siteId, to, `then ${then} it`)}` }, 422, cors);
+  return to.email ? null : json({ error: 'no_email', message: noEmail }, 422, cors);
+}
 // The heads-up is news, not an ask: once it's wrong (sent, skipped, paused,
 // changed) it is removed outright rather than dismissed, so its key is free and
 // the sweep raises a fresh one if that date is still coming (after Resume or Change).
@@ -88,32 +112,52 @@ async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
 //   1. the checks that pause it (no Stripe, no email, the last two unpaid);
 //   2. the invoice for THIS date — the unique (recurring_id, recurring_on) index
 //      means a second attempt finds the first one instead of making another;
-//   3. its pay link, claimed with stripe_url=is.null so only one attempt emails;
-//   4. the schedule moves to its next date, guarded on the date it was on.
+//   3. its pay link, saved with stripe_url=is.null so it holds one link;
+//   4. its email, which can be written one time only (lib/email_outbox.ts, `once`);
+//   5. the schedule moves to its next date, guarded on the date it was on.
+// Sales item 423: a date is done only when its invoice went out, or needs no sending (paid,
+// withdrawn, sent by hand), or the address refused it for good. When an answer is lost or a
+// run is stopped in the middle, the date stays, and the next run goes on from what it finds.
 type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; reason?: PauseReason };
 export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId: string | null }): Promise<SendOutcome> {
-  const deal = await loadDeal(s.site_id, s.deal_id);
+  const { dealEvent, emailInvoice } = await salesCode();
+  // the round read its list before that code came and before the sends ahead of this one: Stop, Pause, Skip or Change pressed since counts
+  const read = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&status=eq.active&deleted_at=is.null&next_on=eq.${s.next_on}&select=${COLS}&limit=1`).catch(() => null);
+  if (!read?.ok) return { result: 'failed' };
+  if (!rows(read)[0]) return { result: 'skipped' };
+  s = rows(read)[0];
+  const deal = await dealOf(s.site_id, s.deal_id);
+  if (deal === undefined) return { result: 'failed' };
   if (!deal) {
     // the deal was removed: nothing left to bill for, so the schedule ends
     const up = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'stopped', next_on: null }) });
     if (rows(up)[0]) await clearHeadsUp(ctx.clientId, s);
     return { result: 'stopped' };
   }
-  const pause = async (reason: PauseReason): Promise<SendOutcome> => {
-    const up = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'paused', paused_reason: reason }) });
-    if (!rows(up)[0]) return { result: 'skipped' };   // someone paused or stopped it a moment ago
-    const copy = pauseNoticeCopy(reason, String(deal.title || ''));
+  const pause = async (reason: PauseReason, how = ''): Promise<SendOutcome> => {
+    const it = `presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}`;
+    const up = await svc(`${it}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ status: 'paused', paused_reason: reason }) }).catch(() => null);
+    // not heard: it may be paused all the same, and then the studio still has to be told, or nobody would be
+    if (!up?.ok && !rows(await svc(`${it}&status=eq.paused&paused_reason=eq.${reason}&select=id&limit=1`).catch(() => ({ json: null })))[0]) return { result: 'failed' };
+    if (up?.ok && !rows(up)[0]) return { result: 'skipped' };   // someone paused or stopped it a moment ago
+    const copy = pauseNoticeCopy(reason, String(deal.title || ''), how);
     if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: pausePeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body });
     await clearHeadsUp(ctx.clientId, s);
     await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'paused', reason, recurring_id: s.id, title: s.title } });
     return { result: 'paused', reason };
   };
   if (!stripeConfigured()) return pause('no_stripe');
-  const { email, who } = await contactOf(s.site_id, deal);
-  if (!email) return pause('no_email');
+  // sales item 417: nothing goes by itself to somebody the studio took off its contact list. And whoever can't be read just
+  // now is neither that nor "no email": this date stays, and the next run asks again
+  const to = await billedTo(s.site_id, s.deal_id);
+  if (to.kind === 'unread') return { result: 'failed' };
+  if (to.kind === 'removed') return pause('removed', await back(s.site_id, to, 'resume it on the deal'));
+  if (!to.email) return pause('no_email');
+  const { who } = await contactOf(s.site_id, deal);
 
   // 2. the invoice for this date (a retry finds the one already made)
-  const mine = await svc(`presence_invoices?recurring_id=eq.${s.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,created_at&order=recurring_on.desc&limit=6`);
+  const INV = 'id,title,description,amount_cents,status,processing_since,due_date,recurring_on,stripe_url,first_sent_at,created_at';
+  const mine = await svc(`presence_invoices?recurring_id=eq.${s.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=${INV}&order=recurring_on.desc&limit=6`);
   if (!mine.ok) return { result: 'failed' };
   let inv = rows(mine).find((v) => v.recurring_on === s.next_on) || null;
   const again = !!inv;
@@ -135,47 +179,60 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
         title, description: withWork(title, await clientWorkName(s.site_id, s.deal_id)), amount_cents: billCents, ...(taxLines ? { lines: taxLines } : {}), currency: s.currency || 'usd', purpose: 'service', status: 'open',
         due_date: addDays(ctx.localYmd, Number(s.due_days ?? 14)), created_by: 'recurring', recurring_id: s.id, recurring_on: s.next_on }) });
     inv = rows(ins)[0] || null;
-    if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=id,title,description,amount_cents,status,due_date,recurring_on,stripe_url&limit=1`))[0] || null;
+    if (!inv && ins.status === 409) inv = rows(await svc(`presence_invoices?recurring_id=eq.${s.id}&recurring_on=eq.${s.next_on}&site_id=eq.${s.site_id}&select=${INV}&limit=1`))[0] || null;
     if (!inv) return { result: 'failed' };
   }
 
-  // no link to send it with: this date stays and the next run tries again. One miss often mends itself; from the second
-  // on (the invoice was already here) the studio is told, once for this date
-  const noLink = async (id: string): Promise<SendOutcome> => {
-    if (again && ctx.clientId) { const copy = noLinkCopy(String(inv.title), who); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
+  // no link to send it with, or no word of its email: this date stays and the next run tries again. One miss often mends
+  // itself; from the second on (the invoice was already here) the studio is told, once for this date
+  const notOut = async (id: string, why: 'link' | 'email'): Promise<SendOutcome> => {
+    if (again && ctx.clientId) { const copy = notOutCopy(String(inv.title), who, why); await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: linkPeriod(s.deal_id, s.id, s.next_on), headline: copy.headline, body: copy.body }).catch(() => {}); }
     return { result: 'failed', invoice_id: id };
   };
 
-  // 3. its pay link and the email, exactly once
-  let emailed = false, emailFailed = false;
+  // 3. its pay link
   if (!inv.stripe_url && inv.status === 'open') {
     let link: { url: string; id: string };
     try {
       link = await createServicePaymentLink({ amountCents: Number(inv.amount_cents), currency: 'usd', ...(await payWords({ ...inv, site_id: s.site_id, deal_id: s.deal_id })), invoiceId: inv.id });
-    } catch { return noLink(inv.id); }   // the row stands; the next tick finishes it under the same idempotency key
-    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) });
-    // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
-    if (claim.ok && !rows(claim)[0]) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
-    // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
-    if (!rows(claim)[0]) { const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=status,stripe_url&limit=1`); if (!v.ok || (rows(v)[0]?.status === 'open' && !rows(v)[0]?.stripe_url)) return noLink(inv.id); }
-    if (rows(claim)[0]) {
-      const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
-      const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
-      emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), link.url, Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`);
-      if (emailed) await stampFirstSent(inv.id, s.site_id, new Date().toISOString());   // sales item 118: reminders count from the day it went out
-      // "invoice sent" is written only when the email went. When it didn't, the
-      // schedule still moves on (the invoice and its link exist), but the studio is
-      // told, on the deal and in Needs you, so they can send it again by hand.
-      if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
-      else {
-        emailFailed = true;
-        await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
-        if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
-      }
+    } catch { return notOut(inv.id, 'link'); }   // the row stands; the next tick finishes it under the same idempotency key
+    const claim = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&stripe_url=is.null&status=eq.open&amount_cents=eq.${Number(inv.amount_cents)}&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ stripe_url: link.url, stripe_payment_link_id: link.id }) }).catch(() => null);
+    if (claim?.ok && rows(claim)[0]) inv = { ...inv, stripe_url: link.url };
+    else {
+      // sales item 409: a link the invoice didn't take (its amount changed, or it was paid, while Stripe made it) is switched off
+      if (claim?.ok) await dropUnheldLink({ id: inv.id, site_id: s.site_id }, link.id);
+      // still open with no link (the save was refused, or its amount changed meanwhile): this date isn't done, so the next run sends it for what it asks now
+      const v = await svc(`presence_invoices?id=eq.${inv.id}&site_id=eq.${s.site_id}&deleted_at=is.null&select=${INV}&limit=1`).catch(() => null), now = v?.ok ? rows(v)[0] : null;
+      if (!v?.ok || (now?.status === 'open' && !now.stripe_url)) return notOut(inv.id, 'link');
+      inv = now || { ...inv, status: 'void' };   // the save went through and only its answer was lost, or somebody else's did; or it was paid, withdrawn or removed meanwhile
     }
   }
 
-  // 4. the next date (guarded on this one, so a racing tick can't move it twice)
+  // 4. its email, once: whoever saved the link, and whenever. Another run, or a press on Send, may be writing it this second,
+  // and only one of them can
+  let emailed = false, emailFailed = false;
+  if (inv.status === 'open' && !inv.processing_since && !inv.first_sent_at) {
+    const kind = s.every === 'year' ? 'yearly' : s.every === 'quarter' ? 'quarterly' : 'monthly';
+    const due = inv.due_date ? ` It’s due ${dayLabel(String(inv.due_date))}.` : '';
+    const came: SendResult = {}, said: { changed?: boolean; once: boolean; result: SendResult } = { once: true, result: came };
+    emailed = await emailInvoice(s.site_id, s.deal_id, String(inv.title), String(inv.stripe_url), Number(inv.amount_cents), inv.id, `This is your ${kind} invoice for ${s.title}.${due}`, said);
+    // it was written a moment ago by somebody else, who writes it down here too; or the invoice changed meanwhile: this date stays
+    if (said.changed || wroteJustNow(came)) return { result: 'skipped', invoice_id: inv.id };
+    if (!emailed && (!came.state || whatCame(came) !== 'nobody')) return notOut(inv.id, 'email');   // nobody can tell whether it went, or it may go later
+    const stamped = emailed && await stampFirstSent(inv.id, s.site_id, came.before || new Date().toISOString());   // sales item 118: reminders count from the day it went out
+    // "invoice sent" is written only when the email went. When it didn't, the
+    // schedule still moves on (the invoice and its link exist), but the studio is
+    // told, on the deal and in Needs you, so they can send it again by hand.
+    if (emailed && came.before && !stamped) return { result: 'skipped', invoice_id: inv.id };   // sent by a run that stopped, and written down by another this second
+    if (emailed) await dealEvent(s.site_id, s.deal_id, 'invoice_sent', SYS, { detail: { invoice_id: inv.id, amount_cents: Number(inv.amount_cents), purpose: 'service', recurring_id: s.id, period: monthLabel(s.next_on) } });
+    else {
+      emailFailed = true;
+      await dealEvent(s.site_id, s.deal_id, 'recurring_invoice', SYS, { detail: { action: 'email_failed', recurring_id: s.id, invoice_id: inv.id, title: s.title } });
+      if (ctx.clientId) await raiseNotice({ siteId: s.site_id, clientId: ctx.clientId, kind: 'deal_followup', period: `recuremail:${s.deal_id}:${s.id}:${s.next_on}`, headline: `${inv.title} didn’t reach ${who || 'the client'}`, body: 'The invoice was made, but the email didn’t go out. Open the deal and send it again.' });
+    }
+  }
+
+  // 5. the next date (guarded on this one, so a racing tick can't move it twice)
   const next = afterSend({ next_on: s.next_on, anchor_day: Number(s.anchor_day), every: s.every as RecurringEvery, times: s.times == null ? null : Number(s.times), sent_count: Number(s.sent_count) || 0 });
   const adv = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&next_on=eq.${s.next_on}&status=eq.active&select=id`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify(next) });
   if (rows(adv)[0]) {
@@ -188,12 +245,12 @@ export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId
 // ═══ THE SWEEP (routes/system.ts, every tick) ═══
 // Reads the schedules due within the next few days, works out each studio's own
 // day and hour, raises the heads-up three days out, and sends the ones that are
-// due. Before APPLY-0145 the read fails and this is a clean no-op.
+// due. Before APPLY-0145 there is no such table (404) and this is a clean no-op.
 export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; paused: number; heads_up: number; failed: number }> {
   const out = { sent: 0, paused: 0, heads_up: 0, failed: 0 };
   const horizon = addDays(new Date().toISOString().slice(0, 10), 4);   // 3 days of heads-up, plus a day for time zones
   const q = await svc(`presence_recurring_invoices?status=eq.active&deleted_at=is.null&next_on=lte.${horizon}&select=${COLS}&order=next_on.asc&limit=${limit * 5}`);
-  if (!q.ok) return out;
+  if (!q.ok) return q.status === 404 ? out : { ...out, failed: 1 };   // a failed read is not "nothing to send": the job hears of it, and the next run asks again
   const due = rows(q);
   if (!due.length) return out;
   const siteIds = [...new Set(due.map((s) => String(s.site_id)))].filter((x) => UUID_RE.test(x));
@@ -201,6 +258,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
     svc(`presence_sites?id=in.(${siteIds.join(',')})&select=id,client_id`),
     svc(`presence_locations?site_id=in.(${siteIds.join(',')})&select=site_id,timezone`),
   ]);
+  if (!sitesQ.ok || !zonesQ.ok) return { ...out, failed: 1 };   // whom to tell and whose morning it is aren't known
   const clientOf = new Map(rows(sitesQ).map((r) => [String(r.id), r.client_id || null]));
   const zone = new Map(rows(zonesQ).map((r) => [String(r.site_id), String(r.timezone || '')]));
   const nowMs = Date.now();
@@ -208,6 +266,7 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
   const ahead = due.filter((s) => headsUpDue(s, localClock(zone.get(String(s.site_id)), nowMs).ymd));
   const upQ = ahead.length ? await svc(`presence_plan_notices?kind=eq.invoice_upcoming&period=in.(${ahead.map((s) => `"${headsUpPeriod(s.deal_id, s.id, s.next_on)}"`).join(',')})&select=period,headline,status&limit=${ahead.length}`) : null;
   const up = new Map(rows(upQ || {}).map((n) => [String(n.period), n]));
+  if (due.some((s) => sendDue(s, localClock(zone.get(String(s.site_id)), nowMs)))) await salesCode();   // here, where nothing catches it
   let sends = 0;
   for (const s of due) {
     const local = localClock(zone.get(String(s.site_id)), nowMs);
@@ -217,8 +276,9 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
       // one that's up stays as it is, unless it has tax: the rate in Settings can go, or come back, before the day
       if (!upQ?.ok || (raised && (s.taxed !== true || raised.status !== 'active'))) continue;
       try {
-        const deal = await loadDeal(s.site_id, s.deal_id);
+        const deal = await dealOf(s.site_id, s.deal_id);
         if (!deal) continue;   // a removed deal: its schedule ends on the day instead
+        if (['removed', 'unread'].includes((await billedTo(s.site_id, s.deal_id)).kind)) continue;   // off the contact list: it won't go out, it pauses on the day
         const { who } = await contactOf(s.site_id, deal);
         const rate = s.taxed === true ? await studioTaxRate(String(s.site_id)) : null;
         if (rate && !rate.ok) continue;   // the next tick says it, with the right total
@@ -246,10 +306,11 @@ export async function runRecurringInvoices(limit = 20): Promise<{ sent: number; 
 
 // ═══ START ═══
 export async function handleRecurringStart(req: Request, site: SiteRow, principal: Principal, dealId: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(dealId)) return json({ error: 'bad_request' }, 400, cors);
   if (!stripeConfigured()) return json({ error: 'unavailable', message: 'Connect Stripe before setting up a recurring invoice.' }, 503, cors);
-  const deal = await loadDeal(site.id, dealId);
-  if (!deal) return json({ error: 'not_found', message: 'That deal is no longer here.' }, 404, cors);
+  const deal = await dealOf(site.id, dealId);
+  if (!deal) return noDeal(deal, cors);
   let b: any = {}; try { b = await req.json(); } catch { return json({ error: 'bad_json' }, 400, cors); }
   const local = localClock(await zoneOf(site.id), Date.now());
   const v = validateRecurringStart(b, local.ymd);
@@ -257,8 +318,8 @@ export async function handleRecurringStart(req: Request, site: SiteRow, principa
   // sales item 279: "Save, start later" keeps it paused (not_started) until the owner starts it, on the
   // client's yes; nothing goes out, whatever its first date. Starting it is Resume (Start on the page).
   const later = b.start === false;
-  const { email } = await contactOf(site.id, deal);
-  if (!email && !later) return json({ error: 'no_email', message: 'Add the client’s email to this deal first — each invoice goes to them by email.' }, 422, cors);
+  const no = later ? null : await cantBill(site.id, dealId, 'Add the client’s email to this deal first — each invoice goes to them by email.', 'start', cors);
+  if (no) return no;
   // a double-tap must never start two of the same schedule
   const same = await svc(`presence_recurring_invoices?deal_id=eq.${dealId}&site_id=eq.${site.id}&status=in.(active,paused)&deleted_at=is.null&select=${COLS}&limit=20`);
   if (!same.ok && tableMissing(same)) return needsUpdate(cors);
@@ -298,6 +359,7 @@ async function taxRefusal(siteId: string, cors: Record<string, string>): Promise
 
 // ═══ CHANGE ═══
 export async function handleRecurringChange(req: Request, site: SiteRow, principal: Principal, id: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const s = await loadSchedule(site.id, id);
   if (!s) return json({ error: 'not_found', message: 'That recurring invoice isn’t here.' }, 404, cors);
@@ -317,6 +379,7 @@ export async function handleRecurringChange(req: Request, site: SiteRow, princip
 
 // ═══ PAUSE · RESUME · SKIP THIS ONE · STOP ═══
 export async function handleRecurringAction(_req: Request, site: SiteRow, principal: Principal, id: string, action: string, cors: Record<string, string>): Promise<Response> {
+  const { dealEvent } = await salesCode();
   if (!UUID_RE.test(id)) return json({ error: 'bad_request' }, 400, cors);
   const s = await loadSchedule(site.id, id);
   if (!s) return json({ error: 'not_found', message: 'That recurring invoice isn’t here.' }, 404, cors);
@@ -346,8 +409,11 @@ export async function handleRecurringAction(_req: Request, site: SiteRow, princi
     if (s.status === 'active') return json({ data: s, already: true }, 200, cors);
     // never resume into an instant re-pause: say what's missing instead
     if (!stripeConfigured()) return json({ error: 'unavailable', message: 'Connect Stripe first — then resume it.' }, 503, cors);
-    const deal = await loadDeal(site.id, s.deal_id);
-    if (!(await contactOf(site.id, deal)).email) return json({ error: 'no_email', message: 'Add the client’s email to this deal first — then resume it.' }, 422, cors);
+    // a deal in Recently deleted: this stays paused and comes back with it. Resumed, it would end on its day
+    const deal = await dealOf(site.id, s.deal_id);
+    if (!deal) return noDeal(deal, cors);
+    const cant = await cantBill(site.id, s.deal_id, 'Add the client’s email to this deal first — then resume it.', s.paused_reason === 'not_started' ? 'start' : 'resume', cors);
+    if (cant) return cant;
     // Dec 21 review: taxed, with the rate since taken out of Settings, it would pause on the day and nothing would go out
     if (s.taxed === true) { const no = await taxRefusal(site.id, cors); if (no) return no; }
     const local = localClock(await zoneOf(site.id), Date.now());
