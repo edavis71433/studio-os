@@ -203,11 +203,11 @@ const SHORT = pairs('NORTH:N,SOUTH:S,EAST:E,WEST:W,NORTHEAST:NE,NORTHWEST:NW,SOU
   + 'STREET:ST,STR:ST,AVENUE:AVE,AV:AVE,AVENIDA:AVE,BOULEVARD:BLVD,DRIVE:DR,ROAD:RD,LANE:LN,COURT:CT,PLACE:PL,PARKWAY:PKWY,PKY:PKWY,CIRCLE:CIR,TERRACE:TER,TERR:TER,'
   + 'TRAIL:TRL,SQUARE:SQ,PLAZA:PLZ,ALLEY:ALY,EXPRESSWAY:EXPY,FREEWAY:FWY,TURNPIKE:TPKE,CROSSING:XING,CENTER:CTR,CENTRE:CTR,COVE:CV,GROVE:GRV,POINT:PT,RIDGE:RDG,CAUSEWAY:CSWY,CALLE:CLL,'
   + 'TRACE:TRCE,BEND:BND,LANDING:LNDG,HILL:HL,VIEW:VW,CRESCENT:CRES,HOLLOW:HOLW,MANOR:MNR,KNOLL:KNL,GLEN:GLN,BYPASS:BYP,EXTENSION:EXT,CAMINO:CAM,PASEO:PSO,'
-  + 'HIGHWAY:HWY,ROUTE:HWY,RTE:HWY,RT:HWY,SR:HWY,CR:RD,SAINT:ST,MOUNT:MT,FORT:FT,'
+  + 'HIGHWAY:HWY,ROUTE:HWY,RTE:HWY,RT:HWY,SR:STATE HWY,CR:CO RD,COUNTY:CO,SAINT:ST,MOUNT:MT,FORT:FT,'
   + 'ONE:1,FIRST:1ST,SECOND:2ND,THIRD:3RD,FOURTH:4TH,FIFTH:5TH,SIXTH:6TH,SEVENTH:7TH,EIGHTH:8TH,NINTH:9TH,TENTH:10TH,ELEVENTH:11TH,TWELFTH:12TH');
 const KINDS = new Set(('ST AVE BLVD DR RD LN CT PL PKWY CIR TER TRL SQ PLZ ALY EXPY FWY TPKE XING CTR CV GRV PT RDG CSWY CLL HWY WAY LOOP PIKE ROW WALK PATH RUN PASS VIA '
   + 'TRCE BND LNDG HL VW CRES HOLW MNR KNL GLN BYP PARK MALL SPUR CAM PSO').split(' '));
-const IN_FRONT = new Set('US STATE COUNTY CO I THE DE DEL'.split(' '));   // words before a street's name that the lookup may leave out
+const IN_FRONT = new Set('US STATE CO I THE DE DEL'.split(' '));   // words before a street's name that the lookup may leave out
 const WAY = /^(?:[NS][EW]?|[EW])$/, UNIT = /^(?:SUITE|STE|UNIT|APT|APARTMENT|FL|FLOOR|RM|ROOM|BLDG|BUILDING|SPC|SPACE|LOT|NO|SHOP|STALL|BOOTH|LEVEL|LOWER|UPPER|REAR|PMB|\d+[A-Z]?|[A-Z])$/;
 const STATES = pairs('ALABAMA:AL,ALASKA:AK,ARIZONA:AZ,ARKANSAS:AR,CALIFORNIA:CA,CALIF:CA,COLORADO:CO,CONNECTICUT:CT,DELAWARE:DE,FLORIDA:FL,GEORGIA:GA,HAWAII:HI,IDAHO:ID,ILLINOIS:IL,INDIANA:IN,IOWA:IA,KANSAS:KS,KENTUCKY:KY,'
   + 'LOUISIANA:LA,MAINE:ME,MARYLAND:MD,MASSACHUSETTS:MA,MICHIGAN:MI,MINNESOTA:MN,MISSISSIPPI:MS,MISSOURI:MO,MONTANA:MT,NEBRASKA:NE,NEVADA:NV,NEW HAMPSHIRE:NH,NEW JERSEY:NJ,NEW MEXICO:NM,NEW YORK:NY,N CAROLINA:NC,N DAKOTA:ND,'
@@ -217,7 +217,7 @@ const CODES = new Set(Object.values(STATES));
 
 /** Words as the lookup writes them: capitals, no accents, dots or apostrophes, its own short forms. */
 const wordsOf = (x: unknown) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f.'’]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ')
-  .replace(/\b(?:DR )?(?:MARTIN LUTHER KING|M ?L ?K|M ?L KING)(?: JR)?\b/g, 'MLK').split(' ').filter(Boolean).map((w) => SHORT[w] || w);
+  .replace(/\b(?:DR )?(?:MARTIN LUTHER KING|M ?L ?K|M ?L KING)(?: JR)?\b/g, 'MLK').split(' ').filter(Boolean).flatMap((w) => (SHORT[w] || w).split(' '));
 const digits = (x: unknown) => String(x ?? '').replace(/\D/g, '');
 /** The ZIP code an address ends with, or ''. Pure. */
 export const zipOf = (address: string) => (/\b(\d{5})(?:-\d{4})?$/.exec(address) || [])[1] || '';
@@ -237,6 +237,9 @@ function whereIn(address: string): { towns: string[]; state: string; zip: string
   return { towns: parts.slice(1).map(town), state, zip };
 }
 
+/** Whose a numbered road is, when the words before its number say. */
+const ownerOf = (front: string[]) => ['STATE', 'CO'].find((x) => front.includes(x)) || '';
+
 /** Do the words after a house number, as asked, name the street the lookup answered with? Its name must be the same, and
  *  its kind (Street, Avenue) when both have one. An Old or a Business in the answer must be in the address, and a North or
  *  South in the address must be in the answer. A suite, or a building's name, may come after. */
@@ -251,8 +254,11 @@ function onStreet(w: string[], c: NonNullable<CensusMatch['addressComponents']>)
     let j = i, said = '';
     while (j < w.length && said.length < name.length) said += w[j++];
     if (said === name) {
+      // State Road 44 and County Road 44 are two roads; SR 44, State Road 44 and State Route 44 are one
+      const mine = /^\d/.test(name) ? ownerOf(w.slice(0, i)) : '', owner = mine && ownerOf(front);
+      if (owner && mine !== owner) return false;
       const asked = KINDS.has(w[j]) ? w[j++] : i && KINDS.has(w[i - 1]) ? w[i - 1] : '';   // Olive Ave, or Highway 101
-      if (asked && KINDS.has(kind) && asked !== kind) return false;
+      if (asked && KINDS.has(kind) && asked !== kind && !owner) return false;
       if (WAY.test(w[j] || '')) ways.push(w[j++]);
       if (w[j] && !marks.includes(w[j]) && (KINDS.has(w[j]) || (!asked && !UNIT.test(w[j])))) return false;   // Olive Grove Ave isn't Olive
       const theirs = [...wordsOf(c.preDirection), ...wordsOf(c.suffixDirection)];

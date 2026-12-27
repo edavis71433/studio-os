@@ -131,6 +131,16 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['100 Park Ave, Dallas, TX 75201', '100 PARK AVE, DALLAS, TX, 75201', 'PARK||AVE'],
     ['100 Forest Hill Dr, Dallas, TX 75201', '100 FOREST HILL DR, DALLAS, TX, 75201', 'FOREST HILL||DR'],
     ['100 Old Highway 99, Tumwater, WA 98501', '100 OLD HWY 99, TUMWATER, WA, 98501', '99|HWY||||OLD'],
+    // a numbered road, however its owner is written: SR 44, State Road 44 and State Route 44 are one road
+    ['100 State Road 44, Leesburg, FL 34748', '100 STATE RD 44, LEESBURG, FL, 34748', '44|STATE RD'],
+    ['100 SR 44, Leesburg, FL 34748', '100 STATE RD 44, LEESBURG, FL, 34748', '44|STATE RD'],
+    ['100 State Hwy 35 Suite 2, Eatontown, NJ 07724', '100 STATE RTE 35, EATONTOWN, NJ, 07724', '35|STATE RTE'],
+    ['100 County Road 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD'],
+    ['100 CR 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD'],
+    ['100 CR 44, Hudson, NY 12534', '100 CO RTE 44, HUDSON, NY, 12534', '44|CO RTE'],
+    ['100 Road 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD'],
+    ['100 County Line Rd, Leesburg, FL 34748', '100 COUNTY LINE RD, LEESBURG, FL, 34748', 'COUNTY LINE||RD'],
+    ['100 State St, Hudson, NY 12534', '100 STATE ST, HUDSON, NY, 12534', 'STATE||ST'],
   ];
   const got = async (asked, ...ms) => find(() => answer(...ms), asked), no = [];
   for (const [asked, said, parts] of RIGHT) if ((await got(asked, real(said, parts))).lat !== 34.0516) no.push(`${asked} ← ${said}`);
@@ -163,6 +173,9 @@ const find = (reply, address = ADDRESS, country = 'US') => M.findAddress(address
     ['100 Highway 99, Tumwater, WA 98501', '100 OLD HWY 99, TUMWATER, WA, 98501', '99|HWY||||OLD', 'the old road for the new one'],
     ['100 US Highway 80, Terrell, TX 75160', '100 US HWY 80 BUS, TERRELL, TX, 75160', '80|US HWY|||||BUS', 'the business route for the highway'],
     ['100 North Main St, Natick, MA 01760', '100 MAIN ST, NATICK, MA, 01760', 'MAIN||ST', 'North typed, and none in the answer'],
+    ['100 State Road 44, Leesburg, FL 34748', '100 CO RD 44, LEESBURG, FL, 34748', '44|CO RD', 'the county’s road 44 for the state’s'],
+    ['100 CR 44, Leesburg, FL 34748', '100 STATE RD 44, LEESBURG, FL, 34748', '44|STATE RD', 'the state’s road 44 for the county’s'],
+    ['100 SR 35, Eatontown, NJ 07724', '100 CO RTE 35, EATONTOWN, NJ, 07724', '35|CO RTE', 'a county route for a state route'],
   ];
   const wrong = [];
   for (const [asked, said, parts, what] of WRONG) if ((await got(asked, real(said, parts))).error !== 'not_found') wrong.push(`${what}: ${asked} ← ${said}`);
