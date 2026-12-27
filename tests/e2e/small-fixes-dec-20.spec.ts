@@ -205,6 +205,21 @@ test.describe('sales 326: a payment plan’s total is the owner’s to change', 
     await expect(page.locator('#pl-preview')).toContainText('Payment 3 of 3');
     await expect(page.locator('#pl-preview')).toContainText('$300 / $300');
   });
+
+  test('sales 400: before it is made, a later payment with no date is for when the work is done, as the next step says; only the first is due now', async ({ page }) => {
+    await planForm(page, {}, [ACCEPTED]);
+    const rows = page.locator('#pl-preview .row2');
+    await expect(rows.nth(0)).toHaveText('Deposit · due now$1,200');
+    await expect(rows.nth(1)).toHaveText('Balance · when the work is done$1,200');
+    await page.locator('#pl-baldue').fill('2027-01-15');
+    await expect(rows.nth(1)).toHaveText('Balance · due Jan 15, 2027$1,200');
+    await page.getByRole('radio', { name: 'Installments' }).check();
+    await expect(rows.nth(0)).toHaveText('Payment 1 of 3 · due now$800');
+    await expect(rows.nth(2)).toHaveText('Payment 3 of 3 · when the work is done$800');
+    await page.locator('#pl-firstdue').fill('2027-01-15');
+    await expect(rows.nth(0)).toHaveText('Payment 1 of 3 · due Jan 15, 2027$800');
+    await expect(page.locator('#pl-preview')).not.toContainText(/due now|when the work is done/);
+  });
 });
 
 for (const scheme of ['light', 'dark'] as const) test.describe(`axe, ${scheme}`, () => {
