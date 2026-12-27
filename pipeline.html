@@ -1431,7 +1431,7 @@ function paintListMore(host){
   const box=document.createElement('div');box.className='lmore';box.innerHTML=h;host.appendChild(box);
   const b=box.querySelector('#listMore');
   if(b)b.addEventListener('click',async()=>{b.disabled=true;b.textContent='Loading…';const before=visibleDeals().length;await showMoreDeals();renderCurrent();
-    const cards=host.querySelectorAll(VIEW==='table'?'tbody tr':'.card');const n=cards[before];const nb=$('listMore');if(n&&n.focus)n.focus();else if(nb)nb.focus();});
+    const cards=host.querySelectorAll(VIEW==='table'?'tbody .dds-rowgo':'.card');const n=cards[before];const nb=$('listMore');if(n&&n.focus)n.focus();else if(nb)nb.focus();});
 }
 
 // ── Table view: the deals as a sortable list-view table (Deal · Contact ·

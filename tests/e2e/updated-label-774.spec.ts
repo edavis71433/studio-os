@@ -246,11 +246,11 @@ test.describe('Sites: Needs you is asked again after each change there', () => {
     await expect(kpi(page)).toContainText('1');
   });
 
-  test('the table keeps the keyboard’s place when Home’s list answers late', async ({ page }) => {
+  for (const [on, find] of [['a site’s ⋯', '[data-menu="bakery"]'], ['a site’s name', 'tr[data-row="bakery"] .dds-rowgo']] as const) test(`the table keeps the keyboard’s place on ${on} when Home’s list answers late`, async ({ page }) => {
     let go = () => { /* set below */ };
     const hold = new Promise<void>((done) => { go = done; });
     await openSites(page, { needs: { bar: 'An enquiry waits for an answer' }, hold, list: 'table' });
-    const dots = page.locator('#tableHost [data-menu="bakery"]');
+    const dots = page.locator(`#tableHost ${find}`);
     await expect(dots).toBeVisible();
     await settled(page, { requests: false });
     await dots.focus();
