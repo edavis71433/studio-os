@@ -59,9 +59,13 @@ test('moving a booking: every time stands on one line in its button @layout', as
   await page.getByLabel('Day').fill('2027-01-06');
   const times = page.locator('.slots button');
   await expect(times).toHaveText(['9:00 AM', '10:00 AM', '11:30 AM', '12:00 PM', '1:30 PM', '4:30 PM']);
-  const lines = await times.evaluateAll((all) => all.map((b) => { const r = document.createRange(); r.selectNodeContents(b); const box = b.getBoundingClientRect(), t = r.getBoundingClientRect(); return [r.getClientRects().length, t.left >= box.left + 2 && t.right <= box.right - 2, box.height >= 44]; }));
-  expect(lines).toEqual(lines.map(() => [1, true, true]));
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits the screen').toBe(true);
+  // as wide as the device, and 360 wide, a common phone: there three columns leave the least room, whatever the font
+  for (const width of [page.viewportSize()!.width, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    const lines = await times.evaluateAll((all) => all.map((b) => { const r = document.createRange(); r.selectNodeContents(b); const box = b.getBoundingClientRect(), t = r.getBoundingClientRect(); return [r.getClientRects().length, t.left >= box.left + 2 && t.right <= box.right - 2, box.height >= 44]; }));
+    expect(lines, `${width} wide`).toEqual(lines.map(() => [1, true, true]));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${width} wide: fits the screen`).toBe(true);
+  }
 });
 
 // ── the app in dark ──
