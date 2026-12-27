@@ -120,6 +120,11 @@ async function clearHeadsUp(clientId: string | null, s: any): Promise<void> {
 type SendOutcome = { result: 'sent' | 'paused' | 'stopped' | 'failed' | 'skipped'; invoice_id?: string; emailed?: boolean; reason?: PauseReason };
 export async function sendRecurringNow(s: any, ctx: { localYmd: string; clientId: string | null }): Promise<SendOutcome> {
   const { dealEvent, emailInvoice } = await salesCode();
+  // the round read its list before that code came and before the sends ahead of this one: Stop, Pause, Skip or Change pressed since counts
+  const read = await svc(`presence_recurring_invoices?id=eq.${s.id}&site_id=eq.${s.site_id}&status=eq.active&deleted_at=is.null&next_on=eq.${s.next_on}&select=${COLS}&limit=1`).catch(() => null);
+  if (!read?.ok) return { result: 'failed' };
+  if (!rows(read)[0]) return { result: 'skipped' };
+  s = rows(read)[0];
   const deal = await dealOf(s.site_id, s.deal_id);
   if (deal === undefined) return { result: 'failed' };
   if (!deal) {

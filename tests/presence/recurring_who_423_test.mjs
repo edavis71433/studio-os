@@ -12,6 +12,7 @@
 //   E  Start and Resume: a read that failed is said as one, and nothing changes; Resume on a deal in Recently deleted is refused
 //   F  the pause was saved and only its answer was lost: the studio is still told; one that wasn't saved is tried again
 //   G  the question before somebody is taken off the list says what stops
+//   H  Stop, Pause, Skip or Change pressed after the round read its list, and before that schedule's turn: the press counts
 // Made-up names; the clock is pinned; the database, Stripe and the email service are stand-ins.
 import { installFakePostgrest } from './fake_pgrst.mjs';
 import { pinClock } from './clock.mjs';
@@ -22,6 +23,7 @@ const ok = (n, p, note = '') => { results.push(!!p); console.log(`${p ? 'PASS' :
 const reply = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { 'content-type': 'application/json' } });
 const mail = [];
 let hurt = null;   // { table, how, left }: the next reads of that table go wrong
+let pressed = null;   // what a press on another server does to the schedule just after the round read its list
 let pauseSave = null;   // how the next save of a pause ends: 'lost' (done, no answer), 'late' (done, 504), 'refused'
 const pg = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
@@ -36,7 +38,9 @@ globalThis.fetch = async (url, init = {}) => {
     return reply(how === 'late' ? 504 : 503, { message: 'upstream' });
   }
   if (hurt && method === 'GET' && u.pathname === `/rest/v1/${hurt.table}` && hurt.left > 0) { hurt.left--; if (hurt.how === 'no answer') throw new TypeError('connection closed'); return reply(503, { message: 'upstream' }); }
-  return await pg(url, init);
+  const got = await pg(url, init);
+  if (pressed && method === 'GET' && u.pathname === '/rest/v1/presence_recurring_invoices' && /next_on=lte/.test(u.search)) { const p = pressed; pressed = null; Object.assign(db.tables.presence_recurring_invoices[0], p); }
+  return got;
 };
 const quiet = async (fn) => { const e = console.error, w = console.warn, l = console.log; console.error = console.warn = console.log = () => {}; try { return await fn(); } finally { console.error = e; console.warn = w; console.log = l; } };
 const RI = await import('../../supabase/functions/presence/routes/recurring_invoices.ts');
@@ -49,7 +53,7 @@ let restore = pinClock(NOW);
 const moveTo = (t) => { restore(); restore = pinClock(t); };
 const me = { kind: 'client', userId: id('7'), email: 'owner@studio.example', role: 'client' };
 function world(o = {}) {
-  moveTo(NOW); mail.length = 0; hurt = pauseSave = null;
+  moveTo(NOW); mail.length = 0; hurt = pauseSave = pressed = null;
   db.reset({
     presence_sites: [{ id: SITE, client_id: CLIENT, status: 'live', edition: 'presence' }], clients: [{ id: CLIENT, name: 'Pine Studio', email: 'owner@studio.example' }],
     presence_identity: [{ site_id: SITE, business_name: 'Pine Studio', email: 'hello@studio.example' }], presence_locations: [{ id: id('9'), site_id: SITE, timezone: 'America/Los_Angeles' }], presence_settings: [{ site_id: SITE }],
@@ -154,6 +158,17 @@ for (const how of ['lost', 'late']) {
   const asks = (counts) => attachmentWarning('Jordan Ellis', summarizeAttachments(counts));
   ok('G: taking somebody with a deal off the list says that reminders stop and a monthly invoice pauses', /nothing is deleted with them\. Reminders about their invoices and papers stop, and a monthly invoice pauses\.$/.test(asks({ deals: 1, won_deals: 1, open_invoices: 1 })), asks({ deals: 1, won_deals: 1, open_invoices: 1 }));
   ok('G: …and somebody with only a booking or a review reads as before', /nothing is deleted with them\.$/.test(asks({ appointments: 2, reviews: 1 })), asks({ appointments: 2, reviews: 1 }));
+}
+// ═══ H. pressed after the round read its list ═══
+{
+  for (const [name, p] of [['Stop', { status: 'stopped', next_on: null }], ['Pause', { status: 'paused', paused_reason: 'manual' }], ['Skip', { next_on: '2027-01-03' }]]) {
+    world(); pressed = p;
+    const r = await run();
+    ok(`H: ${name}, pressed a moment before its turn: no invoice is made and nothing goes`, !mail.length && !db.tables.presence_invoices.length && r.sent === 0 && r.failed === 0 && Object.entries(p).every(([k, v]) => schedule()[k] === v), { r, mails: mail.map((m) => m.subject), invoices: db.tables.presence_invoices.length });
+  }
+  world(); pressed = { amount_cents: 20000 };
+  await run();
+  ok('H: Change, pressed a moment before its turn: it goes for the new amount', mail.length === 1 && /\$200\.00/.test(mail[0].subject) && db.tables.presence_invoices[0]?.amount_cents === 20000, [mail.map((m) => m.subject), db.tables.presence_invoices[0]?.amount_cents]);
 }
 restore();
 const bad = results.filter((x) => !x).length;
