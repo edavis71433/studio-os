@@ -27,11 +27,24 @@ const AS_TEXT = new Set(['aurora', 'business-classic', 'harbor', 'slate']);
 const DEVICE: Array<[RegExp, string[]]> = [[/^georgia/, ['georgia']], [/^iowan/, ['iowan']], [/^palatino/, ['palatino']], [/^trebuchet/, ['trebuchet']], [/^avenir/, []],
   [/^(system-ui|-apple-system|segoe|roboto|helvetica|arial|sans-serif)/, ['system', 'arial']], [/^(courier|ui-monospace|monospace)/, ['ibm-plex-mono']]];   // every fixed-width face gives each letter .6 em
 
-/** A site's own CSS that sets how its headline's letters look: their size, font, room or capitals. How wide a word is then, nobody here can know. */
-const OWN_PLACE = /(?:^|[;,\s>+~(])(?:h1|\.hero[\w-]*|body|html|:root|\*)(?![\w-])/i, OWN_LETTERS = /font(?!-smoothing)|letter-spacing|text-transform/i;
-/** Rule by rule and without its notes: one that says "Buttons" before .btn{font-weight:600} is not about the headline, and the longest CSS is read at once. */
-const ownHead = (css: string): boolean => css.replace(/\/\*[\s\S]*?(?:\*\/|$)/g, ' ').split('}').some((rule) =>
-  rule.split('{').some((says, i, part) => i > 0 && OWN_LETTERS.test(says) && OWN_PLACE.test(part[i - 1])));
+/** What a style sheet says beside its rules, where a brace or a star is only a sign: escapes, notes, words in quotes, addresses. */
+const ASIDE = /\\(?:([0-9a-f]{1,6})\s?|([\s\S]))|\/\*[\s\S]*?(?:\*\/|$)|(["'])(?:\\[\s\S]|(?!\3)[^\\\n])*\3?|url\(\s*(?!["'\s])(?:\\[\s\S]|[^)\\])*\)?/gi;
+const HEAD = /(?:^|[,\s>+~(])(?:h1|\.hero[\w-]*|\.(?:op-in|h[lc]-words)|body|html|:root|\*|main(?=\s*(?:,|$)))(?![\w-])/i, LETTERS_SET = /font(?!-smoothing)|letter-spacing|text-transform/i;
+/** A rule inside another that is about the same element: @media, "&:hover", ".home &". */
+const same = (says: string): boolean => /^\s*@(?:media|supports|container|layer|scope)/i.test(says) || says.split(',').some((one) => one.trim().split(/[\s>+~]+/).pop()!.includes('&'));
+/** Whether a site's own CSS sets how its headline's letters look: their size, font, room or capitals. How wide a word is then, nobody
+ *  here can know. Rule by rule, as a browser reads them, so the longest CSS is read at once. In doubt the answer is yes. */
+function ownHead(css: string): boolean {
+  const open = [true];   // the rules that are open here: is it about the headline? Outside them all "&" is the page
+  const bare = css.replace(ASIDE, (a, hex, sign) => (a[0] !== '\\' ? ' ' : /[\w*-]/.exec(hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)) : sign)?.[0] || '_'));
+  for (const [, says, end] of bare.matchAll(/([^{};]*)([{};]|$)/g)) {
+    const here = open[open.length - 1];
+    if (end === '{') open.push(HEAD.test(says) || (here && same(says)));
+    else if (here && LETTERS_SET.test(says)) return true;
+    else if (end === '}' && open.length > 1) open.pop();
+  }
+  return false;
+}
 /** The face a site's headline is drawn in, from its design, its style settings and how its home page opens. Pure. */
 export function headFace(slug = '', tokens: Record<string, unknown> = {}, opening = '', ownCss = ''): HeadFace {
   const [track, usual] = DESIGN[slug] || [0, 'Georgia,system-ui'], weight = headingFace(slug, tokens);
