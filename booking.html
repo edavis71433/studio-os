@@ -156,7 +156,9 @@
       var row=line('div','row','');
       if(B.can_move) row.appendChild(btn('Pick another time','',pick));
       row.appendChild(btn('Cancel booking','second',askCancel));
-      if(!B.can_move) reach(line('p','muted','Online booking is off just now, so the time can’t be changed here.'),'To change it,');
+      // builder item 1092: a business closed for now says so in its own words, the ones its site shows
+      if(B.closed) line('p','note',B.closed);
+      if(!B.can_move) reach(line('p','muted',(B.closed?'The':'Online booking is off just now, so the')+' time can’t be changed here'+(B.closed?' just now':'')+'.'),'To change it,');
     } else if(B.state==='too_late'){
       reach(line('p','muted','It’s too close to the time to change this booking online.'),'To change or cancel,');
     } else {
@@ -206,7 +208,7 @@
       list.innerHTML='';
       var sl=(o.r.ok&&o.j&&o.j.data&&o.j.data.slots)||null;
       if(!sl){ err.textContent='We couldn’t load the times for that day. Try again, or pick another day.'; return; }
-      if(!sl.length){ list.appendChild(node('p','muted','No open times that day — try another.')); return; }
+      if(!sl.length){ list.appendChild(node('p','muted',o.j.data.closed||'No open times that day — try another.')); return; }
       if(B.times_zone) list.appendChild(node('p','muted','Times are '+B.times_zone+'.'));   // builder item 977
       var grid=node('div','slots');
       sl.forEach(function(s){ grid.appendChild(btn(hm(s),'',function(){ askMove(s); })); });

@@ -1921,6 +1921,8 @@ html.plan-watch #svWords{display:none}
 .hours-mode{display:flex;flex-wrap:wrap;gap:8px 18px;margin:4px 0 12px;font-size:13.5px;color:var(--ink-2)}.hours-mode label{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer}
 .closedrow input[type=checkbox]{accent-color:var(--plum)}
 #f-closednote{margin-top:10px}
+.closedkeep{margin-top:var(--dds-s3,12px)}
+#closedBook{margin:8px 0 0}
 
 /* ── menu-as-menu ── */
 .menuhead{display:flex;align-items:baseline;gap:var(--dds-s4,16px);margin:var(--dds-s8,40px) 0 var(--dds-s1,4px)}

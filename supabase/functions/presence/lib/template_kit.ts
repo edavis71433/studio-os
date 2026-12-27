@@ -26,6 +26,7 @@ import { vocabFor, beingUpdated, type IndustryVocab } from './industry_vocab.ts'
 import { renderSiteBlocks, reviewsSchema, plainPrice, BLOCK_JS, type RenderedBlock } from './site_blocks.ts';
 import { renderNavList, NAV_DROPDOWN_CSS } from './site_nav.ts';
 import { seoHead } from './seo_emit.ts';
+import { closedWords } from './closed_words.ts';
 import { privacyBody, accessibilityBody, legalFooterLinks, notSentInner } from './legal_pages.ts';
 import { searchBoxHtml, searchPageBody, searchClientScript, searchIndexJson, normalizeTags } from './search_index.ts';
 import { postListBody, postPageBody, postLd, postCategories, categoryPath, postPageCount, postListPath, POST_CSS, type PostDraw } from './post_render.ts';
@@ -534,8 +535,7 @@ function shell(look: TemplateLook, c: SnapshotContent, site: SiteConfig, cssPath
     const label = k === 'x' ? 'X' : k === 'google_maps' ? 'Google Maps' : k[0].toUpperCase() + k.slice(1);
     return `<a href="${attr(href)}" rel="noopener">${esc(label)}</a>`;
   }).filter(Boolean).join(' · ');
-  const closedNotice = loc0(c)?.temporarily_closed
-    ? `<div class="notice" role="status">${esc(loc0(c)!.temporarily_closed_note || 'We are temporarily closed. See you soon.')}</div>` : '';
+  const closed = closedWords(loc0(c)), closedNotice = closed ? `<div class="notice" role="status">${esc(closed)}</div>` : '';   // builder item 1092: the booking form says the same words
   const credit = site.brand?.credit ? `<span>${esc(site.brand.credit)}</span>` : '';
   // Item 296: the header shows the logo and the name, the logo alone (the name stays as its alt text,
   // so a screen reader still hears it), or the name alone; the logo's height is the owner's choice.

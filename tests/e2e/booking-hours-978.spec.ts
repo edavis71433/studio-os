@@ -127,3 +127,97 @@ test.describe('what waits for a publish, said where the hours are typed (builder
     await expect(page.locator('#hoursBooking')).toHaveText('Online booking follows these hours: any hour, every day. Hours you added start taking bookings when you publish: every day.');
   });
 });
+
+// Builder item 1092: "Temporarily closed right now" stops new bookings once it is live. Beside the switch, and in Bookings, the
+// server's line says what the site does now and how many bookings are still to come (lib/hours_note.ts closedNote, held by
+// tests/presence/booking_closed_1092_test.mjs), and a box beside it keeps bookings coming for later.
+test.describe('“Temporarily closed right now” and the bookings (builder item 1092)', () => {
+  const WAITS = 'You’re marked temporarily closed. Your site stops taking new bookings when you publish. 2 bookings are still to come. They stay as booked, and nobody is told that you’re closed, so move or cancel the ones you can’t keep.';
+  const KEPT = 'You’re marked temporarily closed, and your site goes on taking bookings for every day you have open. Add the days you’re closed to Special dates. Nobody has a booking still to come.';
+  /** The page with a server that keeps the switch and the box, and can refuse a save. */
+  async function shop(page: Page, hash: string, { closed = false, on = true } = {}): Promise<{ says: { closed: boolean; keep: boolean; fail: string }; sent: unknown[] }> {
+    await standIns(page, {}, { temporarily_closed: closed });
+    const says = { closed, keep: false, fail: '' }, sent: unknown[] = [];
+    await page.route('**/functions/v1/presence/**', (route: Route) => {
+      const req = route.request(), path = new URL(req.url()).pathname.replace(/^.*\/functions\/v1\/presence/, '');
+      const line = () => says.closed && on ? (says.keep ? KEPT : WAITS) : '';
+      if (req.method() === 'GET') {
+        if (path === '/changes') return route.fulfill(json({ data: { count: 1, first_publish: false, changes: [{ section: 'business', sentence: 'Temporarily closed.' }], blockers: 0, warnings: 0, blocker_list: [], draft_hash: 'h' } }));
+        if (path !== '/bookings/settings') return route.fallback();
+        return route.fulfill(json({ data: { enabled: on, intro: '', closed_dates: [], slot_interval_min: 30, buffer_min: 0, lead_time_hours: 2, max_days_ahead: 60, timezone: 'America/Los_Angeles', auto_confirm: false, self_manage: false, review_asks: false, calendar: null, deposits: null, weekly: OFF, hours_from: 'business', business_weekly: LATE, hours_note: RULE, keep_when_closed: says.keep, closed_note: line() } }));
+      }
+      const body = req.postData() ? req.postDataJSON() : {};
+      if (says.fail === path) return route.fulfill({ ...json({ error: 'boom', message: 'That didn’t save. Please try again.' }), status: 500 });
+      sent.push([path, body]);
+      if (path === '/location' && 'temporarily_closed' in body) says.closed = body.temporarily_closed;
+      if (path === '/bookings/settings') { if ('keep_when_closed' in body) says.keep = body.keep_when_closed; return route.fulfill(json({ data: { ok: true, ...body, hours_note: RULE, closed_note: line() } })); }
+      return route.fulfill(json({ data: body }));
+    });
+    await page.goto(`/presence.html${hash}`);
+    return { says, sent };
+  }
+  const box = (page: Page) => page.getByRole('checkbox', { name: 'Keep taking bookings for later' });
+  const line = (page: Page) => page.locator('#closedBook');
+
+  test('switching it on says when bookings stop and how many are still to come, offers the box, and leads to those bookings @layout', async ({ page }) => {
+    const { sent } = await shop(page, '#business');
+    await expect(page.locator('#hoursBooking')).toBeVisible();
+    await expect(line(page)).toBeHidden();
+    await expect(box(page)).toBeHidden();
+    await page.locator('#closedSwitch').check();
+    await expect(line(page)).toHaveText(`${WAITS} Open Bookings`);
+    await expect(box(page)).not.toBeChecked();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'fits the screen').toBe(true);
+    const seen = await new AxeBuilder({ page }).include('#closedBook').include('#closedKeepRow').analyze();
+    expect(seen.violations.map((v) => v.id)).toEqual([]);
+    expect(sent).toEqual([['/location', { temporarily_closed: true }]]);
+    await line(page).getByRole('button', { name: 'Open Bookings' }).click();
+    await expect(page.locator('#bkComing')).toBeFocused();
+    await expect(page.locator('#bkComing')).toBeInViewport();
+  });
+
+  test('the box is saved by itself, and the line says what it does now', async ({ page }) => {
+    const { sent } = await shop(page, '#business', { closed: true });
+    await expect(line(page)).toHaveText(`${WAITS} Open Bookings`);
+    await box(page).check();
+    await expect(line(page)).toHaveText(`${KEPT} Open Bookings`);
+    await expect(box(page)).toBeChecked();
+    await expect(page.locator('#save-hours')).toHaveText('Saved just now');
+    expect(sent).toEqual([['/bookings/settings', { keep_when_closed: true }]]);
+    await page.locator('#closedSwitch').uncheck();
+    await expect(line(page)).toBeHidden();
+    await expect(box(page)).toBeHidden();
+  });
+
+  test('a save that fails puts the box back, and Try again sends it', async ({ page }) => {
+    const { says, sent } = await shop(page, '#business', { closed: true });
+    await expect(box(page)).toBeVisible();
+    says.fail = '/bookings/settings';
+    await box(page).check();
+    await expect(box(page)).not.toBeChecked();
+    says.fail = '';
+    await page.locator('#topWhisper').click();
+    await expect(box(page)).toBeChecked();
+    await expect(line(page)).toHaveText(`${KEPT} Open Bookings`);
+    expect(sent).toEqual([['/bookings/settings', { keep_when_closed: true }]]);
+  });
+
+  test('with online booking off there is nothing to say and nothing to choose', async ({ page }) => {
+    await shop(page, '#business', { on: false });
+    await page.locator('#closedSwitch').check();
+    await expect(page.locator('#save-hours')).toHaveText('Saved just now');
+    await expect(line(page)).toBeHidden();
+    await expect(box(page)).toBeHidden();
+  });
+
+  test('Bookings says it too, under its own switch, with the way to the hours', async ({ page }) => {
+    await shop(page, '#bookings', { closed: true });
+    const said = page.locator('#bkClosed');
+    await expect(said).toHaveText(`${WAITS} Change it in Business details`);
+    const seen = await new AxeBuilder({ page }).include('#bkClosed').analyze();
+    expect(seen.violations.map((v) => v.id)).toEqual([]);
+    await said.getByRole('button', { name: 'Change it in Business details' }).click();
+    await expect(page.locator('#closedSwitch')).toBeChecked();
+    await expect(page.locator('#closedSwitch')).toBeInViewport();
+  });
+});

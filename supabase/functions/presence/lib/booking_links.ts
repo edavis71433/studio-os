@@ -14,8 +14,9 @@
 import { linkKey, signedWithAny } from '../../_shared/link_keys.ts';   // builder item 394: each kind of link has its own key
 import { hmacHex, timingSafeEqual } from '../../_shared/hmac.ts';
 import { icsEscape, foldLine } from './calendar_feed.ts';
-import { svc } from './db.ts';
-import { readReservedJson, RESERVED_NAMES } from './reserved_store.ts';
+import { mustRows, svc } from './db.ts';
+import { liveCopy } from './live_hours.ts';
+import { readReservedJson, readReservedJsonOrThrow, RESERVED_NAMES } from './reserved_store.ts';
 import { publicBase } from '../../_shared/public_base.ts';
 
 const signingKey = () => linkKey('booking');   // builder item 394: its own key
@@ -42,7 +43,8 @@ export async function readManageToken(token: unknown, key = signingKey()): Promi
  *  off), and the private address of the owner's own calendar. A reserved row (deny-all,
  *  function-mediated), because that address reads their whole calendar. */
 // Builder item 494: review_asks, "Ask for a review the day after a booking" (off unless turned on)
-export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean }
+// Builder item 1092: keep_when_closed, "Keep taking bookings for later" beside "Temporarily closed right now" (off unless ticked)
+export interface BookingOptions { self_manage: boolean; calendar_url: string; calendar_host: string; review_asks?: boolean; keep_when_closed?: boolean }
 export async function bookingOptions(siteId: string): Promise<BookingOptions> {
   return bookingOptionsFrom(await readReservedJson(siteId, RESERVED_NAMES.bookingOptions));
 }
@@ -52,9 +54,18 @@ export function bookingOptionsFrom(stored: unknown): BookingOptions {
   return {
     self_manage: r?.self_manage !== false,
     review_asks: r?.review_asks === true,
+    keep_when_closed: r?.keep_when_closed === true,
     calendar_url: typeof r?.calendar_url === 'string' ? r.calendar_url : '',
     calendar_host: typeof r?.calendar_host === 'string' ? r.calendar_host : '',
   };
+}
+
+/** Builder item 1092: is the business closed for now, and taking no bookings for later? By its live site, or as it is typed while
+ *  it was never published. A read that fails throws. For the portal's door; a visitor's own doors have these reads in hand. */
+export async function closedForBookings(siteId: string): Promise<boolean> {
+  const live = await liveCopy(siteId);
+  const place = live ? live.place : mustRows(await svc(`presence_locations?site_id=eq.${siteId}&select=temporarily_closed&order=created_at.asc&limit=1`), 'the location')[0];
+  return place?.temporarily_closed === true && !bookingOptionsFrom(await readReservedJsonOrThrow(siteId, RESERVED_NAMES.bookingOptions)).keep_when_closed;
 }
 
 export type ManageState = 'open' | 'off' | 'too_late' | 'past' | 'canceled' | 'done' | 'held';

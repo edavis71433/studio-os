@@ -27,6 +27,22 @@ const starting = (t: string) => t[0].toUpperCase() + t.slice(1);
 const RULE = 'A day you close stops taking bookings at once. A day you open starts when you publish.';
 const DATES_RULE = 'A special date you close stops taking bookings at once. One you open starts when you publish.';
 const UNREAD = 'We couldn’t check your hours against your live site just now, so this can’t say what waits for a publish. Reload to look again.';
+// ── "Temporarily closed right now" and bookings (builder item 1092) ──
+// The switch goes up with a publish, like the notice on the pages, and new bookings stop with it. This says beside the switch,
+// and in Bookings, what the site does now, what waits, and how many bookings are still to come: they stay, and only the owner
+// can tell those customers. With "Keep taking bookings for later" ticked it is Special dates that keep the closed days off.
+export interface ClosedNoteInput { typed: boolean; live: boolean | null | undefined; keep: boolean; coming: number | null }   // live as below; coming: null when it couldn't be counted
+export function closedNote(i: ClosedNoteInput): string {
+  if (!i.typed) return i.live && !i.keep ? 'Your live site still says you’re temporarily closed, so it takes no new bookings until you publish.' : '';
+  const now = i.keep ? 'You’re marked temporarily closed, and your site goes on taking bookings for every day you have open. Add the days you’re closed to Special dates.'
+    : i.live === undefined ? 'You’re marked temporarily closed. We couldn’t check your live site just now, so this can’t say whether it takes bookings. Reload to look again.'
+    : i.live === false ? 'You’re marked temporarily closed. Your site stops taking new bookings when you publish.' : 'You’re marked temporarily closed, so your site takes no new bookings.';
+  const coming = i.coming === null ? 'We couldn’t count the bookings still to come just now. Reload to look again.' : i.coming === 0 ? 'Nobody has a booking still to come.'
+    : i.coming === 1 ? '1 booking is still to come. It stays as booked, and nobody is told that you’re closed, so move or cancel it if you can’t keep it.'
+    : `${i.coming.toLocaleString('en-US')} bookings are still to come. They stay as booked, and nobody is told that you’re closed, so move or cancel the ones you can’t keep.`;
+  return `${now} ${coming}`;
+}
+
 export interface HoursNoteInput {
   on: boolean;                              // online booking is switched on
   own: boolean;                             // bookings have hours of their own, so only the special dates follow the business

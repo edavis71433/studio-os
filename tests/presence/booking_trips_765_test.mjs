@@ -107,7 +107,7 @@ const book = async (over = {}) => {
 const WAS = { services: [3, 6], 'free times': [6, 7], 'free times, own calendar connected': [7, 8], 'open days': [6, 7], 'booking, new customer': [16, 32], 'booking, known customer': [15, 31], 'booking, phone only': [13, 19], 'the customer’s own page': [5, 10] };
 // Builder item 978 (Dec 26): one call more in each but the last, and not one wait more. The live site's hours are read beside
 // the typed ones, in the first wave, in one joined read, as a time is offered only when both have it open.
-const MOST = { services: [2, 6], 'free times': [2, 7], 'free times, own calendar connected': [2, 7], 'open days': [3, 7], 'booking, new customer': [6, 22], 'booking, known customer': [5, 21], 'booking, phone only': [5, 13], 'the customer’s own page': [4, 11] };
+const MOST = { services: [2, 6], 'free times': [2, 7], 'free times, own calendar connected': [2, 7], 'open days': [3, 7], 'booking, new customer': [6, 22], 'booking, known customer': [5, 21], 'booking, phone only': [5, 13], 'the customer’s own page': [4, 12] };
 const seen = {};
 const within = (name, g) => {
   seen[name] = [g.waits, g.calls.length];

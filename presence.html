@@ -202,6 +202,9 @@
           </div>
           <label class="closedrow"><input type="checkbox" id="closedSwitch"> Temporarily closed right now</label>
           <div class="field" style="margin-top:10px"><input type="text" id="f-closednote" aria-label="A short note for customers while you’re closed" placeholder="A short note for customers (optional)" maxlength="200" hidden></div>
+          <!-- builder item 1092: closed for now, the site takes no new bookings unless this is ticked; the line says so, and how many are still to come -->
+          <label class="closedrow closedkeep" id="closedKeepRow" data-needs="configure" hidden><input type="checkbox" id="closedKeep"> Keep taking bookings for later</label>
+          <p class="hint" id="closedBook" aria-live="polite" hidden></p>
           <div class="hint biz-hours-hint" data-shows="hours"></div>
           </section>
           <!-- builder item 529: the footer's own line and links, and the privacy page's own words or the owner's own page,
@@ -790,6 +793,6 @@
 
 
 <script src="/shell-kit.js"></script><script src="/amount.js"></script><script src="/vendor/supabase-js-2.45.4.js"></script>
-<script src="/presence-core.js?v=26"></script>
+<script src="/presence-core.js?v=27"></script>
 </body>
 </html>

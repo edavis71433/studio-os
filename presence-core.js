@@ -1547,6 +1547,7 @@ function renderHours() {
   const sw = $("closedSwitch"), note = $("f-closednote");
   sw.checked = !!(S.location && S.location.temporarily_closed);
   note.hidden = !sw.checked; note.value = (S.location && S.location.temporarily_closed_note) || "";
+  renderHoursBooking();
 }
 
 /* ── builder item 432: special dates, one day closed or open different hours ──
@@ -1739,17 +1740,34 @@ async function saveClosedSwitch(now) {
   saveLanded("location:temporarily_closed");
   UNDO_BEFORE = { temporarily_closed: !now };
   S.location = { ...(S.location || {}), temporarily_closed: now };
-  $("closedSwitch").checked = now; $("f-closednote").hidden = !now;
+  $("closedSwitch").checked = now; $("f-closednote").hidden = !now; closedAgain();
   whisper("save-hours", "saving"); whisper("topWhisper", "saving");
   try { await api("PUT", "/location", { temporarily_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); scheduleChangesRefresh(); }
   catch (err) {
     // item 81: the switch goes back to what's saved, so it never shows a closure that didn't happen
-    $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now;
+    $("closedSwitch").checked = !now; S.location = { ...(S.location || {}), temporarily_closed: !now }; $("f-closednote").hidden = now; closedAgain();
     whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true);
     saveWaits("location:temporarily_closed", () => saveClosedSwitch(now));
   }
 }
 $("closedSwitch").addEventListener("change", () => saveClosedSwitch($("closedSwitch").checked));
+// Builder item 1092: a business marked closed takes no new bookings once that is live, and the server says so with how many are
+// still to come (`closed_note`, lib/hours_note.ts), here and in Bookings, each with the way to the other. "Keep taking bookings
+// for later" is one of Bookings' own choices: it counts at once, with no publish. Shown once the server knows it.
+const closedAgain = () => { if (HB_BOOK) HB_BOOK.closed_note = ""; renderHoursBooking(); };   // the line is read again with the changes
+function closedSaid(id, s, words, to) {
+  const p = $(id); if (!p) return;
+  if (p.hidden = !(p.textContent = (s && s.closed_note) || "")) return;
+  const b = el("button", "textact", words); b.type = "button"; b.addEventListener("click", to); p.append(" ", b);
+}
+async function saveClosedKeep(now) {
+  saveLanded("bookings:keep_when_closed");
+  const set = (v) => { $("closedKeep").checked = v; if (HB_BOOK) HB_BOOK.keep_when_closed = v; };
+  set(now); whisper("save-hours", "saving"); whisper("topWhisper", "saving");
+  try { await api("PUT", "/bookings/settings", { keep_when_closed: now }); whisper("save-hours", "saved"); whisper("topWhisper", "saved"); readHoursBooking(); }
+  catch (err) { set(!now); whisper("save-hours", ""); whisper("topWhisper", "failed"); toast(nice(err), true); saveWaits("bookings:keep_when_closed", () => saveClosedKeep(now)); }
+}
+$("closedKeep").addEventListener("change", () => saveClosedKeep($("closedKeep").checked));
 // Builder list item 334: "We go to our customers". A business with no shopfront shows the
 // places it serves where its address was (footer, Contact page, under the opening) and offers
 // no directions; publishing asks for those places instead of a street. Here the address folds
@@ -4456,17 +4474,19 @@ function bkHoursLine(weekly) {
 // (`hours_note`, lib/hours_note.ts), and both places say it; read again when a change is in, or a publish.
 let HB_BOOK, HB_ASK = 0;   // the booking settings as Business details last read them; undefined: not read; null: none to speak of
 function readHoursBooking() {
-  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking(); bkSaid(s || { ...BK.settings, hours_note: "" }); };
+  const n = ++HB_ASK, got = (s) => { if (n !== HB_ASK) return; HB_BOOK = s; renderHoursBooking(); bkSaid(s || { ...BK.settings, hours_note: "", closed_note: "" }); };
   api("GET", "/bookings/settings").then((r) => got((r && r.data) || null), () => got(null));
 }
 const bkHealthSays = (s) => !s.health_practice ? "" : (s.health_practice === "live" ? "Your live site is still a health practice’s, so until you publish" : "Your site is a health practice’s, so") + " visitors pick a visit by its length (“30-minute appointment”), never a treatment, and leave no note. Each booking keeps only that, so no treatment is tied to a patient. Your service names stay here for you.";
 // Bookings' own two lines, as the settings now stand
-function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); }
-function goBookingHours() {
+function bkSaid(s) { [["bkHoursNote", s.hours_note], ["bkHealthLine", bkHealthSays(s)]].forEach(([id, says]) => { const p = $(id); if (p) p.hidden = !(p.textContent = says || ""); }); closedSaid("bkClosed", s, "Change it in Business details", goBusinessHours); }
+// Bookings, at one of its cards: its first control has the keyboard, or the card itself
+function goBookings(id) {
   go("bookings");
   let tries = 12;
-  (function look() { const c = $("bkHoursCard"); if (c) { c.scrollIntoView({ behavior: "smooth", block: "center" }); const r = c.querySelector(".bk-hours-from:checked") || c.querySelector("input"); if (r) r.focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
+  (function look() { const c = $(id); if (c) { c.scrollIntoView({ behavior: "smooth", block: c.offsetHeight < innerHeight ? "center" : "start" }); (c.querySelector(".bk-hours-from:checked") || c.querySelector("input") || c).focus({ preventScroll: true }); return; } if (--tries > 0) setTimeout(look, 150); })();
 }
+const goBookingHours = () => goBookings("bkHoursCard");
 function goBusinessHours() {
   go("business");
   setTimeout(() => { const c = $("bizHoursH"); if (!c) return; c.scrollIntoView({ behavior: "smooth", block: "center" }); const f = $("hoursGrid").querySelector("input:not([disabled])") || document.querySelector('#hoursMode input:checked'); if (f) f.focus({ preventScroll: true }); }, 120);
@@ -4474,6 +4494,8 @@ function goBusinessHours() {
 function renderHoursBooking() {
   const p = $("hoursBooking"); if (!p) return;
   const s = HB_BOOK;
+  $("closedKeepRow").hidden = !(s && s.enabled && "keep_when_closed" in s && S.location && S.location.temporarily_closed); $("closedKeep").checked = !!(s && s.keep_when_closed);
+  closedSaid("closedBook", s, "Open Bookings", () => goBookings("bkComing"));
   p.textContent = "";
   if (!s || !s.enabled) { p.hidden = true; return; }   // online booking off: nothing follows these hours yet
   const own = s.hours_from === "own" || (Array.isArray(s.weekly) && s.hours_from !== "business" && s.weekly.some((d) => Array.isArray(d) && d.length));
@@ -4542,6 +4564,7 @@ function renderBookings(wrap, appts, more = 0) {
   // item 291: the switch is read by the live site each time someone opens it, so say so plainly
   const liveNote = el("p", "hint bk-live-note", "This switch works on your live site straight away. You don’t need to publish."); liveNote.style.margin = "-4px 0 12px";
   form.appendChild(liveNote);
+  const shut = el("p", "hint"); shut.id = "bkClosed"; shut.hidden = true; shut.style.margin = "0 0 12px"; form.appendChild(shut);   // builder item 1092: bkSaid fills it
   const introI = el("input"); introI.type = "text"; introI.className = "bk-intro"; introI.value = s.intro || ""; introI.style.cssText = BK_ICSS;
   introI.placeholder = "A short welcome line (optional) — e.g. Pick a service and a time that suits you.";
   form.appendChild(bkField("Intro shown above the widget", introI));
@@ -4633,7 +4656,7 @@ function renderBookings(wrap, appts, more = 0) {
     const payload = bkGatherSettings(wrap), sig = JSON.stringify(payload);
     if (sig === bkSaved) return;
     whisper("topWhisper", "saving");
-    try { const r = await api("PUT", "/bookings/settings", payload); BK.settings = { ...BK.settings, ...payload, hours_note: ((r && r.data) || {}).hours_note }; HB_ASK++; bkSaid(BK.settings); bkSaved = sig; whisper("topWhisper", "saved"); }
+    try { const r = await api("PUT", "/bookings/settings", payload); const d = (r && r.data) || {}; BK.settings = { ...BK.settings, ...payload, hours_note: d.hours_note, closed_note: d.closed_note }; HB_ASK++; bkSaid(BK.settings); bkSaved = sig; whisper("topWhisper", "saved"); }
     catch (err) { whisper("topWhisper", "failed"); toast(nice(err), true); if (!debounceFns["bk-settings"]) debounceFns["bk-settings"] = bkSaveNow; }   // builder item 442: it waits for Try again
   };
   const bkSave = () => debounce("bk-settings", bkSaveNow, 500);
@@ -4652,7 +4675,7 @@ function renderBookings(wrap, appts, more = 0) {
 
   // ── 4. Upcoming appointments ────────────────────────────────────────────────
   // builder item 581: a booking with only a phone is never emailed, so the card doesn't promise it
-  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way.");
+  const c4 = bkCard("Upcoming appointments", "Bookings customers have made. Confirm the ones waiting, or cancel if plans change. A customer who left an email is emailed either way."); c4.id = "bkComing"; c4.tabIndex = -1;
   const alist = el("div"); alist.id = "bkUpcoming"; alist.style.cssText = "display:grid;gap:10px";
   if (!appts.length) alist.appendChild(bkNone(true));
   appts.forEach((a) => alist.appendChild(bkApptRow(a)));

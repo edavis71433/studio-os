@@ -3391,7 +3391,7 @@ async function openBooking(){
   let types=[],intro='';
   if(d.enabled){types=d.types||[];intro=d.intro||'';BOOK={site,type:null,slot:'',maxDays:d.max_days_ahead||30,today:/^\d{4}-\d{2}-\d{2}$/.test(String(d.today||''))?String(d.today):'',tz:String(d.timezone||''),zone:String(d.zone||''),month:'',day:''};}
   // an OK read with the engine off / no services is genuine absence — calm copy
-  if(!types.length){BOOK_OPEN=false;askCall('Your studio hasn’t opened any times for booking yet — ask for a call and they’ll find a slot with you.');return;}
+  if(!types.length){BOOK_OPEN=false;askCall(d.closed||'Your studio hasn’t opened any times for booking yet — ask for a call and they’ll find a slot with you.');return;}
   BOOK_OPEN=true;bookTicket();   // item 450: the ticket, asked for now so it's ready by Book it
   let html=back+`<header><h1>Book a call</h1>${intro?`<p class="sub">${esc(intro)}</p>`:''}</header><section><h2>Choose a service</h2>`;
   for(const t of types)html+=`<div class="card"><h3>${esc(t.name)}</h3><p class="muted">${t.duration_min?esc(String(t.duration_min))+' min':''}${t.price_text?' · '+esc(t.price_text):''}</p>${t.description?`<p>${esc(t.description)}</p>`:''}<div class="row"><button data-bt="${esc(t.id)}">Choose</button></div></div>`;
