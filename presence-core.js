@@ -9972,6 +9972,8 @@ function renderSvScore() {
     body.append(el("h3", null, "Publish first"), el("p", null, "The score comes from reading your live pages the way Google does, and a draft has nothing to read yet."));
   } else if (state === "no_domain") {
     body.append(el("h3", null, "Where is your website?"), el("p", null, "Tell us its address and it can be checked, wherever it’s hosted."));
+  } else if (state === "unread") {   // builder item 1120: never taken for "nobody told us"
+    body.append(el("h3", null, "Its address didn’t load"), el("p", null, "We couldn’t read this website’s address just now. Open this page again in a minute."));
   } else {
     body.append(el("h3", null, "No check yet"), el("p", null, "Run the check to get your score. It reads your live pages the way Google does and takes about a minute. Nothing on your site changes."));
   }

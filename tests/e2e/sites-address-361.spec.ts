@@ -1,4 +1,4 @@
-import { test, expect, type Route } from '@playwright/test';
+import { test, expect, type Locator, type Route } from '@playwright/test';
 import { installApp, STUDIO_LEVEL_NAV, ALL_FEATURES, settled } from './helpers/app';
 import { pinClock } from './helpers/clock';
 
@@ -19,6 +19,8 @@ const NAV = [STUDIO_LEVEL_NAV[0], { key: 'sites', label: 'Sites', items: [{ key:
 const ctx = { data: { site_role: 'business_owner', edition: 'presence', edition_key: 'agency', edition_name: 'Agency', edition_features: ALL_FEATURES, is_agency: true, is_operator: false, sees_full_workspace: true, is_client_portal: false, capabilities: ['edit', 'publish', 'invite', 'configure', 'view_all'], landing: '/agency.html', attention_count: 0, nav: NAV, plan_key: 'agency', upsell: null } };
 const NUMBERS = { data: { s1: { visitors: null, visitors_why: 'no_counter', search: null, search_why: 'not_connected', health: { score: 76, prior: null, to_look_at: 4, day: '2026-12-06', prior_day: null }, health_why: null } },
   month: '2026-11', prior_month: '2026-10', month_label: 'November', prior_label: 'October', partial: false, visits_label: 'last 30 days', visits_prior_label: 'the 30 days before', visits_days: 30, drops: {} };
+// builder item 1121: a button in a line of words is drawn as words, not as the browser's own grey button
+const asWords = async (b: Locator) => { await expect(b).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)'); await expect(b).toHaveCSS('border-top-width', '0px'); await expect(b).toHaveCSS('font-weight', '600'); };
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 test('361: a site on its own host takes its address from its card, and shows no numbers until then', async ({ page }) => {
@@ -41,6 +43,7 @@ test('361: a site on its own host takes its address from its card, and shows no 
   await expect(card.locator('.saddr')).toContainText('No address yet');
   await settled(page);
   await expect(card.locator('[data-nums="s1"]')).toBeHidden();   // no Health 76 beside "No address yet"
+  await asWords(card.getByRole('button', { name: 'Add their address' }));
   await card.getByRole('button', { name: 'Add their address' }).click();
   const dlg = page.locator('#addrDlg');
   await expect(dlg.locator('#addrHead')).toHaveText('Pine & Pour’s website address');
@@ -77,6 +80,7 @@ test('649: a saved address can be changed or removed from its card', async ({ pa
   await page.goto('/sites.html');
   const card = page.locator('.scard[data-site="s1"]');
   await expect(card.locator('.saddr a')).toHaveText('pineandpour.example');
+  await asWords(card.getByRole('button', { name: 'Change their address' }));
   // Change: the saved address is in the box
   await card.getByRole('button', { name: 'Change their address' }).click();
   const dlg = page.locator('#addrDlg');

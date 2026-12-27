@@ -85,7 +85,7 @@ const ago = (d) => new Date(Date.now() - d * 86400_000).toISOString();
   const route = read('supabase/functions/presence/routes/analytics.ts');
   const dash = route.slice(route.indexOf('export async function handleAnalyticsDashboard'));
   const firstBatch = dash.slice(dash.indexOf('await Promise.all(['), dash.indexOf(']);'));
-  ok('H7: the dashboard’s external address and connection state are in its first batch', /presence_monitor_connections/.test(firstBatch) && /connectionState\(site\.id\)/.test(firstBatch));
+  ok('H7: the dashboard’s external address and connection state are in its first batch', /addressAway\(site\)/.test(firstBatch) && /connectionState\(site\.id\)/.test(firstBatch));
   ok('H7: …and nothing after it waits on its own: close dates, what each deal is worth, search terms and Google Analytics go together', /const \[closes, deals, termsAndPages, g4\] = await Promise\.all\(\[/.test(dash) && !/await safe\(connectionState/.test(dash) && !/await safe\(readGa4Signals/.test(dash));
   const pf = route.slice(route.indexOf('export async function handleAnalyticsPortfolio'), route.indexOf('export async function handleAnalyticsDashboard'));
   ok('H7: the portfolio makes no read on its own after the site list: two side-by-side rounds', !/await svc\(/.test(pf) && (pf.match(/await Promise\.all\(\[/g) || []).length === 3);

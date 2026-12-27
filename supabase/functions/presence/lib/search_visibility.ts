@@ -38,9 +38,9 @@ export function liveAddress(site: VisibilitySite, externalDomain?: string | null
 }
 
 /** What Search says when there's no address to read. */
-export function visibilityState(site: VisibilitySite, address: unknown): 'ready' | 'no_domain' | 'draft' {
+export function visibilityState(site: VisibilitySite, address: unknown, unread = false): 'ready' | 'no_domain' | 'draft' | 'unread' {
   if (address) return 'ready';
-  return site.edition === 'monitor' ? 'no_domain' : 'draft';
+  return site.edition !== 'monitor' ? 'draft' : unread ? 'unread' : 'no_domain';   // builder item 1120: one that couldn't be read isn't one nobody gave
 }
 
 /** Every spelling a report's stored url can take for this domain. Matching on the
