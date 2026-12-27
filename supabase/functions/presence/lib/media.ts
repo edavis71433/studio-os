@@ -16,19 +16,18 @@ import { trashPatch, trashGoesAt } from './media_trash.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { STUDIO_KINDS, isStudioFileMime, studioCap, studioSizeWords, STUDIO_TYPE_WORDS, attachmentName } from './client_files.ts';
 import { PHOTO_QUALITY, avifToDrop } from './photo_files.ts';
+import { BUCKET, IMAGE_MIME, isImageMime, STILL_OPENS } from './media_facts.ts';
+export { BUCKET, IMAGE_MIME, isImageMime, STILL_OPENS };
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';
 const SB_SERVICE = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-export const BUCKET = 'presence-media';
 // DAM-1 (Files): the ONE store now also holds documents. Images ride the transform
 // pipeline; documents (PDF) are stored + versioned + served as signed downloads,
 // never image-transformed or auto-embedded on the site.
-export const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 export const DOC_MIME = new Set(['application/pdf']);
 export const MIME_ALLOW = new Set([...IMAGE_MIME, ...DOC_MIME]);
 export const MAX_BYTES = 10 * 1024 * 1024;            // images: 10MB
 export const MAX_DOC_BYTES = 25 * 1024 * 1024;        // documents: 25MB
-export const isImageMime = (m: string) => IMAGE_MIME.has(m);
 export const isDocMime = (m: string) => DOC_MIME.has(m);
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf',
@@ -157,11 +156,6 @@ export async function readMediaSettings(siteId: string, cols: string, late: stri
     late = late.filter((c) => c !== gone);
   }
 }
-
-/** The files that open for something that went out: the ones in Files, and the ones Replace or its Undo put away. A
- *  message, a sent email or a sent proposal keeps the file it went out with (builder item 1010), so the doors that open a
- *  file for one read with this in place of deleted_at=is.null. One in the Trash, or put away for any other reason, stays shut. */
-export const STILL_OPENS = 'or=(deleted_at.is.null,metadata->>replaced_by.not.is.null,metadata->>rolled_back_to.not.is.null)';
 
 /** The places that use a file, named for the owner (empty: nothing does). The checks both
  *  doors share: deleteMedia's, and the Trash's (item 218). Round eight (Dec 13 review, L06 #5):

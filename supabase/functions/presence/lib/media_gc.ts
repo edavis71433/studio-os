@@ -25,7 +25,7 @@
 // in either class. Reaping is idempotent, per-row isolated, and bounded per tick.
 
 import { svc, mustRows } from './db.ts';
-import { BUCKET } from './media.ts';
+import { BUCKET } from './media_facts.ts';
 import { deleteStoredFile } from './media_trash.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL') || '';

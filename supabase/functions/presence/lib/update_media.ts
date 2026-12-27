@@ -19,7 +19,7 @@
 import { svc } from './db.ts';
 import { attr, esc, safeHref } from './markdown.ts';
 import { imageToken, imageTokenOk } from '../../_shared/email_infra.ts';
-import { signThumb, isImageMime, STILL_OPENS } from './media.ts';
+import { isImageMime, STILL_OPENS } from './media_facts.ts';
 import { missingColumnSignal } from './inbound_email.ts';
 import { OPEN_PIXEL } from './email_engagement.ts';
 import { publicBase } from '../../_shared/public_base.ts';
@@ -132,7 +132,7 @@ export interface ImageRouteDeps { token?: (id: string) => Promise<string>; read?
  *  streamed); a wrong, old or deleted one answers a blank pixel, never an error page. */
 export async function handleEmailImage(mediaId: string, sig: string, deps: ImageRouteDeps = {}): Promise<Response> {
   const read = deps.read || ((p: string) => svc(p));
-  const sign = deps.sign || signThumb;
+  const sign = deps.sign || (async (path: string, mime: string, width: number) => (await import('./media.ts')).signThumb(path, mime, width));   // the media library loads when a photo is asked for
   try {
     // builder item 394: its own key, and a photo in an older email still shows (a test hands its own token)
     if (!UUID_RE.test(mediaId) || !(deps.token ? sig === await deps.token(mediaId.toLowerCase()) : await imageTokenOk(mediaId.toLowerCase(), sig))) return BLANK();
