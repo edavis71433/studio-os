@@ -8,6 +8,7 @@
 import { toCsv, zipStore } from './zip_csv.ts';
 import { dialNumber } from './phone_bar.ts';
 import { filesOf } from './form_files.ts';
+import { dayIn, clockIn, zoneWords } from './day_in.ts';
 import { healthWord } from './first_email.ts';
 import { surveyCells, type SurveyAnswer } from './survey_answers.ts';
 import { bookingStands } from './booking_past.ts';   // builder item 893: "No-show", not no_show
@@ -95,7 +96,7 @@ export function erasureWords(counts: Record<string, unknown> | null | undefined)
 // ── the copy ──────────────────────────────────────────────────────────────────
 /** What gatherPerson read, plus what only the copy needs. Rows are as the database keeps them. */
 export interface PersonCopy {
-  business: string; made: string; zone?: string;
+  business: string; made: string; /** the business's own zone: every time in the copy is on its clock (builder item 735) */ zone?: string;
   name: string; email: string; emails: string[]; phone: string;
   contact: Record<string, any> | null; merged: Array<Record<string, any>>;
   enquiries: any[]; deletedEnquiries: any[]; bookings: any[]; reviews: any[];
@@ -119,8 +120,6 @@ export interface PersonCopy {
 }
 
 const s = (v: unknown) => (v === null || v === undefined ? '' : String(v));
-const day = (iso: unknown) => s(iso).slice(0, 10);
-const when = (iso: unknown) => { const t = s(iso); return t ? t.slice(0, 16).replace('T', ' ') : ''; };
 const money = (cents: unknown) => (Number.isFinite(Number(cents)) && cents !== null && cents !== '' ? (Number(cents) / 100).toFixed(2) : '');
 /** The answers a form kept beside name, email, phone and message, without the business's own keys. */
 function otherAnswers(fields: unknown): string {
@@ -135,6 +134,7 @@ const ACTIVITY = (d: any) => s(d?.activity_kind || d?.kind || 'note');
 
 /** Pure: the person's copy as the files that go in the zip. */
 export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array }> {
+  const day = (iso: unknown) => dayIn(iso, c.zone), when = (iso: unknown) => clockIn(iso, c.zone);
   const enc = new TextEncoder();
   const msgs = [...c.enquiries.map((e) => ({ e, gone: false })), ...c.deletedEnquiries.map((g) => ({ e: g.row || {}, gone: true }))];
   const messages = msgs.map(({ e, gone }) => {
@@ -173,7 +173,7 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
   const who = c.name && c.name !== c.email ? `${c.name}${c.email ? ` (${c.email})` : ''}` : c.email || c.name || 'this person';
   const readme = [
     `What ${c.business || 'this business'} keeps about ${who}.`,
-    `Made ${when(c.made)} (UTC).`,
+    `Made ${when(c.made)}, ${zoneWords(c.zone)}. Every time in these files is on that clock.`,
     '',
     'In this copy:',
     ...(c.contact ? ['  their record: name, addresses, phone and the details typed about them'] : ['  no record of them, only what they sent or what was sent to them']),
@@ -243,5 +243,5 @@ export function copyFiles(c: PersonCopy): Array<{ name: string; data: Uint8Array
 /** Pure: the zip and its file name, from the person's name or address and the day. */
 export function copyZip(c: PersonCopy, now = new Date()): { name: string; bytes: Uint8Array } {
   const slug = (c.name || c.email || 'person').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'person';
-  return { name: `what-we-keep-${slug}-${now.toISOString().slice(0, 10)}.zip`, bytes: zipStore(copyFiles(c), now) };
+  return { name: `what-we-keep-${slug}-${dayIn(now.toISOString(), c.zone)}.zip`, bytes: zipStore(copyFiles(c), now) };
 }

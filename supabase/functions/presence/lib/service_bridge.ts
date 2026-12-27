@@ -60,6 +60,8 @@ export async function ensureProjectForDeal(opts: {
   agencySiteId: string; deal: DealForHandoff; clientId: string | null; customerSiteId: string | null; actor: string; actorKind: string; targetDate?: string | null;
 }): Promise<{ ok: boolean; project: any | null; idempotent: boolean; conflict?: boolean }> {
   const { agencySiteId, deal, clientId, customerSiteId, actor, actorKind } = opts;
+  // builder item 868: someone in Recently deleted comes back first, with the project they had. When that can't be done, nothing is made
+  if (clientId && !(await (await import('./deleted_customer.ts')).bringBackDeleted(agencySiteId, clientId, customerSiteId).then(() => true, () => false))) return { ok: false, project: null, idempotent: false };
 
   // already handed off → return the existing project (+ ensure the bridge)
   if (deal.created_project_id) {

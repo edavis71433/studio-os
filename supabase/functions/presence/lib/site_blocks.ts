@@ -2755,8 +2755,8 @@ ${SP} a{color:var(--accent-dark,var(--accent))}
 .block-carousel .cr-prev:hover,.block-carousel .cr-next:hover{border-color:var(--accent);color:var(--accent-dark,var(--accent))}
 .block-carousel .cr-dots{display:flex;gap:0}
 .block-carousel .cr-dot{width:44px;height:44px;border:0;background:none;padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-.block-carousel .cr-dot::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--line,#ccc)}
-.block-carousel .cr-dot[aria-current="true"]::before{background:var(--accent);transform:scale(1.2)}
+.block-carousel .cr-dot::before{content:"";box-sizing:border-box;width:10px;height:10px;border:2px solid currentColor;border-radius:50%;opacity:.7}
+.block-carousel .cr-dot[aria-current="true"]::before{background:currentColor;opacity:1;transform:scale(1.2)}
 .block-carousel .cr-prev:focus-visible,.block-carousel .cr-next:focus-visible,.block-carousel .cr-dot:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* Progress bars — labeled, animated-in, width set inline (0..100%). */
 .block-progress .pgbars{margin-top:8px;display:flex;flex-direction:column;gap:16px}
@@ -3233,7 +3233,8 @@ ${onBands('.pp-feats li::before', '.v-plans')}{border-color:currentColor}
 
 // Item 298: the gallery's zoom view and the carousel script live in lib/site_block_scripts.ts (a file that
 // imports nothing, so the browser spec that presses them reaches only it); the shell appends it.
-export { BLOCK_JS } from './site_block_scripts.ts';
+import { BLOCK_JS } from './site_block_scripts.ts';
+export { BLOCK_JS };
 
 // ── Item 106 · a site ships only the section styles it uses ──
 // BLOCK_CSS is read once into its rules. A site keeps a rule when one of its selectors can
@@ -3319,5 +3320,8 @@ export function pageClasses(html: string, into: Set<string> = new Set()): Set<st
   // builder item 471: the booking widget's script is a file of its own, loaded near its section; the classes
   // it gives the steps count here as an inline script's did, so their rules stay in the site's stylesheet
   if (html.includes('<div class="booking-widget" data-book=')) for (const w of BOOKING_JS.match(/[\w-]+/g) || []) into.add(w);
+  // builder item 958: a slideshow's arrows and dots are made by the site's own script file, on every site, so the
+  // names it gives them count beside a slideshow only
+  if (into.has('cr-track')) for (const w of BLOCK_JS.match(/\bcr-\w+/g) || []) into.add(w);
   return into;
 }

@@ -217,9 +217,9 @@
     },
     {
      "key": "files_visual",
-     "label": "Visual Studio",
+     "label": "Make an image",
      "href": "/visual-studio.html",
-     "desc": "Make an image for your site or a post.",
+     "desc": "A banner, a social post or a link preview, shaped by your brand.",
      "hidden": true
     }
    ]
@@ -557,9 +557,9 @@
     },
     {
      "key": "files_visual",
-     "label": "Visual Studio",
+     "label": "Make an image",
      "href": "/visual-studio.html",
-     "desc": "Make an image for their site.",
+     "desc": "A banner, a social post or a link preview for their site.",
      "hidden": true
     }
    ]

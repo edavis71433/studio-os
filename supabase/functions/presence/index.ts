@@ -224,7 +224,8 @@ async function route_(req: Request, cors: Record<string, string>): Promise<Respo
   //    and clients continue through the existing boundary untouched.
   if (route === '/agency' || route.startsWith('/agency/')) {
     const agencyJwt = req.headers.get('x-dds-user-jwt') || '';
-    const member = await studioMember({ jwt: agencyJwt, studioWant: principal.studioWant });   // builder 784a: the studio this tab works in
+    // builder 784a: the studio this tab works in. A read that failed says so (502): Home told a studio's owner "This isn't an agency account"
+    const member = await studioMember({ jwt: agencyJwt, studioWant: principal.studioWant }, { stopOnFail: true });
     if (!member) {
       // Distinguish "not signed in" (401 → the door) from "signed in, but this
       // account has no agency" (403 → honest copy) — a valid session must never

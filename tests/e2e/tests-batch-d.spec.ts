@@ -12,7 +12,8 @@ test.describe('batch D — CSV the way Excel saves it', () => {
   test('the shared reader: a byte-order mark, "" inside quotes, a line break in a cell, a trailing CR', async ({ page }) => {
     await installApp(page);
     await page.goto('/pipeline.html');
-    const rows = await page.evaluate(() => (window as unknown as { ddsListKit: { parseCsv: (t: string) => string[][] } }).ddsListKit.parseCsv('﻿Name,Note\r\n"Ana ""Ani"" Ruiz","line one\nline two"\r\nBo,\r'));
+    await page.addScriptTag({ url: '/import-sheet.js' });   // builder item 1048: a file of its own, fetched as the sheet opens
+    const rows = await page.evaluate(() => (window as unknown as { ddsImportSheet: { parseCsv: (t: string) => string[][] } }).ddsImportSheet.parseCsv('﻿Name,Note\r\n"Ana ""Ani"" Ruiz","line one\nline two"\r\nBo,\r'));
     expect(rows).toEqual([['Name', 'Note'], ['Ana "Ani" Ruiz', 'line one\nline two'], ['Bo', '']]);
   });
 

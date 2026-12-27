@@ -122,7 +122,7 @@ ok('Inbox: "How did they find you?" starts from the visit, until settled', /cons
 // round ten (builder item 808): Make customer is the one box; the Inbox hands it the found-via, and the box carries it to the person and the deal
 { const addBox = Deno.readTextFileSync(new URL('../../customer-add.js', import.meta.url));
   ok('Inbox: Make it a deal and Make customer carry it to the person and the deal', (inbox.match(/const fv=foundOf\(l\),found=fv\?\{found_via:fv\}:\{\};/g) || []).length === 1 && (inbox.match(/source_submission_id:id,\.\.\.found\}/g) || []).length === 1 && (inbox.match(/phone:l\.phone\|\|'',\.\.\.found\}/g) || []).length === 1
-    && /enquiry:\{id,found_via:foundOf\(l\)\|\|''/.test(inbox) && /var e = OPEN\.enquiry, found = e\.found_via \? \{ found_via: e\.found_via \} : \{\};/.test(addBox) && /source: 'website_form', source_submission_id: e\.id \}, found\)/.test(addBox)); }
+    && /enquiry:\{id,found_via:foundOf\(l\)\|\|''/.test(inbox) && /var e = mine\.enquiry, found = e\.found_via \? \{ found_via: e\.found_via \} : \{\};/.test(addBox) && /source: 'website_form', source_submission_id: e\.id \}, found\)/.test(addBox)); }
 
 // ═══ builder item 503: the Inbox asks for its follow-up settings beside the enquiries ═══
 // They need nothing read before them; they were asked for last, after the enquiries, their deals and

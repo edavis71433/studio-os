@@ -8,6 +8,7 @@
 import { normHex, readableOnWhiteText, darken } from './brand_kit.ts';
 import { esc } from './markdown.ts';
 import { svc } from './db.ts';
+import { siteOrigin } from './site.ts';
 import { addressOf } from './doc_context.ts';
 import { PLATFORM_POSTAL_TOWN, platformPostalLine } from '../../_shared/postal.ts';
 import type { Mailing } from './mailing_address.ts';
@@ -152,8 +153,27 @@ export function brandEmailShell(bodyHtml: string, brand: EmailBrand = EMAIL_BRAN
 </table></td></tr></table></body></html>`;
 }
 
+/** The business name on a site's account (clients.name), '' when there is none or the read fails. */
+export async function accountNameOf(siteId: string): Promise<string> {
+  try {
+    if (!/^[0-9a-f-]{36}$/.test(siteId)) return '';
+    const s = await svc(`presence_sites?id=eq.${siteId}&select=client_id&limit=1`);
+    const clientId = s.ok && Array.isArray(s.json) ? String(s.json[0]?.client_id || '') : '';
+    if (!/^[0-9a-f-]{36}$/.test(clientId)) return '';
+    const c = await svc(`clients?id=eq.${clientId}&select=name&limit=1`);
+    return accountNameFrom(c.ok && Array.isArray(c.json) ? c.json[0]?.name : '');
+  } catch { return ''; }
+}
+/** A name fit to show: trimmed, at most 80 characters, never the platform's own. Pure. */
+export function accountNameFrom(raw: unknown): string {
+  const n = String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  return n && n !== EMAIL_BRAND_DEFAULT.name ? n : '';
+}
+
 /** Load the email brand for a site (its Brand Kit + business name + logo), or the
  *  Studio OS default. Used by customer-facing emails so they feel on-brand.
+ *  Builder item 860: with no name in Business details it goes by the name on the account, as the
+ *  pages do (item 179): "Your estimate from Studio OS" named a business nobody had heard of.
  *  Builder list item 59: the logo is the site's own (Files › Set as logo), signed
  *  for the life of an email by default; a page asks for a shorter `logoTtl`. */
 export const EMAIL_LOGO_TTL = 400 * 24 * 60 * 60;   // an email is read for a long time
@@ -167,7 +187,7 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number } 
     ]);
     const row = (s.ok && Array.isArray(s.json) && s.json[0]) || null;
     const kit = row?.brand_kit || null;
-    const name = (i.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '';
+    const name = String((i.ok && Array.isArray(i.json) && i.json[0]?.business_name) || '').trim() || await accountNameOf(siteId);
     const brand: EmailBrand = brandFromKit(kit, name);
     const address = addressOf((l?.ok && Array.isArray(l.json) && l.json[0]) || null).split('\n').filter(Boolean).join(', ');
     if (address) brand.address = address;
@@ -183,6 +203,16 @@ export async function loadEmailBrand(siteId: string, opts: { logoTtl?: number } 
     // unsubscribe list is still the one its mail checks
     return /^[0-9a-f-]{36}$/i.test(String(siteId || '')) ? { ...EMAIL_BRAND_DEFAULT, siteId } : EMAIL_BRAND_DEFAULT;
   }
+}
+
+/** Builder item 860: the brand of an email a website's own visitor gets ("Join our list", the welcome after it, the
+ *  automatic reply to a message). With no name on file anywhere it goes by the website's address, where they just were. */
+export async function visitorBrand(siteId: string): Promise<EmailBrand> {
+  const b = await loadEmailBrand(siteId);
+  if (b.name !== EMAIL_BRAND_DEFAULT.name) return b;
+  const r = await svc(`presence_sites?id=eq.${siteId}&select=id,custom_domain,netlify_site_id&limit=1`).catch(() => null);
+  const name = siteOrigin(r?.ok && Array.isArray(r.json) ? r.json[0] : null).replace(/^https:\/\//, '');
+  return name ? { ...b, name } : b;
 }
 
 /** The public, never-expiring address of a site's logo for email (a 302 to a fresh signed

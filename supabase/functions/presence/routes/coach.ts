@@ -14,8 +14,10 @@ import { coachRead } from '../lib/health_coach.ts';
 import { buildTimeline } from '../lib/customer_timeline.ts';
 import { anthropicModel } from '../writer/model.ts';
 import { waitsForDomain, type SiteRow } from '../lib/site.ts';
+import { daysLeft } from '../agency/needs_dates.ts';
 import { loadPlan } from '../commerce/enforce.ts';
 import { raiseCapacityNoticeIfNeeded, checkAiCeiling, ceilingDenial } from '../commerce/metering.ts';
+import { studioDay, studioZone } from '../lib/studio_clock.ts';
 
 const OPP_SELECT = 'id,area,opportunity,why_it_matters,supporting_evidence,expected_benefit,estimated_effort,timing_starts,timing_ends,timing_phrase,suggested_next_step,manual_possible,approval_required,ai_can_draft,handoff,status,deferred_until,created_at';
 
@@ -35,7 +37,7 @@ export async function handleCoachRun(site: SiteRow, cors: Record<string, string>
 }
 
 export async function handleCoachList(db: SiteDb, site: SiteRow, cors: Record<string, string>) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await studioDay(site.id);   // builder item 735: an idea put off until the 21st is back on the site's 21st, not at 4 PM the day before
   const r = await db(`presence_growth_opportunities?site_id=eq.${site.id}&or=(status.eq.open,and(status.eq.deferred,deferred_until.lte.${today}))&select=${OPP_SELECT}&order=timing_ends.asc.nullslast,created_at.desc&limit=12`);
   if (!r.ok) return json({ error: 'read_failed', message: 'We couldn’t open the opportunity list just now.' }, 502, cors);
   return json({ data: r.json ?? [] }, 200, cors);
@@ -68,7 +70,7 @@ export async function handleCoachHealth(site: SiteRow, cors: Record<string, stri
     meta = m; lastChangeAt = arr(lastChange)[0]?.created_at || null;
   }
   const domExp = arr(meta)[0]?.domain_expires_at || null;
-  const domainDays = domExp ? Math.floor((Date.parse(domExp) - Date.parse(nowIso)) / 86400_000) : null;
+  const domainDays = domExp ? daysLeft(domExp, nowIso, await studioZone(site.id).catch(() => '')) : null;   // builder item 860: as Domains counts them
   const read = coachRead({
     live: site.status === 'live',
     lastPublishedAt: site.last_published_at || null,

@@ -207,7 +207,7 @@ test.describe('the deal page', () => {
     answer = true;
     await undo.click();
     await expect.poll(() => w.sent.length).toBe(1);
-    await expect(page.getByText('Payment undone. The invoice is open again. It has a fresh payment link, so its reminders carry on. The deal is back where it was.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Payment undone. The invoice is open again. It has a fresh payment link. The deal is back where it was.', { exact: false })).toBeVisible();
     expect(w.unplanned).toEqual([]);
   });
 

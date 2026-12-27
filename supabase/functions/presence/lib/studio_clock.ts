@@ -8,6 +8,7 @@
 // default zone, never a missing number.
 import { svc } from './db.ts';
 import { localClock, RECURRING_DEFAULT_TZ, RECURRING_SEND_HOUR } from './recurring_invoices.ts';
+import { dayIn } from './day_in.ts';
 
 export { localClock, RECURRING_DEFAULT_TZ as STUDIO_DEFAULT_TZ, RECURRING_SEND_HOUR as STUDIO_MORNING_HOUR };
 
@@ -32,6 +33,12 @@ export async function studioZones(siteIds: string[]): Promise<Map<string, string
   if (!ids.length) return out;
   for (const r of zoneRows(await svc(`presence_locations?site_id=in.(${ids.join(',')})&select=site_id,timezone&${ZONE_ORDER}`))) if (!out.has(String(r.site_id))) out.set(String(r.site_id), String(r.timezone || ''));
   return out;
+}
+
+/** Builder item 735: today (YYYY-MM-DD) where this business is. The server's own day is London's, already tomorrow in
+ *  Burbank from 4 PM. A zone that can't be read is Pacific, never a missing day. */
+export async function studioDay(siteId: string, nowIso: string = new Date().toISOString()): Promise<string> {
+  return dayIn(nowIso, await studioZone(siteId).catch(() => ''));
 }
 
 /** "2026-11" for a moment, on the studio's day in `tz`. A missing or bad zone means the

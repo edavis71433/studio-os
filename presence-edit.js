@@ -120,6 +120,7 @@ function dcHostView(view) {
   openSettingsPanel("core", eeTabWord(view));
   node.classList.add("dc-hosted"); scroll.prepend(node); scroll.scrollTop = 0;
   if (view === "updates" && typeof renderPosts === "function") renderPosts();
+  if (view === "offerings") readSvcBook();   // builder item 908: this card never asked which services can be booked
   return true;
 }
 function dcUnhostView() {
@@ -176,10 +177,21 @@ let CM_ON = false, CM_THREADS = null, CM_BUSY = false, CM_PENDING = null;
 // G13: the stable section ids come from the SERVER (the /settings section_meta
 // sidecar via ddsSidFor / ddsMetaFor, and the canvas' data-dds-sid stamps) —
 // the old client mirror of lib/section_comments.ts is retired.
-function cmThreadFor(slug, bid) { const s = slug || "", b = bid || ""; return (CM_THREADS || []).find((t) => t.page_slug === s && t.block_id === b) || null; }
+// Builder item 918: the name a page's notes are kept under, the one in its address. The canvas calls a page every site
+// has "~about", and the page its sections are kept on has a name of its own, so a client's note there was only counted.
+function cmPage(slug) { const b = dcBuiltinPage(slug || ""); return dcCompanionKey(slug) || (b ? b.path.replace(/\//g, "") : slug || ""); }
+function cmThreadFor(slug, bid) { const s = cmPage(slug), b = bid || ""; return (CM_THREADS || []).find((t) => t.page_slug === s && t.block_id === b) || null; }
 function cmOpenFor(slug, bid) { const t = cmThreadFor(slug, bid); return t ? t.open_count : 0; }
 function cmTotalOpen() { return (CM_THREADS || []).reduce((n, t) => n + t.open_count, 0); }
-async function cmLoad() { CM_THREADS = (((await api("GET", "/comments")).data || {}).threads) || []; }
+async function cmLoad() {
+  const got = (((await api("GET", "/comments")).data || {}).threads) || [];
+  CM_THREADS = [];
+  got.forEach((t) => {
+    const had = cmThreadFor(t.page_slug, t.block_id);   // the studio's own notes there, kept under the other name before
+    if (!had) CM_THREADS.push({ ...t, page_slug: cmPage(t.page_slug) });
+    else { had.open_count += t.open_count; had.comments = had.comments.concat(t.comments).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))); }
+  });
+}
 function cmSyncButton() {
   const b = $("btnComments"); if (!b) return;
   const n = CM_ON ? cmTotalOpen() : 0;
@@ -244,6 +256,12 @@ function cmRenderList() {
   const rows = [[DC_PAGE, "", "Whole page — " + dcPageTitle(DC_PAGE)]];
   const doc = dcFrameDoc(), main = doc && doc.getElementById("main");
   if (main) dcBlockSections(main).forEach(({ el: sec, bi }) => { const sid = (sec.getAttribute && sec.getAttribute("data-dds-sid")) || ddsSidFor(bi); if (sid) rows.push([DC_PAGE, sid, dcBlockName(bi)]); });
+  // Builder item 918: an open note on another page is listed too, by its page, so none is only counted
+  (CM_THREADS || []).filter((t) => t.open_count && t.page_slug !== cmPage(DC_PAGE)).forEach((t) => {
+    const at = dcBuiltinForPath("/" + t.page_slug + "/") || t.page_slug, name = !at || dcBuiltinPage(at) || dcPageObj(at) ? dcPageTitle(at) : "A page that’s gone";
+    const def = BLOCK_DEFS.find((x) => x.type === t.block_id.split(/[:#]/)[0]);
+    rows.push([t.page_slug, t.block_id, t.block_id ? name + ": " + (def ? def.name : "a section") : "Whole page — " + name]);
+  });
   const open = cmTotalOpen();
   wrap.appendChild(el("div", "cm-empty", open ? (open === 1 ? "1 open note on this draft." : open + " open notes on this draft.") + " Click a section to read or add to its notes." : "No notes yet. Click a section to leave one."));
   const list = el("div", "cm-list"); list.setAttribute("role", "list");
@@ -289,7 +307,7 @@ function cmRenderThread(slug, bid, name) {
   host.textContent = "";
   const t = cmThreadFor(slug, bid);
   const wrap = el("div"); wrap.style.cssText = "padding:12px 14px 22px";
-  wrap.appendChild(el("div", "hint", (bid ? "Notes on this section" : "Notes on the whole page") + " · " + (slug ? "/" + slug + "/" : "home page")));
+  wrap.appendChild(el("div", "hint", (bid ? "Notes on this section" : "Notes on the whole page") + " · " + (cmPage(slug) ? "/" + cmPage(slug) + "/" : "home page")));
   if (!t || !t.comments.length) {
     wrap.appendChild(el("div", "cm-empty", "No notes here yet. Write the first one below — and when you share the draft link, your client's feedback lands right here, section by section."));
   } else {
@@ -337,7 +355,7 @@ function cmRenderThread(slug, bid, name) {
   send.addEventListener("click", async () => {
     const body = ta.value.trim(); if (!body) { toast("Write a note first.", true); return; }
     send.disabled = true; send.textContent = "Sending…";
-    const msg = { page_slug: slug || "", block_id: bid || "", body };
+    const msg = { page_slug: cmPage(slug), block_id: bid || "", body };
     if (pic) Object.assign(msg, { image: pic.data, w: pic.w, h: pic.h });
     try { await api("POST", "/comments", msg); CM_FILTER = null; await cmLoad(); cmSyncButton(); dcRefreshTree(); cmRenderThread(slug, bid, name); }
     catch (err) { send.disabled = false; send.textContent = sendLabel; toast(nice(err), true); }
@@ -404,7 +422,7 @@ function cmOrphanRows(host, main) {
   const meta = ddsMetaFor(DC_PAGE || "");
   if (meta) meta.forEach((e) => { if (e && e.sid) ids.push(e.sid); });
   if (!ids.length && !meta) return;
-  (CM_THREADS || []).filter((t) => t.page_slug === (DC_PAGE || "") && t.block_id && ids.indexOf(t.block_id) === -1).forEach((t) => {
+  (CM_THREADS || []).filter((t) => t.page_slug === cmPage(DC_PAGE) && t.block_id && ids.indexOf(t.block_id) === -1).forEach((t) => {
     const row = el("div", "dc-tree-row core under-page");
     const mn = el("button", "dc-tree-main"); mn.type = "button"; mn.title = "Read this feedback";
     mn.appendChild(Object.assign(el("span", "dc-tree-ico"), { innerHTML: uiIcon("message") }));
@@ -883,7 +901,7 @@ async function mountBrandKitCard() {
 }
 // G30 imagery half, honestly scoped: AI-made images re-GENERATE in the brand
 // palette through the existing approval-gated /visual routes (options land in
-// AI Visual Studio to review and approve). Uploaded photos are never recolored —
+// Make an image to review and approve). Uploaded photos are never recolored —
 // repainting a real photo would misrepresent it — and the report says so.
 function renderBrandImageryReport(host, d) {
   host.innerHTML = "";
@@ -893,7 +911,7 @@ function renderBrandImageryReport(host, d) {
   const box = el("div"); box.style.cssText = "margin-top:10px;border:1px solid var(--plum-line,#e6ddf5);background:var(--plum-tint,#faf7ff);border-radius:10px;padding:10px 12px";
   box.appendChild(Object.assign(el("div", null, "Your images, on-brand"), { style: "font-size:12px;font-weight:600;margin-bottom:4px" }));
   if (list.length) {
-    box.appendChild(el("div", "hint", "These AI-made images can be re-created in your brand palette — each comes back as options to review and approve in the Visual Studio."));
+    box.appendChild(el("div", "hint", "These AI-made images can be re-created in your brand palette — each comes back as options to review and approve on the Make an image page."));
     list.forEach((it) => {
       const rowEl = el("div"); rowEl.style.cssText = "display:flex;align-items:center;gap:10px;padding:6px 0";
       rowEl.appendChild(mediaThumb(it.media_id));
@@ -906,12 +924,12 @@ function renderBrandImageryReport(host, d) {
         try {
           await api("POST", "/visual/generate", { kind: it.kind || "general", subject: it.brief || it.alt_text || "the same image, in my brand colours", palette: d.palette || [], count: 2 });
           b.textContent = "Options ready ✓";
-          toast("Options ready — review and approve them in the Visual Studio");
+          toast("Options ready — review and approve them on the Make an image page");
         } catch (err) { toast(nice(err), true); b.disabled = false; b.textContent = "Re-create in my palette"; }
       });
       rowEl.append(lbl, b); box.appendChild(rowEl);
     });
-    const lk = el("a", null, "Open the Visual Studio to review →");
+    const lk = el("a", null, "Open Make an image to review →");
     lk.href = "/visual-studio.html"; lk.style.cssText = "font-size:12.5px;color:var(--plum,#5b3fa0);font-weight:600;text-decoration:none";
     box.appendChild(lk);
   }
@@ -4238,7 +4256,7 @@ function mountFormsCard() {
 let FORM_ANSWERS = null;
 function openFormAnswers(form, btn) {
   if (!FORM_ANSWERS) FORM_ANSWERS = new Promise((res, rej) => {
-    const s = document.createElement("script"); s.src = "/form-answers.js?v=1";
+    const s = document.createElement("script"); s.src = "/form-answers.js?v=2";
     s.onload = () => window.DDSFormAnswers ? res(window.DDSFormAnswers) : rej(new Error("missing"));
     s.onerror = () => rej(new Error("load"));
     document.head.appendChild(s);
@@ -4252,12 +4270,13 @@ let FF_HELP_OPEN = false;   // item 571
 const FF_OPEN = new Set();
 function ffFold(d, key) { d.open = FF_OPEN.has(key); d.addEventListener("toggle", () => { if (d.isConnected) FF_OPEN[d.open ? "add" : "delete"](key); }); }
 // Safari won't focus inside a fold drawn open this instant, and on a busy phone not a moment later either: it's asked again at
-// each drawing until it does, a third of a second at most, and never over something pressed meanwhile.
-function ffRuleFocus(fi, ri, sel, left = 20) {
+// each drawing until it does, a third of a second at most, and never over something pressed meanwhile. Pressing the button
+// itself gives the focus to the page there, not to the button: what had it at the first asking (was) isn't something new.
+function ffRuleFocus(fi, ri, sel, left = 20, was = document.activeElement) {
   const box = document.querySelectorAll("#formsCard .ff-rules")[fi], at = box && (ri == null ? box : box.querySelectorAll(".ff-rule")[ri]), n = at && at.querySelector(sel), ae = document.activeElement;
-  if (!n || (left < 20 && ae && ae !== document.body)) return;
+  if (!n || (ae && ae !== was && ae !== document.body)) return;
   n.focus();
-  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1));
+  if (left && document.activeElement !== n) requestAnimationFrame(() => ffRuleFocus(fi, ri, sel, left - 1, was));
 }
 function renderFormsCard() {
   const card = $("formsCard"); if (!card) return; card.textContent = "";
@@ -4642,7 +4661,11 @@ function dcGuardNav(doc) {
   try {
     if (!doc || doc.__dcNavGuard) return;   // once per document: dcWatchNav and the load both bring it
     doc.__dcNavGuard = true;
-    doc.addEventListener("click", (e) => { const a = e.target && e.target.closest && e.target.closest("a"); if (a) e.preventDefault(); }, true);
+    doc.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest && e.target.closest("a"); if (!a) return;
+      e.preventDefault();
+      const h = a.getAttribute("href") || ""; if (DC_MODE === "timewarp" && h.charAt(0) === "#") frameJump($("designPreview"), h);   // builder item 879: a photo opens in an earlier version, as for a visitor
+    }, true);
     doc.addEventListener("submit", (e) => e.preventDefault(), true);
   } catch (_) { /* guard is best-effort; pointer events stay scoped to the frame */ }
 }

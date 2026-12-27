@@ -4,7 +4,7 @@ import { installApp } from './helpers/app';
 import { pinClock } from './helpers/clock';
 import { headerAction } from './helpers/page-header';
 
-// Visual Studio — the approved "make images" board over the EXISTING backend:
+// Make an image (Visual Studio until sales item 366) — the approved "make images" board over the EXISTING backend:
 // /visual/kinds (what you can make + whether it's switched on), /visual/generate,
 // /visual/plans (the history) and /visual/plans/:id/{vary,edit,decide}. Nothing
 // is saved until an option is approved; the kinds, sizes and history rows are
@@ -25,13 +25,13 @@ const PLANS = { data: [
 ] };
 const ok = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
 
-test.describe('Visual Studio (the approved board)', () => {
+test.describe('Make an image (the approved board)', () => {
   test('crumb · title · Upload your own · one pick card per server kind · Brand and Size · one filled button', async ({ page }) => {
     await installApp(page, { api: { '/visual/kinds': KINDS, '/visual/plans': { data: [] }, '/brand/profile': { data: { personality: 'Warm, local', voice_characteristics: ['plain-spoken'] } } } });
     await page.goto('/visual-studio.html');
     await expect(page.locator('#dds-shell .dds-nav')).toContainText('Files');
     await expect(page.getByRole('navigation', { name: 'Where this page is' }).getByRole('link', { name: 'Files' })).toHaveAttribute('href', '/files.html');   // builder item 165: the header's trail
-    await expect(page.getByRole('heading', { level: 1, name: 'Visual Studio' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Make an image' })).toBeVisible();
     await expect(await headerAction(page, '#uploadOwn')).toHaveText('Upload your own');   // builder item 165: the header's other action, behind ⋯ on a phone
     await expect(page.getByRole('link', { name: 'Upload your own' })).toHaveAttribute('href', '/files.html');
     if (await page.locator('header.dds-ph .dds-ph-more').evaluate((m) => m.matches(':popover-open'))) await page.keyboard.press('Escape');
@@ -138,7 +138,7 @@ test.describe('Visual Studio (the approved board)', () => {
   test('signed out → sign in, nothing else', async ({ page }) => {
     await installApp(page, { session: null });
     await page.goto('/visual-studio.html');
-    await expect(page.getByRole('heading', { name: 'Sign in to use the Visual Studio.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Sign in to make an image.' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Sign in →' })).toHaveAttribute('href', '/studio.html');
   });
 

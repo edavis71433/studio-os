@@ -384,6 +384,28 @@ test.describe('B810: New project offers the portal invite', () => {
     await expect(page.locator('#np-invite-row')).toBeHidden();
   });
 
+  // builder item 868: a project for somebody in Recently deleted brings them back first, and says so
+  test('a new project for somebody who was in Recently deleted says they are back', async ({ page }) => {
+    await installApp(page, { api: api() as never });
+    await page.route((u) => u.pathname.endsWith('/functions/v1/presence/projects'), (route) => route.request().method() === 'POST'
+      ? route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ data: { id: 'p1', name: 'Harbor Bakery website', status: 'active', client_id: 'c-harbor' }, templated: false, bridged: true, restored: 'Harbor Bakery' }) })
+      : route.fallback());
+    await page.goto('/projects.html');
+    await page.locator('#newProject').click();
+    await page.locator('#np-name').fill('Harbor Bakery menu page');
+    await page.locator('#np-customer').selectOption('c-harbor');
+    await page.locator('#newForm button[type="submit"]').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'Project created' })).toContainText('Project created. Harbor Bakery was in Recently deleted, and is back on Customers.');
+    // with the invite ticked, both are said
+    await page.goto('/projects.html');
+    await page.locator('#newProject').click();
+    await page.locator('#np-name').fill('Harbor Bakery blog');
+    await page.locator('#np-customer').selectOption('c-harbor');
+    await page.locator('#np-invite').check();
+    await page.locator('#newForm button[type="submit"]').click();
+    await expect(page.locator('.dds-toast').filter({ hasText: 'the invitation went to' })).toContainText('Project created, and the invitation went to ivy@harbor.example. Harbor Bakery was in Recently deleted, and is back on Customers.');
+  });
+
   test('ticked: the project is made, then the invitation goes; unticked: no invitation', async ({ page }) => {
     const invites: string[] = [];
     page.on('request', (r) => { if (r.method() === 'POST' && /\/invite$/.test(r.url())) invites.push(r.url()); });

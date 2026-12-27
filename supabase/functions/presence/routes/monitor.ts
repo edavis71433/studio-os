@@ -9,6 +9,10 @@
 import { json } from '../../_shared/http.ts';
 import { svc } from '../lib/db.ts';
 import { writeChangeEvent } from '../lib/provenance.ts';
+import { readRecordedAddress } from '../lib/portal_address.ts';
+import { changeActorKind } from '../lib/actor_kind.ts';
+import { studioSiteFor } from '../lib/client_reach.ts';
+import { raiseNotice } from '../lib/notice.ts';
 import { verifyConnection, fetchExternalSite } from '../monitor/external.ts';
 import { assertPublicHttpUrl } from '../../_shared/tools/url_guard.ts';
 import { assessMigrationReadiness } from '../monitor/readiness.ts';
@@ -76,6 +80,8 @@ export async function handleMonitorConnect(req: Request, site: SiteRow, principa
   if (!had || !had.ok) return json({ error: 'read_failed', message: 'We couldn’t check the connection just now. Try again in a minute.' }, 502, cors);
   const cur = Array.isArray(had.json) ? had.json[0] : null;
   if (cur && cur.status === 'verified' && String(cur.url || '') === clean) return json({ data: { ...cur, instructions: instructions(cur.method, cur.token, cur.domain) } }, 200, cors);
+  // builder item 945: another address takes the one on its card on Sites along, and what was known about the old name goes
+  if (!(await (await import('../lib/watched_address.ts')).addressFollows(site, cur, url.hostname))) return json({ error: 'write_failed', message: 'That didn’t save. Please try again.' }, 502, cors);
   const token = 'dds-' + crypto.randomUUID().replace(/-/g, '').slice(0, 24);
   const w = await svc(`presence_monitor_connections?on_conflict=site_id&select=${CONN_SELECT}`, {
     method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -124,10 +130,19 @@ export async function computeReadiness(site: SiteRow): Promise<ReadinessReport |
 }
 
 export async function handleMonitorDisconnect(site: SiteRow, principal: Principal, cors: Record<string, string>) {
+  // builder item 945: one address, so it goes from its card on Sites too, as Remove the address there takes it off here
+  const kept = site.edition === 'monitor' ? await readRecordedAddress(site.id) : null;
+  if (kept === 'failed' || (kept && !(await (await import('../lib/watched_address.ts')).addressFollows(site, kept, '')))) return json({ error: 'write_failed', message: 'That didn’t save. Press Disconnect again in a moment.' }, 502, cors);
   const w = await svc(`presence_monitor_connections?site_id=eq.${site.id}&select=domain`, {
     method: 'DELETE', headers: { Prefer: 'return=representation' },
   });
-  if (!w.ok || !w.json?.[0]) return json({ error: 'not_found', message: 'No website is connected.' }, 404, cors);
+  if (!w.ok) return json({ error: 'write_failed', message: 'That didn’t save. Press Disconnect again in a moment.' }, 502, cors);
+  if (!w.json?.[0]) return json({ error: 'not_found', message: 'No website is connected.' }, 404, cors);
   await writeChangeEvent({ siteId: site.id, entityType: 'settings', entityId: null, action: 'delete', summary: `Disconnected website ${w.json[0].domain}`, principal, provenance: 'human' });
+  // builder item 945: with the address go the checks and the reminders, so when it is the client who takes it off, their studio has a line in its bell. Nobody is emailed
+  if (site.edition === 'monitor' && changeActorKind(principal) === 'client' && await studioSiteFor(site.id).catch(() => null)) {
+    await raiseNotice({ siteId: site.id, clientId: site.client_id, kind: 'domain_expiry', period: `gone:${new Date().toISOString()}`, push: false,
+      headline: `${w.json[0].domain} was disconnected by ${principal.email || 'the client'}`, body: 'The check every 15 minutes and any reminders before its domain runs out ended with it.' });
+  }
   return json({ data: { ok: true } }, 200, cors);
 }

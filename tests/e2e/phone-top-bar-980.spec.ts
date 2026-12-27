@@ -181,6 +181,39 @@ test.describe('980: the bar at the top fits every phone', () => {
     }
   });
 
+  // Account was the only way to Sign out, notifications, light or dark, What's new, the tour and Support, so
+  // losing its button lost them all. The phone's Menu has the same door now: one Account, the same box.
+  test('Menu has Account too, so everything behind it has two ways in', async ({ page }) => {
+    await news(page);
+    const studios = [{ agency_id: CLIENT, name: LONG, role_words: 'Owner', current: true }, { agency_id: OTHER, name: 'Juniper Floral Co.', role_words: 'Staff', current: false }];
+    await installApp(page, { api: API({ '/portal/context': ctx({ studios }) }) });
+    await page.goto('/agency.html');
+    await expect(page.locator('#dds-due')).toBeVisible();
+    const sheet = page.locator('#dds-drawer'), box = page.locator('.dds-pop.open[aria-label="Account menu"]');
+    const way = sheet.getByRole('button', { name: 'Account', exact: true });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 660 });
+      await page.locator('#dds-mbar-menu').tap();
+      await expect(way).toBeVisible();
+      await sheet.locator('.dsheet').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+      expect(await faults(page, '#dds-drawer .dsheet > button')).toEqual([]);
+      const b = (await way.boundingBox())!, h = (await sheet.locator('.dh').evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; }));
+      expect(b.height).toBeGreaterThanOrEqual(44);
+      expect(b.x, 'clear of the word Menu').toBeGreaterThan(h + 8);
+      await way.tap();
+      await expect(sheet).toBeHidden();
+      await expect(box).toBeVisible();
+      for (const words of ['Switch studio', 'Juniper Floral Co.', /^Appearance: /, 'Show me around', 'What’s new', 'Support', 'Sign out']) {
+        const row = box.getByText(words).first();
+        await row.scrollIntoViewIfNeeded();
+        await expect(row).toBeInViewport({ ratio: 1 });
+      }
+      await page.keyboard.press('Escape');
+      await expect(box).toHaveCount(0);
+      await expect(page.locator('#dds-profile')).toBeFocused();   // the same box, so Escape gives its own button back
+    }
+  });
+
   test('the search says Search wherever the whole word fits, and never half of it', async ({ page }) => {
     await news(page);
     for (const due of [true, false]) {

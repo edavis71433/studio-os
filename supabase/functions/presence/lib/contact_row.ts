@@ -4,13 +4,12 @@
 // the contacts table keeps, and into the values an import may write over
 // someone already here. One set of rules, so a person imported in one go is
 // stored exactly as the same person added by hand.
-import { svc } from './db.ts';
+import { mustRows, svc } from './db.ts';
 import { normalizeFoundVia } from './found_via.ts';
 import { contactMoreFrom } from './contact_fields.ts';
 import { normalizeFieldDefs, applyFieldValues, type CustomFieldDef } from '../crm/custom_fields.ts';
 
 const clean = (s: unknown, max = 500) => String(s ?? '').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').trim().slice(0, max);
-const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as any).json : []) as any[];
 
 // The site's contact custom-field DEFINITIONS (≤5 owner-defined labeled fields)
 // ride the reserved-template store as the services catalog does — a single row
@@ -19,7 +18,8 @@ const rows = (r: { json?: unknown }) => (Array.isArray((r as any).json) ? (r as 
 // (Per-contact VALUES live in presence_contacts.custom, migration 0097.)
 export const CONTACT_FIELDS_NAME = '__crm_contact_fields__';
 export async function loadContactFieldDefs(siteId: string): Promise<CustomFieldDef[]> {
-  const row = rows(await svc(`presence_sales_templates?site_id=eq.${siteId}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=body&limit=1`))[0];
+  // Asked strictly: a read that failed counted as "no fields of their own", and saving one of a person's values then took away all the others
+  const row = mustRows(await svc(`presence_sales_templates?site_id=eq.${siteId}&kind=eq.proposal&name=eq.${encodeURIComponent(CONTACT_FIELDS_NAME)}&deleted_at=is.null&select=body&limit=1`), 'the studio’s own contact fields')[0];
   if (!row || !row.body) return [];
   try { return normalizeFieldDefs(JSON.parse(row.body)); } catch { return []; }
 }

@@ -51,6 +51,7 @@ import { HIDEABLE_SECTIONS, normalizeHidden } from '../lib/navigation.ts';
 import { readReservedJson, readReservedJsonOrThrow, writeReservedJson, updateReservedJson, RESERVED_NAMES } from '../lib/reserved_store.ts';
 import { cleanSlug, slugRefusal, portalAddressOf } from '../lib/portal_slug.ts';   // builder item 350
 import { readNotify, normalizeNotify, prefFor, quietSites, applyNotifyChange, pickFlags, isSiteId, foldNews } from '../lib/site_notify.ts';
+import { rowElsewhere, type RecordedAddress } from '../lib/portal_address.ts';
 import { normalizePortal, pickStudioChange, applyStudioChange, pickClientChange, applyClientChange, resolveOff, forgetPortalOff, isSiteId as isPortalSiteId, PORTAL_PARTS, PART_WORDS, HOME_CARDS, CARD_WORDS, WELCOME_MAX } from '../lib/portal_settings.ts';
 import { sendInviteLink } from '../lib/workspace.ts';
 import { emailMatch, isUniqueViolation } from '../lib/contact_email.ts';
@@ -106,7 +107,7 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
     svc(`presence_growth_opportunities?${IN}&status=eq.open&select=site_id,area,opportunity,timing_ends,created_at&limit=1000`),
     svc(`presence_infra_plans?${IN}&status=in.(proposed,approved)&select=site_id,kind,title,status&limit=1000`),
     svc(`presence_ai_drafts?${IN}&status=eq.proposed&select=site_id,kind,status,created_at&limit=1000`),
-    svc(`presence_monitor_connections?${IN}&select=site_id,status,readiness&limit=1000`),
+    svc(`presence_monitor_connections?${IN}&select=site_id,status,readiness,domain,url&limit=1000`),
     svc(`presence_ai_reviews?${IN}&status=eq.open&select=site_id,status,open_count&limit=1000`),
     svc(`presence_brand_reports?${IN}&status=eq.open&select=site_id,status,open_count&limit=1000`),
     svc(`presence_evidence_runs?${IN}&finished_at=not.is.null&error_text=is.null&select=id,site_id,started_at&order=started_at.desc&limit=500`),
@@ -148,7 +149,9 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
   if ((runQ.json ?? []).length >= 500) await (await import('./latest_checks.ts')).reachQuietSites(ids, latestRun);   // builder item 957: a quiet site's lies behind the busy ones'
   const runIds = Object.values(latestRun);
   const runToSite = Object.fromEntries(Object.entries(latestRun).map(([s, r]) => [r, s]));
-  const sites = (sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>;
+  // builder item 945: a website on its own host is where the one rule says, on its card or on the customer's record, for Home, Sites and Domains alike
+  const conns = (Array.isArray(connQ.json) ? connQ.json : []) as Array<PortfolioInput['connections'][0] & RecordedAddress>, recorded = new Map(conns.map((c) => [c.site_id, c]));
+  const sites = ((sitesQ.json ?? []) as Array<PortfolioInput['sites'][0] & { client_id: string }>).map((s) => (s.edition === 'monitor' && s.status !== 'archived' && s.status !== 'deleting' ? rowElsewhere(s, recorded.get(s.id)) : s));
   const clientIds = [...new Set(sites.map((s) => s.client_id))];
   const [evQ, namesQ, entQ] = await Promise.all([
     runIds.length ? allRows(`presence_evidence?run_id=in.(${runIds.join(',')})&severity=in.(critical,warning)&select=run_id,type,severity,human`, 'id') : Promise.resolve({ json: [] as unknown[] }),
@@ -187,11 +190,11 @@ export async function gather(agencyId: string, nowIso: string): Promise<Portfoli
     evidence: ((evQ.json ?? []) as Array<{ run_id: string; type: string; severity: string; human: string }>)
       .map((e) => ({ site_id: runToSite[e.run_id], type: e.type, severity: e.severity, human: e.human })).filter((e) => e.site_id),
     opportunities: oppQ.json ?? [], plans: planQ.json ?? [], drafts: draftQ.json ?? [],
-    connections: connQ.json ?? [], reviewReports: revQ.json ?? [], brandReports: brandQ.json ?? [],
+    connections: conns, reviewReports: revQ.json ?? [], brandReports: brandQ.json ?? [],
     leads: ((leadsQ.json ?? []) as Array<{ site_id: string }>).map((l) => ({ site_id: l.site_id })),
     enquiries: (leadsQ.json ?? []) as PortfolioInput['enquiries'],
     notices: (noticesQ.json ?? []) as Array<{ id?: string; site_id: string; kind: string; period?: string; headline?: string; body?: string; created_at?: string }>,
-    filesPending,
+    filesPending, ...(connQ.ok ? {} : { addressesUnread: true }),
     billingBySite, planWordsBySite,
     lastChange, nowIso,
   };
@@ -539,7 +542,8 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       const b = await bridgeCustomerToStudio({ agencySiteId: own.id, clientId, customerSiteId: siteId, label: mine.name || 'Website' }).catch(() => null);
       if (!b || b.ownedElsewhere) return json({ error: b?.ownedElsewhere ? 'owned_elsewhere' : 'link_failed', message: b?.ownedElsewhere ? 'This business is already another studio’s customer, so it can’t be linked here.' : 'We couldn’t link it just now. Try again in a moment.' }, b?.ownedElsewhere ? 409 : 502, cors);
       forgetAgencyReads(member.agency_id);
-      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId } }, 200, cors);
+      // builder item 868: a customer who was in Recently deleted came back with this; the page says so, by name
+      return json({ data: { site_id: siteId, linked: true, project_id: b.projectId, ...(b.restored ? { restored: true, ...b.restored } : {}) } }, 200, cors);
     }
     const sm = route.match(/^\/agency\/portal\/clients\/([^/]+)\/sign-in-link$/);
     if (sm && method === 'POST') {
@@ -658,7 +662,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
     const { handleDoNext } = await import('./do_next.ts').catch(partNeeded('Do next'));   // builder item 984: a list that can't load rings the alarm
     const jwt = req.headers.get('x-dds-user-jwt') || '';
     const here = readerOf(req);   // builder item 853: a client's Home says the same day as the studio's
-    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today });
+    const r = await handleDoNext(req, route, method, member, principal, cors, { needs: () => computeStudioNeeds(member, principal, jwt, now, here), today: here.today, tzo: here.tzo });
     if (r) return r;
   }
 
@@ -797,7 +801,7 @@ async function handleAgencyInner(req: Request, route: string, method: string, me
       : await svc('presence_needs_snoozes?on_conflict=agency_id,row_key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify({ agency_id: member.agency_id, row_key: key, until, created_by: principal.email || principal.userId || null, created_at: now }) });   // a re-snooze restarts "since when" (bug hunt A2)
     if (!r.ok) {
-      const missing = r.status === 404 || /presence_needs_snoozes/.test(String(r.text || ''));
+      const missing = (await import('../lib/table_missing.ts')).tableMissing(r);   // builder item 868
       return json({ error: missing ? 'unavailable' : 'write_failed', message: missing ? 'Snooze isn’t switched on yet — it needs one database step.' : 'That didn’t save — please try again.' }, missing ? 503 : 502, cors);
     }
     forgetAgencyReads(member.agency_id); for (const k of [...needsTotals.keys()]) if (k.startsWith(member.agency_id + '|')) needsTotals.delete(k);   // the next read (and the bell) recounts, everyone's
@@ -1520,7 +1524,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     const IN = `site_id=in.(${ids.join(',')})`;
     const none = Promise.resolve({ ok: true, json: [] as unknown[] });
     const swallow = () => ({ ok: false, json: null as unknown });
-    const todayStart = now.slice(0, 10) + 'T00:00:00Z';
+    const dayBack = new Date(Date.parse(now) - 86_400_000).toISOString();   // builder item 735: a day back; needs_you.ts keeps the ones from the reader's own today
     // builder item 516: bookings still waiting for a yes on the clients' sites (the studio's own are its notices)
     // privacy-r10 (F): a waiting booking names the client's customer, so it is for the roles that reach the whole book
     const bookingSites = homeReach(member.role) === 'full' ? ids : [];
@@ -1542,7 +1546,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
       own ? svc(`presence_deals?site_id=eq.${own.id}&deleted_at=is.null&stage=in.(lead,qualified,proposal,contract)&next_step=not.is.null&select=id,title,stage,next_step,next_step_at,contact_id,converted_client_id,converted_site_id&limit=500`).then((r) => (r.ok ? r : { ok: true, json: [] })).catch(swallow) : none,
       ids.length ? svc(`presence_publishes?${IN}&select=site_id,status,created_at,error_text&order=created_at.desc&limit=1000`).catch(swallow) : none,
       ids.length ? svc(`presence_connections?${IN}&status=in.(expired,error,revoked)&select=site_id,provider_key,status&limit=500`).catch(swallow) : none,
-      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${todayStart}&select=period,created_at&limit=500`).catch(swallow) : none,
+      own ? svc(`presence_plan_notices?site_id=eq.${own.id}&kind=eq.deal_followup&period=like.invremind:*&created_at=gte.${dayBack}&select=period,created_at&limit=500`).catch(swallow) : none,
       // item 70: what's snoozed (APPLY-0146); before the table exists the read fails and nothing is held back
       svc(`presence_needs_snoozes?agency_id=eq.${member.agency_id}&until=gt.${encodeURIComponent(now)}&select=row_key,until,created_at&limit=500`).catch(swallow),
       readWaitingBookings(bookingSites, now),   // the one rule (lib/client_site_needs.ts)
@@ -1678,7 +1682,7 @@ async function runStudioNeeds(member: AgencyMember, principal: Principal, jwt: s
     // review of PR 719: M1 a failed next-jobs read, S5 a failed conversations read, S8 the invoices not sent past what was
     // read and the owners' deals read: each says the list may be missing something ("couldn't be checked").
     // S7: a Designer's Home never reads the studio's own rows, so their not being read is no gap in it.
-    const partial = (bookReach && (!own || !recv || recv.unsure || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || !drafts || drafts.failed || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok);
+    const partial = (bookReach && (!own || !recv || recv.unsure || !ownFeed || !unsent || unsentCut || !myTasks || myTasks.partial || !nextJobs || !plansShort || !drafts || drafts.failed || ownerDealsFailed || !!ownFeed?.conversations_partial)) || [supQ, slinkQ, dealsQ, pubQ, connQ, remQ].some((q) => !q.ok) || !!input.addressesUnread;
     needsTotals.set(needsKey(member.agency_id, member.role, principal.userId || principal.email || ''), { at: Date.now(), total: Number(payload.total) || 0 });   // builder 783c: per studio and per reach; 806: and per reader
     // batch B: the bell's Updates tab — the same feed rows /portal/feed would
     // have sent, so opening the bell is one call, not two feeds

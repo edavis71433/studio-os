@@ -70,7 +70,7 @@ export const STUDIO_NAV = [
   ] },
   { key: 'files', label: 'Files', items: [
     { key: 'files_all', label: 'Files', href: '/files.html' },
-    { key: 'files_visual', label: 'Visual Studio', href: '/visual-studio.html', hidden: true },
+    { key: 'files_visual', label: 'Make an image', href: '/visual-studio.html', hidden: true },
   ] },
   { key: 'analytics', label: 'Analytics', items: [{ key: 'analytics', label: 'Analytics', href: '/analytics.html' }] },
   // utilities — the foot of the sidebar / the account menu, never the primary bar

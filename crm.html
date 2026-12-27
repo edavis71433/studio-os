@@ -86,7 +86,7 @@
   .docf-title{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--faint);font-weight:600}
   .docf-title input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%}
   .docf-lines{display:grid;gap:6px;margin-top:10px}
-  .dl{display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}
+  .dl:where(div){display:grid;grid-template-columns:1fr 64px 120px 36px;gap:6px;align-items:center}   /* never a bare .dl: a name in the phone's Menu is one too, and stood one letter to a line */
   .dl input{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:8px 10px;width:100%;min-height:40px}
   .dl input:focus,.docf-title input:focus{outline:none;border-color:var(--p)}
   .dl-x{font:inherit;border:0;background:none;color:var(--soft);min-height:36px;min-width:36px;cursor:pointer;border-radius:8px}
@@ -95,7 +95,7 @@
   .docf-total b{font-size:18px}
   .dl .dl-t{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--soft);min-height:32px}.dl .dl-t input{width:auto;min-height:0;margin:0}
   .docf-tax{display:flex;justify-content:space-between;font-size:14px;margin-top:10px}.docf-tax[hidden]{display:none}
-  @media (max-width:560px){.dl{grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
+  @media (max-width:560px){.dl:where(div){grid-template-columns:1fr 56px 100px 36px}.dl input{min-height:44px}.dl-x{min-height:44px;min-width:44px}.dl .dl-t{min-height:44px}}
   .brow2 label{display:flex;flex-direction:column;gap:var(--dds-s1,4px);font-size:12.5px;color:var(--faint);font-weight:600}
   .brow2 input,.brow2 select{font-family:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:var(--dds-r,8px);padding:var(--dds-s2,8px) 10px;width:100%}
   .brow2 input:focus,.brow2 select:focus{outline:none;border-color:var(--p)}
@@ -219,8 +219,8 @@
   @media (max-width:860px){.end-acts{width:100%;flex-direction:column}.end-acts .cs-go,.end-btns .cs-go{width:100%}}
 
   /* ── two-region body ── */
-  .body{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
-  @media (max-width:1000px){.body{grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
+  .body:where(#main *){display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--dds-s5,20px);margin-top:var(--dds-s5,20px);align-items:start}
+  @media (max-width:1000px){.body:where(#main *){grid-template-columns:minmax(0,1fr)}.rail{order:-1}}
 
   .tabs{display:flex;gap:var(--dds-s1,4px);border-bottom:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
   .tabs button{border:none;background:transparent;font-family:inherit;font-size:14.5px;font-weight:500;color:var(--soft);padding:var(--dds-s3,12px) var(--dds-s4,16px);cursor:pointer;border-bottom:2.5px solid transparent;border-radius:0;white-space:nowrap;transition:var(--dds-t-fast,120ms) var(--dds-ease,ease-out)}
@@ -422,12 +422,14 @@
   .dkv span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dkv .muted{color:var(--faint);font-size:12.5px}
   .dkv a{color:var(--p);text-decoration:none} .dkv a:hover{text-decoration:underline}
+  @media (pointer:coarse){.dkv a{max-width:100%;white-space:normal;overflow-wrap:anywhere}}   /* shell.css makes it a 44px box there, and a box is cut off with no "…" */
   .composer-tabs button{font-size:12.5px;padding:var(--dds-s2,8px) var(--dds-s2,8px);border-bottom-width:2px}
+  @media (max-width:359.98px){.composer-tabs{gap:0}.composer-tabs button{padding-inline:6px;min-width:44px;flex-shrink:0}}   /* builder item 985: Note ended past the edge of the screen */
   .fchips{display:inline-flex;gap:0;margin-top:var(--dds-s4,16px);border:1px solid var(--line);border-radius:var(--dds-r,8px);overflow:hidden;background:var(--bg)}
   .fchips button{border:none;border-radius:0;padding:var(--dds-s1,4px) 10px;font-size:12.5px;background:transparent;color:var(--soft);font-weight:500}
   .fchips button.on{background:var(--card);color:var(--ink);border-color:transparent;box-shadow:inset 0 0 0 1px var(--line)}
   /* sales item 301: on a phone the six filters share one row (System sat alone on a second one) */
-  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap}.fchips button{flex:1 1 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
+  @media (max-width:760.98px){.fchips{display:flex;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.fchips button{flex:1 0 auto;padding:var(--dds-s1,4px) 6px;white-space:nowrap}}
   .upband{border-radius:var(--dds-r,8px);background:var(--bg)}
   .upband .bt{font-size:12px;font-weight:500}
   .tl-month{font-size:12px;font-weight:500;color:var(--faint);margin:var(--dds-s4,16px) 0 2px}
@@ -452,7 +454,7 @@
   /* ══ Bold redesign — the record (Nov 2026): the verbs sit in the header, five
      facts in one strip, and the path's one button names the next stage ══ */
   .rec-head{align-items:center;flex-wrap:wrap;gap:12px 16px}
-  .rec-head .rec-who{min-width:0;flex:1 1 300px}
+  .rec-head .rec-who{min-width:0;flex:1 1 300px;overflow-wrap:anywhere}
   .rec-head .obj-ic{width:56px;height:56px;min-width:56px;border-radius:50%;font-size:19px;font-weight:700;color:#fff;background:var(--dds-grad-brand,var(--p))}
   .rec-head .actbar{margin:0;flex:0 1 auto;justify-content:flex-end;align-items:center}
   .rec-head .abtn{border-radius:999px;padding:9px 16px;font-weight:600}
@@ -965,7 +967,7 @@ function renderCustSteps(){
   let web='';
   if(w.in_trash)web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">In the Trash</h2><p class="cs-p">It’s in the Trash on Sites, where it can be restored for 90 days.</p><div class="cs-acts"><a class="cs-go" href="/sites.html#trash">Open the Trash</a></div></section>`;
   // round ten (builder item 812): when the next step card is Start building, it is the one button for their website
-  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We keep the address so their search numbers can arrive. Nothing is published, and nobody is emailed.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
+  else if(o.create_website)web=`<section class="cs-card bold" aria-labelledby="csWebT"><div class="cs-words"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">No website yet</h2><p class="cs-p">${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?`Start building, above, makes it when you tick it. Their name and business are already filled in.`:`Pick a look for ${esc(biz)}. Their name and business are already filled in. Nothing is published, and nobody is emailed.`}</p>${(()=>{const nx=nextJob();return nx&&nx.button&&nx.button.act==='start_building';})()?'':(o.can_manage_sites?`<div class="cs-acts"><a class="cs-go" id="csCreate" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}">Create website <span aria-hidden="true">→</span></a></div>`:'<p class="cs-p">Someone who looks after your clients’ sites can make it.</p>')}${ELSE_OPEN?`<form class="cs-form" id="csElseForm"><label for="csAddr">Their website address</label><input id="csAddr" type="text" inputmode="url" maxlength="200" autocomplete="off" placeholder="acmebakery.com"><div class="cs-acts"><button type="submit" class="cs-go" id="csWatch">Watch it</button><button type="button" class="cs-go" id="csElseNo">Cancel</button></div><p class="cs-msg" id="csElseMsg" role="status">We check it every 15 minutes and watch its domain’s renewal date. Before a domain of their own runs out, we email them and you. Nothing is published, and nothing is sent now.</p></form>`:'<button type="button" class="cs-else" id="csElse">Their site lives somewhere else?</button>'}</div><div class="cs-pic" aria-hidden="true"><b><span></span></b><i class="big"></i><i class="w80"></i><i></i><i class="w64"></i></div></section>`;
   // builder item 522: Move this website here builds their new site here and keeps this address on file
   else if(w.state==='elsewhere')web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">Hosted elsewhere</h2><p class="cs-p">${esc(w.address||'')}</p>${o.move_here&&o.can_manage_sites?`<p class="cs-p" id="csMoveWhy">Build their new website here. ${esc(String(w.address||'Their site').replace(/^https?:\/\//,'').replace(/\/$/,''))} stays up, untouched, until you switch the domain.</p>`:''}<div class="cs-acts">${o.move_here&&o.can_manage_sites?`<a class="cs-go" id="csMove" href="/sites.html?for=${encodeURIComponent(CUST.client_id)}&amp;move=1">Move this website here <span aria-hidden="true">→</span></a>`:''}${w.site_id?`<a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Open their website page</a>`:''}</div></section>`;
   else web=`<section class="cs-card plain" aria-labelledby="csWebT"><span class="cs-k">Their website</span><h2 class="cs-t" id="csWebT">${esc(w.state_words||(w.live?'Live':'Not live yet'))}</h2><p class="cs-p">${w.live&&w.address?`At ${esc(String(w.address).replace(/^https?:\/\//,''))}${w.last_published_at?' · published '+esc(fmtDay(w.last_published_at)):''}`:'Made, and private until it’s published.'}</p>${w.moving_from?`<p class="cs-p" id="csMovingFrom">Moving from ${esc(String(w.moving_from).replace(/^https?:\/\//,'').replace(/\/$/,''))}, which stays up until the switch.</p>`:''}${w.site_id?`<div class="cs-acts"><a class="cs-go" href="/presence.html?client=${encodeURIComponent(w.site_id)}">Edit website <span aria-hidden="true">→</span></a></div>`:''}</section>`;   // item 458: the one rule's words (Offline, Not answering) over the published-once guess
@@ -2102,7 +2104,7 @@ function renderBillingTab(host){
       if(v.late_fee_cents>0){sub=(sub?sub+' · ':'')+'incl. '+esc(fmtC(v.late_fee_cents))+' late fee';acts+=act(`data-waive-inv="${esc(v.id)}"`,'Waive the late fee','Take the '+fmtC(v.late_fee_cents)+' late fee off. They get the invoice again at the new amount.');}   // sales items 167, 224
       due=v.due_date?esc(dueLabel(v.due_date)):'On receipt'; dueCls=st==='overdue'?'due':'';
       // sales item 172: the client says they paid another way; Confirm records it, Not received puts the reminders back
-      if(v.client_says_paid){sub=(sub?sub+' · ':'')+'<b>They say they paid '+esc((PAY_WORDS[v.client_says_paid.method]||'Paid').replace(/^Paid ?/,'')||'another way')+(v.client_says_paid.on?' on '+esc(dueLabel(v.client_says_paid.on)):'')+'</b>';acts+=act(`data-confirm-inv="${esc(v.id)}"`,'Confirm','Record the payment they say they made')+act(`data-notpaid-inv="${esc(v.id)}"`,'Not received','The money never came: reminders carry on');}
+      if(v.client_says_paid){sub=(sub?sub+' · ':'')+'<b>They say they paid '+esc((PAY_WORDS[v.client_says_paid.method]||'Paid').replace(/^Paid ?/,'')||'another way')+(v.client_says_paid.on?' on '+esc(dueLabel(v.client_says_paid.on)):'')+'</b>';acts+=act(`data-confirm-inv="${esc(v.id)}"`,'Confirm','Record the payment they say they made')+act(`data-notpaid-inv="${esc(v.id)}"`,'Not received','The money never came');}
       acts+=act(`data-pay-inv="${esc(v.id)}"`,'Record payment','Paid by check, cash, bank transfer or Zelle? Mark it paid here');
       acts+=act(`data-send-inv="${esc(v.id)}"`,v.stripe_url?'Resend':'Send');
       if(v.stripe_url)acts+=act(`data-copy="${esc(v.stripe_url)}"`,'Copy link')+act(`data-remind-inv="${esc(v.id)}"`,'Remind now','One reminder email now, in words for where the invoice stands');   // sales item 166
@@ -2253,13 +2255,13 @@ function wireBilling(host,d){
     const off=!!v.payment_for&&/^(void|canceled)$/.test((((DEAL&&DEAL.invoices)||[]).find(x=>x.id===v.payment_for)||{}).status||'');   // sales item 372: the rest of its invoice was voided
     if(!(await ddsConfirm(off?`Take out this ${fmtC(v.amount_cents)} part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.`:v.payment_for?`Undo this ${fmtC(v.amount_cents)} part payment? Its amount goes back on the invoice as due.`:`Undo this payment? ${no} goes back to unpaid (${fmtC(v.amount_cents)} due) and its reminders can start again. Use this only for a payment recorded by mistake.`,null,off?'Take it out':v.payment_for?'Undo part payment':'Undo payment',{danger:true})))return;
     b.disabled=true; const r=await apiAg('/sales/invoices/'+encodeURIComponent(id)+'/payment/undo','POST',{});
-    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.';
+    if(r.ok){const x=(r.body&&r.body.data)||{};const link=x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link.';
       toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(v.payment_for?'Part payment undone. Its amount is due again.':`Payment undone. ${no} is open again.`)+link+(x.moved_back?' The deal is back where it was.':''));reloadDeal();}
     else{toast((r.body&&r.body.message)||'Couldn’t undo it.','err');b.disabled=false;}}));
   const ea=host.querySelector('[data-edit-address]'); if(ea)ea.addEventListener('click',()=>{WANT_EDIT='ec-address';showTab('details');});   // item 81
   // sales item 172: Confirm opens Record payment with what they said; Not received clears it
   host.querySelectorAll('[data-confirm-inv]').forEach(b=>b.addEventListener('click',()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-confirm-inv'));const row=b.closest('tr');if(!v||!row)return;payForm(row,v);const sp=v.client_says_paid||{};const how=host.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`)||document.querySelector(`#payhost input[name="pf-how"][value="${sp.method}"]`);if(how)how.checked=true;const on=$('pf-on');if(on&&sp.on)on.value=String(sp.on).slice(0,10);}));
-  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){const x=(r.body&&r.body.data)||{};toast('Noted: not received. Reminders carry on.'+(x.pauses_next===false?' If they say they paid again, the reminders keep going until you find it.':''));reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));   // sales item 226
+  host.querySelectorAll('[data-notpaid-inv]').forEach(b=>b.addEventListener('click',async()=>{b.disabled=true;const r=await apiAg('/sales/invoices/'+b.getAttribute('data-notpaid-inv')+'/not-paid','POST',{});if(r.ok){toast((r.body&&r.body.data&&r.body.data.words)||'Noted: not received.');reloadDeal();}else{toast((r.body&&r.body.message)||'That didn’t go through.','err');b.disabled=false;}}));   // sales item 226
   // sales item 224: take the late fee off; they get the invoice again at the new amount
   host.querySelectorAll('[data-waive-inv]').forEach(b=>b.addEventListener('click',async()=>{const v=((DEAL&&DEAL.invoices)||[]).find(x=>x.id===b.getAttribute('data-waive-inv'));if(!v)return;const no=invNo(v.number)||'this invoice';
     if(!(await ddsConfirm(`Waive the ${fmtC(v.late_fee_cents)} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;
@@ -3515,10 +3517,10 @@ const HO_ITEMS=[['site','Their website, ready to host anywhere','Every page as p
   ['key','Who owns what','The accounts to hand over: the domain, the Google listing and Search Console, with a step for each.']];
 function openHandover(){
   let d=$('handoverDlg');
-  const name=((REC&&REC.header&&REC.header.name)||'this customer');
+  const name=((REC&&REC.header&&REC.header.name)||'this customer'),at=CUST&&CUST.website?CUST.website.state:'';   // one with its own host, or none at all: no website is in the pack. '' while it isn't known, or couldn't be read: nothing is promised about one
   if(!d){d=document.createElement('dialog');d.id='handoverDlg';d.setAttribute('aria-labelledby','hoH');document.body.appendChild(d);}
-  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing: their site stays live until you pause it.</p>
-    <ul>${HO_ITEMS.map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
+  d.innerHTML=`<form method="dialog"><h2 id="hoH" tabindex="-1">Hand-over pack for ${esc(name)}</h2><p class="hosub">Everything they need if they move on, in one download. Making it changes nothing${at==='ours'?': their site stays live until you pause it.':at==='elsewhere'?'. Their website is with its own host, so its pages aren’t in it.':'.'}</p>
+    <ul>${HO_ITEMS.filter(([i])=>i!=='site'||!at||at==='ours').map(([i,t,s])=>`<li><span class="hoic" aria-hidden="true">${hoIco(i)}</span><div><b>${esc(i==='site'&&!at?'Their website, if we host it':t)}</b><span>${esc(s)}</span></div></li>`).join('')}</ul>
     <p class="hoerr" id="hoErr" role="alert" hidden></p>
     <div class="hofoot"><span class="note">The email asks them to sign in and download it from Account in their portal.</span><button type="button" class="abtn" id="hoMail">Email them a link</button><button type="button" class="abtn primary" id="hoGet">Download the pack</button></div></form>`;
   const err=(m)=>{const e=$('hoErr');e.textContent=m;e.hidden=false;};

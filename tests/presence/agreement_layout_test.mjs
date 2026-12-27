@@ -165,9 +165,9 @@ Client:         Corner Café
   const thirds = rows([{ pct: 34, when: 'sign' }, { pct: 33, when: 'date', date: '2026-12-15' }, { pct: 33, when: 'done' }], 480000);
   const later = rows([{ pct: 50, when: 'days', days: 30 }, { pct: 50, when: 'done' }], 480000);
   ok('parts: "Paid in 3 parts · $1,632 when you sign", word for word the server\'s summary', strip(P.pillHtml(thirds)) === scheduleSummary(thirds, P.money) && strip(P.pillHtml(thirds)) === 'Paid in 3 parts · $1,632 when you sign' && strip(P.pillHtml(later)) === scheduleSummary(later, P.money) && P.pillHtml(null) === '');
-  const signedAt = '2026-11-11T23:42:00Z';
-  const minted = stagesAfterSigning([{ pct: 50, when: 'days', days: 30 }, { pct: 50, when: 'date', date: '2026-12-15' }], 480000, signedAt.slice(0, 10));
-  ok('parts: a part due days after signing is dated as the invoice is', P.laterWhen(later[0], signedAt) === 'by Dec 11, 2026' && minted[0].due_date === '2026-12-11' && P.laterWhen(thirds[1], signedAt) === 'by Dec 15, 2026' && P.laterWhen(thirds[2], signedAt) === 'when the work is done' && P.laterWhen(later[0], '') === '30 days after you sign');
+  const signedDay = '2026-11-11';   // the day it was signed at the studio, for the page and the invoice alike (sales item 396)
+  const minted = stagesAfterSigning([{ pct: 50, when: 'days', days: 30 }, { pct: 50, when: 'date', date: '2026-12-15' }], 480000, signedDay);
+  ok('parts: a part due days after signing is dated as the invoice is', P.laterWhen(later[0], signedDay) === 'by Dec 11, 2026' && minted[0].due_date === '2026-12-11' && P.laterWhen(thirds[1], signedDay) === 'by Dec 15, 2026' && P.laterWhen(thirds[2], signedDay) === 'when the work is done' && P.laterWhen(later[0], '') === '30 days after you sign');
   // the page itself
   ok('page: the decline sheet sends a reason and a note only when given', page.includes("const body={token:TOKEN,decision:'declined'};if(reason)body.reason=reason;if(note)body.note=note;"));
   ok('page: a question goes to POST /sales/ask with the link, a once-only key and which document', page.includes("const payload={token:TOKEN,body:text,key,kind};if(em)payload.email=em;") && page.includes("api('/sales/ask','POST',payload)"));

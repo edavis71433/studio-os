@@ -18,18 +18,19 @@
 import { json } from '../../_shared/http.ts';
 import { svc, readAll } from './db.ts';
 import { hostedName } from './site.ts';
-import { recordedHostsFor } from './portal_address.ts';   // builder item 836: a watched site's saved address, as its Sites card reads it
+import { rowElsewhere, recordedHostsFor } from './portal_address.ts';   // builder items 836 and 945: a website on its own host, wherever its address was typed
 import { siteState, publishedOnce, DOWN_THRESHOLD } from './site_live.ts';
 import { speedOf, type SpeedRow } from './visits.ts';
-import { daysBetween, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
+import { endOn, shortDate, DOMAIN_SOON_DAYS, PADLOCK_SOON_DAYS, PADLOCK_STUCK_HOURS } from '../agency/needs_dates.ts';   // round ten: the small file, not the whole list builder
 import { domainStatus } from '../agency/sites.ts';
 import { monthsCompared } from '../agency/site_numbers.ts';
+import { studioZones } from './studio_clock.ts';
 
 export type FactState = 'ok' | 'attention' | 'off' | 'unknown';
 export interface Fact { state: FactState; words: string; href?: string }
 export interface HealthSiteIn {
   id: string; name: string; edition: string | null; status: string | null; last_published_at: string | null;
-  offline_at?: string | null; custom_domain?: string | null; watch_url?: string | null;
+  offline_at?: string | null; custom_domain?: string | null; address_unread?: boolean; no_card?: boolean;
   uptime_ok?: boolean | null; uptime_fail_streak?: number | null; uptime_checked_at?: string | null;
   cert_expires_at?: string | null; cert_pending_since?: string | null; cert_state?: string | null;
   domain_expires_at?: string | null; domain_statuses?: string[] | null; domain_serving?: string | null;
@@ -68,18 +69,20 @@ export function onFront(s: { edition?: string | null; status?: string | null; la
 // says when, so a stalled check shows. The site's own Website health card says the same
 // (lib/website_health.ts uptimeWords).
 const CHECK_FRESH_MS = 75 * 60_000;
-/** One site's six answers, and how many need a look. Pure. */
-export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: string, monthLabel: string): HealthSiteRow {
+/** One site's six answers, and how many need a look, its days on `zone`'s calendar (its studio's; Pacific for none). Pure. */
+export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: string, monthLabel: string, zone?: string): HealthSiteRow {
+  const dayOf = (at: unknown) => shortDate(at, zone || undefined);
   const watched = s.edition === 'monitor';
-  const address = s.custom_domain ? `https://${String(s.custom_domain).toLowerCase()}/` : watched ? (s.watch_url || null) : s.netlify_site_id ? `https://${hostedName(s.id)}.netlify.app/` : null;
+  const address = s.custom_domain ? `https://${String(s.custom_domain).toLowerCase()}/` : watched ? null : s.netlify_site_id ? `https://${hostedName(s.id)}.netlify.app/` : null;
   const checked = minutesAgo(s.uptime_checked_at, nowIso);
   const fresh = !!s.uptime_checked_at && Date.parse(nowIso) - Date.parse(String(s.uptime_checked_at)) < CHECK_FRESH_MS;   // item 605
   const down = (Number(s.uptime_fail_streak) || 0) >= DOWN_THRESHOLD;
 
+  const noAddress: Fact = s.address_unread ? { state: 'unknown', words: 'Its address couldn’t be read just now' } : { state: 'off', words: 'No address to check yet' };   // builder item 945: an unread one is never "none"
   // online: the one live rule; a watched site answers the same 15-minute probe
   let online: Fact;
   if (watched) {
-    online = !s.custom_domain && !s.watch_url ? { state: 'off', words: 'No address to check yet' }
+    online = !s.custom_domain ? noAddress
       : down ? { state: 'attention', words: 'Not answering: it missed two checks in a row' }
       : s.uptime_ok === true ? { state: 'ok', words: checked ? `Answering, checked ${checked}` : 'Answering' }
       : { state: 'unknown', words: 'Not checked yet' };
@@ -101,47 +104,46 @@ export function healthSiteRow(s: HealthSiteIn, x: HealthSiteExtra, nowIso: strin
   // padlock: the built-in address always has one; a domain's is watched daily; a watched site's
   // answers over https on every uptime check, or it would count as a miss
   let padlock: Fact;
+  const ends = endOn(s.cert_expires_at, nowIso, zone)?.days ?? null;   // builder item 860: counted to the day dayOf says
+  const ending: Fact | null = ends !== null && ends <= PADLOCK_SOON_DAYS ? { state: 'attention', words: ends < 0 ? 'It ended' : ends === 0 ? 'It ends today' : `It ends in ${plural(ends, 'day')}`, href: '/domains.html' } : null;
   if (watched) {
-    padlock = !s.custom_domain && !s.watch_url ? { state: 'off', words: 'No address to check yet' }
+    padlock = !s.custom_domain ? noAddress
+      : ending ? ending   // builder item 947: the company that hosts it hasn't renewed it yet
       : s.uptime_ok === true && !down ? { state: 'ok', words: 'On: it answers securely' }
       : { state: 'unknown', words: down ? 'Not known while it isn’t answering' : 'Not checked yet' };
   } else if (!s.custom_domain) {
     padlock = { state: 'ok', words: 'On: the built-in address always has one' };
   } else {
     const stuckH = s.cert_pending_since ? (Date.parse(nowIso) - Date.parse(s.cert_pending_since)) / 3600_000 : null;
-    const ends = daysBetween(nowIso, s.cert_expires_at);
     padlock = stuckH !== null && Number.isFinite(stuckH) && stuckH >= PADLOCK_STUCK_HOURS ? { state: 'attention', words: 'Not on yet', href: '/domains.html' }
-      : ends !== null && ends <= PADLOCK_SOON_DAYS ? { state: 'attention', words: ends < 0 ? 'It ended' : ends === 0 ? 'It ends today' : `It ends in ${plural(ends, 'day')}`, href: '/domains.html' }
-      : ends !== null ? { state: 'ok', words: `On, renews by itself before ${shortDate(s.cert_expires_at)}` }
+      : ending ? ending
+      : ends !== null ? { state: 'ok', words: `On, renews by itself before ${dayOf(s.cert_expires_at)}` }
       : { state: 'unknown', words: 'Not checked yet' };
   }
 
   // domain: the Domains page's own words
   let domain: Fact;
   if (!s.custom_domain) {
-    // builder item 836: a watched site's saved address is checked (monitor/watched_uptime.ts), but the daily renewal watch reads the card's.
-    // Builder item 867: the card shows that address already, so this says what is missing and the two presses that add it
-    const saved = watched && s.watch_url ? String(s.watch_url).replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase() : '';
-    domain = saved ? { state: 'off', words: `${saved}: renewal date not watched yet. On its Sites card, press Change, then Save` }
+    domain = s.address_unread || (watched && s.no_card) ? noAddress   // builder item 947: only one with a card on Sites is sent there to add it
       : watched ? { state: 'attention', words: 'No address yet: add it on its Sites card', href: '/sites.html' } : { state: 'off', words: 'On the built-in address' };
   } else {
     const name = String(s.custom_domain).toLowerCase();
-    const st = domainStatus({ ...s, site_id: s.id, name: s.name }, nowIso);
-    const renews = s.domain_expires_at ? `, renews ${shortDate(s.domain_expires_at)}` : '';
+    const st = domainStatus({ ...s, site_id: s.id, name: s.name }, nowIso, zone);
+    const renews = s.domain_expires_at ? `, renews ${dayOf(s.domain_expires_at)}` : '';
     domain = ['registry', 'expired', 'expiring', 'old_copy', 'other_site', 'partly'].includes(st.key) ? { state: 'attention', words: `${name}: ${st.words}`, href: '/domains.html' }
       : st.key === 'connected' || st.key === 'elsewhere' || st.key === 'padlock' || st.key === 'down' || s.domain_serving === 'latest' ? { state: 'ok', words: `${name}${renews}` }
       : s.domain_lookup_status === 'failed' || s.domain_lookup_status === 'not_found' ? { state: 'unknown', words: `${name}: its registration couldn’t be read` }
       : { state: 'unknown', words: `${name}: not checked yet` };
     // the same 30 days Home and Domains use, even when the registry's word came first
-    const days = daysBetween(nowIso, s.domain_expires_at);
+    const days = endOn(s.domain_expires_at, nowIso, zone)?.days ?? null;
     if (domain.state !== 'attention' && days !== null && days <= DOMAIN_SOON_DAYS) domain = { state: 'attention', words: `${name}: ${days < 0 ? 'expired' : days === 0 ? 'expires today' : `expires in ${plural(days, 'day')}`}`, href: '/domains.html' };
   }
 
   // last publish
   // builder item 657: a watched site says "Hosted elsewhere", the one live rule's word (lib/site_live.ts), as every other page does
   const publish: Fact = watched ? { state: 'off', words: 'Hosted elsewhere' }
-    : x.failedPublishAt && (!s.last_published_at || Date.parse(x.failedPublishAt) > Date.parse(s.last_published_at)) ? { state: 'attention', words: `A publish failed ${shortDate(x.failedPublishAt)}`, href: '/sites.html' }
-    : s.last_published_at ? { state: 'ok', words: shortDate(s.last_published_at) }
+    : x.failedPublishAt && (!s.last_published_at || Date.parse(x.failedPublishAt) > Date.parse(s.last_published_at)) ? { state: 'attention', words: `A publish failed ${dayOf(x.failedPublishAt)}`, href: '/sites.html' }
+    : s.last_published_at ? { state: 'ok', words: dayOf(s.last_published_at) }
     : { state: 'ok', words: 'Published' };
 
   // found on Google: Search Console, and last month's search clicks as Sites shows them
@@ -166,12 +168,14 @@ const soft = () => ({ ok: false, json: null as unknown });
 /** GET /admin/health-sites: the front's rows, the drafts left out, and whether a read fell short. */
 export async function handleHealthSites(cors: Record<string, string>, nowIso = new Date().toISOString()): Promise<Response> {
   const cols = 'id,client_id,edition,status,last_published_at,offline_at,custom_domain,netlify_site_id,uptime_ok,uptime_fail_streak,uptime_checked_at,cert_expires_at,cert_pending_since,cert_state,domain_expires_at,domain_statuses,domain_serving,domain_checks,domain_lookup_status';
-  const [siteQ, listQ] = await Promise.all([
+  const [siteQ, listQ, studiosQ] = await Promise.all([
     svc(`presence_sites?select=${cols}&edition=in.(presence,monitor)&status=not.in.(archived,deleting)&order=created_at.asc&limit=${HEALTH_SITES_MAX}`).catch(soft),
-    svc(`presence_agency_clients?select=site_id,status&limit=${HEALTH_SITES_MAX * 2}`).catch(soft),
+    svc(`presence_agency_clients?select=site_id,status,agency_id,portal_only&limit=${HEALTH_SITES_MAX * 2}`).catch(soft),
+    svc('presence_agencies?select=id,home_site_id&limit=1000').catch(soft),
   ]);
   if (!(siteQ as Q).ok) return json({ error: 'unavailable', message: 'The sites couldn’t be read just now. Try again in a minute.' }, 503, cors);
-  const listed = new Map(rowsOf<{ site_id: string; status: string }>(listQ as Q).map((r) => [String(r.site_id), String(r.status)]));
+  const list = rowsOf<{ site_id: string; status: string; agency_id?: string | null; portal_only?: boolean | null }>(listQ as Q);
+  const listed = new Map(list.map((r) => [String(r.site_id), String(r.status)]));
   const all = rowsOf<HealthSiteIn & { client_id: string | null }>(siteQ as Q);
   // Builder item 650: a draft is counted only where Sites lists it, on an active list row. A studio's
   // own site that was never published, a new main site in the making, has no list row, so Health
@@ -184,7 +188,12 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const clientIds = [...new Set(shown.map((s) => s.client_id).filter(Boolean))] as string[];
   const monthAgo = new Date(Date.parse(nowIso) - 30 * 86_400_000).toISOString();
   const weekAgo = new Date(Date.parse(nowIso) - 7 * 86_400_000).toISOString();
-  const [namesQ, watchHosts, speedQ, failQ, gscQ, clickQ] = await Promise.all([
+  // builder item 860: a row's days are on its studio's own clock, as they are on that studio's Domains page (a studio's own site,
+  // which no list holds, goes by its own). A clock that can't be read is Pacific, and the row is still there
+  const homes = new Map(rowsOf<{ id: string; home_site_id: string | null }>(studiosQ as Q).map((a) => [String(a.id), String(a.home_site_id || '')]));
+  const studioOf = new Map(list.map((r) => [String(r.site_id), homes.get(String(r.agency_id || '')) || '']));
+  const clockOf = (id: string) => studioOf.has(id) ? studioOf.get(id)! : id;
+  const [namesQ, watchHosts, speedQ, failQ, gscQ, clickQ, zones] = await Promise.all([
     svc(`presence_identity?site_id=${IN}&select=site_id,business_name&limit=${HEALTH_SITES_MAX}`).catch(soft),
     recordedHostsFor(shown.filter((s) => s.edition === 'monitor').map((s) => s.id)),   // builder item 836: proven or not, as Sites shows it; null when it couldn't be read
     // builder item 679 (review L06 #3): asked for 20,000 visits in one read and got the newest 1,000 for all
@@ -193,6 +202,7 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
     svc(`presence_publishes?site_id=${IN}&status=eq.failed&created_at=gte.${weekAgo}&select=site_id,created_at&order=created_at.desc&limit=1000`).catch(soft),
     svc(`presence_connections?site_id=${IN}&provider_key=eq.google_search_console&status=eq.connected&select=site_id&limit=${HEALTH_SITES_MAX}`).catch(soft),
     clientIds.length ? svc(`signals?client_id=in.(${clientIds.join(',')})&source=eq.gsc&metric=eq.search_clicks&period=eq.${m.month}&select=client_id,value&limit=1000`).catch(soft) : Promise.resolve({ ok: true, json: [] }),
+    studioZones(shown.map((s) => clockOf(s.id))).catch(() => new Map<string, string>()),
   ]);
   const nameOf = new Map(rowsOf<{ site_id: string; business_name: string | null }>(namesQ as Q).map((r) => [r.site_id, String(r.business_name || '').trim()]));
   const speedBy = new Map<string, SpeedRow[]>();
@@ -202,10 +212,18 @@ export async function handleHealthSites(cors: Record<string, string>, nowIso = n
   const gsc = new Set(rowsOf<{ site_id: string }>(gscQ as Q).map((r) => r.site_id));
   const clicksBy = new Map<string, number>();
   for (const r of rowsOf<{ client_id: string; value: number }>(clickQ as Q)) clicksBy.set(r.client_id, (clicksBy.get(r.client_id) || 0) + (Number(r.value) || 0));
-  const rows = shown.map((s) => healthSiteRow(
-    { ...s, name: nameOf.get(s.id) || (s.custom_domain ? String(s.custom_domain) : 'A website without a name'), watch_url: watchHosts?.has(s.id) ? `https://${watchHosts.get(s.id)}/` : null },
+  // builder item 945: a website on its own host is where the one rule says, on its card on Sites or on the customer's record, and its renewal date is watched either way
+  const whereItIs = (s: HealthSiteIn) => s.edition !== 'monitor' ? { custom_domain: s.custom_domain || null } : { ...rowElsewhere(s, { domain: watchHosts?.get(s.id) }), address_unread: !watchHosts };
+  // builder item 947: a customer with only a portal has no website to look after and no card on Sites to add one on, so there is no row to say so.
+  // Which one that is can't be told while the list or the addresses can't be read: then the row stays, and sends nobody anywhere
+  const portalOnly = new Set(list.filter((r) => r.portal_only === true).map((r) => String(r.site_id)));
+  for (const r of list) if (r.portal_only !== true) portalOnly.delete(String(r.site_id));
+  const noWebsite = (s: HealthSiteIn) => s.edition === 'monitor' && portalOnly.has(s.id) && !!watchHosts && !whereItIs(s).custom_domain;
+  const no_card = !(listQ as Q).ok;
+  const rows = shown.filter((s) => !noWebsite(s)).map((s) => healthSiteRow(
+    { ...s, ...whereItIs(s), no_card, name: nameOf.get(s.id) || whereItIs(s).custom_domain || 'A website without a name' },
     { speed: speedBy.get(s.id) || [], failedPublishAt: failBy.get(s.id) || null, gsc: gsc.has(s.id), clicks: s.client_id && clicksBy.has(s.client_id) ? clicksBy.get(s.client_id)! : null },
-    nowIso, m.label));
+    nowIso, m.label, zones.get(clockOf(s.id))));
   const partial = watchHosts === null || [listQ, namesQ, speedQ, failQ, gscQ, clickQ].some((q) => (q as Q).ok === false) || (speedQ as { cut?: boolean }).cut === true;
   return json({ data: { rows: sortHealthRows(rows), drafts, month_label: m.label, partial } }, 200, cors);
 }

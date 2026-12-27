@@ -333,7 +333,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .nd-same{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
   .nd-same[hidden]{display:none}
   .nd-same h3{margin:0 0 2px;font-size:15px;font-weight:600}
-  .nd-same-m{display:flex;justify-content:space-between;gap:10px;align-items:center;margin:8px 0}
+  .nd-same-m{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin:8px 0}
+  .nd-same-m > div{min-width:0}.nd-same-m > .btn{max-width:100%}   /* sales item 414: a long name or address stays in the box, on it and on its button */
   .nd-same .btn{min-height:44px}
   /* activity quick-log + merged timeline */
   .qlog{border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);padding:var(--dds-s3,12px);background:var(--bg);margin-bottom:var(--dds-s3,12px)}
@@ -369,7 +370,6 @@ html.dds-embed #detailWrap{padding-top:0}
   #table thead th .arrow{font-size:10px;color:var(--p)}
   #table tbody tr{cursor:pointer}
   #table tbody tr:hover{background:var(--p-soft)}
-  #table tbody tr:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
   #table tbody td{padding:var(--dds-s3,12px) var(--dds-s4,16px);border-bottom:1px solid var(--line);vertical-align:middle}
   #table tbody tr:last-child td{border-bottom:none}
   #table td .dn{font-weight:600}
@@ -398,6 +398,8 @@ html.dds-embed #detailWrap{padding-top:0}
   .bempty{font-size:12px;text-align:center;padding:10px var(--dds-s1,4px);opacity:.7}
   /* sales review item 31: the Views menu and the Columns picker beside the toolbar's buttons */
   .pvwrap,.colsdd{position:relative}
+  /* builder item 985: on a phone it hangs from the title's left edge; from its own button, beside the title, it ended past the screen */
+  @media (max-width:760.98px){.dds-ph-tl{position:relative}.pvwrap{position:static}}
   /* builder item 165: Manage services, Import, Charts and Print moved into the page header, behind its ⋯ on a
      phone; the toolbar keeps Columns and List · Board · Table, one row on a phone */
   .pvmenu{position:absolute;z-index:40;top:calc(100% + 4px);left:0;min-width:240px;background:var(--card);border:1px solid var(--line);border-radius:var(--dds-r-lg,10px);box-shadow:var(--shadow,0 12px 32px rgba(0,0,0,.14));padding:6px}
@@ -461,7 +463,7 @@ html.dds-embed #detailWrap{padding-top:0}
   #detailInner .dhead{padding:var(--dds-s4,16px) var(--dds-s6,24px) var(--dds-s5,20px);justify-content:flex-start;align-items:flex-start;gap:var(--dds-s4,16px)}
   #detailInner .dh-ic{width:44px;height:44px;border-radius:var(--dds-r-lg,10px);background:var(--p);color:#fff;display:grid;place-items:center;font-size:20px;flex:0 0 auto}
   #detailInner #dtitle{font-family:var(--serif);font-weight:500;font-size:28px;line-height:1.2;outline-offset:3px}
-  #detailInner .dh-sub{display:flex;flex-wrap:wrap;gap:6px var(--dds-s4,16px);align-items:center;font-size:14px;color:var(--soft);margin-top:var(--dds-s1,4px)}
+  #detailInner .dh-sub{display:flex;flex-wrap:wrap;gap:6px var(--dds-s4,16px);align-items:center;font-size:14px;color:var(--soft);margin-top:var(--dds-s1,4px);overflow-wrap:anywhere}
   #detailInner .dh-sub a{color:var(--p);text-decoration:none}
   #detailInner .dh-sub a:hover{text-decoration:underline}
   #detailInner .dh-sub .fact strong{color:var(--ink);font-weight:600}
@@ -1256,7 +1258,7 @@ function wireInvoiceActions(root,refresh){
   // sales item 166: one reminder now, in the invoice's own words for where it stands
   // sales item 224: take the late fee off; they get the invoice again at the new amount
   root.querySelectorAll('[data-waive-inv]').forEach(b=>b.onclick=async()=>{const fee=money(Number(b.dataset.fee)||0),no=b.dataset.no||'this invoice';if(!(await ddsConfirm(`Waive the ${fee} late fee on ${no}? It comes off the invoice, and they get it again at the new amount with a fresh pay link. It is never added again.`,null,'Waive the fee')))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.waiveInv+'/waive-late-fee','POST',{resend:true});let m='The '+fee+' late fee is off '+no+'. It now comes to '+money(r.amount_cents||0)+'.';if(r.resent)m+=' They got it again with a fresh pay link.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send on it to make one.';if(r.link_deactivated===false)m+=' Its old card link may still be live, so switch it off in Stripe.';toast(m,r.fresh_link===false||r.link_deactivated===false);refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
-  root.querySelectorAll('[data-remind-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.remindInv+'/remind?today='+encodeURIComponent(new Date().toISOString().slice(0,10)),'POST',{});toast('Reminder emailed to '+((r.data&&r.data.to_first)||'the client')+'.');}catch(e){toast(nice(e),true);}b.disabled=false;});
+  root.querySelectorAll('[data-remind-inv]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.remindInv+'/remind','POST',{});toast('Reminder emailed to '+((r.data&&r.data.to_first)||'the client')+'.');}catch(e){toast(nice(e),true);}b.disabled=false;});
   // sales item 162: change an unpaid invoice (title, due date, note; the amount while nothing was paid toward it); the number is kept
   root.querySelectorAll('[data-edit-inv]').forEach(b=>b.onclick=()=>{const v=JSON.parse(b.dataset.editInv);const host=b.closest('.lr')||b.parentElement;const old=document.getElementById('invEdit');if(old)old.remove();const f=document.createElement('div');f.id='invEdit';f.className='mut';f.style.margin='8px 0';host.insertAdjacentElement('afterend',f);
     miniForm(f,[{name:'title',label:'Title',value:v.title||''},...(v.locked?[]:[{name:'amount',label:'Amount (USD)',type:'money',how:{need:'Enter the amount.',least:50},value:(v.amount_cents/100).toFixed(2)}]),{name:'due',label:'Due (blank = on receipt)',type:'date',value:v.due_date||''},{name:'note',label:'Note on the invoice (optional)',value:v.description||''}],async(x)=>{const body={title:x.title,due_date:x.due||null,description:x.note||'',resend:true,opened:{title:v.title||'',amount_cents:v.amount_cents}};if(!v.locked)body.amount_cents=x.amount;let r;try{r=await api('/sales/invoices/'+v.id,'PATCH',body);}catch(e){const n=e.body&&e.body.now;if(n)b.dataset.editInv=JSON.stringify({...v,title:n.title,amount_cents:n.amount_cents});throw e;}let m=r.changed?'Changed '+(v.number?invNo(v.number):'the invoice')+': '+(r.words||[]).join('; ')+'.'+(r.resent?' Sent again as corrected.':''):'Nothing changed.';if(r.fresh_link===false)m+=' A new payment link couldn’t be made just now: press Send to make one.';toast(m,r.fresh_link===false);refresh();},{saveLabel:'Save changes'});});
@@ -1271,7 +1273,7 @@ function wireInvoiceActions(root,refresh){
   // a clean success: the link they emailed the client may still take money.
   // item 77: Record a payment (it opens under the row) and Undo for one recorded by mistake
   root.querySelectorAll('[data-pay-inv]').forEach(b=>b.onclick=()=>{const row=b.closest('.lr,.rcv-row');let inv={};try{inv=JSON.parse(b.dataset.payInv);}catch(_){return;}if(row)openPayForm(row,inv,refresh,{email:b.dataset.email||'',first:b.dataset.first||''});});
-  root.querySelectorAll('[data-undo-pay]').forEach(b=>b.onclick=async()=>{const off=b.dataset.part==='void',part=!!b.dataset.part;if(!(await ddsConfirm(off?'Take out this part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.':part?'Undo this part payment? Its amount goes back on the invoice as due.':'Undo this payment? The invoice goes back to unpaid and its reminders can start again. Use this only for a payment recorded by mistake.',null,off?'Take it out':part?'Undo part payment':'Undo payment',{danger:true})))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.undoPay+'/payment/undo','POST',{});const x=(r&&r.data)||{};toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(part?'Part payment undone. Its amount is due again.':'Payment undone. The invoice is open again.')+(x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link, so its reminders carry on.')+(x.moved_back?' The deal is back where it was.':''));refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
+  root.querySelectorAll('[data-undo-pay]').forEach(b=>b.onclick=async()=>{const off=b.dataset.part==='void',part=!!b.dataset.part;if(!(await ddsConfirm(off?'Take out this part payment? The rest of its invoice was voided, so nothing is due again. It comes off your paid totals. Use this only for a payment recorded by mistake.':part?'Undo this part payment? Its amount goes back on the invoice as due.':'Undo this payment? The invoice goes back to unpaid and its reminders can start again. Use this only for a payment recorded by mistake.',null,off?'Take it out':part?'Undo part payment':'Undo payment',{danger:true})))return;b.disabled=true;try{const r=await api('/sales/invoices/'+b.dataset.undoPay+'/payment/undo','POST',{});const x=(r&&r.data)||{};toast(x.invoice_void?'Part payment taken out. Its invoice stays void, so nothing is due.':(part?'Part payment undone. Its amount is due again.':'Payment undone. The invoice is open again.')+(x.not_sent?' It hasn’t been sent yet.':x.fresh_link===false?' A new payment link couldn’t be made just now: press Send on the invoice to make one.':' It has a fresh payment link.')+(x.moved_back?' The deal is back where it was.':''));refresh();}catch(e){toast(nice(e),true);b.disabled=false;}});
   // sales item 127: the proof Studio OS holds for a disputed payment, in one download for the answer in Stripe
   root.querySelectorAll('[data-proof]').forEach(b=>b.onclick=async()=>{const label=b.textContent;b.disabled=true;b.textContent='Gathering the proof…';
     try{const r=await ddsApi.raw('/sales/disputes/'+encodeURIComponent(b.dataset.proof)+'/proof',{scope:scope()});   // a download (shell-kit.js)
@@ -1429,7 +1431,7 @@ function paintListMore(host){
   const box=document.createElement('div');box.className='lmore';box.innerHTML=h;host.appendChild(box);
   const b=box.querySelector('#listMore');
   if(b)b.addEventListener('click',async()=>{b.disabled=true;b.textContent='Loading…';const before=visibleDeals().length;await showMoreDeals();renderCurrent();
-    const cards=host.querySelectorAll(VIEW==='table'?'tbody tr':'.card');const n=cards[before];const nb=$('listMore');if(n&&n.focus)n.focus();else if(nb)nb.focus();});
+    const cards=host.querySelectorAll(VIEW==='table'?'tbody .dds-rowgo':'.card');const n=cards[before];const nb=$('listMore');if(n&&n.focus)n.focus();else if(nb)nb.focus();});
 }
 
 // ── Table view: the deals as a sortable list-view table (Deal · Contact ·
@@ -1999,7 +2001,7 @@ function editCell(btn){
     }catch(err){sv.disabled=false;toast(nice(err),true);}
   });
 }
-// item 32: deals from a CSV or an Excel file — the contacts importer's flow (shell.js). Each row
+// item 32: deals from a CSV or an Excel file — the contacts importer's flow (import-sheet.js). Each row
 // makes (or reuses, by email) its contact, then the deal at its open stage.
 const STAGE_WORDS=[[/won|closed ?won/,'won'],[/lost|not a fit|closed ?lost|dead/,'lost'],[/contract|agreement|negotiat|sign/,'contract'],[/proposal|quote|estimate/,'proposal'],[/qualif/,'qualified'],[/lead|new|open|prospect/,'lead']];
 // final pass (Nov 8, batch D): an amount as a spreadsheet writes it — "$2,400", "2400.50",
@@ -2020,10 +2022,53 @@ function sheetCents(raw){
   const v=(parseInt(whole||'0',10)*100+(m?Math.round(('0.'+m[1])*100):0))*(k?1000:1);
   return v>DEAL_MOST?undefined:Number.isFinite(v)&&v>0?v:0;
 }
+// builder item 860: a point with exactly three digits after it reads two ways, 298.375 (dollars and part of a cent)
+// or 1.200 (twelve hundred), and one cell can't say which: its whole column can. rows (the file's, headings first)
+// come back with column i's amounts written so they read one way, 298.3750 or 1200, from a CSV and an Excel file
+// alike. A reading that is a guess, because nothing in the column settles it, puts its sentence in `asks`. `money` is every column of amounts.
+function plainAmounts(rows, i, asks, money) {
+  // a cell with more than one number, "$5,000 - $8,000" or "5,000 (3 pages)", is no one amount, and its digits run
+  // together made $50,008,000: it is left blank, and the sheet says so, unless another column has that deal's amount
+  var more = /\d\D*[^\d\s.,'’]\D*\d/, left = {};
+  rows = rows.map(function (r, n) {
+    if (!n || (r.own && r.own[i]) || !more.test(r[i] || '')) return r;
+    if (!money.some(function (j) { return sheetCents(r[j]) > 0; })) asks[2] = asks[2] || 'A cell with more than one number, like ' + String(r[i]).trim() + ', is left blank. Write one amount there and choose the file again, or add it on the deal later.';
+    left[n] = r; var out = r.slice(); out.own = r.own; out[i] = ''; return out;
+  });
+  var bare = function (r) { return String(r[i] || '').replace(/[^0-9.,]/g, ''); }, kilo = function (r) { return /\d\s*k\b/i.test(r[i]); };
+  var some = function (re) { return rows.some(function (r, n) { return n > 0 && !kilo(r) && re.test(bare(r)); }); };   // 2.5k says nothing about the 1.125 beside it
+  var either = /^([1-9]\d{0,2})\.(\d{3})$/, three = /^(0\d*|\d{4,}|\d{1,3}(,\d{3})+)?\.\d{3}$/;   // 1200.000, 0.500 and 1,250.500 can only be decimals
+  var threes = some(three), point = threes || some(/\.(\d{1,2}|\d{4,})$/);   // the column uses a point for its decimals: 19.29
+  var groups = some(/\.\d{3}[.,]|^[^,]*,\d{1,2}$/);                         // …or for its thousands: 1.200,50, or 950,50
+  var zero = some(/^[1-9]\d{0,2}\.\d\d0$/);                                // no spreadsheet writes a number's last 0, so 1.200 is somebody's thousands
+  // cents after a comma, 950,50, may be a slip in an American list, so 2,345 there stays thousands and is asked about; after 1.200,50 a comma can only be decimal
+  var cents = some(/^[^,]*,\d{1,2}$/) && !some(/,\d{3}[.,]/), euro = some(/\.\d{3},/);
+  return rows.map(function (r, n) {
+    if (left[n]) return left[n];                                             // its own words again: sheetCents refuses them, and the note after the import counts it
+    var t = bare(r), c = cents && /^([1-9]\d{0,2}),(\d{3})$/.exec(t), m = c || either.exec(t), to = null;
+    if (!n || !c && !/\.\d{3}$/.test(t)) return r;
+    if (r.own && r.own[i]) to = t + '0';                                     // an Excel number is its own: its point is a decimal one
+    else if (kilo(r)) to = t.replace(/[.,]/g, '');                           // 2.375k is 2375
+    else if (three.test(t)) to = t + '0';
+    else if (m) {
+      var big = c ? !euro || m[2].slice(-1) === '0' : (groups || zero) && !point || !(threes && !groups) && m[2].slice(-1) === '0';
+      var small = m[1] * 100 + Math.round(('0.' + m[2]) * 100), whole = m[1] + m[2];
+      if (c || (big ? point || !groups : groups || !point)) asks[big ? 1 : 0] = asks[big ? 1 : 0] || 'Amounts like ' + String(r[i]).trim() + ' are read as ' + window.ddsMoney(big ? whole * 100 : small)
+        + '. If yours means ' + window.ddsMoney(big ? small : whole * 100) + ', write it as ' + (big ? (small / 100).toFixed(2) : whole) + ' in the file and choose it again.';
+      to = big ? whole : m[1] + '.' + m[2] + '0';
+    }
+    if (to === null) return r;
+    var out = r.slice(); out.own = r.own; out[i] = to; return out;
+  });
+}
 function importDeals(){
   const k=KIT(),z=$('csvZone');if(!k||!z)return;
   let odd=0;   // deals that came in without the value their cell held
   let made=[],people=[],firms={};   // sales item 382: what this import added, for its Undo
+  // deleting a deal is the owner's, so Staff aren't offered an Undo that would be refused
+  const undoes=()=>made.length>0&&!/\bdelete\b/.test(document.documentElement.getAttribute('data-dds-lacks')||'');
+  // said once: in the note with the Undo, which lasts and stands beside the first, or in the first when it is the only one
+  const noValue=()=>`${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000`;
   k.importPanel(z,{back:'#importDeals',
     title:'Import deals from a spreadsheet',
     help:'One row per deal: a deal name (or the company), and if you have them the value, stage, contact name and email, and close date. Won and not-a-fit deals are skipped; a contact already in your list (by email) is reused. Nobody is emailed.',
@@ -2047,9 +2092,23 @@ function importDeals(){
       const d=/^\d{4}-\d{2}-\d{2}$/.test(o.close||'')?o.close:(Number.isFinite(Date.parse(o.close||''))?localYmd(Date.parse(o.close)):'');   // item 65: "3/1/2026" parses as local midnight; its UTC slice was Feb 28 east of UTC
       return{title,stage,value_cents:v||0,odd:v===undefined,email:String(o.email||'').toLowerCase(),name:who,company:o.company||'',close:d};
     },
+    // builder item 860: the amounts as they were read, beside the names and in all, and the won and lost deals counted apart,
+    // before anything goes in. Here and not in import-sheet.js, so no other page carries it
+    own:(rows,keys)=>{const asks=[],usd=window.ddsMoney,money=keys.flatMap((k2,i)=>k2==='value'?[i]:[]);return{
+      // two columns of money, Budget and Amount: a cell that holds no amount, "TBD", 0 or a range, gives way when the other
+      // holds one. With none in either, the range is the one that is kept, so the deal is counted as in without its value
+      rows:money.reduce((rs,i)=>plainAmounts(rs,i,asks,money),rows).map(r=>{const c=money.map(i=>sheetCents(r[i])),some=c.some(v=>v>0);if(!some&&!c.includes(undefined))return r;const out=r.slice();out.own=r.own;money.forEach((i,n)=>{if(some?!(c[n]>0):c[n]===0)out[i]='';});return out;}),
+      keep:(it)=>it.stage!=='won'&&it.stage!=='lost',
+      say:(box,n,items,left)=>{
+        const out=n-items.length-left,skipped=out?`, ${out} won or lost skipped`:'',worth=items.reduce((a,it)=>a+(it.value_cents||0),0),sum=worth?`, ${usd(worth)} in all`:'';
+        box.querySelector('p').textContent=!items.length?`${many(n,'deal')} in the file${skipped}.`
+          :(left?`${many(n,'deal')} in the file${skipped} — this imports the first ${items.length}${sum}. Put the other ${left} in a second file and import that. First few: `
+            :`${many(items.length,'deal')} ${out?'to bring in':'found'}${sum}${skipped}. First few: `)
+          +items.slice(0,3).map(it=>it.title+(it.value_cents?' '+usd(it.value_cents):'')).join(worth?' · ':', ')+(items.length>3?'…':'');
+        if(items.length)asks.forEach(ask=>{const p=document.createElement('p');p.className='muted dds-csvask';p.style.margin='0 0 10px';p.textContent=ask;box.insertBefore(p,box.querySelector('.dds-csvgo'));});
+      }};},
     label:(it)=>it.title,
     send:async(it)=>{
-      if(it.stage==='won'||it.stage==='lost')return'skipped';
       let contact_id;
       // sales item 382: a row with a company and no person keeps its company, as one contact of that name for all its deals
       const firm=!it.email&&!it.name?it.company:'',person=()=>api('/sales/contacts','POST',{name:it.name||firm||undefined,email:it.email||undefined,company:it.company||undefined}).then(c=>{const id=c&&c.data&&c.data.id;if(id&&!c.deduped)people.push(id);return id;});
@@ -2059,11 +2118,10 @@ function importDeals(){
       if(it.odd)odd++;
       return'added';
     },
-    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}${odd?` · ${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000`:''}.`,
+    summary:(c)=>`${c.added} deal${c.added===1?'':'s'} added${c.skipped?` · ${c.skipped} won or lost skipped`:''}${c.failed?` · ${c.failed} couldn’t be imported`:''}${odd&&!undoes()?` · ${noValue()}`:''}.`,
     done:()=>{
-      const ds=made,ps=people,no=odd?`${odd} came in without a value, because the file’s cell wasn’t one amount up to $1,000,000. `:'';made=[];people=[];firms={};odd=0;load();   // this note covers the one before it
-      // deleting a deal is the owner's, so Staff aren't offered an Undo that would be refused
-      if(ds.length&&!/\bdelete\b/.test(document.documentElement.getAttribute('data-dds-lacks')||''))bulkDone(`${no}Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
+      const ds=made,ps=people,no=odd?noValue()+'. ':'',undo=undoes();made=[];people=[];firms={};odd=0;load();
+      if(undo)bulkDone(`${no}Wrong file? Undo takes ${ds.length===1?'this deal':'these '+ds.length+' deals'} back out.`,async()=>{
         let bad=0;
         for(const id of ds){try{await api('/sales/deals/'+encodeURIComponent(id),'DELETE');}catch(_){bad++;}}
         for(const id of ps){try{await api('/sales/contacts/'+encodeURIComponent(id)+'?confirm=1','DELETE');}catch(_){bad++;}}
@@ -2116,10 +2174,10 @@ function renderTable(){
       :'—';
     // item 90: the value, close date and next step each carry a pencil that changes them right here
     const ed=(k)=>`<button type="button" class="cedit" data-cedit="${k}" data-id="${esc(d.id)}" aria-label="Change the ${CED_WORD[k]} of ${esc(d.title||'this deal')}" title="Change">${svgi('pencil')}</button>`;
-    const CELL={title:()=>`<td><span class="dn">${esc(d.title||'Untitled deal')}</span></td>`,contact:()=>`<td>${esc(cn)}</td>`,
+    const CELL={title:()=>`<td><button type="button" class="dds-rowgo dn" tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}">${esc(d.title||'Untitled deal')}</button></td>`,contact:()=>`<td>${esc(cn)}</td>`,
       stage:()=>`<td>${stageBadge(d.stage,d.agreement_signed)}${needsConvert(d)?' <span class="mut conv">· not a customer yet</span>':''}</td>`,
       value:()=>`<td class="num ced-cell">${money(d.expected_value_cents)||'—'}${ed('value')}</td>`,close:()=>`<td class="ced-cell">${d.expected_close?esc(niceDay(d.expected_close)):'—'}${ed('close')}</td>`,next:()=>`<td class="ced-cell">${ns}${ed('next')}</td>`,last:()=>`<td>${d.last_contacted_at?esc(ago(d.last_contacted_at)):'—'}</td>`};
-    return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''} tabindex="0" aria-label="Open ${esc(d.title||'Untitled deal')}${needsConvert(d)?' — not a customer yet':''}">
+    return `<tr data-id="${d.id}"${needsConvert(d)?' data-convert="1"':''}>
       <td class="pick"><input type="checkbox" data-pick="${esc(d.id)}" aria-label="Select ${esc(d.title||'Untitled deal')}"${PICKED.has(String(d.id))?' checked':''}></td>
       ${shownT().map(([k])=>CELL[k]()).join('')}
     </tr>`;
@@ -2148,9 +2206,8 @@ function renderTable(){
     const note=$('tsortNote'); if(note)note.textContent='Sorted by '+sc[1]+', '+(TSORT.dir>0?'ascending':'descending');
   });
   host.querySelectorAll('tr[data-id]').forEach(tr=>{
-    const open=()=>{if(tr.dataset.convert)WANT_CONVERT_NEXT=true;openDeal(tr.getAttribute('data-id'));};
-    tr.onclick=(e)=>{if(e.target.closest('input,td.pick,.cedit,.ced'))return;open();};
-    tr.onkeydown=(e)=>{if(e.target.closest('input,button,select,.ced'))return;if(e.key==='Enter'||e.key===' '){e.preventDefault();open();}};
+    // a press anywhere on the row, or its name's button (builder item 886)
+    tr.onclick=(e)=>{if(e.target.closest('input,td.pick,.cedit,.ced'))return;if(tr.dataset.convert)WANT_CONVERT_NEXT=true;openDeal(tr.getAttribute('data-id'));};
   });
   paintListMore(host);   // item 188: Show more, after every paint of the table (a pick re-draws it)
 }
@@ -2672,7 +2729,7 @@ function closeDealDetail(){
   const id=CURRENT_DEAL; CURRENT_DEAL=null;
   hideDetail();
   history.replaceState(null,'',listUrl());   // back to the roster URL — scope AND stage filter intact
-  const c=(id&&document.querySelector('#list [data-id="'+id+'"], #board [data-id="'+id+'"], #table [data-id="'+id+'"]'))||document.querySelector('#list .card, #board .bcard, #table tr[data-id]');
+  const c=(id&&document.querySelector('#list [data-id="'+id+'"], #board [data-id="'+id+'"], #table tr[data-id="'+id+'"] .dds-rowgo'))||document.querySelector('#list .card, #board .bcard, #table .dds-rowgo');
   if(c&&c.focus)c.focus();
 }
 // ── Sales items 186 + 191: one history line. A change line names a new owner from the team (only the
@@ -2865,7 +2922,7 @@ async function openDeal(id,opts){
       let termMonths=null,termDefault='';
       if(signed&&!termEnd){
         termMonths=impliedTermMonths(k.body);
-        if(termMonths&&k.signed_at)termDefault=addMonthsISO(k.signed_at,termMonths);
+        if(termMonths&&k.signed_at)termDefault=addMonthsISO(k.signed_on||ddsDate.ymd(k.signed_at),termMonths);   // the day it was signed at the studio (sales item 396)
       }
       const termHint=(signed&&!termEnd)?`<div class="mut" style="font-size:12px;margin-top:6px;color:var(--warn,#775d31)">${svgi('clock')} No renewal date — the renewal reminder can’t arm.${termDefault?` This agreement reads as a ${termMonths}-month term, so ${esc(termDefault)} is filled in below — press Save to confirm it (nothing is set until you do).`:' Add one below and we’ll nudge you before it ends.'}</div>`:'';
       const renewRow=signed?`${termHint}<div class="row2" style="margin-top:6px;align-items:center"><label class="mut" for="con-term-${k.id}" style="margin:0">Renewal date (optional)</label><input type="date" id="con-term-${k.id}" value="${esc(termEnd||termDefault)}" style="max-width:170px"><button class="btn ghost" data-set-term="${k.id}">Save</button></div><div class="mut" style="font-size:12px;margin-top:2px">We’ll remind you ~30 and ~7 days before it ends — nothing auto-renews.</div>`:'';

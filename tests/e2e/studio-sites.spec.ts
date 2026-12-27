@@ -245,6 +245,18 @@ test.describe('Sites (builder list items 43 and 45)', () => {
     await expect(dlg).toBeHidden();
   });
 
+  // builder item 868: the invite brings a customer in Recently deleted back whole, and says so
+  test('Invite the owner, somebody who was in Recently deleted: it says they are back', async ({ page }) => {
+    const note = 'One of their people is still in Recently deleted, because somebody else in Contacts has that email now.';
+    await openSites(page, [JUNIPER], { invite: { data: { site_id: 's4', email: 'june@juniper.example', invited: true, portal_url: '', restored: 'Juniper Floral', people_note: note } } });
+    await page.locator('.scard[data-site="s4"]').getByRole('button', { name: 'Invite the owner' }).click();
+    const dlg = page.locator('#invDlg');
+    await dlg.locator('#inv-email').fill('june@juniper.example');
+    await dlg.locator('#inv-submit').click();
+    await expect(dlg.locator('#inv-done')).toContainText(`Juniper Floral was in Recently deleted, and is back on Customers. ${note}`);
+    await expect(dlg.locator('#inv-done')).not.toContainText('is now one of your customers');
+  });
+
   test('Invite the owner, refused: the reason is said and the box stays open to fix it', async ({ page }) => {
     await openSites(page, [JUNIPER], { inviteStatus: 409, invite: { error: 'account_exists', message: 'That email already has a Studio OS account, so it can’t be a new owner here. Use another address for this business.' } });
     await page.locator('.scard[data-site="s4"]').getByRole('button', { name: 'Invite the owner' }).click();
@@ -589,7 +601,10 @@ test.describe('Sites: the trash (item 154)', () => {
     const dlg = page.locator('#trashDlg');
     await expect(dlg).toBeVisible();
     await expect(dlg.locator('h3')).toHaveText('Move Bistro Nine to the trash?');
-    await expect(dlg.locator('li')).toHaveCount(6);   // builder item 534: the plan pauses, and the calmer way for a client who leaves
+    for (const part of [dlg.locator('h3'), dlg.getByRole('button', { name: 'Cancel' }), dlg.getByRole('button', { name: 'Move to trash' })]) await expect(part).toBeInViewport({ ratio: 1 });   // longer than a phone's screen: it opens at the question, with its buttons in sight
+    expect(await dlg.locator('.dbody').evaluate((b) => { const r = b.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.bottom - 3); return !!at && !!at.closest('.row2'); })).toBe(true);   // and no words show through under them
+    await expect(dlg.locator('li')).toHaveCount(7);   // builder item 534: the plan pauses, and the calmer way for a client who leaves; 750: no reports or reminders
+    await expect(dlg).toContainText('No reports or reminders are emailed to them while it’s in the Trash. A retainer, monthly or yearly, is still charged, and the note before a yearly one still goes. A recurring invoice still goes to them on its day, unless you pause it on their deal.');
     await expect(dlg).toContainText('Their plan pauses while it’s in the Trash, so they aren’t charged for it; Restore starts it again.');
     await expect(dlg).toContainText('It goes offline now: visitors see a short “temporarily offline” page.');
     await expect(dlg).toContainText('For 90 days you can restore it from the Trash at the foot of this page.');
@@ -617,7 +632,7 @@ test.describe('Sites: the trash (item 154)', () => {
     await expect(dlg).toContainText('Nothing is online to take down, and nothing goes to its owner: it was never published here.');   // builder item 615
     await expect(dlg).toContainText('it’s deleted for good. If its owner signs in, they keep their sign-in, files and invoices.');
     await expect(dlg).not.toContainText('its website comes down');
-    await expect(dlg.locator('li')).toHaveCount(4);   // builder item 534: the plan pauses while it is in the Trash
+    await expect(dlg.locator('li')).toHaveCount(5);   // builder item 534: the plan pauses while it is in the Trash; 750: no reports or reminders
   });
 
   // Builder item 615 (Eric, Nov 30): removing a Hosted elsewhere workspace of a real client, whose
@@ -757,10 +772,10 @@ test.describe('Sites: the pages travel (item 145)', () => {
 // ── Domains (item 52) ──
 const DOMAINS = { data: {
   domains: [
-    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], padlock_blocked: '', forward_checks: [] as unknown[], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: null as string | null, hosted: true },
-    { domain: 'bistro.example', site_id: 's1', name: 'Bistro Nine', own: false, status: 'expiring', status_words: 'Expires in 12 days', tone: 'warn', days_left: 12, provider: 'Registrar B', expires_at: '2026-11-20T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-01-15T00:00:00Z', checks: [], dns_host: 'Cloudflare', lock: false, warnings: [{ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' }], registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: 'Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.', hosted: true },
-    { domain: 'garage.example', site_id: 's2', name: 'Garage Ten', own: false, status: 'elsewhere', status_words: 'Hosted elsewhere', tone: 'quiet', days_left: null, provider: '', expires_at: null, checked_at: null, record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: null, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: false },
-    { domain: 'mystudio.example', site_id: 'own', name: 'Bright Studio', own: true, status: 'connected', status_words: 'Connected', tone: 'good', days_left: 200, provider: 'Registrar C', expires_at: '2027-05-27T00:00:00Z', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-03-01T00:00:00Z', checks: [], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
+    { domain: 'gone.example', site_id: 's9', name: 'Gone Deli', own: false, status: 'expired', status_words: 'Expired 2 days ago', tone: 'bad', days_left: -2, provider: 'Registrar A', expires_at: '2026-11-06T00:00:00Z', expires_on: '2026-11-06', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: null, checks: [], padlock_blocked: '', forward_checks: [] as unknown[], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: '2019-04-01T00:00:00Z', renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: null as string | null, hosted: true },
+    { domain: 'bistro.example', site_id: 's1', name: 'Bistro Nine', own: false, status: 'expiring', status_words: 'Expires in 12 days', tone: 'warn', days_left: 12, provider: 'Registrar B', expires_at: '2026-11-20T00:00:00Z', expires_on: '2026-11-20', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-01-15T00:00:00Z', checks: [], dns_host: 'Cloudflare', lock: false, warnings: [{ key: 'unlocked', severity: 'warn', words: 'The transfer lock is off: anyone with the account could move it away' }], registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, mail_words: 'Email runs here, but it has no DMARC record, which tells inboxes what to do with fakes.', hosted: true },
+    { domain: 'garage.example', site_id: 's2', name: 'Garage Ten', own: false, status: 'elsewhere', status_words: 'Hosted elsewhere', tone: 'quiet', days_left: null, provider: '', expires_at: null, expires_on: null, checked_at: null, record: 'ok', padlock_until: null, checks: [], dns_host: '', lock: null, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: false },
+    { domain: 'mystudio.example', site_id: 'own', name: 'Bright Studio', own: true, status: 'connected', status_words: 'Connected', tone: 'good', days_left: 200, provider: 'Registrar C', expires_at: '2027-05-27T00:00:00Z', expires_on: '2027-05-27', checked_at: '2026-11-08T00:00:00Z', record: 'ok', padlock_until: '2027-03-01T00:00:00Z', checks: [], dns_host: '', lock: true, warnings: [] as Array<{ key: string; severity: string; words: string }>, registered_at: null, renews: 'unknown', renews_confirmed_at: null as string | null, access: null as { status: string; since: string | null } | null, hosted: true },
   ],
   builtin: [{ address: 'presence-cccccccccccc.netlify.app', site_id: 's3', name: 'Cafe Eleven', own: false }],
 }, partial: false };
@@ -1179,7 +1194,7 @@ test.describe('Domains: forwards watched, and why a padlock is stuck (item 553)'
     await expect(fw.nth(0)).toContainText('new.example');
     await expect(fw.nth(0).locator('.fw-sub')).toHaveText(['Checked in the next daily round']);
     await expect(fw.nth(1)).toContainText('old.example');
-    await expect(fw.nth(1).locator('.fw-sub')).toHaveText(['Expires in 6 days', FW_BLOCKED]);
+    await expect(fw.nth(1).locator('.fw-sub')).toHaveText(['Expires in 7 days', FW_BLOCKED]);
     await expect(fw.nth(2).locator('.fw-sub')).toHaveText(['Expires Aug 1, 2027', 'Padlock on']);
   });
   test('on a phone: the forwards and the reason fit, nothing scrolls sideways', async ({ page }) => {

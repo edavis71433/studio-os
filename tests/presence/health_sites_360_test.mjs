@@ -42,7 +42,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   const fast = Array.from({ length: 24 }, () => ({ path: '/', device: 'mobile', lcp_ms: 1400 }));
   ok('speed: real visitors, judged as the Health check judges them', HS.healthSiteRow(base, { ...NONE, speed: fast }, NOW, 'November').speed.words === 'Fast for most visitors' && HS.healthSiteRow(base, { ...NONE, speed: slow }, NOW, 'November').speed.state === 'attention');
 
-  const dom = { ...base, custom_domain: 'PineAndPour.example', domain_expires_at: '2026-12-18T00:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T17:00:00Z' };   // 650: a morning hour, the same day in Burbank
+  const dom = { ...base, custom_domain: 'PineAndPour.example', domain_expires_at: '2026-12-18T17:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T17:00:00Z' };   // 650: a morning hour, the same day in Burbank
   const d = HS.healthSiteRow(dom, NONE, NOW, 'November');
   ok('a domain expiring in 12 days needs a look and opens Domains', d.domain.state === 'attention' && d.domain.words === 'pineandpour.example: Expires in 12 days' && d.domain.href === '/domains.html', JSON.stringify(d.domain));
   ok('…its padlock is on, with its date, and the address is the domain', d.padlock.state === 'ok' && d.padlock.words === 'On, renews by itself before Feb 1' && d.address === 'https://pineandpour.example/');
@@ -78,7 +78,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   db.reset({
     presence_sites: [
       S('a', {}),
-      S('b', { custom_domain: 'cedar-dental.example', domain_expires_at: '2026-12-10T00:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T00:00:00Z' }),
+      S('b', { custom_domain: 'cedar-dental.example', domain_expires_at: '2026-12-10T17:00:00Z', domain_serving: 'latest', cert_expires_at: '2027-02-01T00:00:00Z' }),
       S('c', { status: 'ready', last_published_at: null }),                          // a draft
       S('d', { edition: 'monitor', status: 'ready', last_published_at: null, custom_domain: 'oak-and-iron.example' }),
       S('e', { edition: 'monitor', status: 'ready', last_published_at: null }),        // in the Trash
@@ -111,7 +111,7 @@ const base = { id: uuid('a'), name: 'Pine & Pour', edition: 'presence', status: 
   // builder item 836: Sites shows a watched site's saved address (lib/portal_address.ts); Health read only a proven one
   const fig = rows.find((r) => r.name === 'Fig Tree');
   ok('836: …and one whose address is only saved shows it, as its Sites card does', fig && fig.address === 'https://fig-tree.example/', JSON.stringify(fig && fig.address));
-  ok('836: …waiting for its first check, never "No address"', fig && fig.online.words === 'Not checked yet' && fig.padlock.words === 'Not checked yet' && fig.domain.words === 'fig-tree.example: renewal date not watched yet. On its Sites card, press Change, then Save' && fig.attention === 0, JSON.stringify(fig && [fig.online, fig.padlock, fig.domain, fig.attention]));
+  ok('836: …waiting for its first check, never "No address"', fig && fig.online.words === 'Not checked yet' && fig.padlock.words === 'Not checked yet' && fig.domain.words === 'fig-tree.example' && fig.attention === 0, JSON.stringify(fig && [fig.online, fig.padlock, fig.domain, fig.attention]));
   ok('reads only: nothing was written', !db.log.some((l) => l.method !== 'GET'));
 
   db.fail.add('presence_visits');

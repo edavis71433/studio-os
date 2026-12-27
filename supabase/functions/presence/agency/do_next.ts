@@ -19,13 +19,14 @@ import { lazyRoutes } from '../lib/lazy.ts';
 import { partNeeded } from '../lib/part_lost.ts';
 import { UUID_LOWER_RE as UUID_RE } from '../lib/uuid.ts';
 import { normalizeFromTemplate, stillWaiting, SETUP_SWITCHES } from '../lib/kit_setup.ts';   // builder item 512
+import { LISTING_FRESH_DAYS } from '../lib/google_reviews.ts';
 // builder item 984: the coach is asked for when one of its ideas is marked here, so losing its file never takes the list
 const { decideOpportunity } = lazyRoutes(() => import('../coach/engine.ts').catch(partNeeded('Do next, an idea for the coach')));
 
 const rows = (r: unknown): any[] => { const j = (r as { json?: unknown } | null)?.json; return Array.isArray(j) ? j : []; };
 const safe = async <T>(p: Promise<T>): Promise<T | null> => { try { return await p; } catch { return null; } };
 
-export interface DoNextDeps { needs: () => Promise<{ rows?: any[]; rest?: any[] }>; /** builder item 853: the reader's own day */ today?: string }
+export interface DoNextDeps { needs: () => Promise<{ rows?: any[]; rest?: any[] }>; /** builder items 853, 735: the reader's own day, and their clock */ today?: string; tzo?: number }
 
 /** What the list is made from, for one client site. Each read is best-effort. */
 export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Promise<DoNextFacts> {
@@ -35,7 +36,7 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
     // builder item 809: the website's rows are the site's one list of what's left (the same rows its Set up your site
     // shows, routes/room.ts siteLeftFor), in place of the Google tab's whole list
     safe(siteLeftFor(site)),
-    safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data&limit=1`)),
+    safe(svc(`presence_connected_data?site_id=eq.${site.id}&provider_key=eq.google_business_profile&select=data,fetched_at&limit=1`)),
     safe(svc(`presence_reviews?site_id=eq.${site.id}&status=eq.pending&select=id&limit=50`)),
     safe(svc(`presence_ai_checks?site_id=eq.${site.id}&select=results&order=month.desc&limit=1`)),
     safe(svc(`presence_growth_opportunities?site_id=eq.${site.id}&status=eq.open&select=id,opportunity,suggested_next_step,timing_phrase&order=created_at.desc&limit=5`)),
@@ -50,7 +51,8 @@ export async function doNextFacts(site: SiteRow, needs: DoNextDeps['needs']): Pr
   const waiting = fromTpl ? stillWaiting(fromTpl, { settings: okRead(swQ) ? (rows(swQ)[0] || {}) : null, bookingOn: okRead(bookQ) ? rows(bookQ)[0]?.enabled === true : null }) : [];
   const special = locQ && (locQ as { ok?: boolean }).ok ? (Array.isArray(rows(locQ)[0]?.holiday_exceptions) ? rows(locQ)[0].holiday_exceptions : []).map((e: { date?: unknown }) => String(e?.date || '')) : null;
   const allNeeds = [...(needsD?.rows || []), ...(needsD?.rest || [])].filter((r) => r && r.site_id === site.id);
-  const gbp = rows(gbpQ)[0]?.data || null;
+  // builder item 699 (F172): only a copy read lately says what waits for a reply now; one outlives its connection by weeks
+  const listing = rows(gbpQ)[0], gbp = listing && Date.now() - Date.parse(listing.fetched_at || '') < LISTING_FRESH_DAYS * 86_400_000 ? listing.data : null;
   return {
     siteId: site.id,
     needs: allNeeds.map((r) => ({ key: String(r.key), what: String(r.what || ''), when: String(r.when || ''), verb: String(r.verb || 'Open'), href: String(r.href || '') })),
@@ -92,8 +94,8 @@ export async function handleDoNext(req: Request, route: string, method: string, 
     // a coach idea is decided in the coach too, so it isn't suggested again
     const idea = key.match(/^idea:([0-9a-f-]{36})$/);
     if (idea && (b.decision === 'done' || b.decision === 'not_relevant')) await decideOpportunity(site.id, idea[1], b.decision === 'done' ? 'accept' : 'dismiss').catch(() => null);
-    return json({ data: composeDoNext(await doNextFacts(site, deps.needs), normalizeDecisions(saved), nowIso, deps.today) }, 200, cors);
+    return json({ data: composeDoNext(await doNextFacts(site, deps.needs), normalizeDecisions(saved), nowIso, deps.today, deps.tzo) }, 200, cors);
   }
   const [facts, decisions] = await Promise.all([doNextFacts(site, deps.needs), readReservedJson(site.id, RESERVED_NAMES.doNext)]);
-  return json({ data: composeDoNext(facts, normalizeDecisions(decisions), nowIso, deps.today) }, 200, cors);
+  return json({ data: composeDoNext(facts, normalizeDecisions(decisions), nowIso, deps.today, deps.tzo) }, 200, cors);
 }

@@ -199,7 +199,7 @@ const contacts = async (qs) => res(await S.handleSalesContacts(req('GET', '/sale
   ok('Pipeline: Not a fit asks with the reasons, and is undone the server\'s way', pipe.includes("options:LOST_REASONS.map(r=>[r,r]),required:true") && pipe.includes("fromLost?{to:m.from,undo:true}:{to:m.from}"));
   ok('Pipeline: the bulk bar moves, dates and adds a to-do', ['id="bulkMove"', 'id="bulkClose"', 'id="bulkTodo"', 'id="bulkLost"'].every((x) => pipe.includes(x)));
   ok('Pipeline: value, close date and next step change in the table', pipe.includes("ed('value')") && pipe.includes("ed('close')") && pipe.includes("ed('next')") && pipe.includes('function editCell(btn)'));
-  ok('Pipeline: a row\'s pencil and its form never open the deal', pipe.includes("if(e.target.closest('input,td.pick,.cedit,.ced'))return;") && pipe.includes("if(e.target.closest('input,button,select,.ced'))return;"));
+  ok('Pipeline: a row\'s pencil and its form never open the deal', pipe.includes("if(e.target.closest('input,td.pick,.cedit,.ced'))return;") && !/tr\.onkeydown/.test(pipe));
   ok('Pipeline: the filters are saved with a view and read back', pipe.includes('...(anyFilter()?{filters:FFILT}:{})') && pipe.includes('FFILT=(v.filters&&typeof v.filters===\'object\')?{...v.filters}:{};'));
   ok('Contacts: the filters go to the server with every page', ['quiet', 'owes', 'nodeal', 'via', 'created_since'].every((k) => cont.includes(`p.set('${k}'`)));
   ok('Contacts: a filtered list is never taken for the whole roster, nor the whole roster for a filtered list', cont.includes("!/:f=/.test(LOADED_KEY)") && cont.includes('const wholeRoster=()=>!anyFilter()&&'));

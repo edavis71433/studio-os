@@ -10,6 +10,8 @@ import { linkedData, metaSays } from '../evidence/page_tags.ts';
 import type { ObservationInput } from '../evidence/collect.ts';
 import type { Provider } from '../evidence/providers.ts';
 import { normName, normPrice, digitsOnly } from './knowledge.ts';
+import { dialable } from '../lib/phone_bar.ts';
+import { numbersIn, ownNumbers } from '../lib/own_numbers.ts';
 
 const all = (html: string, re: RegExp) => [...html.matchAll(re)];
 const bodyText = (h: string) => h.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -149,7 +151,9 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
       const missing: string[] = [];
       if (!i.draft.identity?.business_name || !text.includes(i.draft.identity.business_name)) missing.push('name');
       if (loc?.address_line1 && loc.goes_to_customers !== true && !text.includes(loc.address_line1)) missing.push('address');   // item 334: shown as the area instead
-      if (i.draft.identity?.phone && !text.includes(String(i.draft.identity.phone).slice(-4))) missing.push('phone');
+      // builder item 911: a location's own number shows in place of the main one, and it is the business's phone too
+      const shown = dialable(i.live ?? i.draft).slice(-4);
+      if (i.draft.identity?.phone && !text.includes(String(i.draft.identity.phone).slice(-4)) && !(shown && text.includes(shown))) missing.push('phone');
       const hasHours = (loc?.hours || []).some((d) => !d.closed && (d.intervals || []).length);
       if (hasHours && !/\d{1,2}(:\d{2})?\s*(am|pm|–|-)/i.test(bodyText(text))) missing.push('hours');
       if (missing.length) emit('aeo.citation_facts_incomplete', 'render', '/', { missing: missing.join(', ') });
@@ -208,12 +212,14 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
   } },
 
   { name: 'local_presence_deep', provide(i, emit) {
-    // NAP consistency: the phone rendered anywhere must be THE phone
-    const draftPhone = digitsOnly(String(i.draft.identity?.phone || ''));
+    // NAP consistency: a phone rendered anywhere must be one of the business's own (builder item 911): by its ten
+    // digits, with the emergency line's and each location's. The one on the live site counts too, until the number
+    // that replaces it is published: the site shows one number till then
+    const [draftPhone] = numbersIn(i.draft.identity?.phone), own = ownNumbers(i.draft, i.live);
     if (!draftPhone) return;
     for (const p of i.pages) {
       const rendered = [...new Set((bodyText(p.html).match(/\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}/g) || []).map(digitsOnly))];
-      const stranger = rendered.find((r) => r !== draftPhone);
+      const stranger = rendered.find((r) => !own.includes(r));
       if (stranger) {
         emit('local_presence.nap_inconsistent', 'render', p.path, { field: 'phone', a: draftPhone, b: stranger });
         break;
@@ -245,7 +251,7 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
     if (!docs.length) return;
     const offerings = (i.draft.offerings || []).filter((o) => o.is_visible !== false);
     const byName = new Map(offerings.map((o) => [normName(o.name), o]));
-    const sitePhone = digitsOnly(String(i.draft.identity?.phone || ''));
+    const [sitePhone] = numbersIn(i.draft.identity?.phone), own = ownNumbers(i.draft, i.live);   // builder item 911
     const hasHours = (i.draft.locations?.[0]?.hours || []).some((d) => !d.closed && (d.intervals || []).length);
     for (const doc of docs) {
       const x = doc.extracted;
@@ -259,7 +265,7 @@ export const OPTIMIZATION_PROVIDERS: Provider[] = [
           emit('knowledge.price_mismatch', 'document', `${doc.id}:${item.name}`, { doc: doc.filename, name: item.name, doc_price: item.price_text, site_price: site.price_text });
         }
       }
-      const docPhone = (x.phones || []).map(digitsOnly).find((p) => sitePhone && p !== sitePhone);
+      const docPhone = (x.phones || []).map(digitsOnly).find((p) => sitePhone && !own.includes(p));
       if (docPhone) emit('knowledge.phone_mismatch', 'document', doc.id, { doc: doc.filename, doc_phone: docPhone.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3'), site_phone: String(i.draft.identity?.phone || '') });
       if ((x.hours_lines || []).length && !hasHours) emit('knowledge.hours_available', 'document', doc.id, { doc: doc.filename, count: x.hours_lines.length });
     }
